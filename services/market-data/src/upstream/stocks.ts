@@ -548,6 +548,8 @@ export interface StockCandleFetchResult {
   degraded: boolean;
   /** Settled SIP daily extremes Yahoo does not reach; see `verifySipDailyCandles`. */
   disputes?: SipDailyExtremeDispute[];
+  /** Yahoo's daily rows for the range: the reference a settled SIP daily fetch was checked against. */
+  referenceCandles?: SourcedCandle[];
 }
 
 export const getStockProviderMode = (
@@ -1531,37 +1533,55 @@ const newYorkPeriodKey = (period: number): number => {
  *   - The providers adjust differently: every AMC week of 2020 closes 1.63 times its last SIP
  *     day, because SIP's history is adjusted for the 2022 APE distribution and Yahoo's is not.
  *
- * A period is rebuilt only when every daily bar in it is SIP and the daily response covers the
- * whole period. Periods before 2020-07-27 keep Yahoo's bar, which agrees with their Yahoo daily
- * rows, and so does July 2020, which straddles the SIP start. The forming period stays Yahoo's.
+ * A period is rebuilt only when the daily response covers it whole, every daily bar in it is SIP,
+ * and every session Yahoo's reference holds for it has a SIP bar. So these keep Yahoo's bar:
+ * periods before 2020-07-27, whose daily rows are Yahoo's too; July 2020, which straddles the SIP
+ * start; and a period with a session SIP has no bar for, whose Yahoo row the lake's 1D keeps (an
+ * untraded day of a thin name, published by Yahoo as a flat zero-volume row). Without Yahoo's
+ * reference nothing is rebuilt. The forming period stays Yahoo's.
  *
- * A period holding a session where SIP and Yahoo disagree (`disputes`, whatever the verdict) keeps
- * Yahoo's bar too. There the SIP day is the suspect one: NYSE's busted opening trades of
+ * A period holding a session where SIP and Yahoo disagree keeps Yahoo's bar too, whatever the
+ * check's verdict. There the SIP day is the suspect one: NYSE's busted opening trades of
  * 2023-01-24 are the open of LLY's SIP bar (384.44 against Yahoo's 346.63), so SIP's own intraday
  * bars "confirm" them, and a clamped extreme can still be one (WMT's clamped week still reaches
  * 50.63 against Yahoo's 48.85). Rebuilding from those days would copy a wrong 1D into a right 1W.
+ * A disagreement Yahoo's whole-cent quotes explain is no such day: MSN 2025-07-15 has a SIP low of
+ * 0.3654 against Yahoo's flat 0.37 (0.3720 on SIP's basis).
  *
  * A rebuilt bar is keyed at New York midnight of its first date and ranked as SIP, so a later
  * Yahoo response for that period cannot restore Yahoo's bar.
  */
 export const rebuildSettledPeriodCandles = (
   periods: readonly SourcedCandle[],
-  dailies: readonly SourcedCandle[],
   interval: '1w' | '1M',
-  coverageStart: number,
-  coverageEnd: number,
+  daily: Pick<
+    StockCandleFetchResult,
+    'candles' | 'coverageStart' | 'coverageEnd' | 'disputes' | 'referenceCandles'
+  >,
   now: number,
-  disputes: readonly Pick<SipDailyExtremeDispute, 'time'>[] = [],
 ): SourcedCandle[] => {
+  if (!daily.referenceCandles) return [...periods];
   const formingPeriod = newYorkPeriodOf(now, interval);
-  const coveredFrom = exchangeDayStart(coverageStart, NEW_YORK_TIME_ZONE);
-  const disputedPeriods = new Set(
-    disputes.map((dispute) => newYorkPeriodOf(dispute.time, interval)),
+  const coveredFrom = exchangeDayStart(daily.coverageStart, NEW_YORK_TIME_ZONE);
+  const sipDates = new Set(
+    daily.candles.map((day) => exchangeDayStart(day.time, NEW_YORK_TIME_ZONE)),
   );
+  const keptPeriods = new Set([
+    ...(daily.disputes ?? [])
+      .filter(
+        (dispute) =>
+          Math.abs(dispute.sip - dispute.yahoo) >
+          SIP_DAILY_EXTREME_TOLERANCE * dispute.yahoo + YAHOO_QUOTE_STEP,
+      )
+      .map((dispute) => newYorkPeriodOf(dispute.time, interval)),
+    ...daily.referenceCandles
+      .filter((day) => !sipDates.has(exchangeDayStart(day.time, NEW_YORK_TIME_ZONE)))
+      .map((day) => newYorkPeriodOf(day.time, interval)),
+  ]);
   const daysByPeriod = new Map<number, SourcedCandle[]>();
-  for (const daily of [...dailies].sort((left, right) => left.time - right.time)) {
-    const period = newYorkPeriodOf(daily.time, interval);
-    daysByPeriod.set(period, [...(daysByPeriod.get(period) ?? []), daily]);
+  for (const day of [...daily.candles].sort((left, right) => left.time - right.time)) {
+    const period = newYorkPeriodOf(day.time, interval);
+    daysByPeriod.set(period, [...(daysByPeriod.get(period) ?? []), day]);
   }
   return periods.map((candle) => {
     const period = newYorkPeriodOf(candle.time, interval);
@@ -1570,8 +1590,8 @@ export const rebuildSettledPeriodCandles = (
       !days ||
       period >= formingPeriod ||
       period < coveredFrom ||
-      periodDailyEnd(period, interval) > coverageEnd ||
-      disputedPeriods.has(period) ||
+      periodDailyEnd(period, interval) > daily.coverageEnd ||
+      keptPeriods.has(period) ||
       days.some((day) => day.sourceProvider !== 'alpaca_sip')
     ) {
       return candle;
@@ -1588,22 +1608,31 @@ export const rebuildSettledPeriodCandles = (
   });
 };
 
+/** Yahoo quotes whole cents, so a SIP extreme within a cent of Yahoo's can be its rounding. */
+const YAHOO_QUOTE_STEP = 0.01;
+
 /**
- * Bounds the SIP daily leg inside `liveTailFetchTimeoutMs` (8s), which also covers the Yahoo
- * period request and the forming-bar recovery before it. On the caller's deadline a slow leg
- * would discard Yahoo's forming bar with it.
+ * The SIP daily leg runs after the Yahoo period request and any forming-bar recovery, inside the
+ * caller's own budget (`timeoutMs`: 8s on the live tail, 12s for the audit, per request for
+ * backfill). It gets what is left of that budget less this margin, so its deadline fires before
+ * the caller's and a slow leg costs the rebuild, never Yahoo's forming bar.
  */
-const SETTLED_PERIOD_REBUILD_TIMEOUT_MS = 4_000;
+const SETTLED_PERIOD_REBUILD_MARGIN_MS = 500;
+
+/** Too little budget to fetch the calendar, the SIP days and the reference (about 1s together). */
+const SETTLED_PERIOD_REBUILD_MIN_MS = 1_000;
 
 /**
  * Fetches the verified SIP daily bars behind a New York stock's settled periods -- the same
  * request the lake's own settled 1d rows come from -- and rebuilds those periods from them.
  *
  * Returns null when nothing applies: no Alpaca access, a non-New-York listing, or no settled
- * period at or after the SIP start. A degraded, failed or timed-out daily request is not the set of
+ * period at or after the SIP start. With less than `SETTLED_PERIOD_REBUILD_MIN_MS` of `budgetMs`
+ * left, or a degraded, failed or timed-out daily request, it rebuilds nothing and marks the result
+ * degraded. Such a request is not the set of
  * days the lake keeps: with Yahoo's reference unreadable SIP passes unchecked, a session whose
- * 30-minute check failed is served from Yahoo's row, and a fallback is Yahoo's. So it rebuilds
- * nothing and marks the result degraded; stored SIP-ranked bars then stand.
+ * 30-minute check failed is served from Yahoo's row, and a fallback is Yahoo's. Stored SIP-ranked
+ * bars then stand.
  */
 const rebuildSettledPeriodsFromSip = async (
   symbol: string,
@@ -1611,7 +1640,7 @@ const rebuildSettledPeriodsFromSip = async (
   candles: readonly SourcedCandle[],
   timeZone: string,
   now: number,
-  timeoutMs: number,
+  budgetMs: number,
   signal?: AbortSignal,
   validationOptions: ValidateCandleOptions = {},
 ): Promise<{ candles: SourcedCandle[]; degraded: boolean } | null> => {
@@ -1627,7 +1656,8 @@ const rebuildSettledPeriodsFromSip = async (
   );
   const end = periodDailyEnd(Math.max(...settled), interval);
   if (end < start) return null;
-  const deadline = AbortSignal.timeout(SETTLED_PERIOD_REBUILD_TIMEOUT_MS);
+  if (budgetMs < SETTLED_PERIOD_REBUILD_MIN_MS) return { candles: [...candles], degraded: true };
+  const deadline = AbortSignal.timeout(budgetMs);
   try {
     const daily = await fetchStockCandlesWithProvider(
       symbol,
@@ -1636,21 +1666,13 @@ const rebuildSettledPeriodsFromSip = async (
       end,
       // Calendar days bound the session count, so the SIP leg is never truncated.
       Math.min(10_000, Math.ceil((end - start) / DAY_MS) + 1),
-      Math.min(timeoutMs, SETTLED_PERIOD_REBUILD_TIMEOUT_MS),
+      budgetMs,
       signal ? AbortSignal.any([signal, deadline]) : deadline,
       validationOptions,
     );
     if (daily.degraded) return { candles: [...candles], degraded: true };
     return {
-      candles: rebuildSettledPeriodCandles(
-        candles,
-        daily.candles,
-        interval,
-        daily.coverageStart,
-        daily.coverageEnd,
-        now,
-        daily.disputes,
-      ),
+      candles: rebuildSettledPeriodCandles(candles, interval, daily, now),
       degraded: false,
     };
   } catch {
@@ -1897,6 +1919,7 @@ const fetchYahooCandles = async (
   validationOptions: ValidateCandleOptions = {},
 ): Promise<StockCandleFetchResult> => {
   signal?.throwIfAborted();
+  const startedAt = performance.now();
   const yahooInterval =
     DIRECT_YAHOO_INTERVALS[interval] ?? (AGGREGATED_INTERVAL_MS[interval] ? '60m' : null);
   if (!yahooInterval) {
@@ -2032,7 +2055,9 @@ const fetchYahooCandles = async (
           rangeCandles,
           exchangeTimeZone,
           now,
-          timeoutMs,
+          Math.floor(
+            timeoutMs - (performance.now() - startedAt) - SETTLED_PERIOD_REBUILD_MARGIN_MS,
+          ),
           signal,
           validationOptions,
         )
@@ -2271,6 +2296,7 @@ export const fetchStockCandlesWithProvider = async (
             coverageEnd: alpacaResult.coverageEnd,
             degraded: alpacaResult.degraded || verified.degraded,
             disputes: verified.disputes,
+            referenceCandles: yahooResult.candles,
           };
         }
         const merged = mergeStockCandleSources(
@@ -2295,6 +2321,7 @@ export const fetchStockCandlesWithProvider = async (
             : alpacaResult.coverageEnd,
           degraded: yahooResult.degraded || alpacaResult.degraded || verified.degraded,
           disputes: verified.disputes,
+          referenceCandles: yahooResult.candles,
         };
       }
       emptyAlpacaResult = alpacaResult;

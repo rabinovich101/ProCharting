@@ -94,8 +94,10 @@ writes mark the earliest changed `stocks`/`1d` time in `market_series_revisions.
   York midnight and ranked `alpaca_sip`. Yahoo's own period bars disagreed with
   them (SPY's week of 2024-09-02 opened at the previous Thursday's close, XLE's
   reached a split-unadjusted 90.94). Periods before 2020-07-27, July 2020, the
-  forming period and any period holding a disputed SIP session keep Yahoo's bar;
-  a slow (4s deadline) or failed SIP leg returns Yahoo's rows marked degraded.
+  forming period, a period with a session SIP has no bar for (Yahoo's untraded
+  flat row) and any period holding a disputed SIP session (beyond Yahoo's cent
+  rounding) keep Yahoo's bar. The SIP leg gets what is left of the caller's
+  `timeoutMs`; a slow or failed one returns Yahoo's rows marked degraded.
 - Every tuple retains its whole-row provenance through validation, dedupe,
   quarantine repair, and upsert. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, while allowing same-source revisions. A

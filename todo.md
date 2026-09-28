@@ -15425,7 +15425,9 @@ daily close.
 - [x] ARCHITECTURE.md, market-data README, verify-procharting feature maps (chart, data-quality)
 - [ ] Live end-to-end against real Alpaca: blocked here (the classifier refused a local lake run with the
       project's Alpaca pair); check after deploy with the chart.md recipe
-- [ ] Commit, push, PR (stacked on the SIP bad-print guard branch, which has to land first), merge, clean up
+- [x] Rebase onto main after the SIP bad-print guard landed as #548 (now best effort: its degraded and
+      withheld-served-from-Yahoo results still rebuild nothing); request-order assertion relaxed
+- [ ] Commit, push, PR, merge, clean up
 
 ## Review
 
@@ -15461,10 +15463,25 @@ audit's history mode repairs stored history after deploy; nothing was written to
   its own 4s deadline; a timeout returns Yahoo rows marked degraded.
 - Each fix is pinned: reverting it makes its test fail (mutation-checked).
 
+**Second review round** (workflow `wf_874667ab-ff2` on the rebased code, 4 of 4 findings upheld):
+- A period with a session SIP has no bar for (a thin name's untraded day, which Yahoo publishes as a flat
+  zero-volume row and the lake's 1D keeps) was rebuilt from the traded days only. The SIP check's Yahoo
+  reference rows now come back as `referenceCandles`, and a period with a reference session SIP lacks keeps
+  Yahoo's bar. (Production's SUMAU 06-29 row reads a clean 10.09, not Yahoo's float32, so SIP may carry
+  these zero-volume bars; the rule holds either way.)
+- Yahoo's whole-cent quotes made sub-dollar names dispute on rounding (MSN 2025-07-15 SIP 0.3654 vs 0.37), so
+  73 of MSN's 323 weeks never rebuilt. A dispute now counts only beyond the 1% tolerance plus a cent.
+- The fixed 4s leg deadline ignored what the Yahoo request had already spent (a slow Yahoo then a slow SIP
+  still lost the forming week) and starved backfill's 12s requests. The leg now gets the caller's
+  `timeoutMs` less what has elapsed and half a second, and is not started with under a second left.
+- `AbortSignal.timeout` needs an integer; the first budget version passed a `performance.now()` float, caught
+  by the tests.
+- All six rules mutation-checked again (each revert fails its test).
+
 **Accepted, documented.** AMC's 1W/1M now show the same 2020-07-27 basis step as 1D, and July 2020 keeps Yahoo's
 bar. Weekly/monthly volume becomes the SIP daily sum. Cost: three more upstream requests per 1W/1M live-tail poll
 and per 1w/1M audit (not cached, to keep the fix simple; follow-up task). During an Alpaca outage 1W/1M tails are
 marked degraded, as 1D and intraday already are. Refuted: thin-name flat rows (they are SIP's own bars).
 
-**Tests.** market-data 489 pass, data-quality 64 pass, Postgres-backed audit test 28/28 on a disposable
+**Tests.** market-data 499 pass, data-quality 64 pass, Postgres-backed audit test 28/28 on a disposable
 postgres:17 container, both packages type-check.

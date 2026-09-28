@@ -5,12 +5,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   fetchStockCandlesWithProvider,
   rebuildSettledPeriodCandles,
+  type SipDailyExtremeDispute,
 } from '../src/upstream/stocks.ts';
 import type { SourcedCandle } from '../src/types.ts';
 
 type Ohlcv = [open: number, high: number, low: number, close: number, volume: number];
+type DailyResponse = Parameters<typeof rebuildSettledPeriodCandles>[2];
 
 const NOW = Date.parse('2026-09-28T18:00:00Z');
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const bar = (
   time: string | number,
@@ -30,18 +33,30 @@ const bar = (
 const sipDays = (rows: readonly [string, ...Ohlcv][], hour = '13:30'): SourcedCandle[] =>
   rows.map(([date, ...values]) => bar(`${date}T${hour}:00Z`, values, 'alpaca_sip'));
 
+/** A settled SIP daily response. Yahoo's reference holds the same sessions unless given. */
+const daily = (
+  candles: readonly SourcedCandle[],
+  coverageStart: number,
+  coverageEnd: number,
+  extra: Partial<DailyResponse> = {},
+): DailyResponse => ({
+  candles: [...candles],
+  coverageStart,
+  coverageEnd,
+  referenceCandles: candles.map((day) => ({ ...day, sourceProvider: 'yahoo' as const })),
+  ...extra,
+});
+
 const rebuildOne = (
   period: SourcedCandle,
-  dailies: readonly SourcedCandle[],
+  days: readonly SourcedCandle[],
   interval: '1w' | '1M' = '1w',
 ): SourcedCandle => {
   // The daily request starts at the period key, as `fetchYahooCandles` sends it.
   const [rebuilt] = rebuildSettledPeriodCandles(
     [period],
-    dailies,
     interval,
-    period.time,
-    dailies[dailies.length - 1]!.time + 7 * 24 * 60 * 60 * 1000,
+    daily(days, period.time, days[days.length - 1]!.time + WEEK_MS),
     NOW,
   );
   return rebuilt!;
@@ -56,12 +71,13 @@ const SPY_LABOR_DAY_DAYS = sipDays([
   ['2024-09-05', 550.89, 553.7995, 547.1, 549.61, 44_264_258],
   ['2024-09-06', 549.94, 551.6, 539.44, 540.36, 68_493_805],
 ]);
+const SPY_LABOR_DAY_YAHOO = bar(LABOR_DAY_WEEK, [558.35, 560.81, 539.44, 540.36, 220_583_100], 'yahoo');
+const LABOR_DAY_WEEK_END = Date.parse('2024-09-09T00:00:00Z');
 
 test("a settled week takes its open from the SIP days, not Yahoo's stale previous close", () => {
   // Yahoo opened SPY's Labor Day week at the 2024-08-29 close.
-  const yahoo = bar(LABOR_DAY_WEEK, [558.35, 560.81, 539.44, 540.36, 220_583_100], 'yahoo');
   assert.deepEqual(
-    rebuildOne(yahoo, SPY_LABOR_DAY_DAYS),
+    rebuildOne(SPY_LABOR_DAY_YAHOO, SPY_LABOR_DAY_DAYS),
     bar(LABOR_DAY_WEEK, [560.47, 560.81, 539.44, 540.36, 220_583_115], 'alpaca_sip'),
   );
 });
@@ -98,7 +114,7 @@ test("a split-unadjusted Yahoo open no longer sets the week's high or low", () =
   );
 });
 
-test("a settled month is rebuilt from all of its SIP days", () => {
+test('a settled month is rebuilt from all of its SIP days', () => {
   const month = '2024-09-01T04:00:00Z';
   const yahoo = bar(month, [90.94, 90.94, 41.51, 43.9, 652_417_200], 'yahoo');
   const september = sipDays([
@@ -172,10 +188,8 @@ test('a period the SIP days do not wholly cover keeps its Yahoo bar', () => {
   assert.deepEqual(
     rebuildSettledPeriodCandles(
       [july],
-      lastWeek,
       '1M',
-      Date.parse('2020-07-27T13:30:00Z'),
-      Date.parse('2020-08-01T00:00:00Z'),
+      daily(lastWeek, Date.parse('2020-07-27T13:30:00Z'), Date.parse('2020-08-01T00:00:00Z')),
       NOW,
     ),
     [july],
@@ -184,14 +198,12 @@ test('a period the SIP days do not wholly cover keeps its Yahoo bar', () => {
   // A daily response that stops before the period ends cannot rebuild it either, and neither
   // can a truncated one, whose coverage starts at its first row (here the Tuesday after Labor
   // Day, so it cannot show the holiday Monday had no session).
-  const yahoo = bar(LABOR_DAY_WEEK, [558.35, 560.81, 539.44, 540.36, 220_583_100], 'yahoo');
+  const yahoo = SPY_LABOR_DAY_YAHOO;
   assert.deepEqual(
     rebuildSettledPeriodCandles(
       [yahoo],
-      SPY_LABOR_DAY_DAYS.slice(0, 3),
       '1w',
-      yahoo.time,
-      SPY_LABOR_DAY_DAYS[2]!.time,
+      daily(SPY_LABOR_DAY_DAYS.slice(0, 3), yahoo.time, SPY_LABOR_DAY_DAYS[2]!.time),
       NOW,
     ),
     [yahoo],
@@ -199,10 +211,8 @@ test('a period the SIP days do not wholly cover keeps its Yahoo bar', () => {
   assert.deepEqual(
     rebuildSettledPeriodCandles(
       [yahoo],
-      SPY_LABOR_DAY_DAYS,
       '1w',
-      SPY_LABOR_DAY_DAYS[0]!.time,
-      Date.parse('2024-09-09T00:00:00Z'),
+      daily(SPY_LABOR_DAY_DAYS, SPY_LABOR_DAY_DAYS[0]!.time, LABOR_DAY_WEEK_END),
       NOW,
     ),
     [yahoo],
@@ -210,13 +220,66 @@ test('a period the SIP days do not wholly cover keeps its Yahoo bar', () => {
 });
 
 test('a period with any Yahoo daily row, or with no daily rows, keeps its Yahoo bar', () => {
-  const yahoo = bar(LABOR_DAY_WEEK, [558.35, 560.81, 539.44, 540.36, 220_583_100], 'yahoo');
+  const yahoo = SPY_LABOR_DAY_YAHOO;
   const mixed = SPY_LABOR_DAY_DAYS.map((day, index) =>
     index === 2 ? { ...day, sourceProvider: 'yahoo' as const } : day,
   );
-  const coverage = [yahoo.time, Date.parse('2024-09-09T00:00:00Z')] as const;
-  assert.deepEqual(rebuildSettledPeriodCandles([yahoo], mixed, '1w', ...coverage, NOW), [yahoo]);
-  assert.deepEqual(rebuildSettledPeriodCandles([yahoo], [], '1w', ...coverage, NOW), [yahoo]);
+  assert.deepEqual(
+    rebuildSettledPeriodCandles([yahoo], '1w', daily(mixed, yahoo.time, LABOR_DAY_WEEK_END), NOW),
+    [yahoo],
+  );
+  assert.deepEqual(
+    rebuildSettledPeriodCandles([yahoo], '1w', daily([], yahoo.time, LABOR_DAY_WEEK_END), NOW),
+    [yahoo],
+  );
+});
+
+test("a period with a session SIP has no bar for keeps its Yahoo bar", () => {
+  // SUMAU, week of 2026-06-29: only 06-30 traded. Yahoo publishes the other sessions as flat
+  // zero-volume rows, so if SIP has no bar for them the lake's 1D keeps Yahoo's rows and a week
+  // built from 06-30 alone would sit above the 06-29 daily low.
+  const week = '2026-06-29T04:00:00Z';
+  const yahoo = bar(week, [10.09, 10.21, 10.09, 10.1, 600], 'yahoo');
+  const traded = sipDays([['2026-06-30', 10.21, 10.21, 10.1, 10.1, 600]]);
+  const yahooDays = sipDays([
+    ['2026-06-29', 10.09, 10.09, 10.09, 10.09, 0],
+    ['2026-06-30', 10.21, 10.21, 10.1, 10.1, 600],
+    ['2026-07-01', 10.1, 10.1, 10.1, 10.1, 0],
+    ['2026-07-02', 10.1, 10.1, 10.1, 10.1, 0],
+  ]).map((day) => ({ ...day, sourceProvider: 'yahoo' as const }));
+  const end = Date.parse('2026-07-06T00:00:00Z');
+  assert.deepEqual(
+    rebuildSettledPeriodCandles(
+      [yahoo],
+      '1w',
+      daily(traded, yahoo.time, end, { referenceCandles: yahooDays }),
+      NOW,
+    ),
+    [yahoo],
+  );
+
+  // SIP bars for every session Yahoo holds (zero-volume ones included) rebuild the week.
+  const allDays = yahooDays.map((day) => ({ ...day, sourceProvider: 'alpaca_sip' as const }));
+  assert.deepEqual(
+    rebuildSettledPeriodCandles(
+      [yahoo],
+      '1w',
+      daily(allDays, yahoo.time, end, { referenceCandles: yahooDays }),
+      NOW,
+    ),
+    [bar(week, [10.09, 10.21, 10.09, 10.1, 600], 'alpaca_sip')],
+  );
+
+  // Without Yahoo's reference the sessions cannot be told apart, so nothing is rebuilt.
+  assert.deepEqual(
+    rebuildSettledPeriodCandles(
+      [yahoo],
+      '1w',
+      daily(allDays, yahoo.time, end, { referenceCandles: undefined }),
+      NOW,
+    ),
+    [yahoo],
+  );
 });
 
 test('the forming period keeps its Yahoo bar', () => {
@@ -225,10 +288,8 @@ test('the forming period keeps its Yahoo bar', () => {
   assert.deepEqual(
     rebuildSettledPeriodCandles(
       [forming],
-      SPY_LABOR_DAY_DAYS.slice(0, 3),
       '1w',
-      SPY_LABOR_DAY_DAYS[0]!.time,
-      now,
+      daily(SPY_LABOR_DAY_DAYS.slice(0, 3), forming.time, now),
       now,
     ),
     [forming],
@@ -238,35 +299,86 @@ test('the forming period keeps its Yahoo bar', () => {
 test('a rebuilt bar is keyed at New York midnight of its first date in both offsets', () => {
   // A thin symbol's Yahoo row can be keyed at its last trade rather than the period open.
   const quoteKeyed = bar('2024-12-04T20:00:00Z', [10, 12, 9, 11, 500], 'yahoo');
-  const days = sipDays([
-    ['2024-12-02', 10.5, 11, 10, 10.8, 100],
-    ['2024-12-04', 10.8, 12.5, 10.6, 12, 200],
-  ], '14:30');
+  const days = sipDays(
+    [
+      ['2024-12-02', 10.5, 11, 10, 10.8, 100],
+      ['2024-12-04', 10.8, 12.5, 10.6, 12, 200],
+    ],
+    '14:30',
+  );
   const [week] = rebuildSettledPeriodCandles(
     [quoteKeyed],
-    days,
     '1w',
-    Date.parse('2024-12-02T05:00:00Z'),
-    Date.parse('2024-12-09T00:00:00Z'),
+    daily(days, Date.parse('2024-12-02T05:00:00Z'), Date.parse('2024-12-09T00:00:00Z')),
     NOW,
   );
   // Winter: New York midnight is 05:00 UTC.
   assert.deepEqual(week, bar('2024-12-02T05:00:00Z', [10.5, 12.5, 10, 12, 300], 'alpaca_sip'));
 });
 
+const dispute = (
+  time: string,
+  side: 'low' | 'high',
+  sip: number,
+  yahoo: number,
+  verdict: SipDailyExtremeDispute['verdict'],
+): SipDailyExtremeDispute => ({ time: Date.parse(time), side, sip, yahoo, intraday: null, verdict });
+
 test('a period holding a disputed session keeps its Yahoo bar', () => {
-  const yahoo = bar(LABOR_DAY_WEEK, [558.35, 560.81, 539.44, 540.36, 220_583_100], 'yahoo');
+  // LLY 2023-01-24: SIP's bar opens at NYSE's busted 384.44 and reaches the busted 302.14, and
+  // SIP's own first 30-minute bar carries both, so the check confirms them.
+  const week = '2023-01-23T05:00:00Z';
+  const yahoo = bar(week, [346.61, 352.18, 340.22, 342.1, 13_088_700], 'yahoo');
+  const days = sipDays(
+    [
+      ['2023-01-23', 346.61, 346.61, 340.22, 342.21, 3_403_129],
+      ['2023-01-24', 384.44, 384.44, 302.14, 346.39, 2_242_466],
+      ['2023-01-25', 345.55, 349.78, 345.1, 349.73, 2_503_525],
+      ['2023-01-26', 351, 352.18, 346.73, 348.01, 2_576_176],
+      ['2023-01-27', 346.11, 348.09, 341.5255, 342.1, 2_360_473],
+    ],
+    '14:30',
+  );
+  const disputes = [
+    dispute('2023-01-24T14:30:00Z', 'low', 302.14, 341.36, 'confirmed'),
+    dispute('2023-01-24T14:30:00Z', 'high', 384.44, 346.63, 'confirmed'),
+  ];
   assert.deepEqual(
     rebuildSettledPeriodCandles(
       [yahoo],
-      SPY_LABOR_DAY_DAYS,
       '1w',
-      yahoo.time,
-      Date.parse('2024-09-09T00:00:00Z'),
+      daily(days, yahoo.time, Date.parse('2023-01-30T00:00:00Z'), { disputes }),
       NOW,
-      [{ time: SPY_LABOR_DAY_DAYS[1]!.time }],
     ),
     [yahoo],
+  );
+});
+
+test("a disagreement Yahoo's whole-cent quotes explain does not keep the period on Yahoo", () => {
+  // MSN, week of 2025-07-14: Yahoo quotes the sub-dollar name in whole cents (a flat 0.37 on
+  // 07-15, 0.3720 on SIP's price basis) while SIP has 0.3654, and SIP's 0.4149 high on 07-18
+  // against Yahoo's 0.41 (0.4075). Both clear the SIP check's 1% tolerance, neither is a print.
+  const week = '2025-07-14T04:00:00Z';
+  const yahoo = bar(week, [0.41, 0.42, 0.37, 0.41, 53_200], 'yahoo');
+  const days = sipDays([
+    ['2025-07-14', 0.41, 0.4198, 0.3715, 0.372, 10_781],
+    ['2025-07-15', 0.3654, 0.372, 0.3654, 0.372, 6_306],
+    ['2025-07-16', 0.4, 0.4, 0.3709, 0.374, 5_947],
+    ['2025-07-17', 0.4077, 0.408, 0.3652, 0.3884, 21_563],
+    ['2025-07-18', 0.4102, 0.4149, 0.3795, 0.4075, 8_936],
+  ]);
+  const disputes = [
+    dispute('2025-07-15T13:30:00Z', 'low', 0.3654, 0.372, 'confirmed'),
+    dispute('2025-07-18T13:30:00Z', 'high', 0.4149, 0.4075, 'confirmed'),
+  ];
+  assert.deepEqual(
+    rebuildSettledPeriodCandles(
+      [yahoo],
+      '1w',
+      daily(days, yahoo.time, Date.parse('2025-07-21T00:00:00Z'), { disputes }),
+      NOW,
+    ),
+    [bar(week, [0.41, 0.4198, 0.3652, 0.4075, 53_533], 'alpaca_sip')],
   );
 });
 
@@ -274,6 +386,9 @@ test('a period holding a disputed session keeps its Yahoo bar', () => {
 // The full 1w/1M request: Yahoo's period rows, then verified SIP daily rows for the settled ones.
 
 type Row = [time: string, ...Ohlcv];
+
+/** The live tail's whole-fetch budget (`liveTailFetchTimeoutMs`), passed as `timeoutMs`. */
+const LIVE_TAIL_TIMEOUT_MS = 8_000;
 
 interface ProviderFixture {
   now: string;
@@ -287,7 +402,8 @@ interface ProviderFixture {
   sipHalfHours?: Row[];
   alpacaKeys?: boolean;
   alpacaBarsStatus?: number;
-  alpacaDelayMs?: number;
+  /** Response delays in ms; each honours the request's abort signal. */
+  delays?: { yahooPeriods?: number; alpacaCalendar?: number; alpacaBars?: number };
 }
 
 const yahooChart = (rows: readonly Row[]): Record<string, unknown> => ({
@@ -337,9 +453,16 @@ const withProviders = async (
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     requests.push(url);
-    if (url.hostname.endsWith('alpaca.markets') && fixture.alpacaDelayMs !== undefined) {
-      await delay(fixture.alpacaDelayMs, undefined, { signal: init?.signal ?? undefined });
-    }
+    const interval = url.searchParams.get('interval');
+    const wait =
+      url.hostname === 'api.alpaca.markets'
+        ? fixture.delays?.alpacaCalendar
+        : url.hostname === 'data.alpaca.markets'
+          ? fixture.delays?.alpacaBars
+          : interval !== '1d'
+            ? fixture.delays?.yahooPeriods
+            : undefined;
+    if (wait !== undefined) await delay(wait, undefined, { signal: init?.signal ?? undefined });
     if (url.hostname === 'api.alpaca.markets') {
       const sessions = fixture.sipDays.map(([date]) => ({ date, open: '09:30', close: '16:00' }));
       return new Response(JSON.stringify(sessions), { status: 200 });
@@ -355,7 +478,6 @@ const withProviders = async (
           : alpacaBars(fixture.sipHalfHours ?? [], ([time]) => time);
       return new Response(JSON.stringify({ bars, next_page_token: null }), { status: 200 });
     }
-    const interval = url.searchParams.get('interval');
     return new Response(
       JSON.stringify(yahooChart(interval === '1d' ? fixture.yahooDays : fixture.yahooPeriods)),
       { status: 200 },
@@ -422,7 +544,7 @@ const hosts = (requests: readonly URL[]) =>
 
 test('a 1w request returns settled weeks rebuilt from verified SIP daily rows', async () => {
   await withProviders({ now: '2026-09-28T18:00:00Z', ...SPY_FIXTURE }, async (requests) => {
-    const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, 1_000);
+    const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, LIVE_TAIL_TIMEOUT_MS);
     assert.equal(result.degraded, false);
     assert.deepEqual(result.providers, ['yahoo']);
     assert.deepEqual(result.candles, SPY_REBUILT_WEEKS);
@@ -436,7 +558,7 @@ test('weeks and months are rebuilt from the first minute after New York midnight
   // for hours after New York's midnight every period fell back to Yahoo's rows. 04:30 UTC on a
   // Monday is 00:30 New York under EDT.
   await withProviders({ now: '2024-09-16T04:30:00Z', ...SPY_FIXTURE }, async (requests) => {
-    const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, 1_000);
+    const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, LIVE_TAIL_TIMEOUT_MS);
     assert.equal(result.degraded, false);
     assert.deepEqual(result.candles, SPY_REBUILT_WEEKS);
     assert.ok(hosts(requests).includes('1Day'));
@@ -458,7 +580,7 @@ test('weeks and months are rebuilt from the first minute after New York midnight
         Date.parse(month[0]),
         Date.parse(month[0]),
         10,
-        1_000,
+        LIVE_TAIL_TIMEOUT_MS,
       );
       assert.equal(result.degraded, false);
       assert.deepEqual(result.candles, [
@@ -489,7 +611,7 @@ test('weeks and months are rebuilt from the first minute after New York midnight
         Date.parse(week[0]),
         Date.parse(week[0]),
         10,
-        1_000,
+        LIVE_TAIL_TIMEOUT_MS,
       );
       assert.deepEqual(result.candles, [
         bar(week[0], [361.62, 362, 341.58, 346.07, 12_773_178], 'alpaca_sip'),
@@ -524,7 +646,7 @@ test("a Yahoo daily bad print is no SIP dispute, so CVX's week is still rebuilt"
         Date.parse(week[0]),
         Date.parse(week[0]),
         10,
-        1_000,
+        LIVE_TAIL_TIMEOUT_MS,
       );
       assert.deepEqual(result.candles, [
         bar(week[0], [108.18, 110.51, 102.91, 103.03, 79_181_348], 'alpaca_sip'),
@@ -566,7 +688,7 @@ test("a week holding NYSE's busted 2023-01-24 open keeps Yahoo's bar", async () 
         Date.parse(week[0]),
         Date.parse(week[0]),
         10,
-        1_000,
+        LIVE_TAIL_TIMEOUT_MS,
       );
       assert.equal(result.degraded, false);
       assert.deepEqual(result.candles, fromRows([week], 'yahoo'));
@@ -575,31 +697,84 @@ test("a week holding NYSE's busted 2023-01-24 open keeps Yahoo's bar", async () 
   );
 });
 
+// Wednesday of the week of 2024-09-09: that week is forming and the one before it settled. The
+// deadline cases scale the live tail's 8s budget down to 3s.
+const FORMING_WEEK: Row = ['2024-09-09T04:00:00Z', 544.65, 555.36, 539.96, 554.42, 152_089_009];
+const FORMING_FIXTURE = {
+  now: '2024-09-11T18:00:00Z',
+  ...SPY_FIXTURE,
+  yahooPeriods: [SPY_WEEKS[0]!, FORMING_WEEK],
+};
+const fetchUnderDeadline = (budgetMs: number) =>
+  fetchStockCandlesWithProvider(
+    'SPY',
+    '1w',
+    SPY_START,
+    SPY_END,
+    10,
+    budgetMs,
+    AbortSignal.timeout(budgetMs),
+  );
+
 test('a slow SIP leg costs only the rebuild, not the forming week', async () => {
-  // Wednesday of the week of 2024-09-09: that week is forming, the one before it settled. The
-  // caller's own deadline (the live tail's 8s) is still running when the rebuild gives up.
-  const forming: Row = ['2024-09-09T04:00:00Z', 544.65, 555.36, 539.96, 554.42, 152_089_009];
   await withProviders(
-    {
-      now: '2024-09-11T18:00:00Z',
-      ...SPY_FIXTURE,
-      yahooPeriods: [SPY_WEEKS[0]!, forming],
-      alpacaDelayMs: 60_000,
-    },
+    { ...FORMING_FIXTURE, delays: { alpacaCalendar: 60_000, alpacaBars: 60_000 } },
     async () => {
       const started = performance.now();
+      const result = await fetchUnderDeadline(3_000);
+      assert.ok(performance.now() - started < 3_000);
+      assert.equal(result.degraded, true);
+      assert.deepEqual(result.candles, fromRows([SPY_WEEKS[0]!, FORMING_WEEK], 'yahoo'));
+    },
+  );
+});
+
+test("the SIP leg gets only what Yahoo's request left of the caller's budget", async () => {
+  // A slow Yahoo week (a 429's retry-after) followed by a slow SIP leg: a fixed leg deadline
+  // would outlast the caller's and throw the forming week away with it.
+  await withProviders(
+    {
+      ...FORMING_FIXTURE,
+      delays: { yahooPeriods: 1_200, alpacaCalendar: 60_000, alpacaBars: 60_000 },
+    },
+    async () => {
+      const result = await fetchUnderDeadline(3_000);
+      assert.equal(result.degraded, true);
+      assert.deepEqual(result.candles, fromRows([SPY_WEEKS[0]!, FORMING_WEEK], 'yahoo'));
+    },
+  );
+
+  // With less than a second left the leg is not started at all.
+  await withProviders(
+    { ...FORMING_FIXTURE, delays: { yahooPeriods: 1_800 } },
+    async (requests) => {
+      const result = await fetchUnderDeadline(3_000);
+      assert.equal(result.degraded, true);
+      assert.deepEqual(result.candles, fromRows([SPY_WEEKS[0]!, FORMING_WEEK], 'yahoo'));
+      assert.deepEqual(hosts(requests), ['1wk']);
+    },
+  );
+});
+
+test('a caller without a live deadline gives the SIP leg its whole request budget', async () => {
+  // Backfill and the repair scripts pass a 12s per-request timeout and no signal. A SIP day
+  // request of 4.5s must still rebuild the settled week.
+  await withProviders(
+    { ...FORMING_FIXTURE, delays: { alpacaBars: 4_500 } },
+    async () => {
       const result = await fetchStockCandlesWithProvider(
         'SPY',
         '1w',
         SPY_START,
         SPY_END,
         10,
-        8_000,
-        AbortSignal.timeout(8_000),
+        12_000,
       );
-      assert.ok(performance.now() - started < 6_000);
-      assert.equal(result.degraded, true);
-      assert.deepEqual(result.candles, fromRows([SPY_WEEKS[0]!, forming], 'yahoo'));
+      assert.equal(result.degraded, false);
+      assert.deepEqual(result.candles, [
+        SPY_REBUILT_WEEKS[0]!,
+        ...fromRows([FORMING_WEEK], 'yahoo'),
+      ]);
     },
   );
 });
@@ -608,7 +783,7 @@ test('a 1w request whose SIP leg fails returns Yahoo weeks, degraded', async () 
   await withProviders(
     { now: '2026-09-28T18:00:00Z', ...SPY_FIXTURE, alpacaBarsStatus: 403 },
     async () => {
-      const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, 1_000);
+      const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, LIVE_TAIL_TIMEOUT_MS);
       assert.equal(result.degraded, true);
       assert.deepEqual(result.candles, fromRows(SPY_WEEKS, 'yahoo'));
     },
@@ -619,7 +794,7 @@ test('without Alpaca access a 1w request makes no daily request', async () => {
   await withProviders(
     { now: '2026-09-28T18:00:00Z', ...SPY_FIXTURE, alpacaKeys: false },
     async (requests) => {
-      const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, 1_000);
+      const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, LIVE_TAIL_TIMEOUT_MS);
       assert.equal(result.degraded, false);
       assert.deepEqual(result.candles, fromRows(SPY_WEEKS, 'yahoo'));
       assert.deepEqual(hosts(requests), ['1wk']);

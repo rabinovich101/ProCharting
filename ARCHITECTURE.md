@@ -744,17 +744,24 @@ For a New York listing with Alpaca access, `fetchYahooCandles` (1w/1M) now fetch
 periods' daily bars through `fetchStockCandlesWithProvider(symbol, '1d', ...)` -- the request the
 lake's own settled 1d rows come from, including the SIP bad-print check above -- and
 `rebuildSettledPeriodCandles` replaces each settled period with the aggregate of its days: first
-open, highest high, lowest low, last close, summed volume. A period is rebuilt only when every day
-in it is SIP and the daily response covers the whole period, so these keep Yahoo's bar:
+open, highest high, lowest low, last close, summed volume. A period is rebuilt only when the daily
+response covers it whole, every day in it is SIP, and every session Yahoo's daily reference holds
+for it has a SIP bar (the SIP check's reference rows now come back as `referenceCandles`). So
+these keep Yahoo's bar:
 
 - periods before 2020-07-27, whose daily rows are Yahoo's too;
 - July 2020, which straddles the SIP start;
 - the forming period (the New York calendar period `now` falls in), which Yahoo owns;
+- a period with a session SIP has no bar for. The lake's 1D keeps Yahoo's row for it (a thin
+  name's untraded day, published by Yahoo as a flat zero-volume row), so a week built from the
+  traded days alone would sit outside its own 1D;
 - a period holding a session the SIP check disputes, whatever its verdict. There the SIP day is
   the suspect one: NYSE's busted opening trades of 2023-01-24 are the open of LLY's SIP bar
   (384.44 against Yahoo's 346.63), so SIP's own 30-minute bars confirm them, and WMT's clamped
   week would still reach 50.63 against Yahoo's 48.85. Rebuilding would copy a wrong 1D into a
-  right 1W, and the sweep would stop reporting it;
+  right 1W, and the sweep would stop reporting it. A disagreement within the 1% tolerance plus a
+  cent does not count: Yahoo quotes whole cents, so sub-dollar names dispute on rounding alone
+  (MSN 2025-07-15 SIP low 0.3654 against Yahoo's flat 0.37);
 - a symbol Alpaca does not carry, and a non-New-York listing whose key has the US shape (`VOD.L`).
 
 The daily request ends at 15:00 UTC on each period's last date, after that date's session open.
@@ -768,8 +775,11 @@ near January 1. It is stored as `alpaca_sip`, so the rank rule refuses a later Y
 period (`rejected` in the upsert result). A degraded, failed or timed-out daily request (SIP
 passed unchecked because Yahoo's reference was unreadable, a session whose 30-minute check failed
 served from Yahoo's row, or a Yahoo fallback) rebuilds nothing and marks the result degraded, and a
-stored rebuilt bar then stands. The daily leg has its own 4-second deadline
-inside the live tail's 8 seconds, so a slow Alpaca costs the rebuild and never Yahoo's forming bar.
+stored rebuilt bar then stands. The daily leg runs after Yahoo's period request and any forming
+recovery, under its own deadline: what is left of the caller's `timeoutMs` (8s on the live tail,
+12s for the audit, per request for backfill) less half a second, and it is not started with less
+than a second left. A slow Yahoo followed by a slow Alpaca therefore costs the rebuild, never
+Yahoo's forming bar, and backfill still gets its whole budget.
 Weekly and monthly volume becomes the SIP daily sum, the volume the 1D chart shows.
 
 Cost: every 1w/1M fetch of such a symbol adds the daily request (Alpaca calendar and 1Day bars,
