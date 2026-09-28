@@ -1,4 +1,4 @@
-# GitHub Actions runner cleanup and restart policy
+# GitHub Actions runner cleanup, restart policy and placement
 
 ## Entry points
 
@@ -39,3 +39,31 @@ No chart, scanner, watchlist, or documentation application route changes here.
 Browser navigation alone is not evidence that server cleanup executed. Record
 the real job URL, hook result, and disk measurements in `todo.md`; remove owned
 browser artifacts and installation staging files afterward.
+
+## Runner placement (GitHub-hosted until the free minutes run out)
+
+Entry points: repository **Settings** -> **Secrets and variables** -> **Actions** (`CI_RUNNER`,
+`CI_RUNNER_MODE`, `CI_GITHUB_MINUTES_QUOTA`, `CI_GITHUB_MINUTES_RESERVE`,
+`CI_RUNNER_EXHAUSTED_MONTH`, secret `CI_RUNNER_BUDGET_TOKEN`), and the **CI runner** workflow.
+
+1. Run `rtk proxy node --test scripts/tests/ci-runner-budget.test.mjs`. Against a fake GitHub API it
+   covers the usage threshold, paid usage, a refused hosted job (month pin, re-run of the newest
+   same-repository run only, no fork or third attempt), a job cancelled by a hosted-runner outage,
+   a run refused just before the month reset, an unreadable usage report, a dead or missing token,
+   invalid settings, and annotation text that tries to open a new log line.
+2. With `CI_RUNNER=github-hosted`, a CI run's heavy jobs report a `GitHub Actions N` runner and
+   `ubuntu-latest` label, while `Detect changed areas` and `CI required` report `procharts-ci`:
+   `gh api repos/rabinovich101/ProCharting/actions/runs/<id>/jobs --jq '.jobs[] | [.name,.runner_name] | @tsv'`.
+3. Set `CI_RUNNER=self-hosted`, re-run one hosted job with `gh run rerun <id> --job <job-id>`, and
+   confirm the new attempt's job reports `procharts-ci`. That is the path the monitor's re-run of
+   a refused run takes.
+4. After merge, `gh workflow run ci-runner.yml`, then read its **Choose the runner** log for the
+   usage line and the decision. Without `CI_RUNNER_BUDGET_TOKEN` it must warn and leave
+   `CI_RUNNER` alone when that already means VM 104, and fail when `CI_RUNNER` is `github-hosted`.
+
+Steps 2 and 3 were done on PR #542 (run 36409597586): nine heavy jobs on `GitHub Actions N`, the
+two small jobs on `procharts-ci`, and the `python-runner` re-run (attempt 2) on `procharts-ci`.
+
+A refused job cannot be produced on demand without spending the account's included minutes, so
+the refused-job shape (`failure`, no runner, no steps) is covered only by the unit test until the
+first real month-end. When it happens, record the job's annotation text from the monitor log.
