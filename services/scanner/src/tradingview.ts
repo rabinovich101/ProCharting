@@ -1,18 +1,19 @@
 import { isScannerIndexId } from '../../../packages/scanner-core/src/index.ts';
 
-import type {
-  FundamentalsRow,
-  SymbolClassificationRow,
-  SymbolDirectoryRow,
+import {
+  readNavTotalReturn,
+  type FundamentalsRow,
+  type SymbolClassificationRow,
+  type SymbolDirectoryRow,
 } from './db.ts';
 
 /**
  * The one place in the codebase that talks to TradingView.
  *
  * It runs in a background worker on a fixed cadence, never on a user request. Everything it fetches
- * is a fundamental or classification field -- figures that cannot be derived from OHLC, which is why
- * they still have an external source while every price, volume and technical value now comes from
- * the local candle lake.
+ * is a fundamental, classification or fund NAV field -- figures that cannot be derived from OHLC,
+ * which is why they still have an external source while every price, volume and technical value
+ * now comes from the local candle lake.
  */
 const SCAN_URL = 'https://scanner.tradingview.com/america/scan';
 
@@ -245,9 +246,21 @@ export const fetchFundamentals = async (timeoutMs: number): Promise<Fundamentals
 };
 
 /**
- * Identity-only columns for the searchable symbol directory. Deliberately far narrower than
+ * Columns for the searchable symbol directory. Deliberately far narrower than
  * `FUNDAMENTAL_COLUMNS`: search needs a ticker, a name, somewhere to show, a logo and one number to
  * rank by. Everything else would be a second, drifting copy of the fundamentals snapshot.
+ *
+ * The one addition beyond identity is a fund's NAV total return per period, for the details pane's
+ * "Returns" Total toggle. It is NAV based with distributions reinvested, so no OHLC series can
+ * reproduce it, and it is published for funds only -- which this pass already covers and the
+ * stock-only fundamentals snapshot does not. It rides this 6h pass rather than the 48h
+ * classification pass because the figures move every trading day, and in this request rather than
+ * a fund-only second one because it cost about 1.4x the response size when added.
+ *
+ * `typespecs` is the instrument subtype, and it is what decides Performance vs Returns in the
+ * details pane: `type = 'fund'` alone also covers closed-end funds, unit trusts and a REIT, so
+ * TradingView's own ETF rule reads `type` and `typespecs` together. It is appended last so the
+ * index of every earlier column stays put.
  */
 export const SYMBOL_DIRECTORY_COLUMNS = [
   'name',
@@ -258,6 +271,13 @@ export const SYMBOL_DIRECTORY_COLUMNS = [
   'country',
   'logoid',
   'market_cap_basic',
+  'nav_total_return.1M',
+  'nav_total_return.3M',
+  'nav_total_return.YTD',
+  'nav_total_return.1Y',
+  'nav_total_return.3Y',
+  'nav_total_return.5Y',
+  'typespecs',
 ] as const;
 
 type SymbolDirectoryColumn = (typeof SYMBOL_DIRECTORY_COLUMNS)[number];
@@ -272,6 +292,17 @@ const DIRECTORY_COLUMN_INDEX = new Map<SymbolDirectoryColumn, number>(
  * and would hide every ETF, including SPY and QQQ.
  */
 const DIRECTORY_TYPES = ['stock', 'fund', 'dr'] as const;
+
+/**
+ * The subtype tokens, e.g. `['etf']`, `['closedend']`, `['common']`. Depositary receipts come back
+ * as `['']`, so blanks are dropped and they read as `[]`. A token holding a comma is dropped too:
+ * the upsert sends each row's list as one comma-joined string, and a comma inside a token would
+ * split it in two. None has one today.
+ */
+const typespecsValue = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.map(textValue).filter((token) => token.length > 0 && !token.includes(','))
+    : [];
 
 export const normalizeSymbolDirectoryPayload = (payload: unknown): SymbolDirectoryRow[] => {
   if (!isRecord(payload) || !Array.isArray(payload.data)) {
@@ -298,12 +329,16 @@ export const normalizeSymbolDirectoryPayload = (payload: unknown): SymbolDirecto
       name: textValue(field('description')) || symbol,
       exchange: textValue(field('exchange')),
       instrumentType,
+      typespecs: typespecsValue(field('typespecs')),
       currency: textValue(field('currency')) || 'USD',
       country: textValue(field('country')) || null,
       iconUrl: /^[a-z0-9/_-]+$/i.test(logoId)
         ? `https://s3-symbol-logo.tradingview.com/${logoId}--big.svg`
         : null,
       marketCap: numberValue(field('market_cap_basic')) ?? null,
+      navTotalReturn: readNavTotalReturn(
+        (period) => numberValue(field(`nav_total_return.${period}`)) ?? null,
+      ),
     });
   }
 

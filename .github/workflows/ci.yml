@@ -278,6 +278,7 @@ jobs:
       SCANNER_SNR_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_snr_test
       SCANNER_API_POOL_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_api_pool_test
       SCANNER_FUNDAMENTALS_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_fundamentals_test
+      SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_symbol_directory_test
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -307,7 +308,7 @@ jobs:
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create role $role nologin"
         done
-        for database in scanner_trendline_test scanner_queue_test scanner_snapshot_test scanner_extremes_test scanner_snr_test scanner_api_pool_test scanner_fundamentals_test; do
+        for database in scanner_trendline_test scanner_queue_test scanner_snapshot_test scanner_extremes_test scanner_snr_test scanner_api_pool_test scanner_fundamentals_test scanner_symbol_directory_test; do
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create database $database"
         done
@@ -406,6 +407,8 @@ jobs:
         npm run test:chart-auto-trend-line-settings &&
         npm run test:auth-middleware &&
         npm run test:multi-asset-venues &&
+        npm run test:asset-details &&
+        npm run test:widgetbar-performance-format &&
         npm run test:crypto-cjk-symbols &&
         npx tsc -p tsconfig.json --noEmit --pretty false
 
@@ -413,15 +416,40 @@ jobs:
     # `mobile` job gives: `playwright install --with-deps` needs sudo, which the `gha` account
     # does not have. Same image, tag and digest, because app/procharts/package-lock.json pins
     # @playwright/test to that same 1.60.0; bump both together. The node_modules from `npm ci`
-    # above is used as mounted (runner and image are both Linux x64). The config's webServer
-    # probes `/`, so `next dev`'s cold compile of the chart page lands inside its 120s start
-    # timeout rather than inside a test.
+    # above is used as mounted (runner and image are both Linux x64).
+    #
+    # `E2E_NEXT_SERVER=production` makes the config's webServer build the app and serve it with
+    # `next start` instead of `next dev` (see app/procharts/playwright.config.ts). Under
+    # `next dev` the container held 2.1-2.3 GiB for the whole spec and dockerd 0.97 GiB after
+    # pulling this image, and the 3.76 GiB guest fell to 8 MiB available (run 36383295194).
+    # The build runs before Chromium starts, and the tests then run against a small server.
+    # A failed Google Fonts download fails `next build` (next dev falls back), as it already
+    # does in `app-image`.
+    #
+    # `--oom-score-adj=1000` makes this container's processes the kernel's first OOM victims.
+    # The runner starts every step at 500 and the container at 0, so on 2026-09-27 two OOMs
+    # on the runner guest killed this step's 8 MB `docker` client first. That freed nothing,
+    # and the container kept running after the step had failed. At 1000 the kernel kills the
+    # container's largest process instead: the `next build` worker during the build (which then
+    # fails the step as "Process from config.webServer was not able to start", exit 1, not 137),
+    # or `next start` or Chromium during the tests. The client stays attached until the
+    # container has exited and been removed. Chromium can no longer move its renderers down to
+    # 200/300 (an unprivileged process cannot go below the value it started with); it logs the
+    # EACCES and carries on. See "Restart and OOM policy" in infra/github-runner/README.md.
+    #
+    # memory-report.sh samples the guest and this container from outside every 2s and prints
+    # the lowest MemAvailable, dockerd's largest RSS, the container's largest anonymous memory
+    # and the guest's OOM kills during the step, whether or not anything was killed.
     - name: Run the stale-chip end-to-end spec
       run: |
+        bash infra/github-runner/memory-report.sh "$RUNNER_TEMP/stale-chip.cid" \
         docker run --rm \
+          --cidfile "$RUNNER_TEMP/stale-chip.cid" \
           --user "$(id -u):$(id -g)" \
           --ipc=host \
+          --oom-score-adj=1000 \
           --env CI=true \
+          --env E2E_NEXT_SERVER=production \
           --env HOME=/tmp \
           --volume "$PWD:/workspace" \
           --workdir /workspace/app/procharts \
@@ -665,12 +693,15 @@ jobs:
     # container is not otherwise privileged. `--ipc=host` is Chromium's documented
     # requirement -- Docker's default 64 MB /dev/shm crashes tabs under load. The
     # node_modules installed by the step above is used as mounted; the runner and the
-    # container are both Linux x64, so one install serves both.
+    # container are both Linux x64, so one install serves both. `--oom-score-adj=1000`
+    # makes an OOM kill `expo start` or Chromium rather than this step's `docker` client;
+    # the admin-security job's stale-chip step explains why.
     - name: Run mobile end-to-end specs
       run: |
         docker run --rm \
           --user "$(id -u):$(id -g)" \
           --ipc=host \
+          --oom-score-adj=1000 \
           --env CI=true \
           --env HOME=/tmp \
           --volume "$PWD:/workspace" \

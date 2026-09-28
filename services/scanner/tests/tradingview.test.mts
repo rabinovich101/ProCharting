@@ -177,14 +177,23 @@ const buildDirectoryRow = (overrides: Record<string, unknown>) => {
   return { s: 'NASDAQ:TEST', d: fields };
 };
 
-test('the directory asks only for what search renders and ranks', () => {
-  // A wider column set would make this a second, drifting copy of the fundamentals snapshot.
-  for (const column of ['sector', 'indexes', 'price_earnings_ttm', 'close', 'volume']) {
+test('the directory asks only for what search renders and ranks, plus fund details', () => {
+  // A wider column set would make this a second, drifting copy of the fundamentals snapshot. Price
+  // performance (`Perf.*`) is derivable from the lake's daily bars, so it is not asked for here.
+  const priceColumns = ['close', 'volume', 'Perf.W', 'Perf.Y'];
+  for (const column of ['sector', 'indexes', 'price_earnings_ttm', ...priceColumns]) {
     assert.equal(directoryAt(column), -1, `${column} must not be fetched for the directory`);
   }
   for (const column of ['name', 'description', 'type', 'exchange', 'logoid', 'market_cap_basic']) {
     assert.ok(directoryAt(column) >= 0, `${column} is required`);
   }
+  // NAV total return is the one figure no bar series can produce.
+  for (const period of ['1M', '3M', 'YTD', '1Y', '3Y', '5Y']) {
+    const column = `nav_total_return.${period}`;
+    assert.ok(directoryAt(column) >= 0, `${column} is required`);
+  }
+  // `type = 'fund'` alone cannot tell an ETF from a closed-end fund; TradingView's rule needs both.
+  assert.ok(directoryAt('typespecs') >= 0, 'typespecs is required');
 });
 
 test('the directory carries funds, which is why it is not the fundamentals snapshot', () => {
@@ -199,8 +208,20 @@ test('the directory carries funds, which is why it is not the fundamentals snaps
         country: 'United States',
         logoid: 'spdr-s-p-500-etf-trust',
         market_cap_basic: 600_000_000_000,
+        typespecs: ['etf'],
+        'nav_total_return.1M': 0.2582933452499656,
+        'nav_total_return.3M': 5.552904425875289,
+        'nav_total_return.YTD': 14.017481078504973,
+        'nav_total_return.1Y': 18.51069111545021,
+        'nav_total_return.3Y': 87.79540650243472,
+        'nav_total_return.5Y': 85.83402014829666,
       }),
-      buildDirectoryRow({ name: 'BRK.B', description: 'BERKSHIRE HATHAWAY', type: 'dr' }),
+      buildDirectoryRow({
+        name: 'BRK.B',
+        description: 'BERKSHIRE HATHAWAY',
+        type: 'dr',
+        typespecs: [''],
+      }),
       buildDirectoryRow({ name: 'IDX', description: 'An index', type: 'index' }),
       buildDirectoryRow({ name: 'BAD/SYMBOL', description: 'Rejected', type: 'stock' }),
     ],
@@ -216,11 +237,139 @@ test('the directory carries funds, which is why it is not the fundamentals snaps
     name: 'SPDR S&P 500 ETF TRUST',
     exchange: 'AMEX',
     instrumentType: 'fund',
+    typespecs: ['etf'],
     currency: 'USD',
     country: 'United States',
     iconUrl: 'https://s3-symbol-logo.tradingview.com/spdr-s-p-500-etf-trust--big.svg',
     marketCap: 600_000_000_000,
+    // Raw floats, as TradingView's scanner sent them for SPY on 2026-09-27; the UI rounds.
+    navTotalReturn: {
+      '1M': 0.2582933452499656,
+      '3M': 5.552904425875289,
+      YTD: 14.017481078504973,
+      '1Y': 18.51069111545021,
+      '3Y': 87.79540650243472,
+      '5Y': 85.83402014829666,
+    },
   });
+  assert.equal(rows[1]?.navTotalReturn, null, 'a depositary receipt has no NAV series');
+  assert.deepEqual(rows[1]?.typespecs, [], "a depositary receipt's [''] reads as no tokens");
+});
+
+test('typespecs keep the subtype tokens and drop what the writer cannot carry', () => {
+  // Shapes the America scan sends: an ETF, a closed-end fund, a common stock, a depositary receipt.
+  const rows = normalizeSymbolDirectoryPayload({
+    data: [
+      buildDirectoryRow({ name: 'QQQ', type: 'fund', typespecs: ['etf'] }),
+      buildDirectoryRow({ name: 'PDI', type: 'fund', typespecs: ['closedend'] }),
+      buildDirectoryRow({ name: 'AAPL', type: 'stock', typespecs: ['common'] }),
+      buildDirectoryRow({ name: 'TSM', type: 'dr', typespecs: [''] }),
+      // Not sent today; each must still read as a clean list.
+      buildDirectoryRow({ name: 'MISSING', type: 'stock' }),
+      buildDirectoryRow({ name: 'SCALAR', type: 'fund', typespecs: 'etf' }),
+      buildDirectoryRow({
+        name: 'MIXED',
+        type: 'fund',
+        typespecs: [' etf ', '', '  ', 7, null, 'a,b', 'mutual'],
+      }),
+    ],
+  });
+  assert.deepEqual(
+    rows.map((row) => [row.symbol, row.typespecs]),
+    [
+      ['QQQ', ['etf']],
+      ['PDI', ['closedend']],
+      ['AAPL', ['common']],
+      ['TSM', []],
+      ['MISSING', []],
+      ['SCALAR', []],
+      // The upsert joins each list with commas, so a token holding one would come back as two.
+      ['MIXED', ['etf', 'mutual']],
+    ],
+  );
+});
+
+test('a fund with some blank periods keeps them as nulls', () => {
+  // A fund younger than three years has no 3Y or 5Y figure; the periods it has still render.
+  const [row] = normalizeSymbolDirectoryPayload({
+    data: [
+      buildDirectoryRow({
+        name: 'YOUNG',
+        description: 'A young ETF',
+        type: 'fund',
+        'nav_total_return.1M': -3.0313992544126496,
+        'nav_total_return.3M': 4.5,
+        'nav_total_return.YTD': 0,
+        'nav_total_return.1Y': 12,
+      }),
+    ],
+  });
+  assert.deepEqual(row?.navTotalReturn, {
+    '1M': -3.0313992544126496,
+    '3M': 4.5,
+    YTD: 0,
+    '1Y': 12,
+    '3Y': null,
+    '5Y': null,
+  });
+});
+
+test('a row with no NAV figure carries null rather than six nulls', () => {
+  // Every stock, and funds such as CHIP that TradingView publishes no NAV series for. Null is what
+  // hides the details pane's Total toggle, and what keeps the row out of the stored column.
+  const rows = normalizeSymbolDirectoryPayload({
+    data: [
+      buildDirectoryRow({ name: 'AAPL', description: 'Apple Inc.', type: 'stock' }),
+      buildDirectoryRow({ name: 'CHIP', description: 'REX AI Chipmaking ETF', type: 'fund' }),
+    ],
+  });
+  assert.deepEqual(
+    rows.map((row) => [row.symbol, row.navTotalReturn]),
+    [
+      ['AAPL', null],
+      ['CHIP', null],
+    ],
+  );
+});
+
+test('NAV values go through the same numeric guard as every other provider number', () => {
+  const [row] = normalizeSymbolDirectoryPayload({
+    data: [
+      buildDirectoryRow({
+        name: 'ODD',
+        description: 'Odd payload',
+        type: 'fund',
+        'nav_total_return.1M': '12.5',
+        'nav_total_return.3M': 'n/a',
+        'nav_total_return.YTD': 'Infinity',
+        'nav_total_return.1Y': '',
+        'nav_total_return.3Y': { value: 1 },
+        'nav_total_return.5Y': null,
+      }),
+    ],
+  });
+  // A numeric string is a number, as it is for market cap; anything non-finite is blank.
+  assert.deepEqual(row?.navTotalReturn, {
+    '1M': 12.5,
+    '3M': null,
+    YTD: null,
+    '1Y': null,
+    '3Y': null,
+    '5Y': null,
+  });
+  const junk = normalizeSymbolDirectoryPayload({
+    data: [
+      buildDirectoryRow({
+        name: 'JUNK',
+        description: 'Nothing usable',
+        type: 'fund',
+        'nav_total_return.1M': 'n/a',
+        'nav_total_return.1Y': 'NaN',
+        'nav_total_return.5Y': '-Infinity',
+      }),
+    ],
+  });
+  assert.equal(junk[0]?.navTotalReturn, null, 'no usable period means no returns at all');
 });
 
 test('a duplicated ticker keeps its most prominent listing', () => {

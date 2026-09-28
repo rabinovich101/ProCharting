@@ -13883,3 +13883,1127 @@ What #525 still adds:
 
 Checks after the merge: `test:asset-details` 1/1 and 17/17, `tsc --noEmit` clean, and
 `playwright test tests/e2e/stock-symbols.spec.ts` 18/18.
+
+# CI runner: keep the listener through a job OOM and restart it on failure (2026-09-27)
+
+## Ask
+
+The `procharts-ci` runner (Proxmox VM 104) was OOM-killed at 15:38 UTC and its unit stayed
+`failed (Result: oom-kill)` for four hours (`Restart=no`, `OOMPolicy=stop`). Add a tracked
+drop-in with `Restart=on-failure`, a `RestartSec`, and an `OOMPolicy` decision, installed by
+`infra/github-runner/install-cleanup.sh`, with test coverage. Find what used the memory and
+recommend more RAM or build limits. Update the runner README and the feature map. Install on
+VM 104 only with approval.
+
+## Checklist
+
+- [x] Kernel OOM table and unit journal on VM 104; match the job with `gh run list`/jobs API
+- [x] Proxmox host memory, VM balloon state, auto-balloon target
+- [x] `infra/github-runner/30-restart.conf` + installer (install and back up)
+- [x] `scripts/tests/github-runner-cleanup.test.sh` covers the drop-in, installer wiring, and
+      `systemd-analyze verify` of both drop-ins
+- [x] Behavior under real systemd 255 (container, PID 1)
+- [x] Measure the e2e step's memory
+- [x] README, ARCHITECTURE.md, `verify-procharting/features/github-actions.md` + index row
+- [x] Commit, push, PR #533 (merge is the user's)
+- [x] Install on VM 104 (approved), read-only verification, restart proof (approved), remove staging copy
+
+## Review
+
+**What happened.** Run 36329561876 (PR #525, `claude/optimistic-bell-294fdf`): `app-image`
+ended 15:33:31, `admin-security` started 15:33:34. Its "Run the stale-chip end-to-end spec" step
+pulled the Playwright image (15:35:50-15:36:54) and started the container at 15:36:55. At 15:38:26 a
+global OOM fired. The guest has 3.76 GiB managed (the balloon holds 4.24 GiB of the 8 GiB), no swap.
+Resident at the first kill: `next dev` 1.41 GiB, `dockerd` 0.94 GiB, Playwright runner/worker and
+`next dev` parent 0.57 GiB, Chromium 0.24 GiB, runner 0.17 GiB. Kill order: the step's `docker`
+CLI client (8.7 MB, `oom_score_adj=500`), then `bash` (adj 500), then `next-server` (1.48 GB).
+The first two freed nothing but sat in the runner unit's cgroup, so `OOMPolicy=stop` stopped the
+unit: `Failed with result 'oom-kill'`, and the job was lost. It is the only OOM in the journal
+(from 2026-08-31). The step arrived on 2026-09-26 (#512) and had passed 15 times on this runner.
+The PR #525 diff is small TypeScript and not the spec CI runs.
+
+**Why OOMPolicy=continue.** The runner sets `oom_score_adj=500` on job processes so the kernel
+kills them before the runner. Those processes live in the runner unit's cgroup, so under `stop`
+any global OOM takes the listener down. `continue` fails just the step (exit 137) and lets
+the job-completed cleanup run. `kill` sets `memory.oom.group` and kills the listener too.
+`Restart=on-failure` + `RestartSec=30s` covers a dead `runsvc.sh`/node or a failed start.
+`TimeoutStartSec=200s` was added because each (re)start runs the 20-ci-cleanup ExecStartPre,
+bounded at 190s, while the unit's default start timeout is 90s. Without it, a slow cleanup
+would fail the start and loop. Clean exits (deregistration, session conflict, 10 retryable
+listener failures) and `systemctl stop` stay final.
+
+**Tests.** `bash scripts/tests/github-runner-cleanup.test.sh` passes on macOS (systemd part prints
+SKIP) and on Ubuntu 24.04 / systemd 255.4-1ubuntu8.17 as a non-root `gha` user. 16 distinct mutations
+were all caught, among them:
+- OOMPolicy stop/kill, Restart=no, RestartSec 5s, a later override
+- an empty `ExecStartPre=`
+- TimeoutStartSec 90s, missing, `5min`, or a later override
+- an unknown key or section, parsed by `systemd-analyze`
+- the cleanup ExecStartPre removed
+- the install or backup line removed
+
+**Behavior (systemd 255 as PID 1 in a container, fixture shaped like runsvc.sh, KillMode=process).**
+Without the drop-in, OOM-killing an adj-500 process in the unit's cgroup gives
+`Failed with result 'oom-kill'` and the unit stays failed. That is the incident. With it, the unit logs
+"A process of this unit has been killed by the OOM killer" and stays active with the same main
+PID. `systemctl kill -s SIGKILL` gives `auto-restart`, a restart 30s later, `NRestarts=1`, and the
+ExecStartPre stand-in ran again. `systemctl stop` stays stopped.
+
+**Capacity recommendation.** More headroom, not a limit. Locally, the same Playwright image on
+4 CPUs holds 2.25 GiB anon for the whole spec (8 passed). The kernel's table had the same processes
+at 2.24 GiB, so the step was at its normal size. A `--memory` cap would not have prevented the
+OOM. What swung was `dockerd`: 0.94 GiB at the kill, about 0.41 GiB afterwards. The "8 GB max"
+never arrives: Proxmox 9.1.1 `pvestatd` grows balloons only below the node's 80%
+`ballooning-target`, and the host is at about 85% (26.6 of 31.2 GiB, 639 MB of host swap in use).
+VM 102 (production) is fixed at 18 GB and uses 16.5 GB. VM 101 (thefiscalwire) is fixed at 6 GB
+and reports 3.3 GB free.
+
+Options, for the user to choose:
+1. Raise VM 104's balloon floor to 6 GB and give VM 101 a floor (e.g. 3 GB) so the host can
+   reclaim from it.
+2. As a stop-gap without host RAM, a 2 GB swap file in VM 104 (29 GB of disk free).
+
+**Browser check.** No app route changed. As `verify-procharting/features/github-actions.md` step 5
+expects, the Actions run page opened signed-out in the in-app browser returns HTTP 404 (private
+repository), so browser evidence cannot show runner behavior. The proof is the systemd run above,
+the kernel/unit journals on VM 104, and the `gh` API.
+
+**Install (2026-09-27 20:49 UTC, approved).** The live cleanup scripts, `20-ci-cleanup.conf`
+and the cleanup service/timer were already byte-identical to the tracked files, so the only change
+was the new drop-in. The files were staged in `~/procharts-ci-install-f28a817a` and checksummed.
+A transient root unit waited for no `Runner.Worker` and then ran `install-cleanup.sh`, so the SSH
+session could not interrupt it. It ran at 20:49:12 and backed up to
+`/var/backups/procharts-ci-cleanup/20260927T204912Z`. It printed `OOMPolicy=continue`,
+`Restart=on-failure`, `RestartUSec=30s` and `TimeoutStartUSec=3min 20s`.
+
+**Second OOM.** The idle gap it caught was not a normal one. At 20:48:45 the kernel OOM-killed
+the stale-chip step's `docker` client (`oom_score_adj=500`) in job 108696665048 (run 36335345244,
+PR #527, already merged). The old `OOMPolicy=stop` then shut the runner down (`oom-kill` at
+20:49:13). The installer started it 2 s later with the new policy. This time the container held
+2.52 GiB (`next dev` 1.69 GiB) and `dockerd` 0.68 GiB. The container lived until 20:49:14, 27 s
+after its step failed.
+
+**Read-only verification (workflow, 4 agents).** All four lenses passed:
+- **Config.** Hashes and modes match; `NeedDaemonReload=no`; no other drop-ins or manager
+  defaults override; `systemd-analyze verify` is clean.
+- **Runtime.** The first two jobs after the install succeeded, and their "Complete runner" hook
+  succeeded. That included an `admin-security` whose stale-chip step passed at 20:58. No OOM
+  since.
+- **Regression.** Hook line, timer, lock directory and backup contents check out, and
+  `procharts-vm` is untouched.
+- **Adversarial.** Four concerns taken into the README:
+  - an OOM that kills only the `docker` client leaves the container running into the next
+    job, because `cleanup.sh` keeps running containers;
+  - listener exit 1 is also a clean, final exit;
+  - a failing cleanup restarts every 30 s without escalation;
+  - a rollback must delete `30-restart.conf`.
+
+It also found a stale `/usr/local/sbin/procharts-ci-cleanup` from 2026-08-31 that nothing
+references. It predates this work and was left alone.
+
+**Restart proof (approved).** A transient unit waited for an idle runner and at 21:10:12 ran
+`systemctl kill -s SIGKILL` on the unit (runsvc.sh, node, Runner.Listener; no job running).
+Timeline:
+- `Failed with result 'signal'`.
+- 21:10:42: restart scheduled (counter 1) and the ExecStartPre cleanup reran.
+- 21:10:43: started.
+- Session conflict at 21:10:47, 21:11:19 and 21:11:52.
+- 21:12:25: `Runner reconnected` and `Listening for Jobs`.
+- 21:12:27: next job.
+
+Offline 2 min 12 s, `NRestarts=1`, and the old PIDs are gone. The runner's diag logs show the
+same conflict after the 2026-09-19/20 listener crashes, cleared in 1.5 to 3.3 min. The listener
+gives up after 4 min with a clean exit, which `Restart=on-failure` does not repeat. That case is
+now in the README.
+
+**Cleanup.** The staging copy on VM 104 was removed. The transient install and proof units
+collected themselves, and there are no failed units.
+
+**Open for the user.**
+- Capacity: raise the balloon floor to 6 GB plus a floor for VM 101, or add a 2 GB swap file in
+  VM 104.
+- Steer OOM kills at the e2e container (`docker run --oom-score-adj`), so a kill frees real memory
+  and does not orphan the container. That is a separate change to `ci.yml`.
+
+# CI runner: an OOM kills the e2e container, not the step's `docker` client (2026-09-28)
+
+## Ask
+
+Both OOMs on `procharts-ci` (VM 104) on 2026-09-27 killed the stale-chip step's 8 MB `docker`
+client first. The runner starts step processes at `oom_score_adj=500` and Docker starts the
+container's at 0. Killing the client freed nothing, failed the step with 137, and left the
+container running into the next job (27 s at 20:48). Make the container's processes the first
+victims, and check the `mobile` job. Verify: the flag works for the non-root `gha`, Chromium's own
+`oom_score_adj` writes survive a base of 1000, a controlled OOM kills the container and not the
+client (never on VM 104 or VM 102), and CI still passes. This is the open `ci.yml` item from #533.
+
+## Plan
+
+- [x] Branch from #533's head (`0aaafb97`), which has the README section and drop-in that `main`
+  lacks. Open the PR against `main`: `ci.yml` only runs for PRs into `main`, so a PR based on
+  #533's branch would get no CI.
+- [x] `--oom-score-adj=1000` on the two Playwright `docker run`s in `ci.yml` (`admin-security`
+  stale-chip spec, `mobile` specs). No other step runs a large container on `procharts-ci`:
+  `publish-kubernetes-images.yml`'s `docker run` is on `ubuntu-latest`, and the `app-image`
+  contract checks and the `python-runner` smoke container are small or capped at 128m.
+- [x] Read VM 104 (read-only): kernel 6.8.0-139-generic, `docker.io` 29.1.3, containerd 2.2.1,
+  runc 1.3.4, rootful, no `daemon.json`, socket `root:docker 660`, `gha` uid 1001 in `docker`.
+  `dockerd` -500, `containerd` -999; the highest value on the idle guest is 100 (`systemd --user`).
+- [x] Lab runs on 2026-09-27 (UTC), two passing and two under memory pressure (below).
+- [x] actionlint 1.7.12 (with shellcheck): 0 findings before and after the edit.
+- [x] README "Which process an OOM kills", ARCHITECTURE.md runner section, feature map item 5.
+- [x] CI on VM 104: `admin-security` and `mobile` pass; container `oom_score_adj` read during the
+  step.
+
+## Review
+
+**Why 1000.** The kernel scores a candidate as its RSS, swap and page tables plus
+`oom_score_adj` thousandths of total memory (RAM plus swap; VM 104 has no swap). On 3.76 GiB the
+client's 500 is worth 1.88 GiB, more than `next dev` at 1.4 to 1.7 GiB. At 1000 every container
+process outranks every other process on the guest, and the largest one goes first. `--memory` is
+not the tool here, for the reason #533 recorded: a cap at the step's own size fails the runs where
+it grows.
+
+**Non-root `gha`.** `dockerd` writes the value through runc as root, so the client's uid does not
+matter. The lab ran the step as a non-root `docker`-group user.
+
+**Chromium.** runc writes 1000 with `CAP_SYS_RESOURCE`, which also sets the process's
+`oom_score_adj_min` to 1000. The container runs `--user` without that capability, so Chromium's
+writes of 200 and 300 to its renderers fail with EACCES. Chromium logs
+`zygote_host_impl_linux.cc:279] Failed to adjust OOM score of renderer with pid N: Permission
+denied (13)` and carries on; the spec passes and the renderers stay at 1000.
+
+**Lab.** `docker:29.1-dind` (Docker 29.1.5, containerd 2.2.0, runc 1.3.4), privileged, on Docker
+Desktop's arm64 kernel 7.0.12, 4 CPUs (`--cpuset-cpus 0-3`), 3000 MiB with swap disabled. So the
+OOM is a memory-cgroup OOM inside the lab, never a global one in Docker Desktop's VM, where the
+local Supabase stack runs. A memcg OOM scores candidates with the same `oom_badness`, the limit in
+place of total memory. Inside: `gha` uid 1001 in `docker`, `dockerd` and `containerd` at -500, the
+step script identical to the `ci.yml` step, started at 500. `node_modules` came from `npm ci` in
+`node:22-bookworm` on a volume holding `git archive HEAD`. A sampler read every process's
+`oom_score_adj` and RSS each second, and a watcher timestamped `oom_kill` in `memory.events`. For
+the pressure runs, 800 MiB of tmpfs that no process owns stood in for `dockerd`'s 0.7 to 0.9 GiB
+at the production kills.
+
+| Run | Result |
+| --- | --- |
+| P0: no flag | 8 passed (30.4 s). Container processes 0, renderers 200 and 300, no EACCES. |
+| P: flag | 8 passed (29.9 s). `next-server` (peak 1407 MiB), Playwright runner and every `headless_shell` at 1000; step `bash` and `docker` 500; nine EACCES lines, one per renderer. |
+| B0: no flag, 800 MiB | First kill `(docker) anon-rss:8252kB oom_score_adj:500`. The client exited 137 at +250.7 s and the container ran on for 118.3 s. 114 s after the client, the kernel killed `next-server` (1.31 GiB, 0) and a renderer (300). This matches the 15:38 incident. |
+| B1: flag, 800 MiB | One kill `(next-server) anon-rss:1361160kB oom_score_adj:1000`. The table listed every container process at 1000, `bash`/`docker` at 500 and the daemons at -500. The client exited 1 3.4 s after the kill, with the container already removed. |
+
+In B0, at 3000 MiB the client scored about 390k pages and `next-server` about 347k, the same
+ordering as production. After `next-server` died in B1, every remaining test failed at once on the
+dead web server, so the container ended within 3.4 s. If Chromium were the victim instead,
+Playwright would relaunch it and finish the spec, and the attached client would wait for that too.
+
+**Lab gotcha.** `echo 500 > /proc/self/oom_score_adj` in bash prints `write error: Invalid
+argument` but still sets 500: the newline arrives as a second write, which the kernel rejects.
+Use `printf 500`.
+
+**CI on VM 104 (PR #535, run 36359285486).** All 11 checks passed. The stale-chip step printed
+`8 passed (1.3m)` and the mobile step `40 passed (1.1m)`, both with `--oom-score-adj=1000` in the
+command. Both jobs' "Complete runner" cleanup succeeded. A read-only watcher on VM 104 (`runner`,
+reading `/proc/<pid>/oom_score_adj` every 2 s) recorded every `gha` process during both steps:
+
+| Step | 1000 | 500 | 0 |
+| --- | --- | --- | --- |
+| mobile (2026-09-27 23:39 UTC) | Playwright runner (`MainThread`, peak 1027 MiB), `sh`, `dotslash`, Metro (`React Native De`), `chrome-headless` | step `bash`, `docker` | `runsvc.sh`, `node`, `Runner.Listener`, `Runner.Worker` |
+| stale-chip (23:57 UTC) | `next-server` (peak 1356 MiB), Playwright runner (`MainThread`), `sh`, `chrome-headless` | step `bash`, `docker` | the same four runner processes |
+
+So the value takes effect for the non-root `gha` on the real runner.
+
+**Cleanup.** Removed the lab container, both volumes (`oomlab-ws`, `oomlab-docker`) and the
+`docker:29.1-dind`, `rhysd/actionlint` and `alpine` images I pulled; the watcher left nothing on
+VM 104.
+
+**Not changed.** This adds no memory; an OOM still fails the step. The capacity decision (a 6 GB
+balloon floor, or a swap file in the guest) stays with the user.
+
+# CI: the stale-chip e2e runs against a production build (2026-09-28)
+
+The `admin-security` stale-chip step (`tests/e2e/pane-stale.spec.ts` in the Playwright image) was
+exhausting VM 104 (3.76 GiB, no swap): OOM kills on 2026-09-27 and 2026-09-28, and test-1 timeouts
+on PRs whose diff could not reach the spec (#525). Stacked on #535 → #533.
+
+## Checklist
+
+- [x] Measure the step in a local lab (pinned Playwright image, container cgroup sampled every 1 s)
+- [x] Find what holds the memory: `next dev`'s resident compiler; `next build` without the build worker
+- [x] Rule out heap caps, `webpackMemoryOptimizations`, skipping the type check, Turbopack dev, `MALLOC_ARENA_MAX`
+- [x] `E2E_NEXT_SERVER=production` in `playwright.config.ts`: `next build --no-lint && exec next start`
+- [x] `NEXT_WEBPACK_BUILD_WORKER=1` gate in `next.config.ts` (production builds unchanged)
+- [x] Compare build output with and without the worker
+- [x] `infra/github-runner/memory-report.sh` around the CI step
+- [x] Real-CI before (run 36383295194, `next dev`) and after runs on VM 104
+- [x] Adversarial review (18 read-only agents; 10 of 14 findings survived, all addressed)
+- [x] Runner README, ARCHITECTURE.md, verify-procharting github-actions map
+
+## Review
+
+**What held the memory.** Under `next dev` the dev server compiles the chart page on the first
+request and keeps its compiler resident for the whole spec. On VM 104 (run 36383295194) the
+container held 2.1-2.3 GiB (`next-server` 1.2-1.4 GiB, Chromium about 0.3, the Playwright processes
+about 0.5), and dockerd grew from 0.40 to 0.97 GiB while pulling the 2.7 GB Playwright image, which
+it pulls in every job because `cleanup.sh` prunes images. MemAvailable fell to 8 MiB. Nothing was
+killed that time; the guest thrashed its page cache, and tests 1 and 8 timed out.
+
+**Change.**
+- `playwright.config.ts`: `E2E_NEXT_SERVER=production` swaps the webServer to
+  `next build --no-lint && exec next start` (timeout 360 s; the x64 build takes about 2 min).
+  Local runs keep `next dev`.
+- `next.config.ts`: `experimental.webpackBuildWorker` is on when `NEXT_WEBPACK_BUILD_WORKER=1`,
+  which the e2e webServer sets. nextra adds a custom `webpack` hook, and Next then compiles in the
+  build's main process and keeps that memory through the type check. The lab build peaked at
+  2886-2973 MiB without the worker and 1499-1684 MiB with it. Unset, the value stays `undefined`,
+  so the Dockerfile and deploy builds are unchanged. With and without the worker the server output
+  differs only in the per-build salted server-action ids (and the chunk and module ids derived from
+  them); every other server chunk is byte-identical.
+- `ci.yml`: the step sets `E2E_NEXT_SERVER=production` and runs inside `memory-report.sh`.
+- `infra/github-runner/memory-report.sh`: samples MemAvailable, dockerd's RSS and the container
+  cgroup's anonymous memory with its processes every 2 s from outside the container, and prints a
+  timeline and summary when the step ends. The OOM count comes from `/proc/vmstat` before and after,
+  because a kill during the build ends the container and `--rm` removes its cgroup first.
+
+**Lab (arm64 Docker Desktop).** With a 4-CPU quota the step's peak fell from 2313 to 1598 MiB and
+the tests ran at about 0.8 GiB. With 4 pinned CPUs the build's compile worker reached 2136 MiB and
+the two peaks nearly met (2398 vs 2343 MiB); the quota numbers match VM 104's recorded `next dev`.
+Under a 2000 MiB container cap `next dev` lost `next-server` to the OOM killer and 8/8 tests failed;
+the production step passed 8/8. `NODE_OPTIONS=--max-old-space-size=1024` did not lower the compile
+worker (over 1 GiB of it is native), and neither did `webpackMemoryOptimizations`, skipping the type
+check, `next dev --turbopack` (2167 MiB) or `MALLOC_ARENA_MAX=2`.
+
+**Verification.**
+- `E2E_NEXT_SERVER=production playwright test tests/e2e/pane-stale.spec.ts` on macOS: 8 passed;
+  `useBuildWorker: "true"` in the build diagnostics. Default mode: 8 passed on `next dev`.
+- Lab, the exact CI command through `memory-report.sh`: 8 passed. A capped `next dev` run reported
+  "OOM kills on the runner during this step: 1".
+- `tsc --noEmit`, actionlint 1.7 (with shellcheck) and shellcheck: clean.
+- VM 104, same day: run 36383295194 (`next dev`, before) against run 36388211852 (production
+  server, after). Lowest MemAvailable 8 → 390 MiB; container peak 2295 → 1742 MiB, now during
+  the build (compile worker 1571 MiB) instead of throughout the tests (0.5-0.7 GiB now); tests
+  6 passed + 2 timed out → 8 passed (test 1 5.0 s); step 230 → 204 s; OOM kills 0 in both. dockerd
+  grew by about 0.36-0.56 GiB during the image pull in both runs.
+
+**Not changed.** This does not add memory to VM 104; the balloon floor or swap decision stays open.
+The per-job pull of the Playwright image, and dockerd's growth during it, are a separate lever in
+`cleanup.sh`.
+
+# CI runner: keep the Playwright image across jobs (2026-09-28)
+
+`cleanup.sh` pruned every image after each job, so both Playwright steps (`admin-security`'s
+stale-chip spec, `mobile`) pulled the 2.7 GB image again in every job, and dockerd grew during the
+pull (VM 104: 403 → 966 MiB in run 36383295194, 632 → 988 MiB in run 36388211852), in the step
+that runs the guest out of memory. Stacked on #540 → #535 → #533.
+
+## Checklist
+
+- [x] Measure the pull on VM 104 from the #540 job logs (time, dockerd RSS)
+- [x] Find VM 104's image store (containerd snapshotter, from the `app-image` job's `docker info`)
+- [x] Lab on `docker:29.1-dind` (same store): dockerd RSS and Go heap during and after a pull, container start without a pull, `GOMEMLIMIT`
+- [x] `cleanup.sh`: keep the newest `mcr.microsoft.com/playwright` image with a labelled, never-started keeper container and a `label!=` prune filter
+- [x] Lab: the real cleanup against leftovers, twice, on a version bump, with no Playwright image
+- [x] `github-runner-cleanup.test.sh`: keeper selection, replacement, filtered prune, the no-image run; three mutations caught
+- [x] `memory-report.sh`: dockerd's Go heap (in use, freed but held) from `/debug/vars`
+- [x] Runner README, ARCHITECTURE.md, verify-procharting github-actions map
+- [ ] Install on VM 104 (host step, the user): `sudo bash infra/github-runner/install-cleanup.sh`
+- [ ] Second CI run after the install: no pull; dockerd's size without it
+
+## Review
+
+**Change.** Before its prune, `cleanup.sh` finds the newest `mcr.microsoft.com/playwright` image
+(`docker image ls` by creation date), replaces the `procharts-ci-keep-playwright` container with a
+never-started one from that image labelled `procharts-ci.keep`, and runs the same
+`docker system prune --all --force` with `--filter label!=procharts-ci.keep`. Prune never removes an
+image a container uses, so the image stays; everything else is pruned as before. A Playwright bump
+moves the keeper to the newer image and the old one goes in the same cleanup. The `--idle` startup
+and timer cleanups do the same. Disk: one image, 3.72 GB under the containerd store.
+
+**What the pull did to dockerd.** VM 104 uses the containerd image store, under which dockerd
+fetches the layers itself. In the Docker 29.1.5 lab a pull took dockerd from 67 to 201 MiB (136 MiB
+of Go heap in use); a container start from a present image added 1 MiB. The heap stayed in use until
+Go's two-minute forced GC, and after it the runtime kept 66 MiB freed but unreturned (RSS 197 MiB).
+Docker cannot be told to return it. `GOMEMLIMIT=120MiB` lowered the peak to 164 MiB and returned 57 MiB
+after the GC (RSS 110 MiB), but only once the two minutes had passed, longer than the step; not
+installed. The lab's growth is smaller than VM 104's; the no-pull figure on VM 104 comes from the
+second CI run after the install.
+
+**Verification.**
+- Lab (`docker:29.1-dind`, containerd store, hostname `procharts-ci`, the real `cleanup.sh
+  --job-completed`): removed a stopped container, a network, two unused images and 4 build-cache
+  objects (so `label!=` is accepted for build cache); kept the Playwright image, an image used by a
+  running container, and that container. A second run changed nothing. With a newer image in the
+  repository the keeper moved to it and the 3.72 GB image was deleted. With no Playwright image, no
+  keeper and exit 0.
+- `bash scripts/tests/github-runner-cleanup.test.sh`: PASS. Removing the label filter, sorting the
+  wrong way, or dropping the keeper each fails it.
+- shellcheck: `cleanup.sh` and `memory-report.sh` clean.
+- Step-time saving expected from the job logs: the 62-70 s pull, in each of the two Playwright jobs.
+
+**Host step for the user.** On VM 104, with no job running:
+`sudo bash infra/github-runner/install-cleanup.sh` from this branch's `infra/github-runner/`.
+The first job after it still pulls; from the second job on the image is present.
+
+# Market data: Yahoo placeholder zeros print as dashes (2026-09-27)
+
+The right widget bar's details panel printed `Day high 0.000` / `Day low 0.000` /
+`Volume (^TNX) 0` for `BOND:^TNX`, and `Volume (EURUSD=X) 0` for `FOREX:EURUSD=X`. Stacked on
+#525 (the details-widget key-stats work, now #523 on main).
+
+## Root cause
+
+Yahoo's chart `meta` sends explicit `0` for figures it does not have, and
+`/api/stocks/snapshots` passed them through (`?? 0` also turned a missing volume into `0`).
+Measured live on 2026-09-27 against Yahoo directly:
+- `^TNX` / `^TYX` / `^FVX` / `^IRX`: `regularMarketDayHigh: 0`, `regularMarketDayLow: 0`,
+  `regularMarketVolume: 0`, last 4.07 to 5.50.
+- Spot FX (EURUSD, GBPUSD, USDJPY, USDCNY) and `^VIX`, `^RUT`, `^N225`, `^FTSE`, `^GDAXI`: a
+  real range, volume `0`. `DX-Y.NYB`: volume key absent. Hourly bars: zero volume on all of them.
+- Real volume: `ZN=F` / `ZB=F` / `ZT=F` / `UB=F` (bonds venue), every commodity checked, `^GSPC`,
+  `^DJI`, `^IXIC`, equities.
+
+## Decision
+
+- Fix in the snapshot route, so the watchlist rows, the advanced view and the details panel all
+  get it. Null on the wire; the client maps null to the quote's existing `NaN` "unavailable".
+- Day range: void both ends when a positive last price is outside `[low, high]` or a key is
+  missing. Both ends together, because `^TNX`'s low `0` is below its last and passes a
+  one-sided check. Zeros are not dropped as such (`^IRX` real 0, `CL=F` -37.63).
+- Volume: null when missing, or `0` on `INDEX` / `CURRENCY`. Not per venue: bonds mixes
+  volumeless yields with Treasury futures, indices mixes `^GSPC` with `^VIX`. Yahoo tags `ZN=F`
+  `FUTURE` or `ALTSYMBOL` depending on the request, so the rule names the volumeless types.
+- Details panel volume row: dashed per instrument for bonds and indices; absent for forex, the
+  one venue where no instrument has volume (same reasoning as #525 removing the all-dash
+  key-stats band). Label plain `Volume` for commodities and bonds too; `Volume (^TNX)` only
+  repeated the ticker.
+- Gallery/DESIGN.md: the market-index state said "no volume row" while the app rendered one
+  and live `^GSPC` has 2.64 B. The gallery was the stale side: the index state gains its
+  volume row, and new bond-yield and forex states are drawn.
+
+## Checklist
+
+- [x] Rebase onto #525 (`claude/optimistic-bell-294fdf`): its e2e test and watchlists.md section are extended here
+- [x] Gallery `symbol-details.html`: index volume row, bond-yield state, forex state, spec note
+- [x] `design/DESIGN.md` § Symbol details widget: the dash-vs-absent rule
+- [x] Route: `resolveDayRange`, `resolveVolume`, explicit null `quoteVolume`, cache key `v4`
+- [x] `chart-workspace.tsx`: null to `NaN` at the watchlist poll and the selected-symbol poll
+- [x] `watchlist-page.tsx`: no volume row for forex; plain `Volume` for commodities and bonds
+- [x] `watchlist-dialogs.tsx`: advanced-view sort and CSV treat a non-finite volume as missing
+- [x] Unit: 10 cases in `tests/stock-snapshots.test.mts`
+- [x] E2E: extend "bond, forex and commodity details" with a per-symbol snapshot stub
+- [x] Live browser check against real Yahoo; gallery vs app comparison
+- [x] ARCHITECTURE.md, verify-procharting watchlists map
+
+## Review
+
+**Change.** `app/api/stocks/snapshots/route.ts` returns `highPrice`, `lowPrice`, `volume`,
+`quoteVolume` as `number | null`. `quoteVolume` is set null explicitly (`lastPrice * null` is
+0). Cache key `v3` to `v4` so a blue-green neighbour's cached zeros are not served. A missing
+day-range key now gives null instead of the old `?? lastPrice` (a fabricated zero-width
+range). The native app reads only last price and change from this route.
+
+**Tests.**
+- `npm run test:stock-snapshots`: 37/37 (27 existing + 10 new). On the pre-fix route 6 of the
+  10 fail (`^TNX`, `^IRX` zero range, `^FVX` zero low, `EURUSD=X`, low above last, absent
+  keys); the other 4 guard against over-dropping (`CL=F` negative, `^GSPC` volume, `ZN=F`
+  `ALTSYMBOL`, equity `0` volume).
+- `tsc --noEmit` (app/procharts): clean. ESLint on the three source files: clean.
+- `playwright test stock-symbols.spec.ts watchlist-previous-close.spec.ts stock-daily-change.spec.ts`:
+  20/20. The extended test fails on the pre-fix `watchlist-page.tsx` (`Volume (^TNX)` row).
+  It waits for `.wb-details-price` before reading rows, so a dash printed while the quote is
+  still out cannot satisfy it.
+
+**Live check** (`next dev` on 127.0.0.1:3100, e2e session, real `/api/stocks/snapshots` to
+Yahoo, no market mocks):
+- Before: `^TNX` rows `Day high 0.000`, `Day low 0.000`, `Volume (^TNX) 0`; `EURUSD=X`
+  `Volume (EURUSD=X) 0`; `^VIX` `Volume 0`.
+- After: `^TNX` `Day high —`, `Day low —`, `Volume —` (wire: all four null); `EURUSD=X`
+  `Day high 1.14010`, `Day low 1.14000`, no volume row; `^VIX` `Volume —`; `ZN=F`
+  `Volume 2.83 M`; `^GSPC` `Volume 2.64 B`; `AAPL` unchanged.
+- Advanced view with `^TNX, EURUSD=X, AAPL, ^GSPC, ^VIX, ZN=F`: Vol descending
+  `2.64 B, 29.65 M, 2.83 M, —, —, —`, ascending the reverse; the CSV volume cell is empty for
+  the three, not `NaN`.
+- Gallery vs app: `Market data` rows identical for the bond-yield and forex states.
+
+**Known limit, not observed.** The range test compares two Yahoo fields that may update at
+different instants; a live price crossing a stale day high would show `—` until a later poll.
+Checked only on a closed market (Sunday).
+
+**Merge order.** Stacked on #525: after #525 squash-merges, retarget this PR to `main` and merge
+`main` in.
+
+## Merge notes (2026-09-28)
+
+- #524 landed on main first with a day-range rule of "null when either end is `0` or missing".
+  The route keeps this PR's containment rule instead: #524's rule also blanks `^IRX`'s real 0
+  range and a real `0` low. All of #524's test cases still pass (43/43 `test:stock-snapshots`).
+- #523 landed the key-stats work on main and rewrote the "bond, forex and commodity details"
+  e2e test (Symbol search picks, request counting). That test is kept exactly as main has it;
+  this PR's Market data assertions moved to their own test, `market data prints the day range
+  and volume Yahoo does not publish as dashes`. `selectedHasVolumeRow` now sits beside #523's
+  `hasKeyStats` (`ASSET_DETAILS_VENUES`).
+- #526 landed on main with a volume rule of "null when `0` and no hourly bar in the lookback
+  traded". This PR's rule was "null when `0` on an `INDEX` or `CURRENCY`". Merged as both: a
+  `0` is null only when the instrument is an index or currency pair AND no bar traded. Bars
+  alone blank a halted stock's real `0`; the type alone blanks `^GSPC`'s real `0` at the open.
+  Two new unit cases pin each side (each single-signal rule fails exactly one of them);
+  `test:stock-snapshots` 50/50. The client halves were the same change, so
+  `chart-workspace.tsx` and `watchlist-dialogs.tsx` now match #526 exactly.
+
+# Binance spot: lower the klines floor to the shortest listing (2026-09-27)
+
+## Ask
+
+`/api/binance` refused spot symbols shorter than 6 characters (`^[A-Z0-9\p{Lo}]{6,16}$`), yet
+`/api/binance/tickers` lists 81 of them, so picking `BTCU`, `TUSDT` or `币安人生U` in Symbol search
+opened an empty chart. Remeasure the TRADING spot lengths, lower the floor on `/api/binance` and
+`/api/binance/ticker24`, make `lib/mcp/candles.ts` consistent (it was ASCII `{6,16}` for both
+Binance markets), flip the #530 test that asserted the refusal, and verify BTCU and 币安人生U charts
+in the browser. Depends on #530 (open), so the branch starts from `claude/elated-mendeleev-c00549`.
+
+## Checklist
+
+- [x] Measure TRADING spot and USD-M lengths from both exchangeInfo payloads (`[...s].length`)
+- [x] Check the production catalogs list the short symbols
+- [x] `/api/binance` `{6,16}` -> `{3,16}`, `/api/binance/ticker24` `{5,20}` -> `{3,20}`
+- [x] `lib/mcp/candles.ts`: one pattern per Binance market, matching its route
+- [x] `crypto-cjk-symbol-routes.test.mts`: acceptance test (REU, BTCU, TUSDT, 币安人生U), refusal test, ticker24 case
+- [x] `mcp-candles.test.mts`: spot, futures, refusals, and one `backtest_proscript` call
+- [x] Browser: throwaway spec, no market mocks, before and after
+- [x] ARCHITECTURE.md, `verify-procharting/features/chart.md`
+
+## Review
+
+**Measurement (2026-09-27, status TRADING).**
+- Spot has 1,368 symbols of 3 to 15 code points. 81 are under 6: `REU` (3), 34 of 4 (`BTCU`,
+  `BNBU`, `WTRY`, `SEUR`, `UIDR`) and 46 of 5 (`TUSDT`, `WUSDT`, `币安人生U`).
+- USD-M has 775 symbols of 4 to 17. 16 are under 6 (`BTCU`, `ETHU`, `TUSDT`), and 3 have 17
+  (`LGELECTRONICSUSDT`, `CSOPSKHYNIX2LUSDT`, `CSOPSAMSUNG2LUSDT`).
+- The brief expected a spot minimum of 4. `REU` sets it at 3.
+- ticker24's `{5,20}` refused 35 spot symbols: the 34 of 4 plus `REU`.
+- Production `/api/binance/tickers` lists all 81 short spot symbols, and `/api/binance/futures/tickers`
+  lists the three of 17. Neither catalog lists the quarterly `BTCUSDT_261225` contracts, which
+  the futures route would refuse for their `_`, so that is not a user-facing gap.
+
+**Changes.**
+- `/api/binance` is now `^[A-Z0-9\p{Lo}]{3,16}$`. The 16 cap stays because no spot listing has more
+  than 15 code points.
+- `/api/binance/ticker24` is now `{3,20}`, with its cap unchanged.
+- `lib/mcp/candles.ts` gets `BINANCE_SYMBOL_PATTERN`:
+  - spot uses `{3,16}` and futures `{3,24}`, both `[A-Z0-9\p{Lo}]` under `u`, matching the routes;
+  - one shared bound would have kept refusing the three 17-character perpetuals;
+  - `backtest_proscript` declares no pattern of its own for `symbol`, so this is the only check on
+    the MCP path.
+
+**Tests.**
+- `npm run test:crypto-cjk-symbols`: 12/12 pass. With the two old route floors put back, the spot
+  acceptance test and the new ticker24 test fail and the other 10 pass.
+- `npm run test:mcp-candles`: 9/9 pass. With the old ASCII `{6,16}` put back for both markets,
+  the spot, futures and `backtest_proscript` tests fail. The refusal test passes either way,
+  because it only covers what both versions refuse.
+- `tsc --noEmit` is clean.
+- CI's app job runs `test:crypto-cjk-symbols` but not `test:mcp-candles`, which only the aggregate
+  `test` script runs.
+
+**Browser.** A throwaway Playwright spec (deleted afterwards) used `signInAsTestUser` and no market
+mocks, and opened `/?symbol=<symbol>` for each symbol. It ran on port 3101 because another
+worktree's e2e server held 3100.
+- **Before** (#530 head): every `/api/binance?symbol=BTCU` request (limit 1000, 300, and the
+  299-bar backfill) returned `400`. `REU` and `币安人生U` showed "No candles returned" and "Feed degraded".
+- **After:** every `/api/binance` request for BTCU, 币安人生U and REU returned `200` and the charts
+  drew.
+  - BTC/U closed at 84,554.49, and Binance's ticker read 84,560.
+  - 币安人生U closed at 0.4996, the same close Binance returned for the day.
+  - The older-history page is empty from each pair's first bar: BTCU 2026-01-20, 币安人生U
+    2026-04-21, REU 2026-06-30. That is expected, since nothing older exists.
+  - The 币安人生U request went out as `symbol=%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9FU`.
+  - Neither "No candles returned" nor "Feed degraded" appeared.
+
+# 2026-09-28 — Asset details: COIN-M symbols reach the route, funding from the array premiumIndex, figures in USD
+
+`/api/asset-details` answered `400` for every Binance COIN-M symbol, because its symbol pattern had
+no `_` and every COIN-M symbol the chart lists is shaped like `BTCUSD_PERP` (production still
+answers `400` for `venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC`, read 2026-09-28). Commit
+ffd8f451 (branch `claude/jovial-noyce-d40636`, never pushed) had fixed the normalizer side but not
+the pattern, so on its own it was unreachable.
+
+- [x] Cherry-pick ffd8f451: unwrap dapi's one-element `premiumIndex` array; label COIN-M `currency`
+      and contract size with the quote asset (USD), settlement row stays BTC; drop funding on
+      contracts with an expiry. Message reworded: the tick was already USD through
+      `priceCurrency` (#529). One 104-column fixture line in its test hunk wrapped.
+- [x] `route.ts`: `SYMBOL_PATTERN` is `^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}._-]{0,29}$`. `_` is in the
+      continuation class only, with `-` last so it is not a range. `CACHE_VERSION` stays `v4`: no
+      COIN-M key was ever written.
+- [x] Route test: `venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC` against stubbed dapi (live
+      shapes from 2026-09-28) → 200, `currency` and `priceCurrency` USD, `contractSize` `100 USD`,
+      `settlementAsset` BTC, funding rate, next funding, open interest and a volume that needs
+      the unwrapped mark price; the three symbol requests go to dapi with `?symbol=BTCUSD_PERP`.
+      `_PERP` and `_B` → 400.
+- [x] ARCHITECTURE.md (asset-details labelling paragraph: the `_`, the array unwrap, COIN-M in USD
+      against Bybit inverse in BTC), verify-procharting `features/chart.md`.
+
+## Review
+
+**Change.** One character class in the route plus the cherry-picked normalizer commit. USD-M,
+Bybit and spot output is unchanged; the expiry rule changes nothing visible today, because the
+Binance catalogs list only perpetuals and Bybit already sends an empty `fundingRate` for dated
+contracts.
+
+**Tests.**
+- `npm run test:asset-details`: normalizer file 1/1, route file 18/18 (16 before the new tests).
+- Mutation checks: with the old pattern the COIN-M route test fails (17/18); with origin/main's
+  normalizer and the new pattern it fails on `currency` (`BTC` instead of `USD`).
+- `npx tsc --noEmit -p .` clean. ESLint on `route.ts` and `assetDetailsProviders.ts` clean.
+  Prettier drift left in `route.ts` and `asset-details.test.mts` is already on main.
+- CI does not run `test:asset-details`.
+
+**Browser (throwaway Playwright spec, `next dev` on 3102, `signInAsTestUser`, no market mocks).**
+- `GET /api/asset-details?venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC` → 200 from live dapi:
+  `currency` USD, `contractSize` `100 USD`, `settlementAsset` BTC, `fundingRate` -0.000429.
+- `/?symbol=BINANCE_COINM:BTCUSD_PERP`: the panel sent one
+  `asset-details?base=BTC&symbol=BTCUSD_PERP&venue=binance-coinm` → 200. `Futures · Contract`,
+  currency USD, Contract highlights: Volume (24h) 650.52 M USD, Open interest 1.22 B USD,
+  Perpetual, Contract size 100 USD, Settlement asset BTC, Funding rate −0.0004%, Next funding
+  Sep 28, 08:00, Minimum tick 0.10 USD, Expiry —.
+- Other failed requests on the page were unrelated: `/api/indicators` 503 (no local service) and
+  Supabase `rest/v1/chart_layouts` 401 (fabricated session).
+
+**Not changed, seen on the way.**
+- The panel prints the funding rate with four decimals, so a live -0.000429% shows as −0.0004%.
+- The same rounding prints a live COIN-M rate of -0.000046% as "−0.0000%" (read 2026-09-28 in
+  the review-fix run below). COIN-M rates are often that small.
+
+## Review fixes (2026-09-28)
+
+- [x] ARCHITECTURE.md quoted three symbol patterns in the present tense: the ASCII one (from
+      before 2026-09-27) in the dash-class sentence, the `\p{Lo}` one without `_` in the CJK
+      sentence, and the current one in the COIN-M paragraph. The first two no longer quote a
+      regex; the COIN-M paragraph holds the only full pattern. Neither edited line is in a hunk of
+      the open PRs #530 or #531: `git merge-tree` auto-merges `ARCHITECTURE.md` with both
+      branches. `todo.md` and `features/chart.md` conflict with both, from 89698556 (both append
+      at the end of `todo.md` and edit the same `chart.md` paragraph); the PR that lands second
+      keeps both sides.
+- [x] Reran the required checks. `npm run test:asset-details`: normalizer file 1/1, route file
+      18/18. `npx tsc --noEmit -p .` and `npx tsc --noEmit -p . --incremental false`: exit 0.
+- [x] Throwaway Playwright spec on 3102 (`signInAsTestUser`, no market mocks):
+      `GET /api/asset-details?venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC` → 200 from live
+      dapi, `currency` USD, `contractSize` `100 USD`, `settlementAsset` BTC, `fundingRate`
+      -0.000046; `_PERP` and `_B` → 400. `/?symbol=BINANCE_COINM:BTCUSD_PERP` panel rows: Volume
+      (24h) 659.09 M USD, Open interest 1.22 B USD, Contract type Perpetual, Contract size 100 USD,
+      Settlement asset BTC, Funding rate −0.0000%, Next funding Sep 28, 08:00, Minimum tick
+      0.10 USD, Expiry —. Spec, config, screenshot and `.next-e2e` deleted afterwards.
+
+# PostgreSQL WAL storage runbook — 2026-09-28
+
+On September 21 a Codex session moved production WAL from the rotational `/dev/sdb1` disk to an
+8 GiB NVMe logical volume, the same day as PR #483 (the migration ran 16:04:18 to 16:06:23 UTC;
+#483 merged at 16:09:27 UTC). Its documentation was never committed, so ARCHITECTURE.md still put WAL
+on `/dev/sdb1` with 26 GiB free in `vg_fast`. This lands that documentation from a snapshot of
+the session's uncommitted files (`.git/cleanup-backup-2026-09-28/codex-scanner-recovery.*`). That
+snapshot is a local backup on the machine that ran the branch cleanup; it is not pushed and will
+be removed. The snapshot-calculation worker pool from the same session is a separate change and
+is not here.
+
+- [x] `docs/runbooks/postgres-wal-storage.md` from the snapshot, with the fixes below.
+- [x] ARCHITECTURE.md "VM 102 storage topology": WAL volume, UUID, mounts, 18 GiB left in `vg_fast`.
+- [x] ARCHITECTURE.md "Stock price and support scanner recovery (2026-09-21)": one sentence on
+      the move, linking the runbook.
+- [x] verify-procharting `features/data-quality.md`: "WAL storage recovery" section before
+      "Shared database write pressure".
+- [x] Check the runbook's repo-checkable claims against origin/main.
+- [x] Review fixes: `/var/tmp` retention, rollback step 3 order, container identity, #483 order,
+      snapshot citation.
+- [ ] Host-only claims need a read-only check on the VM: the current fstab and drop-in contents,
+      the retained directory, the retention values, and whether the `/var/tmp` evidence exists.
+
+## Review
+
+**Changes to the snapshot runbook.**
+- The filesystem UUID, PostgreSQL system identifier and script SHA256 are now in the runbook.
+  Before, verification pointed only at files under `/var/tmp/procharting-wal-migration/`.
+  Upstream systemd ages `/var/tmp` after 30 days, but Ubuntu 24.04's packaged
+  `tmpfiles.d/tmp.conf` comments that rule out, so the files stay unless a local rule or a manual
+  cleanup removes them.
+- The snapshot runbook named the reviewed script
+  `/var/tmp/procharting-wal-migration/reviewed-migrate-postgres-wal.sh`; the same session's
+  `todo-live-price-diagnosis.md` notes name `/var/tmp/procharting-reviewed-wal-migrate.sh`. Both
+  are listed, and the runbook says to identify the script by hash.
+- Rollback step 1 now gives `docker stop --timeout -1 supabase-db` and warns against
+  `supabase.sh stop`/`restart`: the pinned upstream `run.sh` runs `docker compose down` or
+  `up --force-recreate`, and the `db` service has no `stop_grace_period`, so Compose force-kills
+  PostgreSQL after 10 s. Step 5 gives `docker start supabase-db`.
+
+**Checked against origin/main (`bfe64123`).**
+- Container name `supabase-db` and mount `./volumes/db/data:/var/lib/postgresql/data`: upstream
+  `docker/docker-compose.yml` at the pinned ref `172a14fe` (`SUPPORTED_SUPABASE_DOCKER_REF` in
+  `infra/supabase/scripts/supabase.sh`), fetched from GitHub.
+- Runtime dir `/home/ooo/procharts-supabase/runtime`: the default in `scripts/deploy-vm.sh` and
+  `infra/supabase/README.md`. With the mount above, the host data path and the container WAL
+  path in the runbook table are right.
+- `max_wal_size=2GB`: `infra/supabase/scripts/market-data-wal.sql`, which leaves `fsync` and
+  `full_page_writes` alone.
+- "No application `.env` or Compose file changed": no tracked file mentions `pg_wal` except a
+  test's `pg_wal_lsn_diff`. Nothing in the repo reproduces the WAL mounts or the Docker drop-in,
+  so the runbook is the only record of that host configuration.
+- `scripts/deploy-vm.sh` and `.github/workflows/` never stop, restart or recreate `supabase-db`.
+  They run Compose for the app, scanner, market-data and data-quality stacks, and
+  `supabase.sh migrate`, which uses `docker compose exec -T db psql`.
+- 18 GiB free = the 26 GiB ARCHITECTURE.md recorded minus the 8 GiB volume. 1 min 57 s =
+  16:04:26 to 16:06:23 UTC in the session's timeline.
+- Relative links from ARCHITECTURE.md and `features/data-quality.md` resolve (`test -f`).
+- The production host runs Ubuntu 24.04.4 (`docs/benchmarks/2026-09-12/server-discovery.jsonl`).
+
+**Checked against the reviewed script, not the host.** The Codex worktree's
+`.cache/migrate-postgres-wal.sh` (read, not modified) has the runbook's SHA256 `ff97793c…`. It
+confirms the drop-in name `20-procharting-postgres-wal.conf` and its `RequiresMountsFor` line,
+ext4 (`mkfs.ext4`), the fstab comment plus UUID and bind lines now quoted in the runbook, the
+`pg_wal.hdd-before-nvme-<UTC>` naming, the `/var/tmp/procharting-wal-migration` state directory
+with `wal.uuid` and `identity` (`container_id`, `image_id`, `system_identifier`), and
+`docker stop --timeout=-1` followed by `docker start`.
+
+**Not checkable without the VM.** The current fstab and drop-in contents, the retained
+`pg_wal.hdd-before-nvme-20260921T160418Z` directory, the replication and retention values at
+migration time, and whether the `/var/tmp` evidence still exists. No SSH or production access
+was used.
+
+**Left alone.** `docs/reviews/2026-09-06-chart-infrastructure.md` still says 26 GiB unallocated;
+it is a dated review. The "Operate" section of `infra/supabase/README.md` describes the WAL
+settings without the NVMe move; a pointer there is a possible follow-up. The session's additions
+to `todo-live-price-diagnosis.md`, `todo-chart-delay-review.md` and `todo-scanner-support-price.md`
+and its rewrite of old `todo.md` checkboxes were not ported. The `todo-live-price-diagnosis.md`
+hunk also rewrites an old checkbox in that file and ends with a four-CPU claim that
+ARCHITECTURE.md contradicts (three CPUs) and that belongs to the worker-pool change. The
+`todo-chart-delay-review.md` hunk mixes the WAL script review with unrelated sections. The
+migration timeline is in the repo only as the values the runbook carries and the UTC times
+above.
+
+**Review fixes.**
+- The first commit said systemd-tmpfiles can remove the `/var/tmp` evidence. That is upstream
+  systemd's rule; Ubuntu 24.04's packaged `tmp.conf` comments it out. The host's own tmpfiles
+  config was not read. Runbook and this entry corrected.
+- Rollback step 3 unmounted the `pg_wal` bind while the Docker drop-in still listed it in
+  `RequiresMountsFor`, without saying how. `RequiresMountsFor` adds `Requires=`, so
+  `systemctl stop` on that mount unit would stop `docker.service` and every container. The step
+  now removes the fstab lines and the drop-in, runs `daemon-reload`, checks `RequiresMountsFor`
+  and `findmnt --verify`, then runs a plain `umount`, and forbids `systemctl stop` on the unit.
+- Verification and rollback no longer require "the same container". The recorded `container_id`
+  changes whenever `supabase.sh restart` or an image change recreates `supabase-db`; the system
+  identifier and the `stat -c %d` device numbers decide the check.
+- The move finished about 3 minutes before #483 merged, not after it.
+- The snapshot path is marked as a local, unpushed backup.
+
+**Tests.** Docs only. No app behaviour changed, so no Playwright or verify-procharting run
+applies. `git diff --check` is clean.
+
+# 2026-09-28 — Symbol details: TradingView's "Performance" (stocks) and "Returns" (ETFs) blocks
+
+Landed from an earlier session that stopped at its usage limit with all of this uncommitted (the
+work was started 2026-09-27; its tracked diff and untracked files were saved under
+`.git/cleanup-backup-2026-09-28/etf-performance.*`). Ported onto a fresh branch off origin/main
+(bfe64123), then finished.
+
+The user recorded TradingView's right-panel symbol details (CRWV and SOXX) and asked for a
+performance block for stocks and a returns block for ETFs, named exactly as TradingView names them
+for each asset. Live survey of TradingView's widget (anonymous, 2026-09-27, plus its webpack
+source) and a formula oracle fitted on 757 cases across eight markets against
+`scanner.tradingview.com`:
+
+- Title "Performance" for stocks (also indices, crypto, forex, futures), tiles `1W 1M 3M 6M YTD 1Y`.
+- Title "Returns" for ETFs and mutual funds, tiles `1M 3M YTD 1Y 3Y 5Y`, with a `Price | Total`
+  toggle (Price is the default and resets on every symbol switch; hidden when no total data).
+- Price values are TradingView's `Perf.*`: last price / OPEN of the daily bar at or before
+  (last bar's exchange date − 7/30/90/180/365/1095 days) − 1; YTD anchors on the open of the
+  year's first bar; 5Y is 1826 days and resolves to the first bar on or after (US majority and
+  the SOXX tile in the recording). A window longer than the listing falls back to since-inception.
+- Total values are TradingView's `nav_total_return.*` (a NAV provider series; not derivable from
+  price bars). User decision 2026-09-27: read them from TradingView server-side. The scanner
+  service stays the one TradingView caller: its 6h directory pass fetches them.
+- Formatting: 2 decimals, no plus sign, U+2212 minus, thousands comma at 1,000% and up, missing →
+  `−`. Tint by magnitude: ≥10 / ≥5 / ≥0 → .3/.2/.1 of the up color, ≤−10 / ≤−5 / else → .3/.2/.1
+  of the down color; none → neutral.
+- The CRWV numbers in the recording were two sessions stale on TradingView's side (they match the
+  formula as of 2026-09-23 exactly); current TradingView values match the formula.
+
+Scope: stocks and ETFs in the `stocks` venue only (the request).
+
+- [x] Extract the recording; live TradingView survey (labels, values, toggle, tints, geometry,
+      empty states); formula oracle vs the TradingView scanner; codebase map.
+- [x] Design: gallery specimen in `design/gallery/components/symbol-details.html` (tiles × 7 tint
+      states + none, title, Price|Total toggle, pending), DESIGN.md § Symbol performance, tokens
+      in both themes.
+- [x] Scanner service: migration 041 (`symbol_directory.instrument_typespecs text[]` +
+      `nav_total_return jsonb`); the 6h directory pass fetches `typespecs` and
+      `nav_total_return.1M/3M/YTD/1Y/3Y/5Y` (`SYMBOL_DIRECTORY_SOURCE_VERSION` v2);
+      `/symbols/classification` returns every listed row with type, typespecs (null until
+      written) and NAV; tests.
+- [x] App server: `lib/asset-performance.ts` (TradingView formula on exchange dates, Yahoo's
+      `regularMarketPrice` as the numerator); `/api/asset-details` computes `performance` beside
+      the Finnhub call (one Yahoo fetch widened to 5Y), block kind from TradingView's
+      `isEtf(type, typespecs)` via the directory row with Yahoo `instrumentType` as the fallback,
+      total from the same row, `CACHE_VERSION` v5; route tests.
+- [x] UI: `symbol-performance.tsx` + `watchlist-page.tsx` block + CSS from the promoted tokens;
+      pending skeleton for the stocks venue only.
+- [x] Port onto origin/main: `git apply --3way` of the tracked patch plus the 7 untracked files.
+      Conflicts resolved by hand: `route.ts` (main's `ASSET_DETAILS_VENUES` gate and `\p{Lo}`/dash
+      `SYMBOL_PATTERN` kept, `AssetPerformance` added, `STOCK_IDENTITY_LOOKBACK_MS` dropped),
+      `assetDetails.ts` (`priceCurrency?` kept beside `performance?`), ARCHITECTURE.md,
+      `features/watchlists.md` (both sections kept), todo.md (this entry appended).
+- [x] Unit tests for the last-price path: same-session close replacement, a later session moving
+      L (YTD missing only when that session is the year's first), stale / zero / negative / NaN /
+      infinite prices ignored. Route tests whose Yahoo stub sets `regularMarketTime`.
+- [x] Cache fix: a scanner lookup failure (5xx, timeout, refused connection) keeps the answer 60s
+      in process, skips Redis and sends `s-maxage=60`; unset `SCANNER_URL` and a scanner 4xx
+      cache the full TTL. Route tests for each case: a 503, a fetch that rejects with a
+      `TypeError` (refused connection) and one that rejects with an `AbortError` (timeout), a
+      400, and the unset case (`tests/asset-details-route-unconfigured.test.mts`, because the
+      client reads `SCANNER_URL` at module scope).
+- [x] Doc fixes: a first-session listing is five dashes plus YTD (DESIGN.md, gallery prose,
+      feature map; the all-null e2e case is labelled all-null); scanner README "no v2 identity
+      pass"; ARCHITECTURE.md "757 cases"; ARCHITECTURE.md's stale claim that the scanner's Perf
+      columns differ (#521 moved them to the same anchor rule).
+- [x] `services/scanner/tests/symbol-directory-postgres.test.mts` against a real PostgreSQL,
+      gated on `SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL`; wired into ci.yml's scanner env and
+      createdb list.
+- [x] CI app list: `test:asset-details` and `test:widgetbar-performance-format`.
+- [x] Verify: unit, typecheck, e2e on port 3101. Playwright measurements of the block compared
+      with the gallery specimen in both themes. Selenium screenshots of static DOM snapshots
+      compared with the Playwright screenshots: a cross-engine check, not a live session and not
+      a comparison with the gallery.
+- [x] ARCHITECTURE.md, verify-procharting `features/watchlists.md`; review below.
+
+## Review
+
+**Change.** The details pane ends with TradingView's Performance (stocks: `1W 1M 3M 6M YTD 1Y`)
+or Returns (ETFs and funds TradingView lists as ETFs: `1M 3M YTD 1Y 3Y 5Y`, Price | Total) block.
+Price returns are computed in `/api/asset-details` from one 5Y Yahoo daily read; the kind and the
+NAV total returns come from the scanner's `symbol_directory` row, written by the 6h directory
+pass (source version v2, migration 041).
+
+**Finished here, beyond the port.**
+- `computeAssetPerformance` now also rejects a non-finite last price (it only checked `> 0`).
+- `loadDirectoryRow` returns `{ row, failed }`. `failed` is true only when `SCANNER_URL` is set
+  and the lookup threw something other than a scanner 4xx. The GET handler then caches for 60s
+  in process, skips `redisJsonCache.set` and sends `s-maxage=60`. Without this, a scanner blip
+  typed an ETF such as CHIP from Yahoo (`EQUITY` → "Performance") for the 15-minute TTL on every
+  instance through Redis.
+- The Postgres suite applies 022 and 027, writes a v1-shaped row, applies 041 twice (the deploy
+  replays the phase) and checks the row reads back `typespecs: null`, then runs the v2 upsert
+  and checks `'{}'` vs NULL typespecs, SQL NULL vs jsonb `null` NAV, a JSON null inside a
+  series, the widened select (unclassified rows returned, unlisted absent, classification kept
+  through the upsert) and overwrite on the next pass.
+
+**Tests (all run in this worktree after the last code edit, including the review fix below).**
+- `npm run test:asset-details`: asset-details.test.mts 1/1; route + unconfigured route +
+  asset-performance 55/55 (36 + 1 + 18).
+- `npm run test:widgetbar-performance-format` 11/11. `npm run test:design-token-parity` passes
+  (9 canvas-chrome tokens, 2132 var() references declared). `npx tsc -p tsconfig.json --noEmit`
+  exit 0.
+- Playwright `symbol-performance.spec.ts` + `stock-symbols.spec.ts` on port 3101 (temp config
+  over the base one): 25/25.
+- `services/scanner`: `npm test` with `SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL` set to a
+  throwaway `postgres:15-alpine` container: 409 tests, 400 pass, 9 skipped (the other Postgres
+  suites, whose env vars were not set), 0 fail; the new suite ran (1 + 4 subtests).
+  `npm run build` exit 0.
+- Each new test was checked against a mutated implementation: dropping the same-session
+  replacement, giving the pushed bar a real open, removing the `* 1000` on
+  `regularMarketTime`, treating failures as success, treating 4xx as transient, skipping the
+  `SCANNER_URL` check, writing the JSON text `null`, and storing NULL for empty typespecs each
+  fail at least one test.
+
+**Review fix.** Two review findings, both accepted.
+- The transient-failure test covered only a scanner 503. A refused connection (`TypeError`) and
+  a timeout (`AbortError`) are not `SymbolDirectoryError`s, and narrowing `failed` to
+  `SymbolDirectoryError` still passed every test. New route test: the scanner fetch rejects with
+  each of them; the answer is 200, uses Yahoo's block kind, sends `s-maxage=60` and writes no v5
+  Redis key. Narrowing `failed` to `SymbolDirectoryError` fails it, and so does excluding only
+  `AbortError`.
+- The Verify checkbox said Selenium was compared with the gallery specimen. It was compared with
+  the Playwright screenshots, from static DOM snapshots. The line now says so. The UI comparison
+  below is from the first run; the fix touched no UI and it was not repeated.
+
+**UI comparison (gallery specimen = the design reference).** Throwaway Playwright spec with the
+e2e mocks, AAPL (gallery values) and SOXX Price and Total, light and dark via the persisted
+layout plus a reload. Measured against the gallery's `#perf-ref-stock`, `#perf-live`,
+`#perf-ref-total`:
+- Dark: head top, head height (28.72), grid top (52.72), tile height, gaps, radius, value and
+  label offsets, font size/weight/line height/tracking/case, every ink and fill match. The only
+  difference is the content width, 269px in the app against the specimen's 268px frame, from
+  the widget bar's default width (outside this block); tiles are 84.33px against 84px.
+- Light: geometry and type match; inks are TradingView's measured light values (`#089981`,
+  `#f23645`, `#22ab94`/`#f7525f` tints, `#2962ff` toggle), which the gallery page documents as
+  the expected light difference and the e2e ink test asserts.
+- Selenium (headless Chrome) rendered static DOM snapshots of the same app states served from
+  the dev server; cropped to the block they match the Playwright screenshots with a maximum
+  channel difference of 6-8 (anti-aliasing), 0 pixels over 40.
+- Nothing needed fixing. The head appears 1px higher in the element screenshots only; measured
+  offsets are equal to 0.01px, and the shift comes from different fractional page offsets.
+
+**Deploy expectations.**
+- Migration 041 changes the pre-market-data phase fingerprint, so the whole pre phase replays
+  (041 is `add column if not exists`, safe to replay; the deadlock retry is in deploy-vm.sh).
+- `SYMBOL_DIRECTORY_SOURCE_VERSION` v2 restamps every row on the first 6h pass. Until then
+  `instrument_typespecs` is NULL and ETFs are typed from Yahoo.
+- The v2 directory request carries 15 columns instead of 8 (about 1.4x the response). It must
+  finish inside `SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS` (15s default). After deploy, read
+  `symbol_directory_runs` durations and outcomes; a timeout there stalls symbol search refreshes.
+- `CACHE_VERSION` v5 invalidates cached asset details once.
+
+**Open.**
+- No scanner readiness gate on 041. The VM deploy runs migrations before the scanner
+  (deploy-vm.sh), so it does not block this path.
+- The original session should not be resumed to push the same work.
+- Open PRs touching the same files (#525, #526, #528, #530, #531, #533, #535; all touch todo.md);
+  whichever lands second rebases.
+
+# 2026-09-28 — Scanner: snapshot calculations on a worker-thread pool
+
+A Codex session (2026-09-21) left a worker-thread pool for the scanner's snapshot calculations
+uncommitted. Its `snapshot-calculation.ts` was extracted from the loop as it was before VWAP,
+one-bar candlestick patterns, 1h session candlesticks and the `timeZone` argument landed, so it
+could not be applied as-is: it would have dropped those values from every row with no error.
+This lands the pool with the calculation re-extracted from the current `drainSnapshotQueue`.
+Source: `.git/cleanup-backup-2026-09-28/codex-scanner-recovery.*`. The live probe spec
+`app/procharts/tests/e2e/scanner-live-quality.spec.ts` and the WAL runbook are not part of this.
+
+- [x] `snapshot-calculation.ts`: `calculateSnapshotMetrics` re-extracted from origin/main's
+      per-symbol loop, same write order (base metrics with the venue time zone, one-bar fallback
+      with candlestick patterns, 1h session candlesticks, 1d levels/SRVZOK/zones, VWAP values and
+      previous values, trend lines, ProScript). `VENUE_TIME_ZONES` and `NATIVE_BAR_PERIODS` moved
+      here. The US-session flag and the complete-VWAP-history flag are resolved on the main thread.
+- [x] `snapshot-calculation-pool.ts` / `-worker.ts` from the Codex snapshot. Added: when the
+      parent carries `--input-type`, threads get the other flags as an explicit `execArgv` (Node
+      refuses a file worker under it, which broke every job when the pool was loaded from
+      `node --input-type=module -e`). Otherwise no `execArgv` is passed and threads inherit, because
+      Node rejects V8 flags such as `--max-old-space-size` in an explicit list.
+- [x] `drainSnapshotQueue(db, options, calculate?, signal?)`: injectable calculator, abort checks
+      before each read, aborted units released with `released: snapshot worker stopped`.
+- [x] `SnapshotWorker`: pool per leadership term, `stop()` aborts, closes the pool, then waits.
+      Idle sleep when every claimed series failed. No warning line on stop.
+- [x] `SCANNER_SNAPSHOT_CPU_WORKERS` (config.ts, default 1, clamped to 1..concurrency), passed in
+      `index.ts` (startup line shows `snapshot worker=on (N cpu)`), `docker-compose.yml`
+      passthrough, pinned to 1 in the Kubernetes worker config (1-CPU pod limit).
+- [x] Dockerfile build stage: one calculation through the compiled pool next to the scanner-core
+      import check, with a 30 s guard.
+- [x] Tests: `snapshot-calculation-pool.test.mts` (13), cancellation and pool-versus-inline drain
+      tests in `snapshot-worker.test.mts`, back-off, stop and threaded end-to-end tests in
+      `worker-lifecycle.test.mts`, `snapshot-keys.test.mts` rebuilt on `calculateSnapshotMetrics`.
+- [x] Review fixes:
+  - [x] Pool: `execArgv` only when `--input-type` was dropped (above). Test: the pool in a child
+        started with `--max-old-space-size=512`; it fails with `ERR_WORKER_INVALID_EXEC_ARGV` when
+        the old always-explicit list is put back.
+  - [x] Test that a round-the-clock 4h stock row takes New York dates in both `timeZone` calls
+        (`Perf.W/1M/3M`, `VWAP@W/M/Q` differ from UTC for this fixture). Dropping either argument
+        fails it.
+  - [x] `SnapshotWorker.stop()` test: 150 claims at concurrency 1, stop during the first candle
+        read. Asserts one candle read, every claim released with `released: snapshot worker
+        stopped`, no warning line, a prompt stop. Removing the abort line or the `running` check
+        fails it.
+  - [x] The threaded end-to-end test records its threads and asserts `stop()` terminated each one,
+        and has a 30 s timeout. Without `calculationPool.close()` it now fails instead of leaving
+        the file's process hanging.
+  - [x] Docs: heartbeat is every 5 s with a 3 s timeout (was "3 s heartbeat"); scanner README
+        gets the `SCANNER_SNAPSHOT_CPU_WORKERS` row and loses the "few milliseconds" sentence;
+        the live near-support re-run added to the post-deploy list and the feature map.
+- [x] ARCHITECTURE.md (drain cost paragraph, zone sweep cost, new _Snapshot calculation pool_
+      section), verify-procharting `features/scanner.md` "CPU-heavy snapshot calculations".
+- [ ] After deploy (the migration-021 re-seed re-queues the universe on every deploy):
+  - [ ] Startup log reads `snapshot worker=on (1 cpu)`.
+  - [ ] `/health` answers promptly while the drain runs (time a few `curl` calls).
+  - [ ] No `Scanner leader heartbeat timed out` or `worker leadership failed` lines, and no run of
+        `snapshot drain: 0 written, 0 removed, N failed` lines.
+  - [ ] `min(scanner_metrics.updated_at)` and the queue depth move: snapshots advance.
+  - [ ] `gate_scanner_scan` stays under its 12 s budget during the re-seed.
+  - [ ] Host CPU with one calculation thread; raise `SCANNER_SNAPSHOT_CPU_WORKERS` only after
+        checking `nproc` (ARCHITECTURE.md says 3 vCPUs, the Codex note says 4).
+  - [ ] Re-run the recorded daily and weekly near-support scan through `/scanner` and record
+        response time, row count, coverage warnings and pending calculations. Baseline: a 502
+        after 21.4 s on release 8370fa8, after the WAL move and before this pool. Do not land
+        `scanner-live-quality.spec.ts` for it.
+
+## Review
+
+**Change.** The per-symbol step of the snapshot drain is a pure function that runs on one worker
+thread by default, so HTTP scans, `/health` and the leadership heartbeat (every 5 s, 3 s timeout)
+are no longer queued behind a 50-symbol batch. Reads, writes and queue bookkeeping stay on the
+main thread.
+`SCANNER_ALGO_VERSION` is unchanged because the rows are byte-identical.
+
+**Parity.**
+- A scratch harness drove origin/main's `drainSnapshotQueue` and this branch's over the same fake
+  database (1d stocks and indices with registered trend-line, zone and ProScript sets, 0-, 1-,
+  300-, 1,200-, 2,000- and 3,000-bar series and earnings; 1h with and without the US session; 1h
+  indices; 1w complete, backfilled, unknown and limit-cut; 1M; 1w indices; 4h round the clock; 1d
+  with weekend gaps and uneven keys; 5m with a 1,500 lookback; 1m one bar). The raw insert,
+  delete, complete and release parameters were byte-identical for main, the new inline path and
+  the pool with 1 and 2 threads.
+- The harness caught each Codex-era omission when put back in on purpose: no `timeZone`, no VWAP
+  previous values, no one-bar candlestick patterns.
+- `snapshot-keys.test.mts` now calls `calculateSnapshotMetrics`. That exposed `SRVZOK`: the drain
+  has written it on every daily row since #468 and the data-quality audit reads it, but the old
+  composed key list lacked it and one assertion claimed the writer did not write it. The key is
+  added to the pinned list and the assertion corrected. The writer did not change, so no bump.
+
+**Tests.**
+- `node --experimental-strip-types --test tests/snapshot-calculation-pool.test.mts
+  tests/snapshot-worker.test.mts tests/snapshot-keys.test.mts tests/worker-lifecycle.test.mts`:
+  57/57 after the review fixes (54/54 before them; 39/39 for the three existing files before the
+  change).
+- `npm test`: 415 tests, 406 pass, 9 skipped (PostgreSQL suites without their URLs), 0 fail.
+- `npm run build` clean; the compiled pool round trip under `node --input-type=module -e` matched
+  the direct result, and so did the compiled pool loaded from a file under
+  `node --max-old-space-size=700`.
+- Still failing, by design: `--input-type` together with a V8 flag (the filtered explicit list
+  still carries the V8 flag). No deploy path starts the scanner that way.
+- `docker build -f services/scanner/Dockerfile .`: passed, build log
+  `snapshot calculation worker ok: close 11.5, 48 values`, before and after the review fixes. The
+  first round also ran the check inside the runtime image; the second ran one calculation there
+  under `node --max-old-space-size=700` (close 11.5). With the worker `.js` removed from `dist`,
+  the check fails at once with `Cannot find module`. Images removed afterwards.
+- The Codex 15,100-bar responsiveness test asserted `finished === false` on a clock. It is split
+  into a 15,100-bar parity test (HTTP latency during the pooled run is reported, not asserted:
+  about 120 probes, max 4.4 ms, while the inline calculation took about 1.2 s) and an
+  Atomics-gated busy-thread test that is deterministic.
+- The back-off test fails without the back-off (664 claims in 50 ms instead of 1).
+
+**Not verified.** No browser check: nothing user-facing changed and scan rows are identical.
+Production behaviour (CPU, heartbeat, gate timing) needs the post-deploy list above.
+
+# 2026-09-28 — Integration: PRs #533, #535, #540, #541, #528, #531, #536, #537, #538, #539 on main
+
+## Ask
+
+Codex was merging all the open PRs and handed the remaining conflicts to Claude Desktop. The task:
+build one integration branch from the latest `origin/main` (`a9149372`, the #525 merge). Merge the
+latest heads in this order: the CI stack #533 → #535 → #540 → #541, then #528, #531, #536, #537,
+#538 and #539. Use real merge commits so each PR keeps its history. Resolve conflicts with minimal
+edits and keep every PR's change, checklist and review. Fix #539's `git diff --check` error. Open
+one PR for Codex to verify and merge. Do not merge or close any source PR, force-push, delete a
+branch, edit AGENTS.md/CLAUDE.md/.env, or touch production.
+
+## Checklist
+
+- [x] Fast-forward the worktree branch to `origin/main` `a9149372`. It had no commits of its own.
+- [x] Trial-merge all ten heads with `git merge-tree` to list the conflicts in advance.
+- [x] Merge each head with `git merge --no-ff` and resolve its conflicts. Resolved merges are
+  listed below.
+- [x] Fix #539's extra blank line at EOF in `features/scanner.md` as a separate commit (`c04f686e`).
+- [x] Line-preservation check. For each PR, every non-blank line it adds relative to `a9149372`
+  must be in HEAD's copy of the file.
+- [x] Invariants on the final HEAD (see Review).
+- [x] `git diff --check origin/main HEAD`, unit suites, `tsc` for app and scanner, scanner build,
+  actionlint, and the runner shell/budget tests.
+- [x] Re-fetch every PR head and `origin/main` before pushing. Nothing moved.
+- [x] Open the integration PR. Do not merge it.
+
+## Review
+
+**Included heads (re-fetched just before pushing; unchanged since the merges):**
+
+| PR | Branch | Head |
+| --- | --- | --- |
+| #533 | `claude/elastic-swirles-2eef23` | `859c5c2f32b076d6ab0f4d805269890709ba6b1b` |
+| #535 | `claude/exciting-vaughan-ab2aec` | `f902556c2c9a75cb85eac8fa2ae029d7163a4e41` |
+| #540 | `claude/ci-e2e-production-server` | `1b16e6c4d38348a88aa9dda3e4848334ee515101` |
+| #541 | `claude/ci-keep-playwright-image` | `fd3db9e9d4d4b5b468c51ff75f53d99fddc8458a` |
+| #528 | `claude/vigorous-haibt-784f27` | `29c17d783a1a56241fcdcf3e972f27c22b5465e5` |
+| #531 | `claude/binance-short-spot-symbols` | `eaceface7a86498fda8671033b19cfefdf809e6a` |
+| #536 | `claude/coinm-asset-details` | `b73fa94c711e83fb5c38ff974719641607d7cf1e` |
+| #537 | `claude/wal-storage-runbook` | `9cc9198a78eee2e48dd5f1e48f003c43e17b33a5` |
+| #538 | `claude/symbol-performance-returns` | `d04268c1ab34100721e1cd46933cfc0095e06cc5` |
+| #539 | `claude/scanner-snapshot-calc-pool` | `a52868e00a17ef8f85830a22c1de5c3841ec42f4` |
+
+All ten had already merged `a9149372`, so no source-to-main conflict remained. The conflicts were
+between the PRs.
+
+**Conflicts resolved:**
+- #533: clean.
+- #535 (`features/README.md`, `ARCHITECTURE.md`, `todo.md`): #535 contains #533's first commits and
+  extends them. Took #535's feature-map row, a superset of #533's. Added #535's "Which process an
+  OOM kills" paragraph ahead of #542's runner-placement line. Kept #535's todo entry after #533's.
+- #540 (`features/README.md`, `ARCHITECTURE.md`, `todo.md`): took #540's feature-map row (adds the
+  `memory-report.sh` summary) and #540's rewrite of the OOM paragraph (`next build`/`next start` and
+  the production e2e server). Appended #540's todo entry. After this merge the tree equals #540's
+  plus four lines of #533's `infra/github-runner/README.md` note on `CI_RUNNER=github-hosted`, which
+  only #533's later main merges carry.
+- #541: clean (#540's head is its ancestor).
+- #528, #531, #536, #537, #539 (`todo.md` only): both sides appended entries at the end. Kept the
+  integration side's entries, then the PR's, with one blank line between.
+- #538 (`features/watchlists.md`, `ARCHITECTURE.md`, `todo.md`):
+  - `watchlists.md`: kept #528's reworded `watchlist-details` item (the dashes, no forex volume row)
+    and added #538's `watchlist-details-performance` item below it. Kept #528's "A fifth test"
+    paragraph, followed by #538's new `## Details performance tiles` section.
+  - `ARCHITECTURE.md` (watchlist test coverage): kept #528's sentence about the Market data test and
+    #538's `symbol-performance.spec.ts` sentence in one paragraph. The text is unchanged; the lines
+    are rewrapped.
+  - `todo.md`: appended.
+- Auto-merged overlaps checked by hand:
+  - `watchlist-page.tsx`: #528's `selectedHasVolumeRow` and volume label beside #538's
+    `SymbolPerformance` block.
+  - `asset-details/route.ts`: #536's pattern with #538's performance code and cache `v5`.
+  - `asset-details-route.test.mts`: 17 tests on main, plus 2 from #536 and 20 from #538, gives 39.
+    The only 5 deleted main lines are the same 5 that #538 deletes.
+  - `ci.yml`: #538 adds the `scanner_symbol_directory_test` database and the `test:asset-details` /
+    `test:widgetbar-performance-format` steps on top of #541.
+  - `design/DESIGN.md` and `symbol-details.html`: #528 and #538 both edit them.
+
+**Line-preservation check.** #528 and #538 each "miss" only the lines of the rewrapped
+`ARCHITECTURE.md` sentence above. #531, #536, #537, #539 and #541 miss nothing. The lines that
+#533, #535 and #540 miss are absent from #541's head as well. They are the earlier wording that the
+later stack commits replaced: feature-map rows, the OOM paragraph, `ci.yml` comments,
+`memory-report.sh` variables, and the shell-test PASS line. No line that #541 still carries was lost.
+
+**Invariants on HEAD:**
+- `SYMBOL_PATTERN` in `app/api/asset-details/route.ts` is
+  `/^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}._-]{0,29}$/u`, which keeps #536's underscore.
+- The `BTCUSD_PERP` tests are in both `asset-details.test.mts` and `asset-details-route.test.mts`.
+- #525's `venues without a details provider are rejected before any upstream request` is present.
+- `CACHE_VERSION = 'v5'`, from #538. #536 had kept `v4`.
+- #528's null-volume/range handling (`stock-snapshots` route, `selectedHasVolumeRow`) sits beside
+  #538's Performance/Returns UI.
+- The `runs-on` expressions in `ci.yml` are character-for-character the same as #542's on main.
+- All ten heads are ancestors of HEAD, and no `# ` heading in `todo.md` is duplicated.
+
+**Validation (this worktree, after `npm ci` in `app/procharts` and `services/scanner`):**
+- `git diff --check origin/main HEAD`: clean, after the #539 EOF fix.
+- actionlint 1.7.12 (`rhysd/actionlint` image, ShellCheck 0.11.0): 0 errors in 6 workflows. The
+  image was removed afterwards.
+- `bash scripts/tests/github-runner-cleanup.test.sh`: PASS. The systemd-analyze parse is skipped
+  on macOS. `node --test scripts/tests/ci-runner-budget.test.mjs`: 14/14.
+- `app/procharts` suites:
+  - The PRs' own: `test:asset-details` 1/1 + 58/58, `test:stock-snapshots` 50/50,
+    `test:mcp-candles` 9/9, `test:crypto-cjk-symbols` 12/12, `test:widgetbar-performance-format`
+    11/11, `test:watchlist-symbols` 16/16, `test:multi-asset-venues` 7/7.
+  - The rest of CI's `admin-security` list: admin-credentials 1, admin-login-rate-limit 11, ready 3,
+    release-contract 7, api-error ok, backtester-service 18, stock-stream-route 12,
+    design-token-parity ok, drawing-storage 17, session-volume-profile 13,
+    chart-layout-persistence 21, chart-auto-trend-line-settings 7, auth-middleware 15. All pass.
+  - `npx tsc -p tsconfig.json --noEmit`: clean.
+- `services/scanner`: `npm test` 423 tests, 413 pass, 10 skipped (the PostgreSQL suites, including
+  #538's `symbol-directory-postgres`, skip without their database URLs), 0 fail. `npm run build`
+  clean.
+**Browser verification (reported by Codex, in its own worktree on `c888bb1d`, the last PR merge
+before the EOF-only commit):**
+- All ten current PR heads are ancestors of `c888bb1d`. This was checked after the auto-fix
+  sessions pushed.
+- `stock-symbols`, `symbol-performance`, `watchlist-previous-close` and `stock-daily-change`
+  Playwright: 28/28.
+- 10/10 more cases passed with CDP Runtime/Console/Network capture, and 4/4 scanner UI cases
+  (daily/weekly support, custom preset) passed. Codex inspected two scanner screenshots.
+- No runtime exceptions and no console errors. No response of 400 or above on the affected
+  market/details routes.
+- Fixture limits:
+  - `/api/indicators` 503 and the mocked account's `/rest/v1/chart_layouts` 401, because the
+    backing services are not running.
+  - Requests cancelled by navigation.
+  - An external SKHY icon blocked by ORB.
+  - Scanner responses were mocked. Codex plans the production worker health, queue and real-scan
+    checks for after deploy.
+- Codex's CI/infra union review found no lost changes.
+- Codex deleted two already-merged remote branches and five safe local branches. Uncommitted and
+  unmerged work was left in place.
+
+**Not done here:**
+- No Playwright, `next build`, or Docker image build in this worktree. Codex ran the browser
+  checks above, and CI builds the images.
+- The PostgreSQL-gated scanner suites run only in CI.
+- Nothing was deployed. Migration `041_symbol_directory_fund_details.sql` (#538) applies on deploy.
+- The source PRs stay open for Codex to close after this one merges.

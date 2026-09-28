@@ -566,29 +566,54 @@ FX metadata can differ slightly. Live evidence is in
 `docs/verification/watchlist-percentage-audit.md`; browser proof is in
 `docs/verification/watchlist-percentage-browser-proof.md`.
 
-### Day range and volume can be null (2026-09-27)
+## Snapshot day range and volume placeholders (2026-09-27)
 
-`highPrice` and `lowPrice` in a snapshot entry are `number | null`. Yahoo sends
-`regularMarketDayHigh: 0` and `regularMarketDayLow: 0` for a range it does not
-publish; the CBOE Treasury yields `^TNX`, `^TYX`, `^FVX` and `^IRX` do this while
-their price is live. Other symbols omit the fields. In both cases the route returns
-null for both sides. It no longer substitutes the last price, which produced a
-zero-width range. A negative low is kept as a real print. The web client maps null
-to `NaN`, and the details panel's Market data band prints `—`.
+`/api/stocks/snapshots` reports `highPrice`, `lowPrice`, `volume` and `quoteVolume` as
+`null` when Yahoo has no figure, instead of passing Yahoo's placeholder `0` through. Measured
+live on 2026-09-27 (market closed): `^TNX`, `^TYX`, `^FVX` and `^IRX` send
+`regularMarketDayHigh: 0`, `regularMarketDayLow: 0` and `regularMarketVolume: 0`; spot FX
+pairs and `^VIX`, `^RUT`, `^N225`, `^FTSE`, `^GDAXI` send a real range with volume `0`;
+`DX-Y.NYB` omits the volume key. Their hourly bars carry no volume either. Treasury futures,
+commodities, `^GSPC`/`^DJI`/`^IXIC` and equities carry real volume.
 
-`volume` and `quoteVolume` are `number | null` too (`getVolume()` in the route).
-Yahoo sends `regularMarketVolume: 0` for symbols that publish no volume: the four
-yields, `^VIX`, `^VVIX`, `^RUT`, `^SOX`, `^FTSE`, `^GDAXI`, `^N225`, `^HSI` and FX
-pairs such as `EURUSD=X` (checked 2026-09-27). `DX-Y.NYB` omits the field.
-`instrumentType` cannot separate these from real volume, because `^GSPC`, `^DJI`
-and `^IXIC` are also `INDEX`. The hourly bars can: a zero-filled symbol has 0 on
-every bar of the 5-day lookback. So the route returns null when the field is
-absent, or when it is 0 and no hourly bar in the lookback has volume. A 0 with
-volume on an earlier bar is an untraded session and stays 0. One consequence: an
-equity with no prints for the whole 5-day window (a long halt) shows `—`, not 0.
-Both snapshot readers map null to `NaN`. The watchlist Volume column and the
-details panel print `—`. The Advanced view sorts a non-finite value as the lowest,
-and its CSV export leaves that cell blank.
+- **Day range:** both ends are null when either key is missing, or when the last price is
+  positive and the high is below it or the low above it. The pair goes together because
+  `^TNX`'s low `0` is below its last price and would pass a one-sided test. A zero alone is
+  not the test: `^IRX` has printed a real 0 and `CL=F` closed at -37.63 on 2020-04-20, so with
+  a last price at or below zero the check is skipped. #524 shipped first with "null when either
+  end is `0` or missing"; this replaced it because that also blanked a real `0` range (`^IRX`
+  at a 0 print) and a real `0` low under a positive high. Every case #524 tested still holds.
+- **Volume** (`getVolume()`): null when the key is missing, or when it is `0`, the instrument
+  is an `INDEX` or `CURRENCY`, and no hourly bar in the 5-day lookback carries volume. Symbols
+  that send the `0` (checked 2026-09-27): the four yields, `^VIX`, `^VVIX`, `^RUT`, `^SOX`,
+  `^FTSE`, `^GDAXI`, `^N225`, `^HSI` and FX pairs; `DX-Y.NYB` omits the key. Both signals must
+  agree. The type alone would blank `^GSPC`'s real `0` before a session's first print (it is an
+  `INDEX` that publishes volume); the bars alone would blank an equity or future with no prints
+  for five days (a long halt), whose `0` is real. #526 shipped first with the bar test alone;
+  the type guard was added when the two met, and every case #526 tested still holds. The rule
+  names the volumeless types rather than the traded ones because Yahoo tags the same Treasury
+  future `FUTURE` on one request and `ALTSYMBOL` on another.
+- **`quoteVolume`** is null with the volume, set explicitly because `lastPrice * null` is 0.
+- The response cache key moved to `v4`, so a blue-green neighbour's cached zeros are not
+  served for their 15s.
+
+The two ingestion sites in `chart-workspace.tsx` (watchlist poll, selected-symbol poll) map
+`null` to `NaN`, the quote's existing "unavailable" value — `resolveWatchlistQuote` already
+used it for a symbol that only has a streamed price — so every formatter prints `—`. The
+advanced view sorts a non-finite volume with the missing values and exports it as an empty
+CSV cell; a `NaN` used to make the comparator answer `NaN` and print `NaN` in the file. The
+native app reads only `lastPrice`, `priceChange` and `priceChangePercent` from this route.
+
+In the details panel the volume row stays for indices and bonds, whose venues mix
+instruments with and without volume (`^GSPC` and `^VIX`, `ZN=F` and `^TNX`), and is absent
+for forex, where no instrument has any. Its label is plain `Volume` for indices, breadth,
+commodities and bonds; `Volume (<base>)` only repeated the ticker there (`Volume (^TNX)`).
+Spec: `design/DESIGN.md` § Symbol details widget.
+
+Known limit, not observed: the range test compares two Yahoo fields that may not update at
+the same instant. If a live `regularMarketPrice` crosses a `regularMarketDayHigh` that has not
+caught up yet, the range reads `—` until a later poll. The live check above ran on a closed
+market.
 
 ## Scanner fundamentals storage (2026-09-21)
 
@@ -1625,9 +1650,17 @@ _symbol's_ precision rather than a magnitude guess (so XRP reads 1.0802 and not
 as `88.33 M` joined by U+202F NARROW NO-BREAK SPACE. `formatAssetDetailValue`
 dispatches the asset-details table's per-field formats on top of those.
 `WB_NARROW_SPACE`, `WB_MINUS` (U+2212, not a hyphen) and `wbPriceDecimals` have
-no callers outside the module and stay private.
+no callers outside the module and stay private. The Performance / Returns tiles have their own
+pair: `formatWbPerformance` prints two decimals, rounded, comma thousands (`1,746.78%`,
+`toLocaleString('en-US')` so the viewer's locale cannot change it), U+2212 for minus and no plus;
+a missing value or an exact zero prints the U+2212 dash (not the `WB_NO_VALUE` em dash) with an
+`srText` for the caller's sr-only span, and a non-zero value that rounds to zero prints an
+unsigned `0.00%`. `getWbPerformanceTint` maps the raw value to `{ tone, level }` (≥10 high, ≥5
+medium, else low, in the value's direction; zero is up/low, TradingView's quirk; missing is
+`null`).
 
-Five components render it, all of them stateless:
+Five components render it, all of them stateless (the watchlist page's `SymbolPerformance` leaf,
+described with the page below, is the one exception):
 `components/widgetbar.tsx` is the shell — resizer, collapse toggle, the open
 page, and the icon rail (`WB_RAIL_PAGES`/`WB_RAIL_EXTRAS` are private to it).
 Every rail button is account-gated: a signed-out click calls `openAuthPanel`
@@ -1694,6 +1727,24 @@ only when the relay reports a `pre`/`post` session. `WbCaretIcon`,
 and the two symbol→label helpers that keep callers behind
 (`getSymbolAssetType`, `getSymbolMarketDescription`) come from elsewhere.
 
+The details body ends with the Performance / Returns block, `components/symbol-performance.tsx`
+(design/DESIGN.md § Symbol performance). `kind` comes from `AssetDetails.performance` and nothing
+in the UI re-derives it: `performance` shows `1W 1M 3M 6M YTD 1Y`, `returns` shows
+`1M 3M YTD 1Y 3Y 5Y` plus a `Price | Total` radiogroup when `total` has a value. The title's DOM
+text is exactly TradingView's (`Performance` / `Returns`) inside the existing section band, which
+uppercases it. It renders as `<SymbolPerformance key={activeSymbol}>` and owns React state for the
+Price | Total choice only. That is safe under the render-loop contract because the choice changes
+nothing but these tiles (no chart pixels, nothing persisted); the `key` remount is what resets it
+to Price on every symbol change, TradingView's behaviour, including between two symbols whose
+details are already cached (the case where the block would otherwise stay mounted). While the
+stocks venue's details are pending, `SymbolPerformancePending` draws a title pill and six 40px
+skeletons with `aria-busy`; other venues' routes never return performance, so they draw nothing.
+The block root is a CSS size container and its grid drops from 3 to 2 columns below a 248px grid,
+because a classic scrollbar in `.wb-details-body` takes width `widgetbarWidth` does not know about.
+Ink comes through `--wb-perf-*` aliases on `.chart-terminal`: dark maps to app tokens on an
+8/16/24% tint ladder (4.5:1 for the pink ink), light uses TradingView's measured hexes at
+10/20/30%.
+
 Rows sit inside a `.wb-row-wrap`, which exists primarily so the remove control can be
 a *sibling* of the row: the row is itself a `<button>`, and the grid template is
 computed from the user's column widths, so the control can be neither nested nor
@@ -1702,10 +1753,15 @@ wrapper is hovered or it takes keyboard focus — DESIGN.md § Panels → Row ac
 The wrapper is also the row's native draggable surface and owns the symbol/section
 data attributes used by browser tests and drop routing.
 
-The details half is covered by four green `stock-symbols.spec.ts` tests reading
-`.wb-details`: stock, crypto and futures, plus forex/commodity/bond, which counts
+The details half is covered by five green `stock-symbols.spec.ts` tests reading
+`.wb-details`: stock, crypto and futures; forex/commodity/bond, which counts
 `/api/asset-details` requests (none may carry those venues) and requires `Market data`
-to be the only band. The list half is covered by
+to be the only band; and the Market data test, which stubs `/api/stocks/snapshots` with
+the route's null shape and requires the exact rows (`^TNX` all `—`, no volume row for
+`EURUSD=X`, `GC=F`'s real volume). `symbol-performance.spec.ts` covers the Performance /
+Returns strings and geometry, the switch by click and keys and its reset on symbol change,
+the no-total and first-session tiles, the pending skeleton, the crypto gate, and both
+themes' inks. The list half is covered by
 `watchlist-add-symbol.spec.ts` (add, the run of several adds, the already-added
 mark, reload survival, remove) and `watchlist-ordering.spec.ts` (same-section and
 cross-section symbol moves, section order, and reload persistence). Both menus and
@@ -3557,11 +3613,14 @@ byte-identical rewrite of the forming candle appears in no transition table and 
 the ten-second live-tail poll cannot spin the worker.
 
 A dirty series is recomputed from its stored tail rather than advanced from persisted recursive
-state. That costs a few milliseconds and keeps the whole universe current for a fraction of one core,
-while removing the possibility of a persisted EMA drifting from the candles behind it. Migration 021
-records the reasoning and the condition — 1m/5m ingestion — that would make an incremental path worth
-its complexity. A series with too little history has its snapshot row deleted rather than left stale:
-a delisted symbol must stop answering scans, not keep answering with numbers nothing backs.
+state, which removes the possibility of a persisted EMA drifting from the candles behind it. Migration
+021 records the reasoning and the condition — 1m/5m ingestion — that would make an incremental path
+worth its complexity. The recomputation is not a few milliseconds any more: a daily row reads the
+whole history for VWAP, levels and zones, and a registered 15,000-bar trend line takes about a second.
+It runs on a worker-thread pool, not on the event loop that serves scans and the leadership
+heartbeat; see _Snapshot calculation pool (2026-09-28)_ under _Stock price and support scanner
+recovery_. A series with too little history has its snapshot row deleted rather than left stale: a
+delisted symbol must stop answering scans, not keep answering with numbers nothing backs.
 
 ### Conditions rebuilt per scan
 
@@ -5149,7 +5208,7 @@ metric response symbol both match the requested Yahoo symbol through the shared 
 matcher, and the listing currencies match exactly. This rejects both cross-market collisions such
 as `SKHY`/`000660.KS` and same-currency share-class collisions such as `BRK-B`/`BRK.A`; dot/dash
 aliases for the same class remain equivalent. The route's symbol pattern
-(`^[A-Z0-9][A-Z0-9.-]{0,29}$`) accepts Yahoo's dash class form, which is what the chart sends for
+accepts Yahoo's dash class form, which is what the chart sends for
 `STOCK:BF-B`; before 2026-09-27 it had no `-`, so every dash-class stock got `400` and an all-em-dash
 key-stats table. The symbol reaches Finnhub unchanged: Finnhub answers the dash and dot forms
 identically and echoes the dot form (`BF-B` -> `BF.B`), which the matcher accepts. For some issuers
@@ -5157,7 +5216,7 @@ Finnhub keeps one listing and resolves every class to it (`BRK-B` -> `BRK.A`, `L
 `HEI-A` -> `HEI`, measured 2026-09-27), so those symbols now get `200` with empty `fields` from the
 guard above. That is intended: the Class A figures are not the Class B chart's. Dash keys were never
 written before the pattern change, so the cache version did not move. The pattern also admits
-`\p{Lo}` under the `u` flag (`^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}.-]{0,29}$`) for Binance's CJK listings:
+`\p{Lo}` under the `u` flag for Binance's CJK listings:
 six spot pairs on bases `币安人生` and `牛来`, and five USD-M perpetuals (`哈基米USDT`, `币安人生USDT`,
 `我踏马来了USDT`, `牛来USDT`, `龙虾USDT`), which got `400` before 2026-09-27. `Lo` letters are
 caseless, so `.toUpperCase()` still folds every accepted string (`牛来usdt` -> `牛来USDT`); `\p{L}`
@@ -5166,27 +5225,78 @@ measured 2026-09-27: CoinGecko lists `币安人生` and `牛来` under those sym
 `niu-lai`, one coin each, prices within 0.1% of Binance's), and fapi answers the percent-encoded
 symbol from `ticker/24hr`, `premiumIndex` and `openInterest`, with `exchangeInfo` carrying the same
 string the normalizer matches. The candle and quote routes and the chart's `?symbol=` deep link
-admit them the same way (see "Binance's CJK listings on the crypto routes" below), except spot
-`币安人生U` on `/api/binance`. If Yahoo rejects the lookup or omits the listing
+admit them the same way (see "Binance's CJK listings on the crypto routes" below). If Yahoo rejects the lookup or omits the listing
 currency, the route fails closed: it serves an already cached canonical result when available and
 otherwise returns `502` instead of trusting Finnhub alone. Currency identifiers remain
 case-sensitive so quote subunits such as Yahoo's `GBp` are never treated as equivalent to `GBP`.
-The identity-only Yahoo request accepts valid listing metadata even when the requested window
-contains no candles. Stock data is cached
+One Yahoo daily request over `ASSET_PERFORMANCE_LOOKBACK_MS` (1826 + 14 days) supplies both the
+listing currency and the performance tiles; valid listing metadata still resolves the currency when
+the window contains no candles, and the performance block is then omitted. Stock data is cached
 for 15 minutes, crypto tokenomics for 60 seconds, and futures metadata for 15
 seconds; a stale cached value is returned on a transient upstream failure.
 The server-side in-memory and Redis asset-details keys carry an explicit version so a deployment
 does not reuse entries normalized under older provider-identity rules; shared HTTP caching remains
 bounded by the advertised TTL.
-Futures details are labelled with `currency`, the settlement asset, except `priceCurrency`-format
-fields (the minimum tick), which use `priceCurrency`, the contract's quote coin (Bybit `quoteCoin`,
-Binance `quoteAsset`). The two differ only on inverse contracts: Bybit BTCUSD ticks `0.10 USD`
-while its `turnover24h` and `openInterestValue` are BTC. Stocks and spot crypto set no
-`priceCurrency`, so their prices keep `currency`.
+Binance COIN-M symbols contain an underscore (`BTCUSD_PERP`; the chart lists only COIN-M
+perpetuals), and the pattern had none, so every COIN-M details request got `400` and the panel
+got no contract details until 2026-09-28. The pattern is now
+`^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}._-]{0,29}$`. `_` is in the continuation class only, so `_PERP` is
+rejected like `-B` and `.B`. No COIN-M key was ever written, so the cache version did not move. dapi
+answers `ticker/24hr` and `premiumIndex` for one symbol with a one-element array, and the
+normalizer unwraps both. The COIN-M funding rate, next funding time and mark price come from the
+unwrapped `premiumIndex`.
+Futures details are labelled with `currency`, except `priceCurrency`-format fields (the minimum
+tick), which use `priceCurrency`, the contract's quote coin (Bybit `quoteCoin`, Binance
+`quoteAsset`). `currency` is the settlement asset on every venue except Binance COIN-M, where it is
+the quote asset (USD). The COIN-M normalizer computes volume as `baseVolume` times the mark price and
+open interest as contracts times the contract size (100 USD for `BTCUSD_PERP`), so both are USD
+notional, and the contract size is quoted in USD. The `Settlement asset` row still reads BTC. Bybit
+inverse keeps the settle coin because Bybit reports `turnover24h` and `openInterestValue` in BTC:
+Bybit BTCUSD shows volume and open interest in BTC with a `0.10 USD` tick, while Binance
+`BTCUSD_PERP` shows all of them in USD. Each label follows how its number is produced, so the two
+inverse venues are not meant to match. A contract with an expiry gets no funding rate, because
+Binance reports `lastFundingRate` as `0` for delivery contracts. This has no visible effect today:
+the Binance catalogs list only perpetuals, and Bybit already sends an empty `fundingRate` for dated
+contracts (measured 2026-09-28). Stocks and spot crypto set no `priceCurrency`, so their prices keep
+`currency`.
 Missing provider fields remain absent and render as an em dash rather than an
 estimate. The browser treats these details as supplementary, so metadata
 failure does not interrupt candles, streaming, watchlist quotes, or chart
 interaction.
+
+**Performance / Returns tiles.** For the `stocks` venue the route adds `details.performance =
+{ kind, price, total }` (its own field, not `fields`, which renders as the key-stats table). The
+Yahoo read above is shared by two consumers: the currency still fails the route closed, while
+`computeAssetPerformance` (`lib/asset-performance.ts`) degrades on its own and the field is omitted
+when there are no usable bars. `price` reproduces TradingView's `Perf.*` (verified against its
+scanner on 757 cases across eight markets): `last close / open(anchor) − 1`, on exchange-local
+session dates
+(`meta.exchangeTimezoneName`, integer day numbers, never ms, because Yahoo's session-open stamps
+move by an hour across DST). With L the last bar's date, 1W/1M/3M/6M/1Y/3Y anchor on the last bar
+on or before L − 7/30/90/180/365/1095 days; 5Y on the first bar on or after L − 1826 (the US
+majority and the SOXX tile in the user's recording; TradingView is not consistent here); YTD on
+the first bar of L's year. A listing younger than the window reports since-inception, and a
+single-bar history gives nulls except YTD, both as TradingView does. The numerator is Yahoo's
+`meta.regularMarketPrice`, as TradingView divides by its last price. When `regularMarketTime` falls
+on the last bar's session it replaces that bar's close (Yahoo can round the close: CHIP 25.39 against
+25.395 moved every tile by 0.02). When it falls on a later session, whose row Yahoo leaves
+null-filled while it trades, it becomes a new last bar with no open: L moves to its date, and YTD on
+the year's first session reads as missing rather than guessed. A price older than the last bar, or
+not a positive finite number, is ignored and the last close stands. It is still served behind the
+15-minute cache, so the tiles are not live. The kind follows TradingView's
+classification, not Yahoo's: `getTradingViewPerformanceKind(type, typespecs)` mirrors the widget's
+`isEtf` (`fund` with `etf` or `mutual`, `stock` with `fund` and `etf`, `structured` with `etn` →
+`returns`; everything else, closed-end funds and unit trusts included → `performance`), from the
+directory row described under the symbol directory below. Yahoo's `meta.instrumentType`
+(`ETF`/`MUTUALFUND`) decides only when the directory has no row, the lookup failed, the scanner
+predates the type fields, or the row's typespecs are not written yet (`null`); Yahoo alone
+mislabels about 4% of TradingView's ETFs as `EQUITY` and the OTC stock MRWAS as `MUTUALFUND`.
+`total` exists only for `returns`: TradingView's `nav_total_return.*`, a NAV series with
+distributions reinvested that no candle series can reproduce, relayed by the same directory row.
+The scanner's Perf filter columns (`services/scanner/src/metrics.ts` `performanceOver`, #521) use
+the same open anchor on exchange dates, duplicated there; they differ in using the last daily close,
+in having no 3Y/5Y, and in returning null rather than since-inception for a listing younger than the
+window.
 
 Price precision is per instrument, not per magnitude. `getPriceDecimals(symbol, value)`
 derives a symbol's decimals from the values its feed delivers — exchanges send prices
@@ -5993,8 +6103,9 @@ indices or crypto groups, including legacy fixed-period moving-average filters.
 `services/scanner` also owns the searchable symbol directory behind that dialog. A
 `SymbolDirectoryWorker` refreshes `public.symbol_directory` every six hours (a listing directory
 changes by the hour at most, so the fundamentals worker's one-minute cadence would be pure provider
-traffic), writing ticker, company name, exchange, instrument type, currency, country, logo URL and
-market cap for every `stock`, `fund` and `dr` in the US universe. It is a separate table from
+traffic), writing ticker, company name, exchange, instrument type and TradingView typespecs,
+currency, country, logo URL, market cap and, for funds, NAV total returns for every `stock`, `fund`
+and `dr` in the US universe. It is a separate table from
 `scanner_fundamentals` on purpose: that snapshot filters to `type = 'stock'` and would hide every
 ETF, and it answers scans rather than keystrokes. Failure semantics match the fundamentals worker --
 recorded in `symbol_directory_runs`, previous rows keep serving -- and the post-refresh prune that
@@ -6021,18 +6132,47 @@ symbol the directory's prune has removed, and a blank upstream field coalesces t
 rather than erasing it. Runs are recorded in `symbol_classification_runs`; a failure is swallowed
 and the previous rows keep serving.
 
+The 6h identity pass also owns two columns the details pane needs for funds (migration
+`041_symbol_directory_fund_details.sql`). `instrument_typespecs text[]` holds TradingView's subtype
+tokens (funds `{etf}` 6,080, `{closedend}` 395, `{unit}` 194, `{reit}` 1; stocks `{common}` or
+`{preferred}`; depositary receipts arrive as `['']` and are stored as `{}`), because `type =
+'fund'` alone would count closed-end funds and unit trusts as ETFs. The upsert sends each row's
+tokens comma-joined and splits them with `string_to_array(x, ',')`, the `index_ids` encoding, since
+`unnest` flattens a 2-D array; the parser drops comma-bearing tokens. NULL in the column means only
+that no v2 pass has written the row, and the lookup returns it as `typespecs: null` so the app falls
+back to Yahoo instead of reading every unwritten fund as a non-ETF. `nav_total_return jsonb` holds
+the six NAV total-return periods (`1M 3M YTD 1Y 3Y 5Y`); it is SQL NULL when all are blank (every
+stock and depositary receipt, and funds such as CHIP) and the writer never sends the JSON text
+`null`. Both columns are overwritten rather than coalesced: the returns move every trading day, so
+a stale value is a wrong number, while null only hides the pane's Price | Total switch, as
+TradingView does. Adding them raised the directory response from 2.59 MB to 3.79 MB decoded, so no
+second, fund-only request was added. ETNs (`structured`) and mutual funds never reach the directory
+(it carries only `stock`, `fund` and `dr`, and the scan leaves mutual funds out), so their block is
+Yahoo's call. `SYMBOL_DIRECTORY_SOURCE_VERSION` moved to `tradingview-directory-v2`; the bump cannot
+shrink the directory, because the prune deletes rows of another version only after a successful
+upsert of at least `symbolDirectoryMinPruneRows` has restamped every live listing.
+
 `GET /symbols/classification?symbols=A,B,C` serves a bounded batch of exact symbols (indexed
-primary-key probes, so it sits outside `/scan`'s admission control like `/symbols`). A symbol that
-is unknown or unclassified is simply absent from the results, because both mean the same thing to
-the caller. `/api/asset-details` fetches it through `fetchSymbolClassification` **beside** the
+primary-key probes, so it sits outside `/scan`'s admission control like `/symbols`). It returns one
+row per requested symbol the directory lists, classified or not, shaped `{ symbol, instrumentType,
+typespecs, sector, industry, classificationFetchedAt, navTotalReturn }`; unclassified rows come
+back because the pane needs their type to choose between Performance and Returns, and only a symbol
+the directory does not list is absent. The route attaches `classification` only when the row has
+a sector or an industry. `/api/asset-details` fetches it through `fetchSymbolClassification` **beside** the
 Finnhub/Yahoo fan-out rather than inside `loadStockDetails`: that loader throws when Finnhub is
 unconfigured or failing, and a provider outage must not hide a sector already sitting in our own
-database. It merges onto `AssetDetails.classification` -- deliberately not into `fields`, which
-renders as the key-stats table -- and the cache version moved to `v4` so no `v3` entry can serve the
-pane a fallback for its whole 15-minute TTL. The details pane renders `sector · industry` under the
+database. When `SCANNER_URL` is set and the lookup fails with anything but a 4xx (a 5xx, a timeout,
+a refused connection), the answer is built without the row, so it has Yahoo's block kind and no
+sector, and it is cached for 60 seconds in that process only: no Redis write and `s-maxage=60`. A
+scanner blip therefore cannot show an ETF such as CHIP as "Performance" for the 15-minute TTL. An
+unset `SCANNER_URL` (a steady state) and a 4xx (the scanner's final answer for that ticker) cache
+normally. It merges onto `AssetDetails.classification` -- deliberately not into `fields`, which
+renders as the key-stats table -- and the cache version is `v5`: `v4` added `classification` so no
+`v3` entry could serve the pane a fallback for its whole 15-minute TTL, and `v5` adds `performance`
+so no `v4` entry can hide the Performance / Returns block for a TTL. The details pane renders `sector · industry` under the
 company name, falling back to the per-asset-class description (`Stocks · Equity`, `Crypto · Spot`)
 for crypto, forex, futures and anything the directory does not carry. See
-`design/DESIGN.md` § Symbol classification.
+`design/DESIGN.md` § Symbol classification and § Symbol performance.
 
 The scanner renders in the chart's theme. `useChartTheme`
 (`features/chart/lib/use-chart-theme.ts`) reads `theme` from the
@@ -6928,7 +7068,9 @@ Two invariants worth preserving:
 - **`admin-security`** runs one `app/procharts` Playwright spec, `pane-stale.spec.ts`, in
   the same image and digest, because `app/procharts/package-lock.json` pins
   `@playwright/test` to the same version; the two move together. It is the only web e2e
-  spec in CI; the rest of `tests/e2e` still runs locally only.
+  spec in CI; the rest of `tests/e2e` still runs locally only. CI runs it against a
+  production build (`E2E_NEXT_SERVER=production`: `next build` then `next start`) to fit
+  the runner's memory; local runs keep `next dev`.
 
 **Runner placement.** The nine heavy jobs read the `CI_RUNNER` repository variable in
 `runs-on`: `github-hosted` sends them to `ubuntu-latest`, and any other value, or none, keeps
@@ -7354,9 +7496,17 @@ filesystem (UUID `d31401ab-42d8-428a-b528-db764ef1e8f1`) mounted at
 standard daemon paths. Systemd `RequiresMountsFor` guards stop containerd or Docker from starting
 against empty fallback directories on the root filesystem when the fast filesystem is absent.
 
-PostgreSQL data and Supabase uploads remain on `/dev/sdb1` under
-`/home/ooo/procharts-supabase/runtime`. About 26 GiB remains unallocated in `vg_fast` as a growth
-guardrail rather than being assigned speculatively. Proxmox presents `scsi2` with discard and SSD
+PostgreSQL tables/indexes and Supabase uploads remain on `/dev/sdb1` under
+`/home/ooo/procharts-supabase/runtime`. PostgreSQL WAL uses a separate 8 GiB ext4
+logical volume, `/dev/vg_fast/postgres_wal`, on the same NVMe-backed volume group.
+Its filesystem UUID is `a1053d62-558f-4ea6-9537-f6e824a77b7a`; `/srv/postgres-wal`
+is bind-mounted at the existing data directory's `pg_wal` path. Both mounts are
+persisted in `/etc/fstab` and required by a WAL-specific Docker systemd drop-in.
+About 18 GiB remains unallocated in `vg_fast`. The September 21 cutover preserved
+the cluster identity and durability settings, with a clean database interruption
+of 1 minute 57 seconds. See [the WAL storage runbook](docs/runbooks/postgres-wal-storage.md)
+for mount checks, retained migration evidence, capacity constraints, and rollback
+using current WAL. Proxmox presents `scsi2` with discard and SSD
 hints, and the guest's periodic trim returns unused blocks to the thin pool. The backing
 `local-lvm` pool remains a shared capacity boundary: host-side autoextension and utilization
 monitoring still depend on free extents in the Proxmox volume group, so operators must verify both
@@ -7371,7 +7521,12 @@ CI Docker state is disposable at each job boundary. The runner's synchronous
 `infra/github-runner/` as `gha`, with a three-minute timeout and a shared lock.
 Cleanup removes unused Docker resources, anonymous test volumes, action-created
 Buildx volumes, and abandoned action-created builder containers. Other named
-volumes and ordinary running containers remain. The single-runner VM has no
+volumes and ordinary running containers remain. The newest `mcr.microsoft.com/playwright`
+image also remains, held by a created, never-started container labelled
+`procharts-ci.keep`, which the prune's `label!=procharts-ci.keep` filter spares; a newer
+Playwright image takes over the hold and the old one is pruned. Before this, every job
+re-pulled the 2.7 GB image (60-70 s), and the pull grew dockerd's RSS by 0.36-0.56 GiB,
+which it kept for the rest of the job, during the memory-bound stale-chip step. The single-runner VM has no
 durable application data; registry/GitHub Actions caches remain outside this
 cleanup boundary. A systemd startup hook covers interrupted jobs that never
 reach teardown. The daily fallback only runs while both the listener and worker
@@ -7379,6 +7534,42 @@ are absent, preventing an idle-check race with a newly accepted job. The former
 seven-day prune omitted volumes and running orphaned builders, which filled the
 root filesystem on 2026-09-20. Installation, recovery, and verification procedures
 are tracked in `infra/github-runner/README.md`.
+
+The runner service must survive memory exhaustion in a job. The runner marks job
+step processes `oom_score_adj=500`, so the kernel kills a job process in the
+runner's own cgroup first. The generated unit inherited `DefaultOOMPolicy=stop`
+and `Restart=no`. On 2026-09-27, OOM kills during the `admin-security`
+Playwright step took the only CI runner offline twice, the first time for four
+hours. The tracked `30-restart.conf` drop-in, installed that day, sets
+`OOMPolicy=continue`: an OOM fails the step it hit, and the listener keeps
+running. `Restart=on-failure` after 30 seconds covers
+a dead listener parent or a failed start. `TimeoutStartSec=200s` lets every
+restart finish the startup cleanup (up to 190 seconds). The guest's usable memory
+is its 4 GB balloon floor, because the Proxmox host runs above its 80% ballooning
+target.
+
+Which process an OOM kills is set per step. Docker starts a container's processes
+at `oom_score_adj=0`, below the step's own 500, so both 2026-09-27 OOMs first
+killed the step's 8 MB `docker` client. That freed nothing, and the container
+kept running after its step had failed. The two Playwright steps in `ci.yml`
+(the `admin-security` stale-chip spec and the `mobile` specs) therefore run their
+container with `--oom-score-adj=1000`. An OOM now kills the container's largest
+process (the `next build` worker or `next start` in the stale-chip step, `expo start`
+in the mobile step, or Chromium), and the still-attached client ends the step only
+after the container has been removed. Chromium can no longer lower its renderers to
+200/300 and logs the EACCES, which is harmless.
+
+The stale-chip step also holds less memory. Under `next dev` it held about 2.3 GiB for
+the whole spec, most of it the dev server's resident compiler (2.24 and 2.52 GiB at the
+two 2026-09-27 OOMs). It now sets `E2E_NEXT_SERVER=production`, and
+`app/procharts/playwright.config.ts` then builds the app and serves it with `next start`,
+so the compile ends before Chromium starts. That build needs `NEXT_WEBPACK_BUILD_WORKER=1`:
+nextra's custom `webpack` hook otherwise keeps Next compiling in the build's main process,
+which holds that memory through the type check. Production builds leave the variable
+unset and are unchanged. `infra/github-runner/memory-report.sh` wraps the step and prints
+the guest's lowest `MemAvailable`, dockerd's RSS, the container's largest anonymous memory
+and the guest's OOM kills during the step. The measurements are in "What the stale-chip
+step holds" in `infra/github-runner/README.md`.
 
 While the account has included GitHub-hosted minutes, `ci.yml`'s heavy jobs run on `ubuntu-latest` instead of this guest; §1.0 **Runner placement** covers the switch back. `changes`, `ci-required`, `ci-runner.yml` and `deploy-vm.yml`'s build always run here.
 
@@ -8538,16 +8729,17 @@ or timeframes does not churn browser websocket connections.
 
 Binance lists 11 instruments with CJK names: spot `币安人生U`, `币安人生USD1`, `币安人生USDC`,
 `币安人生USDT`, `牛来USDC`, `牛来USDT`, and USD-M `哈基米USDT`, `币安人生USDT`, `我踏马来了USDT`,
-`牛来USDT`, `龙虾USDT`. Bybit and COIN-M list none. Every symbol check on the crypto chart path adds
-`\p{Lo}` under the `u` flag and keeps its own length bounds:
+`牛来USDT`, `龙虾USDT`. Bybit and COIN-M list none. Every symbol check on the crypto chart path, and
+the MCP candle tool, adds `\p{Lo}` under the `u` flag and keeps its own length bounds:
 
 | Check | Pattern |
 |---|---|
-| `/api/binance` (spot klines) | `^[A-Z0-9\p{Lo}]{6,16}$` |
+| `/api/binance` (spot klines) | `^[A-Z0-9\p{Lo}]{3,16}$` |
 | `/api/binance/futures` (USD-M klines) | `^[A-Z0-9\p{Lo}]{3,24}$` |
 | `/api/crypto/quotes` (every crypto venue) | `^[A-Z0-9_\p{Lo}]{3,30}$` |
-| `/api/binance/ticker24` (the mobile watchlist) | `^[A-Z0-9\p{Lo}]{5,20}$` |
+| `/api/binance/ticker24` (the mobile watchlist) | `^[A-Z0-9\p{Lo}]{3,20}$` |
 | `DEEP_LINKABLE_SYMBOL_PATTERN` (`?symbol=`) | `^(?:([A-Z_]+):)?[\^A-Z0-9\p{Lo}._=-]{1,40}$` |
+| `lib/mcp/candles.ts` (`backtest_proscript`) | spot as `/api/binance`, futures as `/api/binance/futures` |
 
 `Lo` letters are caseless, so each route's `.toUpperCase()` still folds every accepted string
 (`牛来usdt` -> `牛来USDT`). Without `u`, `\p{Lo}` matches the literal text `p{Lo}`. All CJK letters
@@ -8565,11 +8757,18 @@ These routes call Binance directly. `services/market-data` has no Binance code, 
 never persisted. It appears only in route-local `Map` keys and in the Redis keys
 `crypto:quotes:<venue>:<list>` and `binance:ticker24:<list>`, which node-redis stores as UTF-8.
 
-**Gap.** The spot floor of 6 still refuses `币安人生U` (5 code points). It refuses 81 of the 1,368
-spot listings the catalog offers, ASCII ones included: `BTCU` and `TUSDT` get `400` on spot klines
-in production while `/api/crypto/quotes` answers `200` for them (measured 2026-09-27). This is a
-length problem, not a script one. The MCP candle tool (`lib/mcp/candles.ts`) still checks both
-Binance markets against the ASCII `^[A-Z0-9]{6,16}$`, so it refuses every CJK symbol.
+**Length bounds.** The spot bounds come from exchangeInfo, not from the usual `BASEQUOTE` shape.
+Counted with `[...s].length` over TRADING symbols (2026-09-27), spot runs from 3 to 15 code points
+and USD-M from 4 to 17. 81 of the 1,368 spot pairs are shorter than 6: `REU` (3), 34 of 4
+(`BTCU`, `ETHU` and `SOLU` on Binance's `U` quote asset, `WTRY`, `SEUR`, `UIDR`), and 46 of 5
+(`TUSDT`, `GUSDT`, `币安人生U`). Until 2026-09-27 the spot klines floor was 6 and ticker24's was 5.
+The catalog (`/api/binance/tickers`) lists all 81, so picking one opened a chart with "No candles
+returned" and "Feed degraded", while `/api/crypto/quotes` answered `200` for the same symbol. Both
+spot floors are now 3. The caps (16, 20) stay above the longest spot pair (`BROCCOLI714USDT`, 15).
+The futures route's 3-24 already covered USD-M, including the 17-character `LGELECTRONICSUSDT`.
+`lib/mcp/candles.ts` checked both markets against the ASCII `^[A-Z0-9]{6,16}$`, which refused CJK
+symbols, the short spot pairs, the 16 USD-M perpetuals under 6 and the three of 17. It now applies
+each route's pattern. Remeasure against exchangeInfo before tightening any of these bounds.
 
 The reusable browser QA checklist for this app is
 `app/procharts/CHART_QA.md`.
@@ -9775,8 +9974,9 @@ under _Conditions rebuilt per scan_.
 1,425 daily bars — 0.583 ms under 1,500 bars, rising to 3.73 ms past 8,000 — against ~6.7 ms for one
 trend-line set. Cheap per symbol; the sweep is not. A full pass of a 12,956-symbol daily universe on
 that fixture is ~1.1 minutes with nothing registered, 2.5 minutes with one trend-line set and 7.8
-minutes at the registry cap, because the sweep runs on one leader-elected thread and
-`snapshotConcurrency` overlaps awaits rather than the synchronous per-symbol work.
+minutes at the registry cap, measured with the per-symbol work inline on one leader-elected thread.
+It now runs on `SCANNER_SNAPSHOT_CPU_WORKERS` threads, one by default, so the pass takes about as long
+while no longer blocking the event loop; `snapshotConcurrency` overlaps awaits only.
 `SCANNER_VOLUME_ZONE_SWEEP_RETRY_MS` is therefore 30 minutes where the trend-line one is 5. The
 retry window has to exceed a real sweep: a scan run while one is draining sees its own pending rows,
 and if it read that as a lost sweep it would re-fire onto the same bottleneck, re-inserting rows
@@ -9853,6 +10053,9 @@ data-quality maintenance; the exact 15,000-bar support-distance scan timed out.
 `infra/supabase/scripts/market-data-wal.sql` configures reloadable WAL compression
 and smoother, less frequent checkpoints outside schema migrations. It preserves
 `fsync` and full-page writes. See `todo-live-price-diagnosis.md` for measurements.
+The same day, WAL moved to a separate NVMe logical volume; tables and indexes stay
+on the rotational disk. See "VM 102 storage topology" and
+[the WAL storage runbook](docs/runbooks/postgres-wal-storage.md).
 
 While full stock history is being confirmed, canonical streamed candles can paint
 immediately. The chart retains the repair buffer, rejects older opening responses,
@@ -9864,3 +10067,40 @@ source revision and indicator values. Custom trend-line sweep retries enqueue on
 snapshots lacking the requested completion marker, current algorithm, or current
 source revision. A completed
 calculation with no support line is complete and does not restart the sweep.
+
+### Snapshot calculation pool (2026-09-28)
+
+Moving WAL to NVMe cleared the storage stall, but the scanner still ran each 50-symbol snapshot
+batch synchronously on the thread that serves HTTP scans, `/health` and the advisory-lock
+leadership heartbeat (every 5 s, 3 s timeout). A daily unit reads full histories and computes VWAP,
+S/R levels, zones and trend lines per symbol, so one unit could hold the event loop for seconds
+during a re-seed.
+
+- `services/scanner/src/snapshot-calculation.ts`: `calculateSnapshotMetrics`, the per-symbol step
+  of `drainSnapshotQueue`, as a pure function of plain data (candles, venue, interval, extremes,
+  the US-session flag, the complete-VWAP-history flag, the earnings time, and the registered trend
+  line, zone and ProScript sets). Everything that needs the database is resolved by the drain first.
+  Its output is byte-identical to the old inline loop, so `SCANNER_ALGO_VERSION` did not change.
+- `snapshot-calculation-pool.ts` / `snapshot-calculation-worker.ts`: a `worker_threads` pool.
+  Threads start on the first calculation, so taking leadership costs nothing. A thread that crashes
+  is replaced on the next job, and a failed calculation rejects only its own job. Running plus queued
+  jobs are capped at `snapshotConcurrency`, which is the most `mapConcurrent` ever has in flight.
+- Size: `SCANNER_SNAPSHOT_CPU_WORKERS`, default 1, clamped to 1..`SCANNER_SNAPSHOT_CONCURRENCY`. One
+  thread keeps the calculation on one core, as before, and frees the event loop. The Kubernetes
+  worker pod is limited to one CPU and pins it to 1. Raise it on the VM only after checking `nproc`
+  and the load from Postgres and the app slots.
+- The drain keeps claims, revisions, candle reads, row writes and queue completion on the main
+  thread. `SnapshotWorker.stop()` aborts the drain, closes the pool (terminating running
+  calculations) and then waits for the drain, which releases unfinished claims with the note
+  `released: snapshot worker stopped`. A leadership handover no longer waits for a long batch.
+- `SnapshotWorker.loop` sleeps `SCANNER_SNAPSHOT_IDLE_POLL_MS` when every claimed series failed. A
+  release clears the lease and the claim orders by `enqueued_at`, so a worker that fails every job
+  would otherwise re-read the same 200 histories as fast as Postgres serves them.
+- The image build runs one calculation through the compiled pool after `tsc`
+  (`services/scanner/Dockerfile`), because a missing worker entry leaves `/health` and scans green
+  while every snapshot job fails. The smoke check runs under `node --input-type=module -e`, and
+  Node refuses to start a file worker under `--input-type`, so when the parent carries that flag
+  the pool passes the other flags as an explicit `execArgv`. Otherwise it passes none and threads
+  inherit the parent's flags: Node rejects V8 and per-process flags such as
+  `--max-old-space-size` in an explicit list, so passing one always would fail every thread of a
+  scanner started with a heap flag.

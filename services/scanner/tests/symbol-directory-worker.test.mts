@@ -6,6 +6,7 @@ import {
   SYMBOL_DIRECTORY_SOURCE_VERSION,
   refreshSymbolDirectory,
 } from '../src/symbol-directory-worker.ts';
+import { SYMBOL_DIRECTORY_COLUMNS } from '../src/tradingview.ts';
 
 /**
  * How far this process's clock runs ahead of the database's.
@@ -79,10 +80,13 @@ const directoryPayload = {
   ],
 };
 
-const withStubbedProvider = async (run: () => Promise<void>) => {
+const withStubbedProvider = async (
+  run: () => Promise<void>,
+  payload: unknown = directoryPayload,
+) => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () =>
-    new Response(JSON.stringify(directoryPayload), {
+    new Response(JSON.stringify(payload), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     })) as typeof globalThis.fetch;
@@ -136,4 +140,79 @@ test('a run reports the timestamp the database assigned it, not one made up here
   assert.equal(run.id, 12);
   assert.equal(run.startedAt.getTime(), dbStartedAt.getTime());
   assert.match(statements[0] ?? '', /returning id, started_at/);
+});
+
+test('the upsert overwrites fund returns and typespecs, each in its one stored spelling', async () => {
+  // NAV: jsonb text for a fund, SQL NULL for a stock -- the JSON text `null` would store a jsonb
+  // null, a second spelling of "no NAV series". Typespecs: one comma-joined string per row, so a
+  // depositary receipt with no tokens is '' (split back to '{}'), never NULL.
+  const row = (values: Record<string, unknown>) => ({
+    s: 'TEST',
+    d: SYMBOL_DIRECTORY_COLUMNS.map((column) => values[column] ?? null),
+  });
+  const payload = {
+    data: [
+      row({ name: 'AAPL', type: 'stock', typespecs: ['common'], market_cap_basic: 4e12 }),
+      row({
+        name: 'IBIT',
+        description: 'iShares Bitcoin Trust',
+        type: 'fund',
+        typespecs: ['etf'],
+        'nav_total_return.1M': 4.812970220971631,
+        'nav_total_return.3M': 40.33271563220495,
+        'nav_total_return.YTD': -3.9970968503766606,
+        'nav_total_return.1Y': -23.640172175497103,
+        'nav_total_return.3Y': -10.792158892972504,
+        'nav_total_return.5Y': -10.792158892972504,
+      }),
+      row({ name: 'TSM', type: 'dr', typespecs: [''] }),
+    ],
+  };
+  let upsertSql = '';
+  let upsertParams: unknown[] = [];
+  const db = {
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('insert into public.symbol_directory_runs')) {
+        return { rows: [{ id: 3, started_at: new Date() }], rowCount: 1 };
+      }
+      if (text.includes('insert into public.symbol_directory')) {
+        upsertSql = text;
+        upsertParams = params;
+        return { rows: [], rowCount: (params[0] as string[]).length };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  } as unknown as Db;
+
+  await withStubbedProvider(async () => {
+    const summary = await refreshSymbolDirectory(db, {
+      refreshMs: HOUR_MS,
+      timeoutMs: 1_000,
+      minPruneRows: 10,
+    });
+    assert.equal(summary.status, 'succeeded');
+  }, payload);
+
+  assert.deepEqual(upsertParams[0], ['AAPL', 'IBIT', 'TSM']);
+  assert.equal(upsertParams[8], SYMBOL_DIRECTORY_SOURCE_VERSION);
+  const navTotalReturn = upsertParams[9] as Array<string | null>;
+  assert.equal(navTotalReturn[0], null);
+  assert.equal(navTotalReturn[2], null);
+  assert.deepEqual(JSON.parse(navTotalReturn[1] ?? 'null'), {
+    '1M': 4.812970220971631,
+    '3M': 40.33271563220495,
+    YTD: -3.9970968503766606,
+    '1Y': -23.640172175497103,
+    '3Y': -10.792158892972504,
+    '5Y': -10.792158892972504,
+  });
+  assert.deepEqual(upsertParams[10], ['common', 'etf', '']);
+  assert.match(upsertSql, /string_to_array\(instrument_typespecs, ','\)/);
+
+  // Both columns belong to this pass and must be rewritten on every run. Without these lines an
+  // existing row keeps its first value for good -- in production, every symbol already listed.
+  assert.match(upsertSql, /nav_total_return = excluded\.nav_total_return/);
+  assert.match(upsertSql, /instrument_typespecs = excluded\.instrument_typespecs/);
+  // The 48h classification pass owns these; naming them here would blank them every six hours.
+  assert.doesNotMatch(upsertSql, /\b(sector|industry|classification_fetched_at)\b/);
 });

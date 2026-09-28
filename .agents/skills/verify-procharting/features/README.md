@@ -20,12 +20,13 @@ not a claim that every ProCharting feature is covered.
 | --- | --- | --- |
 | [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts`, `market-breadth.spec.ts` |
 | [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control, symbol details widget | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, `stock-symbols.spec.ts`, account-sync suites |
+| [Details performance tiles](watchlists.md#details-performance-tiles) | Chart right panel details, `/?symbol=STOCK:...`, Price / Total switch | `symbol-performance.spec.ts`, `test:widgetbar-performance-format`, `test:asset-details` |
 | [Chart VWAP indicator](chart.md#vwap) | Indicators picker → VWAP, legend `Settings for VWAP`, `/?symbol=STOCK:...` for event anchors | `chart-vwap-settings.spec.ts`, `test:vwap`, `test:stock-events`, `test:snr` |
 | [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets, Strategies control | `scanner.spec.ts`, `scanner-proscript-signals.spec.ts` |
 | [Scanner VWAP filter](scanner.md#vwap) | `/scanner` → Add filter → Volume-Weighted Average Price (VWAP) | `scanner.spec.ts -g "VWAP"`, `test:scanner-vwap`, `test:scanner-vwap-mcp`, `services/scanner/tests/vwap-snapshot.test.mts` |
 | [Documentation](documentation.md) | Backtester documentation link, `/docs`, desktop sidebar, mobile Menu | `docs.spec.ts`, `docs-smoke.mjs` |
 | [Chart drawings: parallel channel, regression trend, info line](drawings.md) | Chart left rail, line-tools menu | `drawing-tv-parity.spec.ts`, `test:drawing-tv-parity` |
-| [GitHub Actions runner cleanup and placement](github-actions.md) | Actions job logs, Runners settings, Actions variables, **CI runner** workflow, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, `scripts/tests/ci-runner-budget.test.mjs`, live job logs and disk measurements |
+| [GitHub Actions runner cleanup, restart policy and placement](github-actions.md) | Actions job logs, Runners settings, Actions variables, **CI runner** workflow, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, `scripts/tests/ci-runner-budget.test.mjs`, live job logs and disk measurements, `systemctl show` restart settings, container `oom_score_adj`, the stale-chip step's `memory-report.sh` summary |
 
 Native mobile, the other chart drawings, indicators other than VWAP, alerts, replay, custom strategies,
 backtesting, admin, and MCP/service operations have additional tests elsewhere in the repo.

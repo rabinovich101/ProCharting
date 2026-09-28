@@ -1,6 +1,6 @@
 /**
  * Number, price and date formatting for the right-hand widget bar — the watchlist rows,
- * the asset-details table and the data window.
+ * the asset-details table, its Performance / Returns tiles and the data window.
  *
  * These are TradingView's cell conventions, not the chart's: prices carry the *symbol's*
  * precision rather than a magnitude guess, changes borrow the precision of the price they
@@ -122,6 +122,65 @@ export const formatAssetDetailValue = (
   }
 
   return numericValue.toLocaleString('en-US', { maximumFractionDigits: 2 });
+};
+
+/** Tint family of a Performance / Returns tile (design/DESIGN.md § Symbol performance). */
+export type WbPerformanceTone = 'up' | 'down';
+
+/** Tint strength of a Performance / Returns tile. */
+export type WbPerformanceLevel = 'low' | 'medium' | 'high';
+
+export interface WbPerformanceTint {
+  tone: WbPerformanceTone;
+  level: WbPerformanceLevel;
+}
+
+/**
+ * What a Performance / Returns tile prints. An empty tile prints the U+2212 dash, which the
+ * caller hides from assistive tech and replaces with `srText`, so nothing is read as "minus".
+ */
+export type WbPerformanceText =
+  | { empty: false; text: string }
+  | { empty: true; text: string; srText: string };
+
+const isWbPerformanceValue = (value: number | null | undefined): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * A tile's value the way TradingView's details widget prints it: two decimals rounded, comma
+ * thousands (`1,746.78%`), U+2212 for minus, no plus sign.
+ *
+ * A missing value and an exact zero both print the dash -- TradingView tests the value for
+ * truthiness -- but a zero is read out as `0.00%`. The dash is U+2212, not the `WB_NO_VALUE` em
+ * dash the stat rows use. A non-zero value that rounds to zero prints `0.00%` with no sign: the
+ * TradingView formatter's behaviour there was not observed, and `−0.00%` would claim a direction the
+ * printed digits cannot show.
+ */
+export const formatWbPerformance = (value: number | null | undefined): WbPerformanceText => {
+  if (!isWbPerformanceValue(value)) return { empty: true, text: WB_MINUS, srText: 'no data' };
+  if (value === 0) return { empty: true, text: WB_MINUS, srText: '0.00%' };
+  const digits = Math.abs(value).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const sign = value < 0 && digits !== '0.00' ? WB_MINUS : '';
+  return { empty: false, text: `${sign}${digits}%` };
+};
+
+/**
+ * A tile's fill, from the raw value rather than the printed one (9.996 prints `10.00%` on the
+ * medium fill): 10 or more high, 5 or more medium, anything else low, in the value's direction.
+ * Zero is up/low, as on TradingView; `null` means the none fill.
+ */
+export const getWbPerformanceTint = (
+  value: number | null | undefined,
+): WbPerformanceTint | null => {
+  if (!isWbPerformanceValue(value)) return null;
+  const magnitude = Math.abs(value);
+  return {
+    tone: value >= 0 ? 'up' : 'down',
+    level: magnitude >= 10 ? 'high' : magnitude >= 5 ? 'medium' : 'low',
+  };
 };
 
 /**

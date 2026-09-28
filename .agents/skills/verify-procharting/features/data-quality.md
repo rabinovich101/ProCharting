@@ -57,6 +57,17 @@ The candle PostgreSQL regression also uses a session with `extra_float_digits=0`
 Discovery pacing tests hold the pause after a productive commit and prove another page cannot begin early. Conflict-only pages must skip the pause, and cancellation must stop before the next page while preserving the earlier commit.
 
 
+## WAL storage recovery
+
+VM 102 keeps WAL on an 8 GiB NVMe logical volume while table/index data remains on
+the capacity disk. Verify the recorded cluster identity, host and container
+filesystem devices, UUID mount persistence, Docker mount dependencies, durability
+settings, and WAL free space. Then measure real candle and exact custom
+support-distance scans, including coverage and snapshot progress. See
+[the storage runbook](../../../../docs/runbooks/postgres-wal-storage.md).
+The September 21 migration checked startup and persistent configuration; it did
+not include a host reboot. A fast health response does not establish scan coverage.
+
 ## Shared database write pressure
 
 When repairs and scanner snapshots stop advancing together, inspect PostgreSQL

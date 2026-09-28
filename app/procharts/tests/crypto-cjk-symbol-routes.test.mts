@@ -5,6 +5,8 @@ import { after, beforeEach, test } from 'node:test';
  * Binance lists 11 instruments with CJK names (牛来USDT spot and perpetual, 币安人生USDT, 龙虾USDT,
  * 我踏马来了USDT...). api.binance.com and fapi accept them percent-encoded, and the spot socket
  * streams `牛来usdt@kline_1m` (measured 2026-09-27). These routes were the only thing refusing them.
+ * The spot length floor also refused the 81 TRADING spot pairs shorter than 6 code points
+ * (REU, BTCU, TUSDT, 币安人生U), which the catalog lists.
  */
 
 const originalFetch = globalThis.fetch;
@@ -33,6 +35,7 @@ const { GET: getTicker24 } = await import('../app/api/binance/ticker24/route.ts'
 const { resetUpstreamKlinesCache } = await import('../lib/crypto-klines-upstream.ts');
 
 const NIU_LAI_ENCODED = '%E7%89%9B%E6%9D%A5USDT';
+const BIAN_REN_SHENG_U_ENCODED = '%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9FU';
 const KLINE = [1_790_467_200_000, '0.1057', '0.1143', '0.1017', '0.1062', '84356883', 1_790_553_599_999];
 
 /** Built the way the chart builds it (`URLSearchParams`), so CJK arrives percent-encoded. */
@@ -81,10 +84,23 @@ test('spot klines fold only the ASCII part of a CJK pair', async () => {
   assert.equal(new URL(upstreamUrls[0]!).searchParams.get('symbol'), '牛来USDT');
 });
 
-test('spot klines keep their 6-16 length rule for CJK pairs', async () => {
-  // 币安人生U is a real listing with 5 code points. The floor refuses it exactly as it refuses
-  // the ASCII BTCU and TUSDT, so it is a length gap, not a script gap.
-  for (const symbol of ['币安人生U', 'BTCU', `${'牛'.repeat(13)}USDT`]) {
+test('spot klines accept the listings shorter than 6 code points', async () => {
+  // exchangeInfo 2026-09-27: REU has 3, BTCU 4 (Binance's `U` quote asset), TUSDT 5, and
+  // 币安人生U 5 code points. The old 6-character floor refused all four.
+  upstreamBody = () => [KLINE];
+
+  for (const symbol of ['REU', 'BTCU', 'TUSDT', '币安人生U']) {
+    upstreamUrls.length = 0;
+    const response = await getSpotKlines(request('/api/binance', { symbol, interval: '1d' }));
+    assert.equal(response.status, 200, symbol);
+    assert.deepEqual(await response.json(), [KLINE], symbol);
+    assert.equal(new URL(upstreamUrls[0]!).searchParams.get('symbol'), symbol);
+  }
+  assert.ok(upstreamUrls[0]!.includes(`symbol=${BIAN_REN_SHENG_U_ENCODED}&`), upstreamUrls[0]);
+});
+
+test('spot klines keep their 3-16 length rule', async () => {
+  for (const symbol of ['BU', '牛U', `${'牛'.repeat(13)}USDT`]) {
     const response = await getSpotKlines(request('/api/binance', { symbol, interval: '1d' }));
     assert.equal(response.status, 400, symbol);
   }
@@ -190,5 +206,17 @@ test('ticker24 asks Binance spot for a CJK pair in the JSON symbol list', async 
   assert.deepEqual(
     body.tickers.map((entry) => [entry.symbol, entry.lastPrice]),
     [['币安人生USDT', 0.10623]],
+  );
+});
+
+test('ticker24 asks Binance spot for the listings shorter than 5 code points', async () => {
+  upstreamBody = () => [tickerEntry('BTCU'), tickerEntry('REU')];
+
+  const response = await getTicker24(request('/api/binance/ticker24', { symbols: 'BTCU,REU,BU' }));
+
+  assert.equal(response.status, 200);
+  assert.equal(
+    new URL(upstreamUrls[0]!).searchParams.get('symbols'),
+    JSON.stringify(['BTCU', 'REU']),
   );
 });

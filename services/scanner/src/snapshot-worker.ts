@@ -3,14 +3,7 @@ import {
   SCANNER_ALGO_VERSION,
   getExchangePeriodKey,
   requiredTrendlineBars,
-  scannerCandlestickPatternValues,
-  scannerDefaultMultiTimeframeLevelValues,
-  scannerTrendlineSnapshotValues,
-  scannerVolumeLevelSnapshotValues,
-  scannerVolumeZoneSnapshotValues,
-  scannerVwapSnapshotValues,
   type Candle,
-  type VwapBarPeriod,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import {
@@ -31,18 +24,20 @@ import {
   type SnapshotRow,
 } from './db.ts';
 import { CancellableSleep } from './cancellable-sleep.ts';
-import {
-  scannerSessionCandlestickValues,
-  selectScannerUsSessionSymbols,
-} from './candlestick-timeframes.ts';
+import { selectScannerUsSessionSymbols } from './candlestick-timeframes.ts';
 import type { Interval, Venue } from './intervals.ts';
-import { computeSeriesMetrics, type SeriesMetrics } from './metrics.ts';
 import {
   loadProScriptSignalSets,
-  scannerProScriptSignalSnapshotValues,
   PROSCRIPT_SIGNAL_WINDOW_BARS,
   type ProScriptSignalSet,
 } from './proscript-signals.ts';
+import {
+  NATIVE_BAR_PERIODS,
+  VENUE_TIME_ZONES,
+  calculateSnapshotMetrics,
+  type SnapshotCalculator,
+} from './snapshot-calculation.ts';
+import { SnapshotCalculationPool } from './snapshot-calculation-pool.ts';
 import { loadTrendlineSettingSets, type TrendlineSettingSet } from './trendline-settings.ts';
 import {
   loadVolumeZoneSettingSets,
@@ -54,23 +49,22 @@ export interface SnapshotWorkerOptions {
   bars: number;
   batchSize: number;
   concurrency: number;
+  /**
+   * Worker threads that run the per-symbol calculation. Clamped to 1..`concurrency`; defaults to
+   * 1. Only `SnapshotWorker` uses it: `drainSnapshotQueue` takes its calculator as an argument.
+   */
+  cpuWorkers?: number;
   idlePollMs: number;
   leaseMs: number;
 }
 
 const groupKey = (venue: string, interval: string): string => `${venue}|${interval}`;
 
-/** Both venues hold US listings, so their sessions and calendar periods are New York's. */
-const VENUE_TIME_ZONES: Record<Venue, string> = {
-  stocks: 'America/New_York',
-  indices: 'America/New_York',
-};
-
-/** Native bars longer than a day. The lake keys them at their week's Monday or month's 1st. */
-const NATIVE_BAR_PERIODS: Partial<Record<Interval, VwapBarPeriod>> = {
-  '1w': 'week',
-  '1M': 'month',
-};
+/**
+ * The `last_error` of claims released because the worker stopped. An interrupted batch is not a
+ * failed one; the rows are simply claimed again by the next leader.
+ */
+const STOPPED_RELEASE_NOTE = 'released: snapshot worker stopped';
 
 /**
  * Whether a series' tail is the instrument's whole history, so its first bar may open every VWAP
@@ -139,14 +133,24 @@ export interface DrainSummary {
  * Drains the refresh queue into the snapshot.
  *
  * A dirty series is recomputed from its stored tail rather than advanced from persisted recursive
- * state. That costs a few milliseconds per series and, at the intervals this maintains, keeps the
- * whole universe current for a fraction of one core -- while removing the possibility of a
- * persisted EMA drifting from the candles behind it. See migration 021 for the full reasoning and
- * the condition (1m/5m ingestion) that would make the incremental path worth its complexity.
+ * state, which removes the possibility of a persisted EMA drifting from the candles behind it. See
+ * migration 021 for the full reasoning and the condition (1m/5m ingestion) that would make the
+ * incremental path worth its complexity.
+ *
+ * The recomputation is not cheap: a daily row reads the whole history for VWAP, levels and zones,
+ * and a long trend-line lookback reads 15,000 bars. `calculate` is therefore injectable. The
+ * running worker passes a worker-thread pool, so the event loop that answers scans and sends the
+ * leadership heartbeat never runs it. Reads, revisions, writes and queue completion stay here. The
+ * default runs the same function inline.
+ *
+ * `signal` aborts the drain on stop: units not yet started skip their reads, and every claim not
+ * finished is released for the next leader.
  */
 export const drainSnapshotQueue = async (
   db: Db,
   options: SnapshotWorkerOptions,
+  calculate: SnapshotCalculator = calculateSnapshotMetrics,
+  signal?: AbortSignal,
 ): Promise<DrainSummary> => {
   const claimed = await claimRefreshBatch(db, options.intervals, options.batchSize, options.leaseMs);
   const summary: DrainSummary = { claimed: claimed.length, written: 0, removed: 0, failed: 0 };
@@ -196,6 +200,8 @@ export const drainSnapshotQueue = async (
     const symbols = unit.series.map((entry) => entry.symbol);
     const sets = trendlineSets.get(groupKey(unit.venue, unit.interval)) ?? [];
     const studies = proscriptSets.get(groupKey(unit.venue, unit.interval)) ?? [];
+    const trendlineOptions = sets.map((set) => set.options);
+    const volumeZoneOptions = (zoneSets.get(unit.venue) ?? []).map((set) => set.options);
     // A trend-line set with a longer lookback than the snapshot's own window needs more history
     // than the base metrics do. Reading the widest requirement once keeps a stored value identical
     // to the one a per-scan rebuild produced from the same candles.
@@ -210,12 +216,14 @@ export const drainSnapshotQueue = async (
       ...(studies.length > 0 ? [PROSCRIPT_SIGNAL_WINDOW_BARS] : []),
     );
     try {
+      signal?.throwIfAborted();
       const sourceRevisions = await selectCandleSourceRevisions(
         db,
         unit.venue,
         symbols,
         unit.interval,
       );
+      signal?.throwIfAborted();
       // Price-extreme filters always read daily base rows. Aggregating the unused intraday
       // histories on every refresh adds a full-history read to the hottest queue entries.
       const [series, allTime, usSessionSymbols, earningsTimes, dailyStarts] = await Promise.all([
@@ -234,70 +242,17 @@ export const drainSnapshotQueue = async (
           ? undefined
           : selectFirstDailyCandleTimes(db, unit.venue, symbols),
       ]);
+      signal?.throwIfAborted();
       const rows: SnapshotRow[] = [];
       for (const entry of series) {
-        let metrics: SeriesMetrics | null = computeSeriesMetrics(
-          entry.candles.slice(-options.bars),
-          allTime?.get(entry.symbol),
-          VENUE_TIME_ZONES[unit.venue],
-        );
-        if (!metrics && entry.candles.length === 1) {
-          const candle = entry.candles[0];
-          metrics = {
-            asOf: candle.time,
-            bars: 1,
-            open: candle.open,
-            high: candle.high,
-            low: candle.low,
-            close: candle.close,
-            volume: candle.volume,
-            values: {
-              ...scannerCandlestickPatternValues(entry.candles),
-              open: candle.open,
-              high: candle.high,
-              low: candle.low,
-              close: candle.close,
-              volume: candle.volume,
-            },
-            previousValues: {},
-          };
-        }
-        const key = { venue: unit.venue, symbol: entry.symbol, interval: unit.interval };
-        // Too little history to describe anything. Removing the row is deliberate: a stale snapshot
-        // for a delisted or emptied series would keep answering scans with numbers nothing backs.
-        if (!metrics) {
-          gone.push(key);
-          continue;
-        }
-        if (unit.interval === '1h' && usSessionSymbols?.has(entry.symbol)) {
-          Object.assign(
-            metrics.values,
-            scannerSessionCandlestickValues(entry.candles, unit.venue, options.bars),
-          );
-        }
-        if (unit.interval === '1d') {
-          Object.assign(metrics.values, scannerDefaultMultiTimeframeLevelValues(entry.candles));
-          // The S/R Vol tiers read the same complete daily tail: the weekly and monthly level
-          // sets are aggregated from it, and a monthly pivot needs years the base window lacks.
-          Object.assign(metrics.values, scannerVolumeLevelSnapshotValues(entry.candles));
-          // A completed calculation with no zone is healthy, including a new listing.
-          metrics.values.SRVZOK = 1;
-          // The merged zones the filters actually read, in the shipped geometry and in every
-          // geometry a scan has registered. The per-tier keys above stay so a reader on an older
-          // compatible row still answers while the rebuild enriches the universe.
-          Object.assign(
-            metrics.values,
-            scannerVolumeZoneSnapshotValues(
-              entry.candles,
-              (zoneSets.get(unit.venue) ?? []).map((set) => set.options),
-            ),
-          );
-        }
-        // Anchored VWAPs read the whole tail, because a Year or Decade period opens long before the
-        // base metrics' window does, and they carry previous-bar values of their own.
-        const vwap = scannerVwapSnapshotValues(entry.candles, {
-          timeZone: VENUE_TIME_ZONES[unit.venue],
-          isCompleteHistory: isCompleteVwapHistory(
+        const metrics = await calculate({
+          candles: entry.candles,
+          venue: unit.venue,
+          interval: unit.interval,
+          metricBars: options.bars,
+          extremes: allTime?.get(entry.symbol),
+          usSession: usSessionSymbols?.has(entry.symbol) ?? false,
+          isCompleteVwapHistory: isCompleteVwapHistory(
             unit.interval,
             entry.candles,
             bars,
@@ -305,25 +260,17 @@ export const drainSnapshotQueue = async (
             VENUE_TIME_ZONES[unit.venue],
           ),
           earningsTime: earningsTimes?.get(entry.symbol),
-          barPeriod: NATIVE_BAR_PERIODS[unit.interval],
+          trendlineOptions,
+          volumeZoneOptions,
+          studies,
         });
-        Object.assign(metrics.values, vwap.values);
-        Object.assign(metrics.previousValues, vwap.previousValues);
-        // Auto trend lines, for every settings set a scan has registered. They live here rather
-        // than in `computeSeriesMetrics` because each set reads its own window out of the tail
-        // above, which is wider than the one the base metrics are computed from.
-        Object.assign(
-          metrics.values,
-          scannerTrendlineSnapshotValues(
-            entry.candles,
-            sets.map((set) => set.options),
-          ),
-        );
-        // Published ProScript studies, for every study a scan has registered. Written
-        // unconditionally: `scannerProScriptSignalSnapshotValues` marks a series it could say
-        // nothing about as ready rather than leaving it unmarked, so one short history cannot hold
-        // the whole universe at "still being calculated".
-        Object.assign(metrics.values, scannerProScriptSignalSnapshotValues(entry.candles, studies));
+        const key = { venue: unit.venue, symbol: entry.symbol, interval: unit.interval };
+        // Too little history to describe anything. Removing the row is deliberate: a stale snapshot
+        // for a delisted or emptied series would keep answering scans with numbers nothing backs.
+        if (!metrics) {
+          gone.push(key);
+          continue;
+        }
         rows.push({
           ...key,
           asOf: metrics.asOf,
@@ -348,7 +295,11 @@ export const drainSnapshotQueue = async (
       }
       done.push(...keys);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'snapshot batch failed';
+      const message = signal?.aborted
+        ? STOPPED_RELEASE_NOTE
+        : error instanceof Error
+          ? error.message
+          : 'snapshot batch failed';
       failures.set(`${unit.venue}|${unit.interval}|${symbols[0] ?? ''}`, { keys, error: message });
       summary.failed += keys.length;
     }
@@ -367,11 +318,15 @@ export const drainSnapshotQueue = async (
   return summary;
 };
 
-/** Long-running drain loop. Backs off only when the queue is empty. */
+/**
+ * Long-running drain loop. Backs off when the queue is empty and when every claimed series failed.
+ */
 export class SnapshotWorker {
   private running = false;
   private active: Promise<void> | null = null;
   private readonly idleSleep = new CancellableSleep();
+  private calculationPool: SnapshotCalculationPool | null = null;
+  private calculationAbort: AbortController | null = null;
   // Plain fields rather than constructor parameter properties: `node --experimental-strip-types`
   // is strip-only and cannot emit the assignments a parameter property implies.
   private readonly db: Db;
@@ -386,20 +341,39 @@ export class SnapshotWorker {
     if (this.running) return;
     this.running = true;
     this.idleSleep.reset();
-    this.active = this.loop();
+    // Threads start on the first calculation, not here, so taking leadership costs nothing extra.
+    // Capacity is `concurrency` because `mapConcurrent` never has more units in flight than that,
+    // and each unit awaits one calculation at a time.
+    const concurrency = Math.max(1, this.options.concurrency);
+    const pool = new SnapshotCalculationPool(
+      Math.min(Math.max(1, this.options.cpuWorkers ?? 1), concurrency),
+      concurrency,
+    );
+    const controller = new AbortController();
+    this.calculationPool = pool;
+    this.calculationAbort = controller;
+    this.active = this.loop((request) => pool.calculate(request), controller.signal);
   }
 
   async stop(): Promise<void> {
     this.running = false;
     this.idleSleep.cancel();
+    // Abort first so no unit starts a new read, then terminate the threads so a long calculation
+    // cannot hold up a leadership handover. The drain then releases what it had not finished.
+    this.calculationAbort?.abort(new Error('Snapshot worker is stopped.'));
+    await this.calculationPool?.close();
     await this.active?.catch(() => {});
+    this.calculationPool = null;
+    this.calculationAbort = null;
     this.active = null;
   }
 
-  private async loop(): Promise<void> {
+  private async loop(calculate: SnapshotCalculator, signal: AbortSignal): Promise<void> {
     while (this.running) {
       try {
-        const summary = await drainSnapshotQueue(this.db, this.options);
+        const summary = await drainSnapshotQueue(this.db, this.options, calculate, signal);
+        // A stop fails every unfinished unit on purpose; that is not worth a warning.
+        if (!this.running) return;
         if (summary.claimed === 0) {
           await this.idleSleep.wait(this.options.idlePollMs);
           continue;
@@ -408,6 +382,12 @@ export class SnapshotWorker {
           console.warn(
             `[scanner] snapshot drain: ${summary.written} written, ${summary.removed} removed, ${summary.failed} failed`,
           );
+        }
+        // Every claim failed, for example because the calculation worker cannot start. Released
+        // rows are claimed again at once (the claim orders by `enqueued_at`), so without this pause
+        // the loop would re-read the same full histories as fast as the database can serve them.
+        if (summary.failed === summary.claimed) {
+          await this.idleSleep.wait(this.options.idlePollMs);
         }
       } catch (error) {
         console.error('[scanner] snapshot drain failed:', error);

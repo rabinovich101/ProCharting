@@ -1008,6 +1008,55 @@ components:
     marginTop: 4px
     separator: " · "
     fallback: "per-asset-class constant (Stocks · Equity, Crypto · Spot, Futures · Contract)"
+  symbol-details-performance:
+    title: "Performance (stocks, closed-end funds, unit trusts) / Returns (TradingView ETFs); DOM text exact, the band uppercases it"
+    periods: "performance: 1W 1M 3M 6M YTD 1Y; returns: 1M 3M YTD 1Y 3Y 5Y"
+    head: "{components.symbol-details-band}, as a baseline-aligned flex row: title left, toggle right, 8px gap"
+    placement: "last section of the details body; not rendered when the details carry no performance"
+    container: "inline-size (the block root), so the column count follows the width the tiles get"
+    grid: "3 x minmax(0, 1fr), 8px column and row gap; 2 columns when the block is under 248px"
+    marginTop: 8px
+    overflowGuard: "value ellipsis; unreachable below 100,000% on a grid of 162px or more"
+  symbol-details-performance-tile:
+    height: 40px
+    rounded: "{rounded.xs}"
+    paddingTop: 4px
+    layout: "flex column-reverse, centred on both axes (label is the <dt>, first in the DOM; value drawn on top)"
+    valueTypography: "{typography.body-dense-strong} size + weight, 18px line, tabular-nums, nowrap"
+    valueTop: "tile top + 4"
+    labelTypography: "{typography.label-dense} size at {typography.body-dense} weight, 16px line, uppercase, {typography.micro-cap} tracking, 2px bottom padding"
+    labelTop: "tile top + 22"
+    labelColor: "{colors.text-strong}"
+    upColor: "{colors.positive}"
+    downColor: "{colors.negative}"
+    noneColor: "{colors.text-muted}"
+    fill: "color-mix(in srgb, <tint colour> <level>, transparent); tint colour = the tile's own ink family, none = {colors.text-muted}"
+    tintLevels: "low / medium / high = 8 / 16 / 24% dark, 10 / 20 / 30% light"
+    thresholds: "raw value: >= 10 high, >= 5 medium, >= 0 low; <= -10 high, <= -5 medium, else low; null none"
+    none: "U+2212 in none ink, none tint at low; screen readers get 'no data'"
+    zero: "U+2212 in none ink on the up tint at low (TradingView quirk, kept); screen readers get '0.00%'"
+  symbol-details-performance-tile-pending:
+    skeleton: "{components.skeleton} block, 40px, {rounded.xs}, one per tile slot"
+    title: "{components.skeleton} text pill, 11px x 84px, inline in the title so the band keeps its line box"
+    toggle: none
+  symbol-details-performance-toggle:
+    role: "radiogroup (aria-label 'Return basis') of two radio buttons, roving tabindex"
+    options: "Price (default) | Total"
+    typography: "{typography.label-dense}, sentence case, 0 tracking, the band's line box"
+    gap: 16px
+    textColor: "{colors.text-muted}"
+    underline: "1px transparent, hung on a -1px bottom margin"
+    cursor: pointer
+    visibility: "not rendered when the symbol has no total values; never drawn disabled"
+    reset: "back to Price on every symbol change"
+  symbol-details-performance-toggle-hover:
+    underline: "1px color-mix(in srgb, currentColor 45%, transparent)"
+  symbol-details-performance-toggle-selected:
+    textColor: "{colors.text-strong}"
+    underline: "1px {colors.accent}"
+    cursor: default
+  symbol-details-performance-toggle-focus:
+    outline: "2px solid {colors.focus-ring}, 2px offset"
   axis-badge:
     height: 22px
     width: "full price-scale width, flush to the outer edge"
@@ -2603,8 +2652,10 @@ Friday.
 The lower widget of the right bar's Watchlist page: the readout for whichever symbol is
 selected in the list above it. Identity, live quote, market session, then one stat section
 per asset class — `Market data`, then `Crypto key stats` / `Stock key stats` /
-`Contract highlights`. It is a readout: no hover, active, focus or disabled state. Its
-states are **data** states, drawn in `gallery/components/symbol-details.html`.
+`Contract highlights` — and last the `Performance` / `Returns` tiles (§ Symbol performance).
+It is a readout: no hover, active, focus or disabled state, except for the one control in it,
+that block's `Price | Total` switch. Its states are **data** states, drawn in
+`gallery/components/symbol-details.html`.
 
 **The key-stats band appears only where a provider fills it.** That is the venues
 `/api/asset-details` serves (`ASSET_DETAILS_VENUES`: stocks, crypto spot, crypto futures).
@@ -2614,6 +2665,19 @@ data nothing can supply. TradingView's widget shows no stats section for a curre
 (FX:EURUSD, checked 2026-09-27). Its commodity-futures `Contract highlights` (open interest,
 contract size, front month) and bond `Key terms` (coupon, maturity) need fields no provider here
 carries.
+
+`Market data` follows the same line one level down: **a missing figure is a dash, a missing row
+is a venue fact.** Yahoo sends `0` for the day high, day low and volume of instruments it has
+no figure for (the Treasury yields, spot FX, `^VIX`, `^RUT`), and `/api/stocks/snapshots` turns
+those into `null` so `Day high` / `Day low` / `Volume` print `—`. The volume row stays for
+indices and bonds because both venues are mixed — `^GSPC` publishes billions next to a `^VIX`
+that publishes nothing, and the Treasury futures trade millions next to yields that trade none
+— so only the figure can say. Forex is the one venue where no instrument publishes volume, so
+its volume row is absent rather than a permanent dash. The row exists only on the Yahoo venues
+and market breadth (crypto carries its volume in the key-stats band) and reads
+`Volume (shares)` for stocks and plain `Volume` everywhere else; the old `Volume (<base>)`
+printed the ticker itself there (`Volume (^TNX)`). Drawn as the gallery's market-index,
+bond-yield and forex states.
 
 The reading ladder is **quote → identity → section → row**, and each rung owns a distinct
 (size, weight, ink) triple. Before this spec three different roles shared 16px/600 — the
@@ -2686,6 +2750,143 @@ unavailable", but an unclassified instrument has a real and correct thing to say
 itself. The dash stays reserved for the quote fields, where absence genuinely is the
 message. While the lookup is in flight the line takes a content-shaped `skeleton`, per
 § States.
+
+### Symbol performance (`symbol-details-performance*`)
+
+> Drawn in `gallery/components/symbol-details.html` § performance / returns.
+
+The last section of the details body: six tinted tiles, each a period return, matching
+TradingView's details widget. Which block a symbol gets is TradingView's own call, its
+`isEtf(type, typespecs)`: ETFs (and mutual funds, when TradingView lists them) get **`Returns`**
+with `1M 3M YTD 1Y 3Y 5Y` and a `Price | Total` switch; stocks and every other fund, closed-end
+funds and unit trusts included, get **`Performance`** with `1W 1M 3M 6M YTD 1Y`. The payload
+carries the kind; the UI never re-derives it. The block is not rendered for a symbol
+whose details carry no performance values. When they do, it always renders, even when five
+tiles are dashes: TradingView draws a first-session listing that way, with only YTD filled.
+
+**The heading is the existing band.** `symbol-details-band` is unchanged: its margins, padding,
+hairline, type and ink stay as specified above. It becomes a baseline-aligned flex row with the
+title on the left and the switch on the right. The title's DOM text is exactly `Performance` or
+`Returns`, and the band uppercases it.
+
+**Geometry is TradingView's**, measured at its 300px widget (268px of content) and reproduced to
+within 0.03px:
+- **Grid:** three `minmax(0, 1fr)` columns with 8px column and row gaps, 8px below the head.
+  `minmax(0, …)` stops a long value from widening its column.
+- **Tile:** 40px tall, `{rounded.xs}`, 4px top padding, content centred.
+- **Value:** 13px/600 tabular on an 18px line.
+- **Label:** 11px at 400, uppercase, micro-cap tracking, on a 16px line with 2px under it.
+
+The two line heights are px, not the leading tokens (18.6 and 15px would move the label off
+tile top + 22). The label is the `<dt>` and comes first in the DOM; `column-reverse` draws the
+value on top. Tiles are a readout: no hover, no click, no tooltip, same as TradingView.
+
+**Fill is a tint colour at a level, chosen from the raw value.**
+- **Levels:** v ≥ 10 high, v ≥ 5 medium, v ≥ 0 low; v ≤ −10 high, v ≤ −5 medium, otherwise low;
+  null is none.
+- **Raw, not rounded:** 9.996 prints `10.00%` on the medium fill.
+- **Fill:** `color-mix(in srgb, <tint colour> <level>, transparent)`.
+- **Light ladder:** 10 / 20 / 30%, TradingView's.
+- **Dark ladder:** 8 / 16 / 24%. On dark, `{colors.negative}` ink on a 30% negative tint
+  measures 4.04:1 at 13px. At 24% it is 4.60:1.
+- **Values:** 2 decimals, no plus sign, U+2212 for minus, comma thousands from 1,000.
+
+**None and zero.**
+- **None** prints `−` (U+2212) in `{colors.text-muted}` on muted at the low level. An empty
+  tile is the same object, only quiet.
+- **An exact zero also prints `−`, but keeps the up-low fill.** TradingView tests the text for
+  truthiness and the colour for v ≥ 0; parity keeps the quirk.
+- **Screen readers:** the glyph is `aria-hidden`. A visually hidden `no data` (null) or
+  `0.00%` (zero) stands in, so nothing is ever read as "minus".
+
+**`Price | Total`** is the block's only interactive part. It follows our state grammar, not
+TradingView's `cursor: default` with no hover.
+- **Semantics:** a `role="radiogroup"` (`aria-label="Return basis"`) of two `role="radio"`
+  buttons with a roving tabindex. It switches a mode and has no panel of its own, so it is a
+  radiogroup rather than the bar's tablist.
+- **Keys:** Tab lands on the checked option. Arrow keys move the choice and the focus
+  together, wrapping. Space and Enter select.
+- **Type:** `{typography.label-dense}`, sentence case, 16px apart. The band's caps, tracking,
+  weight and ink are reset by name.
+- **States:**
+  - Rest: `{colors.text-muted}` with a transparent 1px underline.
+  - Hover on the unchecked option: the underline at 45% of its ink, the preview the sortable
+    header gives with its caret.
+  - Checked: the `tab-selected` pair, `{colors.text-strong}` over a 1px `{colors.accent}` line,
+    no fill.
+  - Keyboard focus: a 2px `{colors.focus-ring}` outline at 2px offset. An inset ring would
+    paint over 11px text.
+- **Head height:** the option inherits the band's line box and hangs its underline on a −1px
+  margin, so the head is 28.72px with or without the switch. The tiles sit 36.72px below the
+  head's top in every variant.
+- **Default and reset:** Price is the default, and the choice resets to Price on every symbol
+  change.
+- **No total values:** the switch is not rendered. It is never drawn disabled.
+
+**Loading is not empty.** The kind arrives with the data, so a pending block cannot know its
+title, its labels or whether it has a switch. It draws:
+- a text `skeleton` (11 × 84px) inline in the title, so the band keeps its line box;
+- six 40px block skeletons on the same grid (`{rounded.xs}` is already the tile's radius), so
+  nothing moves when the values land.
+
+An all-null result differs from it on four channels: a real title, six labels, six dashes, and
+no sweep. Only venues whose details route can return performance draw the skeleton.
+
+**Narrow rule: drop a column, never a size.**
+- **Why not TradingView's rule:** TradingView drops the value to 12px under a 240px widget. In
+  Rubik 13/600 tabular, `1,746.78%` is 68.25px and `99,999.99%` is 76.72px. At the 204px
+  minimum a third of the grid is about 51.7px, and even at 11px `1,746.78%` is 57.75px, so no
+  whole-px size fits.
+- **Our rule:** the block root is an `inline-size` container. The grid goes to 2 columns below
+  248px (3 × 77.33 + 16): the narrowest grid whose tile still holds the widest value under
+  100,000%. At 204px two columns give 81.5px tiles.
+- **Why a container query:** a classic scrollbar in `.wb-details-body` takes width that
+  `widgetbarWidth` does not see.
+- **Verified:** a 1px sweep of 204–520px in Playwright and Selenium has no clipped value, no
+  value outside its tile and no overlapping tiles, with the column change at 248px.
+- **What still clips:** only a value of 10,000% or more on a grid under 162px (its 76.72px of
+  text in a 2-column tile narrower than that), which means a 204–210px widget with a classic
+  scrollbar, and anything of 100,000% or more. Those take the ellipsis guard rather than
+  overprinting.
+
+**App aliases.** The widget bar reaches ink through `--wb-*` aliases on `.chart-terminal`.
+- **Dark:** they resolve to the tokens this page draws, keeping rule 4: lime and pink are the
+  only accents.
+- **Light:** they carry TradingView's measured values, like the rest of the bar.
+- **Declared once:** an alias whose light value is inherited is declared only in the base block.
+  It resolves through the bar's own alias on the same element.
+
+| Alias | Dark | Light | Role |
+|---|---|---|---|
+| `--wb-perf-up` | `var(--wb-up)` (`--positive`) | `#089981` | up value ink. TradingView paints values in green-500; `--wb-up` light is green-400 |
+| `--wb-perf-down` | `var(--wb-down)` | inherits `#f23645` | down value ink |
+| `--wb-perf-up-tint` | `var(--wb-up)` | inherits `#22ab94` | up fill colour (green-400) |
+| `--wb-perf-down-tint` | `var(--wb-down)` | `#f7525f` | down fill colour (red-400); nothing in the bar carries it yet |
+| `--wb-perf-none` | `var(--wb-muted)` | inherits `#707070` | none ink, and the none fill at the low level (`#f1f1f1` on white vs TradingView's `#f2f2f2`) |
+| `--wb-perf-tint-low` / `-medium` / `-high` | `8%` / `16%` / `24%` | `10%` / `20%` / `30%` | fill levels |
+| `--wb-perf-toggle` | `var(--wb-muted)` | `var(--wb-text)` | switch rest ink. Quiet in dark; TradingView's `#0f0f0f` in light |
+| `--wb-perf-toggle-active` | `var(--wb-text)` | `#2962ff` | checked ink |
+| `--wb-perf-toggle-line` | `var(--accent)` | `#2962ff` | checked underline |
+
+Label ink is `--wb-text` directly.
+
+**Known and accepted differences:**
+- TradingView's light tints give its own inks 2.6–3.5:1. That is inherited parity, as with
+  `--wb-up`.
+- `#2962ff` is a blue in the light bar only. Light `{colors.focus-ring}` is violet (`#6a5fc1`),
+  so a focused checked option still reads as two signals.
+- The Tailwind build emits a solid-colour fallback outside `@supports (color-mix)` for each
+  tint. Every supported browser takes the `color-mix` branch.
+
+**Differences from TradingView, by design:**
+- Title in band type (11px/600 caps, section ink), not 13px/600 sentence case.
+- Rubik instead of the system font, so value widths differ.
+- Label tracking 0.25px, not 0.4px.
+- Switch at 11px/500, not 12px/400.
+- Two columns under a 248px grid instead of a 12px value.
+- A pointer cursor and hover preview on the switch.
+- The dark tint ladder, and our inks throughout dark.
+- ETF 5Y shows its value. TradingView hides it only for signed-out or non-Pro viewers.
 
 ### Price flash (`price-flash`)
 

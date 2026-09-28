@@ -9,7 +9,7 @@ ProCharts uses two repository-scoped runners. They have distinct labels and trus
 
 ## CI guest
 
-VM 104 is an Ubuntu 24.04 cloud-image guest with four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned disk, DHCP on `vmbr0`, and the QEMU guest agent. Proxmox firewalling is enabled on its virtual NIC. Guest UFW denies inbound traffic except SSH from the Proxmox bridge gateway and allows outbound traffic required by GitHub, package repositories, and GHCR.
+VM 104 is an Ubuntu 24.04 cloud-image guest with four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned disk, DHCP on `vmbr0`, and the QEMU guest agent. In practice it runs at the 4 GB floor (`free -m` reports 3.8 GB, no swap): Proxmox's `pvestatd` grows a balloon above its minimum only while host memory use is under the node's `ballooning-target` (default 80%), and the host sits near 85% with production VM 102 fixed at 18 GB. Proxmox firewalling is enabled on its virtual NIC. Guest UFW denies inbound traffic except SSH from the Proxmox bridge gateway and allows outbound traffic required by GitHub, package repositories, and GHCR.
 
 The runner VLAN has IPv4 routing but no routed IPv6. The guest disables IPv6 through `/etc/sysctl.d/60-procharts-ci-ipv4.conf` and uses a loopback `dnsmasq` resolver with `filter-AAAA`; `/etc/resolv.conf` points to `127.0.0.1`. Filtering at DNS is necessary because BuildKit has its own resolver path and otherwise selects unreachable Docker Hub or CloudFront AAAA records. Remove these settings only after adding a working IPv6 default route.
 
@@ -74,8 +74,9 @@ sudo journalctl -u actions.runner.rabinovich101-ProCharting.procharts-ci.service
 
 ### Disk cleanup
 
-Install or update the tracked cleanup scripts on VM 104 as root, from a copy of
-this directory. Wait until its current Actions job finishes first:
+Install or update the tracked cleanup scripts and the runner's systemd drop-ins
+(see [Restart and OOM policy](#restart-and-oom-policy)) on VM 104 as root, from
+a copy of this directory. Wait until its current Actions job finishes first:
 
 ```bash
 sudo bash infra/github-runner/install-cleanup.sh
@@ -100,6 +101,17 @@ volumes, and unused action-created Buildx volumes. Other named volumes and
 ordinary running containers remain. Local Docker cache is intentionally
 disposable; registry/GitHub Actions caches are unaffected. This policy assumes
 one runner on this dedicated CI VM with no application data.
+
+One image is kept on purpose: the newest `mcr.microsoft.com/playwright` image, which
+the stale-chip and mobile steps run in. Before each prune, `cleanup.sh` creates a
+container named `procharts-ci-keep-playwright` from it, never started and labelled
+`procharts-ci.keep`, and prunes with `--filter label!=procharts-ci.keep`. Prune never
+removes an image a container uses, so that image stays and everything else goes as
+before. The newest image is picked by creation date on every run, so a Playwright bump
+moves the hold to the new image and the old one is pruned in the same cleanup. With no
+Playwright image present, no keeper is created. The kept image costs 3.72 GB of the
+40 GB disk under the containerd image store (compressed content plus the unpacked
+snapshot). See [Keeping the Playwright image](#keeping-the-playwright-image) for why.
 
 A runner systemd `ExecStartPre` runs the same cleanup before accepting jobs,
 covering interrupted jobs and reboots that never reach the completion hook.
@@ -129,6 +141,313 @@ builders and their unused Docker state, reducing root usage from 100% to 21%
 workstation key through `proxmox`; `runner` and `root` have locked passwords.
 The guest IP is DHCP-managed, so discover it with the guest agent rather than
 the obsolete workstation `104vm` alias.
+
+### Restart and OOM policy
+
+The unit the runner's `svc.sh` generates sets neither `Restart=` nor
+`OOMPolicy=`, so it inherits `Restart=no` and systemd's `DefaultOOMPolicy=stop`.
+The runner gives every job step process `oom_score_adj=500`, which makes a job
+process in the runner's own cgroup the kernel's first OOM victim. Under
+`OOMPolicy=stop`, any such kill therefore stops the whole service, and nothing
+starts it again.
+
+That is what happened twice on 2026-09-27, both times in the `admin-security`
+job's stale-chip Playwright step. At 15:38 UTC (run 36329561876) the global OOM
+killer first killed the step's `docker` CLI client and `bash`, which freed
+almost nothing, and then `next dev`. systemd stopped the runner
+(`Failed with result 'oom-kill'`), and every CI and Deploy VM run stayed
+`queued` with `runnerName: null` until the service was started by hand at 19:47.
+At 20:48:45 (run 36335345244) it killed only the `docker` client, and the old
+policy stopped the runner again. The installer for this drop-in was waiting for
+an idle runner at that moment, so it installed and started the service at
+20:49:14.
+
+`30-restart.conf` is installed next to `20-ci-cleanup.conf` and sets:
+
+- `OOMPolicy=continue`: the kill fails the step it hit (exit 137). The listener
+  keeps running and the job-completed cleanup still runs. `kill` would set
+  `memory.oom.group` and take the listener down with the job. Which process
+  the kernel kills is set by `oom_score_adj`, not by this drop-in; see
+  [Which process an OOM kills](#which-process-an-oom-kills).
+- `Restart=on-failure` with `RestartSec=30s`: the service comes back if
+  `runsvc.sh` or its node process dies, or if a start fails. Every restart
+  reruns the `20-ci-cleanup.conf` `ExecStartPre` cleanup. A cleanup that keeps
+  failing, for example while Docker is down, restarts every 30 seconds plus the
+  cleanup time. The start limit (5 starts in 10s) never trips, so nothing
+  escalates. Watch `NRestarts`.
+- `TimeoutStartSec=200s`: that cleanup may take up to 190s (180s plus 10s
+  kill-after). The 90s default would fail a slow cleanup and loop it.
+
+A clean exit is still final. The runner's `RunnerService.js` exits 0 after any
+listener exit 0, a terminated error (exit 1), a session conflict (exit 5), or
+ten consecutive retryable listener failures. `systemctl stop` is never undone.
+If only `Runner.Listener` dies, `RunnerService.js` relaunches it after 5 seconds
+without involving systemd. `KillMode=process` is left as generated. If the main
+process dies alone, a listener may survive it; the restart's cleanup then defers
+because a listener exists, and the new listener exits on the session conflict.
+
+A listener that dies abruptly leaves its session registered at GitHub. Its
+replacement retries every 30 seconds and gives up after 4 minutes, which is a
+clean exit that `Restart=on-failure` does not repeat. So far the conflict has
+always cleared first:
+- in 1.5 to 3.3 minutes after the 2026-09-19 and 2026-09-20 listener crashes;
+- in 1 minute 38 seconds in the restart proof below.
+
+If a restart ends with the unit `inactive` and the listener log shows
+`Stop retry on SessionConflictException`, start the service again.
+
+Check the effective settings, and after an OOM, the kernel's victim table:
+
+```bash
+systemctl show actions.runner.rabinovich101-ProCharting.procharts-ci.service \
+  -p OOMPolicy -p Restart -p RestartUSec -p TimeoutStartUSec -p NRestarts
+sudo journalctl -k --since '-1 day' | grep -E 'invoked oom-killer|Killed process'
+```
+
+To prove a restart, wait until no job is running and kill every process in the
+unit with `sudo systemctl kill -s SIGKILL <unit>`. Do not use
+`--kill-whom=main`: with `KillMode=process`, the orphaned listener survives,
+the relaunched listener stops on the session conflict, and the restart looks
+like a failure. Expect `auto-restart` for 30 seconds, then the cleanup lines in
+the unit journal, `NRestarts=1`, the session conflict retries, and `online` from
+the runners API.
+
+The drop-in was installed on 2026-09-27 at 20:49 UTC from PR #533 (head
+`f28a817a`); the previous configuration is in
+`/var/backups/procharts-ci-cleanup/20260927T204912Z`. That backup has no
+`30-restart.conf`, because none existed. To roll back, delete
+`/etc/systemd/system/<unit>.d/30-restart.conf` and run `systemctl daemon-reload`.
+
+The restart proof ran at 21:10:12 UTC on an idle runner:
+
+| Time (UTC) | Event |
+| --- | --- |
+| 21:10:12 | SIGKILL to every process in the unit; `Failed with result 'signal'` |
+| 21:10:42 | systemd scheduled the restart (counter 1) and reran the cleanup |
+| 21:10:43 | The unit started |
+| 21:10:47 to 21:11:52 | Three session conflict retries |
+| 21:12:25 | `Runner reconnected`, `Listening for Jobs` |
+| 21:12:27 | The next job started |
+
+The runner was offline for 2 minutes 12 seconds.
+
+#### Which process an OOM kills
+
+The runner starts every job step process at `oom_score_adj=500`, and Docker
+starts a container's processes at 0. The kernel ranks OOM candidates by their
+memory plus `oom_score_adj` thousandths of the guest's memory. On 3.76 GiB the
+500 is worth 1.88 GiB, more than `next dev` at 1.4 to 1.7 GiB. Both 2026-09-27
+OOMs therefore killed the stale-chip step's 8 MB `docker` client first. That
+freed nothing and failed the step with exit 137, while the container kept
+running on its own: at 20:48 it outlived its step by 27 seconds. `cleanup.sh`
+leaves running containers alone, so the next job could start while that memory
+was still in use.
+
+With PR #535 the two Playwright steps in `.github/workflows/ci.yml`
+(`admin-security`'s stale-chip spec and the `mobile` job's end-to-end specs) run
+their container with `--oom-score-adj=1000`:
+
+- Every process in the container starts at 1000. Nothing else on the guest is
+  above 500 (the step's `bash` and `docker`), so the kernel kills a container
+  process, and among those the largest: in the stale-chip step the `next build`
+  worker or `next start` (see
+  [the production server](#what-the-stale-chip-step-holds-and-the-production-server)),
+  in the mobile step `expo start`, or Chromium. That frees real memory.
+- The `docker` client is still attached. It waits until the container has
+  exited and been removed, then exits non-zero and fails the step. Nothing is
+  left running for the next job.
+- `dockerd` applies the value as root, so it works although `gha` is not root.
+- Chromium tries to move its renderers down to 200 and 300. An unprivileged
+  process cannot lower its `oom_score_adj` below the value a privileged process
+  (here runc) set, so those writes fail with EACCES. Chromium logs
+  `Failed to adjust OOM score of renderer with pid N: Permission denied (13)`
+  and carries on, and the renderers stay at 1000.
+
+This adds no memory: an OOM still fails the step. Give any new step that runs a
+large container the same flag. After an OOM, the `Killed process` line should
+end in `oom_score_adj:1000`; a victim at 500 is a step's own process.
+
+This was verified on 2026-09-27 (UTC) in a lab that runs the step exactly as
+`ci.yml` does. Docker 29.1.5 and runc 1.3.4 (VM 104 has 29.1.3 and 1.3.4) ran in a
+privileged `docker:29.1-dind` container limited to 3000 MiB without swap and to
+4 CPUs. A non-root `gha` in the `docker` group ran the step at
+`oom_score_adj=500`, with `dockerd` and `containerd` at -500. The limit makes
+the OOM a memory-cgroup one, which ranks candidates with the same formula as a
+global OOM, the limit taking the place of the guest's memory. In the two
+pressure runs, 800 MiB of tmpfs that no process owns stood in for `dockerd`'s
+0.7 to 0.9 GiB. Chromium's stderr, where the EACCES lines appear, was captured
+with `DEBUG=pw:browser`; CI does not set it.
+
+| Run | Result |
+| --- | --- |
+| Without the flag | 8 passed in 30.4 s; renderers at 200 and 300 |
+| With the flag | 8 passed in 29.9 s; every container process at 1000; one EACCES line from Chromium per renderer (9) |
+| Without the flag, 800 MiB pressure | First kill: `docker` (8 MB anonymous, 500), step exit 137. The container ran on for 118 s; `next-server` (0) and a renderer (300) were killed 114 s after the client. |
+| With the flag, 800 MiB pressure | One kill: `next-server` (1.30 GiB anonymous, 1000). The client exited 1 after 3.4 s, with the container already removed. |
+
+On VM 104 itself, in CI run 36359285486 (2026-09-27 23:36 UTC), both steps
+passed with the flag, and every container process read 1000 during the step:
+`next-server`, `chrome-headless`, the Playwright runner, and Metro in the mobile
+step. The step's `bash` and `docker` read 500.
+
+The policy keeps the runner online; it does not add memory. The guest has
+3.76 GiB, no swap, and little headroom. The stale-chip step's container (`next dev`,
+the Playwright runner, and Chromium) held 2.24 GiB at the 15:38 OOM and 2.52 GiB at
+20:48, where `next dev` alone was 1.69 GiB. A local run of the same image on four
+CPUs peaked at 2.25 GiB. `dockerd` held 0.94 GiB and 0.68 GiB at the two kills and
+about 0.4 GiB when idle. Both the step and the daemon vary by about 0.3 GiB, and
+either can tip the guest over.
+While `CI_RUNNER` is `github-hosted` (see [Workflow routing](#workflow-routing)),
+`admin-security` and the other heavy jobs run on `ubuntu-latest`, so this step
+reaches VM 104 only after CI switches back. The Deploy VM image build still runs
+here.
+
+A `docker run --memory` cap set at the step's own size would fail the runs where
+it grows. It would not have prevented these two OOMs.
+The step passed 15 times on this runner before the first failure, and again at
+20:58 after the install.
+
+More headroom needs one of these:
+- a higher balloon floor (for example 6 GB), which the host can only afford if
+  another guest gives up memory;
+- a swap file inside the guest.
+
+#### What the stale-chip step holds, and the production server
+
+Under `next dev`, the step's memory is mostly the dev server's compiler. `next dev`
+compiles the chart page on the first request and keeps that compiler resident for the
+whole spec. With PR #540 the step sets `E2E_NEXT_SERVER=production`: the Playwright
+config's webServer runs `next build --no-lint && exec next start`
+(`app/procharts/playwright.config.ts`), so the compile finishes before Chromium starts
+and the tests run against `next start`.
+
+The build needs Next's build worker. nextra adds a custom `webpack` hook to the config,
+and Next then compiles in the build's main process, which keeps its compile memory
+through the type check that follows. `NEXT_WEBPACK_BUILD_WORKER=1`, which the e2e
+webServer sets, turns `experimental.webpackBuildWorker` on in `next.config.ts`. Unset,
+the value stays `undefined`, so the Dockerfile and deploy builds are unchanged. With and
+without the worker, the server output differs only in the per-build salted
+server-action ids.
+
+Lab measurements (pinned Playwright image, arm64 Docker Desktop, container anonymous
+memory, largest 1 s sample):
+
+| Step | 4-CPU quota (14 CPUs visible) | 4 pinned CPUs, `CIRCLE_NODE_TOTAL=4` |
+| --- | --- | --- |
+| `next dev` (before) | 2313 MiB; `next-server` 1458 MiB for the whole run | 2398 MiB; `next-server` 2218 MiB while compiling, 1485 MiB after |
+| `next build`, no build worker | 2886-2973 MiB (compile 1.8 GiB kept through a 1.25 GiB type check) | not measured |
+| Production step (after) | 1598 MiB during the build, about 0.8 GiB during the tests | 2343 MiB during the build (compile worker 2136 MiB), about 0.8 GiB during the tests |
+
+The two CPU setups disagree about the build. `next-server` under the quota matches what
+VM 104 recorded for `next dev` (1.36 to 1.69 GiB), and the no-worker `app-image` build
+passes on VM 104 every time, which the pinned figures would not allow. Neither
+`NODE_OPTIONS=--max-old-space-size=1024` nor `webpackMemoryOptimizations` lowered the
+compile worker: over 1 GiB of it is native memory (SWC, buffers) that the V8 heap limit
+does not bound. Under a 2000 MiB container cap, `next dev` lost `next-server` to the OOM
+killer and all 8 tests failed; the production step passed 8/8.
+
+On VM 104, CI run 36383295194 (2026-09-28, still on `next dev`, with `memory-report.sh`):
+
+| Time in step | MemAvailable | dockerd | Container | Largest processes |
+| --- | --- | --- | --- | --- |
+| 0 s | 2749 MiB | 403 MiB | pulling the image | |
+| 50 s | 2200 MiB | 966 MiB | pulling the image | |
+| 100 s | 110 MiB | 937 MiB | 2111 MiB | `next-server` 1331, Chromium 329 |
+| 160 s | 32 MiB | 911 MiB | 2254 MiB | `next-server` 1409, Playwright 359, Chromium 281 |
+
+The lowest MemAvailable was 8 MiB. Nothing was OOM-killed: the guest has no swap, so it
+evicted its page cache instead, and the step slowed until tests 1 and 8 timed out. That is
+the "test 1 fails on this runner" pattern of 2026-09-27 and 2026-09-28. dockerd grew by
+about 560 MiB while pulling the 2.7 GB Playwright image and kept it. The image is pulled
+in every job because `cleanup.sh` prunes all unused images after each job.
+
+With the production server, CI run 36388211852 (same day, same runner):
+
+| | `next dev` (run 36383295194) | Production server (run 36388211852) |
+| --- | --- | --- |
+| Lowest MemAvailable | 8 MiB | 390 MiB |
+| Container's largest anonymous memory | 2295 MiB (`next-server` 1348) | 1742 MiB at 98 s (the build's compile worker 1571) |
+| Container during the tests | 2.1-2.3 GiB | 0.5-0.7 GiB |
+| dockerd's largest RSS | 967 MiB | 988 MiB |
+| Result | 6 passed, 2 timed out (tests 1 and 8) | 8 passed (test 1 in 5.0 s) |
+| Step | 230 s, of which the image pull 70 s | 204 s, of which the image pull 62 s |
+
+The build's compile worker on VM 104 (1571 MiB) sits between the lab's quota and pinned
+figures. The peak moved from the tests, where it lasted the whole spec, to about 60 s of
+build before Chromium starts.
+
+The production build downloads the Google Fonts that `app/layout.tsx` imports. A failed
+download fails `next build`, where `next dev` falls back to a system font, so a Google
+Fonts outage fails this step as it already fails `app-image`.
+
+#### Reading `memory-report.sh`
+
+`.github/workflows/ci.yml` wraps the step's `docker run` in `memory-report.sh`, which
+samples every 2 s from outside the container and prints, whether or not anything was
+killed:
+
+- a timeline, one row per 10 s, in a collapsed group;
+- the lowest `MemAvailable` on the guest, which decides whether the step is killed;
+- dockerd's largest RSS;
+- the container's largest anonymous memory and the processes holding it;
+- the guest's OOM kills during the step, from `/proc/vmstat`. A kill during the build
+  ends the container at once, and `--rm` removes its cgroup, so the container's own
+  `memory.events` can vanish before a sample reads it.
+
+A kill of the `next build` worker fails the step with "Process from config.webServer was
+not able to start" (exit 1), not 137, so check the OOM line before reading a build
+failure as a code problem.
+
+Next to dockerd's RSS, each row and the "Largest dockerd RSS" line give dockerd's Go
+heap from `GET /debug/vars` on the Docker socket, which dockerd serves whatever its
+debug setting: the MiB in use, and the MiB freed but not yet returned to the kernel.
+
+#### Keeping the Playwright image
+
+Until the keeper in `cleanup.sh`, every job pulled the 2.7 GB Playwright image again,
+because the prune after each job removed it. This applies to jobs on VM 104; while `CI_RUNNER` is
+`github-hosted` the two Playwright jobs run on `ubuntu-latest`, which starts every job
+without the image. On VM 104 the pull took 70 s of the
+stale-chip step in run 36383295194 and 62 s in run 36388211852, and the mobile job pays it
+too. dockerd grew during those pulls, before the container existed, from 403 to 966 MiB
+and from 632 to 988 MiB, and stayed there for the rest of the step. In the first run
+MemAvailable then fell to 8 MiB.
+
+What that growth is, measured on Docker 29.1.5 with the containerd image store (VM 104
+runs 29.1.3 with the same store), in a `docker:29.1-dind` lab sampling every second:
+
+- The pull is dockerd's work. Under the containerd image store dockerd fetches the
+  layers itself and streams them into containerd, which unpacks them. dockerd went from
+  67 to 201 MiB, with 136 MiB of Go heap in use at the end. Starting a container from
+  the image once it was present moved dockerd by 1 MiB.
+- That heap is not given back while the step runs. dockerd is idle after a pull, and
+  Go only collects on its two-minute forced GC; until then the heap stayed in use and
+  RSS stayed at 201 MiB. After that GC, 72 MiB was still in use and 66 MiB was freed but
+  kept by the runtime under the default `GOGC=100`, and RSS was still 197 MiB.
+- Docker has no call that makes it return that memory. `GOMEMLIMIT=120MiB` in dockerd's
+  environment lowered the peak to 164 MiB and let the runtime return 57 MiB after the
+  forced GC (RSS 110 MiB), but only after the two minutes had passed. It is not
+  installed; keeping the image avoids the pull, so there is nothing to give back.
+
+The lab's growth (134 MiB) is smaller than VM 104's (356-563 MiB), which also starts
+from a larger idle dockerd; the mechanism is what the lab establishes. Two CI runs
+after the installation below give VM 104's figures without the pull: in the second,
+the stale-chip step must show no `Unable to find image` line, and its "Largest dockerd
+RSS" line gives dockerd's size with no pull.
+
+To install on VM 104, from a checkout or copy of this branch's `infra/github-runner/`
+(the installer exits without changes while a job is running; run it again after):
+
+```bash
+sudo bash infra/github-runner/install-cleanup.sh
+```
+
+It reinstalls `cleanup.sh`, `job-completed.sh` and both drop-ins, backs up the previous
+configuration under `/var/backups/procharts-ci-cleanup/<timestamp>/`, and restarts the
+runner. The first job after it still pulls the image; its completion hook creates the
+keeper, and from the second job on the image is present. To roll back, reinstall the
+previous `cleanup.sh` from that backup and remove the keeper with
+`docker rm procharts-ci-keep-playwright`; the next prune then removes the image.
 
 The Actions runner updates itself while its installation directory remains owned by `gha`. Apply Ubuntu security updates normally and reboot the guest when `/var/run/reboot-required` appears. The guest contains no durable application data; rebuild it from a fresh checksum-verified cloud image instead of restoring mutable CI state.
 

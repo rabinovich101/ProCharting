@@ -4,17 +4,12 @@ import { test } from 'node:test';
 import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   SCANNER_ALGO_VERSION,
-  scannerDefaultMultiTimeframeLevelValues,
-  scannerTrendlineSnapshotValues,
-  scannerVolumeLevelSnapshotValues,
   scannerVolumeZoneOptionsSuffix,
-  scannerVolumeZoneSnapshotValues,
-  scannerVwapSnapshotValues,
   type Candle,
   type VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/index.ts';
-import { computeSeriesMetrics } from '../src/metrics.ts';
 import { BASE_TECHNICAL_COLUMNS } from '../src/rows.ts';
+import { calculateSnapshotMetrics } from '../src/snapshot-calculation.ts';
 import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
 
 /**
@@ -34,8 +29,10 @@ import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
  *  - An Auto Trend Line settings set lost its sweep and stayed dark for good (fixed 2026-09-14).
  *  - The merged S/R Vol zones (`SRVZS`/`SRVZR`) were added to the worker under a bump, but this
  *    fixture was not given the new writer call, so the pinned list kept describing a key set the
- *    worker no longer had. Keep `snapshotRowKeys` composed from exactly the calls
- *    `drainSnapshotQueue` makes: a guard that does not read the writer guards nothing.
+ *    worker no longer had. `snapshotRowKeys` therefore calls `calculateSnapshotMetrics`, the
+ *    function `drainSnapshotQueue` runs for every symbol, instead of composing the calls again: a
+ *    guard that does not read the writer guards nothing. Doing so exposed `SRVZOK`, written on
+ *    every daily row since #468 and missing from the old composed list.
  *
  * The first two are what this test catches, and it catches them at the only moment anyone is
  * looking: the diff. Changing the writer's key set means changing this list, and the version stamp
@@ -124,8 +121,8 @@ const SNAPSHOT_KEYS = {
   'SMA75', 'SMA75[1]', 'SMA7[1]', 'SMA8', 'SMA89', 'SMA89[1]', 'SMA8[1]', 'SMA9', 'SMA9[1]',
   'SNRR@34', 'SNRR@34|1M', 'SNRR@34|1W', 'SNRS@34', 'SNRS@34|1M', 'SNRS@34|1W', 'SRVR',
   'SRVR.score', 'SRVR.score@M', 'SRVR.score@W', 'SRVR@M', 'SRVR@W', 'SRVS', 'SRVS.score',
-  'SRVS.score@M', 'SRVS.score@W', 'SRVS@M', 'SRVS@W', 'SRVZR', 'SRVZR.score', 'SRVZR.tiers',
-  'SRVZS', 'SRVZS.score', 'SRVZS.tiers',
+  'SRVS.score@M', 'SRVS.score@W', 'SRVS@M', 'SRVS@W', 'SRVZOK', 'SRVZR', 'SRVZR.score',
+  'SRVZR.tiers', 'SRVZS', 'SRVZS.score', 'SRVZS.tiers',
   'STA', 'STD', 'Stoch.D', 'Stoch.D[1]', 'Stoch.D_14_1_3', 'Stoch.D_14_1_3[1]', 'Stoch.D_5_3_3',
   'Stoch.D_5_3_3[1]', 'Stoch.D_6_3_3', 'Stoch.D_6_3_3[1]', 'Stoch.D_8_3_3', 'Stoch.D_8_3_3[1]',
   'Stoch.K', 'Stoch.K[1]', 'Stoch.K_14_1_3', 'Stoch.K_14_1_3[1]', 'Stoch.K_5_3_3',
@@ -167,39 +164,40 @@ const syntheticDailySeries = (bars: number): Candle[] =>
   });
 
 /**
- * Every key one snapshot row carries, composed exactly as `drainSnapshotQueue` composes it: the
- * base metrics, the six default SNR levels, and the trend lines of each registered settings set.
- * Previous-bar values are named the way a filter names them (`SMA50[1]`), because that is the key
- * space `parseTechnicalColumn` resolves against `previous_values`.
+ * Every key one daily stock row carries, from the same `calculateSnapshotMetrics` call the drain
+ * makes: the default snapshot window, the full-history extremes, the shipped trend-line set, and
+ * no registered study. Previous-bar values are named the way a filter names them (`SMA50[1]`),
+ * because that is the key space `parseTechnicalColumn` resolves against `previous_values`.
  */
 const snapshotRowKeys = (
   candles: Candle[],
   zoneSets: readonly VolumeZoneOptions[] = [],
   earningsTime?: number,
 ): string[] => {
-  // The daily path: a complete history, so every calendar anchor is reachable. Earnings is written
-  // only for a stock whose release date is known, which is why it is not in the pinned set.
-  const vwap = scannerVwapSnapshotValues(candles, {
-    timeZone: 'America/New_York',
-    isCompleteHistory: true,
+  const metrics = calculateSnapshotMetrics({
+    candles,
+    venue: 'stocks',
+    interval: '1d',
+    // `SCANNER_SNAPSHOT_BARS`' default.
+    metricBars: 1_000,
+    extremes: {
+      high: Math.max(...candles.map((candle) => candle.high)),
+      low: Math.min(...candles.map((candle) => candle.low)),
+    },
+    usSession: false,
+    // The daily path: a complete history, so every calendar anchor is reachable. Earnings is
+    // written only for a stock whose release date is known, which is why it is not in the pinned
+    // set.
+    isCompleteVwapHistory: true,
     earningsTime,
-  });
-  const metrics = computeSeriesMetrics(candles, {
-    high: Math.max(...candles.map((candle) => candle.high)),
-    low: Math.min(...candles.map((candle) => candle.low)),
+    trendlineOptions: [AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS],
+    volumeZoneOptions: [...zoneSets],
+    studies: [],
   });
   assert.ok(metrics, 'the synthetic series must be long enough to describe');
-  const written = {
-    ...metrics.values,
-    ...scannerDefaultMultiTimeframeLevelValues(candles),
-    ...scannerVolumeLevelSnapshotValues(candles),
-    ...scannerVolumeZoneSnapshotValues(candles, zoneSets),
-    ...scannerTrendlineSnapshotValues(candles, [AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS]),
-    ...vwap.values,
-  };
   return [
-    ...Object.keys(written),
-    ...Object.keys({ ...metrics.previousValues, ...vwap.previousValues }).map((key) => `${key}[1]`),
+    ...Object.keys(metrics.values),
+    ...Object.keys(metrics.previousValues).map((key) => `${key}[1]`),
   ].sort();
 };
 
@@ -260,12 +258,11 @@ test('a registered zone geometry adds its own keys and never the pinned ones', (
     withGeometry.includes(`SRVZOK${suffix}`),
     'a registered geometry must write its ready marker on every row the writer touches',
   );
-  assert.ok(
-    !withGeometry.includes('SRVZOK'),
-    'the shipped geometry must NOT write a bare ready marker: that is a new pinned key, and a ' +
-      'new pinned key is a SCANNER_ALGO_VERSION bump, which is a planned outage rather than a ' +
-      'rolling change. Its keys have been on every row since before zones were adjustable.',
-  );
+  // The bare `SRVZOK` is not the shipped geometry's filter marker -- a scan never asks for one
+  // (`scannerVolumeZoneReadyColumn` returns null for it). It is the daily row's "zones were
+  // calculated" flag the data-quality audit reads, written on every daily row since #468 and pinned
+  // above. It must not depend on which geometries are registered.
+  assert.ok(withGeometry.includes('SRVZOK') && snapshotRowKeys(candles).includes('SRVZOK'));
 
   // Everything the geometry adds is suffixed, so the pinned set is untouched by its presence.
   assert.deepEqual(

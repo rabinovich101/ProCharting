@@ -10,7 +10,6 @@ import {
   normalizeStockSymbol,
   type MarketSession,
   type YahooChartData,
-  type YahooChartMeta,
 } from '../_lib';
 import { loadSessionChartShared } from '../session-chart';
 
@@ -35,10 +34,10 @@ interface Ticker24Entry {
   instrumentType: string | null;
   priceChange: number;
   priceChangePercent: number;
-  // null when Yahoo publishes no day range; see getDayRange().
+  // Null means Yahoo has no such figure for this instrument; see resolveDayRange and
+  // getVolume for how its placeholder zeros are told apart from real ones.
   highPrice: number | null;
   lowPrice: number | null;
-  // null when Yahoo publishes no volume; see getVolume().
   volume: number | null;
   quoteVolume: number | null;
   // Which session the exchange is in, so watchlist rows can say why a price is not
@@ -54,24 +53,38 @@ interface Ticker24Entry {
 
 let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
 
-// Yahoo sends `0` for a day range it does not publish (the CBOE Treasury yields ^TNX,
-// ^TYX, ^FVX and ^IRX carry `regularMarketDayHigh: 0, regularMarketDayLow: 0`) and
-// omits the fields for others. Neither is a range, so both sides are null: the details
-// panel then prints its em dash instead of 0.000, or a zero-width range at the last price.
-const getDayRange = ({ regularMarketDayHigh: high, regularMarketDayLow: low }: YahooChartMeta) =>
-  high === undefined || low === undefined || high === 0 || low === 0
+/**
+ * Yahoo fills the day range of instruments it has no range for with 0 (the Treasury
+ * yields), so a range that cannot contain the last price is reported as unavailable,
+ * both ends together. Zero alone is not the test: ^IRX has printed a real 0 and CL=F a
+ * negative close, which is also why the check needs a positive last price.
+ */
+const resolveDayRange = (lastPrice: number, high?: number, low?: number) =>
+  high === undefined ||
+  low === undefined ||
+  (lastPrice > 0 && (high < lastPrice || low > lastPrice))
     ? { highPrice: null, lowPrice: null }
     : { highPrice: high, lowPrice: low };
 
 // Yahoo sends `regularMarketVolume: 0` for a symbol that publishes no volume (^TNX, ^VIX,
-// ^RUT, ^FTSE, EURUSD=X) and omits the field for others (DX-Y.NYB). `instrumentType`
-// cannot tell these apart, since ^GSPC is an INDEX with real volume. The hourly bars
-// can: every bar of a zero-filled symbol is 0 too. A 0 with volume on an earlier bar in
-// the lookback is a real untraded session and stays 0.
+// ^RUT, ^FTSE, EURUSD=X) and omits the field for others (DX-Y.NYB). A 0 is read as "not
+// published" only when two signals agree. The instrument is an index or a currency pair,
+// which have no traded volume of their own; an equity, ETF or future can have a real
+// untraded session. And no hourly bar in the lookback carries volume; ^GSPC is an INDEX
+// that does publish volume, and its 0 before a session's first print is real.
+const VOLUMELESS_INSTRUMENT_TYPES = new Set(['INDEX', 'CURRENCY']);
+
 const getVolume = ({ meta, candles }: YahooChartData) => {
   const volume = meta.regularMarketVolume;
   if (volume === undefined) return null;
-  if (volume === 0 && !candles.some((candle) => candle.volume > 0)) return null;
+  if (
+    volume === 0 &&
+    meta.instrumentType !== undefined &&
+    VOLUMELESS_INSTRUMENT_TYPES.has(meta.instrumentType) &&
+    !candles.some((candle) => candle.volume > 0)
+  ) {
+    return null;
+  }
   return volume;
 };
 
@@ -95,7 +108,11 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
       : undefined;
   const quoteTime =
     chartData.meta.regularMarketTime === undefined ? null : chartData.meta.regularMarketTime * 1000;
-  const { highPrice, lowPrice } = getDayRange(chartData.meta);
+  const { highPrice, lowPrice } = resolveDayRange(
+    lastPrice,
+    chartData.meta.regularMarketDayHigh,
+    chartData.meta.regularMarketDayLow,
+  );
   const volume = getVolume(chartData);
   const priceChange = lastPrice - previousClose;
 
@@ -112,6 +129,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
     highPrice,
     lowPrice,
     volume,
+    // Explicit, because `lastPrice * null` is 0, the very figure this replaces.
     quoteVolume: volume === null ? null : lastPrice * volume,
     session: getMarketSession(chartData.meta.tradingWindows, now),
   };
@@ -156,7 +174,8 @@ export async function GET(request: Request) {
     return apiErrorResponse('Provide symbols as a comma separated list.', 400);
   }
 
-  const key = `v3:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
+  // v4: unavailable ranges and volumes are null, not Yahoo's placeholder 0.
+  const key = `v4:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
   const now = Date.now();
   if (cache && cache.key === key && cache.expiresAt > now) {
     return NextResponse.json({ tickers: cache.entries });

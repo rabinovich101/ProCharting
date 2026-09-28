@@ -296,3 +296,38 @@ Check the real service response and per-series completion marker; mocked browser
 rows do not establish that the snapshot worker has completed. PostgreSQL regressions
 cover unchanged snapshot writes and retries that preserve completed custom geometry
 while continuing missing work.
+
+
+## CPU-heavy snapshot calculations
+
+The snapshot worker computes each symbol on a worker-thread pool
+(`SCANNER_SNAPSHOT_CPU_WORKERS`, default 1). This has no UI of its own; scan rows
+must stay identical, and the proof is service-side.
+
+- `cd services/scanner && node --experimental-strip-types --test
+  tests/snapshot-calculation-pool.test.mts tests/snapshot-worker.test.mts
+  tests/snapshot-keys.test.mts tests/worker-lifecycle.test.mts`. These cover
+  pool-versus-inline equality (daily with zones, trend lines and a study; hourly
+  US session; weekly complete VWAP; 15,100-bar trend lines), New York dating of a
+  round-the-clock 4h stock row, HTTP answering while a thread is busy, bounded
+  admission, thread crash and replacement, a missing worker entry, a pool started
+  under `--input-type` or a V8 heap flag, cancellation on stop (drain and
+  `SnapshotWorker.stop()`: stop note, no candle read after stop, no thread left
+  running), the all-failed back-off, and the key list built from
+  `calculateSnapshotMetrics`.
+- After `npm run build`, run one calculation through
+  `dist/services/scanner/src/snapshot-calculation-pool.js`. The image build does
+  the same after `tsc`; its log line reads `snapshot calculation worker ok`.
+- Live, after a deploy that re-queues the universe (migration 021 re-seed or an
+  algo bump): time `/health` during the drain, check the scanner log for
+  `Scanner leader heartbeat timed out` / `worker leadership failed` and for
+  repeated `snapshot drain: ... failed` lines, confirm `scanner_metrics.updated_at`
+  advances, and keep `gate_scanner_scan` under its 12 s budget
+  (`PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS`). Every job failing points at the
+  worker entry, not at the database. Then re-run the recorded daily and weekly
+  near-support scan through the `/scanner` UI and record response time, row
+  count, coverage warnings and pending calculations. The baseline before the
+  pool, on release 8370fa8 after the WAL move, was a 502 after 21.4 s. Do not
+  land a probe spec for this (the Codex `scanner-live-quality.spec.ts` stays
+  out). If it still times out, compare scanner CPU and heartbeat failures with
+  Postgres wait events before blaming storage again.

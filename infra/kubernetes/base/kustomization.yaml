@@ -54,6 +54,9 @@ configMapGenerator:
   - name: procharting-scanner-worker-config
     literals:
       - SCANNER_SNAPSHOT_WORKER_ENABLED=1
+      # The worker pod's limit is one CPU (scanner.yaml); a second calculation
+      # thread would only be throttled together with the event loop.
+      - SCANNER_SNAPSHOT_CPU_WORKERS=1
       - SCANNER_FUNDAMENTALS_WORKER_ENABLED=1
       - SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED=1
       - SCANNER_LEADER_HEARTBEAT_INTERVAL_MS=5000
