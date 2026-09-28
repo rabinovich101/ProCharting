@@ -13805,6 +13805,67 @@ and Binance:
 **Base.** Built on #529's branch; #527 and #529 squash-merged to main during the work, so the two
 commits were replayed onto main (a66feaae, same tree as #529's head) and the PR targets main.
 
+# CI: GitHub-hosted runners until the free minutes run out, then VM 104 (2026-09-28)
+
+Ask: run the CI checks on GitHub's compute until the account's included minutes are used up, then
+return to VM 104. Owner's answers: GitHub blocks jobs at the limit (no paid overage), the plan
+includes 1,000 Actions minutes a month, and `Detect changed areas` / `CI required` stay on VM 104.
+
+- [x] `ci.yml`: the nine heavy jobs read `vars.CI_RUNNER`; `github-hosted` means `ubuntu-latest`, anything else VM 104
+- [x] `ci-runner.yml` on VM 104 (hourly, after CI runs, dispatch) + `scripts/ci-runner-budget.mjs`
+- [x] `scripts/tests/ci-runner-budget.test.mjs` (14 tests), run from the `market-data` job
+- [x] Proof run on GitHub-hosted runners (PR #542, run 36409597586)
+- [x] Re-run reads the current `CI_RUNNER` (attempt 2 of `python-runner` on `procharts-ci`)
+- [x] Read-only review workflow (4 reviewers + 4 skeptics); confirmed findings fixed
+- [x] ARCHITECTURE.md §1.0 Runner placement + runner isolation, `infra/github-runner/README.md`, feature map
+- [x] Owner: created `CI_RUNNER_BUDGET_TOKEN` (account Plan: read, repo Variables: read and write)
+
+## Review
+
+**Design.** The heavy jobs' `runs-on` reads the `CI_RUNNER` repository variable, and unset means
+VM 104, so the change does nothing until the variable says `github-hosted`. The monitor runs on
+VM 104 because it has to run exactly when hosted minutes are gone. It switches CI to VM 104 at
+`quota - reserve` (1000 - 100) from the account-wide billing usage summary for the UTC month. It
+also switches when it finds a hosted job GitHub refused to start (`failure`, no runner, no steps;
+`cancelled` only with a billing annotation). A refusal pins VM 104 until the month changes, and the
+monitor re-runs the newest same-repository run of that branch.
+
+**Measured.** September 2026 had 544 CI runs. A full run on VM 104 is ~28 job-minutes run one at a
+time. On `ubuntu-latest` the nine heavy jobs ran in parallel and cost about 22 billable minutes;
+`market-data` 213 s, `app-image` 188 s and `admin-security` 196 s against ~280/270/275 s on VM 104.
+The two small jobs would bill ~2 minutes a run on GitHub (~1,100 a month), which is why they stay
+on VM 104. At that rate 1,000 minutes last a few days of each month.
+
+**Review findings fixed.** A run refused just before 00:00 UTC on the last day was never re-run.
+The invalid-mode/quota tests passed with the validation deleted, and the log-injection test was
+vacuous; mutation checks now kill all seven targeted mutants. ARCHITECTURE claimed a broken token
+never leaves CI on GitHub; it does, because only that token can write variables, so the job now
+names `gh variable set CI_RUNNER --body self-hosted`. Rejected: pagination beyond 100 runs a day
+(max seen 87), a push race between list and re-run (seconds, recoverable).
+
+**Live API smoke test (GET-only fetch, no writes possible).** `runMonitor` against the real
+repository: the runs list accepted the millisecond `created>=` filter and returned 88 runs including
+36409597586. The per-attempt jobs endpoint returned 200, and no refusals were found. The check-run
+annotations endpoint answers for a job id (108892102351), so job id = check-run id. Browser: the
+isolated browser gets `404` for the private run page (network `404`, one console error for that
+load), as the feature map predicts; the proof is the authenticated `gh` output above.
+
+**Token.** Fine-grained, account **Plan: read** (under the token page's *Account* tab) plus this
+repository's **Variables: read and write**. A first token created with defaults got `403
+plan=read` on usage and `404` on the variables endpoint (repository not selected). The working
+token's real usage rows were `Actions actions_linux minutes 22 0` and
+`Actions actions_storage gigabyte-hours 16.58 0`. That is the shape `summarizeActionsMinutes`
+reads, and fed to `chooseRunner` it decides `github-hosted` (22 of 1000, switch point 900).
+
+**VM 104 again.** Run 36413629141 (dadc4792) ran on VM 104 while `CI_RUNNER` was `self-hosted`,
+and `admin-security`'s Playwright step was killed with exit 137, the known guest OOM. With the token
+saved, `CI_RUNNER` went to `github-hosted` and `gh run rerun --failed` put `admin-security` on a
+GitHub runner, where it passed in 232 s and `CI required` went green (attempt 2).
+
+**Open.** The refused-job shape is inferred, not observed; the monitor logs every unstarted hosted
+job with its annotation so the first real month-end confirms it. `deploy-vm.yml`'s build stays on
+VM 104. The monitor first runs after merge; until then nothing moves `CI_RUNNER` back.
+
 # PostgreSQL WAL storage runbook — 2026-09-28
 
 On September 21 a Codex session moved production WAL from the rotational `/dev/sdb1` disk to an
