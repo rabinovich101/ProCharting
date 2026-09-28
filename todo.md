@@ -13620,3 +13620,71 @@ gate. The route still answers 400 for unserved venues; the client no longer asks
   `highPrice: 0, lowPrice: 0` for it (production too). That was a snapshot-route problem, split
   off and fixed in #524.
 - Forex rows show `Volume (EURUSD=X) 0`. TradingView shows no volume for a currency pair.
+
+# PostgreSQL WAL storage runbook — 2026-09-28
+
+On September 21 a Codex session moved production WAL from the rotational `/dev/sdb1` disk to an
+8 GiB NVMe logical volume, after PR #483. Its documentation was never committed, so
+ARCHITECTURE.md still put WAL on `/dev/sdb1` with 26 GiB free in `vg_fast`. This lands that
+documentation from the saved snapshot (`.git/cleanup-backup-2026-09-28/codex-scanner-recovery.*`).
+The snapshot-calculation worker pool from the same session is a separate change and is not here.
+
+- [x] `docs/runbooks/postgres-wal-storage.md` from the snapshot, with the fixes below.
+- [x] ARCHITECTURE.md "VM 102 storage topology": WAL volume, UUID, mounts, 18 GiB left in `vg_fast`.
+- [x] ARCHITECTURE.md "Stock price and support scanner recovery (2026-09-21)": one sentence on
+      the move, linking the runbook.
+- [x] verify-procharting `features/data-quality.md`: "WAL storage recovery" section before
+      "Shared database write pressure".
+- [x] Check the runbook's repo-checkable claims against origin/main.
+- [ ] Host-only claims (fstab entries, drop-in file name, script path, ext4, retention values)
+      need a read-only check on the VM.
+
+## Review
+
+**Changes to the snapshot runbook.**
+- The filesystem UUID, PostgreSQL system identifier and script SHA256 are now in the runbook.
+  Before, verification pointed only at files under `/var/tmp/procharting-wal-migration/`, which
+  systemd-tmpfiles can remove.
+- The snapshot runbook named the reviewed script
+  `/var/tmp/procharting-wal-migration/reviewed-migrate-postgres-wal.sh`; the same session's
+  `todo-live-price-diagnosis.md` notes name `/var/tmp/procharting-reviewed-wal-migrate.sh`. Both
+  are listed, and the runbook says to identify the script by hash.
+- Rollback step 1 now gives `docker stop --timeout -1 supabase-db` and warns against
+  `supabase.sh stop`/`restart`: the pinned upstream `run.sh` runs `docker compose down` or
+  `up --force-recreate`, and the `db` service has no `stop_grace_period`, so Compose force-kills
+  PostgreSQL after 10 s. Step 5 gives `docker start supabase-db`.
+
+**Checked against origin/main (`bfe64123`).**
+- Container name `supabase-db` and mount `./volumes/db/data:/var/lib/postgresql/data`: upstream
+  `docker/docker-compose.yml` at the pinned ref `172a14fe` (`SUPPORTED_SUPABASE_DOCKER_REF` in
+  `infra/supabase/scripts/supabase.sh`), fetched from GitHub.
+- Runtime dir `/home/ooo/procharts-supabase/runtime`: the default in `scripts/deploy-vm.sh` and
+  `infra/supabase/README.md`. With the mount above, the host data path and the container WAL
+  path in the runbook table are right.
+- `max_wal_size=2GB`: `infra/supabase/scripts/market-data-wal.sql`, which leaves `fsync` and
+  `full_page_writes` alone.
+- "No application `.env` or Compose file changed": no tracked file mentions `pg_wal` except a
+  test's `pg_wal_lsn_diff`. Nothing in the repo reproduces the WAL mounts or the Docker drop-in,
+  so the runbook is the only record of that host configuration.
+- `scripts/deploy-vm.sh` and `.github/workflows/` never stop, restart or recreate `supabase-db`.
+  They run Compose for the app, scanner, market-data and data-quality stacks, and
+  `supabase.sh migrate`, which uses `docker compose exec -T db psql`.
+- 18 GiB free = the 26 GiB ARCHITECTURE.md recorded minus the 8 GiB volume. 1 min 57 s =
+  16:04:26 to 16:06:23 UTC in the session's timeline.
+- Relative links from ARCHITECTURE.md and `features/data-quality.md` resolve (`test -f`).
+- The production host runs Ubuntu 24.04.4 (`docs/benchmarks/2026-09-12/server-discovery.jsonl`).
+
+**Not checkable from the repo.** The fstab entries, the drop-in name
+`20-procharting-postgres-wal.conf`, ext4, the retained `pg_wal.hdd-before-nvme-20260921T160418Z`
+directory, the replication and retention values at migration time, and whether the `/var/tmp`
+evidence still exists. No SSH or production access was used.
+
+**Left alone.** `docs/reviews/2026-09-06-chart-infrastructure.md` still says 26 GiB unallocated;
+it is a dated review. The "Operate" section of `infra/supabase/README.md` describes the WAL
+settings without the NVMe move; a pointer there is a possible follow-up. The session's additions
+to `todo-live-price-diagnosis.md`, `todo-chart-delay-review.md` and `todo-scanner-support-price.md`
+and its rewrite of old `todo.md` checkboxes were not ported, so the migration timeline is in the
+repo only as the values the runbook carries.
+
+**Tests.** Docs only. No app behaviour changed, so no Playwright or verify-procharting run
+applies. `git diff --check` is clean.

@@ -7293,9 +7293,17 @@ filesystem (UUID `d31401ab-42d8-428a-b528-db764ef1e8f1`) mounted at
 standard daemon paths. Systemd `RequiresMountsFor` guards stop containerd or Docker from starting
 against empty fallback directories on the root filesystem when the fast filesystem is absent.
 
-PostgreSQL data and Supabase uploads remain on `/dev/sdb1` under
-`/home/ooo/procharts-supabase/runtime`. About 26 GiB remains unallocated in `vg_fast` as a growth
-guardrail rather than being assigned speculatively. Proxmox presents `scsi2` with discard and SSD
+PostgreSQL tables/indexes and Supabase uploads remain on `/dev/sdb1` under
+`/home/ooo/procharts-supabase/runtime`. PostgreSQL WAL uses a separate 8 GiB ext4
+logical volume, `/dev/vg_fast/postgres_wal`, on the same NVMe-backed volume group.
+Its filesystem UUID is `a1053d62-558f-4ea6-9537-f6e824a77b7a`; `/srv/postgres-wal`
+is bind-mounted at the existing data directory's `pg_wal` path. Both mounts are
+persisted in `/etc/fstab` and required by a WAL-specific Docker systemd drop-in.
+About 18 GiB remains unallocated in `vg_fast`. The September 21 cutover preserved
+the cluster identity and durability settings, with a clean database interruption
+of 1 minute 57 seconds. See [the WAL storage runbook](docs/runbooks/postgres-wal-storage.md)
+for mount checks, retained migration evidence, capacity constraints, and rollback
+using current WAL. Proxmox presents `scsi2` with discard and SSD
 hints, and the guest's periodic trim returns unused blocks to the thin pool. The backing
 `local-lvm` pool remains a shared capacity boundary: host-side autoextension and utilization
 monitoring still depend on free extents in the Proxmox volume group, so operators must verify both
@@ -9753,6 +9761,9 @@ data-quality maintenance; the exact 15,000-bar support-distance scan timed out.
 `infra/supabase/scripts/market-data-wal.sql` configures reloadable WAL compression
 and smoother, less frequent checkpoints outside schema migrations. It preserves
 `fsync` and full-page writes. See `todo-live-price-diagnosis.md` for measurements.
+The same day, WAL moved to a separate NVMe logical volume; tables and indexes stay
+on the rotational disk. See "VM 102 storage topology" and
+[the WAL storage runbook](docs/runbooks/postgres-wal-storage.md).
 
 While full stock history is being confirmed, canonical streamed candles can paint
 immediately. The chart retains the repair buffer, rejects older opening responses,
