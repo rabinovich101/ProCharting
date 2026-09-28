@@ -131,9 +131,11 @@ const createRecoveredProviderFixtures = async (symbol: string) => {
       REGULAR_PRICE,
       330_000,
     ]);
+    // The `1wk` fixture has no row for the running session, so the week is rebuilt from
+    // the daily bars, whose own forming row is recovered from the minutes again.
     expect(
       providerRequests.map((request) => new URL(request).searchParams.get('interval')),
-    ).toEqual(['1d', '1m', '1wk', '1m']);
+    ).toEqual(['1d', '1m', '1wk', '1d', '1m', '1m']);
     return { rows, providerRequests };
   } finally {
     globalThis.fetch = originalFetch;
