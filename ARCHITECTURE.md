@@ -2885,7 +2885,7 @@ reason to bypass the canonical lake.
   the caller spelled it. A US class share or unit therefore exists under the
   catalogue/Alpaca dot form (`BRK.B`, `AAC.U`; symbol directory, fundamentals,
   data-quality discovery, chart seeds) and under the Yahoo form (`BRK-B`; the
-  nightly NASDAQ Trader sweep, scanner chart ids). Alpaca serves the dot form
+  nightly NASDAQ Trader sweep, and scanner chart ids until 2026-09-28). Alpaca serves the dot form
   up to 1d, while 1w/1M come only from Yahoo, which answered the dot form
   `Not Found`, parsed as a verified-empty history. About 60 dot keys had daily
   scanner rows but no weekly or monthly series. `fetchYahooCandles` now tries
@@ -2893,9 +2893,11 @@ reason to bypass the canonical lake.
   `^[A-Z]{1,5}\.[A-Z]$`, retries once as `X-Y` (`X-UN` for units). It keeps
   the resolved spelling per process. Stored keys, provenance and genuine
   exchange suffixes (`LI.V`, `VOD.L`) are unchanged. The two keys still
-  appear as separate scanner rows (only the dot key joins fundamentals), and
-  the app's own Yahoo builder in `app/api/stocks/_lib.ts` still requests the
-  dot form. Warrants and rights stay without 1w/1M: Yahoo carries no history
+  appear as separate scanner rows (only the dot key joins fundamentals), each
+  opening its own key on the chart. The app's own Yahoo builder
+  (`fetchYahooChartData` in `app/api/stocks/_lib.ts`: snapshots, asset-details,
+  the session chart) applies the same retry, so a dot key's quote no longer
+  answers 502. Warrants and rights stay without 1w/1M: Yahoo carries no history
   for them, and Alpaca has no weekly timeframe here.
 - **Stock availability recovery (2026-09-08).** The symbol-wide adjustment gate
   from PR #378 was reverted after its initial baseline made ordinary stock reads

@@ -74,8 +74,9 @@ single-letter dot suffix once in Yahoo's spelling after a symbol-level `Not Foun
 - **Browser:** sign in with `signInAsTestUser` and use no market mocks, with `MARKET_DATA_URL`
   pointing at a market-data service on the local dev database. Open `/?symbol=STOCK:BRK.B` and
   choose Timeframe → `1 week`. Require a 200 `/api/stocks` weekly response with bars and weekly
-  candles on the canvas. The `/api/stocks/snapshots` and `/api/asset-details` 502s for BRK.B come
-  from the app's own Yahoo builder, not the lake.
+  candles on the canvas. `/api/stocks/snapshots` and `/api/asset-details` read the app's own
+  Yahoo builder, not the lake; it applies the same retry (see the watchlists map, "Dot-form class
+  shares and units").
 - **Production, after deploy:**
   1. Run `docs/runbooks/2026-09-28-dot-key-weekly-audit-reset.sql` as a dry run, then with
      `-v apply=1` (a user-approved write). The dot keys' history cursors were mid-cycle past an
