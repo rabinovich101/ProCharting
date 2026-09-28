@@ -744,6 +744,46 @@ const createChartUrl = (
   return url;
 };
 
+const DOT_SUFFIX_SYMBOL_PATTERN = /^([A-Z]{1,5})\.([A-Z])$/;
+
+/**
+ * Yahoo's spelling of a US class share or unit the catalogue writes with a dot.
+ *
+ * The catalogue (TradingView names) and Alpaca spell these `BRK.B` and `AAC.U`; Yahoo spells them
+ * `BRK-B` and, for NYSE and NYSE American units, `AAC-UN`, and answers the dot form with a
+ * symbol-level `Not Found`. The same shape is also a genuine Yahoo exchange suffix (`LI.V`,
+ * `VOD.L`), so this is only ever a second attempt after the symbol as given was not found. The
+ * market-data upstream applies the same rule (`yahooDotSuffixAlternative` in
+ * `services/market-data/src/upstream/stocks.ts`).
+ */
+export const yahooDotSuffixAlternative = (symbol: string): string | null => {
+  const match = symbol.match(DOT_SUFFIX_SYMBOL_PATTERN);
+  if (!match) return null;
+  return match[2] === 'U' ? `${match[1]}-UN` : `${match[1]}-${match[2]}`;
+};
+
+/**
+ * Yahoo's answer to a symbol it does not know, for any window. A known symbol asked about a window
+ * before its listing answers `Bad Request` instead, so that never triggers a respelling.
+ */
+class YahooSymbolNotFoundError extends Error {}
+
+const isYahooSymbolNotFound = (body: string) => {
+  try {
+    const payload = JSON.parse(body) as { chart?: { error?: { code?: unknown } | null } } | null;
+    return payload?.chart?.error?.code === 'Not Found';
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Dot key -> the alternative spelling Yahoo answered, kept for the life of the process so a polled
+ * symbol (BRK.B is a default watchlist seed) asks once, not twice. Only a resolved spelling is
+ * kept, so the map is bounded by the listed class shares and units.
+ */
+const yahooResolvedSpellings = new Map<string, string>();
+
 async function fetchYahooJson(
   url: URL,
   signal?: AbortSignal,
@@ -760,7 +800,8 @@ async function fetchYahooJson(
   const body = await response.text();
 
   if (!response.ok) {
-    throw new Error(`Stock data service request failed with ${response.status}.`);
+    const message = `Stock data service request failed with ${response.status}.`;
+    throw isYahooSymbolNotFound(body) ? new YahooSymbolNotFoundError(message) : new Error(message);
   }
 
   try {
@@ -1053,18 +1094,22 @@ export async function fetchYahooChartData(
   options: { allowEmptyCandles?: boolean; includePrePost?: boolean; signal?: AbortSignal } = {},
 ): Promise<YahooChartData> {
   const normalizedSymbol = normalizeStockSymbol(symbol);
-  const url = createChartUrl(
-    normalizedSymbol,
-    interval,
-    startTime,
-    endTime,
-    options.includePrePost,
-  );
-  const chartData = parseYahooChartData(
-    await fetchYahooJson(url, options.signal),
-    normalizedSymbol,
-    options.allowEmptyCandles,
-  );
+  const requestChart = (yahooSymbol: string) =>
+    fetchYahooJson(
+      createChartUrl(yahooSymbol, interval, startTime, endTime, options.includePrePost),
+      options.signal,
+    );
+  const resolvedSymbol = yahooResolvedSpellings.get(normalizedSymbol);
+  let payload: unknown;
+  try {
+    payload = await requestChart(resolvedSymbol ?? normalizedSymbol);
+  } catch (error) {
+    const alternative = resolvedSymbol ? null : yahooDotSuffixAlternative(normalizedSymbol);
+    if (!alternative || !(error instanceof YahooSymbolNotFoundError)) throw error;
+    payload = await requestChart(alternative);
+    yahooResolvedSpellings.set(normalizedSymbol, alternative);
+  }
+  const chartData = parseYahooChartData(payload, normalizedSymbol, options.allowEmptyCandles);
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
   const candles = aggregationIntervalMs
     ? aggregateCandles(chartData.candles, aggregationIntervalMs)
