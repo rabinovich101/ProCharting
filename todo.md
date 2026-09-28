@@ -13621,6 +13621,87 @@ gate. The route still answers 400 for unserved venues; the client no longer asks
   off and fixed in #524.
 - Forex rows show `Volume (EURUSD=X) 0`. TradingView shows no volume for a currency pair.
 
+# Snapshot volume: Yahoo's 0 for symbols that publish none shown as 0 (2026-09-27)
+
+## Ask
+
+The details panel printed "Volume (^TNX) 0". `loadSnapshot` set
+`volume = meta.regularMarketVolume ?? 0` and `quoteVolume = lastPrice * volume`, and Yahoo sends
+`regularMarketVolume: 0` for symbols that publish no volume. Decide whether volume follows the #524
+day-range pattern (null on the wire, `NaN` on the client, `—` in the UI), keeping a genuine 0 for
+an untraded equity session. Check the watchlist Volume column, the Advanced view sort and its CSV
+export for NaN/null. Tests in `tests/stock-snapshots.test.mts`. Stacked on #524.
+
+## Checklist
+
+- [x] Raw Yahoo 1h chart (5-day window) for 25 symbols: `instrumentType`, `regularMarketVolume`,
+      nonzero hourly bars
+- [x] `snapshots/route.ts`: `getVolume()` returns null for an absent field, or for 0 with no
+      nonzero hourly bar; `quoteVolume` null with it
+- [x] `chart-workspace.tsx`: both snapshot readers map null volume/quoteVolume to `NaN`
+- [x] `watchlist-dialogs.tsx`: Advanced view sort treats non-finite as lowest; CSV cell blank
+- [x] Tests: ^TNX ^VIX EURUSD=X (0 + zero bars), DX-Y.NYB (absent), an untraded session (0 kept),
+      ^GSPC (real volume + quoteVolume)
+- [x] Temporary Playwright spec against live Yahoo: details panel, Vol column, Advanced sort, CSV
+- [x] ARCHITECTURE.md, `verify-procharting/features/watchlists.md`
+- [x] Commit, push, PR (merge is the user's)
+
+## Review
+
+**Which symbols Yahoo zero-fills (2026-09-27, 1h bars, 5-day window).**
+`regularMarketVolume: 0` and 0 on every hourly bar: ^TNX ^TYX ^FVX ^IRX (INDEX), ^VIX ^VVIX ^RUT
+^SOX ^FTSE ^GDAXI ^N225 ^HSI (INDEX), EURUSD=X USDJPY=X (CURRENCY). Field absent and zero bars:
+DX-Y.NYB (INDEX), VFIAX (MUTUALFUND). Real volume with nonzero bars: ^GSPC ^DJI ^IXIC (INDEX),
+AAPL (EQUITY), SPY (ETF), GC=F CL=F ES=F (FUTURE), BTC-USD (CRYPTOCURRENCY). `instrumentType`
+cannot be the rule: INDEX is on both sides. The hourly bars separate every case.
+
+**Rule.** `getVolume()` in `app/api/stocks/snapshots/route.ts`: absent → null; 0 with no hourly bar
+> 0 in the lookback → null; otherwise the value. A 0 with volume on an earlier bar is an untraded
+session and stays 0. An equity with no prints for the whole 5 days (long halt) now shows `—`, a
+missing value rather than a wrong one. `quoteVolume` is null when volume is. `Ticker24Entry.volume`
+and `quoteVolume` are `number | null`. No cache-key bump (15 s TTL, the client handles both shapes).
+The mobile app and `services/data-quality` do not read volume.
+
+**Client.** Both snapshot readers in `chart-workspace.tsx` map null to `Number.NaN`, like the day
+range. `formatWbCompact` already prints `—` for NaN. `WbValue` keys the skeleton on the poll's
+settled flag, not the value, so a NaN volume does not hold a skeleton.
+
+**Advanced view sort was already broken for NaN.** The comparator used `pick(row) ?? -Infinity`,
+which does not catch NaN, so it returned NaN and each NaN row tied with every row. The
+streamed-price fallback in `resolveWatchlistQuote` already set `volume: NaN`, so this predates the
+change. With the observed volumes interleaved (AAPL, ^TNX, ^GSPC, ^VIX, MSFT, ^DJI) the old
+comparator returned the list unsorted in both directions. It now maps any non-finite value to
+`-Infinity` and returns 0 for equal values. The CSV exported `NaN` for such a cell; it is now blank.
+The main watchlist has no sort.
+
+**Tests.** `test:stock-snapshots`: 39 tests, 0 failures (33 + 6 new). Against #524's route the 4
+zero-fill tests fail (volume 0 / absent → 0); the untraded-session and ^GSPC tests pass on both,
+as guards. `tsc --noEmit` clean. ESLint on the route and dialog is clean; the `.mts` test is outside
+the tsconfig, as on main. Prettier drift in `route.ts` (line 148) and `watchlist-dialogs.tsx` is
+HEAD drift outside the changed hunks.
+
+**Verification.** Port 3100 was held by another session's e2e server
+(`.claude/worktrees/optimistic-bell-294fdf`), so a temporary config reused `playwright.config.ts` on
+port 3217 with `NEXT_DIST_DIR=.next-e2e-volume`; spec and config deleted afterwards.
+`signInAsTestUser`, watchlist seeded with ^TNX ^VIX EURUSD=X ^RUT AAPL ^GSPC MSFT ^DJI NVDA, snapshot
+route unmocked to live Yahoo. 1 passed:
+- Wire: `volume: null, quoteVolume: null` for ^TNX ^VIX EURUSD=X ^RUT; AAPL 29649787, ^GSPC
+  2644756000, MSFT 37985485, ^DJI 390601297, NVDA 87931936.
+- Details panel: `Volume (^TNX) —` next to `Day high —` / `Day low —`; ^GSPC `Volume 2.64 B`.
+- Vol column (turned on through Settings → Volume): `—` for the four, `29.65 M` `2.64 B`
+  `37.99 M` `390.60 M` `87.93 M` for the rest.
+- Advanced view by Volume: asc ^TNX ^VIX EURUSD=X ^RUT AAPL MSFT NVDA ^DJI ^GSPC; desc ^GSPC ^DJI
+  NVDA MSFT AAPL ^TNX ^VIX EURUSD=X ^RUT.
+- Downloaded CSV: empty Volume cell for the four, integers for the rest, no `NaN`.
+- HTTP errors were the absent candle lake (502 `/api/stocks`), 503 `/api/indicators`, 401 from the
+  fake Supabase, 400 `/api/asset-details?venue=bonds` and navigation aborts; none from the snapshot
+  route or the panel.
+Screenshots inspected and deleted; `.next-e2e-volume`, `test-results` removed; the `tsconfig.json`
+rewrite by `next dev` reverted.
+- `watchlist-previous-close.spec.ts` (real snapshot route, mocked Yahoo with `regularMarketVolume:
+  1_000_000` and 100k bars), run on 3100 once it was free: 1 passed. The other e2e specs stub the
+  snapshot JSON, so the route change does not reach them.
+
 # Market breadth: production verification of #522 — 2026-09-27
 
 Closes the open "Deploy, then verify" item of the 2026-09-27 breadth entry above.
