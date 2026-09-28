@@ -635,3 +635,27 @@ test('crypto never asks the scanner for a sector', async () => {
     globalThis.fetch = inner;
   }
 });
+
+test('venues without a details provider are rejected before any upstream request', async () => {
+  // Forex, commodities and bonds are Yahoo-served but have no fundamentals, so the route has no
+  // provider for them and the chart must not ask (see ASSET_DETAILS_VENUES). The symbols are
+  // pattern-valid on purpose: the venue alone has to be enough to refuse.
+  const seen: string[] = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    seen.push(input instanceof Request ? input.url : String(input));
+    return inner(input as never, init as never);
+  }) as typeof globalThis.fetch;
+
+  try {
+    for (const venue of ['indices', 'forex', 'commodities', 'bonds']) {
+      const response = await GET(
+        new Request(`https://app.example.test/api/asset-details?venue=${venue}&symbol=TNX&base=TNX`),
+      );
+      assert.equal(response.status, 400, venue);
+    }
+    assert.deepEqual(seen, []);
+  } finally {
+    globalThis.fetch = inner;
+  }
+});
