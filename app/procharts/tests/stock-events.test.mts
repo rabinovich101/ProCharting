@@ -846,6 +846,26 @@ test('loader retries a dotted class share with the hyphen spelling on a Yahoo 40
   assert.deepEqual(missingEvents?.events.unavailable, ['dividends', 'splits']);
 });
 
+test('loader retries a dotted unit with the -UN spelling on a Yahoo 404', async () => {
+  // Recorded 2026-09-28: Yahoo answers AAC.U and AAC-U with 404 Not Found, AAC-UN with daily
+  // bars and no events.
+  const upstream = createUpstream({
+    [yahooRoute('AAC.U')]: notFound,
+    [yahooRoute('AAC-UN')]: { chart: { result: [{}] } },
+    [secSearchRoute('AAC-U')]: { hits: { hits: [] } },
+  });
+  const result = await createTestLoader(upstream).loader.load(stockTarget('STOCK:AAC.U'));
+  assert.equal(result?.events.unavailable, undefined);
+  assert.deepEqual(result?.events.dividends, []);
+  assert.deepEqual(result?.events.splits, []);
+  assert.deepEqual(
+    upstream.requests
+      .filter(({ url }) => url.host === 'query2.finance.yahoo.com')
+      .map(({ url }) => url.pathname),
+    ['/v8/finance/chart/AAC.U', '/v8/finance/chart/AAC-UN'],
+  );
+});
+
 test('loader spaces SEC requests', async () => {
   const upstream = createUpstream(nvdaRoutes());
   const loader = createStockEventsLoader({

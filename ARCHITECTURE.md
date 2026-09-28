@@ -173,7 +173,9 @@ viewport scrolls its body. The 715px cap is gone. Gallery:
   Yahoo's chart API over daily bars with `period1` = 1900-01-01, `period2` = now,
   `events=div,splits`. `range=max` coarsens the bars and drops events without saying so (KO's
   dividends stopped in 2003), and bars wider than a day merge events. Each entry's `date` field is
-  read, not the map key (a bar start). `BRK.B` is retried as `BRK-B` on a 404.
+  read, not the map key (a bar start). A dot key that answers 404 is retried in Yahoo's spelling
+  (`yahooDotSuffixAlternative` in `app/api/stocks/_lib.ts`): `BRK.B` as `BRK-B`, the unit `AAC.U`
+  as `AAC-UN`. The SEC lookup still uses the hyphen form (`BRK-B`, `AAC-U`).
 - Earnings come from SEC EDGAR 8-K filings carrying Item 2.02 (Results of Operations). The CIK is
   found by exact ticker on `efts.sec.gov/LATEST/search-index`; filings come from
   `data.sec.gov/submissions` plus at most five archive pages back to 2004-08-23, when Item 2.02
