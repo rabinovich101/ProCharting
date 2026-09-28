@@ -292,6 +292,29 @@ test('the URL follows the symbol the user picks', async ({ page }) => {
     .toBe('BTCUSDT');
 });
 
+test('a CJK perpetual deep link charts, and the URL keeps it', async ({ page }) => {
+  await signInAsTestUser(page);
+  await installMocks(page, []);
+  const futuresRequests: URL[] = [];
+  await page.route(
+    (url) => url.pathname === '/api/binance/futures',
+    (route) => {
+      futuresRequests.push(new URL(route.request().url()));
+      return fulfilJson(route, createMockCandles());
+    },
+  );
+
+  // Binance lists 牛来USDT as a USD-M perpetual; the pattern used to drop it as non-ASCII.
+  await page.goto(`/?symbol=${encodeURIComponent('BINANCE_FUTURES:牛来USDT')}`);
+
+  await expect(symbolButton(page)).toContainText('牛来');
+  await expect(page.locator('[aria-label*="OHLC legend pane 1"]')).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await expect(symbolButton(page)).toContainText('牛来');
+  expect(futuresRequests[0]?.searchParams.get('symbol')).toBe('牛来USDT');
+  expect(new URL(page.url()).searchParams.get('symbol')).toBe('BINANCE_FUTURES:牛来USDT');
+});
+
 test('the browser title follows live daily quotes while the watchlist is closed', async ({
   page,
 }) => {
