@@ -14348,3 +14348,72 @@ Checked only on a closed market (Sunday).
   Two new unit cases pin each side (each single-signal rule fails exactly one of them);
   `test:stock-snapshots` 50/50. The client halves were the same change, so
   `chart-workspace.tsx` and `watchlist-dialogs.tsx` now match #526 exactly.
+
+# Binance spot: lower the klines floor to the shortest listing (2026-09-27)
+
+## Ask
+
+`/api/binance` refused spot symbols shorter than 6 characters (`^[A-Z0-9\p{Lo}]{6,16}$`), yet
+`/api/binance/tickers` lists 81 of them, so picking `BTCU`, `TUSDT` or `币安人生U` in Symbol search
+opened an empty chart. Remeasure the TRADING spot lengths, lower the floor on `/api/binance` and
+`/api/binance/ticker24`, make `lib/mcp/candles.ts` consistent (it was ASCII `{6,16}` for both
+Binance markets), flip the #530 test that asserted the refusal, and verify BTCU and 币安人生U charts
+in the browser. Depends on #530 (open), so the branch starts from `claude/elated-mendeleev-c00549`.
+
+## Checklist
+
+- [x] Measure TRADING spot and USD-M lengths from both exchangeInfo payloads (`[...s].length`)
+- [x] Check the production catalogs list the short symbols
+- [x] `/api/binance` `{6,16}` -> `{3,16}`, `/api/binance/ticker24` `{5,20}` -> `{3,20}`
+- [x] `lib/mcp/candles.ts`: one pattern per Binance market, matching its route
+- [x] `crypto-cjk-symbol-routes.test.mts`: acceptance test (REU, BTCU, TUSDT, 币安人生U), refusal test, ticker24 case
+- [x] `mcp-candles.test.mts`: spot, futures, refusals, and one `backtest_proscript` call
+- [x] Browser: throwaway spec, no market mocks, before and after
+- [x] ARCHITECTURE.md, `verify-procharting/features/chart.md`
+
+## Review
+
+**Measurement (2026-09-27, status TRADING).**
+- Spot has 1,368 symbols of 3 to 15 code points. 81 are under 6: `REU` (3), 34 of 4 (`BTCU`,
+  `BNBU`, `WTRY`, `SEUR`, `UIDR`) and 46 of 5 (`TUSDT`, `WUSDT`, `币安人生U`).
+- USD-M has 775 symbols of 4 to 17. 16 are under 6 (`BTCU`, `ETHU`, `TUSDT`), and 3 have 17
+  (`LGELECTRONICSUSDT`, `CSOPSKHYNIX2LUSDT`, `CSOPSAMSUNG2LUSDT`).
+- The brief expected a spot minimum of 4. `REU` sets it at 3.
+- ticker24's `{5,20}` refused 35 spot symbols: the 34 of 4 plus `REU`.
+- Production `/api/binance/tickers` lists all 81 short spot symbols, and `/api/binance/futures/tickers`
+  lists the three of 17. Neither catalog lists the quarterly `BTCUSDT_261225` contracts, which
+  the futures route would refuse for their `_`, so that is not a user-facing gap.
+
+**Changes.**
+- `/api/binance` is now `^[A-Z0-9\p{Lo}]{3,16}$`. The 16 cap stays because no spot listing has more
+  than 15 code points.
+- `/api/binance/ticker24` is now `{3,20}`, with its cap unchanged.
+- `lib/mcp/candles.ts` gets `BINANCE_SYMBOL_PATTERN`:
+  - spot uses `{3,16}` and futures `{3,24}`, both `[A-Z0-9\p{Lo}]` under `u`, matching the routes;
+  - one shared bound would have kept refusing the three 17-character perpetuals;
+  - `backtest_proscript` declares no pattern of its own for `symbol`, so this is the only check on
+    the MCP path.
+
+**Tests.**
+- `npm run test:crypto-cjk-symbols`: 12/12 pass. With the two old route floors put back, the spot
+  acceptance test and the new ticker24 test fail and the other 10 pass.
+- `npm run test:mcp-candles`: 9/9 pass. With the old ASCII `{6,16}` put back for both markets,
+  the spot, futures and `backtest_proscript` tests fail. The refusal test passes either way,
+  because it only covers what both versions refuse.
+- `tsc --noEmit` is clean.
+- CI's app job runs `test:crypto-cjk-symbols` but not `test:mcp-candles`, which only the aggregate
+  `test` script runs.
+
+**Browser.** A throwaway Playwright spec (deleted afterwards) used `signInAsTestUser` and no market
+mocks, and opened `/?symbol=<symbol>` for each symbol. It ran on port 3101 because another
+worktree's e2e server held 3100.
+- **Before** (#530 head): every `/api/binance?symbol=BTCU` request (limit 1000, 300, and the
+  299-bar backfill) returned `400`. `REU` and `币安人生U` showed "No candles returned" and "Feed degraded".
+- **After:** every `/api/binance` request for BTCU, 币安人生U and REU returned `200` and the charts
+  drew.
+  - BTC/U closed at 84,554.49, and Binance's ticker read 84,560.
+  - 币安人生U closed at 0.4996, the same close Binance returned for the day.
+  - The older-history page is empty from each pair's first bar: BTCU 2026-01-20, 币安人生U
+    2026-04-21, REU 2026-06-30. That is expected, since nothing older exists.
+  - The 币安人生U request went out as `symbol=%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9FU`.
+  - Neither "No candles returned" nor "Feed degraded" appeared.

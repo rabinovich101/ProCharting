@@ -51,6 +51,15 @@ const BINANCE_BASE: Record<'binance_spot' | 'binance_futures', string> = {
   binance_futures: 'https://fapi.binance.com/fapi/v1/klines',
 };
 
+// The same rules as `/api/binance` and `/api/binance/futures`. `\p{Lo}` admits Binance's CJK
+// listings (牛来USDT), which are caseless, so the caller's `.toUpperCase()` still folds them.
+// TRADING listings on exchangeInfo 2026-09-27: spot 3-15 code points (REU, BTCU, 币安人生U),
+// USD-M 4-17 (BTCU, LGELECTRONICSUSDT).
+const BINANCE_SYMBOL_PATTERN: Record<'binance_spot' | 'binance_futures', RegExp> = {
+  binance_spot: /^[A-Z0-9\p{Lo}]{3,16}$/u,
+  binance_futures: /^[A-Z0-9\p{Lo}]{3,24}$/u,
+};
+
 const BYBIT_CATEGORY: Record<'bybit_spot' | 'bybit_linear' | 'bybit_inverse', string> = {
   bybit_spot: 'spot',
   bybit_linear: 'linear',
@@ -123,7 +132,7 @@ const fetchBinanceCandles = async (
   bars: number,
   range: McpCandleRange,
 ): Promise<StrategyCandle[]> => {
-  if (!/^[A-Z0-9]{6,16}$/.test(symbol)) {
+  if (!BINANCE_SYMBOL_PATTERN[market].test(symbol)) {
     throw new Error(`Invalid Binance symbol "${symbol}".`);
   }
   const url = new URL(BINANCE_BASE[market]);

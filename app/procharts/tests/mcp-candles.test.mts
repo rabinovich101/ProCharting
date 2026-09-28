@@ -166,3 +166,109 @@ test('Binance spot and Bybit use their actual 1,000-row response ceilings', asyn
   );
   assert.equal(requestedUrl!.searchParams.get('limit'), String(MCP_MAX_STANDARD_CRYPTO_BARS));
 });
+
+const binanceKline = () => [[Date.UTC(2026, 7, 1), '100', '102', '99', '101', '1000']];
+
+test('Binance spot takes the listings shorter than 6 code points and CJK pairs', async () => {
+  // exchangeInfo 2026-09-27: REU has 3 code points, BTCU 4, 币安人生U 5.
+  const requested: URL[] = [];
+  await withFetch(
+    (url) => {
+      requested.push(url);
+      return Response.json(binanceKline());
+    },
+    async () => {
+      for (const symbol of ['btcu', 'REU', '币安人生U']) {
+        await fetchMcpCandles('binance_spot', symbol, '1d', 50);
+      }
+    },
+  );
+
+  assert.deepEqual(
+    requested.map((url) => [url.hostname, url.searchParams.get('symbol')]),
+    [
+      ['api.binance.com', 'BTCU'],
+      ['api.binance.com', 'REU'],
+      ['api.binance.com', '币安人生U'],
+    ],
+  );
+  assert.ok(requested[2]!.href.includes('symbol=%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9FU&'));
+});
+
+test('Binance futures takes a CJK perpetual and the 17-character listings', async () => {
+  const requested: URL[] = [];
+  await withFetch(
+    (url) => {
+      requested.push(url);
+      return Response.json(binanceKline());
+    },
+    async () => {
+      for (const symbol of ['牛来USDT', 'LGELECTRONICSUSDT', 'BTCU']) {
+        await fetchMcpCandles('binance_futures', symbol, '1d', 50);
+      }
+    },
+  );
+
+  assert.deepEqual(
+    requested.map((url) => [url.hostname, url.searchParams.get('symbol')]),
+    [
+      ['fapi.binance.com', '牛来USDT'],
+      ['fapi.binance.com', 'LGELECTRONICSUSDT'],
+      ['fapi.binance.com', 'BTCU'],
+    ],
+  );
+});
+
+test('Binance markets still refuse symbols outside their rules', async () => {
+  const refused = [
+    ['binance_spot', 'BU'],
+    ['binance_spot', 'LGELECTRONICSUSDT'],
+    ['binance_spot', '🐂USDT'],
+    ['binance_futures', '牛U'],
+    ['binance_futures', 'A'.repeat(25)],
+    ['binance_futures', 'яUSDT'],
+  ] as const;
+  let calls = 0;
+
+  await withFetch(
+    () => {
+      calls += 1;
+      return Response.json([]);
+    },
+    async () => {
+      for (const [market, symbol] of refused) {
+        await assert.rejects(
+          fetchMcpCandles(market, symbol, '1d', 50),
+          /Invalid Binance symbol/,
+          `${market} ${symbol}`,
+        );
+      }
+    },
+  );
+  assert.equal(calls, 0);
+});
+
+test('backtest_proscript reaches Binance spot for BTCU', async () => {
+  const firstTime = Date.UTC(2026, 0, 1);
+  const rows = Array.from({ length: 60 }, (_, index) => candleTuple(firstTime + index * 86_400_000));
+  let requestedUrl: URL | null = null;
+
+  const result = (await withFetch(
+    (url) => {
+      requestedUrl = url;
+      return Response.json(rows);
+    },
+    () =>
+      callMcpTool('backtest_proscript', {
+        bars: 50,
+        market: 'binance_spot',
+        symbol: 'btcu',
+        timeframe: '1d',
+      }),
+  )) as { symbol: string; testedBars: number };
+
+  assert.equal(requestedUrl!.hostname, 'api.binance.com');
+  assert.equal(requestedUrl!.searchParams.get('symbol'), 'BTCU');
+  assert.equal(result.symbol, 'BTCU');
+  assert.ok(result.testedBars > 0);
+});
