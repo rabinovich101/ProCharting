@@ -3555,13 +3555,11 @@ function ChartWorkspaceContent() {
           for (const ticker of data.tickers) {
             const symbol = symbolByTicker.get(ticker.symbol);
             if (!symbol) continue;
-            // The route sends null for a figure Yahoo does not publish (a yield's day range,
-            // a currency pair's volume); NaN is how a quote says "unavailable", so the cell
-            // prints the em dash instead of a placeholder 0.
             next[symbol] = {
               last: ticker.lastPrice,
               change: ticker.priceChange,
               changePercent: ticker.priceChangePercent,
+              // null when Yahoo publishes no day range or volume; NaN prints as the em dash.
               high: ticker.highPrice ?? Number.NaN,
               low: ticker.lowPrice ?? Number.NaN,
               volume: ticker.volume ?? Number.NaN,
@@ -4738,7 +4736,7 @@ function ChartWorkspaceContent() {
             last: entry.lastPrice,
             change: entry.priceChange,
             changePercent: entry.priceChangePercent,
-            // Null from the snapshot route is "unavailable", as in the watchlist poll.
+            // null when Yahoo publishes no day range or volume; NaN prints as the em dash.
             high: entry.highPrice ?? Number.NaN,
             low: entry.lowPrice ?? Number.NaN,
             volume: entry.volume ?? Number.NaN,

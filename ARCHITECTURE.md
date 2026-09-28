@@ -583,10 +583,16 @@ commodities, `^GSPC`/`^DJI`/`^IXIC` and equities carry real volume.
   a last price at or below zero the check is skipped. #524 shipped first with "null when either
   end is `0` or missing"; this replaced it because that also blanked a real `0` range (`^IRX`
   at a 0 print) and a real `0` low under a positive high. Every case #524 tested still holds.
-- **Volume:** null when the key is missing, or when it is `0` and `instrumentType` is `INDEX`
-  or `CURRENCY`. An equity, ETF or future keeps its `0`: an untraded session is real. The
-  rule names the volumeless types rather than the traded ones because Yahoo tags the same
-  Treasury future `FUTURE` on one request and `ALTSYMBOL` on another.
+- **Volume** (`getVolume()`): null when the key is missing, or when it is `0`, the instrument
+  is an `INDEX` or `CURRENCY`, and no hourly bar in the 5-day lookback carries volume. Symbols
+  that send the `0` (checked 2026-09-27): the four yields, `^VIX`, `^VVIX`, `^RUT`, `^SOX`,
+  `^FTSE`, `^GDAXI`, `^N225`, `^HSI` and FX pairs; `DX-Y.NYB` omits the key. Both signals must
+  agree. The type alone would blank `^GSPC`'s real `0` before a session's first print (it is an
+  `INDEX` that publishes volume); the bars alone would blank an equity or future with no prints
+  for five days (a long halt), whose `0` is real. #526 shipped first with the bar test alone;
+  the type guard was added when the two met, and every case #526 tested still holds. The rule
+  names the volumeless types rather than the traded ones because Yahoo tags the same Treasury
+  future `FUTURE` on one request and `ALTSYMBOL` on another.
 - **`quoteVolume`** is null with the volume, set explicitly because `lastPrice * null` is 0.
 - The response cache key moved to `v4`, so a blue-green neighbour's cached zeros are not
   served for their 15s.

@@ -9,6 +9,7 @@ import {
   isValidStockSymbol,
   normalizeStockSymbol,
   type MarketSession,
+  type YahooChartData,
 } from '../_lib';
 import { loadSessionChartShared } from '../session-chart';
 
@@ -34,7 +35,7 @@ interface Ticker24Entry {
   priceChange: number;
   priceChangePercent: number;
   // Null means Yahoo has no such figure for this instrument; see resolveDayRange and
-  // resolveVolume for how its placeholder zeros are told apart from real ones.
+  // getVolume for how its placeholder zeros are told apart from real ones.
   highPrice: number | null;
   lowPrice: number | null;
   volume: number | null;
@@ -52,12 +53,6 @@ interface Ticker24Entry {
 
 let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
 
-// An index or a currency pair has no traded volume of its own, so Yahoo's 0 there means
-// "not published" (^VIX, ^TNX, EURUSD=X). The few indices that publish an aggregate
-// (^GSPC, ^DJI, ^IXIC) send a non-zero figure and keep it. Equities, ETFs and futures keep
-// a 0: an untraded session is real.
-const VOLUMELESS_INSTRUMENT_TYPES = new Set(['INDEX', 'CURRENCY']);
-
 /**
  * Yahoo fills the day range of instruments it has no range for with 0 (the Treasury
  * yields), so a range that cannot contain the last price is reported as unavailable,
@@ -71,11 +66,27 @@ const resolveDayRange = (lastPrice: number, high?: number, low?: number) =>
     ? { highPrice: null, lowPrice: null }
     : { highPrice: high, lowPrice: low };
 
-const resolveVolume = (volume?: number, instrumentType?: string) =>
-  volume === undefined ||
-  (volume === 0 && instrumentType !== undefined && VOLUMELESS_INSTRUMENT_TYPES.has(instrumentType))
-    ? null
-    : volume;
+// Yahoo sends `regularMarketVolume: 0` for a symbol that publishes no volume (^TNX, ^VIX,
+// ^RUT, ^FTSE, EURUSD=X) and omits the field for others (DX-Y.NYB). A 0 is read as "not
+// published" only when two signals agree. The instrument is an index or a currency pair,
+// which have no traded volume of their own; an equity, ETF or future can have a real
+// untraded session. And no hourly bar in the lookback carries volume; ^GSPC is an INDEX
+// that does publish volume, and its 0 before a session's first print is real.
+const VOLUMELESS_INSTRUMENT_TYPES = new Set(['INDEX', 'CURRENCY']);
+
+const getVolume = ({ meta, candles }: YahooChartData) => {
+  const volume = meta.regularMarketVolume;
+  if (volume === undefined) return null;
+  if (
+    volume === 0 &&
+    meta.instrumentType !== undefined &&
+    VOLUMELESS_INSTRUMENT_TYPES.has(meta.instrumentType) &&
+    !candles.some((candle) => candle.volume > 0)
+  ) {
+    return null;
+  }
+  return volume;
+};
 
 const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry> => {
   // Intraday metadata supplies the official previous close, independently of
@@ -102,10 +113,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
     chartData.meta.regularMarketDayHigh,
     chartData.meta.regularMarketDayLow,
   );
-  const volume = resolveVolume(
-    chartData.meta.regularMarketVolume,
-    chartData.meta.instrumentType,
-  );
+  const volume = getVolume(chartData);
   const priceChange = lastPrice - previousClose;
 
   return {
