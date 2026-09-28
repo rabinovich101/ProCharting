@@ -146,11 +146,10 @@ In order:
 1. Done 2026-09-27: `GET /breadth/status` stored 30, 20, 15 and 65 names for the Dow averages,
    1,015 for `R1`, 1,938 for `R2`, 2,953 for `R3` and 4,197 for `MM`. `SYML:SP;SP600` and
    `SYML:SP;OEX` (and `SYML:SP;MID`) returned 0 rows, so `S4`, `S6` and `S1` moved to iShares
-   holdings. Still open: compare the `S4`/`S6`/`S1` counts with the iShares file after the deploy.
-2. After the first deploy of group 1b, open one symbol per family so each universe stores its
-   list, watch `GET /breadth/status` on the lake until all 13 have `rebuiltAt`, then run
+   holdings. After the #522 deploy they stored 101, 400 and 603 names, the iShares files' counts.
+2. Done 2026-09-27: all 13 universes have `rebuiltAt`, and
    `node dist/services/market-data/src/verify-breadth.js --universe=all` in the worker container
-   (exit 0 means stored rows equal a fresh computation).
+   exited 0 (0 mismatches). Repeat this after any deploy that changes the kernel.
 3. Restore the commodity and bond rows earlier replays of migration 013 quarantined: rows in
    `market_candles_quarantine` with `venue in ('commodities', 'bonds')` and reason
    `OHLC values must be greater than zero` that are not in `market_candles`.
