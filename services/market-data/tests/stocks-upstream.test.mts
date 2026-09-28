@@ -528,6 +528,13 @@ for (const interval of ['1d', '1m', '1h', '4h'] as const) {
           JSON.stringify([{ date: '2021-06-02', open: '09:30', close: '16:00' }]),
         );
       }
+      if (url.hostname === 'query2.finance.yahoo.com') {
+        // A settled daily SIP row is checked against Yahoo, which agrees here.
+        assert.equal(interval, '1d');
+        return new Response(
+          JSON.stringify(yahooPayload([Date.parse('2021-06-02T13:30:00Z') / 1000], [227.88])),
+        );
+      }
       assert.equal(url.hostname, 'data.alpaca.markets');
       assert.equal(url.pathname, '/v2/stocks/HON/bars');
       requestedBars.push(url);
@@ -1011,7 +1018,24 @@ test('a historical daily end at the session-open key includes that complete SIP 
         { status: 200 },
       );
     }
-    throw new Error('Yahoo should not be called for a settled SIP range.');
+    // Yahoo is only the reference a settled SIP daily row is checked against; it agrees.
+    assert.equal(url.hostname, 'query2.finance.yahoo.com');
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [open / 1000],
+              indicators: {
+                quote: [{ open: [597], high: [597], low: [515], close: [559], volume: [450_000] }],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
   }) as typeof fetch;
 
   try {

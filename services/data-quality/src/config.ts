@@ -83,6 +83,8 @@ export const config = {
    * accepted; to turn deferral off set `DATA_QUALITY_UNSUSPECTED_DEFER_MS` to its minimum.
    */
   unsuspectedFloorMs: integer('DATA_QUALITY_UNSUSPECTED_FLOOR_MS', 86_400_000, 604_800_000),
+  /** Cadence of the provider-free cross-interval check of every stock series (lake-consistency.ts). */
+  consistencyAuditMs: integer('DATA_QUALITY_CONSISTENCY_AUDIT_MS', 86_400_000, 604_800_000),
   /** Cadence of the whole-inventory pass; only it can recover an issue the partial pass cannot see. */
   scannerFullAuditMs: integer('DATA_QUALITY_SCANNER_FULL_AUDIT_MS', 3_600_000, 86_400_000),
   alertWebhookUrl: process.env.DATA_QUALITY_ALERT_WEBHOOK_URL?.trim() ?? '',

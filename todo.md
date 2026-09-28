@@ -15306,3 +15306,27 @@ APP, STRL), HTTP `/api/stocks`, a signed-out headless 1D chart, the user's Brave
 - The 1D open during the first 15 minutes is still Yahoo's pre-handover minute (137.67 vs 138.08); no free source has the opening
   print before 09:45.
 - `fresh` still means "the provider answered", not "the tail is current" (fix 2), and the running minute is still never stored (fix 3).
+
+# 2026-09-28 — SPY 1D 2026-02-02 low 69.005: refuse SIP daily bad prints, audit against independent references
+
+Alpaca's SIP `1Day` bar for SPY 2026-02-02 reports `l: 69.005`; Alpaca's own 30-minute bars for that
+session bottom at 689.425 and Yahoo/TradingView show 689.42. The lake ranks `alpaca_sip` above Yahoo,
+so the settled SIP row replaced Yahoo's correct one, and the data-quality auditor fetches through the
+same path, so it compared the bad row with itself and reported `healthy`. A 13.2M-bar census of the
+universe found the same defect on IVW, MRK, VZ, NVDA, TSLA, UBS, KODK, DHY, ZJYL.
+
+## Checklist
+- [ ] Ingest guard: a settled SIP daily high/low is refused only when Yahoo (rescaled by the close ratio)
+      AND SIP's own regular-session 30Min bars (with the bar's open/close) both fail to reach it by 1%;
+      the refused extreme is clamped to SIP's regular-session reach (`services/market-data/src/upstream/stocks.ts`)
+- [ ] Apply the guard on both 1d paths: live merge (Yahoo already fetched) and settled SIP-only fetch (fetch Yahoo)
+- [ ] Carry unresolved disagreements (Yahoo disputes, SIP intraday confirms) out of the fetch result
+- [ ] Data-quality: report provider disagreements and cross-interval containment (1d vs 1w/1M) from the audit
+- [ ] Repair the stored bad rows (SPY and the census list) through the ordinary same-source revision path
+- [ ] Unit tests from real fixtures (must refuse: SPY, IVW, MRK, VZ, NVDA, TSLA, UBS, KODK; must keep: NFLX 2025-01-21,
+      ICLN, CBOE, CTNT closing print, SNDL, WOK, PAVS, OCG)
+- [ ] Postgres-backed audit test; full market-data and data-quality suites; type checks
+- [ ] Browser verification of the SPY 1D chart after repair
+- [ ] Adversarial review of the diff
+- [ ] ARCHITECTURE.md, market-data/data-quality READMEs, runbook, verify-procharting feature map
+- [ ] Commit, push, PR, merge, clean up

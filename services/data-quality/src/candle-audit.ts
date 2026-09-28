@@ -405,6 +405,21 @@ export const auditCandleSeries = async (
     providerDegraded: batch.degraded,
     invalid: inRange.length - valid.length,
   });
+  // SIP daily extremes Yahoo does not reach. Refuted ones arrive already clamped and are
+  // repaired by the comparison below like any revision; the rest are kept as SIP sent them
+  // and only reported, because no second independent source settles them.
+  const disputes = (batch.disputes ?? []).filter(
+    (dispute) => dispute.time >= window.start && dispute.time <= window.end,
+  );
+  if (disputes.length > 0) {
+    details.sipDailyDisputes = {
+      refuted: disputes.filter((dispute) => dispute.verdict === 'refuted').length,
+      confirmed: disputes.filter((dispute) => dispute.verdict === 'confirmed').length,
+      unverifiable: disputes.filter((dispute) => dispute.verdict === 'unverifiable').length,
+      withheld: disputes.filter((dispute) => dispute.verdict === 'withheld').length,
+      samples: disputes.slice(0, AUDIT_SAMPLE_LIMIT),
+    };
+  }
   const incompleteCoverage =
     !Number.isFinite(batch.coverageStart) ||
     !Number.isFinite(batch.coverageEnd) ||
