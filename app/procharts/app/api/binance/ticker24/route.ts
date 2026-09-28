@@ -24,7 +24,8 @@ export async function GET(request: Request) {
   const symbols = (searchParams.get('symbols') ?? '')
     .split(',')
     .map((symbol) => symbol.trim().toUpperCase())
-    .filter((symbol) => /^[A-Z0-9]{5,20}$/.test(symbol))
+    // `\p{Lo}` admits Binance's CJK listings (牛来USDT); those letters are caseless.
+    .filter((symbol) => /^[A-Z0-9\p{Lo}]{5,20}$/u.test(symbol))
     .slice(0, MAX_SYMBOLS);
 
   if (symbols.length === 0) {
