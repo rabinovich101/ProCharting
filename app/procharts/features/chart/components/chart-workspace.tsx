@@ -102,6 +102,7 @@ import {
 import { connectStockStream } from '@/features/chart/lib/stock-stream-connection';
 import {
   ASSET_DETAIL_STANDARDS,
+  ASSET_DETAILS_VENUES,
   getAssetTypeForVenue,
   type AssetDetails,
   type AssetType,
@@ -4666,8 +4667,9 @@ function ChartWorkspaceContent() {
   }, [activeSymbol]);
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
-    if (isDerivedVenue(getSymbolVenue(activeSymbol)) || getSymbolVenue(activeSymbol) === 'indices') {
-      // These venues have no provider metadata at all, so their rows are not
+    const venue = getSymbolVenue(activeSymbol);
+    if (!ASSET_DETAILS_VENUES.has(venue)) {
+      // No provider serves this venue (the route answers 400), so its rows are not
       // waiting on anything and must not shimmer.
       setAssetDetailsLoading(false);
       return;
@@ -4675,7 +4677,6 @@ function ChartWorkspaceContent() {
 
     setAssetDetailsLoading(true);
     const controller = new AbortController();
-    const venue = getSymbolVenue(activeSymbol);
     const params = new URLSearchParams({
       base: selectedSymbolOption.base,
       symbol: stripExchangePrefix(activeSymbol),
