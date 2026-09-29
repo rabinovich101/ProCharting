@@ -3157,6 +3157,32 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   so zero planned mutations cannot be mistaken for a fully clean lake. Apply mode takes a table lock, reloads and replans
   each series inside its transaction, deletes proven originals, inserts any
   replacements, and reports the locked plan rather than the earlier preview.
+- **A quote row from an earlier session is keyed at that session's open or dropped,
+  never kept at the quote clock (2026-09-29).** `currentTradingPeriod` can describe a
+  later session than the row keyed at `regularMarketTime`: New York's period rolls at
+  local midnight (observed 03:57–04:07Z), and a thin name that has not printed since is
+  served as one row keyed at its last print whatever the window (AFJKR on 09-28: a lone
+  `09-24T20:00:00Z` row with the 09-28 period). The realign used to keep such a row, so
+  every sweep after that session wrote it beside the real bar — 16–82 twins a day since
+  09-16. For an `America/New_York` listing whose period opens at 09:30 the row is re-keyed
+  to 09:30 New York on its own New York date (a regular-hours print proves the exchange
+  was open; early closes never move the open). Anything else is dropped: an FX Sunday
+  tick (EURUSD=X `2026-09-20T21:45:07Z`) belongs to no bar Yahoo publishes, and futures
+  key special days at 09:30 instead of midnight (GC=F 2025-11-28 at 14:30Z), so no key is
+  provable without a calendar.
+  Yahoo's keying also depends on the request window: a window holding only one session
+  gets the row at `regularMarketTime` all day and until its evening restatement (~01:20Z),
+  a multi-session window gets the open. The nightly sweep's window is single-session on
+  Mondays, after holidays, and whenever `tail_cursor − 1d` skips the previous session.
+  The 09-08 duplicates (7,361 rows) and 09-14 ones came from that shape while the sweep
+  still ran the stale `procharting-market-data:local` image with no daily realign at all
+  (its logs reject `--venue forex`, which predates 08-30); #441 fixed the image on 09-16.
+  `repair-daily` takes `--venue=V`, and a Yahoo twin that carries volume replaces its
+  day's flat zero-volume Yahoo placeholder rather than being deleted: AFJKR 09-18's real
+  price (Nasdaq: 0.1234 on 794 shares; the twin carried 09-11's 907) existed only in the
+  twin. Its forex orphan re-keys land on weekend keys Yahoo
+  never publishes (a Sunday-evening tick projected onto the previous 23:00Z), so run it
+  with `--venue=stocks`.
 
 - **The running session's daily bar is rebuilt from Yahoo's own minute bars when
   Yahoo has not filled it in yet.** The `1d` response publishes the current

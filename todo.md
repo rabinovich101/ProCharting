@@ -15485,3 +15485,77 @@ marked degraded, as 1D and intraday already are. Refuted: thin-name flat rows (t
 
 **Tests.** market-data 499 pass, data-quality 64 pass, Postgres-backed audit test 28/28 on a disposable
 postgres:17 container, both packages type-check.
+
+# Duplicate daily sessions: quote-clock 1d twins (2026-09-29)
+
+## Ask
+
+Production 1d series held two rows for one New York session (QQQ 2026-09-08 at 13:30Z and
+20:00:00Z; 33 of 53 sampled symbols on 09-08, AAPL also 09-14). Find the root cause, fix it with a
+regression test from the real payload shape, confirm `planDailyCandleRepair` deletes the rows, and
+hand over the production repair commands.
+
+## Checklist
+
+- [x] Trace the writer: the nightly `Maintain Daily Market Data` sweep (Yahoo-only, `--to` = now)
+      wrote AAPL at 09-08T23:29:39Z, MRNA 01:14Z, QQQ 01:39Z; on 09-14 AAPL at 23:55Z.
+- [x] Pin the 09-08/09-14 cause: those sweeps ran the stale `procharting-market-data:local` image
+      (logs: `fatal: Invalid --venue "forex"`), which predates the 09-02 daily realign. #441 fixed it.
+- [x] Sample Yahoo across a close: key equals `regularMarketTime` (QQQ/SPY 20:00:00Z, AAPL/MRNA
+      20:00:01Z); a single-session window keys the row there until ~01:20Z, an 8-day window keys it
+      at 13:30Z; New York's `currentTradingPeriod` rolled between 03:57Z and 04:07Z.
+- [x] Pin the cause still live in current code: a thin name's last-print rollup served with a later
+      period (AFJKR 09-24T20:00:00Z with the 09-28 period) passed `realignYahooDailyLiveQuote`
+      untouched; 16-82 twins a day since 09-16.
+- [x] Fix: key it at 09:30 New York on its own New York date for an `America/New_York` listing
+      whose period opens at 09:30; drop it for anything else (FX Sunday ticks, futures).
+- [x] Repair: `--venue=V`; a Yahoo twin carrying volume replaces its flat zero-volume Yahoo
+      placeholder instead of being deleted.
+- [x] Tests from production rows and the saved AFJKR payload. The realign, placeholder and
+      `--venue` cases fail on the old code; the two September AAPL/QQQ planner tests are
+      regression locks that pass on both.
+- [x] Full production dry run (read-only) reviewed.
+- [x] ARCHITECTURE.md, market-data README, data-quality README and runbook, feature map.
+- [ ] PR merged and deployed.
+- [ ] `--venue=stocks` dry run, apply, zero-work rerun on the deployed image.
+- [ ] Production QQQ/AAPL 1D charts show one candle per session.
+
+## Review
+
+**Root cause.** Two causes, one current.
+1. The 7,361 twins dated 09-08 and the 09-14 ones: the nightly sweep ran an image without any daily
+   realign until #441 (09-16). On 09-08 its single-session window (the Labor Day run had moved
+   `tail_cursor`) got Yahoo's rows keyed at each symbol's closing print until Yahoo restated them
+   at 13:30Z around 01:40Z; QQQ was swept at 01:39:00Z, SPY at 01:55Z has no twin.
+2. Current code: `realignYahooDailyLiveQuote` returned the rows unchanged when
+   `currentTradingPeriod.regular.start` was later than the quote-clock row. Yahoo serves a thin name
+   that has not printed since as one row keyed at its last print, so every later sweep wrote it
+   beside the real bar. The AVGO 09-22T20:00:01Z twin (swept 23:47Z with realign) is the one liquid
+   case this does not explain; 140 post-close samples never showed a key different from
+   `regularMarketTime`, so it is left to the `duplicate_daily_session` sweep to flag recurrences.
+
+**Change.** `upstream/stocks.ts`: `realignYahooDailyLiveQuote` takes `exchangeTimezoneName`; an
+earlier session's quote row is keyed at 09:30 New York on its own New York date (existing
+`getNewYorkDateTimeParts`/`newYorkDateTimeToEpoch`, exact across DST) when the listing is New York
+and the period opens at 09:30, otherwise dropped. A same-day computed key that fails the settled-tail
+guard is dropped too. `repair-daily-candles.ts`: `--venue=V` filter in the key query; a Yahoo/legacy
+twin with volume > 0 whose canonical twin is a flat zero-volume Yahoo/legacy row is re-keyed onto it
+(overwrites the placeholder) instead of deleted. A SIP canonical row is never replaced.
+
+**Rejected designs** (three-judge panel, workflow `wf_22fbe673-a0a`): a wall-clock re-key for every
+exchange mints phantom keys (EURUSD=X Sunday 21:45:07Z onto a Sunday 23:00Z bar; GC=F/ES=F special
+days keyed 14:30Z; SAP.DE 06:00Z). A pure drop for all exchanges loses thin New York names' only
+record of a session.
+
+**Production dry run** (image `sha-8ca9e542`, read-only, log SHA-256
+`1ce1f12d6ef10b37135168cda7df1591d8d90e1416a993f78f106726f25fecbb`): `series=7703 repaired=7610
+deleted=9987 rekeyed=22 skipped=93`. Stocks: 7,595 series, 9,964 deletes, 0 re-keys, 63 skipped
+(OTC/foreign phases). AAPL deletes 09-08T20:00:01Z and 09-14T20:00:01Z, QQQ 1788897600000, MRNA
+09-08T20:00:01Z. Forex: 22 re-keys onto weekend 23:00Z keys, so the apply must run with
+`--venue=stocks`; the forex planner rule is a separate follow-up. Not applied yet: the deployed image
+has no `--venue` and no placeholder rule.
+
+**Verification.** market-data 514 tests (507 pass, 7 environment skips, 0 fail) after merging main;
+type-check clean; lint shows only the errors already present at HEAD in both files. The five new or
+changed realign cases fail on the old parser. Browser proof waits for the deploy and the repair: a
+local chart against the live lake would show today's twins.

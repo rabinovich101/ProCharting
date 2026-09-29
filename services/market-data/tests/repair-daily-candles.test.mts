@@ -410,6 +410,195 @@ test('external rows cannot outvote the Yahoo canonical phase', () => {
   );
 });
 
+// Production `1d` rows read back through `/api/stocks` on 2026-09-28, 09-01..09-16. The
+// quote-clock twins were minted after the 2026-09-02 ingest fix. Provenance is inferred from
+// the values: SIP prices carry a few decimals, Yahoo's are float32 noise.
+type ProductionRow = [string, number, number, number, number, number, 'yahoo' | 'alpaca_sip'];
+const productionSeries = (rows: readonly ProductionRow[]): SourcedCandle[] =>
+  rows.map(([iso, open, high, low, close, volume, sourceProvider]) => ({
+    time: Date.parse(iso),
+    open,
+    high,
+    low,
+    close,
+    volume,
+    sourceProvider,
+  }));
+
+const AAPL_SEPTEMBER: ProductionRow[] = [
+  ['2026-09-01T13:30:00Z', 316.98, 327.3, 314.73, 325.13, 53363417, 'alpaca_sip'],
+  ['2026-09-02T13:30:00Z', 326.865, 328.4, 323.53, 324.96, 33980608, 'alpaca_sip'],
+  ['2026-09-03T13:30:00Z', 324.87, 330.81, 324.11, 328.21, 37422571, 'alpaca_sip'],
+  ['2026-09-04T13:30:00Z', 328.305, 328.93, 317.86, 319.97, 39788274, 'alpaca_sip'],
+  ['2026-09-08T13:30:00Z', 317.1, 320.7, 314.9, 316.22, 35726188, 'alpaca_sip'],
+  [
+    '2026-09-08T20:00:01Z',
+    317.119995117188,
+    320.700012207031,
+    314.920013427734,
+    316.220001220703,
+    35028027,
+    'yahoo',
+  ],
+  ['2026-09-09T13:30:00Z', 315.485, 319.15, 309.9, 315.34, 65803403, 'alpaca_sip'],
+  ['2026-09-10T13:30:00Z', 316.67, 326.74, 316.51, 326.57, 70199906, 'alpaca_sip'],
+  ['2026-09-11T13:30:00Z', 327.45, 336.22, 326.3, 332.27, 50906905, 'alpaca_sip'],
+  ['2026-09-14T13:30:00Z', 334.79, 335.5, 331.34, 333.08, 39524847, 'alpaca_sip'],
+  [
+    '2026-09-14T20:00:01Z',
+    334.829986572266,
+    335.5,
+    331.339996337891,
+    333.079986572266,
+    38702066,
+    'yahoo',
+  ],
+  ['2026-09-15T13:30:00Z', 330.135, 331.78, 328.35, 331.34, 31882981, 'alpaca_sip'],
+  ['2026-09-16T13:30:00Z', 332.53, 335.48, 330.7, 332.41, 36100868, 'alpaca_sip'],
+];
+
+const QQQ_SEPTEMBER: ProductionRow[] = [
+  ['2026-09-01T13:30:00Z', 707.39, 712.3, 704.66, 707.64, 35412823, 'alpaca_sip'],
+  ['2026-09-02T13:30:00Z', 707.1, 709.7988, 705.1, 709.24, 23649221, 'alpaca_sip'],
+  ['2026-09-03T13:30:00Z', 710.85, 718.915, 709.69, 717.67, 29605900, 'alpaca_sip'],
+  ['2026-09-04T13:30:00Z', 719.345, 721.86, 716.56, 718.96, 33032085, 'alpaca_sip'],
+  ['2026-09-08T13:30:00Z', 720.909, 721.886, 715.57, 718.36, 28574813, 'alpaca_sip'],
+  [
+    '2026-09-08T20:00:00Z',
+    720.969970703125,
+    721.885986328125,
+    715.570007324219,
+    718.359985351562,
+    27628455,
+    'yahoo',
+  ],
+  ['2026-09-09T13:30:00Z', 716.4, 719.7, 714.02, 716.31, 26962497, 'alpaca_sip'],
+  ['2026-09-10T13:30:00Z', 707.55, 712.06, 706.855, 708.69, 31606849, 'alpaca_sip'],
+  ['2026-09-11T13:30:00Z', 715.68, 717.63, 713.63, 714.88, 26840235, 'alpaca_sip'],
+  ['2026-09-14T13:30:00Z', 703.325, 712.95, 702.74, 709.18, 35438003, 'alpaca_sip'],
+  ['2026-09-15T13:30:00Z', 708.8, 709.5299, 703.635, 704.54, 26830235, 'alpaca_sip'],
+  ['2026-09-16T13:30:00Z', 708, 711.88, 700, 704.72, 35817025, 'alpaca_sip'],
+];
+
+test('the September quote-clock twins in production are deleted beside their SIP bars', () => {
+  assert.deepEqual(planDailyCandleRepair(productionSeries(AAPL_SEPTEMBER)), {
+    deleteTimes: [Date.parse('2026-09-08T20:00:01Z'), Date.parse('2026-09-14T20:00:01Z')],
+    rekeyed: [],
+  } satisfies DailyRepairPlan);
+  assert.deepEqual(planDailyCandleRepair(productionSeries(QQQ_SEPTEMBER)), {
+    deleteTimes: [Date.parse('2026-09-08T20:00:00Z')],
+    rekeyed: [],
+  } satisfies DailyRepairPlan);
+});
+
+test('the September quote-clock twins are deleted from a Yahoo-only series too', () => {
+  // Without SIP anchors the phase is voted: QQQ's minute-aligned 20:00:00Z twin votes, and
+  // AAPL's two 20:00:01Z twins form a repeated off-canonical phase. Every one of them has a
+  // canonical twin, so neither is mistaken for a real schedule regime.
+  const yahooOnly = (rows: readonly ProductionRow[]): SourcedCandle[] =>
+    productionSeries(rows).map((row) => ({ ...row, sourceProvider: 'yahoo' }));
+
+  assert.deepEqual(planDailyCandleRepair(yahooOnly(AAPL_SEPTEMBER)).deleteTimes, [
+    Date.parse('2026-09-08T20:00:01Z'),
+    Date.parse('2026-09-14T20:00:01Z'),
+  ]);
+  assert.deepEqual(planDailyCandleRepair(yahooOnly(QQQ_SEPTEMBER)).deleteTimes, [
+    Date.parse('2026-09-08T20:00:00Z'),
+  ]);
+});
+
+test("a thin name's only real prints replace the untraded placeholder instead of being deleted", () => {
+  // AFJKR in production, 09-15..09-25. On 09-18 the canonical row is Yahoo's flat zero-volume
+  // placeholder, and the session's real price (Nasdaq: 0.1234 on 794 shares; Yahoo's rollup
+  // carried 09-11's 907) exists only under the 20:00:00Z quote clock. Yahoo serves AFJKR as one
+  // last-print row, so nothing else would ever restore that session.
+  const rows = productionSeries([
+    ['2026-09-15T13:30:00Z', 0.15, 0.15, 0.15, 0.15, 0, 'yahoo'],
+    ['2026-09-16T13:30:00Z', 0.15, 0.15, 0.15, 0.15, 0, 'yahoo'],
+    ['2026-09-17T13:30:00Z', 0.15, 0.15, 0.15, 0.15, 0, 'yahoo'],
+    ['2026-09-18T13:30:00Z', 0.15, 0.15, 0.15, 0.15, 0, 'yahoo'],
+    [
+      '2026-09-18T20:00:00Z',
+      0.123400002717972,
+      0.123400002717972,
+      0.123400002717972,
+      0.123400002717972,
+      907,
+      'yahoo',
+    ],
+    ['2026-09-21T13:30:00Z', 0.145, 0.145, 0.0908, 0.13, 11975, 'alpaca_sip'],
+    ['2026-09-22T13:30:00Z', 0.13, 0.13, 0.13, 0.13, 0, 'yahoo'],
+    ['2026-09-23T13:30:00Z', 0.092, 0.12, 0.087, 0.09, 28065, 'alpaca_sip'],
+    [
+      '2026-09-23T20:00:00Z',
+      0.0920000001788139,
+      0.119999997317791,
+      0.0869999974966049,
+      0.0900000035762787,
+      28365,
+      'yahoo',
+    ],
+    ['2026-09-24T13:30:00Z', 0.087, 0.087, 0.087, 0.087, 1010, 'yahoo'],
+    [
+      '2026-09-24T20:00:00Z',
+      0.0869999974966049,
+      0.0869999974966049,
+      0.0869999974966049,
+      0.0869999974966049,
+      1010,
+      'yahoo',
+    ],
+    ['2026-09-25T13:30:00Z', 0.087, 0.087, 0.087, 0.087, 0, 'yahoo'],
+  ]);
+
+  const { plan, rekeyMappings } = planDailyCandleRepairPreview(rows);
+  assert.deepEqual(plan.deleteTimes, [
+    Date.parse('2026-09-18T20:00:00Z'),
+    Date.parse('2026-09-23T20:00:00Z'),
+    Date.parse('2026-09-24T20:00:00Z'),
+  ]);
+  assert.deepEqual(plan.rekeyed, [
+    {
+      time: Date.parse('2026-09-18T13:30:00Z'),
+      open: 0.123400002717972,
+      high: 0.123400002717972,
+      low: 0.123400002717972,
+      close: 0.123400002717972,
+      volume: 907,
+      sourceProvider: 'yahoo',
+    },
+  ]);
+  assert.deepEqual(rekeyMappings, [
+    {
+      sourceTime: Date.parse('2026-09-18T20:00:00Z'),
+      targetTime: Date.parse('2026-09-18T13:30:00Z'),
+    },
+  ]);
+
+  // A placeholder SIP settled is authoritative, and a twin with no prints proves nothing.
+  const sipPlaceholder = rows.map((row) =>
+    row.time === Date.parse('2026-09-18T13:30:00Z')
+      ? { ...row, sourceProvider: 'alpaca_sip' as const }
+      : row,
+  );
+  assert.deepEqual(planDailyCandleRepair(sipPlaceholder).rekeyed, []);
+  const printlessTwin = rows.map((row) =>
+    row.time === Date.parse('2026-09-18T20:00:00Z') ? { ...row, volume: 0 } : row,
+  );
+  assert.deepEqual(planDailyCandleRepair(printlessTwin).rekeyed, []);
+  // The upsert never lets a legacy row replace a Yahoo one; planning it would roll back the
+  // series on every run.
+  const legacyTwin = rows.map((row) =>
+    row.time === Date.parse('2026-09-18T20:00:00Z')
+      ? { ...row, sourceProvider: 'legacy' as const }
+      : row,
+  );
+  assert.deepEqual(planDailyCandleRepair(legacyTwin).rekeyed, []);
+  assert.ok(
+    planDailyCandleRepair(legacyTwin).deleteTimes.includes(Date.parse('2026-09-18T20:00:00Z')),
+  );
+});
+
 test('a clean series plans no work', () => {
   assert.deepEqual(planDailyCandleRepair(canonicalSeries(400)), { deleteTimes: [], rekeyed: [] });
 });
@@ -538,13 +727,18 @@ test('dry-run provenance does not mislabel a delete-only row as a re-key source'
 });
 
 test('parseDailyRepairArgs accepts the documented flags and rejects the rest', () => {
-  assert.deepEqual(parseDailyRepairArgs([]), { limit: null, sleepMs: 25, dryRun: false });
-  assert.deepEqual(parseDailyRepairArgs(['--limit=10', '--sleep-ms=0', '--dry-run']), {
-    limit: 10,
-    sleepMs: 0,
-    dryRun: true,
+  assert.deepEqual(parseDailyRepairArgs([]), {
+    limit: null,
+    sleepMs: 25,
+    dryRun: false,
+    venue: null,
   });
+  assert.deepEqual(
+    parseDailyRepairArgs(['--limit=10', '--sleep-ms=0', '--venue=stocks', '--dry-run']),
+    { limit: 10, sleepMs: 0, dryRun: true, venue: 'stocks' },
+  );
   assert.throws(() => parseDailyRepairArgs(['--limit=0']), /--limit must be an integer/);
+  assert.throws(() => parseDailyRepairArgs(['--venue=crypto']), /--venue must be one of/);
   assert.throws(() => parseDailyRepairArgs(['--nope']), /Unknown or malformed option/);
   assert.throws(() => parseDailyRepairArgs(['--limit=1', '--limit=2']), /Duplicate option/);
 });
@@ -565,4 +759,24 @@ test('selectDailyRepairKeys leaves the default scan uncapped', async () => {
   const keys = await selectDailyRepairKeys(db, null);
   assert.equal(keys.length, 5_001);
   assert.equal(parameters?.[0], null);
+  assert.equal(parameters?.[3], null, 'no venue means every venue');
+});
+
+test('selectDailyRepairKeys scopes the scan to one venue', async () => {
+  // Forex quote-clock rows sit before the next session, not after the last one, so the
+  // planner's orphan re-key would land them on a weekend key Yahoo never publishes. A
+  // stocks-only run keeps that out of an apply.
+  let query = '';
+  let parameters: readonly unknown[] | undefined;
+  const db = {
+    query: async (text: string, values: readonly unknown[]) => {
+      query = text;
+      parameters = values;
+      return { rows: [] };
+    },
+  } as unknown as Parameters<typeof selectDailyRepairKeys>[0];
+
+  await selectDailyRepairKeys(db, null, 'stocks');
+  assert.equal(parameters?.[3], 'stocks');
+  assert.match(query, /venue = \$4/);
 });

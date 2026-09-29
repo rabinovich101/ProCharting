@@ -255,28 +255,48 @@ const isFlatZeroVolumeCandle = (candle: Candle): boolean =>
  * The row is only touched when its key exactly matches `regularMarketTime`, the same test
  * `omitYahooIntradayLiveQuote` already makes strong enough. Missing or inconsistent session
  * metadata fails closed instead of guessing a key that could corrupt a DST boundary.
+ *
+ * The quote row can also belong to a session before the one `currentTradingPeriod`
+ * describes. A thin name that has not printed since is served as one rollup keyed at its
+ * last print, whatever the window (AFJKR on 2026-09-28: a lone `09-24T20:00:00Z` row with
+ * the 09-28 period), and every sweep after that session wrote it beside the real bar: 16-82
+ * such twins a day since 2026-09-16. For a New York listing whose period opens at 09:30 the
+ * session is the row's own New York date -- a regular-hours print proves the exchange was
+ * open that day, and early closes never move the open -- so the row is re-keyed there,
+ * exact across DST. For anything else it is dropped: an FX quote on a Sunday evening
+ * (EURUSD=X `2026-09-20T21:45:07Z`) belongs to no bar Yahoo publishes, and futures open
+ * at 09:30 instead of midnight on special days (GC=F 2025-11-28 at 14:30Z), so no key can
+ * be proven without a calendar. Such a session was keyed while its period was current.
  */
 export const realignYahooDailyLiveQuote = (
   candles: readonly Candle[],
   regularMarketTime: unknown,
   regularSessionStart?: unknown,
+  exchangeTimeZone?: unknown,
 ): Candle[] => {
   const liveQuoteTime = toEpochMs(regularMarketTime);
-  const canonicalTime = toEpochMs(regularSessionStart);
-  if (liveQuoteTime === undefined || canonicalTime === undefined || candles.length === 0) {
+  const sessionStart = toEpochMs(regularSessionStart);
+  if (liveQuoteTime === undefined || sessionStart === undefined || candles.length === 0) {
     return [...candles];
   }
 
   const live = candles[candles.length - 1];
   const settled = candles.slice(0, -1);
   const newestSettled = settled[settled.length - 1];
+  if (live.time !== liveQuoteTime) return [...candles];
+
+  const earlierSession = sessionStart > live.time;
+  const canonicalTime = earlierSession
+    ? newYorkSessionOpenOf(live.time, sessionStart, exchangeTimeZone)
+    : sessionStart;
   if (
-    live.time !== liveQuoteTime ||
+    canonicalTime === null ||
     canonicalTime > live.time ||
     live.time - canonicalTime >= DAY_MS ||
     (newestSettled !== undefined && canonicalTime < newestSettled.time)
   ) {
-    return [...candles];
+    // An earlier session's quote row is never kept at the quote clock.
+    return earlierSession ? settled : [...candles];
   }
 
   const collision = settled.findIndex((candle) => candle.time === canonicalTime);
@@ -389,6 +409,23 @@ const newYorkDateTimeToEpoch = (
     throw new Error('Could not resolve an Alpaca calendar time in America/New_York.');
   }
   return candidate;
+};
+
+/**
+ * The 09:30 open of the New York session a quote row printed in, or null when the listing
+ * is not a New York one opening at 09:30 and the open cannot be proven without a calendar.
+ * See `realignYahooDailyLiveQuote`.
+ */
+const newYorkSessionOpenOf = (
+  quoteTime: number,
+  currentSessionStart: number,
+  exchangeTimeZone: unknown,
+): number | null => {
+  if (exchangeTimeZone !== NEW_YORK_TIME_ZONE) return null;
+  const currentOpen = getNewYorkDateTimeParts(currentSessionStart);
+  if (currentOpen.hour !== 9 || currentOpen.minute !== 30) return null;
+  const { year, month, day } = getNewYorkDateTimeParts(quoteTime);
+  return newYorkDateTimeToEpoch([year, month, day], [9, 30]);
 };
 
 export interface AlpacaTradingSession {
@@ -1341,6 +1378,7 @@ export const parseYahooCandles = (
         omitYahooTerminalLiveQuote(candles, regularMarketTime),
         regularMarketTime,
         regularSessionStart,
+        metaRecord?.exchangeTimezoneName,
       )
     : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime, [
         regularPeriod,
