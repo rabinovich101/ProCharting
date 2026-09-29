@@ -103,6 +103,19 @@ export const takeCandlePreflightResponse = (
 };
 
 /**
+ * Drops a preflight that nothing claimed.
+ *
+ * The transport calls this once an opening request comes back from the network. A page
+ * issues all of its own opening requests before any of them completes, so a preflight
+ * still unclaimed by then was replayed for a series this page did not open, and a later
+ * switch to that series must fetch rather than adopt a response from page load.
+ */
+export const discardCandlePreflight = (): void => {
+  if (typeof window === 'undefined') return;
+  delete (window as PreflightWindow)[CANDLE_PREFLIGHT_GLOBAL];
+};
+
+/**
  * The inline tag's source, built from the constants above so the storage key,
  * the global and the URL guard cannot drift from the consumer.
  *

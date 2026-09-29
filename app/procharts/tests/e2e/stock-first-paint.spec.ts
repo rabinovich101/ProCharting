@@ -58,10 +58,10 @@ const createRemoteLayoutRow = (symbol: StockSymbol) => {
 const installMarketMocks = async (
   page: Page,
   held: { symbol: StockSymbol | null },
-  remoteLayout: { symbol: StockSymbol; delayMs: number } | null = null,
+  remoteLayout: { symbol: StockSymbol; delayMs: number; holdReload: StockSymbol } | null = null,
 ) => {
   const releases: Array<() => void> = [];
-  const traffic = { remoteLayoutsServed: 0, openingReads: [] as string[] };
+  const traffic = { remoteLayoutsServed: 0, readsBeforeRestore: 0, openingReads: [] as string[] };
   await page.clock.install({ time: new Date(SESSION_NOW) });
   await page.addInitScript(() => {
     class MockWebSocket extends EventTarget {
@@ -141,6 +141,10 @@ const installMarketMocks = async (
     if (!remoteLayout || route.request().method() !== 'GET') return route.fulfill({ json: [] });
     // Answer after the chart has painted, as the account fetch does on a real phone.
     await new Promise((resolve) => setTimeout(resolve, remoteLayout.delayMs));
+    // Hold the reload the restore starts, so the test inspects the pane while it waits
+    // instead of hoping a sampled frame lands inside a short blank.
+    held.symbol = remoteLayout.holdReload;
+    traffic.readsBeforeRestore = traffic.openingReads.length;
     traffic.remoteLayoutsServed += 1;
     return route.fulfill({ json: [createRemoteLayoutRow(remoteLayout.symbol)] });
   });
@@ -267,34 +271,46 @@ test('a stock never paints a previous close before its current price', async ({ 
   expect(pageErrors).toEqual([]);
 });
 
-test('a layout saved later on another device restores without blanking the chart', async ({
-  page,
-}) => {
-  const pageErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  await signInAsTestUser(page);
-  const market = await installMarketMocks(
+for (const layoutSymbol of ['ZUMZ', 'WEYS'] as const) {
+  test(`a newer layout naming ${layoutSymbol} restores over a deep-linked ZUMZ without blanking`, async ({
     page,
-    { symbol: null },
-    { symbol: 'ZUMZ', delayMs: 2_500 },
-  );
-  await page.goto('/?symbol=STOCK:ZUMZ');
-  await expectCurrentPrice(page, 'ZUMZ');
-  // The newer account layout names the series already on screen. Restoring it used to
-  // rebuild the pane empty and reload it, so the plot blanked (and, with the retired
-  // cache, repainted yesterday's close) after the current price had shown.
-  await expect.poll(() => market.traffic.remoteLayoutsServed).toBeGreaterThan(0);
-  // The restore reloads the series it kept on screen.
-  await expect.poll(() => market.traffic.openingReads.length).toBeGreaterThan(1);
-  await expectCurrentPrice(page, 'ZUMZ');
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
 
-  const samples = await page.evaluate(
-    () => (window as unknown as { stockFirstPaintSamples: PaintSample[] }).stockFirstPaintSamples,
-  );
-  const shownAfterFirstPaint = samples.slice(samples.findIndex(({ close }) => close !== 'none'));
-  expect(shownAfterFirstPaint).toEqual([
-    { label: 'ZUMZ 1D OHLC legend pane 1', close: String(STOCKS.ZUMZ.todayClose) },
-  ]);
-  expect(pageErrors).toEqual([]);
-});
+    await signInAsTestUser(page);
+    const market = await installMarketMocks(
+      page,
+      { symbol: null },
+      { symbol: layoutSymbol, delayMs: 2_500, holdReload: 'ZUMZ' },
+    );
+    await page.goto('/?symbol=STOCK:ZUMZ');
+    await expectCurrentPrice(page, 'ZUMZ');
+    // A layout autosaved later on another device arrives after the chart has painted. The
+    // deep link keeps pane 0 on ZUMZ either way, so the restore reloads the series already
+    // on screen. It used to rebuild the pane empty first: the plot blanked (and, with the
+    // retired cache, repainted yesterday's close) after the current price had shown.
+    await expect.poll(() => market.traffic.remoteLayoutsServed).toBe(1);
+    await expect
+      .poll(() => market.traffic.openingReads.length)
+      .toBeGreaterThan(market.traffic.readsBeforeRestore);
+    const canvas = page.locator('canvas.chart-canvas');
+    await expect(canvas).toHaveAttribute('aria-label', 'ZUMZ 1d chart pane 1');
+    await expect(page.getByLabel('ZUMZ 1D OHLC legend pane 1')).toContainText(
+      String(STOCKS.ZUMZ.todayClose),
+    );
+    await expect(canvas).toHaveAttribute('data-candle-count', '180');
+    await expect(page.getByText('Loading market data')).toBeHidden();
+    market.release();
+    await expectCurrentPrice(page, 'ZUMZ');
+
+    const samples = await page.evaluate(
+      () => (window as unknown as { stockFirstPaintSamples: PaintSample[] }).stockFirstPaintSamples,
+    );
+    const shownAfterFirstPaint = samples.slice(samples.findIndex(({ close }) => close !== 'none'));
+    expect(shownAfterFirstPaint).toEqual([
+      { label: 'ZUMZ 1D OHLC legend pane 1', close: String(STOCKS.ZUMZ.todayClose) },
+    ]);
+    expect(pageErrors).toEqual([]);
+  });
+}

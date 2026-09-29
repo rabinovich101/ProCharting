@@ -11,6 +11,7 @@ import { timeframeToMilliseconds } from '@/features/chart/lib/timeframes';
 import { isCandleResponseConfirmed } from '@/features/chart/lib/candle-response-authority';
 import { parseCanonicalCandleFields } from '@/features/chart/lib/candle-validation';
 import {
+  discardCandlePreflight,
   recordCandlePreflightUrl,
   takeCandlePreflightResponse,
 } from '@/features/chart/lib/candle-preflight';
@@ -110,6 +111,7 @@ const fetchSingleSymbolCandles = async (
       ? adopted
       : await (async () => {
           const response = await fetch(requestUrl, { signal: request.signal });
+          if (isOpeningRequest) discardCandlePreflight();
           const responseText = await response.text();
           let payload: unknown = null;
           try {

@@ -20,7 +20,9 @@ defects each produced the jump, so each was fixed where it lives:
 The inline candle preflight is no longer consumed by the default pane's aborted first request, so
 the saved series adopts it on a reload and the correct first paint arrives about 140 ms sooner.
 `restoreSavedChartLayout` keeps the bars and view of any pane whose symbol and timeframe the
-restored layout leaves unchanged while it reloads them. A signed-in device receives a newer layout
+restore leaves unchanged while it reloads them. It applies the deep-linked symbol to pane 0 itself,
+so that comparison is made against the series the pane ends up showing; judged against the layout's
+own symbol it could have kept the default pane's BTCUSDT bars under a deep-linked stock. A signed-in device receives a newer layout
 saved on another device after its chart has painted, and rebuilding that pane empty blanked the plot
 (and, with the cache, repainted yesterday's close) until the reload answered.
 
@@ -2633,7 +2635,11 @@ stale or mismatched preflight costs one unused request and falls through to a no
 than feeding a pane the wrong series; the claim is single-use, so a Strict-Mode replay or a second
 pane also takes the network path. A request for a different URL does not consume it: on a reload
 the pane's default series loads once before the saved layout switches the pane, and letting that
-aborted request take the preflight sent the saved series' request a second time. Replaying a recorded URL rather than re-deriving one keeps venue
+aborted request take the preflight sent the saved series' request a second time. Once any opening
+request comes back from the network, `discardCandlePreflight` drops a preflight still unclaimed: a
+page issues all of its own opening requests before any completes, so what is left was replayed for a
+series this page did not open, and a later switch to it must fetch rather than adopt a response
+fetched at page load. Replaying a recorded URL rather than re-deriving one keeps venue
 routing, bar density and indicator warmup out of a dependency-free inline string. Only the request a
 cold pane opens with qualifies, declared by `openingLoad` on `MarketCandleRequest`: a repair asks for
 a handful of bars around the tail and is otherwise indistinguishable, so recording it would leave the
@@ -2656,7 +2662,7 @@ cached, and because Bybit reports application errors inside an HTTP 200 the cach
 There is no browser candle cache. Until 2026-09-29 an IndexedDB snapshot cache
 (`features/chart/lib/candle-snapshot-cache.ts`) painted a pane on reload, and its synchronous memory
 tier painted it on a symbol or timeframe switch, before the network answered. It stored only the
-settled prefix (`selectSettledCandlePrefix`), so the forming bar was never in it, and a daily bar only
+settled prefix, so the forming bar was never in it, and a daily bar only
 counts as closed 24 hours after its open. During a session every seed therefore ended on an earlier
 session, sometimes two back, and the pane showed that close as the price until the response
 replaced it. A seed can be correct only when no newer bar can exist, and the browser holds no trading
@@ -2751,10 +2757,9 @@ anchoring reads the horizon instead of `confirmedThrough ?? newestRow`: the old 
 reconnect on the forming bar and concluded the series was caught up, under-filling the gap. Panes
 that never proved anything keep the original fallback. `candle-series.ts` owns the vocabulary --
 `advanceSettledThrough`, `clampSettledThroughToSeries`, `resolveSettledThrough`,
-`selectSettledCandlePrefix`, `selectFormingCandle`, `reconcileSettledHorizon` and
-`settledHorizonThrough`. Alert evaluation deliberately still reads the newest row, including the
+`selectFormingCandle`, `reconcileSettledHorizon` and `settledHorizonThrough`. Alert evaluation deliberately still reads the newest row, including the
 forming bar, because a price alert is meant to fire when the live price crosses rather than only on
-a close; it stays gated on `candlesConfirmed`, so cached display data cannot fire one.
+a close; it stays gated on `candlesConfirmed`, so unconfirmed display data cannot fire one.
 
 Stock/index current-tail HTTP uses a separate server snapshot envelope with the same policy identity.
 Only successfully parsed lake output can enter its bounded L1/Redis cache, retained for seven days.
@@ -2788,7 +2793,9 @@ the route may paint that undersized window immediately; if only Postgres has row
 its initial read before filling a missing head or tail. Those rows end wherever the series was last
 refreshed, which for a symbol nobody opened today is the previous session, so the route waits for the
 full refresh it starts: without limit for an undersized read, and for a full-size one only within
-`STALE_SNAPSHOT_REFRESH_GRACE_MS`, after which the stored rows remain the answer. Both paths remain
+`STALE_SNAPSHOT_REFRESH_GRACE_MS`, after which the stored rows remain the answer. The route has no
+trading calendar, so a cold series waits this way when the market is closed too, when its stored
+rows are usually already current; that costs one lake round trip on a first open. Both paths remain
 degraded and unconfirmed when they answer from stored rows, and start one full refresh in the
 background. Partial lake rows are not written into the shared
 server snapshot: a delayed partial read therefore cannot overwrite a newer confirmed tail. Partial
@@ -2981,7 +2988,10 @@ reason to bypass the canonical lake.
   chart's HTTP opening read and its SSE poll routinely race for the same bucket, so one of
   them lost that way and the chart painted yesterday's close before the other painted
   today's. An owner that fails releases the claim, and a wait that times out serves the
-  stored rows as before.
+  stored rows as before. An owner killed outright (OOM, SIGKILL) leaves its claim held until
+  the 20 s `tailRefreshLeaseMs` expires; for that window each waiter spends up to
+  `liveTailFetchTimeoutMs` before serving the same stored rows it would have served at once.
+  `waitForClaimedBootstrap` already accepts the same bound for an empty series.
   The tail correction window always spans the stored maximum, so an empty answer
   cannot mean "market closed" -- only that upstream no longer serves the series
   (a delisted symbol answers this way permanently, and its stored rows remain the

@@ -4063,7 +4063,11 @@ function ChartWorkspaceContent() {
         const preserveDeepLink =
           !chartLayoutHydratedRef.current ||
           livePaneStatesRef.current[0]?.symbol === requestedChartSymbol;
-        restoreSavedChartLayout(authUser ? layout : projectSavedChartLayoutForGuest(layout), false);
+        restoreSavedChartLayout(
+          authUser ? layout : projectSavedChartLayoutForGuest(layout),
+          false,
+          preserveDeepLink ? requestedChartSymbol : null,
+        );
         chartLayoutHydratedRef.current = true;
         if (preserveDeepLink) applyRequestedChartSymbol();
       },
@@ -4242,10 +4246,10 @@ function ChartWorkspaceContent() {
   // same symbol could show two different prices in one viewport. Map every charted
   // symbol to the exact close the price line uses and overlay it onto its quote.
   //
-  // Only the *forming* bar qualifies. A pane repeatedly holds a settled-only tail —
-  // on a cache-seeded switch, and whenever the server answers `x-candle-cache:
-  // stale` — and publishing that bar's close here would overwrite a fresher quote
-  // with a previous session's price. That is exactly the jump in the 2026-09-01
+  // Only the *forming* bar qualifies. A pane can hold a settled-only tail —
+  // whenever the server answers `x-candle-cache: stale` unconfirmed — and
+  // publishing that bar's close here would overwrite a fresher quote with a
+  // previous session's price. That is exactly the jump in the 2026-09-01
   // recording: `470.07` was 2026-08-31's daily close and `470.52` was the last
   // settled weekly close, each shown for a moment as if it were the price now.
   const liveLastBySymbol = useMemo(() => {
@@ -14775,7 +14779,16 @@ const applyRequestedChartSymbol = () => {
   );
   setActivePaneIndex(0);
 };
-const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true) => {
+/**
+ * `requestedSymbol` is the deep-linked symbol pane 0 keeps over the layout's own. It is
+ * applied here rather than after the restore so the bars kept below are judged against the
+ * series the pane actually ends up showing.
+ */
+const restoreSavedChartLayout = (
+  layout: SavedChartLayout,
+  closeOverlays = true,
+  requestedSymbol: string | null = null,
+) => {
   clearChartHistory();
   const layoutOption = getLayoutOptionById(layout.selectedLayoutId);
   const paneSnapshots = layout.panes.length > 0 ? layout.panes : [createSavedPaneSnapshot(createChartPaneState())];
@@ -14786,10 +14799,20 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     // the reload answered.
     const currentPanes = livePaneStatesRef.current;
     const restoredPanes = Array.from({ length: layoutOption.cells.length }, (_unused, index) => {
-      const restored = createChartPaneStateFromSnapshot(
+      const fromSnapshot = createChartPaneStateFromSnapshot(
         paneSnapshots[index] ?? paneSnapshots[0],
         restoreNonce,
       );
+      // The layout's price range and ratio belong to its own symbol, not the deep link's.
+      const restored =
+        index === 0 && requestedSymbol && fromSnapshot.symbol !== requestedSymbol
+          ? {
+              ...fromSnapshot,
+              symbol: requestedSymbol,
+              lockedPriceToBarRatio: null,
+              manualPriceRange: null,
+            }
+          : fromSnapshot;
       const current = currentPanes[index];
       return current &&
         current.candles.length > 0 &&

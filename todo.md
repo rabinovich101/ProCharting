@@ -15814,7 +15814,16 @@ from the first paint, without a jump.
 - [x] Preflight: a mismatched opening request no longer consumes the saved series' preflight.
 - [x] Layout restore (the other-device path): a pane whose series the restored layout keeps holds
       its bars and view while it reloads, instead of blanking (measured locally: 56 ms blank
-      after the current price had shown, with an instant mocked network).
+      after the current price had shown, with an instant mocked network). The comparison uses
+      pane 0's final, deep-linked symbol.
+- [x] Adversarial review (5 dimensions, 2 refuters per finding): 8 confirmed, 3 split, 9 refuted.
+      Fixed: restore judged against the layout symbol instead of the deep link (could keep BTC
+      bars under a deep-linked stock; a different layout symbol still blanked), an unclaimed
+      preflight adoptable by a later switch (`discardCandlePreflight`), a restore e2e that relied
+      on a sampled frame landing in the blank (now holds the reload), the orphaned
+      `selectSettledCandlePrefix`, and stale notes. Accepted and documented: a hard-killed lake
+      owner costs waiters up to 8 s for at most the 20 s lease; a cold series also waits the
+      grace when the market is closed.
 - [x] Tests: lake (claim loser serves the owner's bar), route (waits; still paints after the grace),
       preflight (reload order), e2e `stock-first-paint.spec.ts` (per-frame legend sampling), and the
       rewritten reload case in `candle-long-idle.spec.ts`, plus the restore case. Each new

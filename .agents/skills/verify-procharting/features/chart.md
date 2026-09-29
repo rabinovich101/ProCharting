@@ -252,8 +252,8 @@ and the stored sessions and worker by `services/market-data/tests/breadth-store-
 - Do not use store setters as a substitute for choosing a symbol in the UI.
 - The paging effect re-arms on `chartPanes` changes, so a spec that never re-renders the pane
   cannot observe a retry at all. Supply renders (cursor movement) rather than waiting.
-- `bar-density.spec.ts` at 390px and `candle-long-idle.spec.ts` "reload paints IndexedDB
-  first" fail on a clean checkout. Diff failures by test name against the baseline, not by
+- `bar-density.spec.ts` at 390px and `candle-long-idle.spec.ts` "duplicate panes share
+  bootstrap work" (3 opening requests against a limit of 2) fail on a clean checkout. Diff failures by test name against the baseline, not by
   count.
 - The stock-details specs (`stock-symbols.spec.ts` and the others that mention
   `/api/asset-details`) fulfil that route themselves, so they do not prove its validation or

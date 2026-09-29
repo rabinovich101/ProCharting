@@ -20,7 +20,6 @@ import {
   reviseFormingCandleFromQuote,
   selectFormingCandle,
   selectOpenBarClose,
-  selectSettledCandlePrefix,
   settledHorizonThrough,
   updateOrderedCandleTail,
 } from '../features/chart/lib/candle-series.ts';
@@ -65,29 +64,23 @@ test('the horizon is clamped to rows that still exist after a truncation', () =>
   assert.equal(resolveSettledThrough(null, 2_000, series), 2_000);
 });
 
-test('settled prefix and forming bar are exact complements', () => {
+test('only the newest row beyond the settled horizon is the forming bar', () => {
   const settled = [candle(1_000), candle(2_000), candle(3_000)];
   const forming = candle(4_000, 9_999);
   const series = [...settled, forming];
 
-  assert.deepEqual(selectSettledCandlePrefix(series, 3_000), settled);
   assert.equal(selectFormingCandle(series, 3_000), forming);
 
-  // A fully settled series has history and no bar in progress, and the prefix
-  // comes back by reference so the settled case allocates nothing.
-  assert.equal(selectSettledCandlePrefix(settled, 3_000), settled);
+  // A fully settled series has history and no bar in progress.
   assert.equal(selectFormingCandle(settled, 3_000), null);
 
-  // No authority yet: nothing is proven history, and the tail is in progress.
-  assert.deepEqual(selectSettledCandlePrefix(series, null), []);
+  // No authority yet: the tail is in progress.
   assert.equal(selectFormingCandle(series, null), forming);
 
   // Rows between the horizon and the tail are unconfirmed history, not the
   // forming bar -- only the newest row is ever forming.
-  assert.deepEqual(selectSettledCandlePrefix(series, 1_000), [candle(1_000)]);
   assert.equal(selectFormingCandle(series, 1_000), forming);
 
-  assert.deepEqual(selectSettledCandlePrefix([], 3_000), []);
   assert.equal(selectFormingCandle([], 3_000), null);
 });
 
@@ -101,10 +94,7 @@ test('a reconnect anchors on the settled horizon, not on the forming bar', () =>
   assert.equal(settledThrough, 2_000, 'the horizon survives the degradation');
   assert.equal(selectFormingCandle(series, settledThrough)!.time, 4_000);
   // Repair must cover everything after the horizon, not just the newest bar.
-  assert.equal(
-    series.length - selectSettledCandlePrefix(series, settledThrough).length,
-    2,
-  );
+  assert.equal(series.filter(({ time }) => time > settledThrough!).length, 2);
 });
 
 test('a tagged horizon cannot validate another series rows', () => {
