@@ -15703,3 +15703,47 @@ Not covered: the same evening mechanism overwrites a weekday's bar with the next
 Yahoo restates the day. When Yahoo then serves the day as null, the overwrite stays: GC=F
 2026-09-28 holds Tuesday's open 4150.1, and Yahoo publishes that Monday as null. The London FX
 quote-clock weekend rows (EURUSD 09-20 21:45Z and others) are #550's separate forex follow-up.
+
+
+# Scanner MCP capabilities and documentation — 2026-09-29
+
+## Plan
+
+- [x] Isolate changes in codex/scanner-mcp; preserve concurrent main-checkout work.
+- [x] Read project guidelines and verification map; inspect existing scanner MCP.
+- [x] Expand scanner MCP discovery, validation and result parity with current scanner features.
+- [x] Update MCP guide, architecture and verification maps.
+- [x] Run focused MCP tests, build checks, Playwright and DevTools verification.
+- [x] Review changes and clean generated browser/build artifacts.
+- [x] Check origin/main for conflicts and prepare the reviewed changes for Git delivery.
+- GitHub PR status records CI, push and merge completion.
+
+## Review
+
+- Added get_scanner_capabilities from the shared scanner vocabulary. It returns fields,
+  parameters, index IDs, limits and examples with computed distance/strength sort keys.
+- scan_market now preserves index membership, target timeframes, published ProScript identity,
+  trend-line geometry, volume-zone geometry and minimum strength. Invalid, inactive or
+  unsupported filters fail before data retrieval instead of silently broadening the scan.
+- Results include reusable appliedQuery (including page size), nextOffset and localSeries
+  coverage. The shared scanner executor and strict completeness policy remain in use.
+- Updated the public MCP guide and scanner/documentation verification maps. Added regression
+  tests for forwarding, pagination, coverage, schema discovery and both server scopes.
+- Review found and fixed explicit null selectors defaulting to a broader query and a valid
+  slope-only filter being rejected for an inactive range comparison.
+- Scanner/VWAP/protocol/backtester regressions: 34/34 pass. MCP candles: 9/9 pass.
+  TypeScript, changed MCP-file ESLint, standalone MCP build and real stdio-client smoke pass.
+- Standard Next build compiled but stopped on lint: an MCP import order issue was fixed;
+  unchanged lib/indicators.ts:168 still has unused volumeZoneOptionsFromSettings. A subsequent
+  build with --no-lint passed compilation, type checking, prerendering and Pagefind indexing.
+- Playwright docs.spec.ts: 2/2 pass, including new MCP sections/examples, search, navigation,
+  persisted theme and 390px mobile layout. The suite mocks account state, Backtester universe
+  and analytics; it does not prove live market data or account sync.
+- Standalone docs smoke: navigation/theme persistence pass. Both screenshots reviewed.
+  DevTools reports no console errors, exceptions, request failures or HTTP failures.
+- Current-source HTTP smoke: initialize, tools/list, capability discovery, invalid scan error,
+  and a successful recovery call pass through /api/mcp with clean DevTools diagnostics.
+  HTTP and stdio discovery require no provider data; live provider coverage is not claimed.
+- Stopped the owned server; removed generated screenshots, traces, test output, Next build
+  directories and Pagefind assets. Restored only the test-generated tsconfig changes.
+- Primary checkout, AGENTS.md, CLAUDE.md and environment files were not changed.

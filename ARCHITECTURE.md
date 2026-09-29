@@ -3988,7 +3988,29 @@ needs the re-export to be statically enumerable.
 
 ## MCP Server (LLM Scan/Backtest Boundary)
 
-The MCP server defines eleven tools for LLM clients. Three are self-contained — `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks); `scan_us_stocks_proscript` is a stateless read against the private market-data lake; and seven front the durable `/backtester` family (see "Durable multi-symbol runs over MCP" below). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and persisted stock-lake candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
+The MCP server defines twelve tools for LLM clients. Four are self-contained — `get_scanner_capabilities` (scanner field and query metadata), `scan_market` (the scanner engine over stocks, indices, crypto spot, and crypto futures), `backtest_proscript` (candle fetch plus `runProScript`), and `validate_proscript` (compile-only checks); `scan_us_stocks_proscript` is a stateless read against the private market-data lake; and seven front the durable `/backtester` family (see "Durable multi-symbol runs over MCP" below). All tool logic lives once in `app/procharts/lib/mcp/`: `candles.ts` normalizes Binance, Bybit, and persisted stock-lake candles to epoch-millisecond `StrategyCandle[]`, `tools.ts` holds the JSON Schema definitions and handlers (including scanner-row trimming and equity/trade capping for LLM-sized responses), and `server.ts` builds a fresh low-level SDK `Server` per consumer with plain JSON Schema (no zod dependency).
+
+### Scanner capability discovery and query parity (2026-09-29)
+
+`get_scanner_capabilities` exposes the scanner's field catalog and query metadata without fetching
+market data. Its optional `fields` array narrows field metadata; this describes supported query
+syntax, not provider availability. The same tool is registered by hosted HTTP and local stdio.
+`scanner-capabilities.ts` builds metadata from the scanner's shared constants and helpers;
+`scanner-schema.ts` describes filter settings and `scanner-input.ts` validates MCP arguments.
+
+`scan_market` preserves scanner filter settings through the MCP boundary, including level
+strength, custom trend lines, volume zones, VWAP options, comparison target timeframes, and
+published indicator identity and signal windows. It also accepts index membership restrictions.
+Selected index memberships combine as a union and narrow the effective asset group to stocks.
+The shared scanner validation rejects invalid or inactive filters rather than silently dropping
+them and broadening the requested screen. Dynamic filter sorts use the scanner's validated sort
+contract. Requests are bounded to 20 filters and 100 result rows.
+
+Responses retain compact rows and add the normalized `appliedQuery`, `nextOffset`, and available
+`localSeries` coverage. Pagination repeats a live query rather than holding a frozen result set.
+The existing strict scan executor still rejects incomplete required calculations; catalog
+availability does not establish historical coverage, completed custom snapshots, or provider
+parity. The public endpoint remains read-only.
 
 ### Candle windowing
 
