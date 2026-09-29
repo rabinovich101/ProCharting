@@ -474,6 +474,45 @@ docker exec "$c" node dist/services/market-data/src/repair-weekend-daily-candles
 On 2026-09-29 production held 19 such rows in 16 series, so the first run should list at least
 those as `delete` lines, with no `keep` lines. The last run should report `planned=0`.
 
+### Restore weekday daily rows the next session overwrote
+
+`repair-evening-daily` restores `1d` rows keyed at New York midnight on a weekday that hold the
+next session's evening instead of their own day. Before the ingest stopped it, every evening poll
+after the 18:00 New York reopen wrote the next session's first hours onto the current day's key.
+Yahoo restates the day after midnight and the next poll heals the row. When Yahoo serves that day
+as a null placeholder instead, the overwrite stays: GC=F 2026-09-28 held Tuesday's open 4150.1.
+
+For every weekday row that Yahoo's continuous series leaves unvalued, the command re-reads Yahoo
+and replaces the row only when all of these hold:
+
+- the listing is on New York time;
+- the stored row is a prefix of the next valued session (same open, range inside it, no more
+  volume);
+- that next session has settled;
+- one futures contract (`GCZ26.CMX` for GC=F) has a valid row at the key and equals the continuous
+  series exactly on the sessions before and after it.
+
+The replacement is that contract's own daily row. A 1h or 1m fold would not match Yahoo's daily
+bar, whose close is the settlement price. Everything else is kept and printed with the reason. The
+command reads every Yahoo venue; under `stocks` it reads only `=F` symbols (ES=F). Without
+`--apply` it only reads. With it, all planned rows are updated in one transaction, each only while
+it still holds the stored values the plan proved.
+
+Deploy the ingest fix first, or the next weekday evening overwrites a row again. Run it after New
+York midnight, once the session after the damaged day has settled; before that, the row is kept as
+`still forming`.
+
+```sh
+c=$(docker ps -q --filter label=com.docker.compose.service=market-data \
+  --filter label=com.docker.compose.oneoff=False --filter status=running)
+docker exec "$c" node dist/services/market-data/src/repair-evening-daily-candles.js
+docker exec "$c" node dist/services/market-data/src/repair-evening-daily-candles.js --apply
+docker exec "$c" node dist/services/market-data/src/repair-evening-daily-candles.js
+```
+
+On 2026-09-29 production held one such row, GC=F 2026-09-28, which becomes GCZ26.CMX's Monday
+(O 4315, H 4315.6, L 4143.1, C 4168.4, V 140092). The last run should report `planned=0`.
+
 ## Run locally
 
 Prereqs: the Supabase stack is installed and running
