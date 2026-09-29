@@ -15587,6 +15587,55 @@ see past the burst its own restarts create. A genuinely broken release is refuse
 instead of ~3. The steady 8-11s brownout itself lasts until data-quality's re-walk drains; it is
 under the app's 20s abort, so users are served, but it is the reason a restart tips it over.
 
+# repair-daily: no forex re-key onto weekend keys (2026-09-29)
+
+## Ask
+
+The production dry run for #550 planned 22 forex re-keys, every one onto a Friday or Saturday
+23:00Z key (London Saturday/Sunday) that Yahoo never publishes (EURUSD=X
+`2026-09-20T21:45:07Z -> 2026-09-19T23:00:00Z`). Make the planner never re-key a forex (and, if it
+applies, commodities or bonds) orphan onto a key whose exchange-local day has no session, justify
+the rule with real rows, and hand over the `--venue=forex` commands.
+
+## Checklist
+
+- [x] List every non-stock plan line: 23 forex deletes, 22 re-keys; 14 sources are Sunday-evening
+      ticks (09-20 21:32-22:09Z) and 9 were stamped while FX was shut; every target is a Friday or
+      Saturday 23:00Z key.
+- [x] Yahoo two-year keys for all 15 FX pairs: only Sun-Thu 23:00Z (BST) and Mon-Fri 00:00Z (GMT).
+      Lake FX keys: the same plus exactly those 23 orphans; no phantom canonical row.
+- [x] Futures and bonds: Yahoo keys special days off-phase for real (14:30Z/13:30Z); the planner
+      already skips all 25 series. Rule not extended to them.
+- [x] Rule: for `forex`, an orphan is deleted and never re-keyed.
+- [x] Adversarial review (workflow `wf_c0b8172e-8e9`) rejected the first version's per-series
+      weekday calendar: its premise (DX-Y.NYB publishes Sunday bars) was wrong -- Yahoo's DX
+      Sunday keys are all null -- and the lake's one stray DX Sunday row would have taught the
+      calendar a phantom Sunday. Replaced by the plain rule.
+- [x] Tests from real EURUSD=X, USDZAR=X and DX-Y.NYB rows, a winter 00:00Z Saturday tick and a
+      weekday FX orphan (deleted too).
+- [x] README (self-contained forex commands), ARCHITECTURE.md, feature map.
+- [ ] PR merged and deployed, after #551 lets #550 deploy and the stock repair finishes.
+- [ ] `--venue=forex` dry run on the deployed image: 23 deletes, 0 re-keys, then apply.
+
+## Review
+
+**Why no re-key at all for forex.** Every forex orphan in the lake is a quote stamped between
+Friday's close and Monday's bar, and #550's ingest keys a weekday quote row at the period start and
+drops an earlier session's, so there is no weekday orphan left to place. Projecting is what minted
+the 22 phantom keys. Commodities and bonds keep the projection because Yahoo keys their special
+days off-phase for real and deleting would destroy those bars; nothing is planned for them today.
+
+**Change.** `planDailyCandleRepairPreview(rows, venue?)`: in the orphan branch a forex row goes to
+`deleteTimes` and is not re-keyed. Every caller passes `key.venue`; with no venue, and for stocks,
+the plan is unchanged.
+
+**Verification.** market-data repair tests 38/38; the three weekend cases fail on the old planner;
+type-check clean; the test file and planner are Prettier-clean like main.
+
+**Found in passing.** The lake holds Sunday 04:00Z rows for 15 of 25 futures series and one for
+DX-Y.NYB (GC=F 2026-09-27T04:00Z, volume 22,734) that Yahoo does not publish. They sit on the
+canonical phase, so `repair-daily` cannot see them; ingest writes them. Separate follow-up.
+
 # Sunday daily bars on New York futures (2026-09-29)
 
 ## Ask

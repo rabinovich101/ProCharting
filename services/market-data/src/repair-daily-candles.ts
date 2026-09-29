@@ -294,9 +294,21 @@ const inferCanonicalPhases = (rows: readonly SourcedCandle[]): Set<number> | nul
  *
  * Returns an empty plan when nothing is foreign, so a clean or too-short series is left
  * exactly as it is.
+ *
+ * A forex orphan is deleted, never re-keyed. Yahoo keys FX bars only at London midnight
+ * Monday to Friday (Sun-Thu 23:00Z under BST, Mon-Fri 00:00Z under GMT, every pair over two
+ * years), and every forex orphan the lake held on 2026-09-28 -- 23 of them -- was a quote
+ * stamped between Friday's close and Monday's bar: a stale quote while FX was shut, or a
+ * Sunday-evening tick after the reopen. Projected, they became bars Yahoo never publishes
+ * (EURUSD=X 2026-09-20T21:45:07Z onto 2026-09-19T23:00Z, a London Sunday). A weekday quote
+ * row no longer becomes an orphan: `realignYahooDailyLiveQuote` keys the current session's at
+ * the period start and drops an earlier session's. Commodities and bonds keep the projection:
+ * Yahoo keys their special days off-phase for real (GC=F 2025-11-28 at 14:30Z), and the
+ * unpaired-phase rule above leaves every one of those series untouched.
  */
 export const planDailyCandleRepairPreview = (
   rows: readonly SourcedCandle[],
+  venue?: Venue,
 ): DailyRepairPreview => {
   const plan: DailyRepairPlan = { deleteTimes: [], rekeyed: [] };
   const rekeyMappings: DailyRepairRekeyMapping[] = [];
@@ -402,6 +414,7 @@ export const planDailyCandleRepairPreview = (
     if (target <= before.time || target >= after.time) continue;
 
     plan.deleteTimes.push(row.time);
+    if (venue === 'forex') continue;
     queueRekey(row, target);
   }
 
@@ -411,8 +424,10 @@ export const planDailyCandleRepairPreview = (
   return { plan, rekeyMappings };
 };
 
-export const planDailyCandleRepair = (rows: readonly SourcedCandle[]): DailyRepairPlan =>
-  planDailyCandleRepairPreview(rows).plan;
+export const planDailyCandleRepair = (
+  rows: readonly SourcedCandle[],
+  venue?: Venue,
+): DailyRepairPlan => planDailyCandleRepairPreview(rows, venue).plan;
 
 export const repairDailyCandles = async (
   keys: readonly DailySeriesKey[],
@@ -431,7 +446,7 @@ export const repairDailyCandles = async (
   for (const key of keys) {
     summary.series += 1;
     try {
-      const plan = planDailyCandleRepair(await dependencies.load(key));
+      const plan = planDailyCandleRepair(await dependencies.load(key), key.venue);
       if (plan.deleteTimes.length === 0) {
         summary.skipped += 1;
         console.warn(
@@ -534,7 +549,7 @@ const applyDailyRepair = async (db: Db, key: DailySeriesKey): Promise<DailyRepai
   try {
     await client.query('begin');
     await client.query('lock table public.market_candles in share row exclusive mode');
-    const plan = planDailyCandleRepair(await loadDailySeries(client, key));
+    const plan = planDailyCandleRepair(await loadDailySeries(client, key), key.venue);
     if (plan.deleteTimes.length > 0) {
       await client.query(
         `delete from public.market_candles
@@ -587,6 +602,7 @@ const main = async (): Promise<void> => {
       for (const key of keys) {
         const { plan, rekeyMappings } = planDailyCandleRepairPreview(
           await loadDailySeries(db, key),
+          key.venue,
         );
         if (plan.deleteTimes.length === 0) {
           skipped += 1;
