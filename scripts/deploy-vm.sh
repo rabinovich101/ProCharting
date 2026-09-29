@@ -119,7 +119,13 @@ SCANNER_HEALTH_ATTEMPTS="${PROCHARTS_SCANNER_HEALTH_ATTEMPTS:-15}"
 # outage. The attempt ladder is longer and wider-spaced than the candle one
 # because an algo-version bump legitimately degrades scan latency until the
 # rebuild drains, and that must not cost a good release its cutover.
-SCANNER_PROBE_ATTEMPTS="${PROCHARTS_SCANNER_PROBE_ATTEMPTS:-6}"
+# The deploy's own restarts do the same: recreating the lake and data-quality
+# seconds before this gate pushed scans past the 20s abort for about five
+# minutes on 2026-09-29, while data-quality was rewriting ~64k series, and six
+# attempts (about three minutes) refused d641a550 and then its rollback to
+# 03079ced. Eighteen watch for about nine minutes; one scan inside the budget
+# still passes, so a quiet engine costs nothing extra.
+SCANNER_PROBE_ATTEMPTS="${PROCHARTS_SCANNER_PROBE_ATTEMPTS:-18}"
 SCANNER_PROBE_RETRY_DELAY_SECONDS="${PROCHARTS_SCANNER_PROBE_RETRY_DELAY_SECONDS:-10}"
 SCANNER_PROBE_BUDGET_SECONDS="${PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS:-12}"
 SCANNER_PROBE_CEILING_SECONDS="${PROCHARTS_SCANNER_PROBE_CEILING_SECONDS:-20}"

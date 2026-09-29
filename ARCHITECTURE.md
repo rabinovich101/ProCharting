@@ -7432,9 +7432,13 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    would have worked on a quiet one. An algo-version bump degrades scan latency
    until its rebuild drains (PR #419 shortened that window without closing it),
    so the ladder is longer and wider-spaced than the candle one --
-   `PROCHARTS_SCANNER_PROBE_ATTEMPTS` six attempts,
+   `PROCHARTS_SCANNER_PROBE_ATTEMPTS` eighteen attempts,
    `PROCHARTS_SCANNER_PROBE_RETRY_DELAY_SECONDS` apart -- and only a slot that
-   never serves one good scan is refused. The scan runs here and not in the
+   never serves one good scan is refused. Eighteen, not six, because the deploy's
+   own restarts brown scans out too: recreating the lake and data-quality
+   seconds before the gate held scans past 20s for about five minutes on
+   2026-09-29 (data-quality was rewriting ~64k series after #549), and six
+   attempts refused d641a550 and then its automatic rollback to 03079ced. The scan runs here and not in the
    public cutover probe, which is re-run on every cutover attempt and again
    after the drain; refusing the candidate before the flip leaves the old
    container serving, so there is nothing to roll back.
