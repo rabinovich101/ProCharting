@@ -190,12 +190,66 @@ test('visibility resume reconciles the active crypto series before returning liv
   expect(pageErrors).toEqual([]);
 });
 
-test('reload paints IndexedDB first, and duplicate panes share bootstrap work', async ({
-  page,
-}) => {
-  let candleRequests = 0;
+test('reload waits for the network instead of painting a stored series', async ({ page }) => {
   let blockCandles = false;
   let releaseBlockedRequests: (() => void)[] = [];
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  await installMarketMocks(page, {
+    beforeCandleResponse: () =>
+      blockCandles
+        ? new Promise<void>((resolve) => {
+            releaseBlockedRequests.push(resolve);
+          })
+        : undefined,
+  });
+  await page.goto('/');
+  await expect(page.getByRole('status', { name: 'Feed live' })).toBeVisible();
+
+  // The retired snapshot cache held only closed bars, so a reload painted the
+  // previous bar's close before the network delivered the current one. Leave a
+  // database of the old shape behind, as a returning visitor's browser would have.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('procharting-candle-snapshots', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('snapshots');
+        request.onsuccess = () => {
+          request.result.close();
+          resolve();
+        };
+        request.onerror = () => reject(request.error);
+      }),
+  );
+
+  blockCandles = true;
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Loading market data')).toBeVisible();
+  await expect(page.getByLabel('BTC/USDT 1D OHLC legend pane 1')).toBeHidden();
+  await expect(page.locator('canvas.chart-canvas')).toHaveAttribute('data-candle-count', '0');
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await indexedDB.databases()).some(({ name }) => name === 'procharting-candle-snapshots'),
+      ),
+    )
+    .toBe(false);
+  blockCandles = false;
+  for (const release of releaseBlockedRequests) release();
+  releaseBlockedRequests = [];
+  await expect(page.getByLabel('BTC/USDT 1D OHLC legend pane 1')).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Feed live' })).toBeVisible();
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test('duplicate panes share bootstrap work', async ({ page }) => {
+  let candleRequests = 0;
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on('console', (message) => {
@@ -207,43 +261,8 @@ test('reload paints IndexedDB first, and duplicate panes share bootstrap work', 
     onCandleRequest: (url) => {
       if (!url.searchParams.has('endTime')) candleRequests += 1;
     },
-    beforeCandleResponse: () =>
-      blockCandles
-        ? new Promise<void>((resolve) => {
-            releaseBlockedRequests.push(resolve);
-          })
-        : undefined,
   });
   await page.goto('/');
-  await expect(page.getByRole('status', { name: 'Feed live' })).toBeVisible();
-  await expect
-    .poll(() =>
-      page.evaluate(async () => {
-        const database = await new Promise<IDBDatabase>((resolve, reject) => {
-          const request = indexedDB.open('procharting-candle-snapshots');
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        });
-        const transaction = database.transaction('snapshots', 'readonly');
-        const count = await new Promise<number>((resolve, reject) => {
-          const request = transaction.objectStore('snapshots').count();
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        });
-        database.close();
-        return count;
-      }),
-    )
-    .toBeGreaterThan(0);
-
-  blockCandles = true;
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByText('Loading market data')).toBeHidden();
-  await expect(page.getByLabel('BTC/USDT 1D OHLC legend pane 1')).toBeVisible();
-  await expect(page.getByRole('status', { name: 'Feed connecting' })).toBeVisible();
-  blockCandles = false;
-  for (const release of releaseBlockedRequests) release();
-  releaseBlockedRequests = [];
   await expect(page.getByRole('status', { name: 'Feed live' })).toBeVisible();
 
   await page.evaluate(

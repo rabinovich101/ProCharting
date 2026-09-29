@@ -409,15 +409,17 @@ export async function GET(request: Request) {
   request.signal.throwIfAborted();
   if (refreshed) {
     const confirmed = refreshed.refresh === 'fresh';
-    // With no reusable snapshot, an undersized cache-only read cannot finish
-    // the opening load. Await the full repair already running in after().
-    if (
-      partialBootstrapRequested &&
-      !cachedSnapshot &&
-      !confirmed &&
-      refreshed.candles.length < limit
-    ) {
-      const repaired = await refreshCompletion;
+    // With no reusable snapshot, a cache-only read is the lake's stored rows, which end
+    // wherever this series was last refreshed -- for a symbol nobody has opened today, the
+    // previous session. An undersized one cannot finish the opening load, so it awaits the
+    // full repair already running in after(). A full-size one could, but painting it is what
+    // showed yesterday's close until the stream moved the chart to today's price, so it
+    // waits too: briefly, like an aged snapshot, and stays the answer if the repair is late.
+    if (partialBootstrapRequested && !cachedSnapshot && !confirmed) {
+      const repaired =
+        refreshed.candles.length < limit
+          ? await refreshCompletion
+          : await refreshWithinGrace(refreshCompletion, STALE_SNAPSHOT_REFRESH_GRACE_MS);
       request.signal.throwIfAborted();
       if (repaired) return refreshedResponse(repaired, limit);
     }

@@ -13,6 +13,7 @@ import {
   takeCandlePreflightResponse,
   type CandlePreflight,
 } from '../features/chart/lib/candle-preflight.ts';
+import { fetchMarketCandleBatch } from '../features/chart/services/market-data.ts';
 
 const createStorage = () => {
   const entries = new Map<string, string>();
@@ -95,11 +96,17 @@ test('adoption is byte-exact, single-use, and expires', async () => {
   // Single-use: a Strict-Mode replay or a second pane takes the network path.
   assert.equal(takeCandlePreflightResponse(url, 1_200), null);
 
-  // A different limit, symbol or timeframe changes the URL, so the preflight is
-  // discarded rather than answering a request it was not issued for.
+  // A different limit, symbol or timeframe changes the URL, so the preflight never
+  // answers a request it was not issued for -- and is left for the one it was. On a
+  // reload the default pane's request runs first and is aborted a render later.
   install(1_000);
   assert.equal(takeCandlePreflightResponse(`${url}&extra=1`, 1_200), null);
-  assert.equal(takeCandlePreflightResponse(url, 1_200), null, 'a mismatch also consumes it');
+  assert.equal(
+    await takeCandlePreflightResponse(url, 1_200),
+    response,
+    'a mismatch does not consume it',
+  );
+  assert.equal(takeCandlePreflightResponse(url, 1_200), null);
 
   // Beyond the ceiling the tail is worth refetching.
   install(1_000);
@@ -110,6 +117,43 @@ test('adoption is byte-exact, single-use, and expires', async () => {
   assert.equal(takeCandlePreflightResponse(url, 4_000), null);
 
   assert.equal(takeCandlePreflightResponse(url), null, 'no global installed');
+});
+
+test('an opening read from the network drops a preflight this page never claimed', async () => {
+  const { fakeWindow, localStorage } = installWindow();
+  const originalFetch = globalThis.fetch;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    requested.push(String(input));
+    return new Response(JSON.stringify([[1_000, 10, 11, 9, 10, 100]]), {
+      headers: { 'x-candle-confirmed': 'true' },
+    });
+  }) as typeof fetch;
+  try {
+    // Learn the exact opening URL for AAOI the way the transport records it.
+    await fetchMarketCandleBatch('STOCK:AAOI', '1d', { limit: 300, openingLoad: true });
+    const aaoiUrl = localStorage.getItem(CANDLE_PREFLIGHT_STORAGE_KEY)!;
+    requested.length = 0;
+
+    // A page opened on ZUMZ, with AAOI's request replayed from storage at parse time.
+    fakeWindow[CANDLE_PREFLIGHT_GLOBAL] = {
+      url: aaoiUrl,
+      startedAt: Date.now(),
+      result: Promise.resolve({ ok: true, status: 200, confirmed: 'false', payload: [] }),
+    };
+    await fetchMarketCandleBatch('STOCK:ZUMZ', '1d', { limit: 300, openingLoad: true });
+    assert.equal(fakeWindow[CANDLE_PREFLIGHT_GLOBAL], undefined);
+
+    // A later switch to AAOI fetches instead of adopting the page-load response.
+    const batch = await fetchMarketCandleBatch('STOCK:AAOI', '1d', {
+      limit: 300,
+      openingLoad: true,
+    });
+    assert.deepEqual(requested.at(-1), aaoiUrl);
+    assert.equal(batch.candles.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('the inline script stays same-origin and never rejects without a handler', () => {
@@ -201,8 +245,14 @@ test('stored opening requests retain their exact URL and take priority over the 
   assert.ok(preflight);
   assert.equal(preflight.url, url);
   (globalThis as { window?: unknown }).window = fakeWindow;
+  // The reload order: the pane's default series asks first, then the saved one.
   assert.equal(takeCandlePreflightResponse(CANDLE_PREFLIGHT_DEFAULT_URL, 1_001), null);
-  assert.equal(takeCandlePreflightResponse(url, 1_002), null, 'mismatches remain single-use');
+  assert.equal(
+    takeCandlePreflightResponse(url, 1_002),
+    preflight.result,
+    'the saved series still adopts its own preflight',
+  );
+  assert.equal(takeCandlePreflightResponse(url, 1_003), null, 'and only once');
   await preflight.result;
 });
 

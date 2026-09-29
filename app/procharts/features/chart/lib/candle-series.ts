@@ -121,32 +121,10 @@ export const resolveSettledThrough = (
   clampSettledThroughToSeries(advanceSettledThrough(previous, observed), candles);
 
 /**
- * The prefix an authority has proved closed.
- *
- * Returns the input by reference when nothing follows the horizon, so the
- * settled case allocates nothing. A `null` horizon means nothing is proven, so
- * nothing is settled -- callers must not treat "no authority yet" as "all of
- * this is history".
- */
-export const selectSettledCandlePrefix = <T extends Candle>(
-  candles: readonly T[],
-  settledThrough: number | null,
-): readonly T[] => {
-  if (settledThrough === null) return [];
-
-  let settledLength = candles.length;
-  while (settledLength > 0 && candles[settledLength - 1]!.time > settledThrough) {
-    settledLength -= 1;
-  }
-  return settledLength === candles.length ? candles : candles.slice(0, settledLength);
-};
-
-/**
  * The interval still in progress, if the series has one.
  *
- * This is the newest row only when it sits beyond the settled horizon. It is
- * the complement of `selectSettledCandlePrefix`: rows between the horizon and
- * the tail are unconfirmed history, not the forming bar.
+ * This is the newest row only when it sits beyond the settled horizon: rows
+ * between the horizon and the tail are unconfirmed history, not the forming bar.
  */
 export const selectFormingCandle = <T extends Candle>(
   candles: readonly T[],
@@ -165,8 +143,8 @@ export const selectFormingCandle = <T extends Candle>(
  * series' tail can stand in for a live quote.
  *
  * Deliberately clock-based rather than horizon-based, which is what separates it
- * from `selectFormingCandle`. A pane painted from `candleSnapshotCache`, or from
- * an unconfirmed `x-candle-cache: stale` response, has no settled horizon at all: to
+ * from `selectFormingCandle`. A pane painted from an unconfirmed
+ * `x-candle-cache: stale` response has no settled horizon at all: to
  * `selectFormingCandle` its last row therefore looks like the forming bar, when
  * in fact it is a bar that closed hours or days ago. Asking the calendar instead
  * cannot be fooled that way -- a closed interval is closed no matter which

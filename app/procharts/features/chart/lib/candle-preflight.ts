@@ -78,8 +78,11 @@ export const recordCandlePreflightUrl = (url: string): void => {
 /**
  * Claims the in-flight preflight for `url`, if one matches and is still fresh.
  *
- * Single-use: the global is cleared on the first claim so a Strict-Mode effect
- * replay, a second pane, or a later refetch all take the normal network path.
+ * Single-use: the global is cleared on the first matching claim so a Strict-Mode
+ * effect replay, a second pane, or a later refetch all take the normal network path.
+ * A request for another URL leaves it in place. On a reload the pane's default
+ * series loads once before the saved layout switches the pane, and letting that
+ * request consume the preflight sent the saved series' request a second time.
  */
 export const takeCandlePreflightResponse = (
   url: string,
@@ -89,15 +92,27 @@ export const takeCandlePreflightResponse = (
 
   const preflightWindow = window as PreflightWindow;
   const preflight = preflightWindow[CANDLE_PREFLIGHT_GLOBAL];
-  if (!preflight) return null;
+  if (!preflight || preflight.url !== url) return null;
   delete preflightWindow[CANDLE_PREFLIGHT_GLOBAL];
 
-  if (preflight.url !== url) return null;
   if (!Number.isFinite(preflight.startedAt)) return null;
   const age = now - preflight.startedAt;
   if (age < 0 || age > CANDLE_PREFLIGHT_MAX_AGE_MS) return null;
 
   return preflight.result;
+};
+
+/**
+ * Drops a preflight that nothing claimed.
+ *
+ * The transport calls this once an opening request comes back from the network. A page
+ * issues all of its own opening requests before any of them completes, so a preflight
+ * still unclaimed by then was replayed for a series this page did not open, and a later
+ * switch to that series must fetch rather than adopt a response from page load.
+ */
+export const discardCandlePreflight = (): void => {
+  if (typeof window === 'undefined') return;
+  delete (window as PreflightWindow)[CANDLE_PREFLIGHT_GLOBAL];
 };
 
 /**
