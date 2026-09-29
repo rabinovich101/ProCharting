@@ -15560,6 +15560,33 @@ type-check clean; lint shows only the errors already present at HEAD in both fil
 changed realign cases fail on the old parser. Browser proof waits for the deploy and the repair: a
 local chart against the live lake would show today's twins.
 
+# Deploy gate: ride out the deploy's own restart brownout (2026-09-29)
+
+## Ask
+
+#550's deploy (run 36532596981) failed its scanner scan gate, and so did the automatic rollback to
+03079ced. Get #550 deployed; the user chose a gate change over re-running or waiting.
+
+## Checklist
+
+- [x] Read the deploy log: both attempts timed out every scan through the fresh blue slot at 20s;
+      the first attempt did not even restart the scanner.
+- [x] Measure the engine: public and green-slot scans 8-11s steady (normal 3-5s) at 06:59-07:28Z,
+      recovered below 20s within ~5 min of the last restart (06:54:45Z data-quality).
+- [x] Cause of the steady brownout: data-quality's #549 re-walk, ~64k history jobs due, rewriting
+      1w/1M/1d rows; each write moves the scanner's base-row cache watermark. Each deploy recreates
+      the lake and data-quality ~20s before the gate, which pushes scans past the 20s abort.
+- [x] `PROCHARTS_SCANNER_PROBE_ATTEMPTS` default 6 -> 18 (~9 min window); budget and ceiling unchanged.
+- [x] deploy-vm test suite passes.
+- [ ] Merged; the resulting deploy of main (includes #550) passes.
+
+## Review
+
+The gate still refuses a slot that never serves one scan inside 12s; it now watches long enough to
+see past the burst its own restarts create. A genuinely broken release is refused after ~9 minutes
+instead of ~3. The steady 8-11s brownout itself lasts until data-quality's re-walk drains; it is
+under the app's 20s abort, so users are served, but it is the reason a restart tips it over.
+
 # repair-daily: no forex re-key onto weekend keys (2026-09-29)
 
 ## Ask
