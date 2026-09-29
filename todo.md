@@ -15747,3 +15747,46 @@ quote-clock weekend rows (EURUSD 09-20 21:45Z and others) are #550's separate fo
 - Stopped the owned server; removed generated screenshots, traces, test output, Next build
   directories and Pagefind assets. Restored only the test-generated tsconfig changes.
 - Primary checkout, AGENTS.md, CLAUDE.md and environment files were not changed.
+
+# Daily twins: production repair run (2026-09-29)
+
+## Ask
+
+Finish #550 and #552 in production: deploy them, run `repair-daily` for stocks and forex, prove
+the charts, and record what the run showed.
+
+## Checklist
+
+- [x] #550's first deploy failed the scanner gate (fixed by #551); main deployed as `ffb0af33`,
+      then `269b043c` (#552), `098433da` (#553) and `ebd22b6d` (#554).
+- [x] Two dry runs were killed mid-scan by deploys of later merges (exec exit 137); nothing is
+      written in a dry run.
+- [x] Stocks dry run on `sha-269b043c`: `series=7663 repaired=7598 deleted=9987 rekeyed=1
+      skipped=65`. Set-diff against the 09-28 plan: all 9,964 earlier deletes present, 23 added
+      (twins dated 09-25 and 09-28 minted before #550 deployed), the one re-key a placeholder
+      replacement (CXCQ 09-24, 416 shares onto a flat zero-volume row).
+- [x] Stocks apply on `sha-098433da`: `series=7663 repaired=7598 deleted=9987 rekeyed=1
+      skipped=65 failed=0`. Zero-work rerun: `series=67 repaired=0 deleted=0 rekeyed=0 skipped=67`.
+- [x] Forex dry run: `repaired=15 deleted=23 rekeyed=0 skipped=1` (DX-Y.NYB fails closed), the same
+      23 weekend orphans. Apply: `deleted=23 rekeyed=0 failed=0`. Rerun: `deleted=0`.
+- [x] Public API, `confirm=true`: QQQ, AAPL, MRNA hold one 13:30Z row per session; EURUSD=X and
+      USDZAR=X only Sun-Thu 23:00Z.
+- [x] Browser (production, `/?symbol=STOCK:QQQ&interval=1D`): 300 confirmed daily bars, no day
+      with two rows, no off-phase key, 09-08 a single SIP bar; the only failed request on the
+      page was a `/api/binance?symbol=QQQ` 400 from the first deep link without `STOCK:`.
+- [x] Docs corrected for what the run showed about the placeholder rule.
+
+## Review
+
+**The placeholder rule is narrow in practice.** It applied once. AFJKR 09-18's 13:30Z row is not
+a Yahoo row, so the rule left it and deleted the twin. CXCQ 09-24 was replaced, then the
+`confirm=true` refresh wrote Yahoo's settled row for that day (flat, zero volume) back over it:
+Yahoo's multi-session CXCQ history carries every day flat at 0.0095 with no volume. The lake
+matches the provider; neither series has a twin.
+
+**New fail-closed skips.** `stocks:NQ=F` and `stocks:YM=F` joined the skipped set after the stock
+apply; the planner never plans work for them. #553 (futures Sunday bars) covers that family.
+
+**Still to watch.** The first nightly sweep on the new image (21:30Z, starts ~23:30Z) should add
+no quote-clock key for AEAQW, AFJKR, BHAVR or MFICL, and data-quality's `duplicate_daily_session`
+should stay closed.

@@ -23,9 +23,11 @@
  *     row carries volume: a thin name's session reached the lake only under the quote clock.
  *     AFJKR 2026-09-18 held `13:30Z 0.15 v0` beside `20:00:00Z 0.1234 v907`; Nasdaq's
  *     record is 0.1234 on 794 shares (907 is 09-11's volume, carried in Yahoo's rollup), so
- *     the twin holds the session's only real price. Yahoo serves such a name as one
- *     last-print row, so nothing else restores the session. The row replaces the placeholder
- *     at the canonical key instead of being deleted.
+ *     the twin holds the session's only real price. The row replaces the placeholder at the
+ *     canonical key instead of being deleted. A SIP placeholder is kept, as AFJKR's turned
+ *     out to be in the 2026-09-29 run. Where Yahoo publishes a settled row for that day the
+ *     next refresh restates it: CXCQ 09-24 was replaced (416 shares) and went back to Yahoo's
+ *     flat zero-volume row within the hour.
  *
  * The canonical phase is read from the series rather than assumed, because this table also
  * holds indices, forex, commodities and bonds, whose daily bars do not sit on New York's
