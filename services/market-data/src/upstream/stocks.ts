@@ -85,6 +85,36 @@ const NEW_YORK_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
   hour: '2-digit',
   minute: '2-digit',
 });
+const NEW_YORK_WEEKDAY_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: NEW_YORK_TIME_ZONE,
+  weekday: 'short',
+});
+
+/**
+ * Whether a daily key falls on a Saturday or Sunday for a listing on New York time, which no
+ * such listing trades: Yahoo publishes none of those days for GC=F, CL=F, ZN=F or any other
+ * New York listing, and serves DX-Y.NYB's and CT=F's Sundays as null placeholders.
+ *
+ * Futures reopen on Sunday evening (18:00 New York) for Monday's session, while Yahoo's
+ * `currentTradingPeriod.regular` still describes the New York calendar day until midnight:
+ * Sunday 04:00Z-Monday 03:59Z. So until midnight Yahoo keys Monday's forming row at Sunday
+ * 04:00Z in a multi-session window, at the quote clock in a single-session one (which
+ * `realignYahooDailyLiveQuote` then moves to the period start), and when the Sunday slot is a
+ * null placeholder `recoverFormingDailyCandle` folds the evening's minutes onto it. Each path
+ * stored a Sunday bar Yahoo never publishes: 19 rows across 16 series on 2026-09-20 and 09-27.
+ * The row is Monday's session (CL=F's Sunday open 93.58 is Yahoo's Monday open), and Yahoo
+ * keys it on Monday once New York's period rolls, so dropping it loses nothing.
+ *
+ * Only New York is known to have no weekend session; Tadawul trades Sunday to Thursday.
+ */
+export const isWeekendKeyForNewYorkListing = (
+  time: number,
+  exchangeTimeZone: unknown,
+): boolean => {
+  if (exchangeTimeZone !== NEW_YORK_TIME_ZONE) return false;
+  const weekday = NEW_YORK_WEEKDAY_FORMATTER.format(new Date(time));
+  return weekday === 'Sat' || weekday === 'Sun';
+};
 
 // How far back Yahoo actually retains each interval. The 60m feed reaches ~2
 // years; sub-hour feeds stop at 60 days; 1m at 30 days. Daily and up go back
@@ -1373,13 +1403,14 @@ export const parseYahooCandles = (
       ? (regularPeriod as { start?: unknown }).start
       : undefined;
   if (sourceInterval === undefined) return candles;
+  const exchangeTimeZone = metaRecord?.exchangeTimezoneName;
   return sourceInterval === '1d'
     ? realignYahooDailyLiveQuote(
         omitYahooTerminalLiveQuote(candles, regularMarketTime),
         regularMarketTime,
         regularSessionStart,
-        metaRecord?.exchangeTimezoneName,
-      )
+        exchangeTimeZone,
+      ).filter((candle) => !isWeekendKeyForNewYorkListing(candle.time, exchangeTimeZone))
     : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime, [
         regularPeriod,
         metaRecord?.tradingPeriods,
@@ -1785,6 +1816,7 @@ const recoverFormingDailyCandle = async (
   symbol: string,
   candles: readonly Candle[],
   payload: unknown,
+  exchangeTimeZone: string,
   startTime: number,
   endTime: number,
   timeoutMs: number,
@@ -1798,6 +1830,9 @@ const recoverFormingDailyCandle = async (
   // actually wants that key -- historical pagination must not pay for this fetch.
   if (now < session.start || now >= session.end) return null;
   if (session.start < startTime || session.start > endTime) return null;
+  // A New York Sunday period is Monday's evening session under a key Yahoo never publishes;
+  // its minutes would re-mint the Sunday bar the parser dropped.
+  if (isWeekendKeyForNewYorkListing(session.start, exchangeTimeZone)) return null;
   // A finite provider row can still have impossible OHLCV. It must not block
   // recovery before the persistence boundary rejects it.
   const currentCandle = candles.find((candle) => candle.time === session.start);
@@ -2064,6 +2099,7 @@ const fetchYahooCandles = async (
           yahooSymbol,
           canonicalCandles,
           payload,
+          exchangeTimeZone,
           startTime,
           endTime,
           timeoutMs,

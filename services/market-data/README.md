@@ -432,6 +432,32 @@ volume replaces its day's flat zero-volume placeholder. The last run should repo
 `deleted=0`. Keep `--venue=stocks`: the planner's forex orphan re-keys land on weekend keys
 Yahoo never publishes. The full-lake key query takes several minutes.
 
+### Remove New York weekend daily rows
+
+`repair-weekend-daily` deletes `1d` rows keyed at New York midnight on a Saturday or Sunday that
+Yahoo never published. Before the ingest stopped minting them, a future's Sunday-evening session
+(Monday's, reopened at 18:00 New York) was stored at Sunday 04:00Z: GC=F, CL=F, ZN=F and 13 more
+on 2026-09-20 and 09-27. `repair-daily` cannot see them because they sit on the canonical 04:00Z
+phase. For every candidate the command re-reads Yahoo's daily response for that series and deletes
+the row only when the listing is on New York time, Yahoo has no valued row at the key (absent or a
+null placeholder), and Yahoo has valued rows on both sides of it. Each row is printed with that
+proof. Everything else is kept and printed with the reason.
+
+Deploy the ingest fix first, or the next Sunday evening mints the rows again. The default venues
+are indices, forex, commodities and bonds; `--venue=stocks` probes every stock symbol and is slow.
+Without `--apply` the command only reads. With it, all planned rows go in one transaction.
+
+```sh
+c=$(docker ps -q --filter label=com.docker.compose.service=market-data \
+  --filter label=com.docker.compose.oneoff=False --filter status=running)
+docker exec "$c" node dist/services/market-data/src/repair-weekend-daily-candles.js
+docker exec "$c" node dist/services/market-data/src/repair-weekend-daily-candles.js --apply
+docker exec "$c" node dist/services/market-data/src/repair-weekend-daily-candles.js
+```
+
+On 2026-09-29 production held 19 such rows in 16 series, so the first run should list at least
+those as `delete` lines, with no `keep` lines. The last run should report `planned=0`.
+
 ## Run locally
 
 Prereqs: the Supabase stack is installed and running

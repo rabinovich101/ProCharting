@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
@@ -3018,6 +3019,171 @@ test("an earlier session's quote row is dropped wherever its open cannot be prov
     ),
     [settled],
   );
+});
+
+// GC=F's week of 2026-09-21 as Yahoo publishes it, and the Sunday row production stored at
+// 2026-09-27T04:00Z, last written at 2026-09-28T01:34:40Z. That row is Monday's session: its open
+// 4315 is Yahoo's daily open, not the minute feed's 4308.8, so it came from Yahoo's forming daily
+// row rather than a minute fold.
+const GOLD_WEEK: DailyRow[] = [
+  ['2026-09-21T04:00:00Z', 4413, 4422.10009765625, 4360.2998046875, 4383.89990234375, 138203],
+  ['2026-09-22T04:00:00Z', 4382.5, 4414.10009765625, 4327.60009765625, 4376.39990234375, 178132],
+  ['2026-09-23T04:00:00Z', 4394.7001953125, 4407.5, 4310.7001953125, 4318.39990234375, 143873],
+  ['2026-09-24T04:00:00Z', 4324.39990234375, 4338, 4278.2998046875, 4298, 164814],
+  ['2026-09-25T04:00:00Z', 4309.5, 4351.60009765625, 4289.2001953125, 4321.2001953125, 164814],
+];
+const GOLD_WEEK_KEYS = GOLD_WEEK.map(([iso]) => new Date(iso).toISOString());
+const GOLD_SUNDAY_EVENING = {
+  regularMarketTime: '2026-09-28T01:34:40Z',
+  regularStart: '2026-09-27T04:00:00Z',
+  regularEnd: '2026-09-28T03:59:00Z',
+  exchangeTimezoneName: 'America/New_York',
+};
+const goldSundayEveningRow = (key: string): DailyRow => [
+  key,
+  4315,
+  4315.60009765625,
+  4246.2001953125,
+  4254,
+  22734,
+];
+
+test('a New York listing gets no daily bar on a weekend, however Yahoo keys the evening session', () => {
+  // A multi-session window, the lake's shape: Yahoo keys the forming row at the period start.
+  const multiSession = parseYahooCandles(
+    dailyChart(GOLD_SUNDAY_EVENING, [
+      ...GOLD_WEEK,
+      goldSundayEveningRow(GOLD_SUNDAY_EVENING.regularStart),
+    ]),
+    'GC=F',
+    '1d',
+  );
+  assert.deepEqual(isoKeys(multiSession), GOLD_WEEK_KEYS);
+
+  // A single-session window: Yahoo keys it at the quote clock, which realign would move onto
+  // the Sunday period start.
+  const singleSession = parseYahooCandles(
+    dailyChart(GOLD_SUNDAY_EVENING, [goldSundayEveningRow(GOLD_SUNDAY_EVENING.regularMarketTime)]),
+    'GC=F',
+    '1d',
+  );
+  assert.deepEqual(singleSession, []);
+});
+
+test('the weekend rule leaves weekday sessions and Sunday-trading exchanges alone', () => {
+  // GC=F as Yahoo served it at 2026-09-29T08:10Z, in both window shapes.
+  const weekday = {
+    regularMarketTime: '2026-09-29T08:00:52Z',
+    regularStart: '2026-09-29T04:00:00Z',
+    regularEnd: '2026-09-30T03:59:00Z',
+    exchangeTimezoneName: 'America/New_York',
+  };
+  const tuesday: DailyRow = [
+    '2026-09-29T04:00:00Z',
+    4150.10009765625,
+    4180.89990234375,
+    4145.2001953125,
+    4173,
+    42873,
+  ];
+  const expected = [{ time: Date.parse(tuesday[0]), open: tuesday[1], high: tuesday[2], low: tuesday[3], close: tuesday[4], volume: tuesday[5] }];
+  assert.deepEqual(parseYahooCandles(dailyChart(weekday, [tuesday]), 'GC=F', '1d'), expected);
+  assert.deepEqual(
+    parseYahooCandles(dailyChart(weekday, [[weekday.regularMarketTime, ...tuesday.slice(1)] as DailyRow]), 'GC=F', '1d'),
+    expected,
+  );
+
+  // Tadawul trades Sunday to Thursday. 2222.SR's Sunday 2026-09-27 bar as Yahoo publishes it.
+  const aramco = parseYahooCandles(
+    dailyChart(
+      {
+        regularMarketTime: '2026-09-27T12:00:00Z',
+        regularStart: '2026-09-27T07:00:00Z',
+        regularEnd: '2026-09-27T12:00:00Z',
+        exchangeTimezoneName: 'Asia/Riyadh',
+      },
+      [
+        ['2026-09-24T07:00:00Z', 25.639999389648438, 25.780000686645508, 25.6200008392334, 25.780000686645508, 9241142],
+        ['2026-09-27T07:00:00Z', 25.780000686645508, 25.940000534057617, 25.700000762939453, 25.81999969482422, 6020907],
+      ],
+    ),
+    '2222.SR',
+    '1d',
+  );
+  assert.deepEqual(isoKeys(aramco), ['2026-09-24T07:00:00.000Z', '2026-09-27T07:00:00.000Z']);
+});
+
+/** Serves `daily` for the `1d` request and `minutes` for the forming-bar rebuild, recording both. */
+const withSundayEveningYahoo = async (
+  now: number,
+  daily: unknown,
+  minutes: unknown,
+  run: (requested: string[]) => Promise<void>,
+): Promise<void> => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const requested: string[] = [];
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    const interval = new URL(String(input)).searchParams.get('interval') ?? '';
+    requested.push(interval);
+    return new Response(JSON.stringify(interval === '1m' ? minutes : daily), { status: 200 });
+  }) as typeof fetch;
+  try {
+    await run(requested);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+};
+
+test("a future's Sunday-evening session is not persisted and not rebuilt from minutes", async () => {
+  const now = Date.parse(GOLD_SUNDAY_EVENING.regularMarketTime);
+  await withSundayEveningYahoo(
+    now,
+    dailyChart(GOLD_SUNDAY_EVENING, [
+      ...GOLD_WEEK,
+      goldSundayEveningRow(GOLD_SUNDAY_EVENING.regularStart),
+    ]),
+    // Would re-mint the Sunday key if the rebuild ran for the period.
+    dailyChart(GOLD_SUNDAY_EVENING, [['2026-09-27T22:10:00Z', 4308.7998046875, 4310, 4292.39990234375, 4294.2001953125, 2244]]),
+    async (requested) => {
+      const result = await fetchStockCandlesForPersistence('GC=F', '1d', now - 8 * DAY, now, 300, 1_000);
+      assert.deepEqual(requested, ['1d']);
+      assert.deepEqual(isoKeys(result.candles), GOLD_WEEK_KEYS);
+      assert.equal(result.degraded, false);
+    },
+  );
+});
+
+test("DX-Y.NYB's 2026-09-20 Sunday row, replayed from Yahoo's own payloads, is no longer minted", async () => {
+  const fixture = JSON.parse(
+    readFileSync(new URL('./fixtures/yahoo-dx-y-nyb-sunday-2026-09-20.json', import.meta.url), 'utf8'),
+  ) as { daily: unknown; minutes: unknown };
+  const sunday = Date.parse('2026-09-20T04:00:00Z');
+
+  // The fixture is the source of the stored row: its minutes fold to exactly what production
+  // holds at the Sunday key (Postgres numerics keep 15 significant digits).
+  const folded = foldSessionCandles(parseYahooCandles(fixture.minutes, 'DX-Y.NYB', '1m'), sunday);
+  assert.deepEqual(
+    folded && [folded.open, folded.high, folded.low, folded.close, folded.volume].map((value) => Number(value.toPrecision(15))),
+    [100.251998901367, 100.279998779297, 100.203002929688, 100.261001586914, 0],
+  );
+
+  // The stored row's ingested_at.
+  const now = Date.parse('2026-09-20T23:31:46Z');
+  await withSundayEveningYahoo(now, fixture.daily, fixture.minutes, async (requested) => {
+    const result = await fetchStockCandlesForPersistence('DX-Y.NYB', '1d', now - 8 * DAY, now, 300, 1_000);
+    assert.deepEqual(requested, ['1d']);
+    assert.deepEqual(isoKeys(result.candles), [
+      '2026-09-14T04:00:00.000Z',
+      '2026-09-15T04:00:00.000Z',
+      '2026-09-16T04:00:00.000Z',
+      '2026-09-17T04:00:00.000Z',
+      '2026-09-18T04:00:00.000Z',
+    ]);
+    assert.equal(result.degraded, false);
+  });
 });
 
 // Recorded from Yahoo on 2026-09-17 while the session was running. IEHC's `1d` response
