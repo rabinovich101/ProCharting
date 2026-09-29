@@ -116,6 +116,65 @@ export const isWeekendKeyForNewYorkListing = (
   return weekday === 'Sat' || weekday === 'Sun';
 };
 
+// CME Globex halts at 17:00 New York and reopens at 18:00 for the next trade date; CBOT grains
+// reopen at 20:00 and ICE softs not at all. Yahoo's 1h feed for GC=F, CL=F and ZN=F opens every
+// session at 18:00.
+const NEW_YORK_NEXT_SESSION_HOUR = 18;
+
+/**
+ * Whether `time` is past the evening reopen inside a New York listing's calendar-day period,
+ * where every print already belongs to the next trade date.
+ *
+ * Only a period that starts at New York midnight is still current when futures reopen; a stock's
+ * or an index's ends at 16:00. Weekday evenings repeat the Sunday defect of
+ * `isWeekendKeyForNewYorkListing`: until midnight Yahoo keys the next session's forming row at
+ * the current period start, and every poll overwrote that day's settled bar with it. Yahoo
+ * restates the day after midnight and the next poll heals it, unless the day comes back as a null
+ * placeholder: GC=F 2026-09-28 still holds Tuesday's open 4150.1, the price at 22:00Z Monday.
+ */
+export const isNextSessionTimeForNewYorkPeriod = (
+  time: number,
+  periodStart: number,
+  exchangeTimeZone: unknown,
+): boolean => {
+  if (exchangeTimeZone !== NEW_YORK_TIME_ZONE) return false;
+  const start = getNewYorkDateTimeParts(periodStart);
+  if (start.hour !== 0 || start.minute !== 0) return false;
+  const at = getNewYorkDateTimeParts(time);
+  return (
+    at.year === start.year &&
+    at.month === start.month &&
+    at.day === start.day &&
+    at.hour >= NEW_YORK_NEXT_SESSION_HOUR
+  );
+};
+
+/**
+ * Drop the daily row at the current period start once Yahoo's quote clock is past the evening
+ * reopen: a row that holds a print from after the reopen is the next session, or the current day
+ * mixed with it, never the current day's bar. It runs after `realignYahooDailyLiveQuote`, which
+ * moves a single-session window's quote-clock row onto the period start, so both window shapes
+ * reach the same check. Only the terminal row is dropped, so a response that already keys the
+ * evening on the next day keeps the current day's bar.
+ */
+export const omitYahooNextSessionDailyRow = <T extends Candle>(
+  candles: readonly T[],
+  regularMarketTime: unknown,
+  regularSessionStart: unknown,
+  exchangeTimeZone: unknown,
+): T[] => {
+  const quoteTime = toEpochMs(regularMarketTime);
+  const sessionStart = toEpochMs(regularSessionStart);
+  const last = candles[candles.length - 1];
+  return last !== undefined &&
+    quoteTime !== undefined &&
+    sessionStart !== undefined &&
+    last.time === sessionStart &&
+    isNextSessionTimeForNewYorkPeriod(quoteTime, sessionStart, exchangeTimeZone)
+    ? candles.slice(0, -1)
+    : [...candles];
+};
+
 // How far back Yahoo actually retains each interval. The 60m feed reaches ~2
 // years; sub-hour feeds stop at 60 days; 1m at 30 days. Daily and up go back
 // decades, so they stay uncapped. An expired range 422s, so starts clamp.
@@ -1405,12 +1464,17 @@ export const parseYahooCandles = (
   if (sourceInterval === undefined) return candles;
   const exchangeTimeZone = metaRecord?.exchangeTimezoneName;
   return sourceInterval === '1d'
-    ? realignYahooDailyLiveQuote(
-        omitYahooTerminalLiveQuote(candles, regularMarketTime),
+    ? omitYahooNextSessionDailyRow(
+        realignYahooDailyLiveQuote(
+          omitYahooTerminalLiveQuote(candles, regularMarketTime),
+          regularMarketTime,
+          regularSessionStart,
+          exchangeTimeZone,
+        ).filter((candle) => !isWeekendKeyForNewYorkListing(candle.time, exchangeTimeZone)),
         regularMarketTime,
         regularSessionStart,
         exchangeTimeZone,
-      ).filter((candle) => !isWeekendKeyForNewYorkListing(candle.time, exchangeTimeZone))
+      )
     : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime, [
         regularPeriod,
         metaRecord?.tradingPeriods,
@@ -1833,6 +1897,9 @@ const recoverFormingDailyCandle = async (
   // A New York Sunday period is Monday's evening session under a key Yahoo never publishes;
   // its minutes would re-mint the Sunday bar the parser dropped.
   if (isWeekendKeyForNewYorkListing(session.start, exchangeTimeZone)) return null;
+  // After the evening reopen the minutes since the period start span the current day and the
+  // next session, so a fold would mix both under the current key.
+  if (isNextSessionTimeForNewYorkPeriod(now, session.start, exchangeTimeZone)) return null;
   // A finite provider row can still have impossible OHLCV. It must not block
   // recovery before the persistence boundary rejects it.
   const currentCandle = candles.find((candle) => candle.time === session.start);

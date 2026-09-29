@@ -3186,6 +3186,135 @@ test("DX-Y.NYB's 2026-09-20 Sunday row, replayed from Yahoo's own payloads, is n
   });
 });
 
+// Production's GC=F row at Monday 2026-09-28T04:00Z: Tuesday's session from the 22:00Z reopen
+// (open 4150.1 is the 22:00Z minute's). Yahoo's 1m feed folds from 22:00Z to exactly this high,
+// low and close during the 02:30Z minute, so that is the last evening poll before midnight. Yahoo
+// now serves that Monday as a null placeholder, so no restatement ever replaced the row.
+const GOLD_MONDAY_EVENING = {
+  regularMarketTime: '2026-09-29T02:30:40Z',
+  regularStart: '2026-09-28T04:00:00Z',
+  regularEnd: '2026-09-29T03:59:00Z',
+  exchangeTimezoneName: 'America/New_York',
+};
+const goldTuesdayEveningRow = (key: string): DailyRow => [
+  key,
+  4150.10009765625,
+  4168.60009765625,
+  4145.2001953125,
+  4168.2001953125,
+  17577,
+];
+// Monday's own session, as the GCZ26.CMX contract publishes it.
+const GOLD_MONDAY: DailyRow = ['2026-09-28T04:00:00Z', 4315, 4315.60009765625, 4143.10009765625, 4168.39990234375, 140092];
+
+test("after the evening reopen the next session's row never reaches the current day's key", () => {
+  // A multi-session window, the lake's shape: Yahoo keys the forming row at the period start.
+  const multiSession = parseYahooCandles(
+    dailyChart(GOLD_MONDAY_EVENING, [...GOLD_WEEK, goldTuesdayEveningRow(GOLD_MONDAY_EVENING.regularStart)]),
+    'GC=F',
+    '1d',
+  );
+  assert.deepEqual(isoKeys(multiSession), GOLD_WEEK_KEYS);
+
+  // A single-session window: the quote-clock row, which realign moves onto the period start,
+  // alone or merged into Monday's.
+  for (const rows of [
+    [goldTuesdayEveningRow(GOLD_MONDAY_EVENING.regularMarketTime)],
+    [GOLD_MONDAY, goldTuesdayEveningRow(GOLD_MONDAY_EVENING.regularMarketTime)],
+  ]) {
+    assert.deepEqual(parseYahooCandles(dailyChart(GOLD_MONDAY_EVENING, rows), 'GC=F', '1d'), []);
+  }
+});
+
+test("the evening rule keeps the current day's bar whenever the quote clock cannot hold the next session", () => {
+  const keys = (meta: typeof GOLD_MONDAY_EVENING, rows: DailyRow[], symbol = 'GC=F') =>
+    isoKeys(parseYahooCandles(dailyChart(meta, rows), symbol, '1d'));
+
+  // 16:59:58 New York: the last print before the 17:00 halt is still Monday's.
+  assert.deepEqual(
+    keys({ ...GOLD_MONDAY_EVENING, regularMarketTime: '2026-09-28T20:59:58Z' }, [...GOLD_WEEK, GOLD_MONDAY]),
+    [...GOLD_WEEK_KEYS, '2026-09-28T04:00:00.000Z'],
+  );
+  // Yahoo already keys the evening on Tuesday: Monday is its own bar.
+  assert.deepEqual(
+    keys(GOLD_MONDAY_EVENING, [...GOLD_WEEK, GOLD_MONDAY, goldTuesdayEveningRow('2026-09-29T04:00:00Z')]),
+    [...GOLD_WEEK_KEYS, '2026-09-28T04:00:00.000Z', '2026-09-29T04:00:00.000Z'],
+  );
+  // After midnight a thin future's forming row can hold only last evening's prints; they are
+  // today's session, under today's key.
+  assert.deepEqual(
+    keys(
+      {
+        ...GOLD_MONDAY_EVENING,
+        regularMarketTime: '2026-09-29T02:30:40Z',
+        regularStart: '2026-09-29T04:00:00Z',
+        regularEnd: '2026-09-30T03:59:00Z',
+      },
+      [...GOLD_WEEK, GOLD_MONDAY, goldTuesdayEveningRow('2026-09-29T04:00:00Z')],
+    ),
+    [...GOLD_WEEK_KEYS, '2026-09-28T04:00:00.000Z', '2026-09-29T04:00:00.000Z'],
+  );
+  // EURUSD=X's day is London's calendar day, and it trades through the evening.
+  assert.deepEqual(
+    keys(
+      {
+        regularMarketTime: '2026-09-29T19:30:00Z',
+        regularStart: '2026-09-28T23:00:00Z',
+        regularEnd: '2026-09-29T22:59:00Z',
+        exchangeTimezoneName: 'Europe/London',
+      },
+      [['2026-09-28T23:00:00Z', 1.1735, 1.1759, 1.1712, 1.1741, 0]],
+      'EURUSD=X',
+    ),
+    ['2026-09-28T23:00:00.000Z'],
+  );
+  // Only New York's reopen is known: Toronto shares its midnight but not its futures calendar.
+  assert.deepEqual(
+    keys({ ...GOLD_MONDAY_EVENING, exchangeTimezoneName: 'America/Toronto' }, [...GOLD_WEEK, GOLD_MONDAY]),
+    [...GOLD_WEEK_KEYS, '2026-09-28T04:00:00.000Z'],
+  );
+  // A 09:30 period ends at 16:00, before any reopen: a late quote clock changes nothing.
+  assert.deepEqual(
+    keys(
+      {
+        regularMarketTime: '2026-09-28T22:30:00Z',
+        regularStart: '2026-09-28T13:30:00Z',
+        regularEnd: '2026-09-28T20:00:00Z',
+        exchangeTimezoneName: 'America/New_York',
+      },
+      [['2026-09-28T13:30:00Z', 100, 102, 99, 101, 1000]],
+      'SPY',
+    ),
+    ['2026-09-28T13:30:00.000Z'],
+  );
+});
+
+test("an evening poll neither persists the next session nor rebuilds the current day from minutes", async () => {
+  const now = Date.parse(GOLD_MONDAY_EVENING.regularMarketTime);
+  // The rebuild would fold Monday's minutes and Tuesday's evening into one bar at Monday's key.
+  const minutes = dailyChart(GOLD_MONDAY_EVENING, [
+    ['2026-09-28T13:00:00Z', 4200, 4201, 4199, 4200, 100],
+    ['2026-09-28T22:00:00Z', 4150.10009765625, 4152, 4148.10009765625, 4148.60009765625, 0],
+  ]);
+  const placeholder = dailyChart(GOLD_MONDAY_EVENING, [...GOLD_WEEK, goldTuesdayEveningRow(GOLD_MONDAY_EVENING.regularStart)]);
+  const quote = placeholder.chart.result[0]!.indicators.quote[0]!;
+  for (const field of ['open', 'high', 'low', 'close', 'volume'] as const) {
+    (quote[field] as (number | null)[])[GOLD_WEEK.length] = null;
+  }
+
+  for (const daily of [
+    dailyChart(GOLD_MONDAY_EVENING, [...GOLD_WEEK, goldTuesdayEveningRow(GOLD_MONDAY_EVENING.regularStart)]),
+    placeholder,
+  ]) {
+    await withSundayEveningYahoo(now, daily, minutes, async (requested) => {
+      const result = await fetchStockCandlesForPersistence('GC=F', '1d', now - 8 * DAY, now, 300, 1_000);
+      assert.deepEqual(requested, ['1d']);
+      assert.deepEqual(isoKeys(result.candles), GOLD_WEEK_KEYS);
+      assert.equal(result.degraded, false);
+    });
+  }
+});
+
 // Recorded from Yahoo on 2026-09-17 while the session was running. IEHC's `1d` response
 // carried today's session-open key with every OHLCV entry null; STRL's one-minute feed
 // carried the same session from 09:30:00. See `foldSessionCandles`.
