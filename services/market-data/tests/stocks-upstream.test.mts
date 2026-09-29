@@ -2708,8 +2708,8 @@ test('daily realignment canonicalizes a lone row only with safe session metadata
   );
   assert.deepEqual(
     realignYahooDailyLiveQuote([forming], liveQuoteTime / 1000, (liveQuoteTime + DAY) / 1000),
-    [forming],
-    'a future session start is inconsistent and must fail closed',
+    [],
+    'a quote row from before the current period has no provable key without a New York open',
   );
 });
 
@@ -2780,6 +2780,219 @@ test('parseYahooCandles realigns a daily live-quote row through the interval for
   assert.deepEqual(
     candles.map((candle) => candle.time),
     [Date.parse('2026-09-01T13:30:00Z'), Date.parse('2026-09-02T13:30:00Z')],
+  );
+});
+
+type DailyRow = [string, number, number, number, number, number];
+
+/** A `1d` chart payload in the shape Yahoo serves it, rows given as ISO keys. */
+const dailyChart = (
+  meta: {
+    regularMarketTime: string;
+    regularStart: string;
+    regularEnd: string;
+    exchangeTimezoneName: string;
+  },
+  rows: readonly DailyRow[],
+) => ({
+  chart: {
+    result: [
+      {
+        meta: {
+          regularMarketTime: Date.parse(meta.regularMarketTime) / 1000,
+          exchangeTimezoneName: meta.exchangeTimezoneName,
+          currentTradingPeriod: {
+            regular: {
+              start: Date.parse(meta.regularStart) / 1000,
+              end: Date.parse(meta.regularEnd) / 1000,
+            },
+          },
+        },
+        timestamp: rows.map(([iso]) => Date.parse(iso) / 1000),
+        indicators: {
+          quote: [
+            {
+              open: rows.map((row) => row[1]),
+              high: rows.map((row) => row[2]),
+              low: rows.map((row) => row[3]),
+              close: rows.map((row) => row[4]),
+              volume: rows.map((row) => row[5]),
+            },
+          ],
+        },
+      },
+    ],
+    error: null,
+  },
+});
+
+const isoKeys = (candles: readonly { time: number }[]): string[] =>
+  candles.map((candle) => new Date(candle.time).toISOString());
+
+test("a thin name's last-print rollup is keyed at its own session open, not beside it", () => {
+  // AFJKR as Yahoo served it on 2026-09-28 (period 09-28): one row keyed at the 09-24 last
+  // print, whatever the window. Every sweep since wrote it beside the real 09-24T13:30Z bar.
+  const candles = parseYahooCandles(
+    dailyChart(
+      {
+        regularMarketTime: '2026-09-24T20:00:00Z',
+        regularStart: '2026-09-28T13:30:00Z',
+        regularEnd: '2026-09-28T20:00:00Z',
+        exchangeTimezoneName: 'America/New_York',
+      },
+      [
+        [
+          '2026-09-24T20:00:00Z',
+          0.08699999749660492,
+          0.08699999749660492,
+          0.08699999749660492,
+          0.08699999749660492,
+          1010,
+        ],
+      ],
+    ),
+    'AFJKR',
+    '1d',
+  );
+
+  assert.deepEqual(candles, [
+    {
+      time: Date.parse('2026-09-24T13:30:00Z'),
+      open: 0.08699999749660492,
+      high: 0.08699999749660492,
+      low: 0.08699999749660492,
+      close: 0.08699999749660492,
+      volume: 1010,
+    },
+  ]);
+});
+
+test('a New York quote row the period has rolled past is keyed at its own session open', () => {
+  // AAPL's 2026-09-08 closing snapshot as the production twin holds it, served after the
+  // period moved to 09-09, beside the 09-04 session.
+  const previous: DailyRow = ['2026-09-04T13:30:00Z', 328.305, 328.93, 317.86, 319.97, 39788274];
+  const closing: DailyRow = [
+    '2026-09-08T20:00:01Z',
+    317.119995117188,
+    320.700012207031,
+    314.920013427734,
+    316.220001220703,
+    35028027,
+  ];
+  const meta = {
+    regularMarketTime: '2026-09-08T20:00:01Z',
+    regularEnd: '2026-09-09T20:00:00Z',
+    exchangeTimezoneName: 'America/New_York',
+  };
+
+  const rolled = parseYahooCandles(
+    dailyChart({ ...meta, regularStart: '2026-09-09T13:30:00Z' }, [previous, closing]),
+    'AAPL',
+    '1d',
+  );
+  assert.deepEqual(isoKeys(rolled), ['2026-09-04T13:30:00.000Z', '2026-09-08T13:30:00.000Z']);
+  assert.equal(rolled[1]!.volume, 35028027);
+
+  const current = parseYahooCandles(
+    dailyChart(
+      { ...meta, regularStart: '2026-09-08T13:30:00Z', regularEnd: '2026-09-08T20:00:00Z' },
+      [previous, closing],
+    ),
+    'AAPL',
+    '1d',
+  );
+  assert.deepEqual(current, rolled, 'the same session keys the same way before the rollover');
+});
+
+test("an earlier session's New York open follows the exchange clock across both DST switches", () => {
+  const cases = [
+    // A Friday under EST, served with Monday's EDT period.
+    { quote: '2026-03-06T21:00:01Z', period: '2026-03-09T13:30:00Z', open: '2026-03-06T14:30:00Z' },
+    // A Friday under EDT, served with Monday's EST period.
+    { quote: '2026-10-30T20:00:01Z', period: '2026-11-02T14:30:00Z', open: '2026-10-30T13:30:00Z' },
+    // The day after Thanksgiving closes at 13:00; the open does not move.
+    { quote: '2026-11-27T18:00:00Z', period: '2026-11-30T14:30:00Z', open: '2026-11-27T14:30:00Z' },
+  ];
+
+  for (const value of cases) {
+    const quote = Date.parse(value.quote);
+    const row = { time: quote, open: 100, high: 102, low: 99, close: 101, volume: 10 };
+    assert.deepEqual(
+      realignYahooDailyLiveQuote(
+        [row],
+        quote / 1000,
+        Date.parse(value.period) / 1000,
+        'America/New_York',
+      ),
+      [{ ...row, time: Date.parse(value.open) }],
+      value.quote,
+    );
+  }
+});
+
+test("an earlier session's quote row is dropped wherever its open cannot be proven", () => {
+  // EURUSD=X as the lake stored it: a Sunday-evening tick before the Monday bar that opens
+  // at 23:00Z. Yahoo publishes no Sunday bar, so any key computed for it is a phantom.
+  const sundayTick: DailyRow = [
+    '2026-09-20T21:45:07Z',
+    1.14902913570404,
+    1.14942526817322,
+    1.14823746681213,
+    1.14863312244415,
+    0,
+  ];
+  const friday: DailyRow = [
+    '2026-09-17T23:00:00Z',
+    1.14748644828796,
+    1.14942526817322,
+    1.14555406570435,
+    1.14760494232178,
+    0,
+  ];
+  assert.deepEqual(
+    isoKeys(
+      parseYahooCandles(
+        dailyChart(
+          {
+            regularMarketTime: sundayTick[0],
+            regularStart: '2026-09-20T23:00:00Z',
+            regularEnd: '2026-09-21T22:59:00Z',
+            exchangeTimezoneName: 'Europe/London',
+          },
+          [friday, sundayTick],
+        ),
+        'EURUSD=X',
+        '1d',
+      ),
+    ),
+    ['2026-09-17T23:00:00.000Z'],
+  );
+
+  // GC=F trades on New York time but its period opens at midnight, and on special days its
+  // bar is keyed at 09:30 instead (2025-11-28 at 14:30Z). Neither open is provable here.
+  const goldQuote = Date.parse('2026-09-25T20:59:58Z');
+  const gold = { time: goldQuote, open: 3700, high: 3720, low: 3690, close: 3710, volume: 5 };
+  assert.deepEqual(
+    realignYahooDailyLiveQuote(
+      [gold],
+      goldQuote / 1000,
+      Date.parse('2026-09-28T04:00:00Z') / 1000,
+      'America/New_York',
+    ),
+    [],
+  );
+
+  // A New York open that would land before the settled tail is inconsistent: drop it
+  // rather than keep the quote clock.
+  const settled = { ...gold, time: Date.parse('2026-09-28T13:30:00Z') };
+  assert.deepEqual(
+    realignYahooDailyLiveQuote(
+      [settled, { ...gold, time: Date.parse('2026-09-25T20:00:00Z') }],
+      Date.parse('2026-09-25T20:00:00Z') / 1000,
+      Date.parse('2026-09-29T13:30:00Z') / 1000,
+      'America/New_York',
+    ),
+    [settled],
   );
 });
 

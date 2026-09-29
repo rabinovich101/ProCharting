@@ -12,20 +12,28 @@
  * `2026-08-12T14:16:41Z` and `18:44:04Z`. Charts painted two candles for one day. Ingest
  * no longer mints them, but the stored rows stay until this runs.
  *
- * Two outcomes per off-phase row:
+ * Three outcomes per off-phase row:
  *   - its day already has a canonical bar: delete the off-phase row. The canonical bar is
  *     the later, settled observation of the same cumulative session (and increasingly an
  *     `alpaca_sip` row), so merging could only regress it. MRNA's junk row carried
  *     18,498,650 shares against the canonical row's 18,570,700.
  *   - its day has no canonical bar at all: the moving key won outright and this row is the
  *     only record of that session. Re-key it, then delete the original.
+ *   - its day's canonical bar is Yahoo's untraded placeholder (flat, zero volume) and this
+ *     row carries volume: a thin name's prints reached the lake only under the quote clock.
+ *     AFJKR 2026-09-18 held `13:30Z 0.15 v0` beside `20:00:00Z 0.1234 v907`, and Yahoo
+ *     serves such a name as one last-print row, so nothing else would restore the session.
+ *     This row replaces the placeholder at the canonical key instead of being deleted.
  *
  * The canonical phase is read from the series rather than assumed, because this table also
  * holds indices, forex, commodities and bonds, whose daily bars do not sit on New York's
  * 13:30Z. `inferCanonicalPhases` preserves a supported one-hour seasonal phase while the
  * per-row planner removes or re-keys quote-clock observations around those anchors.
  *
- * Usage: npm --prefix services/market-data run repair-daily -- [--limit=N] [--sleep-ms=N] [--dry-run]
+ * Usage: npm --prefix services/market-data run repair-daily --
+ *   [--venue=V] [--limit=N] [--sleep-ms=N] [--dry-run]
+ * The runtime image carries only `dist/`, so there it is
+ *   node dist/services/market-data/src/repair-daily-candles.js [same flags]
  */
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -38,7 +46,7 @@ import {
   type DbQueryExecutor,
 } from './db.ts';
 import { INTERVAL_MS } from './intervals.ts';
-import { isVenue, type SourcedCandle, type Venue } from './types.ts';
+import { isVenue, VENUES, type SourcedCandle, type Venue } from './types.ts';
 
 const DAY_MS = INTERVAL_MS['1d'];
 const MINUTE_MS = INTERVAL_MS['1m'];
@@ -134,6 +142,7 @@ interface DailyRepairCliOptions {
   limit: number | null;
   sleepMs: number;
   dryRun: boolean;
+  venue: Venue | null;
 }
 
 const parsePositiveInteger = (
@@ -158,14 +167,19 @@ export const parseDailyRepairArgs = (argv: string[]): DailyRepairCliOptions => {
       dryRun = true;
       continue;
     }
-    const match = /^--(limit|sleep-ms)=(.*)$/.exec(arg);
+    const match = /^--(limit|sleep-ms|venue)=(.*)$/.exec(arg);
     if (!match) {
       throw new Error(
-        `Unknown or malformed option: ${arg}. Expected --limit=N, --sleep-ms=N or --dry-run.`,
+        `Unknown or malformed option: ${arg}. Expected --limit=N, --sleep-ms=N, --venue=V or --dry-run.`,
       );
     }
     if (options.has(match[1])) throw new Error(`Duplicate option: --${match[1]}.`);
     options.set(match[1], match[2]);
+  }
+
+  const venue = options.get('venue');
+  if (venue !== undefined && !isVenue(venue)) {
+    throw new Error(`--venue must be one of ${VENUES.join(', ')}.`);
   }
 
   return {
@@ -175,6 +189,7 @@ export const parseDailyRepairArgs = (argv: string[]): DailyRepairCliOptions => {
         : parsePositiveInteger(options.get('limit'), '--limit', 1, 1),
     sleepMs: parsePositiveInteger(options.get('sleep-ms'), '--sleep-ms', DEFAULT_SLEEP_MS, 0),
     dryRun,
+    venue: venue ?? null,
   };
 };
 
@@ -192,6 +207,10 @@ const MIN_NON_SEASONAL_PHASE_DOMINANCE = 3;
 
 const isRepairableYahooSource = (row: SourcedCandle): boolean =>
   row.sourceProvider === 'yahoo' || row.sourceProvider === 'legacy';
+
+/** Yahoo's row for a session with no prints: flat at the previous close, zero volume. */
+const isUntradedPlaceholder = (row: SourcedCandle): boolean =>
+  row.volume === 0 && row.open === row.high && row.open === row.low && row.open === row.close;
 
 const isPhaseModelSource = (row: SourcedCandle): boolean =>
   isRepairableYahooSource(row) || row.sourceProvider === 'alpaca_sip';
@@ -286,7 +305,8 @@ export const planDailyCandleRepairPreview = (
 
   const canonical = rows.map((row) => canonicalPhases.has(row.time % DAY_MS));
   const canonicalRows = rows.filter((_row, index) => canonical[index]);
-  const occupied = new Set(canonicalRows.map((row) => row.time));
+  const canonicalByTime = new Map(canonicalRows.map((row) => [row.time, row]));
+  const occupied = new Set(canonicalByTime.keys());
   const previousCanonical: Array<SourcedCandle | undefined> = [];
   const nextCanonical: Array<SourcedCandle | undefined> = [];
   const rekeyedByTime = new Map<number, SourcedCandle>();
@@ -349,7 +369,17 @@ export const planDailyCandleRepairPreview = (
     const occupiedTargets = occupiedTargetsFor(row);
 
     if (occupiedTargets.size === 1) {
+      const [target] = occupiedTargets;
+      const canonicalRow = canonicalByTime.get(target);
       plan.deleteTimes.push(row.time);
+      if (
+        row.volume > 0 &&
+        canonicalRow !== undefined &&
+        isRepairableYahooSource(canonicalRow) &&
+        isUntradedPlaceholder(canonicalRow)
+      ) {
+        queueRekey(row, target);
+      }
       continue;
     }
     if (occupiedTargets.size > 1) continue;
@@ -433,6 +463,7 @@ export const repairDailyCandles = async (
 export const selectDailyRepairKeys = async (
   db: Db,
   limit: number | null,
+  venue: Venue | null = null,
 ): Promise<DailySeriesKey[]> => {
   const result = await db.query(
     `with marked as (
@@ -441,7 +472,7 @@ export const selectDailyRepairKeys = async (
               lag(mod(time, $2::bigint)) over series as previous_phase,
               lead(mod(time, $2::bigint)) over series as next_phase
          from public.market_candles
-        where interval = '1d'
+        where interval = '1d' and ($4::text is null or venue = $4)
        window series as (partition by venue, symbol order by time)
      )
       select venue, symbol
@@ -456,7 +487,7 @@ export const selectDailyRepairKeys = async (
             )
       order by venue, symbol
       limit $1`,
-    [limit, DAY_MS, MINUTE_MS],
+    [limit, DAY_MS, MINUTE_MS, venue],
   );
 
   return result.rows.flatMap((row: Record<string, unknown>) => {
@@ -540,7 +571,7 @@ const main = async (): Promise<void> => {
 
   const db = createDb(config.databaseUrl, 2);
   try {
-    const keys = await selectDailyRepairKeys(db, options.limit);
+    const keys = await selectDailyRepairKeys(db, options.limit, options.venue);
     console.log(`[repair-daily] ${keys.length} series queued.`);
 
     if (options.dryRun) {
