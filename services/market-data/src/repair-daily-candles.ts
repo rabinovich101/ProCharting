@@ -295,15 +295,16 @@ const inferCanonicalPhases = (rows: readonly SourcedCandle[]): Set<number> | nul
  * Returns an empty plan when nothing is foreign, so a clean or too-short series is left
  * exactly as it is.
  *
- * A forex orphan is never re-keyed onto a weekday the series has never published a bar on
- * at that phase; it is deleted instead. FX ticks through the weekend while Yahoo keys bars
- * only at London midnight Monday to Friday (Sun-Thu 23:00Z under BST, Mon-Fri 00:00Z under
- * GMT, two years of history for every pair), so projecting a Sunday-evening tick lands on a
- * bar that does not exist (EURUSD=X 2026-09-20T21:45:07Z onto Saturday 23:00Z). The series'
- * own calendar decides rather than a fixed weekend: DX-Y.NYB sits in forex and does publish
- * Sunday bars. Commodities and bonds are left as they are: Yahoo keys their special days
- * off-phase for real (GC=F 2025-11-28 at 14:30Z), and the unpaired-phase rule above already
- * leaves every one of those series untouched.
+ * A forex orphan is deleted, never re-keyed. Yahoo keys FX bars only at London midnight
+ * Monday to Friday (Sun-Thu 23:00Z under BST, Mon-Fri 00:00Z under GMT, every pair over two
+ * years), and every forex orphan the lake held on 2026-09-28 -- 23 of them -- was a quote
+ * stamped between Friday's close and Monday's bar: a stale quote while FX was shut, or a
+ * Sunday-evening tick after the reopen. Projected, they became bars Yahoo never publishes
+ * (EURUSD=X 2026-09-20T21:45:07Z onto 2026-09-19T23:00Z, a London Sunday). A weekday quote
+ * row no longer becomes an orphan: `realignYahooDailyLiveQuote` keys the current session's at
+ * the period start and drops an earlier session's. Commodities and bonds keep the projection:
+ * Yahoo keys their special days off-phase for real (GC=F 2025-11-28 at 14:30Z), and the
+ * unpaired-phase rule above leaves every one of those series untouched.
  */
 export const planDailyCandleRepairPreview = (
   rows: readonly SourcedCandle[],
@@ -320,15 +321,6 @@ export const planDailyCandleRepairPreview = (
   const canonicalRows = rows.filter((_row, index) => canonical[index]);
   const canonicalByTime = new Map(canonicalRows.map((row) => [row.time, row]));
   const occupied = new Set(canonicalByTime.keys());
-  const publishedWeekdays = new Map<number, Set<number>>();
-  for (const row of canonicalRows) {
-    const phase = row.time % DAY_MS;
-    const weekdays = publishedWeekdays.get(phase) ?? new Set<number>();
-    weekdays.add(new Date(row.time).getUTCDay());
-    publishedWeekdays.set(phase, weekdays);
-  }
-  const isPublishedKey = (time: number): boolean =>
-    publishedWeekdays.get(time % DAY_MS)?.has(new Date(time).getUTCDay()) ?? false;
   const previousCanonical: Array<SourcedCandle | undefined> = [];
   const nextCanonical: Array<SourcedCandle | undefined> = [];
   const rekeyedByTime = new Map<number, SourcedCandle>();
@@ -422,7 +414,7 @@ export const planDailyCandleRepairPreview = (
     if (target <= before.time || target >= after.time) continue;
 
     plan.deleteTimes.push(row.time);
-    if (venue === 'forex' && !isPublishedKey(target)) continue;
+    if (venue === 'forex') continue;
     queueRekey(row, target);
   }
 

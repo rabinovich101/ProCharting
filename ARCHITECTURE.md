@@ -3180,13 +3180,17 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   `repair-daily` takes `--venue=V`, and a Yahoo twin that carries volume replaces its
   day's flat zero-volume Yahoo placeholder rather than being deleted: AFJKR 09-18's real
   price (Nasdaq: 0.1234 on 794 shares; the twin carried 09-11's 907) existed only in the
-  twin. A forex orphan is deleted rather than re-keyed onto a weekday its series has
-  never published at that phase (2026-09-29): FX ticks through the weekend while Yahoo keys
-  bars only at London midnight Monday to Friday — Sun–Thu 23:00Z under BST and Mon–Fri
-  00:00Z under GMT, for every pair over two years — so the nearer-neighbour projection had
-  planned 22 phantom Saturday/Sunday bars (EURUSD=X `2026-09-20T21:45:07Z` onto Saturday
-  23:00Z). The series' own calendar decides, not a fixed weekend: DX-Y.NYB sits in forex and
-  publishes Sunday bars. Commodities and bonds keep the projection; Yahoo keys their special
+  twin. A forex orphan is deleted, never re-keyed (2026-09-29). Yahoo keys FX bars only at
+  London midnight Monday to Friday — Sun–Thu 23:00Z under BST and Mon–Fri 00:00Z under GMT,
+  for every pair over two years — and all 23 forex orphans in the lake were quotes stamped
+  between Friday's close and Monday's bar (9 stale quotes while FX was shut, 14 Sunday-evening
+  ticks after the reopen). The nearer-neighbour projection had planned 22 of them onto Friday
+  and Saturday 23:00Z, London Saturday and Sunday, where Yahoo publishes nothing (EURUSD=X
+  `2026-09-20T21:45:07Z` onto `2026-09-19T23:00:00Z`). A weekday quote row can no longer become
+  an orphan now that ingest keys the current session's at the period start and drops an
+  earlier session's. A per-series weekday calendar was rejected: Yahoo's DX-Y.NYB Sunday keys
+  are null placeholders, but the lake holds one stray Sunday row that would have taught the
+  calendar a phantom Sunday. Commodities and bonds keep the projection; Yahoo keys their special
   days off-phase for real (GC=F 2025-11-28 at 14:30Z) and the unpaired-phase rule already
   leaves all 25 series untouched.
 

@@ -719,8 +719,9 @@ test('a winter forex Saturday tick is deleted at the 00:00Z phase too', () => {
   } satisfies DailyRepairPlan);
 });
 
-test('a forex orphan still re-keys onto a weekday its series publishes', () => {
-  // A Wednesday 14:18Z quote whose Wednesday bar (Tuesday 23:00Z) is missing is that session.
+test('a forex orphan is never re-keyed, even on a weekday', () => {
+  // Ingest now keys a weekday quote row at the period start, so one cannot become an orphan;
+  // a stray that did is deleted rather than guessed onto a key.
   const rows = forexSeries(EURUSD_SEPTEMBER).filter(
     (row) =>
       row.time !== Date.parse('2026-09-22T23:00:00Z') &&
@@ -735,30 +736,98 @@ test('a forex orphan still re-keys onto a weekday its series publishes', () => {
 
   assert.deepEqual(planDailyCandleRepair(series, 'forex'), {
     deleteTimes: [wednesdayQuote.time],
-    rekeyed: [{ ...wednesdayQuote, time: Date.parse('2026-09-22T23:00:00Z') }],
+    rekeyed: [],
   } satisfies DailyRepairPlan);
 });
 
-test('a forex series whose own calendar has Sunday bars keeps re-keying onto them', () => {
-  // DX-Y.NYB sits in forex, keys its bars at 04:00Z (New York midnight) and does publish
-  // Sunday ones. A Sunday-evening tick whose Sunday bar is missing belongs to that bar.
-  const days = [6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 20, 21, 22];
-  const rows: SourcedCandle[] = days.map((day) => ({
-    time: Date.UTC(2026, 8, day, 4),
-    open: 97.1,
-    high: 97.5,
-    low: 96.9,
-    close: 97.3,
+test('a DX-Y.NYB Sunday tick is deleted, not re-keyed beside its stray Sunday row', () => {
+  // DX-Y.NYB (forex venue) as the lake holds it: bars at 04:00Z (New York midnight), Monday to
+  // Friday, plus one stray Sunday row. Yahoo serves its Sunday keys only as null placeholders,
+  // so a Sunday-evening tick re-keyed onto 2026-09-27T04:00Z would be a new phantom.
+  const rows: SourcedCandle[] = (
+    [
+      [
+        '2026-09-15T04:00:00Z',
+        99.4800033569336,
+        99.6900024414062,
+        99.4800033569336,
+        99.6500015258789,
+      ],
+      [
+        '2026-09-16T04:00:00Z',
+        99.6999969482422,
+        100.349998474121,
+        99.5400009155273,
+        100.309997558594,
+      ],
+      [
+        '2026-09-17T04:00:00Z',
+        100.269996643066,
+        100.370002746582,
+        100.019996643066,
+        100.220001220703,
+      ],
+      [
+        '2026-09-18T04:00:00Z',
+        100.23999786377,
+        100.559997558594,
+        100.169998168945,
+        100.220001220703,
+      ],
+      [
+        '2026-09-20T04:00:00Z',
+        100.251998901367,
+        100.279998779297,
+        100.203002929688,
+        100.261001586914,
+      ],
+      ['2026-09-21T04:00:00Z', 100.25, 100.449996948242, 100.180000305176, 100.430000305176],
+      [
+        '2026-09-22T04:00:00Z',
+        100.419998168945,
+        100.699996948242,
+        100.309997558594,
+        100.599998474121,
+      ],
+      [
+        '2026-09-23T04:00:00Z',
+        100.559997558594,
+        101.230003356934,
+        100.540000915527,
+        101.099998474121,
+      ],
+      ['2026-09-24T04:00:00Z', 101.110000610352, 101.400001525879, 101, 101.290000915527],
+      [
+        '2026-09-25T04:00:00Z',
+        101.269996643066,
+        101.309997558594,
+        100.870002746582,
+        100.970001220703,
+      ],
+      [
+        '2026-09-28T04:00:00Z',
+        101.099998474121,
+        101.309997558594,
+        100.980003356934,
+        101.199996948242,
+      ],
+    ] satisfies ForexRow[]
+  ).map(([iso, open, high, low, close]) => ({
+    time: Date.parse(iso),
+    open,
+    high,
+    low,
+    close,
     volume: 0,
     sourceProvider: 'yahoo',
   }));
-  const sundayTick = { ...rows[0]!, time: Date.parse('2026-09-27T22:30:05Z'), close: 97.6 };
-  const after = { ...rows[0]!, time: Date.UTC(2026, 8, 28, 4) };
-  const series = [...rows, sundayTick, after].sort((left, right) => left.time - right.time);
+  const sundayTick = { ...rows[9]!, time: Date.parse('2026-09-27T22:30:05Z'), close: 101.12 };
+  const series = [...rows, sundayTick].sort((left, right) => left.time - right.time);
 
-  assert.deepEqual(planDailyCandleRepair(series, 'forex').rekeyed, [
-    { ...sundayTick, time: Date.parse('2026-09-27T04:00:00Z') },
-  ]);
+  assert.deepEqual(planDailyCandleRepair(series, 'forex'), {
+    deleteTimes: [sundayTick.time],
+    rekeyed: [],
+  } satisfies DailyRepairPlan);
 });
 
 test('repairDailyCandles only writes for series with work and survives a failure', async () => {

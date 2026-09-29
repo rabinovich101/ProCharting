@@ -431,18 +431,20 @@ Review the preview first: stock work should be deletes, plus re-keys only where 
 volume replaces its day's flat zero-volume placeholder. The last run should report
 `deleted=0`. The full-lake key query takes several minutes.
 
-Forex runs the same way with `--venue=forex`. FX ticks through the weekend while Yahoo keys bars
-only at London midnight Monday to Friday, so a forex orphan is deleted rather than re-keyed onto
-a weekday its series has never published at that phase; its preview should show deletes only.
+Forex runs the same way with `--venue=forex`. Yahoo keys FX bars only at London midnight Monday
+to Friday, and the forex orphans are quotes stamped between Friday's close and Monday's bar, so a
+forex orphan is deleted, never re-keyed; its preview should show deletes only (23 on 2026-09-28).
 
 ```sh
+c=$(docker ps -q --filter label=com.docker.compose.service=market-data \
+  --filter label=com.docker.compose.oneoff=False --filter status=running)
 docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=forex --dry-run
 docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=forex
 docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=forex --dry-run
 ```
 
-Commodities and bonds need nothing: Yahoo keys their special days off-phase for real, and the
-planner leaves every one of those series untouched.
+`repair-daily` changes nothing for commodities and bonds: Yahoo keys their special days
+off-phase for real, and the planner leaves every one of those series untouched.
 
 ## Run locally
 
