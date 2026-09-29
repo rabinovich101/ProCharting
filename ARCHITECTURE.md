@@ -3188,12 +3188,15 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   York weekend when Yahoo's `exchangeTimezoneName` is `America/New_York`, and
   `recoverFormingDailyCandle` skips a period that starts on one. Futures reopen at 18:00
   New York on Sunday for Monday's session, but Yahoo's `currentTradingPeriod.regular`
-  describes the New York calendar day until midnight (Sunday 04:00Z–Monday 03:59Z). Until
-  then Monday's forming row reached the Sunday 04:00Z key three ways. Yahoo keys it at the
-  period start in a multi-session window, which is the lake's. It keys it at the quote
-  clock in a single-session window, and the realign moved it to the period start. Where
-  Yahoo serves the Sunday slot as a null placeholder, the minute rebuild folded the
-  evening's bars onto it (DX-Y.NYB 09-20 is an exact fold of the 22:00–23:22Z minutes).
+  describes the New York calendar day until midnight. Observed on a weekday (2026-09-29):
+  04:00Z–03:59Z next day. On Sunday the start is proven by DX-Y.NYB's 09-20 row, an exact
+  fold of the 22:00–23:22Z minutes, which the minute rebuild keys only at the period start.
+  A Sunday-evening payload has not been captured yet. Until midnight, Monday's forming row
+  reached the Sunday 04:00Z key three ways. Yahoo keys it at the period start in a
+  multi-session window (the lake's), and at the quote clock in a single-session window,
+  which the realign then moved to the period start; both were observed on the weekday.
+  Where Yahoo serves the Sunday slot as a null placeholder, the minute rebuild folded the
+  evening's bars onto it. The fix covers all three whichever one Yahoo uses on Sunday.
   Production held 19 such rows in 16 series (13 commodities, 5 bonds, DX-Y.NYB), all dated
   09-20 or 09-27 and last written between 22:25Z Sunday and 03:18Z Monday. The Sunday row
   is Monday's session: CL=F's Sunday open 93.58 is Yahoo's Monday open. Yahoo keys that

@@ -15621,6 +15621,13 @@ publishes, proven per series.
       EURUSD's quote-clock weekend rows untouched.
 - [x] Settled 1W bars (weeks of 09-14 and 09-21) match Yahoo for GC, PA, DX, CL, ZN and PL; the
       Sunday rows did not leak into weekly bars.
+- [x] Hand-over path runs as shipped: `npm run build`, then the compiled
+      `dist/.../repair-weekend-daily-candles.js` (the Dockerfile copies all of `dist/`) plans 5,
+      applies 5 and then plans 0 on the throwaway Postgres. Series come from `market_series_revisions`
+      (a one-shot `market_candles` scan filtered on `interval` hit a 60s timeout in production).
+- [x] Futures outside the seed catalogue are stored under `stocks` (`lakeVenueForSymbol`); the only
+      one in production is ES=F, with no weekend rows. data-quality's `compareCandles` walks provider
+      candles only, so the rows left between deploy and cleanup raise no issue.
 - [ ] Weekday-evening capture (tonight, Tue 22:00Z-Wed 04:00Z, 5-minute payloads, 12 symbols).
 - [ ] A Sunday-evening capture (2026-10-04 22:00Z-10-05 04:00Z) is still to be taken.
 - [ ] Merged and deployed; then `repair-weekend-daily` dry run, `--apply`, dry run (`planned=0`).

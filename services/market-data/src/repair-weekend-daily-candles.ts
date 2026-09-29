@@ -181,21 +181,15 @@ export const parseWeekendRepairArgs = (argv: readonly string[]): WeekendRepairCl
 };
 
 /**
- * The venue's symbols, one primary-key probe each. A single scan filtered on `interval` reads
- * every intraday row of the venue and outran a 60s statement timeout in production.
+ * The venue's daily series, from the trigger-maintained inventory. One scan of
+ * `market_candles` filtered on `interval` reads every intraday row of the venue and outran a
+ * 60s statement timeout in production.
  */
-const selectVenueSymbols = async (db: Db, venue: Venue): Promise<string[]> => {
+const selectDailySymbols = async (db: Db, venue: Venue): Promise<string[]> => {
   const result = await db.query(
-    `with recursive series(symbol) as (
-        (select symbol from public.market_candles where venue = $1 order by symbol limit 1)
-        union all
-        select (select candle.symbol from public.market_candles candle
-                 where candle.venue = $1 and candle.symbol > series.symbol
-                 order by candle.symbol limit 1)
-          from series
-         where series.symbol is not null
-     )
-     select symbol from series where symbol is not null`,
+    `select symbol from public.market_series_revisions
+      where venue = $1 and interval = '1d'
+      order by symbol`,
     [venue],
   );
   return result.rows.map((row: Record<string, unknown>) => String(row.symbol));
@@ -296,7 +290,7 @@ const main = async (): Promise<void> => {
     const series: WeekendDailyRow[][] = [];
     let scanned = 0;
     for (const venue of options.venues) {
-      for (const symbol of await selectVenueSymbols(db, venue)) {
+      for (const symbol of await selectDailySymbols(db, venue)) {
         scanned += 1;
         const rows = await selectWeekendDailyRows(db, venue, symbol);
         if (rows.length > 0) series.push(rows);

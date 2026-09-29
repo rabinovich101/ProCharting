@@ -444,7 +444,9 @@ null placeholder), and Yahoo has valued rows on both sides of it. Each row is pr
 proof. Everything else is kept and printed with the reason.
 
 Deploy the ingest fix first, or the next Sunday evening mints the rows again. The default venues
-are indices, forex, commodities and bonds; `--venue=stocks` probes every stock symbol and is slow.
+are indices, forex, commodities and bonds. A future outside the seed catalogue is stored under
+`stocks` (ES=F, without weekend rows on 2026-09-29); `--venue=stocks` checks those too, one query
+per stock series (about 22,600).
 Without `--apply` the command only reads. With it, all planned rows go in one transaction.
 
 ```sh
