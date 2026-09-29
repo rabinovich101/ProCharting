@@ -270,7 +270,7 @@ Everything in `/issues` has a `kind`. What each one means:
 | `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. Clears only after that same action succeeds. |
 | `period_extreme_mismatch` | A settled week/month and its daily bars disagree on the high or low by more than 5%. | See [Wrong values, not missing ones](#wrong-values-not-missing-ones). `details.samples` names the period and the daily bar. |
 | `period_close_mismatch` | A settled period's close is more than 5% from its last daily close: two adjustment bases, or the last daily session is missing. | `details.samples[].sessions` below the period's trading days means a gap (see [A specific symbol has a gap](#a-specific-symbol-has-a-gap)); a steady ratio across many periods means two bases. |
-| `duplicate_daily_session` | Two daily rows for one New York session. | `npm --prefix services/market-data run repair-daily -- --dry-run`, then without `--dry-run`. |
+| `duplicate_daily_session` | Two daily rows for one New York session. | `repair-daily --venue=stocks`: dry run, apply, dry run again, exec'd in the running lake ([commands](../../services/market-data/README.md#repair-duplicate-daily-sessions)). |
 
 Issue keys are grouped by source, kind, venue and interval — one key covers many symbols, and
 `details.sampleSymbol` is an example rather than the whole set.

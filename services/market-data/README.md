@@ -408,6 +408,27 @@ calendar, audit, or database errors exit nonzero, as do concurrent-write conflic
 Completed batches remain committed if a later batch fails; rerun with a new audit path
 to inspect remaining rows. Repeating the repair does not delete already-removed rows.
 
+### Repair duplicate daily sessions
+
+`repair-daily` removes `1d` rows Yahoo keyed at its quote clock (`20:00:0xZ`) beside the
+session's real bar, the `duplicate_daily_session` issue in data-quality. The runtime image has
+no `src/`, so `npm run repair-daily` does not work there; exec the compiled file in the running
+lake from the VM. Pick the container by its compose label, and run it while no deploy is in
+flight: a deploy replaces the container and kills the exec. Each series commits on its own, so
+a rerun is safe.
+
+```sh
+c=$(docker ps -q --filter label=com.docker.compose.service=market-data --filter status=running)
+docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=stocks --dry-run
+docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=stocks
+docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=stocks --dry-run
+```
+
+Review the preview first: stock work should be deletes, plus re-keys only where a twin with
+volume replaces its day's flat zero-volume placeholder. The last run should report
+`deleted=0`. Keep `--venue=stocks`: the planner's forex orphan re-keys land on weekend keys
+Yahoo never publishes. The full-lake key query takes several minutes.
+
 ## Run locally
 
 Prereqs: the Supabase stack is installed and running
