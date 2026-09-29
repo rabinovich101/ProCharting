@@ -1004,6 +1004,36 @@ export const wasWindowFetchedRecentlyWithBars = async (
   return result.rowCount !== null && result.rowCount > 0;
 };
 
+/**
+ * Is this window's live claim still held by an owner that has not finished?
+ *
+ * Judged on the database clock with the same lease test `claimFetchWindow` applies, so the
+ * two cannot disagree about whether an owner is still alive. An expired lease reads as
+ * released: that owner is gone and will never complete it.
+ */
+export const isFetchWindowClaimHeld = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  provider: FetchProvider,
+  start: number,
+  end: number,
+): Promise<boolean> => {
+  const result = await db.query(
+    `select 1
+       from public.market_fetch_windows
+      where venue = $1 and symbol = $2 and interval = $3
+        and provider = $4
+        and window_start = $5 and window_end = $6
+        and claim_token is not null
+        and claim_expires_at > clock_timestamp()
+      limit 1`,
+    [venue, symbol, interval, provider, start, end],
+  );
+  return result.rowCount !== null && result.rowCount > 0;
+};
+
 /** Atomically claims a provider window for one live-refresh wall-clock bucket. */
 export const claimFetchWindow = async (
   db: Db,

@@ -4,6 +4,7 @@ import { config } from './config.ts';
 import {
   claimFetchWindow,
   completeFetchWindowClaim,
+  isFetchWindowClaimHeld,
   logFetchWindow,
   releaseFetchWindowClaim,
   selectLatestCandles,
@@ -282,6 +283,48 @@ const waitForClaimedBootstrap = async (
   );
 };
 
+/**
+ * Waits for the request that holds a populated series' tail claim to finish.
+ *
+ * A loser used to re-read the database at once, before the owner had written anything,
+ * and so answered with the very tail the owner was replacing -- during a session, the
+ * previous day's daily bar, scored `deferred` and served as confirmed. The chart opens a
+ * stock with an HTTP read and an SSE poll moments apart, so one of them routinely lost that
+ * way and painted the previous close before the other painted the current price.
+ * Waiting makes a deferred read as current as the refresh it deferred to. An owner that
+ * fails releases the claim, and a wait that times out, like one whose owner released,
+ * serves the stored rows exactly as before.
+ */
+const waitForClaimedTailRefresh = async (
+  db: Db,
+  request: LakeCandlesRequest,
+  claim: FetchClaimIdentity,
+): Promise<void> => {
+  const timeoutSignal = AbortSignal.timeout(config.liveTailFetchTimeoutMs);
+  const waitSignal = request.signal
+    ? AbortSignal.any([request.signal, timeoutSignal])
+    : timeoutSignal;
+
+  while (!waitSignal.aborted) {
+    const held = await isFetchWindowClaimHeld(
+      db,
+      request.venue,
+      request.symbol,
+      request.interval,
+      'yahoo',
+      claim.start,
+      claim.end,
+    );
+    if (!held) return;
+    try {
+      await delay(50, undefined, { signal: waitSignal });
+    } catch {
+      break;
+    }
+  }
+  request.signal?.throwIfAborted();
+};
+
 const boundsOf = (candles: readonly Candle[]): CandleBounds => ({
   count: candles.length,
   minTime: candles.length === 0 ? null : candles[0].time,
@@ -374,6 +417,11 @@ export const getLakeCandles = async (
         if (range.refreshTail && tailClaimToken === null) {
           if (initial.length === 0) {
             await waitForClaimedBootstrap(db, request, {
+              start: claimStart,
+              end: claimEnd,
+            });
+          } else {
+            await waitForClaimedTailRefresh(db, request, {
               start: claimStart,
               end: claimEnd,
             });

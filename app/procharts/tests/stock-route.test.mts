@@ -1113,6 +1113,108 @@ test('a delayed degraded read cannot replace a snapshot confirmed after that rea
   );
 });
 
+test('a cold full-size partial bootstrap waits for the repair instead of painting yesterday', async () => {
+  // The production shape behind a chart opening on the previous close: no Redis window,
+  // and a cache-only lake read with the full requested depth whose newest row is the
+  // previous session. Depth alone used to let it answer, so the pane painted yesterday's
+  // close and jumped when the stream delivered today's bar.
+  const yesterday = Date.parse('2026-09-28T13:30:00Z');
+  const today = Date.parse('2026-09-29T13:30:00Z');
+  const daily = (latest: number, close: number) =>
+    Array.from({ length: 300 }, (_, index) => [
+      latest - (299 - index) * 86_400_000,
+      14,
+      15,
+      13,
+      index === 299 ? close : 14,
+      100,
+    ]);
+  const stored = daily(yesterday, 14.14);
+  const repaired = daily(today, 13.74);
+  let releaseRepair!: (response: Response) => void;
+  const repair = new Promise<Response>((resolve) => {
+    releaseRepair = resolve;
+  });
+  const requests: URL[] = [];
+  const fetchMock = mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    return url.searchParams.get('partial') === 'true'
+      ? new Response(JSON.stringify(stored), { headers: { 'x-market-data-refresh': 'degraded' } })
+      : repair;
+  });
+  let settled = false;
+  const request = GET(
+    new Request(
+      'https://app.example.test/api/stocks?symbol=COLDDAILY&interval=1d&limit=300&partial=true',
+    ),
+  ).then((response) => {
+    settled = true;
+    return response;
+  });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(requests.length, 2, 'the full repair starts right after the cache-only read');
+    assert.equal(settled, false, "a full-depth window ending yesterday is not today's chart");
+    releaseRepair(
+      new Response(JSON.stringify(repaired), { headers: { 'x-market-data-refresh': 'fresh' } }),
+    );
+    const response = await request;
+    assert.deepEqual(await response.json(), repaired);
+    assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+    assert.equal(response.headers.get('x-candle-last-time-ms'), String(today));
+  } finally {
+    releaseRepair(
+      new Response(JSON.stringify(repaired), { headers: { 'x-market-data-refresh': 'fresh' } }),
+    );
+    await request;
+    await new Promise((resolve) => setImmediate(resolve));
+    fetchMock.mock.restore();
+  }
+});
+
+test('a cold full-size partial bootstrap still paints when its repair misses the grace', async () => {
+  const yesterday = Date.parse('2026-09-28T13:30:00Z');
+  const stored = Array.from({ length: 300 }, (_, index) => [
+    yesterday - (299 - index) * 86_400_000,
+    14,
+    15,
+    13,
+    14.14,
+    100,
+  ]);
+  let releaseRepair!: (response: Response) => void;
+  const repair = new Promise<Response>((resolve) => {
+    releaseRepair = resolve;
+  });
+  const fetchMock = mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) =>
+    new URL(String(input)).searchParams.get('partial') === 'true'
+      ? new Response(JSON.stringify(stored), { headers: { 'x-market-data-refresh': 'degraded' } })
+      : repair,
+  );
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const request = GET(
+      new Request(
+        'https://app.example.test/api/stocks?symbol=COLDSLOW&interval=1d&limit=300&partial=true',
+      ),
+    );
+    for (let tick = 0; tick < 5; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+    // A lake held past the grace (an opening-bell herd, a slow provider) must not hold the
+    // chart blank: the stored rows remain the answer, visibly unconfirmed.
+    mock.timers.tick(1_500);
+    const response = await request;
+    assert.deepEqual(await response.json(), stored);
+    assert.equal(response.headers.get('x-candle-confirmed'), 'false');
+    assert.equal(response.headers.get('x-market-data-refresh'), 'degraded');
+  } finally {
+    mock.timers.reset();
+    releaseRepair(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
+    await new Promise((resolve) => setImmediate(resolve));
+    fetchMock.mock.restore();
+  }
+});
+
 test('failed cold repair retains its degraded preview without inventing a zero cache age', async () => {
   const latestTime = Date.parse('2026-09-08T14:30:00Z');
   const stale = [[latestTime, 490, 500, 480, 490.79, 100]];

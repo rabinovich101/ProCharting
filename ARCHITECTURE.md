@@ -1,5 +1,34 @@
 # ProCharting Architecture
 
+## Stock charts open on the current price (2026-09-29)
+
+Opening a stock during the session painted the previous session's close first and moved to the
+current price 150-800 ms later. Measured in production: on a reload ZUMZ painted 14.14 (299 cached
+bars) at 250 ms and 13.66 at 575 ms; in a fresh browser, 20 of 24 sampled stocks nobody had open
+answered `partial=true` with yesterday as the newest bar (`cache: miss`, `refresh: degraded`). Three
+defects each produced the jump, so each was fixed where it lives:
+
+- **Browser cache.** The IndexedDB snapshot cache and its memory tier seeded panes on reload and on
+  symbol or timeframe switches. They stored only closed bars, so the seed always ended on an earlier
+  session. They are removed; see "There is no browser candle cache" under the chart data path.
+- **Opening read.** `/api/stocks?partial=true` for a series with no Redis window answered at once
+  with the lake's stored rows whenever there were at least `limit` of them. It now waits for the full
+  refresh within `STALE_SNAPSHOT_REFRESH_GRACE_MS`, the grace an aged snapshot already had.
+- **Claim race.** A lake `refreshTail` read that lost the per-series tail claim re-read the database
+  before the owner wrote today's bar, and was served as confirmed. It now waits for the owner.
+
+The inline candle preflight is no longer consumed by the default pane's aborted first request, so
+the saved series adopts it on a reload and the correct first paint arrives about 140 ms sooner.
+`restoreSavedChartLayout` keeps the bars and view of any pane whose symbol and timeframe the
+restored layout leaves unchanged while it reloads them. A signed-in device receives a newer layout
+saved on another device after its chart has painted, and rebuilding that pane empty blanked the plot
+(and, with the cache, repainted yesterday's close) until the reload answered.
+
+The fix spans both images. With only the app deployed, the route's graced wait still receives the
+lake's unwaited `deferred` rows. Verification: `tests/e2e/stock-first-paint.spec.ts` samples the
+legend every frame through a load, a switch away and back, a reload, and a newer account layout
+restoring over the same symbol.
+
 ## Migration replays read no candles (2026-09-26)
 
 `infra/supabase/scripts/supabase.sh` replays every pre-market-data migration whenever any of
@@ -2590,8 +2619,8 @@ pane changes. `CandleRequestPool` shares one abortable HTTP promise for duplicat
 cancelling one pane releases only its lease and aborts the underlying request only after the final
 consumer leaves. Each bootstrap also captures a per-series authority generation. A crypto/stock
 repair or canonical SSE replacement advances that generation before its React commit, so an older
-HTTP result can neither overwrite the pane nor re-persist deleted rows. Same-identity cache-first and
-transport-first races preserve the user's time range and manual price scale.
+HTTP result cannot overwrite the pane. Same-identity transport-first races preserve the user's time
+range and manual price scale.
 
 The chart's opening request no longer waits for hydration. Nothing could ask for OHLC until the
 bundle downloaded, hydrated, and ran the bootstrap effect -- measured at ~240 ms on localhost with a
@@ -2602,7 +2631,9 @@ first child of `<body>` replays it while the bundle is still downloading, parkin
 on `window.__procharting_candlePreflight`. The transport claims it on a byte-exact URL match, so a
 stale or mismatched preflight costs one unused request and falls through to a normal fetch rather
 than feeding a pane the wrong series; the claim is single-use, so a Strict-Mode replay or a second
-pane also takes the network path. Replaying a recorded URL rather than re-deriving one keeps venue
+pane also takes the network path. A request for a different URL does not consume it: on a reload
+the pane's default series loads once before the saved layout switches the pane, and letting that
+aborted request take the preflight sent the saved series' request a second time. Replaying a recorded URL rather than re-deriving one keeps venue
 routing, bar density and indicator warmup out of a dependency-free inline string. Only the request a
 cold pane opens with qualifies, declared by `openingLoad` on `MarketCandleRequest`: a repair asks for
 a handful of bars around the tail and is otherwise indistinguishable, so recording it would leave the
@@ -2622,55 +2653,30 @@ under a TTL we do not control, and responses remain `no-store` to the browser. F
 cached, and because Bybit reports application errors inside an HTTP 200 the cache takes an
 `isCacheable` predicate rather than trusting status alone.
 
-The browser starts IndexedDB and HTTP reads in parallel, so storage can win first paint but can never
-delay a completed network response. The browser snapshot cache is bounded to 24 identities and
-50,000 rows per identity in both its LRU memory layer and IndexedDB, expires after seven days, and is
-keyed by venue, normalized symbol, interval, session, adjustment policy, cache version, and schema
-generation. Browser schema generation 2 retires snapshots from the former SIP split-only
-adjustment policy after the split-and-spin-off history repair. This invalidation matters because
-stock reconnection confirms at most 1,000 bars and preserves older cached history; it can finish
-before the opening HTTP response. A reload must therefore miss the old generation instead of
-retaining an inflated historical prefix outside that confirmed tail.
-Only the settled prefix of a series is written: `selectSettledCandlePrefix` trims every row after
-`confirmedThrough`, so the forming bar — a reading of an interval still in progress — never reaches
-persistence. Storing it would repaint a frozen partial bar as the newest bar on the next cache-first
-load, with a close stale by up to the seven-day retention and a price scale autoscaled to that wrong
-value until the network response replaced it. All four persist call sites (initial bootstrap,
-expression confirmation, crypto repair, stock repair) pass `confirmedThrough` as the last closed bar,
-so the trim applies uniformly; a fully settled series is returned by reference and copies nothing.
-Persisted rows were canonical when written, but every read is forcibly reclassified as
-`display-only`: it clears `candlesConfirmed`/`confirmedThrough`, reports `connecting`, and cannot
-drive alerts. Alert evaluation requires an explicitly confirmed pane and at least two candles.
-Overlapping cold IndexedDB reads may finish after a parallel network write (including React
-Strict-Mode effect replay). A miss rechecks the memory layer, and invalid-record cleanup re-reads
-inside one serialized read/write transaction before deleting, so it cannot remove a newer
-canonical snapshot. When the network replaces a cache-first paint for the same generation, the
-time anchor, zoom, and manual price range are preserved instead of resetting under the user.
-
-That parallel read still could not carry a *switch*. `candleSnapshotCache.get` is asynchronous even
-when the answer is already in the memory tier, and React has committed and painted the emptied pane
-long before a microtask resolves -- the pane therefore went completely blank on every symbol and
-interval change, measured at 283 ms and 517 ms in the 2026-09-01 recording, with no axes, no frame
-and no series. `peek` answers the bounded L1 alone, synchronously, so `openPaneSeries` can commit the
-new symbol *with bars already in it*: one updater sets the symbol, the cached settled prefix, and
-that series' own default view range, and no frame is ever painted empty. `put` and `get` both
-populate L1 through `remember`, so anything read once this session seeds instantly, which is what
-flipping through a watchlist is. A series never seen still commits empty and lands on the pane's
-loading skeleton, and `seededPaneSeriesRef` hands the load effect the same `cachedApplied` state its
-own asynchronous read would have produced, so the network response preserves the viewport rather
-than resetting it. The seed is display-only: `candlesConfirmed` stays false, so the response replaces
-those rows wholesale instead of merging with them.
+There is no browser candle cache. Until 2026-09-29 an IndexedDB snapshot cache
+(`features/chart/lib/candle-snapshot-cache.ts`) painted a pane on reload, and its synchronous memory
+tier painted it on a symbol or timeframe switch, before the network answered. It stored only the
+settled prefix (`selectSettledCandlePrefix`), so the forming bar was never in it, and a daily bar only
+counts as closed 24 hours after its open. During a session every seed therefore ended on an earlier
+session, sometimes two back, and the pane showed that close as the price until the response
+replaced it. A seed can be correct only when no newer bar can exist, and the browser holds no trading
+calendar to know that. The seeds, the persistence calls and the module were removed. A pane now
+commits empty on a switch and shows its loading skeleton until the opening response lands. A mount
+effect deletes the orphaned `procharting-candle-snapshots` database. Two things were lost: the
+instant repaint of a series read earlier in the session, and the last saved chart as a fallback when
+the opening request fails; that load now shows its error state.
 
 **A series tail is not a live price.** Everything outside the plot -- the watchlist row, the symbol
 header, the document title -- overlays `liveLastBySymbol` onto its polled quote, because the price
 line draws off the socket while quotes come from a REST poll and the two would otherwise disagree
-inside one viewport. But a pane holds a settled-only tail far more often than it looks: every
-cache-seeded switch does, and so does every server answer under `x-candle-cache: stale`. Publishing
+inside one viewport. But a pane can hold a settled-only tail: every
+unconfirmed server answer under `x-candle-cache: stale` does, and until 2026-09-29 so did every
+cache-seeded switch. Publishing
 that bar's close as the price is what the 2026-09-01 recording caught twice -- `470.07` was STRL's
 2026-08-31 daily close shown as the price during the 2026-09-01 session, and `470.52`, which appeared
 on the 1D -> 1W switch, was the close of the last *settled* week. `selectOpenBarClose` gates the
 overlay on the tail bar's interval still being open. It asks the calendar (`getCandleCloseTime`)
-rather than the settled horizon, which is the distinction from `selectFormingCandle`: a cache-seeded
+rather than the settled horizon, which is the distinction from `selectFormingCandle`: an unconfirmed
 pane has no horizon at all, so horizon-based logic reads its last closed bar as the forming one,
 while a closed interval is closed whichever authority -- or none -- delivered the row.
 
@@ -2774,13 +2780,17 @@ for `x-market-data-refresh` while emitting the true state on `x-market-data-tail
 this route does not read yet -- so a delisted symbol's complete-but-ended series still arrives
 confirmed. `docs/findings-delisted-symbols-confirmed-fresh.md` argues that is the correct answer
 for such a series, and that withholding confirmation would be the regression: it disables alert
-evaluation, suppresses the IndexedDB write and pins the pane degraded. The open half is the live
+evaluation and pins the pane degraded. The open half is the live
 symbol whose upstream went transiently dark, which is indistinguishable from a delisted one without
 `symbol_directory` -- app-side follow-up, not a recency test in this route. A pane's `openingLoad` adds an
 explicit `partial=true` contract through `/api/stocks` to the lake. If Redis has any canonical rows,
 the route may paint that undersized window immediately; if only Postgres has rows, the lake returns
-its initial read before filling a missing head or tail. Both paths remain degraded and unconfirmed
-and start one full refresh in the background. Partial lake rows are not written into the shared
+its initial read before filling a missing head or tail. Those rows end wherever the series was last
+refreshed, which for a symbol nobody opened today is the previous session, so the route waits for the
+full refresh it starts: without limit for an undersized read, and for a full-size one only within
+`STALE_SNAPSHOT_REFRESH_GRACE_MS`, after which the stored rows remain the answer. Both paths remain
+degraded and unconfirmed when they answer from stored rows, and start one full refresh in the
+background. Partial lake rows are not written into the shared
 server snapshot: a delayed partial read therefore cannot overwrite a newer confirmed tail. Partial
 and full refreshes use different in-process keys so a quick read cannot impersonate full coverage;
 the full key still coalesces with the pane's `confirm=true` repair. Confirmation and historical
@@ -2816,10 +2826,10 @@ only after confirmation. Stream errors, degraded statuses, and connection errors
 immediately.
 
 Synthetic ratio panes propagate the authority of both legs. A confirmed latest-N ratio window
-replaces its proven suffix, so timestamps removed from either canonical leg cannot survive from a
-browser snapshot. When both confirmed legs derive no overlap, the result is an authoritative empty
-tombstone that clears pane history and IndexedDB; degraded no-overlap still preserves the old ratio
-as display-only data.
+replaces its proven suffix, so timestamps removed from either canonical leg cannot survive in the
+pane. When both confirmed legs derive no overlap, the result is an authoritative empty
+tombstone that clears pane history; degraded no-overlap still preserves the old ratio as
+display-only data.
 
 Crypto uses one coordinator only for venues with active subscriptions. It diffs subscriptions on a
 healthy socket; waits for a matching positive provider acknowledgement or first valid subscribed
@@ -2963,6 +2973,15 @@ reason to bypass the canonical lake.
   `/api/stocks` read for a charted symbol routinely loses the claim, and while
   both verdicts shared one token the dark-upstream signal was drowned in that
   contention. A deferral outranks the empty reading when a request produces both.
+  A deferred read of a populated series waits for the claim's owner before it re-reads:
+  while `isFetchWindowClaimHeld` reports an unexpired owner it polls every 50 ms, bounded
+  by `liveTailFetchTimeoutMs` and the request signal. It used to re-read at once, before
+  the owner had written anything, so during a session it answered with the previous day's
+  bar the owner was replacing, scored `deferred` and served as `confirmed: true`. The
+  chart's HTTP opening read and its SSE poll routinely race for the same bucket, so one of
+  them lost that way and the chart painted yesterday's close before the other painted
+  today's. An owner that fails releases the claim, and a wait that times out serves the
+  stored rows as before.
   The tail correction window always spans the stored maximum, so an empty answer
   cannot mean "market closed" -- only that upstream no longer serves the series
   (a delisted symbol answers this way permanently, and its stored rows remain the
@@ -2980,8 +2999,8 @@ reason to bypass the canonical lake.
   last real one. An unrecognized verdict still counts as proven, matching the collapse
   above -- an app that does not know a token must not brand a series stale. The rows
   are still served, still persisted and still reported `confirmed: true`: withholding
-  any of those disables alert evaluation and suppresses IndexedDB persistence for every
-  Yahoo venue, and an ended series is genuinely complete. Nothing infers a symbol's
+  any of those disables alert evaluation for every Yahoo venue, and an ended series is
+  genuinely complete. Nothing infers a symbol's
   status from the verdict -- see docs/findings-delisted-symbols-confirmed-fresh.md for
   why that classification was evaluated and rejected, and why separating a delisted
   symbol from one whose upstream went dark would need `symbol_directory`, which the

@@ -8,6 +8,7 @@ import {
   findRecentEmptyWindowCoveringEnd,
   getIngestionState,
   healthCheck,
+  isFetchWindowClaimHeld,
   logFetchWindow,
   releaseFetchWindowClaim,
   selectBestCoveredCandleTime,
@@ -692,6 +693,28 @@ test('stale owners cannot complete or release a replacement live-tail lease', as
   assert.doesNotMatch(calls[4]!, /delete from/);
   assert.match(calls[6]!, /set claim_token = null,[\s\S]*claim_bucket_start = null/);
   assert.doesNotMatch(calls[6]!, /delete from/);
+});
+
+test('a live claim reads as held only for an unexpired owner of that exact window', async () => {
+  const calls: Array<{ text: string; values: unknown[] }> = [];
+  const rowCounts = [1, 0];
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      calls.push({ text, values });
+      return { rowCount: rowCounts.shift() ?? 0, rows: [] };
+    },
+  } as unknown as Db;
+
+  assert.equal(await isFetchWindowClaimHeld(db, 'stocks', 'UI', '1d', 'yahoo', 0, 0), true);
+  assert.equal(await isFetchWindowClaimHeld(db, 'stocks', 'UI', '1d', 'yahoo', 0, 0), false);
+
+  assert.deepEqual(calls[0]!.values, ['stocks', 'UI', '1d', 'yahoo', 0, 0]);
+  assert.match(calls[0]!.text, /window_start = \$5 and window_end = \$6/);
+  assert.match(calls[0]!.text, /claim_token is not null/);
+  // The lease is judged on the database clock, the same test `claimFetchWindow` uses to
+  // decide an owner is gone, so a waiter never outlives an owner the claim has given up on.
+  assert.match(calls[0]!.text, /claim_expires_at > clock_timestamp\(\)/);
+  assert.doesNotMatch(calls[0]!.text, /\bnow\(\)/);
 });
 
 test('readiness verifies market-data and durable backtest schema', async () => {

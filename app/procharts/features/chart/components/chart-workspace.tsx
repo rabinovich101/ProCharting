@@ -284,12 +284,6 @@ import {
   type CryptoWebSocketCoordinator,
   type CryptoWebSocketVenue,
 } from '@/features/chart/lib/crypto-websocket-coordinator';
-import {
-  candleSnapshotCache,
-  createCandleSnapshotIdentity,
-  selectSettledCandlePrefix,
-  type CandleSnapshotIdentity,
-} from '@/features/chart/lib/candle-snapshot-cache';
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { formatChartDocumentTitle } from '@/features/chart/lib/document-title';
 import {
@@ -942,8 +936,6 @@ interface PaneCandleLoad {
   generation: number;
   authorityGeneration: number;
   controller: AbortController;
-  cachedApplied: boolean;
-  networkApplied: boolean;
 }
 
 interface CryptoSeriesRepair {
@@ -2302,40 +2294,6 @@ const cloneChartPaneState = (source: ChartPaneState): ChartPaneState => ({
   pointerArea: 'outside',
 });
 
-const createPaneCandleSnapshotIdentity = (
-  symbol: string,
-  timeframe: string,
-): CandleSnapshotIdentity =>
-  createCandleSnapshotIdentity({
-    venue: getSymbolVenue(symbol),
-    symbol,
-    interval: timeframe,
-  });
-
-/**
- * The cached series a pane can paint with immediately, or `[]` when memory has none.
- *
- * Read synchronously so a symbol or timeframe switch can commit *with bars in it*.
- * The asynchronous `candleSnapshotCache.get` in the load effect cannot do that job:
- * React has committed and painted the emptied pane long before even an L1 hit
- * resolves, which is the 283 ms and 517 ms of blank plot in the 2026-09-01
- * recording.
- *
- * These rows are the settled prefix and carry no authority. The load effect still
- * fetches and still confirms, and `selectOpenBarClose` keeps this tail out of
- * the live price.
- */
-const peekCachedPaneCandles = (symbol: string, timeframe: string): Candle[] => {
-  try {
-    return (
-      candleSnapshotCache.peek(createPaneCandleSnapshotIdentity(symbol, timeframe))?.candles ?? []
-    );
-  } catch {
-    // A venue with no snapshot identity simply starts the pane empty.
-    return [];
-  }
-};
-
 const paneCandleSeriesKey = (symbol: string, timeframe: string) =>
   `${getSymbolVenue(symbol)}\u0000${stripExchangePrefix(symbol).toUpperCase()}\u0000${timeframe}`;
 
@@ -3196,15 +3154,6 @@ function ChartWorkspaceContent() {
   const historyBackfillRef = useRef<Map<string, HistoryBackfillState>>(new Map());
   const paneCandleLoadsRef = useRef<Map<number, PaneCandleLoad>>(new Map());
   const paneCandleLoadGenerationRef = useRef(0);
-  /**
-   * Per pane, the load signature `openPaneSeries` seeded from the snapshot tier.
-   *
-   * The load effect reads it to start that load as already-displaying, exactly as
-   * if its own asynchronous cache read had won the race — so the network response
-   * carries the viewport over instead of resetting it. Keyed by signature rather
-   * than a bare flag so a later refresh of the same series is not mistaken for it.
-   */
-  const seededPaneSeriesRef = useRef<Map<number, string>>(new Map());
   const [candleSeriesAuthorityTracker] = useState(() => createCandleSeriesAuthorityTracker());
   const candleRequestPoolRef = useRef(new CandleRequestPool<MarketCandleBatch>());
   const chartBoundsRefs = useRef<ChartInteractionBounds[]>([createDefaultChartBounds()]);
@@ -5362,7 +5311,7 @@ function ChartWorkspaceContent() {
 
         if (!appearance && !symbolChanged) return pane;
 
-        const restored = symbolChanged ? openPaneSeries(pane, paneIndex, { symbol }) : pane;
+        const restored = symbolChanged ? openPaneSeries(pane, { symbol }) : pane;
 
         return appearance
           ? { ...restored, priceScaleAppearance: { ...appearance } }
@@ -6821,75 +6770,30 @@ function ChartWorkspaceContent() {
   /**
    * The state a pane commits when its symbol or timeframe changes.
    *
-   * The pane used to commit `candles: []` and stay blank until the network
-   * answered — a third to half a second of nothing on the switches in the
-   * 2026-09-01 recording. Seeding from the synchronous snapshot tier removes the
-   * empty frame entirely for any series already read this session, which is what
-   * flipping through a watchlist is. A series never seen still commits empty, and
-   * lands on the pane's loading skeleton.
-   *
-   * The seed is display-only: `candlesConfirmed` stays false, so the load effect's
-   * response replaces these rows wholesale rather than merging with them.
+   * It commits empty and shows the loading skeleton until the load effect's response
+   * lands. It used to paint the snapshot cache's copy of the series first, but that copy
+   * held only closed bars, so during a session its newest bar was always an earlier one:
+   * the pane showed that close as the price, then jumped to the current bar.
    */
   const openPaneSeries = (
     pane: ChartPaneState,
-    paneIndex: number,
     next: { symbol?: string; timeframe?: string },
-  ): ChartPaneState => {
-    const symbol = next.symbol ?? pane.symbol;
-    const timeframe = next.timeframe ?? pane.timeframe;
-    const candles = peekCachedPaneCandles(symbol, timeframe);
-    const seeded = candles.length > 0;
-    if (seeded) {
-      seededPaneSeriesRef.current.set(
-        paneIndex,
-        paneCandleLoadSignature(symbol, timeframe, pane.refreshNonce),
-      );
-    } else {
-      seededPaneSeriesRef.current.delete(paneIndex);
-    }
-
-    return {
-      ...pane,
-      symbol,
-      timeframe,
-      candles,
-      candlesConfirmed: false,
-      confirmedThrough: null,
-      loading: !seeded,
-      error: null,
-      mousePos: null,
-      lockedPriceToBarRatio: null,
-      manualPriceRange: null,
-      // A seeded pane draws immediately, so its view has to be the new series'
-      // own default; the outgoing symbol's range indexes a different array.
-      ...(seeded
-        ? {
-            feedStatus: 'connecting' as const,
-            viewRange: createResetViewRange(candles.length, paneIndex),
-          }
-        : null),
-    };
-  };
+  ): ChartPaneState => ({
+    ...pane,
+    symbol: next.symbol ?? pane.symbol,
+    timeframe: next.timeframe ?? pane.timeframe,
+    candles: [],
+    candlesConfirmed: false,
+    confirmedThrough: null,
+    loading: true,
+    error: null,
+    mousePos: null,
+    lockedPriceToBarRatio: null,
+    manualPriceRange: null,
+  });
 
   const updatePaneState = (paneIndex: number, updater: (pane: ChartPaneState) => ChartPaneState) => {
     setChartPanes((current) => current.map((pane, index) => (index === paneIndex ? updater(pane) : pane)));
-  };
-
-  /** Only the settled prefix is history; the forming bar stays live-only. */
-  const persistCanonicalPaneSnapshot = (
-    symbol: string,
-    timeframe: string,
-    candles: readonly Candle[],
-    confirmedThrough: number | null,
-  ) => {
-    const settled = selectSettledCandlePrefix(candles, confirmedThrough);
-    if (settled.length === 0 || confirmedThrough === null) return;
-    void candleSnapshotCache.put(createPaneCandleSnapshotIdentity(symbol, timeframe), {
-      candles: settled,
-      confirmedAt: Date.now(),
-      confirmedThrough,
-    });
   };
 
   const getPaneHoverState = (paneIndex: number) =>
@@ -8223,6 +8127,16 @@ function ChartWorkspaceContent() {
   }, [paneCount, selectedLayoutId]);
 
   useEffect(() => {
+    // The retired browser candle snapshot cache kept up to 24 series in IndexedDB. Nothing
+    // reads it any more, so drop the database rather than leave it on every device.
+    try {
+      window.indexedDB?.deleteDatabase('procharting-candle-snapshots');
+    } catch {
+      // Storage can be unavailable (private mode, blocked site data): nothing to remove.
+    }
+  }, []);
+
+  useEffect(() => {
     // One limit per series, not per pane: panes sharing a symbol and timeframe must agree
     // or the request-pool key splits and each pays its own round-trip. The widest pane's
     // requirement is a superset of the others'.
@@ -8251,22 +8165,14 @@ function ChartWorkspaceContent() {
       previousLoad?.controller.abort();
 
       const controller = new AbortController();
-      // A pane seeded by `openPaneSeries` is already showing a cached series, so
-      // this load starts where the asynchronous cache read below would have left
-      // it — and the response preserves the viewport rather than resetting it.
-      const seededFromCache = seededPaneSeriesRef.current.get(index) === signature;
-      seededPaneSeriesRef.current.delete(index);
       const load: PaneCandleLoad = {
         signature,
         requestLimit,
         generation: ++paneCandleLoadGenerationRef.current,
         authorityGeneration: candleSeriesAuthorityTracker.capture(seriesKey),
         controller,
-        cachedApplied: seededFromCache,
-        networkApplied: false,
       };
       paneCandleLoadsRef.current.set(index, load);
-      const identity = createPaneCandleSnapshotIdentity(requestPane.symbol, requestPane.timeframe);
       const isCurrentLoad = () =>
         !controller.signal.aborted &&
         paneCandleLoadsRef.current.get(index) === load &&
@@ -8287,42 +8193,6 @@ function ChartWorkspaceContent() {
           : pane
       );
 
-      // IndexedDB and the network start together. The cache usually wins first paint,
-      // but a slow storage backend can never hold up an already-finished response.
-      void candleSnapshotCache.get(identity).then((snapshot) => {
-        if (!snapshot || snapshot.candles.length === 0 || !isCurrentLoad() || load.networkApplied) {
-          return;
-        }
-        setChartPanes((current) =>
-          current.map((pane, paneIndex) => {
-            if (
-              paneIndex !== index ||
-              pane.symbol !== requestPane.symbol ||
-              pane.timeframe !== requestPane.timeframe ||
-              pane.refreshNonce !== requestPane.refreshNonce ||
-              pane.candles.length > 0 ||
-              !isCurrentLoad() ||
-              load.networkApplied
-            ) {
-              return pane;
-            }
-            load.cachedApplied = true;
-            return {
-              ...pane,
-              candles: snapshot.candles,
-              candlesConfirmed: false,
-              confirmedThrough: null,
-              loading: false,
-              error: null,
-              feedStatus: 'connecting',
-              lockedPriceToBarRatio: null,
-              manualPriceRange: null,
-              viewRange: createResetViewRange(snapshot.candles.length, paneIndex),
-            };
-          }),
-        );
-      });
-
       const fetchData = async () => {
         try {
           const batch = await candleRequestPoolRef.current.acquire(
@@ -8338,7 +8208,6 @@ function ChartWorkspaceContent() {
               }),
           );
           if (!isCurrentLoad()) return;
-          load.networkApplied = true;
           const formattedCandles = mergeOrderedCandleSeries([], batch.candles, {
             maximumLength: MAX_CANDLE_SERIES_LENGTH,
           }).candles;
@@ -8384,7 +8253,7 @@ function ChartWorkspaceContent() {
               const preserveSameIdentityViewport =
                 candles.length > 0 &&
                 pane.candles.length > 0 &&
-                (liveMerge !== null || load.cachedApplied || isConfirmedDerivedSeries);
+                (liveMerge !== null || isConfirmedDerivedSeries);
               return {
                 ...pane,
                 candles,
@@ -8411,27 +8280,6 @@ function ChartWorkspaceContent() {
               };
             }),
           );
-          if (batch.confirmed) {
-            if (formattedCandles.length === 0) {
-              const currentPane = livePaneStatesRef.current[loadPaneIndex];
-              const hasNewerConfirmedCandles =
-                currentPane?.symbol === requestPane.symbol &&
-                currentPane.timeframe === requestPane.timeframe &&
-                currentPane.candlesConfirmed &&
-                currentPane.candles.length > 0;
-              if (isConfirmedDerivedSeries || !hasNewerConfirmedCandles) {
-                void candleSnapshotCache.delete(identity);
-              }
-            } else {
-              persistCanonicalPaneSnapshot(
-                requestPane.symbol,
-                requestPane.timeframe,
-                formattedCandles,
-                confirmedThrough,
-              );
-            }
-          }
-
           // Synthetic panes have no transport of their own. If a stock leg was
           // served cache-first, explicitly join the server's shared tail refresh
           // so the ratio can progress from display-only to authoritative.
@@ -8496,7 +8344,6 @@ function ChartWorkspaceContent() {
                       : pane,
                   ),
                 );
-                if (isCurrentLoad()) void candleSnapshotCache.delete(identity);
                 return;
               }
               const confirmationThrough = getLastClosedCandleTime(
@@ -8536,12 +8383,6 @@ function ChartWorkspaceContent() {
                   };
                 }),
               );
-              persistCanonicalPaneSnapshot(
-                requestPane.symbol,
-                requestPane.timeframe,
-                confirmedCandles,
-                confirmationThrough,
-              );
             } catch (confirmationError) {
               if (isAbortError(confirmationError) || !isCurrentLoad()) return;
               updatePaneState(loadPaneIndex, (pane) =>
@@ -8576,7 +8417,7 @@ function ChartWorkspaceContent() {
                       confirmedThrough: null,
                       feedStatus: pane.candles.length > 0 ? 'degraded' : 'offline',
                       error:
-                        pane.candles.length > 0 || load.cachedApplied
+                        pane.candles.length > 0
                           ? null
                           : fetchError instanceof Error
                             ? fetchError.message
@@ -9039,14 +8880,10 @@ function ChartWorkspaceContent() {
       candleSeriesAuthorityTracker.advance(repair.seriesKey);
       cryptoRepairsRef.current.retire(repair);
       let resetHistory = false;
-      let snapshotResult: ReturnType<typeof mergeCryptoRepairForPane> | null = null;
       for (const [paneIndex, pane] of livePaneStatesRef.current.entries()) {
         if (paneCandleSeriesKey(pane.symbol, pane.timeframe) !== repair.seriesKey) continue;
         const result = mergeCryptoRepairForPane(pane, paneIndex, repair, repairCandles);
         resetHistory ||= result.replaceLatestWindow;
-        if (!snapshotResult || result.candles.length > snapshotResult.candles.length) {
-          snapshotResult = result;
-        }
       }
 
       if (resetHistory) {
@@ -9054,15 +8891,6 @@ function ChartWorkspaceContent() {
           `${repair.subscription.symbol}|${repair.subscription.timeframe}`,
         );
       }
-      if (snapshotResult) {
-        persistCanonicalPaneSnapshot(
-          repair.subscription.symbol,
-          repair.subscription.timeframe,
-          snapshotResult.candles,
-          snapshotResult.confirmedThrough,
-        );
-      }
-
       setChartPanes((current) =>
         current.map((pane, paneIndex) => {
           if (paneCandleSeriesKey(pane.symbol, pane.timeframe) !== repair.seriesKey) return pane;
@@ -9610,12 +9438,6 @@ function ChartWorkspaceContent() {
                 : pane,
             ),
           );
-          void candleSnapshotCache.delete(
-            createPaneCandleSnapshotIdentity(
-              repair.paneSymbol,
-              repair.subscription.timeframe,
-            ),
-          );
           return;
         }
         const confirmedThrough = getLastClosedCandleTime(
@@ -9676,12 +9498,6 @@ function ChartWorkspaceContent() {
               ),
             };
           }),
-        );
-        persistCanonicalPaneSnapshot(
-          repair.paneSymbol,
-          repair.subscription.timeframe,
-          reconciledCandles,
-          confirmedThrough,
         );
       } catch (repairError) {
         if (isAbortError(repairError) && !isCurrentRepair()) return;
@@ -9960,11 +9776,6 @@ function ChartWorkspaceContent() {
           candleSeriesAuthorityTracker.advance(
             paneCandleSeriesKey(paneSymbol, payload.timeframe!),
           );
-          if (authoritativeReplaceFrom === 1 && bars.length === 0) {
-            void candleSnapshotCache.delete(
-              createPaneCandleSnapshotIdentity(paneSymbol, payload.timeframe!),
-            );
-          }
         }
       }
       if (!isLegacyBar) {
@@ -14625,7 +14436,7 @@ function ChartWorkspaceContent() {
       setChartPanes((current) =>
         current.map((pane, index) =>
           shouldChangeSymbol(pane, index)
-            ? openPaneSeries(pane, index, { symbol: resolvedSymbol })
+            ? openPaneSeries(pane, { symbol: resolvedSymbol })
             : pane,
         ),
       );
@@ -14696,7 +14507,7 @@ function ChartWorkspaceContent() {
     setChartPanes((current) =>
       current.map((pane, index) =>
         layoutSync.interval || index === activePaneIndex
-          ? openPaneSeries(pane, index, { timeframe: nextTimeframe })
+          ? openPaneSeries(pane, { timeframe: nextTimeframe })
           : pane
       )
     );
@@ -14969,9 +14780,30 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
   const layoutOption = getLayoutOptionById(layout.selectedLayoutId);
   const paneSnapshots = layout.panes.length > 0 ? layout.panes : [createSavedPaneSnapshot(createChartPaneState())];
   const restoreNonce = Date.now();
-    const restoredPanes = Array.from({ length: layoutOption.cells.length }, (_unused, index) =>
-      createChartPaneStateFromSnapshot(paneSnapshots[index] ?? paneSnapshots[0], restoreNonce)
-    );
+    // A pane already showing the restored series keeps its bars and view while the restore
+    // reloads it. A layout saved later on another device restores over a chart that has
+    // just painted the same symbol, and rebuilding that pane empty blanked the plot until
+    // the reload answered.
+    const currentPanes = livePaneStatesRef.current;
+    const restoredPanes = Array.from({ length: layoutOption.cells.length }, (_unused, index) => {
+      const restored = createChartPaneStateFromSnapshot(
+        paneSnapshots[index] ?? paneSnapshots[0],
+        restoreNonce,
+      );
+      const current = currentPanes[index];
+      return current &&
+        current.candles.length > 0 &&
+        current.symbol === restored.symbol &&
+        current.timeframe === restored.timeframe
+        ? {
+            ...restored,
+            candles: current.candles,
+            loading: false,
+            feedStatus: current.feedStatus,
+            viewRange: current.viewRange,
+          }
+        : restored;
+    });
 
     paneHoverStatesRef.current = Array.from({ length: layoutOption.cells.length }, createPaneHoverState);
     requestLegendRender();

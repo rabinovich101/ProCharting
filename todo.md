@@ -15790,3 +15790,58 @@ apply; the planner never plans work for them. #553 (futures Sunday bars) covers 
 **Still to watch.** The first nightly sweep on the new image (21:30Z, starts ~23:30Z) should add
 no quote-clock key for AEAQW, AFJKR, BHAVR or MFICL, and data-quality's `duplicate_daily_session`
 should stay closed.
+
+# Stock charts open on the current price (2026-09-29)
+
+## Ask
+
+Opening AAOI or any other stock, especially on another device such as the phone, briefly shows
+yesterday's price and then jumps to the current one. The chart must show the current price
+from the first paint, without a jump.
+
+## Checklist
+
+- [x] Reproduce in production (phone viewport and desktop, during the session): reload paints the
+      IndexedDB copy (ZUMZ 14.14, 299 bars) at 250 ms, then 13.66 at 575 ms; fresh browser, cold
+      stock: ZUMZ 14.14 then 13.74, WEYS 47.14 then 47.63.
+- [x] Map every path that paints a price before the current tail (read-only workflow: lake, route,
+      client, sessions, tests and mobile, plus a completeness critic).
+- [x] Lake: a tail read that loses the claim waits for the owner before re-reading
+      (`waitForClaimedTailRefresh`, `isFetchWindowClaimHeld`).
+- [x] Route: a cold full-size `partial=true` read waits for the full refresh within the grace.
+- [x] Client: remove the browser candle snapshot cache (both seeds, all writes, the module); delete
+      the orphaned IndexedDB database on mount.
+- [x] Preflight: a mismatched opening request no longer consumes the saved series' preflight.
+- [x] Layout restore (the other-device path): a pane whose series the restored layout keeps holds
+      its bars and view while it reloads, instead of blanking (measured locally: 56 ms blank
+      after the current price had shown, with an instant mocked network).
+- [x] Tests: lake (claim loser serves the owner's bar), route (waits; still paints after the grace),
+      preflight (reload order), e2e `stock-first-paint.spec.ts` (per-frame legend sampling), and the
+      rewritten reload case in `candle-long-idle.spec.ts`, plus the restore case. Each new
+      assertion fails on the pre-fix code.
+- [x] ARCHITECTURE.md and the chart verification map updated.
+- [ ] Deploy both images and re-probe untouched stocks in production before 21:30Z.
+
+## Review
+
+**Three defects, one symptom.** (1) The browser cache kept only closed bars, and a daily bar
+counts as closed 24 hours after it opens, so every seed during a session ended on an earlier
+session. It painted on reload and on every switch back to a series read earlier in the session.
+(2) For a stock with no Redis window, the `partial=true` opening read returned the lake's stored
+rows at once whenever there were at least `limit` of them. Nothing refreshes a series nobody
+watches, so those rows ended yesterday. (3) The lake's per-series tail claim admits one upstream
+fetch per 10 s bucket. A loser re-read the database before the owner wrote, scored `deferred`,
+and `deferred` is served as `confirmed: true`. The page's own SSE poll and HTTP reads race for
+that claim.
+
+**What changed for users.** A reload or a symbol switch shows the loading skeleton until the
+opening response lands, instead of an old copy of the chart. A load whose request fails shows
+its error state instead of the last saved chart. When the lake is slower than the 1.5 s grace,
+the opening read still answers from stored rows, unconfirmed. In that degraded case the jump can
+still happen.
+
+**Verification.** Lake suite 530 pass / 0 fail. App unit suite exit 0. Twelve chart and stock
+e2e specs: 104 pass. `stock-first-paint` and the reload case fail on a detached HEAD worktree and
+pass here. `candle-long-idle`'s "duplicate panes share bootstrap work" fails identically on HEAD
+(3 opening requests against a limit of 2, because a two-pane layout restore refetches after the
+preflight was adopted). It is pre-existing and not touched by this change.

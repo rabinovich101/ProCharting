@@ -35,6 +35,9 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-search-recents`: the dialog opens on an empty query listing the last 20 symbols picked
   in it, newest first, filtered by the category tab, and the list survives a reload.
 - `chart-feed`: show partial candles, confirmation, and recoverable data errors honestly.
+- `chart-first-paint`: the first price a stock pane paints is the current one, on a first load, on a
+  switch back to a series read earlier, and on a reload. A pane with no response yet shows the
+  loading skeleton, never a stored copy of the series.
 - `chart-stale`: mark a pane whose feed has stopped vouching for it while its newest bar's
   interval has closed, and clear the mark when the feed resumes.
 - `chart-history-paging`: pull older bars when the view reaches the oldest loaded one, and
@@ -79,6 +82,18 @@ account and mocks candles, saved layouts, quotes, and live transports.
   `watchlist-add-symbol.spec.ts` checks that a watchlist add also lands first in the list.
 - **Feed:** follow the suite's partial/confirmation case. Require the OHLC legend,
   disappearance of `.chart-overlay`, and the status `Feed live` after confirmation.
+- **First paint:** run `tests/e2e/stock-first-paint.spec.ts`. It pins the clock inside a session
+  (today's daily bar is forming) and records the legend close every animation frame through a
+  load, a switch away and back, and a reload, holding the switched-back and reloaded responses.
+  Its second case answers the account layout fetch late with a newer layout naming the same
+  symbol; the legend must never leave today's close while the restore reloads.
+  Require `Loading market data` and `data-candle-count="0"` while held, and every recorded close
+  equal to today's. Retrying assertions cannot catch this defect: the wrong price stood for a few
+  hundred milliseconds. The server half is not reachable from mocked specs; prove it live with a
+  plain `fetch` of `/api/stocks?symbol=<untouched stock>&interval=1d&limit=300&partial=true` during
+  the session: `X-Candle-Last-Time-Ms` must be today's 13:30Z (EDT). Use stocks nobody has opened
+  that day; one request warms a symbol. The probe only discriminates before 21:30Z: the nightly
+  tail job then writes the day's bar for every stock, so stored rows alone already end on today.
 - **Stale:** run `tests/e2e/pane-stale.spec.ts`. It installs Playwright's fake clock before
   boot, stubs `/api/stocks` with a two-day-old daily tail and `x-candle-confirmed: true`, and
   pushes relay `status` events into the mocked EventSource. Require the legend chip

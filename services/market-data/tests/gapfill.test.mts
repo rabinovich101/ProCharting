@@ -825,6 +825,13 @@ test('a populated live series keeps one stable claim after its cached maximum ad
         // losing request's deferral is vouched for and stays `deferred`.
         return { rowCount: 1, rows: [{ '?column?': 1 }] };
       }
+      if (
+        text.includes('from public.market_fetch_windows') &&
+        text.includes('claim_expires_at >')
+      ) {
+        // The first request already completed this bucket: nothing is in flight to wait for.
+        return { rowCount: 0, rows: [] };
+      }
       throw new Error(`Unexpected query in stable-tail-claim test: ${text}`);
     },
   } as unknown as Db;
@@ -1843,6 +1850,16 @@ test('a live tail that loses its claim is deferred, not fresh and not unverified
   const cached = [
     { time: candleTime, open: 100, high: 101, low: 99, close: 100.5, volume: 250_000 },
   ];
+  // The bar the claim holder is fetching while this request waits: today's session.
+  const ownerCandle = {
+    time: Date.UTC(2026, 8, 17, 13, 30),
+    open: 100.5,
+    high: 104,
+    low: 100,
+    close: 103.25,
+    volume: 410_000,
+  };
+  let heldChecks = 0;
   let upstreamRequests = 0;
 
   Date.now = () => now;
@@ -1869,6 +1886,18 @@ test('a live tail that loses its claim is deferred, not fresh and not unverified
         receiptReads.push(values);
         return { rowCount: 1, rows: [{ '?column?': 1 }] };
       }
+      if (
+        text.includes('from public.market_fetch_windows') &&
+        text.includes('claim_expires_at >')
+      ) {
+        // The owner is still fetching on the first two looks, then writes today's bar and
+        // completes the claim, exactly the order `getLakeCandles` itself uses.
+        heldChecks += 1;
+        assert.deepEqual(values, ['stocks', 'UI', '1d', 'yahoo', 0, 0]);
+        if (heldChecks < 3) return { rowCount: 1, rows: [{ '?column?': 1 }] };
+        if (!cached.includes(ownerCandle)) cached.push(ownerCandle);
+        return { rowCount: 0, rows: [] };
+      }
       throw new Error(`Unexpected query in lost-claim test: ${text}`);
     },
   } as unknown as Db;
@@ -1890,7 +1919,10 @@ test('a live tail that loses its claim is deferred, not fresh and not unverified
     // that token useless: the claim bucket is capped at 10s and the chart's SSE relay
     // polls on exactly that period, so a charted symbol lands here routinely.
     assert.equal(result.refresh, 'deferred');
-    assert.deepEqual(result.candles, cached);
+    // It waited for the holder instead of re-reading at once, so it serves the bar the
+    // holder wrote rather than the previous session the holder was replacing.
+    assert.equal(heldChecks, 3);
+    assert.deepEqual(result.candles, [ownerCandle]);
     // The deferral was checked against the populated series' stable claim, (0, 0), with
     // a bars-only predicate, inside three tail-refresh buckets.
     assert.equal(receiptReads.length, 1);
@@ -1938,6 +1970,13 @@ test('a deferred tail nobody has obtained a bar for lately is fresh-unverified',
       if (text.includes('from public.market_fetch_windows') && text.includes('bars > 0')) {
         // The winner completed the bucket -- with nothing. Bars, not completions: the
         // plain recency check has no `bars` predicate and would read this as a fetch.
+        return { rowCount: 0, rows: [] };
+      }
+      if (
+        text.includes('from public.market_fetch_windows') &&
+        text.includes('claim_expires_at >')
+      ) {
+        // ...and has already finished, so there is no holder left to wait for.
         return { rowCount: 0, rows: [] };
       }
       throw new Error(`Unexpected query in unvouched-deferral test: ${text}`);
