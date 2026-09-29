@@ -268,6 +268,9 @@ Everything in `/issues` has a `kind`. What each one means:
 | `scanner_settings_invalid` | A registry row's signature disagrees with its options. | The next scan rewrites it. Persistent = look at `scanner_trendline_settings` / `scanner_volume_zone_settings` by hand. |
 | `scanner_fundamentals_stale` | Fundamentals older than the threshold. | Fundamentals worker in the scanner service, not here. |
 | `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. Clears only after that same action succeeds. |
+| `period_extreme_mismatch` | A settled week/month and its daily bars disagree on the high or low by more than 5%. | See [Wrong values, not missing ones](#wrong-values-not-missing-ones). `details.samples` names the period and the daily bar. |
+| `period_close_mismatch` | A settled period's close is more than 5% from its last daily close: two adjustment bases, or the last daily session is missing. | `details.samples[].sessions` below the period's trading days means a gap (see [A specific symbol has a gap](#a-specific-symbol-has-a-gap)); a steady ratio across many periods means two bases. |
+| `duplicate_daily_session` | Two daily rows for one New York session. | `npm --prefix services/market-data run repair-daily -- --dry-run`, then without `--dry-run`. |
 
 Issue keys are grouped by source, kind, venue and interval — one key covers many symbols, and
 `details.sampleSymbol` is an example rather than the whole set.
@@ -356,6 +359,25 @@ DATA_QUALITY_UNSUSPECTED_FLOOR_MS=21600000   # 6h instead of 24h
 
 That trades provider budget back for detection latency. Raising
 `DATA_QUALITY_UNSUSPECTED_DEFER_MS` does the opposite.
+
+**A candle that "does not exist on TradingView"** (a daily wick far outside the session, as SPY
+2026-02-02 had at 69.005) is usually a print Alpaca's SIP daily bar kept. The audit refuses it when
+Yahoo and SIP's own 30-minute bars both miss it, but only when it reaches that window. To repair
+named symbols now, inside the market-data container (the image holds only the compiled `dist/`,
+and its environment already carries `DATABASE_URL` and the Alpaca keys):
+
+```bash
+node dist/services/market-data/src/repair-candle-adjustments.js --symbols=SPY,IVW --intervals=1d
+node dist/services/market-data/src/repair-candle-adjustments.js --symbols=SPY,IVW --intervals=1d --apply --audit-file=/tmp/sip-daily-repair.jsonl
+```
+
+The first is a dry run printing the planned replacements. It compares every stored SIP daily row
+of those symbols, so read it before `--apply`: a refused print is a low-only or high-only change;
+anything else is an Alpaca restatement to understand first. From a source checkout the same
+command is `npm run repair-adjustments -- ...`. A `period_extreme_mismatch` that survives
+it is one the guard could not prove: look for `provider_disagreement` in the logs. `confirmed`
+means SIP's intraday bars carry the print as well (NYSE 2023-01-24 busted opening trades, SNDL
+2021-02-11), and no automatic rule prefers Yahoo there.
 
 ## Turning things off
 

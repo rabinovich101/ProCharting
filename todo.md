@@ -15306,3 +15306,182 @@ APP, STRL), HTTP `/api/stocks`, a signed-out headless 1D chart, the user's Brave
 - The 1D open during the first 15 minutes is still Yahoo's pre-handover minute (137.67 vs 138.08); no free source has the opening
   print before 09:45.
 - `fresh` still means "the provider answered", not "the tail is current" (fix 2), and the running minute is still never stored (fix 3).
+
+# 2026-09-28 — SPY 1D 2026-02-02 low 69.005: refuse SIP daily bad prints, audit against independent references
+
+Alpaca's SIP `1Day` bar for SPY 2026-02-02 reports `l: 69.005`; Alpaca's own 30-minute bars for that
+session bottom at 689.425 and Yahoo/TradingView show 689.42. The lake ranks `alpaca_sip` above Yahoo,
+so the settled SIP row replaced Yahoo's correct one, and the data-quality auditor fetches through the
+same path, so it compared the bad row with itself and reported `healthy`. A 13.2M-bar census of the
+universe found the same defect on IVW, MRK, VZ, NVDA, TSLA, UBS, KODK, DHY, ZJYL.
+
+## Checklist
+- [x] Ingest guard: a settled SIP daily high/low is refused only when Yahoo (rescaled by the close ratio)
+      AND SIP's own regular-session 30Min bars (with the bar's open/close) both fail to reach it by 1%;
+      the refused extreme is clamped to SIP's regular-session reach (`services/market-data/src/upstream/stocks.ts`)
+- [x] Apply the guard on both 1d paths: live merge (Yahoo already fetched) and settled SIP-only fetch (fetch Yahoo)
+- [x] Carry unresolved disagreements (Yahoo disputes, SIP intraday confirms) out of the fetch result
+- [x] Data-quality: report provider disagreements and cross-interval containment (1d vs 1w/1M) from the audit
+- [x] Repair path for stored bad rows: the audit's same-source revision, or `repair-adjustments --intervals=1d` (production run pending deploy)
+- [x] Unit tests from real fixtures (must refuse: SPY, IVW, MRK, VZ, NVDA, TSLA, UBS, KODK; must keep: NFLX 2025-01-21,
+      ICLN, CBOE, CTNT closing print, SNDL, WOK, PAVS, OCG)
+- [x] Postgres-backed audit test; full market-data and data-quality suites; type checks
+- [x] Browser verification of the SPY 1D chart after repair (local lake on this code)
+- [x] Adversarial review of the diff (4 lenses, each finding verified) and fixes
+- [x] ARCHITECTURE.md, market-data/data-quality READMEs, runbook, verify-procharting feature map
+- [ ] Commit, push, PR, merge, clean up
+
+## Review
+
+**Root cause.** Alpaca's SIP `1Day` bar for SPY 2026-02-02 reports `l: 69.005` (all three adjustment modes); its own 30Min
+bars for that session bottom at 689.425 (681.94 pre-market) and Yahoo/TradingView show 689.42. The lake ranks `alpaca_sip`
+above Yahoo, so once the session settled the SIP row replaced Yahoo's. 1h/4h (built from SIP 30Min) and 1W/1M (Yahoo) were
+always correct. The data-quality audit fetches through the same path, so it compared the bad row with itself: `healthy`.
+
+**Measured before coding.**
+- Census of 13,202,337 SIP daily bars (12,531 symbols, 2020-07-27 onward): 15,970 with an extreme >20% outside
+  open/close/vwap; almost all real (warrants, meme days). Compared with Yahoo: 31 disputes at 10%.
+- SIP daily vs its own 30Min regular-session reach, 200 random symbols x 75,520 sessions: 72 outside by any amount, and on
+  all 69 with Yahoo data Yahoo sided with the SIP daily value (NFLX 2025-01-21 high 91.64, ICLN, CBOE auction prints). So
+  the intraday reach alone would delete real prints; Yahoo alone is poor on thin names (single-print rows).
+- SIP vs Yahoo extreme disagreement after close-ratio rescaling: 31 of 69,581 sessions >1%, 2 >2%, 0 >5%.
+- Rule adopted: refuse only when BOTH miss by >1%. Refuted with real providers: SPY 2026-02-02, IVW 2023-11-09, MRK
+  2021-06-11, VZ 2026-01-08, NVDA 2024-06-10, TSLA 2021-03-01 and 03-04, UBS 2022-08-30, KODK 2020-07-28, DHY 2026-04-30,
+  ATMP 2022-07-14. Kept: NFLX, ICLN, CBOE, WOK, PAVS, OCG, CTNT (150x basis), and "confirmed" SNDL 2021-02-11, T 2023-01-24.
+- Stored in production today and needing repair: SPY, IVW, VZ, NVDA, UBS, KODK, DHY, ATMP (MRK and TSLA hold Yahoo rows).
+
+**Changed.**
+- `services/market-data/src/upstream/stocks.ts`: `findSipDailyExtremeClaims`, `resolveSipDailyExtremeClaims`,
+  `verifySipDailyCandles` (30Min request only for Yahoo-disputed sessions, cached per process under the SIP close; an
+  empty answer is not cached). Wired into the live 1d merge and the settled SIP-only path. Best effort: with Yahoo
+  unreadable SIP passes unchecked (degraded); a session whose 30Min request fails is served from Yahoo's whole row in
+  both paths; a live deadline during the check keeps Yahoo's result. The settled path asks Yahoo alongside SIP and its
+  fallback reuses that answer. `StockCandleFetchResult.disputes`.
+- `services/market-data/src/db.ts`: `unclampedSipDaily` -- the upsert skips a same-source SIP daily update whose open,
+  close and volume are unchanged and whose extremes are only wider, so an unchecked refetch cannot restore a refused print.
+- `services/market-data/src/repair-candle-adjustments.ts`: `--intervals=1d`; the planner treats a widening-only fetch
+  as unchanged for the same reason.
+- `services/data-quality/src/candle-audit.ts`: `details.sipDailyDisputes`; `holdsMergedCandle` accepts a clamped
+  stored SIP daily row; worker logs `provider_disagreement`.
+- `services/data-quality/src/lake-consistency.ts` + worker/config (`DATA_QUALITY_CONSISTENCY_AUDIT_MS`, daily):
+  provider-free sweep, `period_extreme_mismatch`, `period_close_mismatch`, `duplicate_daily_session`, one issue per series
+  and kind. A period counts only when the daily history covers it and has a later session; keys read one hour later; a
+  pass holds a one-hour lease and books the cadence only when it completes.
+
+**Adversarial review (4 lenses, 19 findings, each verified).** Fixed: the first version failed closed, so a Yahoo hang
+turned a settled 1D page into a 502, a failed reference was requested twice, and the live 1d fetch threw when Yahoo was
+down; a live deadline during the check dropped Yahoo's forming bar; an empty 30Min answer was cached; a withheld session
+left a hole backfill stepped past; Yahoo missing a session let the unchecked print overwrite a repaired row (now the
+upsert invariant); the consistency sweep put a thin symbol's last-trade month key into the next month (+12h), read a
+missing daily session as a price defect, and booked its 24h lease up front. Tests added for the live withheld merge, the
+pre-2020 branch, per-test cache isolation, and the sweep's guards; mutations of the live merge, the pre-2020 branch,
+the cache key, the settled/first-session guards, the +1h shift and the upsert invariant each fail the suites.
+Documented, not fixed: a bad print that is itself the bar's open or close is not refused (the sweep reports it).
+
+**Verified.**
+- market-data `npm test` 478 pass / 7 skipped; data-quality `npm test` 103 pass / 0 skipped against a throwaway Postgres 17
+  holding all five test databases; `tsc --noEmit` and `npm run build` clean for both.
+- Postgres 17 audit: a stored SPY 69.005 row is repaired to 689.425 (`repaired`, `refuted`); with Yahoo 503 the audit
+  is `unresolved` (degraded) and the row stays 689.425; with Yahoo missing the session it is `healthy` and the row stays;
+  with the 30Min request 503 Yahoo's row cannot replace the stored SIP row and it stays; a healthy re-run is a no-op.
+- Real providers after the rework: same refusals (SPY, IVW, MRK, VZ, NVDA, TSLA x2, UBS, KODK), SNDL/T kept as
+  `confirmed`, NFLX/ACONW/AAPL clean, nothing degraded, a six-year AAPL window in 0.6 s.
+- Consistency SQL on real production 1d/1w/1M dumps of 53 symbols (189k rows): 591 ms with statistics; found SPY, IVW,
+  NVDA, UBS, VZ, CVX, XLE, UVXY, the 2023-01-24 cluster (T, WMT, XOM, UNH, LLY, PLTR, NIO), AMC's 1.63x basis, and a
+  2026-09-08 duplicate daily row on 33 of 53 symbols.
+- Browser, twice (before and after the review fixes), local lake on this code + Postgres, app on :3100, SPY 1D: before,
+  "Mon 2 Feb '26 O 689.58 H 696.93 L 69.01 C 695.41" with the scale collapsed to 50-700; `repair-adjustments
+  --symbols=SPY --intervals=1d --apply` replaced exactly that row (low only) and a second run changed nothing; after
+  reload "L 689.43", scale 630-700, `/api/stocks` 200, `x-candle-confirmed: true`, `refresh: fresh`, no low under
+  481.80 in 420 bars. Writing the unchecked 69.005 bar through the real upsert changed 0 rows; a restatement with a new
+  volume still applied. Failed requests only `/api/indicators` (Supabase blanked) and `/api/finnhub/profile` (no key).
+
+**Not done / open.**
+- Production repair runs after deploy: `npm run repair-adjustments -- --symbols=SPY,IVW,VZ,NVDA,UBS,KODK,DHY,ATMP
+  --intervals=1d` (dry run, then `--apply --audit-file=...`). The audit history lane reaches the rest over time.
+- Policy decision for the user: SIP-confirmed disputes (NYSE 2023-01-24 busted opening prints kept by Alpaca, SNDL, T) are
+  reported, not repaired. Yahoo volume equals SIP volume on all of them, which separates them from thin names where Yahoo is
+  the poorer source (BRFH, DXF, PTN: Yahoo volume ~0), but not from PW, RDGT, TCRT, UAMY, TMCWW whose correct side is unknown.
+- Follow-ups spawned: duplicate 20:00Z daily rows (2026-09-08, 2026-09-14); Yahoo 1W/1M bars that no daily supports
+  (XLE/UVXY 2024-09, Labor Day phantom opens, CVX 2021-06) and AMC's basis split.
+- Displayed low is 689.43 (SIP reach 689.425) vs TradingView 689.42.
+# 2026-09-28 — Stock 1W/1M disagree with 1D: rebuild settled weeks and months from the lake's SIP daily bars
+
+The lake-consistency sweep (`services/data-quality/src/lake-consistency.ts`, branch
+`claude/spy-candle-discrepancy-feb-2026-ab4668`) reported settled stock 1w/1M bars that their own 1d
+rows contradict: XLE 1w 2024-09-02 o=h=90.94 against daily highs of 44.96, UVXY 1w/1M 2024-09 low 22.77
+against daily lows of 112.15+, SPY/QQQ/IWM Labor Day week opening at the prior Thursday's close, CVX
+1w 2021-06-14 low 96.31 against daily lows of 102.91+, and every AMC 2020 week closing 1.63x its last
+daily close.
+
+## Checklist
+- [x] Check what Yahoo serves now for each period (`query2 .../v8/finance/chart?interval=1wk|1mo|1d`)
+- [x] Decide per class: refetch or rebuild from the lake's dailies
+- [x] Rebuild settled 1w/1M from verified SIP daily bars in `fetchYahooCandles`
+      (`rebuildSettledPeriodCandles`, `rebuildSettledPeriodsFromSip` in `services/market-data/src/upstream/stocks.ts`)
+- [x] Tests from real values (`services/market-data/tests/settled-period-rebuild.test.mts`) and the SIP-ranked
+      write in `services/data-quality/tests/candle-audit-postgres.test.mts`
+- [x] Multi-lens adversarial review (35 agents); fix the surviving findings
+- [x] ARCHITECTURE.md, market-data README, verify-procharting feature maps (chart, data-quality)
+- [ ] Live end-to-end against real Alpaca: blocked here (the classifier refused a local lake run with the
+      project's Alpaca pair); check after deploy with the chart.md recipe
+- [x] Rebase onto main after the SIP bad-print guard landed as #548 (now best effort: its degraded and
+      withheld-served-from-Yahoo results still rebuild nothing); request-order assertion relaxed
+- [ ] Commit, push, PR, merge, clean up
+
+## Review
+
+**What Yahoo serves (2026-09-28).** Every reported period is still wrong at the source, so a refetch fixes
+none of them. Three classes:
+- Yahoo's period bar is wrong while its daily bars are right: SPY, QQQ, IWM, XLE, UVXY week of 2024-09-02
+  and month of 2024-09 open at the 2024-08-29 close, unadjusted for later splits (XLE 90.94 = 2 x 45.47,
+  UVXY 22.77 = 113.85 / 5 — the same Labor Day row, not a reverse split inside the period). A Monday-anchored
+  scan since 2020-06 found no other bad period for those ETFs; AAPL, MSFT, CVX, AMC, TSLA, NVDA, ^GSPC are
+  clean against Yahoo's own dailies.
+- Yahoo's daily bar is wrong and its period inherits it: CVX 2021-06-17 low 96.31 (SIP 105.6225).
+- Different adjustment bases: AMC Yahoo = 1.632 x SIP (SIP adjusts for the 2022 APE distribution). The lake's
+  1D itself steps at the seam (Yahoo 40.00 on 2020-07-24, SIP 24.63 on 2020-07-27).
+- Side finding: Yahoo anchors `1wk` rows to another weekday when period1 falls on/near Jan 1 (a 2020-01-01
+  start gives Wednesday weeks). Stored production SPY keys near 2015/2019/2020 are Mondays.
+
+**Change.** For a New York listing with Alpaca access, `fetchYahooCandles` (1w/1M) fetches the settled periods'
+daily bars through `fetchStockCandlesWithProvider(symbol, '1d')` — the request the lake's settled 1d rows come
+from, including the SIP bad-print check — and replaces each settled period with their aggregate, keyed at New York
+midnight and ranked `alpaca_sip`. Kept on Yahoo's bar: periods before 2020-07-27, July 2020 (straddles the SIP
+start), the forming period, periods holding a disputed SIP session, symbols Alpaca does not carry, non-New-York
+listings. Every 1w/1M writer (gapfill, backfill, audit, repairs) goes through this path, so the data-quality
+audit's history mode repairs stored history after deploy; nothing was written to production here.
+
+**Review findings fixed** (workflow `wf_1ef1c0ef-053`, 12 of 15 findings survived two skeptics each):
+- The daily request ended at the next period's midnight, which the SIP leg counts as unsettled until 06:45 UTC,
+  so for ~2-3h after every New York rollover all periods came back as Yahoo (non-degraded) and audits of
+  rebuilt series went unresolved. It now ends at 15:00 UTC on each period's last date.
+- NYSE's busted 2023-01-24 opens (LLY 384.44/302.14, MCD, T, VZ, WMT) are "confirmed" by SIP's own 30-minute
+  bars, so the rebuild would have copied them into correct Yahoo weeks/months. Periods holding any SIP/Yahoo
+  dispute keep Yahoo's bar.
+- The SIP leg shared the caller's 8s live-tail deadline, so a slow Alpaca discarded Yahoo's forming bar. It has
+  its own 4s deadline; a timeout returns Yahoo rows marked degraded.
+- Each fix is pinned: reverting it makes its test fail (mutation-checked).
+
+**Second review round** (workflow `wf_874667ab-ff2` on the rebased code, 4 of 4 findings upheld):
+- A period with a session SIP has no bar for (a thin name's untraded day, which Yahoo publishes as a flat
+  zero-volume row and the lake's 1D keeps) was rebuilt from the traded days only. The SIP check's Yahoo
+  reference rows now come back as `referenceCandles`, and a period with a reference session SIP lacks keeps
+  Yahoo's bar. (Production's SUMAU 06-29 row reads a clean 10.09, not Yahoo's float32, so SIP may carry
+  these zero-volume bars; the rule holds either way.)
+- Yahoo's whole-cent quotes made sub-dollar names dispute on rounding (MSN 2025-07-15 SIP 0.3654 vs 0.37), so
+  73 of MSN's 323 weeks never rebuilt. A dispute now counts only beyond the 1% tolerance plus a cent.
+- The fixed 4s leg deadline ignored what the Yahoo request had already spent (a slow Yahoo then a slow SIP
+  still lost the forming week) and starved backfill's 12s requests. The leg now gets the caller's
+  `timeoutMs` less what has elapsed and half a second, and is not started with under a second left.
+- `AbortSignal.timeout` needs an integer; the first budget version passed a `performance.now()` float, caught
+  by the tests.
+- All six rules mutation-checked again (each revert fails its test).
+
+**Accepted, documented.** AMC's 1W/1M now show the same 2020-07-27 basis step as 1D, and July 2020 keeps Yahoo's
+bar. Weekly/monthly volume becomes the SIP daily sum. Cost: three more upstream requests per 1W/1M live-tail poll
+and per 1w/1M audit (not cached, to keep the fix simple; follow-up task). During an Alpaca outage 1W/1M tails are
+marked degraded, as 1D and intraday already are. Refuted: thin-name flat rows (they are SIP's own bars).
+
+**Tests.** market-data 499 pass, data-quality 64 pass, Postgres-backed audit test 28/28 on a disposable
+postgres:17 container, both packages type-check.

@@ -664,6 +664,136 @@ The inventory bootstrap seeds `revision` 0, which is what an absent row and ever
 `/status` reports the measured sweep age per mode and interval — how long ago the least recently checked series was verified, and null while any series there has never been reached — because the configured recheck interval is a floor on re-examination rather than a cadence the universe can hold. The service exposes private liveness, schema/progress health, status, issue history, and Prometheus metrics on port 8095. JSON logs and database events retain bounded diagnostics. An optional deployment secret enables grouped GitHub issues with deduplication, updates, recovery closure and recurrence reopening; tokens never reach the browser. VM and Kubernetes release paths deploy and validate this worker. Sweep cadence depends on provider capacity and catalogue size; minimum recheck intervals are not whole-market freshness guarantees. Operational limits, configuration, and rollback instructions are in `services/data-quality/README.md`, and the diagnostic procedure for a reported gap or a scanner readiness message is in `docs/runbooks/data-quality.md`.
 
 
+## SIP daily bad prints and cross-interval checks (2026-09-28)
+
+SPY's 1D candle for 2026-02-02 showed a low of 69.005; the session traded above 689 (Yahoo and
+TradingView 689.42). The value is Alpaca's: its SIP `1Day` bar reports `l: 69.005` while its own
+30-minute bars bottom at 689.425. The upsert ranks `alpaca_sip` above Yahoo, so once the session
+settled that bar replaced Yahoo's correct row. The data-quality audit fetched through the same path
+and compared the bad row with itself, so it reported `healthy` for eight months.
+
+A census of 13.2M SIP daily bars (12,531 symbols since 2020-07-27) found the same shape on IVW
+2023-11-09, MRK 2021-06-11, VZ 2026-01-08, NVDA 2024-06-10 (high), TSLA 2021-03-01/04 (highs),
+UBS 2022-08-30, KODK 2020-07-28, DHY 2026-04-30 and ZJYL 2023-12-18. Neither reference works alone:
+
+- SIP daily extremes outside the 30-minute bars are mostly real. In 200 random symbols, 69 of
+  75,520 sessions had one, and Yahoo agreed with SIP on every one (NFLX 2025-01-21 high 91.64 is
+  an after-bell print, ICLN and CBOE are auction prints).
+- Yahoo is poor on thin names (single-print rows such as AMPGZ, volume 7 against SIP's 34,857).
+
+So a settled SIP daily extreme is refused only when both miss it by more than 1%
+(`verifySipDailyCandles` in `services/market-data/src/upstream/stocks.ts`). Yahoo is compared on
+the SIP bar's price basis, scaled by the ratio of the closes (Yahoo quotes are split-adjusted only,
+SIP also removes spin-offs: CTNT differs by 150x). The 30-minute reach includes the bar's open and
+close, because the opening and closing crosses print outside those bars (CTNT 2024-05-20 closed at
+its high). A refused extreme is clamped to SIP's intraday reach, which keeps the row one provider's
+observation and lets the existing same-source revision path repair stored rows. Only sessions
+Yahoo disputes cost the extra Alpaca request (31 of 69,581 sampled sessions), and a settled
+session's verdict is cached per process under its close.
+
+The check is best effort, and the store makes a repair stick. When Yahoo cannot be read, SIP's
+settled rows pass unchecked and the result is degraded (a 1D history page still answers during a
+Yahoo outage; the reference is requested alongside SIP and the fallback reuses it). A session whose
+30-minute request fails is served from Yahoo's whole row, as the live merge already does, so
+backfill cannot step past a hole; a live deadline during the check keeps Yahoo's result, forming
+bar included. What protects a repaired row is `unclampedSipDaily` in `upsertCandlesWithExecutor`
+(db.ts): a same-source SIP daily update whose open, close and volume are unchanged and whose
+extremes are only wider is the unchecked bar of a row the check clamped, and it is not applied.
+An adjustment moves every price, so this cannot block one. `repair-adjustments` plans the same way,
+and the audit counts such a stored row as holding the provider's bar.
+
+Two cases stay as SIP sent them. When SIP's intraday bars carry the print too (SNDL 2021-02-11;
+the NYSE 2023-01-24 opening trades, later busted, which Alpaca's trade history still holds for T
+at 15.15 and 22.84), there is no second independent source, so the dispute is reported
+(`provider_disagreement`) and not repaired. A session Yahoo does not hold cannot be disputed. A
+bad print that is itself the bar's open or close is not refused either: the reach includes both,
+and the close sets Yahoo's price basis. The consistency sweep below reports such a bar as a period
+mismatch.
+
+`services/data-quality/src/lake-consistency.ts` adds a provider-free daily sweep of every stock
+series: 1w/1M extremes against their daily bars (`period_extreme_mismatch`, 5%), period closes
+against the last daily close (`period_close_mismatch`: an adjustment-basis split such as AMC 2020
+at 1.63x, or a missing last session, which the `sessions` and `lastDailyTime` evidence shows), and
+two daily rows for one New York session (`duplicate_daily_session`, found on 33 of 53 sampled
+symbols for 2026-09-08). A period is compared only when the daily history covers it from its first
+day and has a later session, which leaves out listings, the forming period and a lagging daily
+tail. Period keys are read one hour later, which puts both a New York midnight key (an hour early
+in winter) and a thin symbol's last-trade key inside their own period. A pass holds a one-hour
+lease and books the daily cadence only when it completes. It reports and does not repair. Stored bad rows are
+repaired by the audit as its windows reach them, or at once with
+`repair-adjustments --symbols=... --intervals=1d` (in the runtime image,
+`node dist/services/market-data/src/repair-candle-adjustments.js`).
+
+## Settled stock weeks and months follow the SIP daily bars (2026-09-28)
+
+The lake took stock 1w/1M only from Yahoo (`1wk`/`1mo`), while settled 1d rows since 2020-07-27
+come from Alpaca SIP. The sweep's findings came from three different causes, and Yahoo still
+served all of them on 2026-09-28, so a refetch fixes none:
+
+- Yahoo's period bar is wrong while its daily bars are right. SPY, QQQ, IWM, XLE and UVXY open the
+  week of 2024-09-02 and the month of 2024-09 at the 2024-08-29 close, unadjusted for later
+  splits: XLE's 90.94 (2 x 45.47) is that week's high, UVXY's 22.77 (113.85 / 5) its low, SPY's
+  weekly open 558.35 against a first daily open of 560.47. No other period of those ETFs since
+  2020-06 differs from Yahoo's own dailies, and AAPL, MSFT, CVX, TSLA, NVDA and ^GSPC have none.
+- Yahoo's daily bar is wrong and its period bar inherits it: CVX 2021-06-17 low 96.31 (SIP
+  105.6225), so the week of 2021-06-14 reached 96.31 while its stored dailies bottom at 102.91.
+- The providers adjust differently. AMC's Yahoo history is 1.632 times SIP's (SIP is adjusted for
+  the 2022 APE distribution), so every AMC week of 2020 closed 1.63 times its last SIP day.
+
+For a New York listing with Alpaca access, `fetchYahooCandles` (1w/1M) now fetches the settled
+periods' daily bars through `fetchStockCandlesWithProvider(symbol, '1d', ...)` -- the request the
+lake's own settled 1d rows come from, including the SIP bad-print check above -- and
+`rebuildSettledPeriodCandles` replaces each settled period with the aggregate of its days: first
+open, highest high, lowest low, last close, summed volume. A period is rebuilt only when the daily
+response covers it whole, every day in it is SIP, and every session Yahoo's daily reference holds
+for it has a SIP bar (the SIP check's reference rows now come back as `referenceCandles`). So
+these keep Yahoo's bar:
+
+- periods before 2020-07-27, whose daily rows are Yahoo's too;
+- July 2020, which straddles the SIP start;
+- the forming period (the New York calendar period `now` falls in), which Yahoo owns;
+- a period with a session SIP has no bar for. The lake's 1D keeps Yahoo's row for it (a thin
+  name's untraded day, published by Yahoo as a flat zero-volume row), so a week built from the
+  traded days alone would sit outside its own 1D;
+- a period holding a session the SIP check disputes, whatever its verdict. There the SIP day is
+  the suspect one: NYSE's busted opening trades of 2023-01-24 are the open of LLY's SIP bar
+  (384.44 against Yahoo's 346.63), so SIP's own 30-minute bars confirm them, and WMT's clamped
+  week would still reach 50.63 against Yahoo's 48.85. Rebuilding would copy a wrong 1D into a
+  right 1W, and the sweep would stop reporting it. A disagreement within the 1% tolerance plus a
+  cent does not count: Yahoo quotes whole cents, so sub-dollar names dispute on rounding alone
+  (MSN 2025-07-15 SIP low 0.3654 against Yahoo's flat 0.37);
+- a symbol Alpaca does not carry, and a non-New-York listing whose key has the US shape (`VOD.L`).
+
+The daily request ends at 15:00 UTC on each period's last date, after that date's session open.
+Ending it at the next period's midnight made the SIP leg count as unsettled until 06:45 UTC the
+next day, so for hours after New York's midnight had settled a period every period of the request
+fell back to Yahoo's daily rows.
+
+A rebuilt bar is keyed at New York midnight of the period's first date, which is Yahoo's own key
+for US periods and is immune to Yahoo anchoring weeks on another weekday when a request starts
+near January 1. It is stored as `alpaca_sip`, so the rank rule refuses a later Yahoo row for that
+period (`rejected` in the upsert result). A degraded, failed or timed-out daily request (SIP
+passed unchecked because Yahoo's reference was unreadable, a session whose 30-minute check failed
+served from Yahoo's row, or a Yahoo fallback) rebuilds nothing and marks the result degraded, and a
+stored rebuilt bar then stands. The daily leg runs after Yahoo's period request and any forming
+recovery, under its own deadline: what is left of the caller's `timeoutMs` (8s on the live tail,
+12s for the audit, per request for backfill) less half a second, and it is not started with less
+than a second left. A slow Yahoo followed by a slow Alpaca therefore costs the rebuild, never
+Yahoo's forming bar, and backfill still gets its whole budget.
+Weekly and monthly volume becomes the SIP daily sum, the volume the 1D chart shows.
+
+Cost: every 1w/1M fetch of such a symbol adds the daily request (Alpaca calendar and 1Day bars,
+Yahoo 1d as the SIP check's reference, and a 30-minute request per disputed session): three more
+upstream requests per live-tail poll of a charted 1W/1M series, and per 1w/1M audit. The live tail
+asks for four periods back, so it re-derives three or four settled periods each poll. During an
+Alpaca outage 1W/1M live tails are marked degraded, as 1D and intraday already are.
+
+Stored history is repaired by the data-quality audit, which fetches through the same path: its
+history mode re-walks each stock 1w/1M series after `DATA_QUALITY_HISTORY_RECHECK_MS` and upserts
+the rebuilt bars over the stored Yahoo ones. The lake's 1d series itself still changes basis at
+2020-07-27 for AMC (Yahoo 40.00 on 2020-07-24, SIP 24.63 on 2020-07-27); that is a daily-series
+issue this change does not touch, and 1W now shows the same step 1D does.
+
 ## Scheduled candle maintenance — September 16, 2026
 
 `.github/workflows/market-data-daily-tail.yml` is the only scheduled candle work in the

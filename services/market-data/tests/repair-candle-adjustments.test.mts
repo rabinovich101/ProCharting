@@ -214,16 +214,24 @@ test('CLI defaults to dry-run and requires an audit file for writes', () => {
   assert.deepEqual(parseAdjustmentRepairArgs([]), {
     apply: false,
     symbols: null,
+    intervals: null,
     auditFile: undefined,
   });
   assert.deepEqual(
-    parseAdjustmentRepairArgs(['--symbols=hon,AAPL', '--apply', '--audit-file=/tmp/repair.jsonl']),
+    parseAdjustmentRepairArgs([
+      '--symbols=hon,AAPL',
+      '--intervals=1d',
+      '--apply',
+      '--audit-file=/tmp/repair.jsonl',
+    ]),
     {
       apply: true,
       symbols: ['HON', 'AAPL'],
+      intervals: ['1d'],
       auditFile: '/tmp/repair.jsonl',
     },
   );
+  assert.throws(() => parseAdjustmentRepairArgs(['--intervals=1d,2d']), /lake intervals/);
   assert.throws(() => parseAdjustmentRepairArgs(['--apply']), /requires --audit-file/);
   assert.throws(() => parseAdjustmentRepairArgs(['--symbols=HON,']), /comma-separated/);
   assert.throws(() => parseAdjustmentRepairArgs(['--apply=true']), /malformed/);

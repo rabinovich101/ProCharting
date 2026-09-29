@@ -81,6 +81,23 @@ writes mark the earliest changed `stocks`/`1d` time in `market_series_revisions.
   `adjustment=split`) may replace a complete whole row only after the actual
   interval/session close plus the account's 15-minute delay. IEX is never
   canonical, and fields from different providers are never spliced.
+- A settled SIP daily high or low that Yahoo (on the SIP close's price basis)
+  and SIP's own regular-session 30Min bars both miss by more than 1% is a print
+  the daily bar kept and should not have (SPY 2026-02-02 low 69.005 against
+  689.42). It is clamped to SIP's intraday reach. The check is best effort:
+  with Yahoo unreadable SIP passes unchecked (degraded), and a session whose
+  30Min request fails is served from Yahoo's row. A clamped row stays clamped
+  because the upsert skips a same-source SIP daily update that only widens the
+  extremes with the same open, close and volume.
+- A settled 1w/1M bar of a New York stock is the aggregate of the same verified
+  SIP daily bars (first open, extremes, last close, summed volume), keyed at New
+  York midnight and ranked `alpaca_sip`. Yahoo's own period bars disagreed with
+  them (SPY's week of 2024-09-02 opened at the previous Thursday's close, XLE's
+  reached a split-unadjusted 90.94). Periods before 2020-07-27, July 2020, the
+  forming period, a period with a session SIP has no bar for (Yahoo's untraded
+  flat row) and any period holding a disputed SIP session (beyond Yahoo's cent
+  rounding) keep Yahoo's bar. The SIP leg gets what is left of the caller's
+  `timeoutMs`; a slow or failed one returns Yahoo's rows marked degraded.
 - Every tuple retains its whole-row provenance through validation, dedupe,
   quarantine repair, and upsert. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, while allowing same-source revisions. A

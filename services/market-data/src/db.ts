@@ -377,6 +377,15 @@ const upsertCandlesWithExecutor = async (
   const mergedVolume = `case when (${forming}) or (${intradayStockRestatement})
                        then greatest(existing.volume, excluded.volume)
                      else excluded.volume end`;
+  // A settled SIP daily row is only ever narrowed by the extreme check in upstream/stocks.ts: a
+  // refused print is clamped and the bar's open, close and volume stay SIP's. The same bar
+  // fetched while that check could not run (Yahoo down, or missing the session) must not widen
+  // it back -- that is how SPY 2026-02-02's 69.005 low would return over the repaired row.
+  const unclampedSipDaily = `$3 = '1d'
+       and excluded.source_provider = 'alpaca_sip' and existing.source_provider = 'alpaca_sip'
+       and excluded.open = existing.open and excluded.close = existing.close
+       and excluded.volume = existing.volume
+       and excluded.low <= existing.low and excluded.high >= existing.high`;
   const upsertSql = `insert into public.market_candles as existing
        (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
      select $1, $2, $3, t, o, h, l, c, v, source_provider
@@ -414,7 +423,8 @@ const upsertCandlesWithExecutor = async (
            ) is distinct from row(
              excluded.open, ${mergedHigh}, ${mergedLow}, excluded.close,
              ${mergedVolume}, excluded.source_provider
-           )`;
+           )
+       and not (${unclampedSipDaily})`;
   let acceptedIndexes = times.map((_, index) => index);
   let rejected = 0;
   if (interval === '1w' || interval === '1M') {
