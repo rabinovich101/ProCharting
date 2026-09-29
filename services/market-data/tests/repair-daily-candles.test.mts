@@ -509,8 +509,9 @@ test('the September quote-clock twins are deleted from a Yahoo-only series too',
 
 test("a thin name's only real prints replace the untraded placeholder instead of being deleted", () => {
   // AFJKR in production, 09-15..09-25. On 09-18 the canonical row is Yahoo's flat zero-volume
-  // placeholder and the 907 shares that traded exist only under the 20:00:00Z quote clock.
-  // Yahoo serves AFJKR as one last-print row, so nothing else would ever restore that session.
+  // placeholder, and the session's real price (Nasdaq: 0.1234 on 794 shares; Yahoo's rollup
+  // carried 09-11's 907) exists only under the 20:00:00Z quote clock. Yahoo serves AFJKR as one
+  // last-print row, so nothing else would ever restore that session.
   const rows = productionSeries([
     ['2026-09-15T13:30:00Z', 0.15, 0.15, 0.15, 0.15, 0, 'yahoo'],
     ['2026-09-16T13:30:00Z', 0.15, 0.15, 0.15, 0.15, 0, 'yahoo'],
@@ -585,6 +586,17 @@ test("a thin name's only real prints replace the untraded placeholder instead of
     row.time === Date.parse('2026-09-18T20:00:00Z') ? { ...row, volume: 0 } : row,
   );
   assert.deepEqual(planDailyCandleRepair(printlessTwin).rekeyed, []);
+  // The upsert never lets a legacy row replace a Yahoo one; planning it would roll back the
+  // series on every run.
+  const legacyTwin = rows.map((row) =>
+    row.time === Date.parse('2026-09-18T20:00:00Z')
+      ? { ...row, sourceProvider: 'legacy' as const }
+      : row,
+  );
+  assert.deepEqual(planDailyCandleRepair(legacyTwin).rekeyed, []);
+  assert.ok(
+    planDailyCandleRepair(legacyTwin).deleteTimes.includes(Date.parse('2026-09-18T20:00:00Z')),
+  );
 });
 
 test('a clean series plans no work', () => {

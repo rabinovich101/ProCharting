@@ -20,10 +20,12 @@
  *   - its day has no canonical bar at all: the moving key won outright and this row is the
  *     only record of that session. Re-key it, then delete the original.
  *   - its day's canonical bar is Yahoo's untraded placeholder (flat, zero volume) and this
- *     row carries volume: a thin name's prints reached the lake only under the quote clock.
- *     AFJKR 2026-09-18 held `13:30Z 0.15 v0` beside `20:00:00Z 0.1234 v907`, and Yahoo
- *     serves such a name as one last-print row, so nothing else would restore the session.
- *     This row replaces the placeholder at the canonical key instead of being deleted.
+ *     row carries volume: a thin name's session reached the lake only under the quote clock.
+ *     AFJKR 2026-09-18 held `13:30Z 0.15 v0` beside `20:00:00Z 0.1234 v907`; Nasdaq's
+ *     record is 0.1234 on 794 shares (907 is 09-11's volume, carried in Yahoo's rollup), so
+ *     the twin holds the session's only real price. Yahoo serves such a name as one
+ *     last-print row, so nothing else restores the session. The row replaces the placeholder
+ *     at the canonical key instead of being deleted.
  *
  * The canonical phase is read from the series rather than assumed, because this table also
  * holds indices, forex, commodities and bonds, whose daily bars do not sit on New York's
@@ -372,10 +374,13 @@ export const planDailyCandleRepairPreview = (
       const [target] = occupiedTargets;
       const canonicalRow = canonicalByTime.get(target);
       plan.deleteTimes.push(row.time);
+      // The upsert only replaces a row of equal or lower rank, so a legacy twin never
+      // lands on a Yahoo placeholder; it would refuse and roll back the whole series.
       if (
         row.volume > 0 &&
         canonicalRow !== undefined &&
         isRepairableYahooSource(canonicalRow) &&
+        (row.sourceProvider === 'yahoo' || canonicalRow.sourceProvider === 'legacy') &&
         isUntradedPlaceholder(canonicalRow)
       ) {
         queueRekey(row, target);

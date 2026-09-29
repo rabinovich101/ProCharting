@@ -3178,8 +3178,9 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   still ran the stale `procharting-market-data:local` image with no daily realign at all
   (its logs reject `--venue forex`, which predates 08-30); #441 fixed the image on 09-16.
   `repair-daily` takes `--venue=V`, and a Yahoo twin that carries volume replaces its
-  day's flat zero-volume Yahoo placeholder rather than being deleted: AFJKR 09-18's 907
-  shares existed only in the twin. Its forex orphan re-keys land on weekend keys Yahoo
+  day's flat zero-volume Yahoo placeholder rather than being deleted: AFJKR 09-18's real
+  price (Nasdaq: 0.1234 on 794 shares; the twin carried 09-11's 907) existed only in the
+  twin. Its forex orphan re-keys land on weekend keys Yahoo
   never publishes (a Sunday-evening tick projected onto the previous 23:00Z), so run it
   with `--venue=stocks`.
 

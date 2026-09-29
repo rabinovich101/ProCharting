@@ -15511,7 +15511,9 @@ hand over the production repair commands.
       whose period opens at 09:30; drop it for anything else (FX Sunday ticks, futures).
 - [x] Repair: `--venue=V`; a Yahoo twin carrying volume replaces its flat zero-volume Yahoo
       placeholder instead of being deleted.
-- [x] Tests from production rows and the saved AFJKR payload; each new case fails on the old code.
+- [x] Tests from production rows and the saved AFJKR payload. The realign, placeholder and
+      `--venue` cases fail on the old code; the two September AAPL/QQQ planner tests are
+      regression locks that pass on both.
 - [x] Full production dry run (read-only) reviewed.
 - [x] ARCHITECTURE.md, market-data README, data-quality README and runbook, feature map.
 - [ ] PR merged and deployed.

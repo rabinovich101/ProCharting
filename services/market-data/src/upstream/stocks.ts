@@ -259,7 +259,7 @@ const isFlatZeroVolumeCandle = (candle: Candle): boolean =>
  * The quote row can also belong to a session before the one `currentTradingPeriod`
  * describes. A thin name that has not printed since is served as one rollup keyed at its
  * last print, whatever the window (AFJKR on 2026-09-28: a lone `09-24T20:00:00Z` row with
- * the 09-29 period), and every sweep after that session wrote it beside the real bar: 16-82
+ * the 09-28 period), and every sweep after that session wrote it beside the real bar: 16-82
  * such twins a day since 2026-09-16. For a New York listing whose period opens at 09:30 the
  * session is the row's own New York date -- a regular-hours print proves the exchange was
  * open that day, and early closes never move the open -- so the row is re-keyed there,

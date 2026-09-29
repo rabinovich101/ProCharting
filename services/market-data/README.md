@@ -410,15 +410,18 @@ to inspect remaining rows. Repeating the repair does not delete already-removed 
 
 ### Repair duplicate daily sessions
 
-`repair-daily` removes `1d` rows Yahoo keyed at its quote clock (`20:00:0xZ`) beside the
-session's real bar, the `duplicate_daily_session` issue in data-quality. The runtime image has
+`repair-daily` removes `1d` rows Yahoo keyed at its quote clock (`regularMarketTime`, the last
+print: usually `20:00:0xZ`, anywhere in the session for a thin name) beside the session's real
+bar, the `duplicate_daily_session` issue in data-quality. The runtime image has
 no `src/`, so `npm run repair-daily` does not work there; exec the compiled file in the running
-lake from the VM. Pick the container by its compose label, and run it while no deploy is in
-flight: a deploy replaces the container and kills the exec. Each series commits on its own, so
-a rerun is safe.
+lake from the VM. Pick the container by its compose labels, excluding `oneoff` containers: the
+nightly sweep (21:30Z until as late as about 04:00Z) runs a `compose run --rm` container with the
+same service label. Run it while no deploy is in flight: a deploy replaces the container and
+kills the exec. Each series commits on its own, so a rerun is safe.
 
 ```sh
-c=$(docker ps -q --filter label=com.docker.compose.service=market-data --filter status=running)
+c=$(docker ps -q --filter label=com.docker.compose.service=market-data \
+  --filter label=com.docker.compose.oneoff=False --filter status=running)
 docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=stocks --dry-run
 docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=stocks
 docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=stocks --dry-run
