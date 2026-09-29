@@ -14,6 +14,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-performance`: the Performance view's 1W/1M/3M/6M/YTD/1Y columns and their filters.
 - `scanner-presets`: save and reopen a named screen.
 - `scanner-export`: download results as CSV or PDF and inspect the content.
+- `scanner-mcp`: discover fields and submit the same scanner filter settings through MCP.
 
 ## How to get to it (user POV)
 
@@ -253,6 +254,33 @@ A theme toggled on the chart but not saved is not persisted, so neither page reo
   require the dark scanner. Check the signed-out gate (`Sign in to use the Screener`) in the same
   theme and `/backtester` still light.
 - The light theme keeps `main` at `rgb(255, 255, 255)`, which the older light-theme cases assert.
+
+## MCP
+
+`scanner-mcp`: connect through `/api/mcp` or the local stdio bundle, call
+`get_scanner_capabilities`, then submit `scan_market`. This is a protocol boundary;
+the scanner browser fixtures and rendered guide do not prove MCP behavior.
+
+- **Run:** `rtk pnpm --dir app/procharts run test:mcp-scanner` for capability metadata,
+  strict argument validation and handler response wiring; retain `test:scanner-vwap-mcp`
+  for the existing VWAP contract. Build and smoke both transports for registration.
+- **Discovery:** confirm the tool is listed on both transports. Request the complete catalog
+  and a `fields: ['vwap']` subset; check actual field IDs, operator/timeframe choices,
+  configurable settings and dynamic sort definitions. Reject unknown field IDs.
+- **Query parity:** send index restrictions and filters that exercise `minStrength`,
+  `trendlineOptions`, `volumeZoneOptions`, `vwapOptions`, `targetTimeframe`, and published
+  indicator identity/signal-window metadata. The executor must receive those settings intact.
+  An invalid or inactive filter must return an error instead of widening the scan.
+  Require the 20-filter/100-row limits and index-membership union's effective stocks universe.
+- **Results:** require normalized `appliedQuery`, `nextOffset` on a non-final page, and
+  `localSeries` when the executor supplies it. Preserve warnings. Exercise dynamic filter
+  sorting and the existing compact row shape.
+- **Coverage:** retain the strict executor's incomplete-calculation failure. A mocked scan
+  response proves argument/response wiring only; historical patterns, long custom lookbacks,
+  anchored VWAP availability and live provider coverage require their existing service proofs.
+- **Documentation:** follow [the documentation map](documentation.md) for the catalog-first
+  workflow, Year VWAP JSON example and desktop/mobile rendering. Keep its Console and Network
+  evidence separate from protocol test results.
 
 ## Gotchas
 

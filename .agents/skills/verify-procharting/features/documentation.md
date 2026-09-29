@@ -7,6 +7,7 @@ and choose a readable theme on desktop or a narrow screen.
 
 - `docs-entry`: open the guides directly and from the Backtester.
 - `docs-navigation`: follow sidebar links to MCP and Python SDK guides.
+- `docs-mcp-scanner`: discover scanner fields and read query examples and coverage limits.
 - `docs-search`: find `trailing_stop(value)` from the documentation search.
 - `docs-theme`: choose Dark and retain it across reload.
 - `docs-mobile`: use the Menu at 390px without horizontal overflow.
@@ -33,6 +34,13 @@ The standalone smoke uses signed-out documentation without a backend or search i
 - **Navigate:** click `aside.nextra-sidebar`'s link `Connect MCP server` with `exact: true`.
   Require `/docs/mcp-server`, the heading `Connect the ProCharting MCP server`, and the
   level-two headings `Codex` and `Claude Code`.
+- **MCP scanner guide:** on `/docs/mcp-server`, require the level-two headings
+  `Discover scanner capabilities`, `Build a scanner query`, and `Read results and coverage`.
+  Check the `get_scanner_capabilities` example, the `vwapOptions` Year/upper-band query,
+  the Supertrend all-timeframes query, the multi-timeframe workflow, and the distinction between
+  catalog support and provider coverage. Repeat direct entry and sidebar navigation at desktop
+  and 390px; the new JSON and prompt blocks must scroll inside their containers without page
+  overflow.
 - **Theme:** click the visible control titled `Change theme`, then the option `Dark`.
   Require the `dark` class on `html`; reload and confirm that class and the stored value
   `procharting-docs-theme = dark` remain.
@@ -51,3 +59,5 @@ The standalone smoke uses signed-out documentation without a backend or search i
 - Search relies on the app's documentation search setup; report actual missing assets or
   responses rather than silently replacing search with a direct URL.
 - The Backtester link needs the suite's account fixture; it is a separate entry point.
+- Rendering the MCP guide does not execute its tools. Verify capability metadata, argument
+  validation, paging and coverage separately through the [scanner MCP boundary](scanner.md#mcp).

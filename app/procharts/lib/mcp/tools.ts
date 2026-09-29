@@ -1,35 +1,17 @@
 import {
   collectScannerSupertrendRequests,
   createScannerSortValueResolver,
-  isScannerFieldFilter,
   isScannerLevelFilterActive,
-  isScannerSort,
-  normalizeScannerFieldFilters,
   resolveScannerLevelValue,
-  scannerChangePercentColumn,
   scannerFilterIdentity,
-  scannerSupertrendAgeColumn,
   SCANNER_ASSET_GROUPS,
-  SCANNER_CANDLESTICK_PATTERNS,
   SCANNER_FILTER_FIELDS,
-  SCANNER_FILTER_OPERATORS,
-  SCANNER_FILTER_TARGETS,
-  SCANNER_INDICATOR_LINE_VALUES,
-  SCANNER_INDICATOR_TIMEFRAMES,
-  SCANNER_MAX_PIVOT_BARS,
-  SCANNER_MAX_SLOPE_LOOKBACK,
-  SCANNER_MAX_SUPERTREND_AGE,
-  SCANNER_PIVOT_BARS_DEFAULT,
-  SCANNER_SLOPE_OPERATORS,
-  SCANNER_SORT_KEYS,
-  SCANNER_VWAP_ANCHORS,
-  type ScannerAssetGroup,
   type ScannerFieldFilter,
-  type ScannerQuery,
   type ScannerRow,
 } from '@/lib/scanner';
 import { executeScannerQuery } from '@/lib/scannerServer';
 import { scannerSupertrendEvidence } from '@/lib/scannerSupertrend';
+import { SCANNER_INDEXES } from '@/lib/scannerIndexes';
 import { screenUniverse } from '@/lib/backtesterScreen';
 import {
   BACKTESTER_GUIDE_INTRO,
@@ -88,10 +70,24 @@ import {
   type McpTimeframe,
 } from './candles';
 
+import {
+  getScannerCapabilities,
+  MCP_SCANNER_CANONICAL_SORT_KEYS,
+  MCP_SCANNER_LEVEL_SORT_PATTERN,
+} from './scanner-capabilities';
+import { MCP_SCANNER_MAX_FILTERS, MCP_SCANNER_MAX_ROWS, parseMcpScannerQuery } from './scanner-input';
+import { MCP_SCANNER_FILTER_PROPERTIES } from './scanner-schema';
+
 export interface McpToolDefinition {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations?: {
+    readOnlyHint: boolean;
+    destructiveHint: boolean;
+    idempotentHint: boolean;
+    openWorldHint: boolean;
+  };
 }
 
 const BASE_ROW_FIELDS = [
@@ -109,18 +105,6 @@ const BASE_ROW_FIELDS = [
   'sector',
   'rsi',
 ] as const;
-
-const MCP_SCANNER_CANONICAL_SORT_KEYS = Array.from(
-  new Set([
-    ...SCANNER_SORT_KEYS,
-    ...SCANNER_INDICATOR_TIMEFRAMES.flatMap((timeframe) => {
-      const column = scannerChangePercentColumn(timeframe);
-      return column ? [column] : [];
-    }),
-    ...SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => scannerSupertrendAgeColumn(timeframe)),
-  ]),
-);
-const MCP_SCANNER_LEVEL_SORT_PATTERN = '^level:[A-Za-z][A-Za-z0-9]*(?::[A-Za-z0-9]+){1,3}$';
 
 const trimScannerRow = (
   row: ScannerRow,
@@ -171,102 +155,13 @@ const asStringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
 const handleScanMarket = async (args: Record<string, unknown>) => {
-  const requestedGroups = asStringArray(args.assetGroups).filter((group) =>
-    (SCANNER_ASSET_GROUPS as readonly string[]).includes(group),
-  ) as ScannerAssetGroup[];
-  const assetGroups: ScannerAssetGroup[] =
-    requestedGroups.length > 0 ? Array.from(new Set(requestedGroups)) : ['spot', 'futures'];
-
-  const fieldFilterCandidates: ScannerFieldFilter[] = Array.isArray(args.filters)
-    ? args.filters
-        .flatMap((filter): ScannerFieldFilter[] => {
-          if (!filter || typeof filter !== 'object') return [];
-          const candidate = filter as Partial<ScannerFieldFilter>;
-          if (
-            !(SCANNER_FILTER_FIELDS as readonly string[]).includes(candidate.field as string) ||
-            !(SCANNER_FILTER_OPERATORS as readonly string[]).includes(
-              candidate.operator as string,
-            ) ||
-            typeof candidate.value !== 'string'
-          ) {
-            return [];
-          }
-          const allTimeframes = candidate.allTimeframes === true;
-          const normalized = {
-            field: candidate.field as ScannerFieldFilter['field'],
-            operator: candidate.operator as ScannerFieldFilter['operator'],
-            value: candidate.value.slice(0, 80),
-            ...(candidate.patterns !== undefined ? { patterns: candidate.patterns } : {}),
-            ...(typeof candidate.valueTo === 'string'
-              ? { valueTo: candidate.valueTo.slice(0, 80) }
-              : {}),
-            ...(typeof candidate.length === 'string' ? { length: candidate.length } : {}),
-            ...(typeof candidate.length2 === 'string' ? { length2: candidate.length2 } : {}),
-            ...(!allTimeframes && typeof candidate.timeframe === 'string'
-              ? { timeframe: candidate.timeframe }
-              : {}),
-            ...(typeof candidate.line === 'string' ? { line: candidate.line } : {}),
-            ...(typeof candidate.target === 'string' ? { target: candidate.target } : {}),
-            ...(typeof candidate.targetLength === 'string'
-              ? { targetLength: candidate.targetLength }
-              : {}),
-            ...(typeof candidate.targetLine === 'string'
-              ? { targetLine: candidate.targetLine }
-              : {}),
-            ...(typeof candidate.slopeOperator === 'string'
-              ? { slopeOperator: candidate.slopeOperator }
-              : {}),
-            ...(typeof candidate.slopeLookback === 'string'
-              ? { slopeLookback: candidate.slopeLookback }
-              : {}),
-            ...(typeof candidate.slopeValue === 'string'
-              ? { slopeValue: candidate.slopeValue.slice(0, 80) }
-              : {}),
-            ...(typeof candidate.slopeValueTo === 'string'
-              ? { slopeValueTo: candidate.slopeValueTo.slice(0, 80) }
-              : {}),
-            ...(typeof candidate.trendAge === 'string'
-              ? { trendAge: candidate.trendAge.slice(0, 80) }
-              : {}),
-            ...(allTimeframes ? { allTimeframes: true as const } : {}),
-            // Passed through as sent: `isScannerFieldFilter` refuses unknown keys and bad values.
-            ...(candidate.vwapOptions !== undefined ? { vwapOptions: candidate.vwapOptions } : {}),
-          };
-          return isScannerFieldFilter(normalized) ? [normalized] : [];
-        })
-        .slice(0, 20)
-    : [];
-  const fieldFilters = normalizeScannerFieldFilters(fieldFilterCandidates, 20);
-  let sort: ScannerQuery['sort'] = 'quoteVolume';
-  if (args.sort !== undefined) {
-    if (!isScannerSort(args.sort, fieldFilters)) {
-      throw new Error(
-        `Invalid scanner sort "${String(args.sort)}". Computed sorts require their matching active filter.`,
-      );
-    }
-    sort = args.sort;
-  }
-
-  const query: ScannerQuery = {
-    assetGroups,
-    query: typeof args.search === 'string' ? args.search.trim().slice(0, 80) : '',
-    minPrice: '',
-    maxPrice: '',
-    minChange: '',
-    maxChange: '',
-    minVolume: '',
-    maxVolume: '',
-    fieldFilters,
-    sort,
-    direction: args.direction === 'asc' ? 'asc' : 'desc',
-    offset: Math.max(0, Math.floor(Number(args.offset)) || 0),
-    limit: Math.max(1, Math.min(100, Math.floor(Number(args.limit)) || 25)),
-  };
+  const query = parseMcpScannerQuery(args);
+  const fieldFilters = query.fieldFilters ?? [];
 
   // The same executor the browser and export routes use. An MCP scan is a complete scan, so it runs
   // strict: a condition the engine could not evaluate fails the call rather than quietly reducing
   // the result set an agent will read as the whole market.
-  const { rows: matched, total, updatedAt, warnings } = await executeScannerQuery(query, {
+  const { rows: matched, total, updatedAt, warnings, localSeries } = await executeScannerQuery(query, {
     completeLocalSeries: true,
   });
   const extraFields = new Set<string>([query.sort, ...fieldFilters.map((filter) => filter.field)]);
@@ -277,6 +172,17 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     limit: query.limit,
     updatedAt,
     warnings,
+    ...(localSeries ? { localSeries } : {}),
+    nextOffset: query.offset + matched.length < total ? query.offset + matched.length : null,
+    appliedQuery: {
+      assetGroups: query.assetGroups,
+      ...(query.indexIds?.length ? { indexIds: query.indexIds } : {}),
+      search: query.query,
+      filters: fieldFilters,
+      sort: query.sort,
+      direction: query.direction,
+      limit: query.limit,
+    },
     rows: matched.map((row) => {
       const trimmed = trimScannerRow(row, extraFields);
       const sortValue = resolveSortValue(row);
@@ -1055,191 +961,68 @@ const handleGetUsBacktestGuide = (args: Record<string, unknown>) => {
 
 export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
-    name: 'scan_market',
+    name: 'get_scanner_capabilities',
     description:
-      'Scan ProCharting markets (stocks, indices, crypto spot, crypto futures) with the ProCharting scanner engine. ' +
-      'Returns matching symbols with price, change, volume, and any fields referenced by filters/sort. ' +
-      'Numeric filter values accept plain numbers or K/M/B/T suffixes (for example "100M"). ' +
-      'Numeric operators: gt, gte, lt, lte, eq, between (between requires valueTo). ' +
-      'Text operators for market/currency/sector/industry/country: is, isNot, contains. ' +
-      'Comparable indicators (sma, ema, hma, vwma, vwap, bollingerBands, ' +
-      'donchianChannels, keltnerChannels, ichimokuCloud, psar) additionally accept outside, ' +
-      'crosses, crossesUp, crossesDown, abovePercent and belowPercent, and can be compared ' +
-      'against a target series instead of a number. ' +
-      'srResistanceDistance and srSupportDistance screen how far the last price is from the ' +
-      'S/R Breaks levels, as a signed percentage of price: positive while the break is still ' +
-      'ahead, negative once price has crossed it. Their length/length2 are the pivot Left/Right ' +
-      'bars (default 15/15), timeframe picks the bars the levels are rebuilt on (default 1D), ' +
-      'they are US stocks only, and "within 2% of breaking out on the weekly" is ' +
-      '{field: "srResistanceDistance", operator: "between", value: "0", valueTo: "2", timeframe: "1W"}. ' +
-      'srVolumeResistanceDistance and srVolumeSupportDistance use the same signed-distance ' +
-      'semantics for the nearest levels drawn by S/R Vol with its built-in defaults; timeframe ' +
-      'selects their OHLCV bars and no length parameter is accepted. ' +
-      'srMultiTimeframeResistanceDistance and srMultiTimeframeSupportDistance use the same signed-distance ' +
-      'semantics for Support and Resistance Multi Time frame (SNR). length is 1-500 bars (default 34); ' +
-      'timeframe must be 1D, 1W or 1M. Retained rolling-extreme event levels use the complete available history. ' +
-      'trendlineResistanceDistance and trendlineSupportDistance apply that same signed-distance ' +
-      'contract to the nearest sloped line drawn by the Auto Trend Lines indicator on its built-in ' +
-      'defaults; timeframe is again the only parameter. They additionally accept crosses, crossesUp ' +
-      'and crossesDown, which fire on the bar price − line changes sign, so crossesUp on ' +
-      'trendlineResistanceDistance is a breakout above the line and crossesDown on ' +
-      'trendlineSupportDistance is a breakdown below it; a cross needs no value. The indicator ' +
-      'keeps only currently valid geometry and deletes a line once price sustains a break, so a ' +
-      'negative distance always means a fresh break rather than an old one. ' +
-      'supertrend accepts operator "is" with value "up" or "down". timeframe selects one ' +
-      'timeframe, trendAge selects the exact number of candles since the latest flip, and ' +
-      'allTimeframes: true requires the same direction across every scanner timeframe. ' +
-      'When allTimeframes is true, any supplied timeframe is ignored; trendAge and ' +
-      'allTimeframes cannot be combined. Matching rows include a supertrend object keyed by ' +
-      'timeframe with direction and candlesSinceFlip ("100+" when the exact flip is older or unknown). ' +
-      'newHigh and newLow accept operator "is" with the lookback window as the value: "52W", ' +
-      '"1M", "3M", "6M" or "All". They screen the bar that reached that window\'s own high or ' +
-      'low, so "made a new 52-week high" is {field: "newHigh", operator: "is", value: "52W"}, ' +
-      'and they take no other parameter. percentOfHigh, percentOffHigh, percentAboveLow and ' +
-      'percentOfLow read the last close against the same windows as a percentage, with the ' +
-      'window in length (default "52W") and the ordinary numeric operators: percentOfHigh is ' +
-      'price/high*100 so 100 means sitting on the high, percentOffHigh is the gap down from it, ' +
-      'percentAboveLow the gap up from the low, percentOfLow price/low*100. "Trading at 81% or ' +
-      'more of the 52-week high" is {field: "percentOfHigh", operator: "gte", value: "81"}, and ' +
-      '"no more than 3% off the 52-week low" is {field: "percentAboveLow", operator: "lte", ' +
-      'value: "3"}. A window is a calendar span, never a timeframe, and a symbol whose history ' +
-      'does not reach back through it matches nothing rather than answering on a shorter one. ' +
-      "vwap is TradingView's VWAP on (H + L + C)/3. line picks the plot: vwap (default), upper or " +
-      "lower band. vwapOptions sets the chart dialog's Anchor Period (session by default, week, " +
-      'month, quarter, year, decade, century, or earnings for stocks with a known release date), ' +
-      'bandsMode (stdev or percent) and bandMultiplier (any number from 0; default 1). "Price above ' +
-      'the yearly upper band at 2 standard deviations" is {field: "vwap", operator: "lt", value: "", ' +
-      'target: "price", line: "upper", vwapOptions: {anchor: "year", bandsMode: "stdev", ' +
-      'bandMultiplier: 2}}. A vwap target is always the Session VWAP. ' +
-      'Technical indicator filters support length/timeframe parameters, multi-line overlays ' +
-      'also support line, and all are stock-only. ' +
-      'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
+      'Discover scanner fields, supported parameters, index IDs, limits and examples before calling scan_market. ' +
+      'Optional fields narrows field details; omit it for the full catalog. Returns shared scanner metadata without fetching market data. ' +
+      'Use its field-specific options to construct scan_market filters. Do not assume every global parameter or operator applies to every field, or that declared data is available for every venue.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
+      properties: {
+        fields: {
+          type: 'array',
+          items: { type: 'string', enum: [...SCANNER_FILTER_FIELDS] },
+          maxItems: MCP_SCANNER_MAX_FILTERS,
+          description: 'Optional field names to describe. Omit to return all fields.',
+        },
+      },
+    },
+  },
+  {
+    name: 'scan_market',
+    description:
+      'Scan ProCharting stocks, indices, crypto spot and futures with the shared scanner engine. ' +
+      'Call get_scanner_capabilities first to discover supported field settings and index IDs. ' +
+      'Returns rows, total, nextOffset, appliedQuery, warnings and optional localSeries coverage. ' +
+      'Reuse appliedQuery and nextOffset for paging; prices can change between calls. ' +
+      'Invalid, inactive or unsupported conditions fail before fetching data. Do not interpret a failed or pending scan as no matches. ' +
+      'Up to 20 filters are combined with AND; indexIds matches the union of selected stock indexes. ' +
+      'Numeric values accept K/M/B/T suffixes. between/outside require valueTo. ' +
+      'Indicators accept their supported length, line and timeframe, with targetTimeframe for an independent indicator target interval. ' +
+      'Auto Trend Lines accept trendlineOptions, near/touches/crossing conditions, and signed distance percentages. ' +
+      'S/R Vol reads the strongest merged daily/weekly/monthly zone; minStrength selects its minimum 1-10 score and volumeZoneOptions sets geometry. ' +
+      'Support/resistance distances are positive before a break and negative after. ' +
+      'VWAP accepts vwapOptions (anchor, bandsMode, bandMultiplier) and line vwap/upper/lower; a VWAP target uses Session defaults. ' +
+      'Price extremes accept calendar windows such as 52W, 18M, 250D or All; newHigh/newLow put the window in value, distance fields in length. ' +
+      'Candlestick filters select patterns; MACD divergence uses is buy/sell. Supertrend uses is up/down, optional trendAge, or allTimeframes:true (ignores timeframe and cannot combine with trendAge). ' +
+      'proscriptSignal requires a published indicatorId and current indicatorHash from a saved scanner filter, with buy/sell and optional withinDays. ' +
+      'Stocks and indices require the local scanner service; technical data depends on the venue and maintained history. Crypto uses direct providers.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
       properties: {
         assetGroups: {
           type: 'array',
           items: { type: 'string', enum: [...SCANNER_ASSET_GROUPS] },
+          minItems: 1,
           description: 'Markets to scan. Defaults to ["spot", "futures"] (fast crypto scan).',
+        },
+        indexIds: {
+          type: 'array',
+          items: { type: 'string', enum: SCANNER_INDEXES.map(({ id }) => id) },
+          maxItems: SCANNER_INDEXES.length,
+          description: 'Union of stock index memberships. Requires stocks in assetGroups and narrows the scan to stocks. Discover IDs with get_scanner_capabilities.',
         },
         filters: {
           type: 'array',
+          maxItems: MCP_SCANNER_MAX_FILTERS,
           items: {
             type: 'object',
-            properties: {
-              field: { type: 'string', enum: [...SCANNER_FILTER_FIELDS] },
-              operator: { type: 'string', enum: [...SCANNER_FILTER_OPERATORS] },
-              value: { type: 'string' },
-              patterns: {
-                type: 'array',
-                items: { type: 'string', enum: SCANNER_CANDLESTICK_PATTERNS.map(({ id }) => id) },
-                maxItems: SCANNER_CANDLESTICK_PATTERNS.length,
-                uniqueItems: true,
-                description:
-                  'For candlestickPattern only: match any selected pattern on the latest bar. Use operator "is", value "", and optional timeframe (default 1D). Stocks and indices only.',
-              },
-              valueTo: {
-                type: 'string',
-                description:
-                  'Second bound, for "between"/"outside" and for the upper end of a percentage band.',
-              },
-              length: {
-                type: 'string',
-                description:
-                  'Optional supported calculation length, fast length for SMA/EMA Cross, SNR lookback (1-500, default 34), or pivot ' +
-                  `Left Bars for srResistanceDistance/srSupportDistance (1-${SCANNER_MAX_PIVOT_BARS}, default ${SCANNER_PIVOT_BARS_DEFAULT}).`,
-              },
-              length2: {
-                type: 'string',
-                description:
-                  'Optional slow length for SMA/EMA Cross, or pivot Right Bars for ' +
-                  `srResistanceDistance/srSupportDistance (1-${SCANNER_MAX_PIVOT_BARS}, default ${SCANNER_PIVOT_BARS_DEFAULT}).`,
-              },
-              timeframe: {
-                type: 'string',
-                enum: [...SCANNER_INDICATOR_TIMEFRAMES],
-                description:
-                  'Optional indicator timeframe, and the bars the S/R Breaks, S/R Vol or Auto Trend Line levels are rebuilt on. Defaults to 1D.',
-              },
-              line: {
-                type: 'string',
-                enum: [...SCANNER_INDICATOR_LINE_VALUES],
-                description:
-                  'Source plot of a multi-line indicator: upper/basis/lower, upper/middle/lower, conversion/base/lead1/lead2, or vwap/upper/lower for vwap.',
-              },
-              vwapOptions: {
-                type: 'object',
-                additionalProperties: false,
-                properties: {
-                  anchor: {
-                    type: 'string',
-                    enum: [...SCANNER_VWAP_ANCHORS],
-                    description: 'Where the VWAP restarts. Defaults to session.',
-                  },
-                  bandsMode: {
-                    type: 'string',
-                    enum: ['stdev', 'percent'],
-                    description:
-                      'Band width unit: standard deviations of (H + L + C)/3, or percent of the VWAP. Defaults to stdev.',
-                  },
-                  bandMultiplier: {
-                    type: 'number',
-                    minimum: 0,
-                    description: 'Band width in that unit, any number from 0. Defaults to 1.',
-                  },
-                },
-                description:
-                  "For vwap only: the anchor and band settings of the chart's VWAP study. Omit for the Session VWAP.",
-              },
-              target: {
-                type: 'string',
-                enum: [...SCANNER_FILTER_TARGETS],
-                description:
-                  'Series a comparable indicator is measured against. Defaults to "value" (the typed number).',
-              },
-              targetLength: {
-                type: 'string',
-                description:
-                  'Length of the target, when the target is sma, ema, hma or bollingerBands.',
-              },
-              targetLine: {
-                type: 'string',
-                enum: [...SCANNER_INDICATOR_LINE_VALUES],
-                description:
-                  'Line of a multi-line target: upper/basis/lower, upper/middle/lower, or conversion/base/lead1/lead2.',
-              },
-              slopeOperator: {
-                type: 'string',
-                enum: [...SCANNER_SLOPE_OPERATORS],
-                description:
-                  "Extra condition on the average's own past, for sma/ema on the 1D timeframe: " +
-                  'gt/lt for higher/lower than it was, abovePercent/belowPercent for a rise/fall band.',
-              },
-              slopeLookback: {
-                type: 'string',
-                description: `How many daily bars back the slope reads, 1-${SCANNER_MAX_SLOPE_LOOKBACK}. Required by slopeOperator.`,
-              },
-              slopeValue: {
-                type: 'string',
-                description:
-                  'Lower percentage bound of the move, for slope abovePercent/belowPercent.',
-              },
-              slopeValueTo: {
-                type: 'string',
-                description:
-                  'Optional upper percentage bound of the move. Empty leaves the band open-ended.',
-              },
-              trendAge: {
-                type: 'string',
-                description: `For supertrend only, the exact candle count since the latest direction flip (1-${SCANNER_MAX_SUPERTREND_AGE}); "1" is the first candle.`,
-              },
-              allTimeframes: {
-                type: 'boolean',
-                enum: [true],
-                description:
-                  'For supertrend only, require the selected direction on all scanner timeframes. Any supplied timeframe is ignored; cannot be combined with trendAge.',
-              },
-            },
+            properties: MCP_SCANNER_FILTER_PROPERTIES,
+            additionalProperties: false,
             required: ['field', 'operator', 'value'],
           },
           description:
@@ -1253,6 +1036,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         },
         search: {
           type: 'string',
+          maxLength: 80,
           description: 'Free-text match on symbol, name, market, currency.',
         },
         sort: {
@@ -1263,12 +1047,12 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           ],
           description:
             'Defaults to quoteVolume. Accepts a direct row field or a computed column identity: ' +
-            'change|<timeframe>, STA or STA|<timeframe>, or level:<filter identity>. ' +
+            'change|<timeframe>, STA or STA|<timeframe>, level:<filter identity>, or levelStrength:<filter identity>. ' +
             'Computed sorts require their matching filter.',
         },
         direction: { type: 'string', enum: ['asc', 'desc'], description: 'Defaults to desc.' },
-        limit: { type: 'number', description: 'Rows to return, 1-100. Defaults to 25.' },
-        offset: { type: 'number', description: 'Rows to skip for paging. Defaults to 0.' },
+        limit: { type: 'integer', minimum: 1, maximum: MCP_SCANNER_MAX_ROWS, description: 'Rows to return, 1-100. Defaults to 25.' },
+        offset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: 'Rows to skip for paging. Defaults to 0.' },
       },
     },
   },
@@ -1347,8 +1131,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     name: 'screen_us_stocks',
     description:
       'Filter US-listed stocks by index membership and market cap into a plain symbol list, ready ' +
-      'for start_us_backtest. This is the only way to select by index — scan_market has rich ' +
-      'field filters but no index-membership field. Results are cached for ten minutes.',
+      'for start_us_backtest. Use scan_market with indexIds when combining index membership ' +
+      'with scanner indicator filters. Results are cached for ten minutes.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1694,6 +1478,7 @@ export const callMcpTool = async (
   args: Record<string, unknown>,
   scope: McpToolScope = {},
 ): Promise<unknown> => {
+  if (name === 'get_scanner_capabilities') return getScannerCapabilities(args);
   if (name === 'scan_market') return handleScanMarket(args);
   if (name === 'backtest_proscript') return handleBacktestProscript(args);
   if (name === 'validate_proscript') return handleValidateProscript(args);

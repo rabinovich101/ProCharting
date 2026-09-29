@@ -98,7 +98,10 @@ keep `/api/mcp` as the path.
 
 The public server can:
 
+- describe the scanner's current fields, operators, timeframes, settings, and sort choices;
 - scan stocks, indices, crypto spot, and crypto futures;
+- combine technical and fundamental filters, candlestick patterns, anchored VWAP, support and
+  resistance, trend lines, and volume zones in a scanner query;
 - scan a ProScript entry or exit condition across up to 3,000 server-cached US stocks;
 - validate ProScript strategies with source-located errors;
 - backtest one symbol synchronously with metrics, trades, and an equity curve, using up to 5,000
@@ -107,6 +110,139 @@ The public server can:
 
 It does not place trades or connect to brokerage accounts. Starting, inspecting, and cancelling
 durable multi-symbol runs are intentionally unavailable on the public endpoint.
+
+## Discover scanner capabilities
+
+Call `get_scanner_capabilities` before building a scanner query. It reads the same field catalog
+used by the scanner, so your client can discover current field IDs and supported settings without
+guessing them. This call describes the available interface; it does not fetch market data or
+confirm that every provider has values for every field.
+
+```json copy
+{}
+```
+
+Use the optional `fields` array to focus the answer. For example, pass the following arguments to
+`get_scanner_capabilities` when screening anchored VWAP:
+
+```json copy
+{
+  "fields": ["vwap"]
+}
+```
+
+Use the returned field IDs, operator choices, timeframes, and setting limits in `scan_market`.
+The response also includes index IDs, defaults, query limits, filter parameter schemas, sort
+definitions, execution notes, and example queries. A focused request accepts up to 20 field IDs.
+Filter timeframes use scanner labels such as `1D` and `1W`; the ProScript tools below use their
+own interval labels, such as `1d` and `1w`.
+
+| Scanner feature | What to discover |
+| --- | --- |
+| Support and resistance | Signed-distance fields, strength, pivot settings, and supported intervals |
+| Auto Trend Lines | Support/resistance distance and crosses, plus `trendlineOptions` for custom geometry |
+| Volume zones | Distance fields and `volumeZoneOptions` |
+| VWAP | Plot, anchor, band mode, and multiplier |
+| Supertrend | Direction, candles since a flip, and agreement across all scanner timeframes |
+| Candlestick patterns | Pattern IDs and intervals; select several patterns inside one filter |
+| Indicator comparisons | Source and target series, lengths, lines, and timeframes |
+
+## Build a scanner query
+
+`scan_market` accepts asset groups, an optional symbol/name search, index IDs, filters, sorting,
+and pagination. Use the capability catalog to select the exact identifiers and combinations.
+Choose `assetGroups` explicitly for stocks or indices; the default is spot crypto and futures.
+Use `indexIds` for the union of selected index memberships; this narrows the scan to stocks.
+Each request accepts up to 20 filters and returns up to 100 rows (25 by default).
+Filters in the array combine with AND. Patterns selected together inside one candlestick filter
+combine with OR.
+
+For example, these `scan_market` arguments find stocks whose daily price is above the upper
+Year VWAP band at two standard deviations:
+
+```json copy
+{
+  "assetGroups": ["stocks"],
+  "filters": [
+    {
+      "field": "vwap",
+      "operator": "lt",
+      "value": "",
+      "line": "upper",
+      "timeframe": "1D",
+      "target": "price",
+      "vwapOptions": {
+        "anchor": "year",
+        "bandsMode": "stdev",
+        "bandMultiplier": 2
+      }
+    }
+  ],
+  "limit": 25
+}
+```
+
+The comparison reads “upper VWAP band is below price.” VWAP uses `(high + low + close) / 3`.
+The scanner supports calendar anchors and Earnings; Dividends and Splits are chart-only anchors.
+An anchor can be unavailable when stored history does not reach its start, and Earnings requires
+stock earnings data.
+
+For Supertrend, this query requires an up direction on every scanner timeframe:
+
+```json copy
+{
+  "assetGroups": ["stocks"],
+  "filters": [
+    {
+      "field": "supertrend",
+      "operator": "is",
+      "value": "up",
+      "allTimeframes": true
+    }
+  ],
+  "limit": 25
+}
+```
+
+For a fresh daily flip, replace `allTimeframes` with `"timeframe": "1D", "trendAge": "1"`.
+The all-timeframes option cannot be combined with `trendAge`. Matching rows include Supertrend
+direction and candles since the latest flip by timeframe.
+
+You can also ask the client to construct a query from the catalog:
+
+```text copy
+Use get_scanner_capabilities to find the scanner's support trend-line and candlestick fields.
+Scan stocks within 1% of a daily support trend line, using a 15,000-bar lookback, and match any
+selected bullish candlestick pattern on the weekly timeframe. Show the exact applied filters,
+sort the results by the support-line distance, and report data-coverage warnings.
+```
+
+The scanner supports filters on different timeframes in one request. Indicator comparisons can
+also use a separate target timeframe where the field catalog allows it. Use the catalog's dynamic
+sort definitions when ordering by a configured indicator or filter; a display label alone is not
+a sort key. Computed keys include `change|<timeframe>`, `STA` or `STA|<timeframe>` for Supertrend
+age, and `level:<filter identity>` or `levelStrength:<filter identity>` for level distance and
+strength. A computed sort requires its matching filter.
+
+Published ProScript signal filters can reuse an existing saved filter's `indicatorId` and
+`indicatorHash`, with its signal window. This MCP does not list or publish studies. A missing,
+changed, or unsupported study fails the scan.
+
+## Read results and coverage
+
+`scan_market` returns compact rows, the normalized `appliedQuery`, and `nextOffset` for another
+page when more results remain. Reuse the applied query with that offset to page through the same
+screen. Results are calculated from available data on each call; pagination does not freeze a
+market snapshot.
+
+Check any warnings and `localSeries` coverage before treating a result as a complete screen.
+Ticker-only crypto providers do not supply every historical indicator or pattern. Custom
+trend-line or volume-zone calculations may also require server snapshots to finish first.
+The MCP scan uses strict coverage checks and can fail when required calculations are incomplete.
+An empty result therefore means no matches only when the requested screen completed successfully.
+
+Invalid fields, unsupported settings, and malformed filters return an error. Call
+`get_scanner_capabilities` to correct the query before retrying.
 
 ## Scan any ProScript condition
 

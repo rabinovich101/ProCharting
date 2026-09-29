@@ -137,6 +137,7 @@ test('every tool definition is a well-formed, uniquely named JSON Schema', () =>
   const names = MCP_TOOL_DEFINITIONS.map((tool) => tool.name);
   assert.equal(new Set(names).size, names.length);
   assert.deepEqual(names, [
+    'get_scanner_capabilities',
     'scan_market',
     'backtest_proscript',
     'validate_proscript',
@@ -205,7 +206,7 @@ test('every tool definition is a well-formed, uniquely named JSON Schema', () =>
   assert.ok(!marketScanSort?.anyOf?.[0]?.enum?.includes('STA|4H'));
   assert.equal(
     marketScanSort?.anyOf?.[1]?.pattern,
-    '^level:[A-Za-z][A-Za-z0-9]*(?::[A-Za-z0-9]+){1,3}$',
+    '^level(?:Strength)?:[A-Za-z][A-Za-z0-9]*(?::[A-Za-z0-9.,@|_-]+)+$',
   );
   assert.equal(marketScanSort?.anyOf?.[1]?.type, 'string');
   assert.match(marketScanSort?.description ?? '', /Computed sorts require their matching filter/);
@@ -228,6 +229,7 @@ test('durable tools are advertised only where they can run', async () => {
   await withEnv({ ...unconfigured, PROCHARTING_MCP_ENABLE_RUNS: undefined }, async () => {
     const names = listMcpTools().map((tool) => tool.name);
     assert.deepEqual(names, [
+      'get_scanner_capabilities',
       'scan_market',
       'backtest_proscript',
       'validate_proscript',
@@ -252,7 +254,7 @@ test('durable tools are advertised only where they can run', async () => {
   );
 
   await withEnv({ MARKET_DATA_URL: 'http://service.test', ...runsOn }, () => {
-    assert.equal(listMcpTools().length, 11);
+    assert.equal(listMcpTools().length, 12);
     return Promise.resolve();
   });
 });
@@ -265,6 +267,7 @@ test('the anonymous HTTP scope never serves the durable-backtester tools', async
     const scope = { durableBacktester: false };
     const names = listMcpTools(scope).map((tool) => tool.name);
     assert.deepEqual(names, [
+      'get_scanner_capabilities',
       'scan_market',
       'backtest_proscript',
       'validate_proscript',
@@ -292,7 +295,7 @@ test('the anonymous HTTP scope never serves the durable-backtester tools', async
     }
 
     // The stdio scope is unchanged — it is the caller's own machine.
-    assert.equal(listMcpTools().length, 11);
+    assert.equal(listMcpTools().length, 12);
   });
 });
 

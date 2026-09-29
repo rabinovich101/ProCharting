@@ -5,8 +5,7 @@ import { registerHooks } from 'node:module';
 import { after, test } from 'node:test';
 
 /**
- * `scan_market` rebuilds every filter from an allowlist before validating it, so a property that
- * is not on the list is dropped without an error. These tests drive the tool against a stub of the
+ * These tests drive the tool against a stub of the
  * scanner service and read the query it was sent. The resolve hooks are the ones
  * tests/mcp-backtester.test.mts uses for the app's `@/` alias and `server-only`.
  */
@@ -114,16 +113,21 @@ test('scan_market passes VWAP settings through to the scanner and answers with t
   );
 });
 
-test('scan_market drops a VWAP chip whose settings do not validate, rather than widening it', async () => {
+test('scan_market rejects invalid VWAP settings before fetching a wider scan', async () => {
   scanRequests.length = 0;
-  await callMcpTool('scan_market', {
-    assetGroups: ['stocks'],
-    filters: [
-      { ...YEAR_UPPER, vwapOptions: { anchor: 'year', bandsMode: 'stdev', bandMultiplier: -1 } },
-      { ...YEAR_UPPER, vwapOptions: { anchor: 'dividends' } },
-    ],
-  });
-  assert.deepEqual(scanRequests[0]!.query.fieldFilters, []);
+  for (const vwapOptions of [
+    { anchor: 'year', bandsMode: 'stdev', bandMultiplier: -1 },
+    { anchor: 'dividends' },
+  ]) {
+    await assert.rejects(
+      callMcpTool('scan_market', {
+        assetGroups: ['stocks'],
+        filters: [{ ...YEAR_UPPER, vwapOptions }],
+      }),
+      /filters\[0\] is invalid/,
+    );
+  }
+  assert.deepEqual(scanRequests, []);
 });
 
 test('the scan_market schema offers the VWAP settings and plots', () => {

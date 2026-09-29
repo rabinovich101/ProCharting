@@ -130,6 +130,17 @@ test.describe('ProCharting documentation', () => {
     );
     await expect(page.getByRole('heading', { level: 2, name: 'Codex' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Claude Code' })).toBeVisible();
+    for (const heading of [
+      'Discover scanner capabilities',
+      'Build a scanner query',
+      'Read results and coverage',
+    ]) {
+      await expect(page.getByRole('heading', { level: 2, name: heading })).toBeVisible();
+    }
+    await expect(page.locator('pre').filter({ hasText: '"fields": ["vwap"]' })).toBeVisible();
+    await expect(page.locator('pre').filter({ hasText: '"vwapOptions"' })).toContainText(
+      '"bandMultiplier": 2',
+    );
     await expect(
       page.getByRole('heading', { level: 2, name: 'Any other MCP client' }),
     ).toBeVisible();
