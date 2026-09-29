@@ -3193,6 +3193,32 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   calendar a phantom Sunday. Commodities and bonds keep the projection; Yahoo keys their special
   days off-phase for real (GC=F 2025-11-28 at 14:30Z) and the unpaired-phase rule already
   leaves all 25 series untouched.
+- **A New York listing gets no daily bar on a Saturday or Sunday (2026-09-29).**
+  `isWeekendKeyForNewYorkListing` in `upstream/stocks.ts` drops a `1d` row keyed on a New
+  York weekend when Yahoo's `exchangeTimezoneName` is `America/New_York`, and
+  `recoverFormingDailyCandle` skips a period that starts on one. Futures reopen at 18:00
+  New York on Sunday for Monday's session, but Yahoo's `currentTradingPeriod.regular`
+  describes the New York calendar day until midnight. Observed on a weekday (2026-09-29):
+  04:00Z–03:59Z next day. On Sunday the start is proven by DX-Y.NYB's 09-20 row, an exact
+  fold of the 22:00–23:22Z minutes, which the minute rebuild keys only at the period start.
+  A Sunday-evening payload has not been captured yet. Until midnight, Monday's forming row
+  reached the Sunday 04:00Z key three ways. Yahoo keys it at the period start in a
+  multi-session window (the lake's), and at the quote clock in a single-session window,
+  which the realign then moved to the period start; both were observed on the weekday.
+  Where Yahoo serves the Sunday slot as a null placeholder, the minute rebuild folded the
+  evening's bars onto it. The fix covers all three whichever one Yahoo uses on Sunday.
+  Production held 19 such rows in 16 series (13 commodities, 5 bonds, DX-Y.NYB), all dated
+  09-20 or 09-27 and last written between 22:25Z Sunday and 03:18Z Monday. The Sunday row
+  is Monday's session: CL=F's Sunday open 93.58 is Yahoo's Monday open. Yahoo keys that
+  session on Monday once the period rolls, so dropping it loses nothing. Scope stays New
+  York because Tadawul trades Sunday to Thursday (2222.SR 2026-09-27 is a real bar), and
+  Yahoo has no weekend row with values in any of the 46 commodity, bond and forex series
+  over four years. `repair-weekend-daily` deletes the stored rows. It re-proves each row
+  against Yahoo (New York listing, no valued row at the key, valued rows on both sides)
+  and deletes in one transaction. The same evening mechanism also overwrites a weekday's
+  bar with the next session until Yahoo restates the day after midnight, and when Yahoo
+  then serves that day as null the overwrite stays (GC=F 09-28 holds Tuesday's open
+  4150.1). The weekend rule does not cover that case.
 
 - **The running session's daily bar is rebuilt from Yahoo's own minute bars when
   Yahoo has not filled it in yet.** The `1d` response publishes the current

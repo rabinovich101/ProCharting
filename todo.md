@@ -15635,3 +15635,71 @@ type-check clean; the test file and planner are Prettier-clean like main.
 **Found in passing.** The lake holds Sunday 04:00Z rows for 15 of 25 futures series and one for
 DX-Y.NYB (GC=F 2026-09-27T04:00Z, volume 22,734) that Yahoo does not publish. They sit on the
 canonical phase, so `repair-daily` cannot see them; ingest writes them. Separate follow-up.
+
+# Sunday daily bars on New York futures (2026-09-29)
+
+## Ask
+
+Production `1d` series for commodity and bond futures (and DX-Y.NYB) hold Sunday rows at 04:00Z
+that Yahoo does not publish. Find the root cause with a real payload, stop ingest from minting them
+with a regression test from the payload, and give a safe cleanup that deletes only rows Yahoo never
+publishes, proven per series.
+
+## Checklist
+
+- [x] Survey all 46 commodity, bond and forex series: production API vs Yahoo over ~4 years. 19 rows
+      in 16 series sit on a New York Sunday at 04:00Z (09-20: SI, PL, PA, RB, DX-Y.NYB; 09-27: GC, HG,
+      PL, PA, CL, BZ, NG, RB, HO, ZN, ZB, ZF, ZT, UB). Yahoo has none of those keys with values.
+- [x] Confirm the full list read-only in production (per-venue loose index scan, per-series query):
+      the same 19 rows, last written 22:25Z-23:31Z on 09-20 and 00:49Z-03:18Z on 09-28.
+- [x] Real payloads (09-29 08:10Z): a multi-session window keys the forming row at the period start
+      (Tue 04:00Z), a single-session window keys it at `regularMarketTime`. The period is the New York
+      calendar day (04:00Z to 03:59Z next day).
+- [x] Tell the three writers apart. DX-Y.NYB 09-20 is an exact fold of Yahoo's 22:00-23:22Z minutes
+      (`recoverFormingDailyCandle`, Yahoo's Sunday slot is a null placeholder), which also proves the
+      Sunday-evening period starts Sunday 04:00Z. The 18 futures rows are not minute folds (CL's
+      open 93.58 is Yahoo's daily Monday open, the minute open is 93.28), so they came from Yahoo's
+      forming daily row, keyed there by Yahoo or moved there by the realign.
+- [x] Fix: `isWeekendKeyForNewYorkListing` filters parsed `1d` rows and stops the minute rebuild for a
+      weekend period. Scoped to `America/New_York` because Tadawul trades on Sunday (2222.SR).
+- [x] Tests: GC=F in both window shapes; a fetch-level GC=F case asserting no `1m` request; DX-Y.NYB
+      replayed from Yahoo's own payloads (fixture), which the old code turns into exactly the stored
+      production row. With the rebuild guard removed, both fetch-level cases fail.
+- [x] `repair-weekend-daily`: dry run by default, re-proves each row against Yahoo, one transaction.
+      End-to-end on a throwaway Postgres seeded with production rows: 5 planned, 5 deleted, rerun 0,
+      EURUSD's quote-clock weekend rows untouched.
+- [x] Settled 1W bars (weeks of 09-14 and 09-21) match Yahoo for GC, PA, DX, CL, ZN and PL; the
+      Sunday rows did not leak into weekly bars.
+- [x] Hand-over path runs as shipped: `npm run build`, then the compiled
+      `dist/.../repair-weekend-daily-candles.js` (the Dockerfile copies all of `dist/`) plans 5,
+      applies 5 and then plans 0 on the throwaway Postgres. Series come from `market_series_revisions`
+      (a one-shot `market_candles` scan filtered on `interval` hit a 60s timeout in production).
+- [x] Futures outside the seed catalogue are stored under `stocks` (`lakeVenueForSymbol`); the only
+      one in production is ES=F, with no weekend rows. data-quality's `compareCandles` walks provider
+      candles only, so the rows left between deploy and cleanup raise no issue.
+- [ ] Weekday-evening capture (tonight, Tue 22:00Z-Wed 04:00Z, 5-minute payloads, 12 symbols).
+- [ ] A Sunday-evening capture (2026-10-04 22:00Z-10-05 04:00Z) is still to be taken.
+- [ ] Merged and deployed; then `repair-weekend-daily` dry run, `--apply`, dry run (`planned=0`).
+
+## Review
+
+Cause: on Sunday evening Yahoo's current period for a New York listing is still Sunday until New York
+midnight, while the futures are already trading Monday's session. Every path that keys the forming
+bar at the period start therefore wrote Monday's first hours at Sunday 04:00Z: Yahoo's own
+multi-session keying, the realign's current-session arm and the minute rebuild. Yahoo re-keys that
+session to Monday after midnight, so nothing ever restated the Sunday key. The first rows are from
+09-20, the evening the continuous data-quality service (#468) started. It and the lake's live tail
+both persist through `fetchStockCandlesForPersistence`; the last-write times walk the symbols roughly
+alphabetically, a sequential per-series worker. The nightly sweep's cron is Mon-Fri and never runs
+on Sunday evening.
+
+Change: one predicate in `upstream/stocks.ts`, applied after the realign and before the minute
+rebuild's fetch. Nothing is re-keyed onto Monday: Yahoo publishes that bar itself after midnight,
+and a Monday key would be in the future on Sunday evening. Tests: market-data 523, 516 pass, 7
+environment skips, 0 fail; data-quality 77, 64 pass, 13 skips, 0 fail; typecheck clean; lint shows
+only the errors already present in `stocks.ts` at HEAD.
+
+Not covered: the same evening mechanism overwrites a weekday's bar with the next session until
+Yahoo restates the day. When Yahoo then serves the day as null, the overwrite stays: GC=F
+2026-09-28 holds Tuesday's open 4150.1, and Yahoo publishes that Monday as null. The London FX
+quote-clock weekend rows (EURUSD 09-20 21:45Z and others) are #550's separate forex follow-up.
