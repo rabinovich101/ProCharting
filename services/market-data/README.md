@@ -429,8 +429,20 @@ docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --ve
 
 Review the preview first: stock work should be deletes, plus re-keys only where a twin with
 volume replaces its day's flat zero-volume placeholder. The last run should report
-`deleted=0`. Keep `--venue=stocks`: the planner's forex orphan re-keys land on weekend keys
-Yahoo never publishes. The full-lake key query takes several minutes.
+`deleted=0`. The full-lake key query takes several minutes.
+
+Forex runs the same way with `--venue=forex`. FX ticks through the weekend while Yahoo keys bars
+only at London midnight Monday to Friday, so a forex orphan is deleted rather than re-keyed onto
+a weekday its series has never published at that phase; its preview should show deletes only.
+
+```sh
+docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=forex --dry-run
+docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=forex
+docker exec "$c" node dist/services/market-data/src/repair-daily-candles.js --venue=forex --dry-run
+```
+
+Commodities and bonds need nothing: Yahoo keys their special days off-phase for real, and the
+planner leaves every one of those series untouched.
 
 ## Run locally
 

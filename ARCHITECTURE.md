@@ -3180,9 +3180,15 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   `repair-daily` takes `--venue=V`, and a Yahoo twin that carries volume replaces its
   day's flat zero-volume Yahoo placeholder rather than being deleted: AFJKR 09-18's real
   price (Nasdaq: 0.1234 on 794 shares; the twin carried 09-11's 907) existed only in the
-  twin. Its forex orphan re-keys land on weekend keys Yahoo
-  never publishes (a Sunday-evening tick projected onto the previous 23:00Z), so run it
-  with `--venue=stocks`.
+  twin. A forex orphan is deleted rather than re-keyed onto a weekday its series has
+  never published at that phase (2026-09-29): FX ticks through the weekend while Yahoo keys
+  bars only at London midnight Monday to Friday — Sun–Thu 23:00Z under BST and Mon–Fri
+  00:00Z under GMT, for every pair over two years — so the nearer-neighbour projection had
+  planned 22 phantom Saturday/Sunday bars (EURUSD=X `2026-09-20T21:45:07Z` onto Saturday
+  23:00Z). The series' own calendar decides, not a fixed weekend: DX-Y.NYB sits in forex and
+  publishes Sunday bars. Commodities and bonds keep the projection; Yahoo keys their special
+  days off-phase for real (GC=F 2025-11-28 at 14:30Z) and the unpaired-phase rule already
+  leaves all 25 series untouched.
 
 - **The running session's daily bar is rebuilt from Yahoo's own minute bars when
   Yahoo has not filled it in yet.** The `1d` response publishes the current

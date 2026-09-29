@@ -294,9 +294,20 @@ const inferCanonicalPhases = (rows: readonly SourcedCandle[]): Set<number> | nul
  *
  * Returns an empty plan when nothing is foreign, so a clean or too-short series is left
  * exactly as it is.
+ *
+ * A forex orphan is never re-keyed onto a weekday the series has never published a bar on
+ * at that phase; it is deleted instead. FX ticks through the weekend while Yahoo keys bars
+ * only at London midnight Monday to Friday (Sun-Thu 23:00Z under BST, Mon-Fri 00:00Z under
+ * GMT, two years of history for every pair), so projecting a Sunday-evening tick lands on a
+ * bar that does not exist (EURUSD=X 2026-09-20T21:45:07Z onto Saturday 23:00Z). The series'
+ * own calendar decides rather than a fixed weekend: DX-Y.NYB sits in forex and does publish
+ * Sunday bars. Commodities and bonds are left as they are: Yahoo keys their special days
+ * off-phase for real (GC=F 2025-11-28 at 14:30Z), and the unpaired-phase rule above already
+ * leaves every one of those series untouched.
  */
 export const planDailyCandleRepairPreview = (
   rows: readonly SourcedCandle[],
+  venue?: Venue,
 ): DailyRepairPreview => {
   const plan: DailyRepairPlan = { deleteTimes: [], rekeyed: [] };
   const rekeyMappings: DailyRepairRekeyMapping[] = [];
@@ -309,6 +320,15 @@ export const planDailyCandleRepairPreview = (
   const canonicalRows = rows.filter((_row, index) => canonical[index]);
   const canonicalByTime = new Map(canonicalRows.map((row) => [row.time, row]));
   const occupied = new Set(canonicalByTime.keys());
+  const publishedWeekdays = new Map<number, Set<number>>();
+  for (const row of canonicalRows) {
+    const phase = row.time % DAY_MS;
+    const weekdays = publishedWeekdays.get(phase) ?? new Set<number>();
+    weekdays.add(new Date(row.time).getUTCDay());
+    publishedWeekdays.set(phase, weekdays);
+  }
+  const isPublishedKey = (time: number): boolean =>
+    publishedWeekdays.get(time % DAY_MS)?.has(new Date(time).getUTCDay()) ?? false;
   const previousCanonical: Array<SourcedCandle | undefined> = [];
   const nextCanonical: Array<SourcedCandle | undefined> = [];
   const rekeyedByTime = new Map<number, SourcedCandle>();
@@ -402,6 +422,7 @@ export const planDailyCandleRepairPreview = (
     if (target <= before.time || target >= after.time) continue;
 
     plan.deleteTimes.push(row.time);
+    if (venue === 'forex' && !isPublishedKey(target)) continue;
     queueRekey(row, target);
   }
 
@@ -411,8 +432,10 @@ export const planDailyCandleRepairPreview = (
   return { plan, rekeyMappings };
 };
 
-export const planDailyCandleRepair = (rows: readonly SourcedCandle[]): DailyRepairPlan =>
-  planDailyCandleRepairPreview(rows).plan;
+export const planDailyCandleRepair = (
+  rows: readonly SourcedCandle[],
+  venue?: Venue,
+): DailyRepairPlan => planDailyCandleRepairPreview(rows, venue).plan;
 
 export const repairDailyCandles = async (
   keys: readonly DailySeriesKey[],
@@ -431,7 +454,7 @@ export const repairDailyCandles = async (
   for (const key of keys) {
     summary.series += 1;
     try {
-      const plan = planDailyCandleRepair(await dependencies.load(key));
+      const plan = planDailyCandleRepair(await dependencies.load(key), key.venue);
       if (plan.deleteTimes.length === 0) {
         summary.skipped += 1;
         console.warn(
@@ -534,7 +557,7 @@ const applyDailyRepair = async (db: Db, key: DailySeriesKey): Promise<DailyRepai
   try {
     await client.query('begin');
     await client.query('lock table public.market_candles in share row exclusive mode');
-    const plan = planDailyCandleRepair(await loadDailySeries(client, key));
+    const plan = planDailyCandleRepair(await loadDailySeries(client, key), key.venue);
     if (plan.deleteTimes.length > 0) {
       await client.query(
         `delete from public.market_candles
@@ -587,6 +610,7 @@ const main = async (): Promise<void> => {
       for (const key of keys) {
         const { plan, rekeyMappings } = planDailyCandleRepairPreview(
           await loadDailySeries(db, key),
+          key.venue,
         );
         if (plan.deleteTimes.length === 0) {
           skipped += 1;

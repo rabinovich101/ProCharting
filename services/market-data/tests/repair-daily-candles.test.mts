@@ -614,6 +614,153 @@ test('a forex phase is honoured rather than a New York one', () => {
   assert.deepEqual(planDailyCandleRepair(series).rekeyed, [{ ...orphans[0]!, time: day }]);
 });
 
+// Production `1d` rows for two forex pairs, read back through `/api/stocks` on 2026-09-29.
+// Yahoo keys FX bars at London midnight, Monday to Friday: Sun-Thu 23:00Z under BST.
+type ForexRow = [string, number, number, number, number];
+const forexSeries = (rows: readonly ForexRow[]): SourcedCandle[] =>
+  rows.map(([iso, open, high, low, close]) => ({
+    time: Date.parse(iso),
+    open,
+    high,
+    low,
+    close,
+    volume: 0,
+    sourceProvider: 'yahoo',
+  }));
+
+const EURUSD_SEPTEMBER: ForexRow[] = [
+  ['2026-09-09T23:00:00Z', 1.16360259056091, 1.16427993774414, 1.1592857837677, 1.16338586807251],
+  ['2026-09-10T23:00:00Z', 1.1611704826355, 1.16198003292084, 1.15717971324921, 1.16099524497986],
+  ['2026-09-13T23:00:00Z', 1.15946066379547, 1.15955471992493, 1.15236580371857, 1.15939342975616],
+  ['2026-09-14T23:00:00Z', 1.15482771396637, 1.15526807308197, 1.1527510881424, 1.15485441684723],
+  ['2026-09-15T23:00:00Z', 1.15369534492493, 1.15556168556213, 1.15308332443237, 1.1537618637085],
+  ['2026-09-16T23:00:00Z', 1.14681529998779, 1.14978218078613, 1.14567220211029, 1.14698624610901],
+  ['2026-09-17T23:00:00Z', 1.14748644828796, 1.14942526817322, 1.14555406570435, 1.14760494232178],
+  // Sunday evening, after the FX week opened and before Monday's bar.
+  ['2026-09-20T21:45:07Z', 1.14902913570404, 1.14942526817322, 1.14823746681213, 1.14863312244415],
+  ['2026-09-20T23:00:00Z', 1.14793431758881, 1.1494517326355, 1.14673638343811, 1.14797377586365],
+  ['2026-09-21T23:00:00Z', 1.14643406867981, 1.14810562133789, 1.14314460754395, 1.14646029472351],
+  ['2026-09-22T23:00:00Z', 1.14471483230591, 1.14508187770844, 1.13847243785858, 1.14479351043701],
+  ['2026-09-23T23:00:00Z', 1.13829100131989, 1.13999092578888, 1.13604092597961, 1.13818728923798],
+  ['2026-09-24T23:00:00Z', 1.1373587846756, 1.14116168022156, 1.13686752319336, 1.13747525215149],
+  // Saturday: a stale quote after Friday's close.
+  ['2026-09-26T19:04:57Z', 1.13999092578888, 1.14012086391449, 1.13999092578888, 1.14012086391449],
+  ['2026-09-27T23:00:00Z', 1.13782465457916, 1.13921165466309, 1.13543462753296, 1.13779878616333],
+  ['2026-09-28T23:00:00Z', 1.13726830482483, 1.13778591156006, 1.13584733009338, 1.13662195205688],
+];
+
+test('a forex weekend tick is deleted, never projected onto a bar Yahoo does not publish', () => {
+  const rows = forexSeries(EURUSD_SEPTEMBER);
+  const ticks = [Date.parse('2026-09-20T21:45:07Z'), Date.parse('2026-09-26T19:04:57Z')];
+
+  assert.deepEqual(planDailyCandleRepair(rows, 'forex'), {
+    deleteTimes: ticks,
+    rekeyed: [],
+  } satisfies DailyRepairPlan);
+  // Without the venue the nearer-neighbour projection mints Saturday and Friday 23:00Z keys,
+  // which are London Sunday and Saturday: the phantom bars the production dry run planned.
+  assert.deepEqual(
+    planDailyCandleRepair(rows).rekeyed.map((row) => new Date(row.time).toISOString()),
+    ['2026-09-19T23:00:00.000Z', '2026-09-25T23:00:00.000Z'],
+  );
+});
+
+const USDZAR_SEPTEMBER: ForexRow[] = [
+  ['2026-09-10T23:00:00Z', 16.199499130249, 16.2203807830811, 16.0921306610107, 16.2025604248047],
+  ['2026-09-13T23:00:00Z', 16.174430847168, 16.3390998840332, 16.1539001464844, 16.178279876709],
+  ['2026-09-14T23:00:00Z', 16.2457504272461, 16.3441905975342, 16.2165603637695, 16.248119354248],
+  ['2026-09-15T23:00:00Z', 16.2688598632812, 16.2999992370605, 16.2066993713379, 16.267240524292],
+  ['2026-09-16T23:00:00Z', 16.3781700134277, 16.3838806152344, 16.2094898223877, 16.3763904571533],
+  ['2026-09-17T23:00:00Z', 16.2574405670166, 16.3111896514893, 16.2168006896973, 16.2550506591797],
+  ['2026-09-20T22:09:52Z', 16.2612991333008, 16.3374996185303, 16.2294406890869, 16.250509262085],
+  ['2026-09-20T23:00:00Z', 16.2499504089355, 16.2779998779297, 16.2014007568359, 16.2385005950928],
+  ['2026-09-21T23:00:00Z', 16.2396392822266, 16.3396301269531, 16.1781597137451, 16.2199993133545],
+  ['2026-09-22T23:00:00Z', 16.1667003631592, 16.4202995300293, 16.156099319458, 16.1618003845215],
+  ['2026-09-23T23:00:00Z', 16.3658409118652, 16.4720993041992, 16.3371696472168, 16.3681793212891],
+  ['2026-09-24T23:00:00Z', 16.4405097961426, 16.4455299377441, 16.2763004302979, 16.4305000305176],
+  ['2026-09-27T04:21:10Z', 16.2749996185303, 16.2749996185303, 16.1849994659424, 16.2749996185303],
+  ['2026-09-27T08:11:53Z', 16.2749996185303, 16.2749996185303, 16.1849994659424, 16.2749996185303],
+  ['2026-09-27T23:00:00Z', 16.3417892456055, 16.4568996429443, 16.3239994049072, 16.3414497375488],
+  ['2026-09-28T23:00:00Z', 16.3927192687988, 16.4587001800537, 16.3826007843018, 16.399450302124],
+];
+
+test('forex weekend ticks that project onto one key are all deleted', () => {
+  // USDZAR=X: two Sunday-morning ticks, both nearest to Saturday 23:00Z.
+  const rows = forexSeries(USDZAR_SEPTEMBER);
+
+  assert.deepEqual(planDailyCandleRepair(rows, 'forex'), {
+    deleteTimes: [
+      Date.parse('2026-09-20T22:09:52Z'),
+      Date.parse('2026-09-27T04:21:10Z'),
+      Date.parse('2026-09-27T08:11:53Z'),
+    ],
+    rekeyed: [],
+  } satisfies DailyRepairPlan);
+});
+
+test('a winter forex Saturday tick is deleted at the 00:00Z phase too', () => {
+  // Under GMT the same bars sit at 00:00Z, Monday to Friday.
+  const weekdays = [1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19];
+  const rows: SourcedCandle[] = weekdays.map((day) => ({
+    time: Date.UTC(2025, 11, day),
+    open: 1.16,
+    high: 1.17,
+    low: 1.15,
+    close: 1.165,
+    volume: 0,
+    sourceProvider: 'yahoo',
+  }));
+  const saturdayTick = { ...rows[0]!, time: Date.parse('2025-12-06T19:04:57Z') };
+  const series = [...rows, saturdayTick].sort((left, right) => left.time - right.time);
+
+  assert.deepEqual(planDailyCandleRepair(series, 'forex'), {
+    deleteTimes: [saturdayTick.time],
+    rekeyed: [],
+  } satisfies DailyRepairPlan);
+});
+
+test('a forex orphan still re-keys onto a weekday its series publishes', () => {
+  // A Wednesday 14:18Z quote whose Wednesday bar (Tuesday 23:00Z) is missing is that session.
+  const rows = forexSeries(EURUSD_SEPTEMBER).filter(
+    (row) =>
+      row.time !== Date.parse('2026-09-22T23:00:00Z') &&
+      row.time % DAY === Date.parse('2026-09-22T23:00:00Z') % DAY,
+  );
+  const wednesdayQuote = {
+    ...rows[0]!,
+    time: Date.parse('2026-09-23T14:18:32Z'),
+    close: 1.1402,
+  };
+  const series = [...rows, wednesdayQuote].sort((left, right) => left.time - right.time);
+
+  assert.deepEqual(planDailyCandleRepair(series, 'forex'), {
+    deleteTimes: [wednesdayQuote.time],
+    rekeyed: [{ ...wednesdayQuote, time: Date.parse('2026-09-22T23:00:00Z') }],
+  } satisfies DailyRepairPlan);
+});
+
+test('a forex series whose own calendar has Sunday bars keeps re-keying onto them', () => {
+  // DX-Y.NYB sits in forex, keys its bars at 04:00Z (New York midnight) and does publish
+  // Sunday ones. A Sunday-evening tick whose Sunday bar is missing belongs to that bar.
+  const days = [6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 20, 21, 22];
+  const rows: SourcedCandle[] = days.map((day) => ({
+    time: Date.UTC(2026, 8, day, 4),
+    open: 97.1,
+    high: 97.5,
+    low: 96.9,
+    close: 97.3,
+    volume: 0,
+    sourceProvider: 'yahoo',
+  }));
+  const sundayTick = { ...rows[0]!, time: Date.parse('2026-09-27T22:30:05Z'), close: 97.6 };
+  const after = { ...rows[0]!, time: Date.UTC(2026, 8, 28, 4) };
+  const series = [...rows, sundayTick, after].sort((left, right) => left.time - right.time);
+
+  assert.deepEqual(planDailyCandleRepair(series, 'forex').rekeyed, [
+    { ...sundayTick, time: Date.parse('2026-09-27T04:00:00Z') },
+  ]);
+});
+
 test('repairDailyCandles only writes for series with work and survives a failure', async () => {
   const rows = canonicalSeries(10);
   const dirty = [
