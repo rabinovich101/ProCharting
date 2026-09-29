@@ -18,6 +18,7 @@
     "repair-period": "node --experimental-strip-types src/repair-period-candles.ts",
     "repair-daily": "node --experimental-strip-types src/repair-daily-candles.ts",
     "repair-weekend-daily": "node --experimental-strip-types src/repair-weekend-daily-candles.ts",
+    "repair-evening-daily": "node --experimental-strip-types src/repair-evening-daily-candles.ts",
     "repair-adjustments": "node --experimental-strip-types src/repair-candle-adjustments.ts",
     "repair-terminal-quotes": "node --experimental-strip-types src/repair-terminal-quotes.ts",
     "verify-breadth": "node --experimental-strip-types src/verify-breadth.ts"
