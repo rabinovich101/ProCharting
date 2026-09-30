@@ -7383,7 +7383,10 @@ Filters map to consumers, not just to directories: `market_data` includes
 `infra/supabase/**` and `infra/proxy/**` because its tests validate those fixtures,
 `services/*.ts` maps to both service jobs because both Dockerfiles `COPY` it, and
 `mobile` includes `app/procharts/features/auth/lib/**` and `app/procharts/types/**`
-because `app/mobile` imports those sources by relative path. `migrations`
+because `app/mobile` imports those sources by relative path. `app` includes
+`packages/scanner-core/**` because the app imports it by relative path, the root `Dockerfile`
+copies it into the app image, and `test:scanner` in `admin-security` covers its filter
+validation, URL parsing and saved-preset round trips. `migrations`
 (`infra/supabase/migrations/**`) gates `admin-security` alongside `app`, because
 `test:multi-asset-venues` there reads every migration; it is its own area rather than part of
 `app` so a migration-only change does not also build the app image. `scanner` includes

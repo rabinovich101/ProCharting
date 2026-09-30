@@ -16010,3 +16010,51 @@ filters. The bash check above is the evidence.
 `packages/scanner-core/`. Whichever PR merges second conflicts on that one line; the resolution is
 the union `'^(app/procharts/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'`.
 The ARCHITECTURE.md edit sits after the sentence #559 rewrites.
+
+# Run test:scanner in CI (2026-09-30)
+
+## Ask
+
+`admin-security` in `.github/workflows/ci.yml` runs an explicit list of `npm run test:*` scripts
+and leaves out `test:scanner`. That script holds the only tests of scanner-core's filter
+validation, URL parsing (`parseScannerSearchParams`, `normalizeScannerFieldFilters`) and saved
+preset round trips. Add it, and make changes under `packages/scanner-core` trigger the job.
+
+## Checklist
+
+- [x] Ran `npm run test:scanner` in `app/procharts` on main: exit 0, scanner.test.mts passed plus
+      51 node:test cases, 0.46 s wall.
+- [x] Added `npm run test:scanner` to the `admin-security` test step, before the typecheck.
+- [x] Added `packages/scanner-core/` to the `app` change filter. The app imports scanner-core by
+      relative path and the root `Dockerfile` copies it into the image, so `app-image` now runs
+      on those changes too. The filter was checked against sample paths: scanner-core, app →
+      true; proscript, core, services/scanner → false.
+- [x] Confirmed scanner-core imports no npm packages, so `npm ci` in `app/procharts` is all
+      the tests need.
+- [x] Ran the same script on the head of PR #558, which adds `tests/scanner-sector.test.mts` to
+      it: 57 pass, 0.50 s.
+- [x] ARCHITECTURE.md §1.0: the `app` filter now names scanner-core and says why.
+- [x] CI log of this PR shows the scanner output inside the `admin-security` test step:
+      `Scanner query parsing ... passed` and `# pass 51` (run 36771559663). `app-image` failed in
+      the same run on a `next/font` error: Google sent that runner a font URL with no extension.
+      `admin-security`'s own `next build` passed on another runner in the same minute. Re-ran it.
+- [x] Merged main after #558 landed. Only todo.md conflicted, and both sections are kept.
+      `test:scanner` now includes `scanner-sector.test.mts`: 57 pass, 0.51 s.
+- [x] Merged main after #562 landed. `ci.yml`'s `app` pattern now has both `packages/scanner-core/`
+      and `packages/proscript/`. todo.md keeps both sections.
+
+## Review
+
+**Change.** Two lines in `ci.yml`: one script added to `admin-security`'s list, and
+`packages/scanner-core/` added to the `app` pattern. The job's `if:` is unchanged. Widening it to
+the `packages` output would also have run the stale-chip e2e on every lockfile and tsconfig
+change.
+
+**Sector coverage.** `tests/scanner-sector.test.mts` and its entry in `test:scanner` came
+with PR #558, which merged while this PR was open. With both merged, CI runs the sector `values`
+tests as part of `test:scanner`.
+
+**Follow-ups, since fixed.** Two filter gaps were left out of this PR. The `scanner` filter
+missed scanner-core, and the `app` filter missed `packages/proscript`. PR #562 fixed both while
+this PR was open. On merge, the `app` pattern keeps both additions: `packages/scanner-core/` and
+`packages/proscript/`.
