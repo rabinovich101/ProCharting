@@ -15959,7 +15959,7 @@ Stacked on PR #558 (`claude/scanner-sector-filter-checkboxes-e1d729`), which add
 - [x] ARCHITECTURE.md, verify-procharting scanner feature map.
 - [x] Run app MCP + sector suites, services/scanner tests, tsc, eslint, packages/mcp build.
 - [x] Render `/docs/mcp-server` in the browser.
-- [ ] Commit, push, PR against #558's branch.
+- [x] Commit, push, PR against #558's branch (#560). Merge waits for #558.
 
 ## Review
 
