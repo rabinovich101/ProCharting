@@ -9188,6 +9188,14 @@ The test app owns a local ESLint config so `next build` resolves its TypeScript
 project from `app/procharts` instead of inheriting root workspace
 parser paths relative to the wrong working directory.
 
+`app/procharts` does not list ESLint among its own dependencies, so `next build` lints only where
+it can resolve ESLint from a parent folder. In a local checkout it finds the root pnpm install
+and lints Next's default folders (`app`, `lib`, `components`, `pages`, `src`, not `features`), and
+an ESLint error there fails the build. The root `Dockerfile` installs only the app's own
+dependencies, and the e2e production server builds with `--no-lint`, so neither CI nor the image
+runs that step. An unused import that #450 left in `lib/indicators.ts` therefore failed only local
+builds until it was removed on 2026-10-01.
+
 ### 7. Multi-Threading Strategy
 
 ```
