@@ -16364,3 +16364,74 @@ menu is still attached to the old, now removed chip button:
 `main` already behaved this way on every interval change.
 
 Re-anchoring would pull the menu to the end of the lane after a clear followed by a new tick.
+
+# PR and branch integration (2026-10-01)
+
+## Plan
+
+- [x] Inventory open PRs, checks, local branches and registered worktrees.
+- [x] Review PR dependencies, code changes and exact-head CI results (pr_readiness agent).
+- [x] Verify scanner candlestick behavior with Playwright and DevTools (scanner_verification agent).
+- [x] Audit merged and squash-merged branches for safe cleanup (branch_inventory agent).
+- [x] Send PR #560 integration conflicts to its existing Claude Desktop Code chat in ProCharting.
+- [x] Send the remaining integration conflicts to a dedicated Claude Desktop Code chat.
+- [x] Merge ready PR #562 after all exact-head checks passed.
+- [x] Remove 19 safe merged local branches and preserve active worktrees and unique work.
+- [ ] Review Claude's combined integration, verify its checks, merge it and clean its remote branches.
+- [ ] Record the browser evidence and coordinator review in the combined integration log.
+
+## Review
+
+Initial open PRs: #559, #560, #561, #562 and #563. PR #560 conflicts after its
+Sector dependency #558 was squash-merged; Claude Desktop Code is fixing the existing branch.
+PR #563 contains #562's feature commit. CI uses two online, busy self-hosted runners;
+queued checks are pending work, not a passing result.
+
+PR #562 merged as `3849365937e8887d0fcda9bc97f4904ab5de1e9d`. Advancing main
+exposed overlapping append-only task logs and architecture changes in the remaining PRs.
+Claude Desktop Code's `ProCharting PR integration conflicts` chat is combining #559,
+#560, #561, #563 and new PR #564 with merge ancestry preserved; the final integration
+must retain both scanner-core and proscript app gates and the scanner test command.
+
+Independent PR #561 verification: 139 app unit tests and 66 scanner-service scan tests
+passed. Focused Playwright passed 11/11 (five candlestick, six sector). Chromium CDP
+showed zero runtime exceptions, zero console errors and HTTP 200 scanner responses.
+Port 3100 was released after the run. Original checks for #559, #561, #562, #563 and
+#564 passed; moving PR heads require their new checks or the combined integration's CI.
+
+Deleted 19 proven merged, unoccupied local branches after fresh SHA and merge-proof
+checks. All 31 worktrees remained intact. Recovery names, full SHAs and proofs are in
+`/tmp/procharting-merged-branch-cleanup-20261001.json`. Preserved dirty worktrees,
+active Claude branches and unique historical work. Do not merge abandoned
+`backup/upstream-absent-design`, pre-current-architecture `codex/binance-ticker-universe`
+and `codex/tradingview-chart-scale`, or `revert-scanner-price-extremes`, which would
+remove supported scanner behavior. Final merge and cleanup evidence belongs in the
+combined integration review.
+
+# PR integration branch `claude/pr-integration-20261001` (2026-10-01)
+
+Combine the open PRs #559, #560, #561, #563 and #564 on top of `main` `38493659` (#562 squash)
+with merge commits, so one merge-commit merge of the integration PR marks each original merged.
+Codex performs the final merge into `main` and the cleanup.
+
+## Checklist
+
+- [x] Branch `claude/pr-integration-20261001` from `origin/main` `38493659`.
+- [x] Merge #559 `11d97684`. No conflicts.
+- [x] Merge #563 `529ea16c`. `ci.yml`: the `market_data`, `scanner` and `data_quality` lines from
+      #563, the `app` line keeps #559's `packages/scanner-core/` and #562's `packages/proscript/`.
+      ARCHITECTURE.md: #563's paragraph after #559's `app`/scanner-core sentence. todo.md: both logs.
+- [x] Merge #564 `f5e775d8`. ARCHITECTURE.md: #563's root `package.json` paragraph and #564's
+      smoke-import paragraph merged into one, as #564's own log recommended. The data-quality image
+      now smoke-imports, and the service filters now list the root `package.json`, so both
+      contradicting sentences are gone. todo.md: both logs.
+- [x] Merge #560 `a5d04e11`. Conflict in todo.md only.
+- [x] Merge #561 `bf62bd4f`. Conflict in todo.md only.
+- [x] Preservation proofs (below).
+- [ ] Units, typecheck, service smoke imports, CI path matrix.
+- [ ] Focused Playwright (`scanner-candlestick.spec.ts`, `scanner-sector.spec.ts`) and DevTools,
+      after Codex releases port 3100.
+- [ ] Refresh the five PR heads right before the final push; merge any head that moved.
+- [ ] Push, open the integration PR against `main`.
+
+## Review
