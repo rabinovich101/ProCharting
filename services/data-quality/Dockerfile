@@ -19,7 +19,13 @@ COPY services/scanner/package.json ./services/scanner/package.json
 COPY services/scanner/src ./services/scanner/src
 COPY packages/scanner-core/src ./packages/scanner-core/src
 WORKDIR /workspace/services/data-quality
-RUN npm run build
+# tsc exits 0 even when it emits the shared sources as CommonJS (root package.json without
+# "type": "module"), and `npm test` runs the sources, not dist/. Importing the compiled shared
+# files fails the build instead of the container start. index.js is not imported: it starts the
+# server.
+RUN npm run build && \
+    node --input-type=module -e \
+      "const shutdown = await import('./dist/services/graceful-shutdown.js'); if (typeof shutdown.runGracefulShutdown !== 'function') throw new Error('Compiled graceful-shutdown ESM export is missing.'); const core = await import('./dist/packages/scanner-core/src/index.js'); if (typeof core.parseScannerTrendlineOptions !== 'function') throw new Error('Compiled scanner-core ESM export is missing.');"
 
 FROM node:22-bookworm-slim AS runtime-deps
 

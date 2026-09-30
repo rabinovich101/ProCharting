@@ -7409,12 +7409,14 @@ CommonJS, since none of them has a `package.json` of its own. Without the field 
 but it emits CommonJS, and the compiled files then fail with `exports is not defined in ES module
 scope` because the service's own `package.json` above `dist/` marks them ESM. The `npm test` steps
 miss this: they run the sources through `--experimental-strip-types`, where Node detects the ESM
-syntax and only warns. The market-data and scanner image builds catch it in their compiled smoke
-imports. The data-quality Dockerfile has no such import, so that job is listed for the `COPY` and
-does not yet catch the break. The file rarely changes (4 of the 1421 commits on `main` between
-June and September 2026), so the extra runs cost little. Without them the market-data and scanner
-break would first show in `deploy-vm.yml`, which builds every image on each push to `main`; the
-data-quality image builds either way and fails only when its container starts.
+syntax and only warns. So all three service Dockerfiles import compiled shared files right after
+`npm run build`: market-data checks `compileProScript`, scanner checks `applyScannerQuery`, and
+data-quality checks `runGracefulShutdown` and `parseScannerTrendlineOptions` (it does not import
+its own `index.js`, which starts the server). A broken root manifest then fails the image build in
+the service's CI job instead of the container start. The file rarely changes (4 of the 1421
+commits on `main` between June and September 2026), so the extra runs cost little. Without them a
+change to that file alone would first reach those image builds in `deploy-vm.yml`, which builds
+every image on each push to `main` and still fails before any release.
 
 Every failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
 `.github/workflows/**` edit runs the full matrix.
