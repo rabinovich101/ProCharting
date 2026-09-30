@@ -66,6 +66,18 @@ while keeping the menu open. Search retains hidden selections. Multiple patterns
 one interval use OR; separate interval chips combine with AND. `Select all` includes
 hidden rows, changes to `Clear all`, and clearing the last selection removes the condition.
 
+The list reads its ticks and interval from the live chip. The suite seeds local presets and
+proves:
+
+- Ticking a pattern or changing the interval keeps the chip in its lane position. The open
+  menu does not move while ticking, after the interval change replaces the chip, or after
+  `Clear candlestick patterns` removes it. A cleared list keeps its interval.
+- A saved screen loaded while the list is open shows that screen's ticks, and the next tick
+  carries none of the previous screen's patterns.
+- Loading a screen with no chip on the list's interval leaves the list empty. Changing that
+  list's interval does not clear the loaded chip on the new interval.
+- Clicking a second pattern chip while the list is open shows that chip's interval and ticks.
+
 Verify Hammer - Bullish and Engulfing - Bearish return the union of matching fixtures,
 switch to weekly, save/reload the selected patterns and interval, then clear all. Check
 the 390px viewport and independent daily/weekly chips. The browser test attaches CDP

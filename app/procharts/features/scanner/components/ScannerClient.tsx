@@ -472,7 +472,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   const positionFilterDialog = useCallback(() => {
     const dialog = filterDialogRef.current;
     const trigger = filterMenuTriggerRef.current;
-    if (!dialog || !trigger) return;
+    // A chip cleared from inside its own checklist is gone while the menu stays open. Its detached
+    // rect reads as all zeros, which would throw the menu into the viewport's corner mid-edit.
+    if (!dialog || !trigger?.isConnected) return;
 
     const visualViewport = window.visualViewport;
     const viewportLeft = visualViewport?.offsetLeft ?? 0;
@@ -2276,16 +2278,31 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                       filter={editingExistingFilter}
                       onChange={(nextFilter) => {
                         const hasPatterns = (nextFilter.patterns?.length ?? 0) > 0;
-                        if (!hasPatterns && !editingFilterIdentity) return;
+                        // Without its chip in the lane (a screen without it was loaded), an
+                        // empty list has nothing to clear, and must not clear the loaded chip
+                        // that shares the interval it names.
+                        if (!hasPatterns && !editingExistingFilter) return;
                         const nextIdentity = scannerFilterIdentity(nextFilter);
-                        const remainingFilters = activeFieldFilters.filter((filter) => {
+                        // The chip keeps its place in the lane, so the open menu anchored to it
+                        // does not jump along the row with every tick. A new interval keeps that
+                        // place too, and replaces the chip already on that interval.
+                        const placeIdentity = editingExistingFilter
+                          ? editingFilterIdentity
+                          : nextIdentity;
+                        let isPlaced = false;
+                        const fieldFilters = activeFieldFilters.flatMap((filter) => {
                           const identity = scannerFilterIdentity(filter);
-                          return identity !== editingFilterIdentity && identity !== nextIdentity;
+                          if (identity === placeIdentity) {
+                            isPlaced = true;
+                            return hasPatterns ? [nextFilter] : [];
+                          }
+                          return identity === editingFilterIdentity || identity === nextIdentity
+                            ? []
+                            : [filter];
                         });
                         updateFilters({
-                          fieldFilters: hasPatterns
-                            ? [...remainingFilters, nextFilter]
-                            : remainingFilters,
+                          fieldFilters:
+                            hasPatterns && !isPlaced ? [...fieldFilters, nextFilter] : fieldFilters,
                         });
                         setEditingFilterIdentity(hasPatterns ? nextIdentity : null);
                       }}
