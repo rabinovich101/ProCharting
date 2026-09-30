@@ -89,9 +89,9 @@ jobs:
           patterns=(
             '^(packages/|benchmarks/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig.*\.json$|vite\.facade\.config\.ts$|scripts/write-root-facade-types\.cjs$|\.eslintrc\.json$|\.prettierrc$)'
             '^(services/market-data/|services/python-runner/|scripts/|infra/github-runner/|infra/supabase/|infra/proxy/|services/[^/]+\.ts$|docker-compose\.yml$|\.dockerignore$)'
-            '^(services/scanner/|services/[^/]+\.ts$|\.dockerignore$)'
+            '^(services/scanner/|packages/scanner-core/|packages/proscript/|services/[^/]+\.ts$|\.dockerignore$)'
             '^(services/data-quality/|services/market-data/|services/scanner/|packages/|services/[^/]+\.ts$|\.dockerignore$)'
-            '^(app/procharts/|packages/scanner-core/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'
+            '^(app/procharts/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'
             '^services/python-runner/'
             '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
             '^(app/mobile/|app/procharts/(features/auth/lib/|types/))'

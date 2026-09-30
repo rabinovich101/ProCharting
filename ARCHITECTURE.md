@@ -7389,8 +7389,14 @@ copies it into the app image, and `test:scanner` in `admin-security` covers its 
 validation, URL parsing and saved-preset round trips. `migrations`
 (`infra/supabase/migrations/**`) gates `admin-security` alongside `app`, because
 `test:multi-asset-venues` there reads every migration; it is its own area rather than part of
-`app` so a migration-only change does not also build the app image. Every
-failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
+`app` so a migration-only change does not also build the app image. `scanner` includes
+`packages/scanner-core/**` and `packages/proscript/**` because `services/scanner` imports both
+by relative path and `services/scanner/Dockerfile` copies both `src` folders, so a change there
+runs the scanner's Postgres-backed suite, its build and its image build. `app` includes
+`packages/proscript/**` because `lib/strategy.ts` re-exports it and `lib/indicators.ts` imports a
+type from it by relative path, and the root `Dockerfile` copies it; a proscript change runs
+`admin-security`, whose `tsc --noEmit` covers proscript through those imports, and `app-image`.
+Every failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
 `.github/workflows/**` edit runs the full matrix.
 
 Because a skipped job never satisfies a required status check, **`ci-required` is the
