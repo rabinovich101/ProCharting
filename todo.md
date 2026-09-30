@@ -16533,6 +16533,9 @@ Codex performs the final merge into `main` and the cleanup.
       import from `app/procharts/lib/indicators.ts` (`f0413755`).
 - [x] Merge #560's final head `a2dcf21c` (MCP rejects sector names outside `SCANNER_SECTORS`).
       Conflict in todo.md only: its new log sits right after its first section.
+- [x] Fix the five ESLint errors Codex assigned in
+      `app/procharts/features/scanner/components/ScannerClient.tsx` (`e0f57f7f`), then rerun
+      ESLint, `tsc`, `test:scanner` and the focused Playwright/DevTools suites.
 - [x] Preservation proofs (below).
 - [x] Units, typecheck, lint, production build, service smoke imports, CI path matrix.
 - [x] Focused Playwright (`scanner-candlestick.spec.ts`, `scanner-sector.spec.ts`) and DevTools,
@@ -16545,7 +16548,8 @@ Codex performs the final merge into `main` and the cleanup.
 ## Review
 
 **Merge order and heads.** `38493659` (main) ← #559 `11d97684` ← #563 `529ea16c` ← #564
-`f5e775d8` ← #560 `a5d04e11` ← #561 `bf62bd4f` ← lint fix ← #560 `a2dcf21c`. Every merge is a
+`f5e775d8` ← #560 `a5d04e11` ← #561 `bf62bd4f` ← `indicators.ts` lint fix ← #560 `a2dcf21c` ←
+`ScannerClient.tsx` lint fix. Every merge is a
 real merge commit, and each head is an ancestor of the branch.
 
 **Conflict resolutions.**
@@ -16574,11 +16578,33 @@ removed. There is no runtime or type change. CI and the app image never hit this
 the root pnpm ESLint and fails. ARCHITECTURE.md now says where `next build` lints, next to the
 note on the test app's ESLint config.
 
+**ScannerClient.tsx lint fix (`e0f57f7f`).** `npx eslint
+features/scanner/components/ScannerClient.tsx` reported five errors, identical on `origin/main`:
+- `82:3 'scannerVolumeLevelTier' is defined but never used` (no-unused-vars)
+- `86:8 'ScannerVolumeLevelTier' is defined but never used` (no-unused-vars)
+- ``152:1 `@/lib/scannerTable` import should occur before import of
+  `../../../../../packages/scanner-core/src/indicators` `` (import/order)
+- ``153:1 `@/lib/scannerIndexes` type import should occur before import of
+  `../../../../../packages/scanner-core/src/indicators` `` (import/order)
+- ``247:1 `../lib/scanner-volume-zone-editor` import should occur before import of
+  `./scanner-extreme-editor` `` (import/order)
+
+#428 (`a3187df8`) removed the last uses of both tier names and left the imports, so the two
+specifiers were removed. `lib/scanner.ts` still exports both. The two `@/lib` imports moved up
+beside the other `@/lib` imports, and the `../lib/scanner-volume-zone-editor` import moved up
+beside the other `../lib` imports, ahead of the `./` siblings. The config's groups are internal
+(`@/**`), parent, sibling. Only import lines changed, and the lint config is untouched. After
+the fix: ESLint 0 errors (the 6 non-null-assertion warnings were there before), `tsc` clean,
+`test:scanner` 57/57, and the focused Playwright suites 11/11 again. Both CDP attachments show
+no runtime exceptions, no console errors, and 7 `/api/scanner` responses, all 200. The
+`tests/*.mts` typed-lint parse error ("TSConfig does not include this file") is a tooling
+limit and was left alone.
+
 **Preservation proofs.**
 - Files only one PR touched are byte-identical to that PR's head: #560's MCP code, tests, mdx,
   `scanner-config.ts`, `query.ts`, `tradingview-stock-screener-gap.md` and documentation feature
-  map (`a2dcf21c`); #561's `ScannerClient.tsx`, `scanner-candlestick-editor.tsx` and e2e spec;
-  #564's Dockerfile.
+  map (`a2dcf21c`); #561's `scanner-candlestick-editor.tsx` and e2e spec; #564's Dockerfile.
+  #561's `ScannerClient.tsx` matched until `e0f57f7f`, which changes only its import lines.
 - todo.md: every `+` line of each PR's todo diff (#559 48, #560 73 + 100, #561 73, #563 186,
   #564 47, #562 squash 73) is present, `main`'s todo.md is an unchanged prefix, no section header
   repeats. #560's `a2dcf21c` ARCHITECTURE.md and scanner feature-map edits are all present.
@@ -16627,8 +16653,9 @@ note on the test app's ESLint config.
   `--trace on`. The CDP attachments show `runtimeExceptions: []`, `consoleErrors: []`, and 7
   `/api/scanner` responses, all 200, for each suite. The last trace frame of "ticking keeps the
   chip in its place" shows the list open where it opened. The suites mock `/api/scanner` and
-  seed local presets; they do not prove the live scanner service. This ran on the tree before
-  `a2dcf21c`, which changes no scanner UI code.
+  seed local presets; they do not prove the live scanner service. The first run was before
+  `a2dcf21c`, which changes no scanner UI code. The second run, on the final code tree after
+  `e0f57f7f`, passed 11/11 in 42.5 s with the same CDP results.
 
 **Limits and pre-existing issues, not changed here.**
 - `pnpm typecheck:packages` fails in this worktree: `packages/mcp` lacks its SDK,
@@ -16637,13 +16664,12 @@ note on the test app's ESLint config.
   "Type check packages" covers them.
 - Docker image builds were left to the PR's CI, as Codex asked. Locally only the `npm run build`
   plus smoke imports ran.
-- `npx eslint features/scanner/components/ScannerClient.tsx` reports 5 errors (2 unused
-  `scannerVolumeLevelTier` names, 3 `import/order`). They are identical on `origin/main`.
-  `next lint`/`next build` do not lint `features/`, so they do not fail the build.
+- `next lint` and `next build` do not lint `features/`. The five `ScannerClient.tsx` errors
+  fixed above never failed a build. Other `features/` files were not linted here.
 - ARCHITECTURE.md's list of `changes` outputs (`packages`, `market_data`, `scanner`, `app`,
   `python_runner`, `kubernetes`, `mobile`, `migrations`) omits `data_quality`. The sentence is the
   same on `main`.
 
-**Cleanup.** Removed `.next-verification-build`, `.next-e2e`, `.next` (lint cache),
+**Cleanup.** After each run, removed `.next-verification-build`, `.next-e2e`, `.next` (lint cache),
 `next-env.d.ts`, `tsconfig.tsbuildinfo`, `public/_pagefind`, `test-results` (traces) and the
 service `dist/` folders. `app/procharts/tsconfig.json` restored to HEAD. Port 3100 has no listener.
