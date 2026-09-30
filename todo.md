@@ -15854,3 +15854,76 @@ e2e specs: 104 pass. `stock-first-paint` and the reload case fail on a detached 
 pass here. `candle-long-idle`'s "duplicate panes share bootstrap work" fails identically on HEAD
 (3 opening requests against a limit of 2, because a two-pane layout restore refetches after the
 preflight was adopted). It is pre-existing and not touched by this change.
+
+# CI filters: scanner-core and proscript reach their consumers (2026-09-30)
+
+## Ask
+
+The `changes` job in `.github/workflows/ci.yml` misses packages that Dockerfiles copy. The
+`scanner` filter has no `packages/scanner-core/`, although `services/scanner/Dockerfile` copies
+`packages/scanner-core/src` and the service imports it. The `app` filter has no
+`packages/proscript/`, although the root `Dockerfile` copies it. Add each to its pattern string,
+document the mappings in ARCHITECTURE.md §1.0, and check the regexes locally.
+
+## Checklist
+
+- [x] Confirmed the app imports proscript by relative path: `app/procharts/lib/strategy.ts:1`
+      re-exports `../../../packages/proscript/src/index.ts` (used by the indicator, backtester,
+      strategy, scanner-strategy and MCP code), and `lib/indicators.ts:242` imports
+      `ProScriptShapeKind` from it.
+- [x] Confirmed the scanner imports scanner-core by relative path (`scan.ts`, `rows.ts`,
+      `snapshot-calculation.ts`, `snapshot-worker.ts` and five more) and that
+      `services/scanner/tsconfig.json` includes `../../packages/scanner-core/src/**/*.ts`.
+- [x] Found a third gap of the same kind: `services/scanner/src/proscript-signals.ts:20` imports
+      `packages/proscript/src/index.ts`, `services/scanner/tsconfig.json` includes it, and
+      `services/scanner/Dockerfile` copies `packages/proscript/src`. Added `packages/proscript/`
+      to the `scanner` filter as well.
+- [x] Confirmed scanner-core has no `../` imports, so it pulls no other package in.
+- [x] `scanner` pattern: `'^(services/scanner/|packages/scanner-core/|packages/proscript/|services/[^/]+\.ts$|\.dockerignore$)'`.
+- [x] `app` pattern: `'^(app/procharts/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'`.
+- [x] ARCHITECTURE.md §1.0 "Filters map to consumers" names both mappings and why.
+- [x] Checked the regexes in bash with the workflow's own loop (`keys=` and `patterns=( … )`
+      extracted from ci.yml, `grep -qE "${patterns[$index]}" <<<"$changed"`). Before on
+      origin/main 241d3c37, after on this branch:
+
+      path                                  before app/scanner  after app/scanner
+      packages/scanner-core/src/index.ts    false/false         false/true
+      packages/proscript/src/index.ts       false/false         true/true
+      services/scanner/src/scan.ts          false/true          false/true
+      services/graceful-shutdown.ts         false/true          false/true
+      app/procharts/lib/strategy.ts         true/false          true/false
+      Dockerfile                            true/false          true/false
+      .dockerignore                         true/true           true/true
+      design/tokens.css                     true/false          true/false
+      packages/core/src/index.ts            false/false         false/false
+      packages/scanner-core-x/y.ts          false/false         false/false
+      packages/proscriptx/z.ts              false/false         false/false
+      services/market-data/src/index.ts     false/false         false/false
+
+      Multi-line list `docs/x.md`, `packages/proscript/src/runtime.ts`,
+      `infra/kubernetes/a.yaml`: after = packages, scanner, data_quality, app, kubernetes true;
+      before, scanner and app were false. `docs/x.md` plus `README.md` resolves every area false
+      before and after.
+- [x] Ran the same check on the union line that resolves the conflict with PR #559
+      (`app/procharts/|packages/scanner-core/|packages/proscript/|…`): scanner-core and proscript
+      both give app=true, and the `-x`/`x` look-alike paths stay false.
+- [ ] Merge after #559, or resolve its `app` line to the union above.
+
+## Review
+
+**Change.** Three alternations added to two pattern strings in `ci.yml`, and one paragraph
+extension in ARCHITECTURE.md. No job `if:` changed. A scanner-core change now runs the `scanner`
+job (Postgres-backed `npm test`, `npm run build`, `docker build -f services/scanner/Dockerfile .`).
+A proscript change now runs `scanner`, `admin-security` and `app-image`. `admin-security` runs no
+proscript test by name; its `tsc --noEmit` typechecks proscript through `lib/strategy.ts`.
+
+**Beyond the ask.** `packages/proscript/` in the `scanner` filter. It is the same gap as
+scanner-core: imported by relative path and copied by the scanner Dockerfile.
+
+**Evidence.** The PR edits a workflow, so its own CI runs every area and proves nothing about the
+filters. The bash check above is the evidence.
+
+**Conflict with #559.** PR #559 (open) changes the same `app` line to add
+`packages/scanner-core/`. Whichever PR merges second conflicts on that one line; the resolution is
+the union `'^(app/procharts/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'`.
+The ARCHITECTURE.md edit sits after the sentence #559 rewrites.
