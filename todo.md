@@ -16477,10 +16477,8 @@ Re-anchoring would pull the menu to the end of the lane after a clear followed b
 - [x] Send the remaining integration conflicts to a dedicated Claude Desktop Code chat.
 - [x] Merge ready PR #562 after all exact-head checks passed.
 - [x] Remove 19 safe merged local branches and preserve active worktrees and unique work.
-- [x] Review Claude's combined integration, verify its checks, merge it and clean its remote branches.
+- [ ] Review Claude's combined integration, verify its checks, merge it and clean its remote branches.
 - [x] Record the browser evidence and coordinator review in the combined integration log.
-- [ ] Merge the integration PR into `main` with a merge commit and clean its remote branches
-      (Codex; pending, not done at the time of this log).
 
 ## Review
 
@@ -16623,8 +16621,10 @@ limit and was left alone.
   `npx eslint lib/indicators.ts` clean.
 - Standard production build, lint on:
   `NEXT_DIST_DIR=.next-verification-build npm --prefix app/procharts run build` exit 0.
-  Compiled, lint and types passed, 28/28 static pages, Pagefind indexed 9 pages. This ran before
-  `a2dcf21c`, which changes only MCP input validation, its test and docs.
+  Compiled, lint and types passed, 28/28 static pages, Pagefind indexed 9 pages. This ran after
+  the `indicators.ts` fix and before `a2dcf21c` (MCP input validation, its test and docs) and
+  `e0f57f7f` (`ScannerClient.tsx` import lines). It was not rerun on the final tree. The final
+  tree passed `tsc`, `next lint` and direct ESLint on `ScannerClient.tsx`.
 - Shared packages: `tsc -p packages/scanner-core/tsconfig.json` and
   `packages/proscript/tsconfig.json` clean.
 - Services: `services/scanner` `npm test` 415 pass, 10 skipped (PostgreSQL), 0 fail;
