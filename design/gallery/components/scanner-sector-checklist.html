@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Scanner sector checklist — ProCharting DS</title><link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet"/><link rel="stylesheet" href="../../tokens.css"/><link rel="stylesheet" href="../preview.css"/></head><body class="spec-page">
+<header class="spec-header"><div><span class="crumb">Workbench</span><h1>Sector</h1></div><button class="pc-btn-toolbar" data-theme-toggle type="button">Toggle theme</button></header>
+<section class="spec-section"><h2>21 sectors · immediate selection</h2><p class="spec-note">The candlestick checklist without its interval row or glyphs: Search, the 21 TradingView US sectors in their alphabetical order, and Select all. Selection matches any checked sector. The existing scanner panel supplies Back and Close.</p><div class="pc-scanner-extreme-gallery">
+<div class="pc-scanner-filter-panel pc-scanner-sector-panel" style="position:static" role="dialog" aria-label="Sector filter"><div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to filter list"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button><strong>Sector</strong><button type="button" aria-label="Close filters"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+<label class="pc-candlestick-search"><input type="search" aria-label="Search sectors" placeholder="Search"/></label>
+<div class="pc-candlestick-list" aria-label="Sectors"><label class="pc-candlestick-row"><input type="checkbox" aria-label="Commercial services"/><span>Commercial services</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Communications"/><span>Communications</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Consumer durables"/><span>Consumer durables</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Consumer non-durables"/><span>Consumer non-durables</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Consumer services"/><span>Consumer services</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Distribution services"/><span>Distribution services</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Electronic technology"/><span>Electronic technology</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Energy minerals"/><span>Energy minerals</span></label>
+<label class="pc-candlestick-row is-active"><input type="checkbox" aria-label="Finance" checked/><span>Finance</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Government"/><span>Government</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Health services"/><span>Health services</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Health technology"/><span>Health technology</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Industrial services"/><span>Industrial services</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Miscellaneous"/><span>Miscellaneous</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Non-energy minerals"/><span>Non-energy minerals</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Process industries"/><span>Process industries</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Producer manufacturing"/><span>Producer manufacturing</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Retail trade"/><span>Retail trade</span></label>
+<label class="pc-candlestick-row is-active"><input type="checkbox" aria-label="Technology services" checked/><span>Technology services</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Transportation"/><span>Transportation</span></label>
+<label class="pc-candlestick-row"><input type="checkbox" aria-label="Utilities"/><span>Utilities</span></label>
+<p class="pc-candlestick-empty" hidden>No sectors found</p></div><div class="pc-candlestick-footer"><button type="button" data-all><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 15 2 2 4-4"/><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><span>Select all</span></button></div></div>
+<div style="width:340px"><h2>States</h2><label class="pc-candlestick-row"><input type="checkbox"/><span>Rest</span></label><label class="pc-candlestick-row is-hover"><input type="checkbox"/><span>Hover</span></label><label class="pc-candlestick-row is-active"><input type="checkbox" checked/><span>Selected</span></label><label class="pc-candlestick-row is-focus"><input type="checkbox"/><span>Keyboard focus</span></label><label class="pc-candlestick-row is-disabled"><input type="checkbox" disabled/><span>Disabled</span></label><p class="spec-note">Single: Sector is Finance<br/>Multiple: Sector · 2 sectors (tooltip: Sector: Finance, Technology services)<br/>All 21: Sector · 21 sectors. Never "All": rows without a sector still drop out.</p></div></div></section>
+<script>
+const root=document.documentElement;root.dataset.theme=new URLSearchParams(location.search).get('theme')||'dark';document.querySelector('[data-theme-toggle]').onclick=()=>root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';
+const list=document.querySelector('.pc-candlestick-list');const rows=[...list.querySelectorAll('label')];const all=document.querySelector('[data-all]');
+const sync=()=>{rows.forEach(row=>row.classList.toggle('is-active',row.querySelector('input').checked));all.querySelector('span').textContent=rows.every(row=>row.querySelector('input').checked)?'Clear all':'Select all';};
+list.onchange=sync;document.querySelector('[type=search]').oninput=event=>{const needle=event.target.value.toLowerCase();rows.forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(needle));list.querySelector('p').hidden=rows.some(row=>!row.hidden);};
+all.onclick=()=>{const next=!rows.every(row=>row.querySelector('input').checked);rows.forEach(row=>row.querySelector('input').checked=next);sync();};
+</script></body></html>

@@ -1415,6 +1415,21 @@ test('candlestick selections read all requested snapshot keys before filtering a
   assert.ok(!result.warnings.some((warning) => warning.includes('Candlestick')));
 });
 
+test('a sector checklist keeps rows in any ticked sector, whatever the case', async () => {
+  // The checklist sends the picker's sentence case; stored rows carry the provider's title case.
+  state.baseRows = [
+    baseRow('AAPL'),
+    baseRow('JPM', { sector: 'Finance' }),
+    baseRow('NVDA', { sector: 'Electronic Technology' }),
+    baseRow('BTC', { sector: null }),
+  ];
+  const result = await runScan(fakeDb(state), query({
+    fieldFilters: [{ field: 'sector', operator: 'is', value: '', values: ['Technology services', 'finance'] }],
+  }), OPTIONS);
+  assert.equal(result.total, 2);
+  assert.deepEqual(result.rows.map((row) => row.symbol).sort(), ['AAPL', 'JPM']);
+});
+
 test('candlestick filters use their interval and do not silently accept unready snapshots', async () => {
   const ready = scannerCandlestickReadyColumn();
   const doji = scannerCandlestickPatternColumn('doji');

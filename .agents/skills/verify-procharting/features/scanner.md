@@ -7,6 +7,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-entry`: enter from the chart or directly and switch asset groups.
 - `scanner-filter`: apply filters and inspect matching rows or the empty state.
 - `scanner-candlestick`: search all 44 candlestick patterns, choose an interval and match any selected pattern.
+- `scanner-sector`: tick several of the 21 sectors in one Sector chip and match any of them.
 - `scanner-fundamental-fields`: per-share, earnings yield, float, volume change and cash-flow filters.
 - `scanner-strategies`: screen stocks by a Community strategy's buy or sell marker.
 - `scanner-vwap`: screen price against an anchored VWAP or its bands with the chart study's
@@ -111,6 +112,46 @@ the filtered response. Preserve the original incomplete response as unknown.
 See [the saved comparison and fix proof](../../../../docs/verification/candlestick-tradingview-fix.md).
 Keep any diagnostic removal of a captured marker explicitly separate from live
 results; never alter live bars in the verification script to force a match.
+
+## Sector checklist
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner-sector.spec.ts --trace on`.
+The suite uses the same account, preset and response fixtures as the candlestick suite. It
+has four mocked quote rows: three in title-case sectors and one ETF with no sector. The
+real field-filter evaluator answers each request.
+
+What it covers:
+
+- A sector name finds `Sector` in the `Filters` catalog search.
+- The dialog `Sector filter` has `Search sectors`, 21 named checkboxes in TradingView's order,
+  and a fixed `Select all` button.
+- Each tick sends `{ field: 'sector', operator: 'is', value: '', values: [...] }` in list order
+  and keeps the menu open.
+- The rows returned are the union of the ticked sectors.
+- The chip reads `Sector is Finance` for one sector and `Sector · 2 sectors` for two, with
+  the names in the chip's `title`.
+- A saved preset reloads with its ticks.
+- `Select all` gives `Sector · 21 sectors` and still hides the row without a sector.
+- `Clear all`, or unticking the last box, removes the chip.
+- An old single-value chip, seeded as a local preset, opens with its sector ticked and is
+  replaced in place.
+- A free-text `is not` chip opens in the manual Condition/Value editor instead of an empty
+  checklist.
+- Ticking keeps the chip in its lane position, and the open menu does not move while ticking
+  or after the last tick removes the chip.
+- A saved screen loaded while the list is open shows that screen's ticks.
+- The checklist fits a 390px viewport.
+
+The mock skips the validator, so validation is proven elsewhere:
+
+- `node --experimental-strip-types --test app/procharts/tests/scanner-sector.test.mts`
+  covers the accepted and refused shapes, case-insensitive matching, and URL and preset
+  round trips.
+- `services/scanner/tests/scan.test.mts` and `server.test.mts` cover the service: the union
+  and the 400 for a malformed list.
+
+The design gallery `scanner-sector-checklist.html` supplies the dark and light states.
+MCP does not accept `values` yet.
 
 ## Strategies
 
