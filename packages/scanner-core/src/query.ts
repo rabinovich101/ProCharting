@@ -1570,6 +1570,23 @@ export const SCANNER_NUMERIC_OPERATORS: readonly ScannerFilterOperator[] = [
 /** The conditions a text field offers. */
 export const SCANNER_TEXT_OPERATORS: readonly ScannerFilterOperator[] = ['is', 'isNot', 'contains'];
 
+/**
+ * Text fields whose one chip may hold several accepted values (`values`), matched when the row
+ * equals any of them -- the reference screener's checklist. Sector only, for now.
+ */
+const SCANNER_MULTI_VALUE_FIELDS = ['sector'] as const;
+type ScannerMultiValueField = (typeof SCANNER_MULTI_VALUE_FIELDS)[number];
+
+const isScannerMultiValueField = (field: ScannerFilterField): field is ScannerMultiValueField =>
+  (SCANNER_MULTI_VALUE_FIELDS as readonly ScannerFilterField[]).includes(field);
+
+/**
+ * Bounds on a `values` list. The names are the data provider's vocabulary rather than a list
+ * kept here, so the size and the length of each entry are what the boundary can hold to.
+ */
+const SCANNER_FILTER_VALUES_LIMIT = 64;
+const SCANNER_FILTER_VALUE_MAX_LENGTH = 80;
+
 export const isScannerCrossOperator = (operator: ScannerFilterOperator): boolean =>
   operator === 'crosses' || operator === 'crossesUp' || operator === 'crossesDown';
 
@@ -2273,6 +2290,11 @@ export interface ScannerFieldFilter {
   value: string;
   /** Any selected candlestick pattern may match the latest bar of this filter's timeframe. */
   patterns?: ScannerCandlestickPattern[];
+  /**
+   * Several accepted values of one text field (sector), with `operator: 'is'` and an empty
+   * `value`. A row matches when it equals any of them, ignoring case.
+   */
+  values?: string[];
   valueTo?: string;
   /** Indicator period, only for parameterized fields that expose a length. */
   length?: string;
@@ -2591,6 +2613,10 @@ const parseScannerNumberUncached = (value: string): number | null => {
 export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean {
   if (filter.field === 'candlestickPattern') {
     return filter.operator === 'is' && (filter.patterns?.length ?? 0) > 0;
+  }
+  // Ahead of the text rule at the bottom: a list chip carries an empty `value` by design.
+  if (filter.values !== undefined) {
+    return filter.operator === 'is' && filter.values.length > 0;
   }
   if (isScannerExtremeDistanceField(filter.field)) {
     return isScannerExtremeDistanceFilterActive(filter);
@@ -3524,6 +3550,28 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     (candidate.allTimeframes === undefined || typeof candidate.allTimeframes === 'boolean');
   if (!hasValidShape) return false;
   if (candidate.patterns !== undefined && candidate.field !== 'candlestickPattern') return false;
+  if (candidate.values !== undefined) {
+    // The checklist's shape and nothing else. The names are not checked against a fixed list:
+    // they are the provider's vocabulary, and one renamed sector must not take down every saved
+    // screen holding the chip, which is what a rejected filter does to its preset.
+    const allowedKeys = new Set(['field', 'operator', 'value', 'values']);
+    return (
+      isScannerMultiValueField(candidate.field as ScannerFilterField) &&
+      Object.keys(candidate).every((key) => allowedKeys.has(key)) &&
+      candidate.operator === 'is' &&
+      candidate.value === '' &&
+      Array.isArray(candidate.values) &&
+      candidate.values.length <= SCANNER_FILTER_VALUES_LIMIT &&
+      candidate.values.every(
+        (entry) =>
+          typeof entry === 'string' &&
+          entry.trim().length > 0 &&
+          entry.length <= SCANNER_FILTER_VALUE_MAX_LENGTH,
+      ) &&
+      new Set(candidate.values.map((entry) => entry.trim().toLocaleLowerCase())).size ===
+        candidate.values.length
+    );
+  }
   if (candidate.field === 'candlestickPattern') {
     const allowedKeys = new Set(['field', 'operator', 'value', 'patterns', 'timeframe']);
     return (
@@ -4036,6 +4084,23 @@ const matchesScannerTargetFilter = (row: ScannerRow, filter: ScannerFieldFilter)
   return false;
 };
 
+/**
+ * A `values` list lowercased once per filter. A scan asks once per row with the same filter
+ * object, and a checklist can hold every sector. Keyed by identity: filters are never mutated
+ * once built -- the editor, the URL parser and the service each make new ones.
+ */
+const scannerFilterValuesCache = new WeakMap<ScannerFieldFilter, ReadonlySet<string>>();
+
+const normalizedScannerFilterValues = (filter: ScannerFieldFilter): ReadonlySet<string> => {
+  const cached = scannerFilterValuesCache.get(filter);
+  if (cached) return cached;
+  const normalized = new Set(
+    (filter.values ?? []).map((entry) => entry.trim().toLocaleLowerCase()),
+  );
+  scannerFilterValuesCache.set(filter, normalized);
+  return normalized;
+};
+
 /** One row's verdict for one filter. Shared by the scan API, the MCP tool and the tests. */
 export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
   // The slope stacks on top of the chip's own condition, and can also stand on its own.
@@ -4044,6 +4109,15 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   if (filter.field === 'candlestickPattern') {
     return (filter.patterns ?? []).some(
       (pattern) => row.technicals?.[scannerCandlestickPatternColumn(pattern, filter.timeframe)] === 1,
+    );
+  }
+  if (filter.values !== undefined) {
+    if (!isScannerMultiValueField(filter.field)) return false;
+    // The list carries the picker's sentence case, the rows the provider's title case.
+    const rowValue = row[filter.field];
+    return (
+      typeof rowValue === 'string' &&
+      normalizedScannerFilterValues(filter).has(rowValue.toLocaleLowerCase())
     );
   }
   if (isScannerProScriptSignalField(filter.field)) {
