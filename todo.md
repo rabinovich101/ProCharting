@@ -16000,6 +16000,13 @@ stocks in any listed sector, ignoring case. `get_scanner_capabilities` lists the
 - `packages/mcp` built. The stdio binary, driven over JSON-RPC, advertised the enum, returned
   `sectors` (21) with no `values` key, and refused `['Finance', 'FINANCE']`. A valid list
   passed validation and stopped at the unreachable test `SCANNER_URL`.
+- The hosted transport, `POST /api/mcp` on the local dev server, gave the same results:
+  `initialize`, a `tools/list` carrying the 21-name enum, `sectors` from capabilities, and the
+  duplicate list refused. A valid list stopped at "scanner service is not configured"
+  (no `SCANNER_URL` locally), after validation.
+- Follow-up wording: the `values` description and the guide tell agents to use the names
+  exactly as `sectors` lists them. Result rows spell sectors in title case, and a client that
+  validates the schema strictly would refuse a copied row value against the enum.
 - `/docs/mcp-server` rendered in the browser at 1280 and 390 wide with the new table row,
   paragraph and example. No page overflow at either width. The one console error is an
   external hostname that does not resolve locally.

@@ -61,7 +61,7 @@ export const MCP_SCANNER_FILTER_PROPERTIES = {
     maxItems: SCANNER_SECTORS.length,
     uniqueItems: true,
     description:
-      'For sector only: match any listed sector, ignoring case. Use operator "is", value "", and no other settings. Include stocks in assetGroups; rows without a sector, such as crypto, never match.',
+      'For sector only: match any listed sector. Use the names exactly as get_scanner_capabilities lists them in sectors, operator "is", value "", and no other settings. Include stocks in assetGroups; rows without a sector, such as crypto, never match.',
   },
   valueTo: {
     type: 'string',
