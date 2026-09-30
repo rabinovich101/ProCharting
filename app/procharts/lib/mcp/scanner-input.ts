@@ -10,6 +10,7 @@ import {
   parseScannerNumber,
   SCANNER_ASSET_GROUPS,
   SCANNER_DATE_FILTER_FIELDS,
+  SCANNER_SECTORS,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
   type ScannerQuery,
@@ -29,6 +30,11 @@ const SCANNER_ARGUMENTS = new Set([
   'offset',
   'limit',
 ]);
+// The schema's sector enum binds only clients that validate it, and this server does not. A name
+// outside the list ("Financials") matches no row, and the scan would read as "nothing matches".
+const MCP_SCANNER_SECTOR_NAMES = new Set(
+  SCANNER_SECTORS.map((sector) => sector.toLocaleLowerCase()),
+);
 
 export const rejectUnknownScannerKeys = (
   value: Record<string, unknown>,
@@ -83,6 +89,13 @@ const parseMcpScannerFilters = (value: unknown): ScannerFieldFilter[] => {
       throw new Error(
         `${label} is invalid. Use get_scanner_capabilities for this field's supported settings.`,
       );
+    }
+    if (
+      candidate.values?.some(
+        (entry) => !MCP_SCANNER_SECTOR_NAMES.has(entry.trim().toLocaleLowerCase()),
+      )
+    ) {
+      throw new Error(`${label}.values must list sector names from get_scanner_capabilities.`);
     }
     if (!isScannerFieldFilterActive(candidate) && !isScannerSlopeFilterActive(candidate)) {
       throw new Error(

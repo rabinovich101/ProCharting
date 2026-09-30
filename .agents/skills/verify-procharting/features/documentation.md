@@ -37,7 +37,8 @@ The standalone smoke uses signed-out documentation without a backend or search i
 - **MCP scanner guide:** on `/docs/mcp-server`, require the level-two headings
   `Discover scanner capabilities`, `Build a scanner query`, and `Read results and coverage`.
   Check the `get_scanner_capabilities` example, the `vwapOptions` Year/upper-band query,
-  the Supertrend all-timeframes query, the multi-timeframe workflow, and the distinction between
+  the Supertrend all-timeframes query, the Sector `values` (Finance/Utilities) query, the
+  multi-timeframe workflow, and the distinction between
   catalog support and provider coverage. Repeat direct entry and sidebar navigation at desktop
   and 390px; the new JSON and prompt blocks must scroll inside their containers without page
   overflow.

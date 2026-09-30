@@ -248,17 +248,6 @@ test('invalid conditions fail before fetching rather than broadening the scan', 
       ],
     },
     { filters: [{ field: 'candlestickPattern', operator: 'is', value: '', patterns: [] }] },
-    { filters: [{ field: 'sector', operator: 'is', value: '', values: [] }] },
-    { filters: [{ field: 'sector', operator: 'is', value: '', values: ['Finance', 'finance'] }] },
-    { filters: [{ field: 'sector', operator: 'is', value: '', values: 'Finance' }] },
-    { filters: [{ field: 'sector', operator: 'isNot', value: '', values: ['Finance'] }] },
-    { filters: [{ field: 'sector', operator: 'is', value: 'Finance', values: ['Utilities'] }] },
-    {
-      filters: [
-        { field: 'sector', operator: 'is', value: '', values: ['Finance'], timeframe: '1D' },
-      ],
-    },
-    { filters: [{ field: 'industry', operator: 'is', value: '', values: ['Finance'] }] },
     { filters: Array.from({ length: 21 }, () => ({ field: 'price', operator: 'gt', value: '1' })) },
     { assetGroups: ['stock'] },
     { assetGroups: [] },
@@ -276,6 +265,29 @@ test('invalid conditions fail before fetching rather than broadening the scan', 
   ];
   scanRequests.length = 0;
   for (const args of invalidArgs) await assert.rejects(callMcpTool('scan_market', args));
+  assert.equal(scanRequests.length, 0);
+});
+
+test('sector lists outside the checklist contract fail validation before fetching', async () => {
+  // On stocks, a list that slipped past validation would reach the mocked service and count.
+  const invalidFilters: Array<Record<string, unknown>> = [
+    { field: 'sector', operator: 'is', value: '', values: [] },
+    { field: 'sector', operator: 'is', value: '', values: ['Finance', 'finance'] },
+    { field: 'sector', operator: 'is', value: '', values: 'Finance' },
+    { field: 'sector', operator: 'isNot', value: '', values: ['Finance'] },
+    { field: 'sector', operator: 'is', value: 'Finance', values: ['Utilities'] },
+    { field: 'sector', operator: 'is', value: '', values: ['Finance'], timeframe: '1D' },
+    { field: 'industry', operator: 'is', value: '', values: ['Finance'] },
+    // Not a TradingView sector: it would match no row and read as "no stocks match".
+    { field: 'sector', operator: 'is', value: '', values: ['Finance', 'Financials'] },
+  ];
+  scanRequests.length = 0;
+  for (const filter of invalidFilters) {
+    await assert.rejects(
+      callMcpTool('scan_market', { assetGroups: ['stocks'], filters: [filter] }),
+      /filters\[0\].*(is invalid|no active condition|must list sector names)/,
+    );
+  }
   assert.equal(scanRequests.length, 0);
 });
 

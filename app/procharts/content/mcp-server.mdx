@@ -157,8 +157,8 @@ Use `indexIds` for the union of selected index memberships; this narrows the sca
 Each request accepts up to 20 filters and returns up to 100 rows (25 by default).
 Filters in the array combine with AND. Patterns selected together inside one candlestick filter
 combine with OR, and so do the sectors listed in one sector filter's `values`. Use the names
-exactly as the sector field's `sectors` lists them; result rows spell them in title case, and
-matching ignores case. Sectors come from stock fundamentals, so include `stocks` in
+exactly as the sector field's `sectors` lists them; a name outside that list is rejected. Result
+rows spell sectors in title case, and matching ignores case. Sectors come from stock fundamentals, so include `stocks` in
 `assetGroups`; rows without a sector, such as crypto, never match.
 
 For example, these `scan_market` arguments find stocks in either the Finance or the Utilities

@@ -16292,6 +16292,106 @@ stocks in any listed sector, ignoring case. `get_scanner_capabilities` lists the
   paragraph and example. No page overflow at either width. The one console error is an
   external hostname that does not resolve locally.
 
+---
+
+# PR #560: rebase onto main after #558 merged, re-verify, fix the confirmed MCP finding
+
+This supersedes two statements above. First, "Stacked on PR #558" and "Merge waits for #558":
+#558 merged as `507c39f8`, and #560 now targets `main`. Second, #558's note "MCP does not accept
+`values` yet".
+
+- [x] Inspect the worktree: clean, no stash, HEAD `5f8623f6` equal to the remote.
+- [x] `git rebase --onto origin/main 9e941d0b`: the three #560 commits replayed with no
+      conflicts. `507c39f8`'s tree is byte-identical to `9e941d0b`'s, and `git diff 9e941d0b
+      5f8623f6` equals `git diff origin/main HEAD`. None of #558's files are in the PR diff.
+      Local-only backup branch: `backup/pr560-pre-rebase-5f8623f6`.
+- [x] Force-with-lease push (lease `5f8623f6`), giving `a5d04e11`. Source CI passed on it.
+- [x] Unit suites, tsc, both MCP transports, the production docs build, the fixed-origin 3100
+      suites and docs-smoke, and a port-3000 DevTools check.
+- [x] Read-only review in three dimensions, two skeptics per finding. Fixed the confirmed ones.
+- [x] ARCHITECTURE.md, scanner and documentation feature maps, screener gap doc.
+- [x] Cleanup: servers stopped, ports 3000 and 3100 free, build dirs and screenshots removed,
+      `tsconfig.json` equal to HEAD.
+
+## Review
+
+**Code change after review.** The MCP server does not validate input against its advertised
+schema. A client that skips schema validation could send a `values` entry outside the enum,
+such as the GICS name "Financials". It would match no row, and the scan would return `total: 0`
+with no warning. `parseMcpScannerFilters` now rejects such an entry with
+`filters[N].values must list sector names from get_scanner_capabilities.` The comparison trims
+and ignores case, like the core matcher. The shared scanner-core validator stays lenient on
+purpose, so saved screens keep working if the provider renames a sector.
+
+**Test change.** The sector rejection cases now have their own test on `assetGroups: ['stocks']`
+and assert the error message. Before, they ran on the default crypto groups, where a validation
+regression could fail at a provider fetch and still look like a rejection. The test adds the
+"Financials" case. With the new check removed, it fails with "Missing expected rejection".
+
+**Review findings.**
+- Fixed:
+  - The unknown-name gap (contract, 2 of 2 skeptics confirmed).
+  - The weak rejection tests (docs-tests, split vote, fixed anyway).
+  - The stale "stacked" text (confirmed; this section).
+  - The screener gap doc's Sector rows (confirmed).
+  - The docs map's example list (split vote, one line).
+- Left as designed:
+  - `isNot` + `values` passes the schema and fails loudly at runtime, like `patterns`.
+- Refuted:
+  - Crypto-default zero rows: the guide already says to include stocks.
+  - #558's old todo note: the log is append-only; this section supersedes it.
+- Left to the integration task, as asked:
+  - #560 conflicts in `todo.md` with `38493659` (#562). Every code file merges cleanly.
+
+**Build.** A plain `next build` fails lint on `lib/indicators.ts:168` (`volumeZoneOptionsFromSettings`
+is imported but unused). That line is identical on `origin/main` and predates #560 (#450), so it
+is not task-related; the coordinator handed it to the integration chat. `next build --no-lint`
+compiled, type-checked, and Pagefind indexed 9 pages.
+
+**Verification.**
+- Unit, final head:
+  - `mcp-scanner` 9/9, `mcp-scanner-protocol` 2/2, `scanner-vwap-mcp` 3/3, `scanner-sector` 6/6,
+    `scanner-extreme-options` 45/45 and `scanner-candlestick` 6/6; `scanner.test.mts` exit 0.
+  - `services/scanner`: 415 pass, 10 skipped (Postgres-only), 0 fail.
+  - App and service tsc are clean. ESLint is clean on `scanner-input.ts`.
+- stdio MCP (rebuilt bundle):
+  - `tools/list` carries the 21-name enum and `get_scanner_capabilities` lists 127 fields.
+  - The `vwap` and `sector` subsets are correct: sector has `sectors` and no `values` key.
+  - An unknown field is rejected, and so are `['Finance', 'FINANCE']` and `values` on `rsi`.
+  - `['Finance', 'Financials']` is rejected by the new check.
+  - `[' technology services ', 'UTILITIES']` passes validation and stops at the unreachable
+    test `SCANNER_URL`.
+- HTTP MCP, `/api/mcp` on port 3000: the same results, 21 filters refused, and "Financials"
+  rejected.
+- Playwright on port 3100, fixed origin, at `a5d04e11`:
+  - `docs.spec.ts` 2/2.
+  - `scanner-sector.spec.ts` 6/6.
+  - The two `scanner.spec.ts` tests #558 changed for Sector, 2/2.
+  - The rebase did not change the source these runs cover. After them, the only changes were in
+    `scanner-input.ts`, one guide sentence and docs.
+- docs-smoke on port 3100: `doctor` passed at revision `a5d04e11`. `drive` passed: `/docs`, then
+  the sidebar to `/docs/mcp-server`, then Dark, which persisted across the reload. 0 console
+  errors, 0 runtime exceptions, 0 failed requests and 0 failed responses. It intercepted 2
+  analytics scripts. `proof.json` and the ARIA transcripts are in
+  `.cache/verification/docs-smoke-pr560`. The dev server used dist dir `.next-smoke-3100`
+  instead of `.next-verification`, which the port-3000 check was using at the same time.
+- Playwright + CDP on port 3000:
+  - At 1280, 17/17 checks passed. At 390 through the mobile Menu, 13/13 passed.
+  - Sector row, paragraph and JSON example present.
+  - No page overflow; the example scrolls inside its own box.
+  - Theme persists across reload.
+  - 0 console errors, 0 runtime exceptions and 0 same-origin failures.
+  - The GTM host fails to resolve locally.
+- The edited guide sentence ("a name outside that list is rejected") was re-rendered on port 3000
+  at 390: no overflow, and the example is intact.
+
+**Limitations.**
+- No live-data scan: no scanner service is configured locally. Every valid-list check stops
+  after validation.
+- The Playwright 3100 suites ran at `a5d04e11`, before the one guide sentence and the MCP
+  runtime check were added. Unit tests, both transports and a browser render cover those.
+- CI has not yet run on the commit that adds this section.
+
 # Scanner candlestick checklist: live chip and in-place ticks (2026-09-30)
 
 Two defects fixed for Sector in PR #558 also affected the candlestick pattern checklist. The
