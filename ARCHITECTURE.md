@@ -529,8 +529,11 @@ Services").
 - Filtering stays in JS, so no SQL, cache key, or `SCANNER_ALGO_VERSION` change is involved.
 
 MCP sends the same chip. `MCP_SCANNER_FILTER_PROPERTIES.values` (`lib/mcp/scanner-schema.ts`)
-advertises an array whose items are the `SCANNER_SECTORS` enum. That makes the schema stricter
-than the runtime, which only runs `isScannerFieldFilter`. `get_scanner_capabilities` lists the
+advertises an array whose items are the `SCANNER_SECTORS` enum. The MCP server does not validate
+input against its schema, so `parseMcpScannerFilters` (`lib/mcp/scanner-input.ts`) also rejects a
+`values` entry outside `SCANNER_SECTORS`, compared trimmed and ignoring case. A name such as
+"Financials" would otherwise match no row and read as "no stocks match". The shared core stays
+lenient, so saved screens keep working if the provider renames a sector. `get_scanner_capabilities` lists the
 names under a `sectors` key on the sector field. It does not use `values`, because on cross,
 Supertrend, MACD divergence and ProScript fields that key lists the allowed `value` strings, and
 a sector name is also accepted in `value`. The list moved to scanner-core so `lib/mcp` does not

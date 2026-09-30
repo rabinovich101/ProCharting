@@ -94,7 +94,7 @@ Shipped fields that are narrower than TradingView's (🟡, counted as *have*):
 
 | Filter | What we lack | Path |
 |---|---|---|
-| Sector, Industry, Country, Exchange | Multi-select. Single `is` / `isNot` / `contains` only | Query + UI |
+| Industry, Country, Exchange | Multi-select. Single `is` / `isNot` / `contains` only (Sector is a multi-select since #558; MCP since #560) | Query + UI |
 | Index | A filter ("not in the S&P 500"). It is a universe selector | Query + UI |
 | Performance % | 5Y and All time | Snapshot math |
 | Average volume | 90 days | Snapshot math |
@@ -145,8 +145,8 @@ responses. Sizes are for one working session, tests and docs included.
    validator would accept it and an empty `value` matches every row. TradingView's own semantics
    differ by operator: `not_in_range` keeps rows with no value (8,945 = 11,852 − 2,907), `nequal`
    drops them. Picklists are small and static in `america/metainfo`: sector 21, industry 130,
-   country 76, exchange 5. The MCP normalizer copies filter keys one by one and must pass
-   `values`, or MCP scans silently lose the filter. Empty on P/E is a real screen: 58% of stocks
+   country 76, exchange 5. Sector shipped first as `is` + `values` (#558), which MCP accepts
+   (#560). Empty on P/E is a real screen: 58% of stocks
    have none.
 4. **ETF and ADR identity, Symbol type, Primary listing — fetch path + one migration, ~10h.**
    Widen the fundamentals fetch to `stock`, `dr` and `fund` (20,092 rows, so the 20,000 range cap
@@ -268,7 +268,7 @@ universe rebuild.
 | Offer price performance % | 🔵 | |
 | Primary listing | 🔵 | `is_primary` — confirmed `True` for AAPL |
 | Recent earnings date | ✅ | `earningsDate` — indexed bigint, with generated date presets |
-| Sector | 🟡 | `sector`, 21 one-tap presets (`SECTOR_OPTIONS`). Single-value `is` only — **TV is multi-select.** |
+| Sector | ✅ | `sector`: a checklist of the 21 sectors (`SCANNER_SECTORS`), one chip `is` + `values`, any-of (#558). MCP sends the same `values` list (#560). |
 | Sharia-compliant | 🔵 | `is_shariah_compliant` |
 | Symbol currency | ✅ | `currency` |
 | Symbol type | 🔵 | Gated behind the `type='stock'` fundamentals filter |
@@ -623,7 +623,7 @@ Balance sheet are still blocked by the column list.
 | Greater / Less / Equal / Between | ✅ | `gt` `gte` `lt` `lte` `eq` `between` — plus `outside`, which TV lacks |
 | Not between | 🟡 | `outside` is the same thing, differently named |
 | Not equal | 🟡 | `isNot` for text; no numeric `neq` |
-| **In list / Not in list** | 🟠 | **Missing.** Sector, industry, country and market are single-value `is`. Sector's 21 options are one-tap presets, not a multi-select. "Technology **or** Health" needs two scans today. |
+| **In list / Not in list** | 🟠 | **Missing** except for Sector, whose `is` + `values` list is an "in list" (#558). Industry, country and market are single-value `is`. There is no "not in list". |
 | Empty / Not empty | 🟡 | `missing` exists but is hard-restricted to `analystRating` ([query.ts:2217](packages/scanner-core/src/query.ts:2217)). TV allows it on any field, which matters because coverage is uneven. |
 | Crosses / above / below | ✅ | **Richer**: `crosses`, `crossesUp`, `crossesDown`, `abovePercent`, `belowPercent`, against 18 target series and across timeframes |
 
