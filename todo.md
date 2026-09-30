@@ -16477,7 +16477,7 @@ Re-anchoring would pull the menu to the end of the lane after a clear followed b
 - [x] Send the remaining integration conflicts to a dedicated Claude Desktop Code chat.
 - [x] Merge ready PR #562 after all exact-head checks passed.
 - [x] Remove 19 safe merged local branches and preserve active worktrees and unique work.
-- [ ] Review Claude's combined integration, verify its checks, merge it and clean its remote branches.
+- [x] Review Claude's combined integration, verify its checks, merge it and clean its remote branches.
 - [x] Record the browser evidence and coordinator review in the combined integration log.
 
 ## Review
@@ -16540,8 +16540,8 @@ Codex performs the final merge into `main` and the cleanup.
       after Codex released port 3100.
 - [x] Clean generated build dirs, `public/_pagefind`, traces, screenshots and Next's
       `tsconfig.json` edits.
-- [ ] Refresh the five PR heads right before the final push; merge any head that moved.
-- [ ] Push, open the integration PR against `main`.
+- [x] Refresh the five PR heads right before the final push; merge any head that moved.
+- [x] Push, open the integration PR against `main`.
 
 ## Review
 
@@ -16673,3 +16673,28 @@ limit and was left alone.
 **Cleanup.** After each run, removed `.next-verification-build`, `.next-e2e`, `.next` (lint cache),
 `next-env.d.ts`, `tsconfig.tsbuildinfo`, `public/_pagefind`, `test-results` (traces) and the
 service `dist/` folders. `app/procharts/tsconfig.json` restored to HEAD. Port 3100 has no listener.
+
+## Completed integration and cleanup (2026-10-01)
+
+- [x] Merge PR #562 after its exact-head CI passed.
+- [x] Review and merge integration PR #565 at 4a3fd736 after all 11 checks passed.
+- [x] Confirm source PRs #559, #560, #561, #563 and #564 are marked MERGED.
+- [x] Delete 19 proven merged, unoccupied local branches and seven merged remote branches.
+- [x] Clean screenshots, traces, generated builds and test output; archive the owned verification worktree.
+- [x] Preserve occupied worktrees, uncommitted work and the four historical unique branches.
+
+The integration landed with preserved ancestry as main commit
+`18d37a09620879c3ba9cdef2294c4641bbd70fd6`; GitHub reported no open PRs after the merge.
+Claude Desktop Code resolved the shared workflow, architecture and task-log conflicts,
+rejected unknown MCP sector names with a regression test, removed the unused indicator
+import, and corrected five scanner lint errors using only import changes. Final source
+review found no remaining concrete defect. The normal production build with lint enabled
+passed, as did the final CI command block and focused Playwright 11/11 with clean CDP
+Console/Runtime evidence and HTTP 200 scanner responses. Independent verification also
+passed 205 relevant unit tests and 11 focused browser cases. Feature maps and architecture
+were updated with the implementation and verification details.
+
+Branch deletions used fresh merge proofs and SHA-pinned leases for remote refs. Recovery
+manifests are `/tmp/procharting-merged-branch-cleanup-20261001.json` and
+`/tmp/procharting-remote-branch-cleanup-20261001.json`; textual browser proof is
+`/tmp/procharting-pr561-verification/proof.md`. All pre-existing worktree paths were retained.
