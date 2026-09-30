@@ -15854,3 +15854,45 @@ e2e specs: 104 pass. `stock-first-paint` and the reload case fail on a detached 
 pass here. `candle-long-idle`'s "duplicate panes share bootstrap work" fails identically on HEAD
 (3 opening requests against a limit of 2, because a two-pane layout restore refetches after the
 preflight was adopted). It is pre-existing and not touched by this change.
+
+# Run test:scanner in CI (2026-09-30)
+
+## Ask
+
+`admin-security` in `.github/workflows/ci.yml` runs an explicit list of `npm run test:*` scripts
+and leaves out `test:scanner`. That script holds the only tests of scanner-core's filter
+validation, URL parsing (`parseScannerSearchParams`, `normalizeScannerFieldFilters`) and saved
+preset round trips. Add it, and make changes under `packages/scanner-core` trigger the job.
+
+## Checklist
+
+- [x] Ran `npm run test:scanner` in `app/procharts` on main: exit 0, scanner.test.mts passed plus
+      51 node:test cases, 0.46 s wall.
+- [x] Added `npm run test:scanner` to the `admin-security` test step, before the typecheck.
+- [x] Added `packages/scanner-core/` to the `app` change filter. The app imports scanner-core by
+      relative path and the root `Dockerfile` copies it into the image, so `app-image` now runs
+      on those changes too. The filter was checked against sample paths: scanner-core, app →
+      true; proscript, core, services/scanner → false.
+- [x] Confirmed scanner-core imports no npm packages, so `npm ci` in `app/procharts` is all
+      the tests need.
+- [x] Ran the same script on the head of PR #558, which adds `tests/scanner-sector.test.mts` to
+      it: 57 pass, 0.50 s.
+- [x] ARCHITECTURE.md §1.0: the `app` filter now names scanner-core and says why.
+- [ ] CI log of this PR shows the scanner output inside the `admin-security` test step.
+
+## Review
+
+**Change.** Two lines in `ci.yml`: one script added to `admin-security`'s list, and
+`packages/scanner-core/` added to the `app` pattern. The job's `if:` is unchanged. Widening it to
+the `packages` output would also have run the stale-chip e2e on every lockfile and tsconfig
+change.
+
+**Sector coverage is not on main yet.** On main, `test:scanner` runs scanner.test.mts,
+scanner-extreme-options and scanner-candlestick. `tests/scanner-sector.test.mts` and its entry in
+the script come with PR #558. Once #558 merges, CI runs the sector `values` tests with no further
+edit.
+
+**Not changed.** The `scanner` job's filter still excludes `packages/`, although
+`services/scanner/Dockerfile` copies `packages/scanner-core/src`. A scanner-core change still
+skips the scanner service suite and image build. The root `Dockerfile` also copies
+`packages/proscript`, which the `app` filter does not list either.

@@ -91,7 +91,7 @@ jobs:
             '^(services/market-data/|services/python-runner/|scripts/|infra/github-runner/|infra/supabase/|infra/proxy/|services/[^/]+\.ts$|docker-compose\.yml$|\.dockerignore$)'
             '^(services/scanner/|services/[^/]+\.ts$|\.dockerignore$)'
             '^(services/data-quality/|services/market-data/|services/scanner/|packages/|services/[^/]+\.ts$|\.dockerignore$)'
-            '^(app/procharts/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'
+            '^(app/procharts/|packages/scanner-core/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'
             '^services/python-runner/'
             '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
             '^(app/mobile/|app/procharts/(features/auth/lib/|types/))'
@@ -410,6 +410,7 @@ jobs:
         npm run test:asset-details &&
         npm run test:widgetbar-performance-format &&
         npm run test:crypto-cjk-symbols &&
+        npm run test:scanner &&
         npx tsc -p tsconfig.json --noEmit --pretty false
 
     # The app's first e2e spec in CI. It runs inside Playwright's image for the reason the
