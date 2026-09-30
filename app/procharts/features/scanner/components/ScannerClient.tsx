@@ -79,11 +79,9 @@ import {
   resolveScannerVolumeLevelStrength,
   scannerVolumeLevelStrengthColumn,
   scannerVolumeLevelStrengthSort,
-  scannerVolumeLevelTier,
   SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT,
   SCANNER_VOLUME_LEVEL_STRENGTHS,
   scannerVolumeLevelStrengthFloor,
-  type ScannerVolumeLevelTier,
   normalizeScannerSort,
   parseScannerNumber,
   parseScannerMultiTimeframePeriod,
@@ -140,6 +138,8 @@ import {
   proScriptIndicatorSourceHash,
 } from '@/lib/sharedIndicators';
 import type { AutomaticTrendLineOptions, VolumeZoneOptions } from '@/lib/indicators';
+import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
+import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import {
   VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
   VOLUME_ZONE_INPUT_LIMITS,
@@ -149,8 +149,6 @@ import {
   VWAP_BANDS_MODES,
   type VwapBandsMode,
 } from '../../../../../packages/scanner-core/src/vwap';
-import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
-import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import styles from '../scanner.module.css';
 import { extremeFilterSummary } from '../lib/scanner-extreme-editor';
 import {
@@ -231,6 +229,16 @@ import {
   type VwapOptionDraft,
 } from '../lib/scanner-vwap-editor';
 import {
+  SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS,
+  VOLUME_ZONE_SETTING_FIELDS,
+  isCustomVolumeZoneGeometry,
+  showsCustomVolumeZoneGeometry,
+  volumeZoneDraftErrors,
+  volumeZoneOptionDraft,
+  volumeZoneOptionsFromDraft,
+  type VolumeZoneOptionDraft,
+} from '../lib/scanner-volume-zone-editor';
+import {
   downloadScannerExport,
   fetchScannerPage,
   type ScannerExportFormat,
@@ -244,16 +252,6 @@ import {
 } from './scanner-sector-editor';
 import { ScannerStrategyList } from './scanner-strategy-list';
 import { ScannerTrendlineEditor } from './scanner-trendline-editor';
-import {
-  SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS,
-  VOLUME_ZONE_SETTING_FIELDS,
-  isCustomVolumeZoneGeometry,
-  showsCustomVolumeZoneGeometry,
-  volumeZoneDraftErrors,
-  volumeZoneOptionDraft,
-  volumeZoneOptionsFromDraft,
-  type VolumeZoneOptionDraft,
-} from '../lib/scanner-volume-zone-editor';
 import { ScannerHeader } from './ScannerHeader';
 import { ScannerIndexSelector } from './ScannerIndexSelector';
 import { ScannerNotices } from './ScannerNotices';
