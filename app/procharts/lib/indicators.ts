@@ -165,7 +165,6 @@ import {
   VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
   arnaudLegouxMovingAverageValues,
   automaticTrendLineOptionsFromSettings,
-  volumeZoneOptionsFromSettings,
   averageTrueRangeValues,
   calculateAccumulationDistributionValues,
   calculateAlligatorSeries,
