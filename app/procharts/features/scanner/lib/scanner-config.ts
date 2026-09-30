@@ -1167,6 +1167,7 @@ const newExtremePresetSet = (kind: 'high' | 'low'): FilterPresetSet => ({
 const newExtremeFieldForDistance = (field: ScannerExtremeDistanceField): 'newHigh' | 'newLow' =>
   extremeSide(field) === 'high' ? 'newHigh' : 'newLow';
 
+/** TradingView's US sectors, in its own alphabetical order: the Sector checklist's rows. */
 const SECTOR_OPTIONS = [
   'Commercial services',
   'Communications',
@@ -1284,18 +1285,6 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
       filterPreset('0-to-2', '0% to 2%', 'Very low', 'between', '0', '2'),
       filterPreset('no-dividend', '0%', 'No dividend', 'eq', '0'),
     ],
-  },
-  sector: {
-    title: 'Sector',
-    presets: SECTOR_OPTIONS.map((sector) =>
-      filterPreset(
-        sector.toLocaleLowerCase().replaceAll(' ', '-'),
-        sector,
-        undefined,
-        'is',
-        sector,
-      ),
-    ),
   },
   analystRating: {
     title: 'Analyst rating',
@@ -2017,6 +2006,9 @@ const filterFieldMatchesSearch = (field: ScannerFilterField, search: string): bo
       pattern.label.toLocaleLowerCase().includes(needle),
     );
   }
+  if (field === 'sector') {
+    return SECTOR_OPTIONS.some((sector) => sector.toLocaleLowerCase().includes(needle));
+  }
   return (contextualFilterPresetSet(field)?.presets ?? []).some((preset) =>
     preset.title.toLocaleLowerCase().includes(needle),
   );
@@ -2046,6 +2038,7 @@ export {
   PROSCRIPT_SIGNAL_LABELS,
   NUMERIC_FILTERS,
   PRICE_TARGETS,
+  SECTOR_OPTIONS,
   SLOPE_OPERATOR_LABELS,
   STRATEGY_GROUP_TITLE,
   TABLE_COLUMNS,

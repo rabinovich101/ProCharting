@@ -317,6 +317,24 @@ test('a valid scan returns rows in the shape the app already reads', async () =>
   assert.ok(body.coverage);
 });
 
+test('a sector list is screened in the checklist shape and refused in any other', async () => {
+  const withSector = (filter: Record<string, unknown>) =>
+    scan({ query: { ...validQuery, fieldFilters: [filter] }, offset: 0, limit: 10 });
+  // The fixture's one row has no sector: the list screens it out rather than being ignored,
+  // which an unvalidated key would be (the same query without the filter returns it).
+  const ticked = await withSector({ field: 'sector', operator: 'is', value: '', values: ['Finance'] });
+  assert.equal(ticked.status, 200);
+  assert.equal(((await ticked.json()) as { total: number }).total, 0);
+  assert.equal(
+    (await withSector({ field: 'sector', operator: 'isNot', value: '', values: ['Finance'] })).status,
+    400,
+  );
+  assert.equal(
+    (await withSector({ field: 'industry', operator: 'is', value: '', values: ['Banks'] })).status,
+    400,
+  );
+});
+
 test('custom SNR returns 202 while computing and polling consumes the same completed universe', async () => {
   clearScannerRowCache();
   clearScannerRefineCache();
