@@ -7390,6 +7390,21 @@ because `app/mobile` imports those sources by relative path. `migrations`
 failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
 `.github/workflows/**` edit runs the full matrix.
 
+The root `package.json` decides the module format of the shared sources the service images
+compile. Under `module: NodeNext` its `"type": "module"` makes tsc emit `packages/proscript`,
+`packages/scanner-core` and `services/graceful-shutdown.ts` as ESM, since none of them has a
+`package.json` of its own. Without the field tsc still exits 0 but emits CommonJS, and the
+compiled files fail with `exports is not defined in ES module scope`, because the service's own
+`package.json` above `dist/` marks them ESM. The `npm test` steps miss this: they run the sources
+through `--experimental-strip-types`, where Node only warns. So all three service Dockerfiles
+import compiled shared files right after `npm run build`: market-data checks `compileProScript`,
+scanner checks `applyScannerQuery`, and data-quality checks `runGracefulShutdown` and
+`parseScannerTrendlineOptions` (it does not import its own `index.js`, which starts the server).
+A broken root manifest then fails the image build, in the service's CI job and in
+`deploy-vm.yml` before any release, instead of the container start. The three service filters do
+not list the root `package.json`, so a change to that file alone first reaches those image
+builds in `deploy-vm.yml`.
+
 Because a skipped job never satisfies a required status check, **`ci-required` is the
 single required context**: it always runs, `needs` every other job, and treats `skipped`
 as a pass. Branch protection should depend on that job alone, never on the gated ones.

@@ -15937,3 +15937,50 @@ Getting there took three kinds of change:
 - ESLint: the new files are clean. The errors in touched files are the same count as at HEAD.
 - e2e, final run after the review fixes: 111/111 passed: `scanner-sector.spec.ts` 6,
   `scanner.spec.ts` 103 (including the two updated Sector cases), `scanner-candlestick.spec.ts` 2.
+
+# data-quality image: smoke-import the compiled shared sources (2026-10-01)
+
+The data-quality build stage ran only `npm run build`. With the root `package.json` missing
+`"type": "module"`, tsc exits 0 but emits `dist/services/graceful-shutdown.js` and
+`dist/packages/scanner-core/src/*.js` as CommonJS, and the container fails at start with
+`exports is not defined in ES module scope`. `npm test` runs the sources, so it stays green.
+Found and reproduced on 2026-09-30.
+
+- [x] Chain a `node --input-type=module -e` import of `./dist/services/graceful-shutdown.js`
+      (`runGracefulShutdown`) and `./dist/packages/scanner-core/src/index.js`
+      (`parseScannerTrendlineOptions`) onto `RUN npm run build`, like market-data and scanner.
+      `dist/services/data-quality/src/index.js` is not imported: it starts the server.
+- [x] Build with the root `package.json` as is: passes.
+- [x] Build with `"type"` removed: fails at the new step.
+- [x] ARCHITECTURE.md 1.0: paragraph on the root `package.json` and the three smoke imports.
+- [ ] Commit, push, PR.
+
+## Review
+
+**Change.** `services/data-quality/Dockerfile` only. The build stage now imports two compiled
+shared files and checks one export each, so a CommonJS emit fails the image build (in the
+data-quality CI job and in `deploy-vm.yml` before the release) instead of the container start.
+
+**Proof (Docker 29.7.2, linux/aarch64).**
+- Worktree as committed: `docker build -f services/data-quality/Dockerfile .` exit 0. In the
+  runtime image both imports resolve (`function function`).
+- `git archive HEAD` into a scratch folder, `"type"` deleted from the root `package.json` (the
+  only diff): the build fails at `[build 14/14]`. tsc runs clean, then the import throws
+  `ReferenceError: exports is not defined in ES module scope` at
+  `dist/services/graceful-shutdown.js:2`, exit code 1.
+- Same broken context with `main`'s Dockerfile: the build exits 0, and importing
+  `dist/packages/scanner-core/src/index.js` in that image throws the same error. That is the gap
+  the new step closes.
+
+**Docs.** The ARCHITECTURE.md paragraph the task named ("does not yet catch the break") is not
+on `main`. It exists only in unpushed commit `a2407440` on local branch
+`claude/ci-filters-proscript-market-data`, stacked on PR #562. Section 1.0 on `main` now has its
+own paragraph on the root `package.json` and the smoke imports. When `a2407440` lands, its
+paragraph needs two edits: "The data-quality Dockerfile has no such import, so that job is
+listed for the `COPY` and does not yet catch the break" becomes "The market-data, scanner and
+data-quality image builds catch it in their compiled smoke imports", and "the data-quality image
+builds either way and fails only when its container starts" is dropped. The paragraph added here
+then overlaps it and should be merged into one.
+
+**Cleanup.** Local images `dq-smoke:pass` and `dq-smoke:counterfactual` and the
+scratch context removed.
