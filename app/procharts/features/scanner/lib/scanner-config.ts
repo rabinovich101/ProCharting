@@ -6,6 +6,7 @@ import {
   SCANNER_NUMERIC_FILTER_FIELDS,
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
+  SCANNER_SECTORS,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
   isScannerBreakLevelField,
@@ -1167,30 +1168,8 @@ const newExtremePresetSet = (kind: 'high' | 'low'): FilterPresetSet => ({
 const newExtremeFieldForDistance = (field: ScannerExtremeDistanceField): 'newHigh' | 'newLow' =>
   extremeSide(field) === 'high' ? 'newHigh' : 'newLow';
 
-/** TradingView's US sectors, in its own alphabetical order: the Sector checklist's rows. */
-const SECTOR_OPTIONS = [
-  'Commercial services',
-  'Communications',
-  'Consumer durables',
-  'Consumer non-durables',
-  'Consumer services',
-  'Distribution services',
-  'Electronic technology',
-  'Energy minerals',
-  'Finance',
-  'Government',
-  'Health services',
-  'Health technology',
-  'Industrial services',
-  'Miscellaneous',
-  'Non-energy minerals',
-  'Process industries',
-  'Producer manufacturing',
-  'Retail trade',
-  'Technology services',
-  'Transportation',
-  'Utilities',
-] as const;
+/** The Sector checklist's rows: the shared list the MCP capability catalog also offers. */
+const SECTOR_OPTIONS = SCANNER_SECTORS;
 
 const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPresetSet>> = {
   price: {

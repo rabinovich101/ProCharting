@@ -114,6 +114,19 @@ test('capabilities derive supported fields and geometry defaults from shared met
   assert.equal(scanRequests.length, 0);
 });
 
+test('sector capabilities list the shared vocabulary under its own key', async () => {
+  const result = (await callMcpTool('get_scanner_capabilities', { fields: ['sector'] })) as {
+    fields: Array<Record<string, unknown>>;
+    filterParameters: Record<string, { items?: { enum?: string[] }; maxItems?: number }>;
+  };
+  const [sector] = result.fields;
+  assert.deepEqual(sector!.sectors, scanner.SCANNER_SECTORS);
+  // `values` on a field's capabilities means its allowed `value` strings; sector keeps free text.
+  assert.equal('values' in sector!, false);
+  assert.deepEqual(result.filterParameters.values?.items?.enum, scanner.SCANNER_SECTORS);
+  assert.equal(result.filterParameters.values?.maxItems, scanner.SCANNER_SECTORS.length);
+});
+
 test('new scanner settings reach the service unchanged', async () => {
   const filters = [
     {
@@ -151,6 +164,9 @@ test('new scanner settings reach the service unchanged', async () => {
       withinDays: '7',
     },
     { field: 'percentAboveLow', operator: 'lte', value: '3', length: '18M' },
+    { field: 'sector', operator: 'is', value: '', values: [...scanner.SCANNER_SECTORS] },
+    // Row sectors are title case; the list is matched ignoring case and forwarded as written.
+    { field: 'sector', operator: 'is', value: '', values: ['Finance', 'technology Services'] },
   ];
   for (const filter of filters) {
     scanRequests.length = 0;
@@ -232,6 +248,17 @@ test('invalid conditions fail before fetching rather than broadening the scan', 
       ],
     },
     { filters: [{ field: 'candlestickPattern', operator: 'is', value: '', patterns: [] }] },
+    { filters: [{ field: 'sector', operator: 'is', value: '', values: [] }] },
+    { filters: [{ field: 'sector', operator: 'is', value: '', values: ['Finance', 'finance'] }] },
+    { filters: [{ field: 'sector', operator: 'is', value: '', values: 'Finance' }] },
+    { filters: [{ field: 'sector', operator: 'isNot', value: '', values: ['Finance'] }] },
+    { filters: [{ field: 'sector', operator: 'is', value: 'Finance', values: ['Utilities'] }] },
+    {
+      filters: [
+        { field: 'sector', operator: 'is', value: '', values: ['Finance'], timeframe: '1D' },
+      ],
+    },
+    { filters: [{ field: 'industry', operator: 'is', value: '', values: ['Finance'] }] },
     { filters: Array.from({ length: 21 }, () => ({ field: 'price', operator: 'gt', value: '1' })) },
     { assetGroups: ['stock'] },
     { assetGroups: [] },

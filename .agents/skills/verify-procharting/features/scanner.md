@@ -151,7 +151,7 @@ The mock skips the validator, so validation is proven elsewhere:
   and the 400 for a malformed list.
 
 The design gallery `scanner-sector-checklist.html` supplies the dark and light states.
-MCP does not accept `values` yet.
+MCP sends the same list; see [MCP](#mcp).
 
 ## Strategies
 
@@ -309,8 +309,10 @@ the scanner browser fixtures and rendered guide do not prove MCP behavior.
   and a `fields: ['vwap']` subset; check actual field IDs, operator/timeframe choices,
   configurable settings and dynamic sort definitions. Reject unknown field IDs.
 - **Query parity:** send index restrictions and filters that exercise `minStrength`,
-  `trendlineOptions`, `volumeZoneOptions`, `vwapOptions`, `targetTimeframe`, and published
-  indicator identity/signal-window metadata. The executor must receive those settings intact.
+  `trendlineOptions`, `volumeZoneOptions`, `vwapOptions`, `targetTimeframe`, a sector
+  `values` list, and published indicator identity/signal-window metadata. The executor must
+  receive those settings intact. The sector field's capabilities list the names under
+  `sectors`, never `values`.
   An invalid or inactive filter must return an error instead of widening the scan.
   Require the 20-filter/100-row limits and index-membership union's effective stocks universe.
 - **Results:** require normalized `appliedQuery`, `nextOffset` on a non-final page, and

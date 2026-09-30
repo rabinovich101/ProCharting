@@ -15937,3 +15937,69 @@ Getting there took three kinds of change:
 - ESLint: the new files are clean. The errors in touched files are the same count as at HEAD.
 - e2e, final run after the review fixes: 111/111 passed: `scanner-sector.spec.ts` 6,
   `scanner.spec.ts` 103 (including the two updated Sector cases), `scanner-candlestick.spec.ts` 2.
+
+---
+
+# MCP: send the multi-value Sector filter (`values`) through `scan_market`
+
+Stacked on PR #558 (`claude/scanner-sector-filter-checkboxes-e1d729`), which adds `values` to
+`ScannerFieldFilter`. The MCP boundary rejected the key: `MCP_SCANNER_FILTER_PROPERTIES` had no
+`values`, `rejectUnknownScannerKeys` refused it, and `tools.ts` closes filter items with
+`additionalProperties: false`.
+
+- [x] Move the sector list from `features/scanner/lib/scanner-config.ts` into scanner-core as
+      `SCANNER_SECTORS`; re-export it from `lib/scanner.ts`; `SECTOR_OPTIONS` aliases it.
+- [x] `scanner-schema.ts`: `values` property (sector only, any-of, enum of the sectors).
+- [x] `scanner-capabilities.ts`: sector exposes `sectors` (not `values`, which already means the
+      allowed `value` strings of cross/supertrend/MACD/ProScript fields).
+- [x] `tools.ts`: `scan_market` description and filter example mention sector `values`.
+- [x] `content/mcp-server.mdx`: Sector row, OR wording, stocks-only note, example.
+- [x] Tests: `mcp-scanner.test.mts` (capabilities, pass-through incl. lowercase, rejections),
+      `mcp-scanner-protocol.test.mts` (`values` discoverable).
+- [x] ARCHITECTURE.md, verify-procharting scanner feature map.
+- [x] Run app MCP + sector suites, services/scanner tests, tsc, eslint, packages/mcp build.
+- [x] Render `/docs/mcp-server` in the browser.
+- [ ] Commit, push, PR against #558's branch.
+
+## Review
+
+**What changed for agents.** `scan_market` accepts the Sector checklist's chip:
+`{ field: 'sector', operator: 'is', value: '', values: ['Finance', 'Utilities'] }`. It matches
+stocks in any listed sector, ignoring case. `get_scanner_capabilities` lists the 21 names under
+`sectors` on the sector field, with a note on the `values` shape.
+
+**Decisions.**
+- The capability key is `sectors`, not `values`. On cross, Supertrend, MACD divergence and
+  ProScript fields, `values` lists the allowed `value` strings; a sector name is also accepted
+  in `value`, so reusing the key would read as a closed `value` enum.
+- The schema's `values.items` is an enum of `SCANNER_SECTORS` (mcp-server guideline §2.2,
+  enums for string choices), with `maxItems` 21 and `uniqueItems`. That is stricter than the
+  runtime, which only runs scanner-core's `isScannerFieldFilter` (any names, 64 entries,
+  unique ignoring case). Every schema-valid list is runtime-valid.
+- The list moved from `features/scanner/lib/scanner-config.ts` to scanner-core as
+  `SCANNER_SECTORS`. `SECTOR_OPTIONS` is now an alias, so the checklist editor did not change.
+  Importing `features/` from `lib/mcp` would have inverted the layering and pulled three editor
+  modules into the stdio bundle.
+- `parseMcpScannerFilters`' `isDeepStrictEqual` check did not need a change:
+  `normalizeScannerFieldFilters` pushes the same object, and no dedupe set covers `sector`.
+  The pass-through test proves it with the full 21-name list and a mixed-case list.
+- The docs say to include `stocks` in `assetGroups`, and that rows without a sector (crypto)
+  never match. They do not claim indices never carry a sector: the local MCP has no scanner
+  service, so that could not be checked against live rows.
+
+**Verification.**
+- `mcp-scanner.test.mts` 8/8 (1 new test, 2 new pass-through cases, 7 new rejections),
+  `mcp-scanner-protocol.test.mts` 2/2, `scanner-sector.test.mts` 6/6,
+  `scanner-vwap-mcp.test.mts` 3/3, `test:scanner` 57/57. Each file ran as its own argument.
+- With the `values` schema property removed, the new capability, pass-through and protocol
+  tests fail (`unknown parameter "values"`). Every rejection case was probed for its message:
+  the empty list says "no active condition"; the rest say "is invalid".
+- `services/scanner`: tsc clean, 415 pass, 10 skipped (Postgres-only), 0 fail.
+- App `tsc --noEmit` clean. ESLint on the touched sources: 1 warning, the same one at HEAD
+  in `scanner-config.ts`. The two `.mts` test files are outside the lint tsconfig, as at HEAD.
+- `packages/mcp` built. The stdio binary, driven over JSON-RPC, advertised the enum, returned
+  `sectors` (21) with no `values` key, and refused `['Finance', 'FINANCE']`. A valid list
+  passed validation and stopped at the unreachable test `SCANNER_URL`.
+- `/docs/mcp-server` rendered in the browser at 1280 and 390 wide with the new table row,
+  paragraph and example. No page overflow at either width. The one console error is an
+  external hostname that does not resolve locally.

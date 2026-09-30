@@ -507,7 +507,8 @@ Its gallery and token specification live in
 
 ## Scanner Sector checklist (2026-09-30)
 
-The Sector filter is a checklist of TradingView's 21 US sectors (`SECTOR_OPTIONS` in
+The Sector filter is a checklist of TradingView's 21 US sectors (`SCANNER_SECTORS` in
+`packages/scanner-core/src/query.ts`, aliased as `SECTOR_OPTIONS` in
 `features/scanner/lib/scanner-config.ts`) instead of a one-tap list. It stores one chip,
 `{ field: 'sector', operator: 'is', value: '', values: [...] }`. A row matches when its sector
 equals any listed value, ignoring case. The case rule matters: the picker sends sentence case
@@ -526,6 +527,14 @@ Services").
 - `matchesScannerFieldFilter` lowercases the list once per filter object in a `WeakMap`,
   because a scan asks once per row per pre-pass.
 - Filtering stays in JS, so no SQL, cache key, or `SCANNER_ALGO_VERSION` change is involved.
+
+MCP sends the same chip. `MCP_SCANNER_FILTER_PROPERTIES.values` (`lib/mcp/scanner-schema.ts`)
+advertises an array whose items are the `SCANNER_SECTORS` enum. That makes the schema stricter
+than the runtime, which only runs `isScannerFieldFilter`. `get_scanner_capabilities` lists the
+names under a `sectors` key on the sector field. It does not use `values`, because on cross,
+Supertrend, MACD divergence and ProScript fields that key lists the allowed `value` strings, and
+a sector name is also accepted in `value`. The list moved to scanner-core so `lib/mcp` does not
+import from `features/`.
 
 The chip identity is still `sector`. The checklist therefore replaces a single-value chip
 saved from the old list (`{ operator: 'is', value: 'Finance' }`). That shape still validates
@@ -6048,9 +6057,8 @@ the menu opens. Earnings timestamps retain their release time, so the shared eva
 expands a selected date through the end of that UTC calendar day instead of requiring an
 impossible midnight timestamp match. Each choice still becomes a normal
 `ScannerFieldFilter`, so URL persistence, saved
-screens, API validation, MCP queries, and `matchesScannerFieldFilter` keep one contract. The
-one exception is the Sector checklist's `values` list, which the MCP tool's closed filter
-schema does not accept yet; MCP can still send a single-sector `value`.
+screens, API validation, MCP queries, and `matchesScannerFieldFilter` keep one contract,
+including the Sector checklist's `values` list.
 The catalog is the only creation path: inactive starter shortcuts are not rendered. A separate
 applied-filter lane contains only committed filters, with one edit control and one remove control
 per serialized filter identity; removing a chip returns focus to Add filter so the condition can be

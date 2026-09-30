@@ -41,6 +41,7 @@ import {
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_PROSCRIPT_SIGNALS,
   SCANNER_PROSCRIPT_SIGNAL_TIMEFRAMES,
+  SCANNER_SECTORS,
   SCANNER_SORT_KEYS,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
@@ -161,6 +162,14 @@ const scannerFieldCapabilities = (field: ScannerFilterField): Record<string, unk
         }
       : {}),
     ...(field === 'candlestickPattern' ? { patterns: SCANNER_CANDLESTICK_PATTERNS } : {}),
+    // Not `values`: on other fields that key lists the allowed `value` strings, and a sector
+    // name is also accepted in `value`, so the vocabulary gets its own key.
+    ...(field === 'sector'
+      ? {
+          sectors: SCANNER_SECTORS,
+          note: 'List several sectors in values, with operator "is" and value "", to match any of them.',
+        }
+      : {}),
     ...(isScannerTrendlineLevelField(field)
       ? {
           settings: { trendlineOptions: MCP_SCANNER_FILTER_PROPERTIES.trendlineOptions },
