@@ -84,6 +84,7 @@ for (const scope of [{}, { durableBacktester: false }]) {
       'indicatorId',
       'indicatorHash',
       'withinDays',
+      'values',
     ]) {
       assert.ok(option in filterSchema.properties, `${option} is discoverable`);
     }
@@ -153,6 +154,10 @@ for (const scope of [{}, { durableBacktester: false }]) {
       {
         args: { filters: [{ field: 'rsi', operator: 'gte', value: '50', typo: true }] },
         error: /filters\[0\].*unknown parameter "typo"/i,
+      },
+      {
+        args: { filters: [{ field: 'rsi', operator: 'is', value: '', values: ['Finance'] }] },
+        error: /filters\[0\].*invalid/i,
       },
       {
         args: { filters: [{ field: 'rsi', operator: 'gte', value: '50' }], limit: 0 },

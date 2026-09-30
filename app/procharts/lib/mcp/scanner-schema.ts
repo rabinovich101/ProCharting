@@ -10,6 +10,7 @@ import {
   SCANNER_MAX_SUPERTREND_AGE,
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_PROSCRIPT_WITHIN_DAYS_MAX,
+  SCANNER_SECTORS,
   SCANNER_SLOPE_OPERATORS,
   SCANNER_VOLUME_LEVEL_STRENGTHS,
   SCANNER_VWAP_ANCHORS,
@@ -52,6 +53,15 @@ export const MCP_SCANNER_FILTER_PROPERTIES = {
     uniqueItems: true,
     description:
       'For candlestickPattern only: match any selected pattern on the latest bar. Use operator "is", value "", and optional timeframe (default 1D). Stocks and indices only.',
+  },
+  values: {
+    type: 'array',
+    items: { type: 'string', enum: [...SCANNER_SECTORS] },
+    minItems: 1,
+    maxItems: SCANNER_SECTORS.length,
+    uniqueItems: true,
+    description:
+      'For sector only: match any listed sector. Use the names exactly as get_scanner_capabilities lists them in sectors, operator "is", value "", and no other settings. Include stocks in assetGroups; rows without a sector, such as crypto, never match.',
   },
   valueTo: {
     type: 'string',
