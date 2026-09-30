@@ -15927,3 +15927,116 @@ filters. The bash check above is the evidence.
 `packages/scanner-core/`. Whichever PR merges second conflicts on that one line; the resolution is
 the union `'^(app/procharts/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'`.
 The ARCHITECTURE.md edit sits after the sentence #559 rewrites.
+
+# CI filters: proscript reaches market-data, root package.json reaches the service jobs (2026-09-30)
+
+## Ask
+
+Two more gaps of the #562 kind in the `changes` job of `.github/workflows/ci.yml`:
+
+1. The `market_data` filter has no `packages/proscript/`, although `services/market-data/src`
+   imports it by relative path (`python-runner.ts:10`, `proscript-screen.ts:7`, `backtests.ts:20`),
+   `services/market-data/tsconfig.json` includes it and `services/market-data/Dockerfile:17`
+   copies it. A proscript-only change skipped the market-data job.
+2. The root `package.json` is copied by the scanner, market-data and data-quality Dockerfiles, but
+   only the `packages` filter lists it. Decide whether the three service filters should list it,
+   weighing the extra runs against the ESM/CJS emit risk.
+
+Keep each change to the pattern strings, update ARCHITECTURE.md §1.0, and check the regexes in
+bash before and after.
+
+## Checklist
+
+- [x] Checked #562 first: open, `CLEAN`, CI green, not merged. Branched off its head `1c0c0552`
+      (`claude/zen-satoshi-ccdfc5`) and unset the upstream so a push cannot land on #562's branch.
+- [x] Confirmed gap 1: three `../../../packages/proscript/src/index.ts` imports in
+      `services/market-data/src`, one in `tests/backtests.test.mts`, the tsconfig `include`, and
+      the Dockerfile `COPY` plus its compiled `compileProScript` smoke import.
+- [x] Measured the root `package.json` change rate: 8 commits ever, 4 of the 1421 commits on
+      `main` since 2026-06-01, last on 2026-09-04. The `"type"` line changed twice (2025-08-04 and
+      2026-05-31). The file does not change often.
+- [x] Measured the cost: in #562's run, market-data took 234 s, scanner 74 s, data-quality 67 s.
+- [x] Reproduced the emit risk. Built each service in a scratch copy laid out like its Dockerfile's
+      build stage, with the root `package.json` as is and with `"type"` removed:
+
+      service       type   tsc   emit of shared sources   compiled import
+      market-data   yes    0     ESM                      ok (Dockerfile smoke import)
+      market-data   no     0     CJS                      exports is not defined in ES module scope
+      scanner       yes    0     ESM                      ok (Dockerfile smoke import)
+      scanner       no     0     CJS                      exports is not defined in ES module scope
+      data-quality  yes    0     ESM                      ok
+      data-quality  no     0     CJS                      exports is not defined in ES module scope
+
+      Source imports under `node --experimental-strip-types` (what `npm test` does) succeed in both
+      cases with a `MODULE_TYPELESS_PACKAGE_JSON` warning, so no test step catches it. The
+      market-data and scanner Dockerfiles catch it in their smoke imports. The data-quality
+      Dockerfile only runs `npm run build`, so its job stays green on a broken image.
+- [x] Decision: list `package\.json$` in `market_data`, `scanner` and `data_quality`. Two of the
+      three jobs catch the break before merge, the file changes about once a month, and without
+      the gate the first failure is `deploy-vm.yml` building every image on the push to `main`.
+      `data_quality` is listed for its Dockerfile `COPY`, the same rule as `services/*.ts`; it
+      costs ~67 s per change and does not catch the break until that Dockerfile gets a compiled
+      import check.
+- [x] `market_data`: `'^(services/market-data/|services/python-runner/|packages/proscript/|scripts/|infra/github-runner/|infra/supabase/|infra/proxy/|services/[^/]+\.ts$|package\.json$|docker-compose\.yml$|\.dockerignore$)'`
+- [x] `scanner`: `'^(services/scanner/|packages/scanner-core/|packages/proscript/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'`
+- [x] `data_quality`: `'^(services/data-quality/|services/market-data/|services/scanner/|packages/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'`
+- [x] ARCHITECTURE.md §1.0 "Filters map to consumers": added the market-data proscript mapping,
+      replaced #562's partial list with every job a proscript change runs, added a paragraph on the
+      root `package.json`, and corrected "both service jobs" to "all three" for `services/*.ts`.
+- [x] Regex check in bash 3.2 (`/bin/bash`): a script extracts `keys=(...)` and the
+      `patterns=( … )` block from ci.yml at each revision, asserts the arrays have equal length,
+      and runs each sample through `grep -qE "${patterns[$index]}" <<<"$changed"`. Columns: main
+      `241d3c37`, #562 `1c0c0552`, this branch. Only the keys that resolve true are listed:
+
+      sample                                     main                  #562                             this branch
+      packages/proscript/src/index.ts            packages,data_quality packages,scanner,data_quality,app packages,market_data,scanner,data_quality,app
+      packages/proscript/src/runtime/series.ts   packages,data_quality packages,scanner,data_quality,app packages,market_data,scanner,data_quality,app
+      package.json                               packages              packages                         packages,market_data,scanner,data_quality
+      packages/scanner-core/src/index.ts         packages,data_quality packages,scanner,data_quality    same as #562
+      services/market-data/src/backtests.ts      market_data,data_quality                               unchanged
+      services/scanner/src/scan.ts               scanner,data_quality                                   unchanged
+      services/graceful-shutdown.ts              market_data,scanner,data_quality                       unchanged
+      pnpm-lock.yaml                             packages                                               unchanged
+      .dockerignore                              market_data,scanner,data_quality,app                   unchanged
+      packages/proscriptx/z.ts                   packages,data_quality                                  unchanged
+      packages/prices/package.json               packages,data_quality                                  unchanged
+      app/procharts/package.json                 app                                                    unchanged
+      services/scanner/package.json              scanner,data_quality                                   unchanged
+      docs/package.json                          -                                                      unchanged
+      package.json.bak                           -                                                      unchanged
+      xpackage.json                              -                                                      unchanged
+
+      Multi-line lists: `docs/x.md` + `packages/proscript/src/index.ts` + `infra/kubernetes/a.yaml`
+      adds `market_data` to #562's `packages,scanner,data_quality,app,kubernetes`.
+      `README.md` + `package.json` goes from `packages` to `packages,market_data,scanner,data_quality`.
+      `docs/x.md` + `README.md` resolves nothing on all three revisions.
+- [ ] Merge #562 first. This branch carries #562's commit `1c0c0552`. After #562 squash-merges,
+      run `git rebase --onto origin/main 1c0c0552` so only this commit is replayed and any real
+      conflict with #559 (which edits the `app` line and the same ARCHITECTURE.md paragraph)
+      surfaces. Resolve the `app` line to the union of both PRs, keep #559's ARCHITECTURE.md
+      sentence, and keep one copy of #562's todo.md entry.
+
+## Review
+
+**Change.** Four alternations across three pattern strings in `ci.yml`: `packages/proscript/` in
+`market_data`, and `package\.json$` in `market_data`, `scanner` and `data_quality`. No job `if:`
+or step changed. A proscript-only change now also runs the market-data job (tests, build, image
+build with its compiled proscript import). A root `package.json` change now runs the three service
+jobs as well as `build`.
+
+**Why `package.json` in all three.** The file changed in 4 of 1421 commits since June, so the extra
+~6 runner-minutes per change are rare. Removing `"type": "module"` makes tsc emit CommonJS for the
+shared sources while tsc and every `npm test` step stay green. Only the compiled smoke imports in
+the market-data and scanner Dockerfiles catch it. The data-quality image breaks the same way, and
+its job does not catch it, because that Dockerfile has no compiled import check. Its filter follows
+the `COPY` rule anyway; adding the check there is a separate change.
+
+**Not changed.** `grep 'COPY package.json'` finds only the three service Dockerfiles; the root
+`Dockerfile` does not copy the root `package.json`. The `packages` filter already lists it.
+
+**Evidence.** The PR edits a workflow, so its own CI runs every job and proves nothing about the
+filters. The bash regex check and the scratch emit builds above are the evidence. Browser and
+Playwright verification do not apply: nothing the app renders or serves changed.
+
+**Conflicts.** #559 changes the `app` line and the same ARCHITECTURE.md paragraph as #562. This
+branch does not touch the `app` line, but its ARCHITECTURE.md edit sits in that paragraph too.

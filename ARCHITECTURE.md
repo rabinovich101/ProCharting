@@ -7328,7 +7328,7 @@ under the bash 3.2 shipped with macOS.
 
 Filters map to consumers, not just to directories: `market_data` includes
 `infra/supabase/**` and `infra/proxy/**` because its tests validate those fixtures,
-`services/*.ts` maps to both service jobs because both Dockerfiles `COPY` it, and
+`services/*.ts` maps to all three service jobs because all three Dockerfiles `COPY` it, and
 `mobile` includes `app/procharts/features/auth/lib/**` and `app/procharts/types/**`
 because `app/mobile` imports those sources by relative path. `migrations`
 (`infra/supabase/migrations/**`) gates `admin-security` alongside `app`, because
@@ -7336,10 +7336,30 @@ because `app/mobile` imports those sources by relative path. `migrations`
 `app` so a migration-only change does not also build the app image. `scanner` includes
 `packages/scanner-core/**` and `packages/proscript/**` because `services/scanner` imports both
 by relative path and `services/scanner/Dockerfile` copies both `src` folders, so a change there
-runs the scanner's Postgres-backed suite, its build and its image build. `app` includes
-`packages/proscript/**` because `lib/strategy.ts` re-exports it and `lib/indicators.ts` imports a
-type from it by relative path, and the root `Dockerfile` copies it; a proscript change runs
-`admin-security`, whose `tsc --noEmit` covers proscript through those imports, and `app-image`.
+runs the scanner's Postgres-backed suite, its build and its image build. `market_data` includes
+`packages/proscript/**` for the same reason: `python-runner.ts`, `proscript-screen.ts` and
+`backtests.ts` import it by relative path, `services/market-data/tsconfig.json` includes it, and
+`services/market-data/Dockerfile` copies it and smoke-imports the compiled `compileProScript`.
+`app` includes `packages/proscript/**` because `lib/strategy.ts` re-exports it and
+`lib/indicators.ts` imports a type from it by relative path, and the root `Dockerfile` copies it.
+A proscript change therefore runs `build` and `data-quality` (both match `packages/**`),
+`market-data`, `scanner`, `admin-security` (whose `tsc --noEmit` covers proscript through the
+app's imports) and `app-image`.
+
+The root `package.json` maps to `packages` and to all three service jobs, because all three
+service Dockerfiles copy it. Under `module: NodeNext` its `"type": "module"` decides whether tsc
+emits `packages/proscript`, `packages/scanner-core` and `services/graceful-shutdown.ts` as ESM or
+CommonJS, since none of them has a `package.json` of its own. Without the field tsc still exits 0,
+but it emits CommonJS, and the compiled files then fail with `exports is not defined in ES module
+scope` because the service's own `package.json` above `dist/` marks them ESM. The `npm test` steps
+miss this: they run the sources through `--experimental-strip-types`, where Node detects the ESM
+syntax and only warns. The market-data and scanner image builds catch it in their compiled smoke
+imports. The data-quality Dockerfile has no such import, so that job is listed for the `COPY` and
+does not yet catch the break. The file rarely changes (4 of the 1421 commits on `main` between
+June and September 2026), so the extra runs cost little. Without them the market-data and scanner
+break would first show in `deploy-vm.yml`, which builds every image on each push to `main`; the
+data-quality image builds either way and fails only when its container starts.
+
 Every failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
 `.github/workflows/**` edit runs the full matrix.
 
