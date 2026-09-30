@@ -500,6 +500,25 @@ and includes the current forming candle and short final session bucket. Native
 session metadata cannot provide these two derived pattern intervals and disclose
 that limitation instead of substituting hourly values.
 
+The checklist editor, `ScannerCandlestickEditor`, is mounted without a key. The same
+instance stays up when a saved screen loads or another pattern chip is clicked while the
+list is open. It
+therefore reads the ticks and the interval from the chip on every render
+(`filter`, the `editingExistingFilter` lookup by `candlestickPattern:<interval>`
+identity). Local state holds only the interval of a list with no chip, meaning nothing
+has been ticked yet or everything was cleared. The next tick opens its chip on that interval.
+`ScannerClient`'s handler rewrites the lane in place:
+
+- The result takes the edited chip's slot, including after an interval change, which
+  changes the identity and replaces any chip already on the new interval.
+- A chip is appended only when the edited chip is not in the lane.
+- An empty list whose chip is missing from the lane returns early. Without that, an
+  interval change after loading a screen would clear that screen's chip on the same interval.
+
+The lane keys chips by identity, so an interval change remounts the chip the menu
+hangs from. `positionFilterDialog` skips a detached trigger (`isConnected`), so the
+menu stays where it is rather than reading a zero rect.
+
 The scanner UI uses a searchable checklist with immediate selection, a fixed
 Select all footer, miniature candle diagrams, and the recorded interval menu.
 Its gallery and token specification live in

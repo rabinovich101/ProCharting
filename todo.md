@@ -16291,3 +16291,76 @@ stocks in any listed sector, ignoring case. `get_scanner_capabilities` lists the
 - `/docs/mcp-server` rendered in the browser at 1280 and 390 wide with the new table row,
   paragraph and example. No page overflow at either width. The one console error is an
   external hostname that does not resolve locally.
+
+# Scanner candlestick checklist: live chip and in-place ticks (2026-09-30)
+
+Two defects fixed for Sector in PR #558 also affected the candlestick pattern checklist. The
+list kept its ticks and interval in state seeded once from the chip. As a result, a screen
+loaded while it was open showed the old ticks, and the next tick carried them into the new
+screen. Every tick also moved the chip to the end of the applied-filter lane, and the open menu
+followed it.
+
+## Checklist
+
+- [x] `scanner-candlestick-editor.tsx`: read `patterns` and the interval from the `filter` prop
+      on every render. Local state holds only the interval of a list with no chip.
+- [x] `ScannerClient.tsx` candlestick handler: replace in place, anchored to the edited chip's
+      slot. An interval change keeps that slot and replaces the chip already on the new
+      interval. Append only when the edited chip is not in the lane.
+- [x] Return early on an empty list whose chip is not in the lane (`editingExistingFilter`,
+      not `editingFilterIdentity`), so an interval change after a screen load cannot clear the
+      loaded chip.
+- [x] `positionFilterDialog`: skip a detached trigger. The guard is byte-identical to PR #558's,
+      so the two merge cleanly.
+- [x] e2e: `ticking keeps the chip in its place and the open list where it opened`,
+      `a screen loaded while the checklist is open shows its own patterns`, and
+      `another pattern chip opened while the checklist is open shows its own patterns`.
+- [x] Each fix reverted alone makes its test fail on an assertion.
+- [x] ARCHITECTURE.md and the scanner verification map updated.
+
+## Review
+
+**Root cause.** `ScannerCandlestickEditor` is mounted without a key. The same instance serves
+the chip after a saved screen loads and after a click on another pattern chip, so state seeded
+at mount went stale. The handler rebuilt the lane as `[...others, nextFilter]`, moving the chip
+to the end on every tick. The menu is anchored to the chip, so it moved too.
+
+**Interval decisions.**
+
+- The chip's interval wins whenever a chip exists.
+- A list with no chip keeps its own interval, so picking 1W before the first tick, or after
+  clearing a 1W chip, still opens a 1W chip.
+- The candlestick identity is `candlestickPattern:<interval>`. An interval change therefore
+  keeps the edited chip's slot and replaces the chip on the new interval, as before, instead of
+  jumping to that chip's slot.
+- Loading a screen with no chip on the list's interval leaves the list empty on that interval.
+  Picking an interval there no longer clears the loaded chip that shares it. The old code did.
+
+**Verification.** `scanner-candlestick.spec.ts`: 5/5 (2 existing and 3 new). Each fix reverted
+alone, one run each:
+
+| Fix reverted | Test that fails | Assertion |
+| --- | --- | --- |
+| Editor reads the chip | Screen loaded | Doji is not checked |
+| Editor reads the chip | Another chip | Interval stays 1D instead of 1W |
+| In-place placement | Tick | First chip is `Price greater than 10` |
+| `isConnected` guard | Interval step | Menu moves from (21,143) to the corner (20,20) |
+| Early return | Screen loaded | Weekly chip is removed |
+
+Full scanner e2e set: 121/121 pass in 4.0 min (`scanner` 103, `scanner-candlestick` 5,
+`scanner-proscript-signals` 6, `scanner-peg` 1, `scanner-per-share-cash-flow` 6). tsc is
+clean. ESLint: the editor and the spec are clean; `ScannerClient.tsx` shows the same 11
+findings as `main`, none on changed lines.
+
+**Known limit (not changed).** The lane keys chips by identity. After an interval change the
+menu is still attached to the old, now removed chip button:
+
+- the new chip's `aria-expanded` is false;
+- the menu does not follow the chip on resize or scroll;
+- Escape returns focus to Add filter;
+- the new chip's remove (X) button does not close the menu, which falls back to the Filters
+  catalog in place.
+
+`main` already behaved this way on every interval change.
+
+Re-anchoring would pull the menu to the end of the lane after a clear followed by a new tick.

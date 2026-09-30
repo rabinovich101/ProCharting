@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
+  DEFAULT_SCANNER_FILTERS,
   SCANNER_CANDLESTICK_PATTERNS,
   matchesScannerFieldFilter,
   scannerCandlestickPatternColumn,
@@ -87,6 +88,56 @@ async function openPatterns(page: Page) {
   await catalog.getByRole('button', { name: 'Candlestick pattern', exact: true }).click();
   return page.getByRole('dialog', { name: 'Candlestick pattern filter', exact: true });
 }
+
+/** The candlestick chips the next scan request carries, once one lists `pattern`. */
+const nextPatternRequest = (page: Page, pattern: string) => {
+  const candlestickFilters = (url: string) =>
+    (JSON.parse(new URL(url).searchParams.get('filters') ?? '[]') as ScannerFieldFilter[]).filter(
+      (filter) => filter.field === 'candlestickPattern',
+    );
+  return page
+    .waitForRequest(
+      (request) =>
+        new URL(request.url()).pathname === '/api/scanner' &&
+        candlestickFilters(request.url()).some((filter) =>
+          filter.patterns?.some((id) => id === pattern),
+        ),
+    )
+    .then((request) => candlestickFilters(request.url()));
+};
+
+/** Saved screens as a browser that saved them locally holds them. */
+const seedLocalPresets = (
+  page: Page,
+  presets: Array<{ id: string; name: string; fieldFilters: unknown[] }>,
+) =>
+  page.addInitScript(
+    (saved) => window.localStorage.setItem('procharting.scannerPresets', JSON.stringify(saved)),
+    presets.map(({ id, name, fieldFilters }, index) => ({
+      id,
+      name,
+      createdAt: index + 1,
+      updatedAt: index + 1,
+      tableView: 'custom',
+      filters: { ...DEFAULT_SCANNER_FILTERS, fieldFilters },
+    })),
+  );
+
+const patternChip = (patterns: string[], timeframe: string) => ({
+  field: 'candlestickPattern',
+  operator: 'is',
+  value: '',
+  patterns,
+  timeframe,
+});
+
+/** The open menu's box once a ResizeObserver repositioning, if any, has landed. */
+const settledBox = async (page: Page, editor: Locator) => {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  return editor.boundingBox();
+};
 
 test('candlestick checklist includes every recorded pattern and persists OR selections and interval', async ({
   page,
@@ -224,4 +275,130 @@ test('candlestick intervals remain independent and the compact checklist stays i
   await expect(
     page.getByRole('button', { name: 'Pattern · Doji · 1W', exact: true }),
   ).toBeVisible();
+});
+
+test('ticking keeps the chip in its place and the open list where it opened', async ({ page }) => {
+  await installScannerFixtures(page);
+  await seedLocalPresets(page, [
+    {
+      id: 'pattern-then-price',
+      name: 'Pattern then price',
+      fieldFilters: [
+        patternChip(['hammerBullish'], '1D'),
+        { field: 'price', operator: 'gt', value: '10' },
+      ],
+    },
+  ]);
+  await page.goto('/scanner');
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Pattern then price' });
+  const applied = page.getByRole('group', { name: 'Applied filters' });
+  await applied
+    .getByRole('button', { name: 'Pattern · Hammer - Bullish · 1D', exact: true })
+    .click();
+  const editor = page.getByRole('dialog', { name: 'Candlestick pattern filter', exact: true });
+  const opened = await settledBox(page, editor);
+
+  await editor.getByRole('checkbox', { name: 'Doji', exact: true }).check();
+  await expect(applied.getByRole('button').first()).toHaveAccessibleName(
+    'Pattern · 2 patterns · 1D',
+  );
+  expect(await settledBox(page, editor)).toEqual(opened);
+
+  // A new interval is a new chip identity: the chip keeps its place, and the menu stays put
+  // although the chip it hangs from was replaced.
+  await editor.getByRole('combobox', { name: 'Candlestick pattern interval' }).selectOption('1W');
+  await expect(applied.getByRole('button').first()).toHaveAccessibleName(
+    'Pattern · 2 patterns · 1W',
+  );
+  expect(await settledBox(page, editor)).toEqual(opened);
+
+  // Clearing removes the chip the menu hangs from; the menu stays where it was.
+  await editor.getByRole('button', { name: 'Clear candlestick patterns' }).click();
+  await expect(applied.getByRole('button', { name: /^Pattern / })).toHaveCount(0);
+  await expect(editor.getByRole('combobox', { name: 'Candlestick pattern interval' })).toHaveValue(
+    '1W',
+  );
+  await editor.getByRole('searchbox', { name: 'Search candlestick patterns' }).fill('hammer');
+  await expect(editor.getByRole('checkbox')).toHaveCount(2);
+  const cleared = await settledBox(page, editor);
+  expect({ x: cleared?.x, y: cleared?.y }).toEqual({ x: opened?.x, y: opened?.y });
+});
+
+test('a screen loaded while the checklist is open shows its own patterns', async ({ page }) => {
+  await installScannerFixtures(page);
+  await seedLocalPresets(page, [
+    {
+      id: 'two-patterns',
+      name: 'Two patterns',
+      fieldFilters: [patternChip(['engulfingBearish', 'hammerBullish'], '1D')],
+    },
+    { id: 'doji-daily', name: 'Doji daily', fieldFilters: [patternChip(['doji'], '1D')] },
+    { id: 'doji-weekly', name: 'Doji weekly', fieldFilters: [patternChip(['doji'], '1W')] },
+  ]);
+  await page.goto('/scanner');
+  const presets = page.getByRole('combobox', { name: 'Saved scanner presets' });
+  await presets.selectOption({ label: 'Two patterns' });
+  await page.getByRole('button', { name: 'Pattern · 2 patterns · 1D', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Candlestick pattern filter', exact: true });
+  const checked = editor.locator('input[type="checkbox"]:checked');
+  const interval = editor.getByRole('combobox', { name: 'Candlestick pattern interval' });
+  await expect(checked).toHaveCount(2);
+
+  await presets.selectOption({ label: 'Doji daily' });
+  await expect(
+    page.getByRole('button', { name: 'Pattern · Doji · 1D', exact: true }),
+  ).toBeVisible();
+  await expect(editor.getByRole('checkbox', { name: 'Doji', exact: true })).toBeChecked();
+  await expect(checked).toHaveCount(1);
+  const request = nextPatternRequest(page, 'hammerBullish');
+  await editor.getByRole('checkbox', { name: 'Hammer - Bullish', exact: true }).check();
+  // The loaded screen's own pattern and the new tick, in the list's order; nothing carried over.
+  expect(await request).toEqual([patternChip(['doji', 'hammerBullish'], '1D')]);
+
+  // This screen has no daily chip, so the open daily list has nothing ticked, and an interval
+  // change on it must not clear the loaded weekly chip.
+  await presets.selectOption({ label: 'Doji weekly' });
+  const weeklyChip = page.getByRole('button', { name: 'Pattern · Doji · 1W', exact: true });
+  await expect(weeklyChip).toBeVisible();
+  await expect(checked).toHaveCount(0);
+  await expect(interval).toHaveValue('1D');
+  await interval.selectOption('1W');
+  await expect(interval).toHaveValue('1W');
+  await expect(weeklyChip).toBeVisible();
+  await expect(page.getByText('Apple Inc.', { exact: true })).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation', { exact: true })).toHaveCount(0);
+});
+
+test('another pattern chip opened while the checklist is open shows its own patterns', async ({
+  page,
+}) => {
+  await installScannerFixtures(page);
+  await seedLocalPresets(page, [
+    {
+      id: 'two-intervals',
+      name: 'Two intervals',
+      fieldFilters: [patternChip(['hammerBullish'], '1D'), patternChip(['doji'], '1W')],
+    },
+  ]);
+  await page.goto('/scanner');
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Two intervals' });
+  const applied = page.getByRole('group', { name: 'Applied filters' });
+  await applied
+    .getByRole('button', { name: 'Pattern · Hammer - Bullish · 1D', exact: true })
+    .click();
+  const editor = page.getByRole('dialog', { name: 'Candlestick pattern filter', exact: true });
+  await expect(
+    editor.getByRole('checkbox', { name: 'Hammer - Bullish', exact: true }),
+  ).toBeChecked();
+
+  await applied.getByRole('button', { name: 'Pattern · Doji · 1W', exact: true }).click();
+  await expect(editor.getByRole('combobox', { name: 'Candlestick pattern interval' })).toHaveValue(
+    '1W',
+  );
+  await expect(editor.getByRole('checkbox', { name: 'Doji', exact: true })).toBeChecked();
+  await expect(editor.locator('input[type="checkbox"]:checked')).toHaveCount(1);
 });
