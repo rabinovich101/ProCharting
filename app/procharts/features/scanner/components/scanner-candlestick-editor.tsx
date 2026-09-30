@@ -173,6 +173,12 @@ export function candlestickFilterSummary(filter: ScannerFieldFilter): string {
   return `Pattern · ${selection} · ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]}`;
 }
 
+/**
+ * Every tick applies at once, so the ticks and the interval are read from the live chip rather
+ * than kept here: a screen loaded while the list is open shows its own patterns, not the ones the
+ * list opened with. Only a list with no chip (nothing ticked yet, or every tick cleared) keeps its
+ * own interval, which the next tick opens its chip on.
+ */
 export function ScannerCandlestickEditor({
   filter,
   onChange,
@@ -180,11 +186,15 @@ export function ScannerCandlestickEditor({
   filter?: ScannerFieldFilter;
   onChange: (filter: ScannerFieldFilter) => void;
 }) {
-  const [patterns, setPatterns] = useState<ScannerCandlestickPattern[]>(filter?.patterns ?? []);
-  const [timeframe, setTimeframe] = useState<ScannerIndicatorTimeframe>(
-    (filter?.timeframe as ScannerIndicatorTimeframe | undefined) ??
-      SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  const patterns: ScannerCandlestickPattern[] = filter?.patterns ?? [];
+  const chipTimeframe = filter
+    ? ((filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
+      SCANNER_DEFAULT_INDICATOR_TIMEFRAME)
+    : undefined;
+  const [draftTimeframe, setDraftTimeframe] = useState<ScannerIndicatorTimeframe>(
+    chipTimeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   );
+  const timeframe = chipTimeframe ?? draftTimeframe;
   const [search, setSearch] = useState('');
   const needle = search.trim().toLocaleLowerCase();
   const visiblePatterns = SCANNER_CANDLESTICK_PATTERNS.filter((pattern) =>
@@ -196,8 +206,7 @@ export function ScannerCandlestickEditor({
     nextPatterns: ScannerCandlestickPattern[],
     nextTimeframe = timeframe,
   ) => {
-    setPatterns(nextPatterns);
-    setTimeframe(nextTimeframe);
+    setDraftTimeframe(nextTimeframe);
     onChange({
       field: 'candlestickPattern',
       operator: 'is',

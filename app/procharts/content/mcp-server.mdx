@@ -145,6 +145,7 @@ own interval labels, such as `1d` and `1w`.
 | VWAP | Plot, anchor, band mode, and multiplier |
 | Supertrend | Direction, candles since a flip, and agreement across all scanner timeframes |
 | Candlestick patterns | Pattern IDs and intervals; select several patterns inside one filter |
+| Sector | Sector names in `sectors`; list several in one filter's `values` |
 | Indicator comparisons | Source and target series, lengths, lines, and timeframes |
 
 ## Build a scanner query
@@ -155,7 +156,27 @@ Choose `assetGroups` explicitly for stocks or indices; the default is spot crypt
 Use `indexIds` for the union of selected index memberships; this narrows the scan to stocks.
 Each request accepts up to 20 filters and returns up to 100 rows (25 by default).
 Filters in the array combine with AND. Patterns selected together inside one candlestick filter
-combine with OR.
+combine with OR, and so do the sectors listed in one sector filter's `values`. Use the names
+exactly as the sector field's `sectors` lists them; a name outside that list is rejected. Result
+rows spell sectors in title case, and matching ignores case. Sectors come from stock fundamentals, so include `stocks` in
+`assetGroups`; rows without a sector, such as crypto, never match.
+
+For example, these `scan_market` arguments find stocks in either the Finance or the Utilities
+sector:
+
+```json copy
+{
+  "assetGroups": ["stocks"],
+  "filters": [
+    {
+      "field": "sector",
+      "operator": "is",
+      "value": "",
+      "values": ["Finance", "Utilities"]
+    }
+  ]
+}
+```
 
 For example, these `scan_market` arguments find stocks whose daily price is above the upper
 Year VWAP band at two standard deviations:

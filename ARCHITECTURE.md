@@ -500,6 +500,25 @@ and includes the current forming candle and short final session bucket. Native
 session metadata cannot provide these two derived pattern intervals and disclose
 that limitation instead of substituting hourly values.
 
+The checklist editor, `ScannerCandlestickEditor`, is mounted without a key. The same
+instance stays up when a saved screen loads or another pattern chip is clicked while the
+list is open. It
+therefore reads the ticks and the interval from the chip on every render
+(`filter`, the `editingExistingFilter` lookup by `candlestickPattern:<interval>`
+identity). Local state holds only the interval of a list with no chip, meaning nothing
+has been ticked yet or everything was cleared. The next tick opens its chip on that interval.
+`ScannerClient`'s handler rewrites the lane in place:
+
+- The result takes the edited chip's slot, including after an interval change, which
+  changes the identity and replaces any chip already on the new interval.
+- A chip is appended only when the edited chip is not in the lane.
+- An empty list whose chip is missing from the lane returns early. Without that, an
+  interval change after loading a screen would clear that screen's chip on the same interval.
+
+The lane keys chips by identity, so an interval change remounts the chip the menu
+hangs from. `positionFilterDialog` skips a detached trigger (`isConnected`), so the
+menu stays where it is rather than reading a zero rect.
+
 The scanner UI uses a searchable checklist with immediate selection, a fixed
 Select all footer, miniature candle diagrams, and the recorded interval menu.
 Its gallery and token specification live in
@@ -507,7 +526,8 @@ Its gallery and token specification live in
 
 ## Scanner Sector checklist (2026-09-30)
 
-The Sector filter is a checklist of TradingView's 21 US sectors (`SECTOR_OPTIONS` in
+The Sector filter is a checklist of TradingView's 21 US sectors (`SCANNER_SECTORS` in
+`packages/scanner-core/src/query.ts`, aliased as `SECTOR_OPTIONS` in
 `features/scanner/lib/scanner-config.ts`) instead of a one-tap list. It stores one chip,
 `{ field: 'sector', operator: 'is', value: '', values: [...] }`. A row matches when its sector
 equals any listed value, ignoring case. The case rule matters: the picker sends sentence case
@@ -526,6 +546,17 @@ Services").
 - `matchesScannerFieldFilter` lowercases the list once per filter object in a `WeakMap`,
   because a scan asks once per row per pre-pass.
 - Filtering stays in JS, so no SQL, cache key, or `SCANNER_ALGO_VERSION` change is involved.
+
+MCP sends the same chip. `MCP_SCANNER_FILTER_PROPERTIES.values` (`lib/mcp/scanner-schema.ts`)
+advertises an array whose items are the `SCANNER_SECTORS` enum. The MCP server does not validate
+input against its schema, so `parseMcpScannerFilters` (`lib/mcp/scanner-input.ts`) also rejects a
+`values` entry outside `SCANNER_SECTORS`, compared trimmed and ignoring case. A name such as
+"Financials" would otherwise match no row and read as "no stocks match". The shared core stays
+lenient, so saved screens keep working if the provider renames a sector. `get_scanner_capabilities` lists the
+names under a `sectors` key on the sector field. It does not use `values`, because on cross,
+Supertrend, MACD divergence and ProScript fields that key lists the allowed `value` strings, and
+a sector name is also accepted in `value`. The list moved to scanner-core so `lib/mcp` does not
+import from `features/`.
 
 The chip identity is still `sector`. The checklist therefore replaces a single-value chip
 saved from the old list (`{ operator: 'is', value: 'Finance' }`). That shape still validates
@@ -6048,9 +6079,8 @@ the menu opens. Earnings timestamps retain their release time, so the shared eva
 expands a selected date through the end of that UTC calendar day instead of requiring an
 impossible midnight timestamp match. Each choice still becomes a normal
 `ScannerFieldFilter`, so URL persistence, saved
-screens, API validation, MCP queries, and `matchesScannerFieldFilter` keep one contract. The
-one exception is the Sector checklist's `values` list, which the MCP tool's closed filter
-schema does not accept yet; MCP can still send a single-sector `value`.
+screens, API validation, MCP queries, and `matchesScannerFieldFilter` keep one contract,
+including the Sector checklist's `values` list.
 The catalog is the only creation path: inactive starter shortcuts are not rendered. A separate
 applied-filter lane contains only committed filters, with one edit control and one remove control
 per serialized filter identity; removing a chip returns focus to Add filter so the condition can be
@@ -7381,18 +7411,43 @@ under the bash 3.2 shipped with macOS.
 
 Filters map to consumers, not just to directories: `market_data` includes
 `infra/supabase/**` and `infra/proxy/**` because its tests validate those fixtures,
-`services/*.ts` maps to both service jobs because both Dockerfiles `COPY` it, and
+`services/*.ts` maps to all three service jobs because all three Dockerfiles `COPY` it, and
 `mobile` includes `app/procharts/features/auth/lib/**` and `app/procharts/types/**`
-because `app/mobile` imports those sources by relative path. `migrations`
+because `app/mobile` imports those sources by relative path. `app` includes
+`packages/scanner-core/**` because the app imports it by relative path, the root `Dockerfile`
+copies it into the app image, and `test:scanner` in `admin-security` covers its filter
+validation, URL parsing and saved-preset round trips. `migrations`
 (`infra/supabase/migrations/**`) gates `admin-security` alongside `app`, because
 `test:multi-asset-venues` there reads every migration; it is its own area rather than part of
 `app` so a migration-only change does not also build the app image. `scanner` includes
 `packages/scanner-core/**` and `packages/proscript/**` because `services/scanner` imports both
 by relative path and `services/scanner/Dockerfile` copies both `src` folders, so a change there
-runs the scanner's Postgres-backed suite, its build and its image build. `app` includes
-`packages/proscript/**` because `lib/strategy.ts` re-exports it and `lib/indicators.ts` imports a
-type from it by relative path, and the root `Dockerfile` copies it; a proscript change runs
-`admin-security`, whose `tsc --noEmit` covers proscript through those imports, and `app-image`.
+runs the scanner's Postgres-backed suite, its build and its image build. `market_data` includes
+`packages/proscript/**` for the same reason: `python-runner.ts`, `proscript-screen.ts` and
+`backtests.ts` import it by relative path, `services/market-data/tsconfig.json` includes it, and
+`services/market-data/Dockerfile` copies it and smoke-imports the compiled `compileProScript`.
+`app` includes `packages/proscript/**` because `lib/strategy.ts` re-exports it and
+`lib/indicators.ts` imports a type from it by relative path, and the root `Dockerfile` copies it.
+A proscript change therefore runs `build` and `data-quality` (both match `packages/**`),
+`market-data`, `scanner`, `admin-security` (whose `tsc --noEmit` covers proscript through the
+app's imports) and `app-image`.
+
+The root `package.json` maps to `packages` and to all three service jobs, because all three
+service Dockerfiles copy it. Under `module: NodeNext` its `"type": "module"` decides whether tsc
+emits `packages/proscript`, `packages/scanner-core` and `services/graceful-shutdown.ts` as ESM or
+CommonJS, since none of them has a `package.json` of its own. Without the field tsc still exits 0,
+but it emits CommonJS, and the compiled files then fail with `exports is not defined in ES module
+scope` because the service's own `package.json` above `dist/` marks them ESM. The `npm test` steps
+miss this: they run the sources through `--experimental-strip-types`, where Node detects the ESM
+syntax and only warns. So all three service Dockerfiles import compiled shared files right after
+`npm run build`: market-data checks `compileProScript`, scanner checks `applyScannerQuery`, and
+data-quality checks `runGracefulShutdown` and `parseScannerTrendlineOptions` (it does not import
+its own `index.js`, which starts the server). A broken root manifest then fails the image build in
+the service's CI job instead of the container start. The file rarely changes (4 of the 1421
+commits on `main` between June and September 2026), so the extra runs cost little. Without them a
+change to that file alone would first reach those image builds in `deploy-vm.yml`, which builds
+every image on each push to `main` and still fails before any release.
+
 Every failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
 `.github/workflows/**` edit runs the full matrix.
 
@@ -9132,6 +9187,14 @@ The reusable browser QA checklist for this app is
 The test app owns a local ESLint config so `next build` resolves its TypeScript
 project from `app/procharts` instead of inheriting root workspace
 parser paths relative to the wrong working directory.
+
+`app/procharts` does not list ESLint among its own dependencies, so `next build` lints only where
+it can resolve ESLint from a parent folder. In a local checkout it finds the root pnpm install
+and lints Next's default folders (`app`, `lib`, `components`, `pages`, `src`, not `features`), and
+an ESLint error there fails the build. The root `Dockerfile` installs only the app's own
+dependencies, and the e2e production server builds with `--no-lint`, so neither CI nor the image
+runs that step. An unused import that #450 left in `lib/indicators.ts` therefore failed only local
+builds until it was removed on 2026-10-01.
 
 ### 7. Multi-Threading Strategy
 

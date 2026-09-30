@@ -1581,8 +1581,36 @@ const isScannerMultiValueField = (field: ScannerFilterField): field is ScannerMu
   (SCANNER_MULTI_VALUE_FIELDS as readonly ScannerFilterField[]).includes(field);
 
 /**
- * Bounds on a `values` list. The names are the data provider's vocabulary rather than a list
- * kept here, so the size and the length of each entry are what the boundary can hold to.
+ * TradingView's US sectors, in its own alphabetical order and sentence case: the names the
+ * Sector checklist and the MCP capability catalog offer. Rows hold the provider's title case.
+ */
+export const SCANNER_SECTORS = [
+  'Commercial services',
+  'Communications',
+  'Consumer durables',
+  'Consumer non-durables',
+  'Consumer services',
+  'Distribution services',
+  'Electronic technology',
+  'Energy minerals',
+  'Finance',
+  'Government',
+  'Health services',
+  'Health technology',
+  'Industrial services',
+  'Miscellaneous',
+  'Non-energy minerals',
+  'Process industries',
+  'Producer manufacturing',
+  'Retail trade',
+  'Technology services',
+  'Transportation',
+  'Utilities',
+] as const;
+
+/**
+ * Bounds on a `values` list. The names are the data provider's vocabulary, not checked against
+ * `SCANNER_SECTORS`, so the size and the length of each entry are what the boundary can hold to.
  */
 const SCANNER_FILTER_VALUES_LIMIT = 64;
 const SCANNER_FILTER_VALUE_MAX_LENGTH = 80;

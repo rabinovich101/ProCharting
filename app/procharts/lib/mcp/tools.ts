@@ -996,7 +996,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'Support/resistance distances are positive before a break and negative after. ' +
       'VWAP accepts vwapOptions (anchor, bandsMode, bandMultiplier) and line vwap/upper/lower; a VWAP target uses Session defaults. ' +
       'Price extremes accept calendar windows such as 52W, 18M, 250D or All; newHigh/newLow put the window in value, distance fields in length. ' +
-      'Candlestick filters select patterns; MACD divergence uses is buy/sell. Supertrend uses is up/down, optional trendAge, or allTimeframes:true (ignores timeframe and cannot combine with trendAge). ' +
+      'Candlestick filters select patterns and sector filters list values, each matching any entry; MACD divergence uses is buy/sell. Supertrend uses is up/down, optional trendAge, or allTimeframes:true (ignores timeframe and cannot combine with trendAge). ' +
       'proscriptSignal requires a published indicatorId and current indicatorHash from a saved scanner filter, with buy/sell and optional withinDays. ' +
       'Stocks and indices require the local scanner service; technical data depends on the venue and maintained history. Crypto uses direct providers.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -1031,6 +1031,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
             '{field: "sma", operator: "crossesUp", value: "", length: "50", target: "sma", targetLength: "200", timeframe: "1D"} ' +
             'for a golden cross, {field: "smaCross", operator: "is", value: "up", length: "9", length2: "21", timeframe: "1D"}, ' +
             '{field: "supertrend", operator: "is", value: "up", timeframe: "1D", trendAge: "1"} for a fresh daily bullish flip, ' +
+            '{field: "sector", operator: "is", value: "", values: ["Finance", "Utilities"]} for stocks in either sector, ' +
             'or {field: "sma", operator: "belowPercent", value: "5", valueTo: "10", length: "150", target: "price", ' +
             'slopeOperator: "gt", slopeLookback: "10"} for an SMA 150 that sits 5-10% under price and is higher than it was 10 bars ago.',
         },

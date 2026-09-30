@@ -114,6 +114,19 @@ test('capabilities derive supported fields and geometry defaults from shared met
   assert.equal(scanRequests.length, 0);
 });
 
+test('sector capabilities list the shared vocabulary under its own key', async () => {
+  const result = (await callMcpTool('get_scanner_capabilities', { fields: ['sector'] })) as {
+    fields: Array<Record<string, unknown>>;
+    filterParameters: Record<string, { items?: { enum?: string[] }; maxItems?: number }>;
+  };
+  const [sector] = result.fields;
+  assert.deepEqual(sector!.sectors, scanner.SCANNER_SECTORS);
+  // `values` on a field's capabilities means its allowed `value` strings; sector keeps free text.
+  assert.equal('values' in sector!, false);
+  assert.deepEqual(result.filterParameters.values?.items?.enum, scanner.SCANNER_SECTORS);
+  assert.equal(result.filterParameters.values?.maxItems, scanner.SCANNER_SECTORS.length);
+});
+
 test('new scanner settings reach the service unchanged', async () => {
   const filters = [
     {
@@ -151,6 +164,9 @@ test('new scanner settings reach the service unchanged', async () => {
       withinDays: '7',
     },
     { field: 'percentAboveLow', operator: 'lte', value: '3', length: '18M' },
+    { field: 'sector', operator: 'is', value: '', values: [...scanner.SCANNER_SECTORS] },
+    // Row sectors are title case; the list is matched ignoring case and forwarded as written.
+    { field: 'sector', operator: 'is', value: '', values: ['Finance', 'technology Services'] },
   ];
   for (const filter of filters) {
     scanRequests.length = 0;
@@ -249,6 +265,29 @@ test('invalid conditions fail before fetching rather than broadening the scan', 
   ];
   scanRequests.length = 0;
   for (const args of invalidArgs) await assert.rejects(callMcpTool('scan_market', args));
+  assert.equal(scanRequests.length, 0);
+});
+
+test('sector lists outside the checklist contract fail validation before fetching', async () => {
+  // On stocks, a list that slipped past validation would reach the mocked service and count.
+  const invalidFilters: Array<Record<string, unknown>> = [
+    { field: 'sector', operator: 'is', value: '', values: [] },
+    { field: 'sector', operator: 'is', value: '', values: ['Finance', 'finance'] },
+    { field: 'sector', operator: 'is', value: '', values: 'Finance' },
+    { field: 'sector', operator: 'isNot', value: '', values: ['Finance'] },
+    { field: 'sector', operator: 'is', value: 'Finance', values: ['Utilities'] },
+    { field: 'sector', operator: 'is', value: '', values: ['Finance'], timeframe: '1D' },
+    { field: 'industry', operator: 'is', value: '', values: ['Finance'] },
+    // Not a TradingView sector: it would match no row and read as "no stocks match".
+    { field: 'sector', operator: 'is', value: '', values: ['Finance', 'Financials'] },
+  ];
+  scanRequests.length = 0;
+  for (const filter of invalidFilters) {
+    await assert.rejects(
+      callMcpTool('scan_market', { assetGroups: ['stocks'], filters: [filter] }),
+      /filters\[0\].*(is invalid|no active condition|must list sector names)/,
+    );
+  }
   assert.equal(scanRequests.length, 0);
 });
 

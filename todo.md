@@ -16010,3 +16010,666 @@ filters. The bash check above is the evidence.
 `packages/scanner-core/`. Whichever PR merges second conflicts on that one line; the resolution is
 the union `'^(app/procharts/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'`.
 The ARCHITECTURE.md edit sits after the sentence #559 rewrites.
+
+# Run test:scanner in CI (2026-09-30)
+
+## Ask
+
+`admin-security` in `.github/workflows/ci.yml` runs an explicit list of `npm run test:*` scripts
+and leaves out `test:scanner`. That script holds the only tests of scanner-core's filter
+validation, URL parsing (`parseScannerSearchParams`, `normalizeScannerFieldFilters`) and saved
+preset round trips. Add it, and make changes under `packages/scanner-core` trigger the job.
+
+## Checklist
+
+- [x] Ran `npm run test:scanner` in `app/procharts` on main: exit 0, scanner.test.mts passed plus
+      51 node:test cases, 0.46 s wall.
+- [x] Added `npm run test:scanner` to the `admin-security` test step, before the typecheck.
+- [x] Added `packages/scanner-core/` to the `app` change filter. The app imports scanner-core by
+      relative path and the root `Dockerfile` copies it into the image, so `app-image` now runs
+      on those changes too. The filter was checked against sample paths: scanner-core, app →
+      true; proscript, core, services/scanner → false.
+- [x] Confirmed scanner-core imports no npm packages, so `npm ci` in `app/procharts` is all
+      the tests need.
+- [x] Ran the same script on the head of PR #558, which adds `tests/scanner-sector.test.mts` to
+      it: 57 pass, 0.50 s.
+- [x] ARCHITECTURE.md §1.0: the `app` filter now names scanner-core and says why.
+- [x] CI log of this PR shows the scanner output inside the `admin-security` test step:
+      `Scanner query parsing ... passed` and `# pass 51` (run 36771559663). `app-image` failed in
+      the same run on a `next/font` error: Google sent that runner a font URL with no extension.
+      `admin-security`'s own `next build` passed on another runner in the same minute. Re-ran it.
+- [x] Merged main after #558 landed. Only todo.md conflicted, and both sections are kept.
+      `test:scanner` now includes `scanner-sector.test.mts`: 57 pass, 0.51 s.
+- [x] Merged main after #562 landed. `ci.yml`'s `app` pattern now has both `packages/scanner-core/`
+      and `packages/proscript/`. todo.md keeps both sections.
+
+## Review
+
+**Change.** Two lines in `ci.yml`: one script added to `admin-security`'s list, and
+`packages/scanner-core/` added to the `app` pattern. The job's `if:` is unchanged. Widening it to
+the `packages` output would also have run the stale-chip e2e on every lockfile and tsconfig
+change.
+
+**Sector coverage.** `tests/scanner-sector.test.mts` and its entry in `test:scanner` came
+with PR #558, which merged while this PR was open. With both merged, CI runs the sector `values`
+tests as part of `test:scanner`.
+
+**Follow-ups, since fixed.** Two filter gaps were left out of this PR. The `scanner` filter
+missed scanner-core, and the `app` filter missed `packages/proscript`. PR #562 fixed both while
+this PR was open. On merge, the `app` pattern keeps both additions: `packages/scanner-core/` and
+`packages/proscript/`.
+
+# CI filters: proscript reaches market-data, root package.json reaches the service jobs (2026-09-30)
+
+## Ask
+
+Two more gaps of the #562 kind in the `changes` job of `.github/workflows/ci.yml`:
+
+1. The `market_data` filter has no `packages/proscript/`, although `services/market-data/src`
+   imports it by relative path (`python-runner.ts:10`, `proscript-screen.ts:7`, `backtests.ts:20`),
+   `services/market-data/tsconfig.json` includes it and `services/market-data/Dockerfile:17`
+   copies it. A proscript-only change skipped the market-data job.
+2. The root `package.json` is copied by the scanner, market-data and data-quality Dockerfiles, but
+   only the `packages` filter lists it. Decide whether the three service filters should list it,
+   weighing the extra runs against the ESM/CJS emit risk.
+
+Keep each change to the pattern strings, update ARCHITECTURE.md §1.0, and check the regexes in
+bash before and after.
+
+## Checklist
+
+- [x] Checked #562 first: open, `CLEAN`, CI green, not merged. Branched off its head `1c0c0552`
+      (`claude/zen-satoshi-ccdfc5`) and unset the upstream so a push cannot land on #562's branch.
+- [x] Confirmed gap 1: three `../../../packages/proscript/src/index.ts` imports in
+      `services/market-data/src`, one in `tests/backtests.test.mts`, the tsconfig `include`, and
+      the Dockerfile `COPY` plus its compiled `compileProScript` smoke import.
+- [x] Measured the root `package.json` change rate: 8 commits ever, 4 of the 1421 commits on
+      `main` since 2026-06-01, last on 2026-09-04. The `"type"` line changed twice (2025-08-04 and
+      2026-05-31). The file does not change often.
+- [x] Measured the cost: in #562's run, market-data took 234 s, scanner 74 s, data-quality 67 s.
+- [x] Reproduced the emit risk. Built each service in a scratch copy laid out like its Dockerfile's
+      build stage, with the root `package.json` as is and with `"type"` removed:
+
+      service       type   tsc   emit of shared sources   compiled import
+      market-data   yes    0     ESM                      ok (Dockerfile smoke import)
+      market-data   no     0     CJS                      exports is not defined in ES module scope
+      scanner       yes    0     ESM                      ok (Dockerfile smoke import)
+      scanner       no     0     CJS                      exports is not defined in ES module scope
+      data-quality  yes    0     ESM                      ok
+      data-quality  no     0     CJS                      exports is not defined in ES module scope
+
+      Source imports under `node --experimental-strip-types` (what `npm test` does) succeed in both
+      cases with a `MODULE_TYPELESS_PACKAGE_JSON` warning, so no test step catches it. The
+      market-data and scanner Dockerfiles catch it in their smoke imports. The data-quality
+      Dockerfile only runs `npm run build`, so its job stays green on a broken image.
+- [x] Decision: list `package\.json$` in `market_data`, `scanner` and `data_quality`. Two of the
+      three jobs catch the break before merge, the file changes about once a month, and without
+      the gate the first failure is `deploy-vm.yml` building every image on the push to `main`.
+      `data_quality` is listed for its Dockerfile `COPY`, the same rule as `services/*.ts`; it
+      costs ~67 s per change and does not catch the break until that Dockerfile gets a compiled
+      import check.
+- [x] `market_data`: `'^(services/market-data/|services/python-runner/|packages/proscript/|scripts/|infra/github-runner/|infra/supabase/|infra/proxy/|services/[^/]+\.ts$|package\.json$|docker-compose\.yml$|\.dockerignore$)'`
+- [x] `scanner`: `'^(services/scanner/|packages/scanner-core/|packages/proscript/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'`
+- [x] `data_quality`: `'^(services/data-quality/|services/market-data/|services/scanner/|packages/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'`
+- [x] ARCHITECTURE.md §1.0 "Filters map to consumers": added the market-data proscript mapping,
+      replaced #562's partial list with every job a proscript change runs, added a paragraph on the
+      root `package.json`, and corrected "both service jobs" to "all three" for `services/*.ts`.
+- [x] Regex check in bash 3.2 (`/bin/bash`): a script extracts `keys=(...)` and the
+      `patterns=( … )` block from ci.yml at each revision, asserts the arrays have equal length,
+      and runs each sample through `grep -qE "${patterns[$index]}" <<<"$changed"`. Columns: main
+      `241d3c37`, #562 `1c0c0552`, this branch. Only the keys that resolve true are listed:
+
+      sample                                     main                  #562                             this branch
+      packages/proscript/src/index.ts            packages,data_quality packages,scanner,data_quality,app packages,market_data,scanner,data_quality,app
+      packages/proscript/src/runtime/series.ts   packages,data_quality packages,scanner,data_quality,app packages,market_data,scanner,data_quality,app
+      package.json                               packages              packages                         packages,market_data,scanner,data_quality
+      packages/scanner-core/src/index.ts         packages,data_quality packages,scanner,data_quality    same as #562
+      services/market-data/src/backtests.ts      market_data,data_quality                               unchanged
+      services/scanner/src/scan.ts               scanner,data_quality                                   unchanged
+      services/graceful-shutdown.ts              market_data,scanner,data_quality                       unchanged
+      pnpm-lock.yaml                             packages                                               unchanged
+      .dockerignore                              market_data,scanner,data_quality,app                   unchanged
+      packages/proscriptx/z.ts                   packages,data_quality                                  unchanged
+      packages/prices/package.json               packages,data_quality                                  unchanged
+      app/procharts/package.json                 app                                                    unchanged
+      services/scanner/package.json              scanner,data_quality                                   unchanged
+      docs/package.json                          -                                                      unchanged
+      package.json.bak                           -                                                      unchanged
+      xpackage.json                              -                                                      unchanged
+
+      Multi-line lists: `docs/x.md` + `packages/proscript/src/index.ts` + `infra/kubernetes/a.yaml`
+      adds `market_data` to #562's `packages,scanner,data_quality,app,kubernetes`.
+      `README.md` + `package.json` goes from `packages` to `packages,market_data,scanner,data_quality`.
+      `docs/x.md` + `README.md` resolves nothing on all three revisions.
+- [ ] Merge #562 first. This branch carries #562's commit `1c0c0552`. After #562 squash-merges,
+      run `git rebase --onto origin/main 1c0c0552` so only this commit is replayed and any real
+      conflict with #559 (which edits the `app` line and the same ARCHITECTURE.md paragraph)
+      surfaces. Resolve the `app` line to the union of both PRs, keep #559's ARCHITECTURE.md
+      sentence, and keep one copy of #562's todo.md entry.
+
+## Review
+
+**Change.** Four alternations across three pattern strings in `ci.yml`: `packages/proscript/` in
+`market_data`, and `package\.json$` in `market_data`, `scanner` and `data_quality`. No job `if:`
+or step changed. A proscript-only change now also runs the market-data job (tests, build, image
+build with its compiled proscript import). A root `package.json` change now runs the three service
+jobs as well as `build`.
+
+**Why `package.json` in all three.** The file changed in 4 of 1421 commits since June, so the extra
+~6 runner-minutes per change are rare. Removing `"type": "module"` makes tsc emit CommonJS for the
+shared sources while tsc and every `npm test` step stay green. Only the compiled smoke imports in
+the market-data and scanner Dockerfiles catch it. The data-quality image breaks the same way, and
+its job does not catch it, because that Dockerfile has no compiled import check. Its filter follows
+the `COPY` rule anyway; adding the check there is a separate change.
+
+**Not changed.** `grep 'COPY package.json'` finds only the three service Dockerfiles; the root
+`Dockerfile` does not copy the root `package.json`. The `packages` filter already lists it.
+
+**Evidence.** The PR edits a workflow, so its own CI runs every job and proves nothing about the
+filters. The bash regex check and the scratch emit builds above are the evidence. Browser and
+Playwright verification do not apply: nothing the app renders or serves changed.
+
+**Conflicts.** #559 changes the `app` line and the same ARCHITECTURE.md paragraph as #562. This
+branch does not touch the `app` line, but its ARCHITECTURE.md edit sits in that paragraph too.
+
+# data-quality image: smoke-import the compiled shared sources (2026-10-01)
+
+The data-quality build stage ran only `npm run build`. With the root `package.json` missing
+`"type": "module"`, tsc exits 0 but emits `dist/services/graceful-shutdown.js` and
+`dist/packages/scanner-core/src/*.js` as CommonJS, and the container fails at start with
+`exports is not defined in ES module scope`. `npm test` runs the sources, so it stays green.
+Found and reproduced on 2026-09-30.
+
+- [x] Chain a `node --input-type=module -e` import of `./dist/services/graceful-shutdown.js`
+      (`runGracefulShutdown`) and `./dist/packages/scanner-core/src/index.js`
+      (`parseScannerTrendlineOptions`) onto `RUN npm run build`, like market-data and scanner.
+      `dist/services/data-quality/src/index.js` is not imported: it starts the server.
+- [x] Build with the root `package.json` as is: passes.
+- [x] Build with `"type"` removed: fails at the new step.
+- [x] ARCHITECTURE.md 1.0: paragraph on the root `package.json` and the three smoke imports.
+- [ ] Commit, push, PR.
+
+## Review
+
+**Change.** `services/data-quality/Dockerfile` only. The build stage now imports two compiled
+shared files and checks one export each, so a CommonJS emit fails the image build (in the
+data-quality CI job and in `deploy-vm.yml` before the release) instead of the container start.
+
+**Proof (Docker 29.7.2, linux/aarch64).**
+- Worktree as committed: `docker build -f services/data-quality/Dockerfile .` exit 0. In the
+  runtime image both imports resolve (`function function`).
+- `git archive HEAD` into a scratch folder, `"type"` deleted from the root `package.json` (the
+  only diff): the build fails at `[build 14/14]`. tsc runs clean, then the import throws
+  `ReferenceError: exports is not defined in ES module scope` at
+  `dist/services/graceful-shutdown.js:2`, exit code 1.
+- Same broken context with `main`'s Dockerfile: the build exits 0, and importing
+  `dist/packages/scanner-core/src/index.js` in that image throws the same error. That is the gap
+  the new step closes.
+
+**Docs.** The ARCHITECTURE.md paragraph the task named ("does not yet catch the break") is not
+on `main`. It exists only in unpushed commit `a2407440` on local branch
+`claude/ci-filters-proscript-market-data`, stacked on PR #562. Section 1.0 on `main` now has its
+own paragraph on the root `package.json` and the smoke imports. When `a2407440` lands, its
+paragraph needs two edits: "The data-quality Dockerfile has no such import, so that job is
+listed for the `COPY` and does not yet catch the break" becomes "The market-data, scanner and
+data-quality image builds catch it in their compiled smoke imports", and "the data-quality image
+builds either way and fails only when its container starts" is dropped. The paragraph added here
+then overlaps it and should be merged into one.
+
+**Cleanup.** Local images `dq-smoke:pass` and `dq-smoke:counterfactual` and the
+scratch context removed.
+
+---
+
+# MCP: send the multi-value Sector filter (`values`) through `scan_market`
+
+Stacked on PR #558 (`claude/scanner-sector-filter-checkboxes-e1d729`), which adds `values` to
+`ScannerFieldFilter`. The MCP boundary rejected the key: `MCP_SCANNER_FILTER_PROPERTIES` had no
+`values`, `rejectUnknownScannerKeys` refused it, and `tools.ts` closes filter items with
+`additionalProperties: false`.
+
+- [x] Move the sector list from `features/scanner/lib/scanner-config.ts` into scanner-core as
+      `SCANNER_SECTORS`; re-export it from `lib/scanner.ts`; `SECTOR_OPTIONS` aliases it.
+- [x] `scanner-schema.ts`: `values` property (sector only, any-of, enum of the sectors).
+- [x] `scanner-capabilities.ts`: sector exposes `sectors` (not `values`, which already means the
+      allowed `value` strings of cross/supertrend/MACD/ProScript fields).
+- [x] `tools.ts`: `scan_market` description and filter example mention sector `values`.
+- [x] `content/mcp-server.mdx`: Sector row, OR wording, stocks-only note, example.
+- [x] Tests: `mcp-scanner.test.mts` (capabilities, pass-through incl. lowercase, rejections),
+      `mcp-scanner-protocol.test.mts` (`values` discoverable).
+- [x] ARCHITECTURE.md, verify-procharting scanner feature map.
+- [x] Run app MCP + sector suites, services/scanner tests, tsc, eslint, packages/mcp build.
+- [x] Render `/docs/mcp-server` in the browser.
+- [x] Commit, push, PR against #558's branch (#560). Merge waits for #558.
+
+## Review
+
+**What changed for agents.** `scan_market` accepts the Sector checklist's chip:
+`{ field: 'sector', operator: 'is', value: '', values: ['Finance', 'Utilities'] }`. It matches
+stocks in any listed sector, ignoring case. `get_scanner_capabilities` lists the 21 names under
+`sectors` on the sector field, with a note on the `values` shape.
+
+**Decisions.**
+- The capability key is `sectors`, not `values`. On cross, Supertrend, MACD divergence and
+  ProScript fields, `values` lists the allowed `value` strings; a sector name is also accepted
+  in `value`, so reusing the key would read as a closed `value` enum.
+- The schema's `values.items` is an enum of `SCANNER_SECTORS` (mcp-server guideline §2.2,
+  enums for string choices), with `maxItems` 21 and `uniqueItems`. That is stricter than the
+  runtime, which only runs scanner-core's `isScannerFieldFilter` (any names, 64 entries,
+  unique ignoring case). Every schema-valid list is runtime-valid.
+- The list moved from `features/scanner/lib/scanner-config.ts` to scanner-core as
+  `SCANNER_SECTORS`. `SECTOR_OPTIONS` is now an alias, so the checklist editor did not change.
+  Importing `features/` from `lib/mcp` would have inverted the layering and pulled three editor
+  modules into the stdio bundle.
+- `parseMcpScannerFilters`' `isDeepStrictEqual` check did not need a change:
+  `normalizeScannerFieldFilters` pushes the same object, and no dedupe set covers `sector`.
+  The pass-through test proves it with the full 21-name list and a mixed-case list.
+- The docs say to include `stocks` in `assetGroups`, and that rows without a sector (crypto)
+  never match. They do not claim indices never carry a sector: the local MCP has no scanner
+  service, so that could not be checked against live rows.
+
+**Verification.**
+- `mcp-scanner.test.mts` 8/8 (1 new test, 2 new pass-through cases, 7 new rejections),
+  `mcp-scanner-protocol.test.mts` 2/2, `scanner-sector.test.mts` 6/6,
+  `scanner-vwap-mcp.test.mts` 3/3, `test:scanner` 57/57. Each file ran as its own argument.
+- With the `values` schema property removed, the new capability, pass-through and protocol
+  tests fail (`unknown parameter "values"`). Every rejection case was probed for its message:
+  the empty list says "no active condition"; the rest say "is invalid".
+- `services/scanner`: tsc clean, 415 pass, 10 skipped (Postgres-only), 0 fail.
+- App `tsc --noEmit` clean. ESLint on the touched sources: 1 warning, the same one at HEAD
+  in `scanner-config.ts`. The two `.mts` test files are outside the lint tsconfig, as at HEAD.
+- `packages/mcp` built. The stdio binary, driven over JSON-RPC, advertised the enum, returned
+  `sectors` (21) with no `values` key, and refused `['Finance', 'FINANCE']`. A valid list
+  passed validation and stopped at the unreachable test `SCANNER_URL`.
+- The hosted transport, `POST /api/mcp` on the local dev server, gave the same results:
+  `initialize`, a `tools/list` carrying the 21-name enum, `sectors` from capabilities, and the
+  duplicate list refused. A valid list stopped at "scanner service is not configured"
+  (no `SCANNER_URL` locally), after validation.
+- Follow-up wording: the `values` description and the guide tell agents to use the names
+  exactly as `sectors` lists them. Result rows spell sectors in title case, and a client that
+  validates the schema strictly would refuse a copied row value against the enum.
+- `/docs/mcp-server` rendered in the browser at 1280 and 390 wide with the new table row,
+  paragraph and example. No page overflow at either width. The one console error is an
+  external hostname that does not resolve locally.
+
+---
+
+# PR #560: rebase onto main after #558 merged, re-verify, fix the confirmed MCP finding
+
+This supersedes two statements above. First, "Stacked on PR #558" and "Merge waits for #558":
+#558 merged as `507c39f8`, and #560 now targets `main`. Second, #558's note "MCP does not accept
+`values` yet".
+
+- [x] Inspect the worktree: clean, no stash, HEAD `5f8623f6` equal to the remote.
+- [x] `git rebase --onto origin/main 9e941d0b`: the three #560 commits replayed with no
+      conflicts. `507c39f8`'s tree is byte-identical to `9e941d0b`'s, and `git diff 9e941d0b
+      5f8623f6` equals `git diff origin/main HEAD`. None of #558's files are in the PR diff.
+      Local-only backup branch: `backup/pr560-pre-rebase-5f8623f6`.
+- [x] Force-with-lease push (lease `5f8623f6`), giving `a5d04e11`. Source CI passed on it.
+- [x] Unit suites, tsc, both MCP transports, the production docs build, the fixed-origin 3100
+      suites and docs-smoke, and a port-3000 DevTools check.
+- [x] Read-only review in three dimensions, two skeptics per finding. Fixed the confirmed ones.
+- [x] ARCHITECTURE.md, scanner and documentation feature maps, screener gap doc.
+- [x] Cleanup: servers stopped, ports 3000 and 3100 free, build dirs and screenshots removed,
+      `tsconfig.json` equal to HEAD.
+
+## Review
+
+**Code change after review.** The MCP server does not validate input against its advertised
+schema. A client that skips schema validation could send a `values` entry outside the enum,
+such as the GICS name "Financials". It would match no row, and the scan would return `total: 0`
+with no warning. `parseMcpScannerFilters` now rejects such an entry with
+`filters[N].values must list sector names from get_scanner_capabilities.` The comparison trims
+and ignores case, like the core matcher. The shared scanner-core validator stays lenient on
+purpose, so saved screens keep working if the provider renames a sector.
+
+**Test change.** The sector rejection cases now have their own test on `assetGroups: ['stocks']`
+and assert the error message. Before, they ran on the default crypto groups, where a validation
+regression could fail at a provider fetch and still look like a rejection. The test adds the
+"Financials" case. With the new check removed, it fails with "Missing expected rejection".
+
+**Review findings.**
+- Fixed:
+  - The unknown-name gap (contract, 2 of 2 skeptics confirmed).
+  - The weak rejection tests (docs-tests, split vote, fixed anyway).
+  - The stale "stacked" text (confirmed; this section).
+  - The screener gap doc's Sector rows (confirmed).
+  - The docs map's example list (split vote, one line).
+- Left as designed:
+  - `isNot` + `values` passes the schema and fails loudly at runtime, like `patterns`.
+- Refuted:
+  - Crypto-default zero rows: the guide already says to include stocks.
+  - #558's old todo note: the log is append-only; this section supersedes it.
+- Left to the integration task, as asked:
+  - #560 conflicts in `todo.md` with `38493659` (#562). Every code file merges cleanly.
+
+**Build.** A plain `next build` fails lint on `lib/indicators.ts:168` (`volumeZoneOptionsFromSettings`
+is imported but unused). That line is identical on `origin/main` and predates #560 (#450), so it
+is not task-related; the coordinator handed it to the integration chat. `next build --no-lint`
+compiled, type-checked, and Pagefind indexed 9 pages.
+
+**Verification.**
+- Unit, final head:
+  - `mcp-scanner` 9/9, `mcp-scanner-protocol` 2/2, `scanner-vwap-mcp` 3/3, `scanner-sector` 6/6,
+    `scanner-extreme-options` 45/45 and `scanner-candlestick` 6/6; `scanner.test.mts` exit 0.
+  - `services/scanner`: 415 pass, 10 skipped (Postgres-only), 0 fail.
+  - App and service tsc are clean. ESLint is clean on `scanner-input.ts`.
+- stdio MCP (rebuilt bundle):
+  - `tools/list` carries the 21-name enum and `get_scanner_capabilities` lists 127 fields.
+  - The `vwap` and `sector` subsets are correct: sector has `sectors` and no `values` key.
+  - An unknown field is rejected, and so are `['Finance', 'FINANCE']` and `values` on `rsi`.
+  - `['Finance', 'Financials']` is rejected by the new check.
+  - `[' technology services ', 'UTILITIES']` passes validation and stops at the unreachable
+    test `SCANNER_URL`.
+- HTTP MCP, `/api/mcp` on port 3000: the same results, 21 filters refused, and "Financials"
+  rejected.
+- Playwright on port 3100, fixed origin, at `a5d04e11`:
+  - `docs.spec.ts` 2/2.
+  - `scanner-sector.spec.ts` 6/6.
+  - The two `scanner.spec.ts` tests #558 changed for Sector, 2/2.
+  - The rebase did not change the source these runs cover. After them, the only changes were in
+    `scanner-input.ts`, one guide sentence and docs.
+- docs-smoke on port 3100: `doctor` passed at revision `a5d04e11`. `drive` passed: `/docs`, then
+  the sidebar to `/docs/mcp-server`, then Dark, which persisted across the reload. 0 console
+  errors, 0 runtime exceptions, 0 failed requests and 0 failed responses. It intercepted 2
+  analytics scripts. `proof.json` and the ARIA transcripts are in
+  `.cache/verification/docs-smoke-pr560`. The dev server used dist dir `.next-smoke-3100`
+  instead of `.next-verification`, which the port-3000 check was using at the same time.
+- Playwright + CDP on port 3000:
+  - At 1280, 17/17 checks passed. At 390 through the mobile Menu, 13/13 passed.
+  - Sector row, paragraph and JSON example present.
+  - No page overflow; the example scrolls inside its own box.
+  - Theme persists across reload.
+  - 0 console errors, 0 runtime exceptions and 0 same-origin failures.
+  - The GTM host fails to resolve locally.
+- The edited guide sentence ("a name outside that list is rejected") was re-rendered on port 3000
+  at 390: no overflow, and the example is intact.
+
+**Limitations.**
+- No live-data scan: no scanner service is configured locally. Every valid-list check stops
+  after validation.
+- The Playwright 3100 suites ran at `a5d04e11`, before the one guide sentence and the MCP
+  runtime check were added. Unit tests, both transports and a browser render cover those.
+- CI has not yet run on the commit that adds this section.
+
+# Scanner candlestick checklist: live chip and in-place ticks (2026-09-30)
+
+Two defects fixed for Sector in PR #558 also affected the candlestick pattern checklist. The
+list kept its ticks and interval in state seeded once from the chip. As a result, a screen
+loaded while it was open showed the old ticks, and the next tick carried them into the new
+screen. Every tick also moved the chip to the end of the applied-filter lane, and the open menu
+followed it.
+
+## Checklist
+
+- [x] `scanner-candlestick-editor.tsx`: read `patterns` and the interval from the `filter` prop
+      on every render. Local state holds only the interval of a list with no chip.
+- [x] `ScannerClient.tsx` candlestick handler: replace in place, anchored to the edited chip's
+      slot. An interval change keeps that slot and replaces the chip already on the new
+      interval. Append only when the edited chip is not in the lane.
+- [x] Return early on an empty list whose chip is not in the lane (`editingExistingFilter`,
+      not `editingFilterIdentity`), so an interval change after a screen load cannot clear the
+      loaded chip.
+- [x] `positionFilterDialog`: skip a detached trigger. The guard is byte-identical to PR #558's,
+      so the two merge cleanly.
+- [x] e2e: `ticking keeps the chip in its place and the open list where it opened`,
+      `a screen loaded while the checklist is open shows its own patterns`, and
+      `another pattern chip opened while the checklist is open shows its own patterns`.
+- [x] Each fix reverted alone makes its test fail on an assertion.
+- [x] ARCHITECTURE.md and the scanner verification map updated.
+
+## Review
+
+**Root cause.** `ScannerCandlestickEditor` is mounted without a key. The same instance serves
+the chip after a saved screen loads and after a click on another pattern chip, so state seeded
+at mount went stale. The handler rebuilt the lane as `[...others, nextFilter]`, moving the chip
+to the end on every tick. The menu is anchored to the chip, so it moved too.
+
+**Interval decisions.**
+
+- The chip's interval wins whenever a chip exists.
+- A list with no chip keeps its own interval, so picking 1W before the first tick, or after
+  clearing a 1W chip, still opens a 1W chip.
+- The candlestick identity is `candlestickPattern:<interval>`. An interval change therefore
+  keeps the edited chip's slot and replaces the chip on the new interval, as before, instead of
+  jumping to that chip's slot.
+- Loading a screen with no chip on the list's interval leaves the list empty on that interval.
+  Picking an interval there no longer clears the loaded chip that shares it. The old code did.
+
+**Verification.** `scanner-candlestick.spec.ts`: 5/5 (2 existing and 3 new). Each fix reverted
+alone, one run each:
+
+| Fix reverted | Test that fails | Assertion |
+| --- | --- | --- |
+| Editor reads the chip | Screen loaded | Doji is not checked |
+| Editor reads the chip | Another chip | Interval stays 1D instead of 1W |
+| In-place placement | Tick | First chip is `Price greater than 10` |
+| `isConnected` guard | Interval step | Menu moves from (21,143) to the corner (20,20) |
+| Early return | Screen loaded | Weekly chip is removed |
+
+Full scanner e2e set: 121/121 pass in 4.0 min (`scanner` 103, `scanner-candlestick` 5,
+`scanner-proscript-signals` 6, `scanner-peg` 1, `scanner-per-share-cash-flow` 6). tsc is
+clean. ESLint: the editor and the spec are clean; `ScannerClient.tsx` shows the same 11
+findings as `main`, none on changed lines.
+
+**Known limit (not changed).** The lane keys chips by identity. After an interval change the
+menu is still attached to the old, now removed chip button:
+
+- the new chip's `aria-expanded` is false;
+- the menu does not follow the chip on resize or scroll;
+- Escape returns focus to Add filter;
+- the new chip's remove (X) button does not close the menu, which falls back to the Filters
+  catalog in place.
+
+`main` already behaved this way on every interval change.
+
+Re-anchoring would pull the menu to the end of the lane after a clear followed by a new tick.
+
+# PR and branch integration (2026-10-01)
+
+## Plan
+
+- [x] Inventory open PRs, checks, local branches and registered worktrees.
+- [x] Review PR dependencies, code changes and exact-head CI results (pr_readiness agent).
+- [x] Verify scanner candlestick behavior with Playwright and DevTools (scanner_verification agent).
+- [x] Audit merged and squash-merged branches for safe cleanup (branch_inventory agent).
+- [x] Send PR #560 integration conflicts to its existing Claude Desktop Code chat in ProCharting.
+- [x] Send the remaining integration conflicts to a dedicated Claude Desktop Code chat.
+- [x] Merge ready PR #562 after all exact-head checks passed.
+- [x] Remove 19 safe merged local branches and preserve active worktrees and unique work.
+- [ ] Review Claude's combined integration, verify its checks, merge it and clean its remote branches.
+- [x] Record the browser evidence and coordinator review in the combined integration log.
+
+## Review
+
+Initial open PRs: #559, #560, #561, #562 and #563. PR #560 conflicts after its
+Sector dependency #558 was squash-merged; Claude Desktop Code is fixing the existing branch.
+PR #563 contains #562's feature commit. CI uses two online, busy self-hosted runners;
+queued checks are pending work, not a passing result.
+
+PR #562 merged as `3849365937e8887d0fcda9bc97f4904ab5de1e9d`. Advancing main
+exposed overlapping append-only task logs and architecture changes in the remaining PRs.
+Claude Desktop Code's `ProCharting PR integration conflicts` chat is combining #559,
+#560, #561, #563 and new PR #564 with merge ancestry preserved; the final integration
+must retain both scanner-core and proscript app gates and the scanner test command.
+
+Independent PR #561 verification: 139 app unit tests and 66 scanner-service scan tests
+passed. Focused Playwright passed 11/11 (five candlestick, six sector). Chromium CDP
+showed zero runtime exceptions, zero console errors and HTTP 200 scanner responses.
+Port 3100 was released after the run. Original checks for #559, #561, #562, #563 and
+#564 passed; moving PR heads require their new checks or the combined integration's CI.
+
+Deleted 19 proven merged, unoccupied local branches after fresh SHA and merge-proof
+checks. All 31 worktrees remained intact. Recovery names, full SHAs and proofs are in
+`/tmp/procharting-merged-branch-cleanup-20261001.json`. Preserved dirty worktrees,
+active Claude branches and unique historical work. Do not merge abandoned
+`backup/upstream-absent-design`, pre-current-architecture `codex/binance-ticker-universe`
+and `codex/tradingview-chart-scale`, or `revert-scanner-price-extremes`, which would
+remove supported scanner behavior. Final merge and cleanup evidence belongs in the
+combined integration review.
+
+# PR integration branch `claude/pr-integration-20261001` (2026-10-01)
+
+Combine the open PRs #559, #560, #561, #563 and #564 on top of `main` `38493659` (#562 squash)
+with merge commits, so one merge-commit merge of the integration PR marks each original merged.
+Codex performs the final merge into `main` and the cleanup.
+
+## Checklist
+
+- [x] Branch `claude/pr-integration-20261001` from `origin/main` `38493659`.
+- [x] Merge #559 `11d97684`. No conflicts.
+- [x] Merge #563 `529ea16c`. `ci.yml`: the `market_data`, `scanner` and `data_quality` lines from
+      #563, the `app` line keeps #559's `packages/scanner-core/` and #562's `packages/proscript/`.
+      ARCHITECTURE.md: #563's paragraph after #559's `app`/scanner-core sentence. todo.md: both logs.
+- [x] Merge #564 `f5e775d8`. ARCHITECTURE.md: #563's root `package.json` paragraph and #564's
+      smoke-import paragraph merged into one, as #564's own log recommended. The data-quality image
+      now smoke-imports, and the service filters now list the root `package.json`, so both
+      contradicting sentences are gone. todo.md: both logs.
+- [x] Merge #560 `a5d04e11`. Conflict in todo.md only.
+- [x] Merge #561 `bf62bd4f`. Conflict in todo.md only.
+- [x] Fix the build lint error Codex reported: remove the unused `volumeZoneOptionsFromSettings`
+      import from `app/procharts/lib/indicators.ts` (`f0413755`).
+- [x] Merge #560's final head `a2dcf21c` (MCP rejects sector names outside `SCANNER_SECTORS`).
+      Conflict in todo.md only: its new log sits right after its first section.
+- [x] Fix the five ESLint errors Codex assigned in
+      `app/procharts/features/scanner/components/ScannerClient.tsx` (`e0f57f7f`), then rerun
+      ESLint, `tsc`, `test:scanner` and the focused Playwright/DevTools suites.
+- [x] Preservation proofs (below).
+- [x] Units, typecheck, lint, production build, service smoke imports, CI path matrix.
+- [x] Focused Playwright (`scanner-candlestick.spec.ts`, `scanner-sector.spec.ts`) and DevTools,
+      after Codex released port 3100.
+- [x] Clean generated build dirs, `public/_pagefind`, traces, screenshots and Next's
+      `tsconfig.json` edits.
+- [ ] Refresh the five PR heads right before the final push; merge any head that moved.
+- [ ] Push, open the integration PR against `main`.
+
+## Review
+
+**Merge order and heads.** `38493659` (main) ← #559 `11d97684` ← #563 `529ea16c` ← #564
+`f5e775d8` ← #560 `a5d04e11` ← #561 `bf62bd4f` ← `indicators.ts` lint fix ← #560 `a2dcf21c` ←
+`ScannerClient.tsx` lint fix. Every merge is a
+real merge commit, and each head is an ancestor of the branch.
+
+**Conflict resolutions.**
+- `ci.yml`: the `app` filter is
+  `'^(app/procharts/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'`.
+  `market_data` gains `packages/proscript/` and `package.json$`; `scanner` and `data_quality`
+  gain `package.json$` (#563). `npm run test:scanner &&` runs before `tsc` in `admin-security`
+  (#559). Nothing else in the workflow differs from `main`.
+- ARCHITECTURE.md: one root `package.json` paragraph. It keeps #563's filter mapping and cost
+  note and #564's list of the three smoke imports (market-data `compileProScript`, scanner
+  `applyScannerQuery`, data-quality `runGracefulShutdown` + `parseScannerTrendlineOptions`).
+  Dropped: #563's "data-quality has no such import" and #564's "the three service filters do
+  not list the root `package.json`". Both are false once the other PR lands.
+- todo.md: every PR's log kept, none duplicated. #562's log (in #563 through `1c0c0552`) appears
+  once.
+
+**Lint fix.** `next build` failed lint at `app/procharts/lib/indicators.ts:168`:
+`'volumeZoneOptionsFromSettings' is defined but never used`. #450 (`e3de5618`) added the name
+to both the `export { ... } from` block (line 19) and the local `import { ... }` list (line 168).
+The re-export is used: `tests/scanner-volume-zone-editor.test.mts` imports it from
+`lib/indicators.ts`. The local import never had a caller in any revision (`git log -G`). The
+chart's `vwsr` branch keeps its inline mapping on purpose, as the helper's jsdoc in
+`packages/scanner-core/src/indicators.ts` and #450's log say. So only the import line was
+removed. There is no runtime or type change. CI and the app image never hit this because
+`app/procharts` does not install ESLint, so `next build` skips lint there. A local build finds
+the root pnpm ESLint and fails. ARCHITECTURE.md now says where `next build` lints, next to the
+note on the test app's ESLint config.
+
+**ScannerClient.tsx lint fix (`e0f57f7f`).** `npx eslint
+features/scanner/components/ScannerClient.tsx` reported five errors, identical on `origin/main`:
+- `82:3 'scannerVolumeLevelTier' is defined but never used` (no-unused-vars)
+- `86:8 'ScannerVolumeLevelTier' is defined but never used` (no-unused-vars)
+- ``152:1 `@/lib/scannerTable` import should occur before import of
+  `../../../../../packages/scanner-core/src/indicators` `` (import/order)
+- ``153:1 `@/lib/scannerIndexes` type import should occur before import of
+  `../../../../../packages/scanner-core/src/indicators` `` (import/order)
+- ``247:1 `../lib/scanner-volume-zone-editor` import should occur before import of
+  `./scanner-extreme-editor` `` (import/order)
+
+#428 (`a3187df8`) removed the last uses of both tier names and left the imports, so the two
+specifiers were removed. `lib/scanner.ts` still exports both. The two `@/lib` imports moved up
+beside the other `@/lib` imports, and the `../lib/scanner-volume-zone-editor` import moved up
+beside the other `../lib` imports, ahead of the `./` siblings. The config's groups are internal
+(`@/**`), parent, sibling. Only import lines changed, and the lint config is untouched. After
+the fix: ESLint 0 errors (the 6 non-null-assertion warnings were there before), `tsc` clean,
+`test:scanner` 57/57, and the focused Playwright suites 11/11 again. Both CDP attachments show
+no runtime exceptions, no console errors, and 7 `/api/scanner` responses, all 200. The
+`tests/*.mts` typed-lint parse error ("TSConfig does not include this file") is a tooling
+limit and was left alone.
+
+**Preservation proofs.**
+- Files only one PR touched are byte-identical to that PR's head: #560's MCP code, tests, mdx,
+  `scanner-config.ts`, `query.ts`, `tradingview-stock-screener-gap.md` and documentation feature
+  map (`a2dcf21c`); #561's `scanner-candlestick-editor.tsx` and e2e spec; #564's Dockerfile.
+  #561's `ScannerClient.tsx` matched until `e0f57f7f`, which changes only its import lines.
+- todo.md: every `+` line of each PR's todo diff (#559 48, #560 73 + 100, #561 73, #563 186,
+  #564 47, #562 squash 73) is present, `main`'s todo.md is an unchanged prefix, no section header
+  repeats. #560's `a2dcf21c` ARCHITECTURE.md and scanner feature-map edits are all present.
+- `git diff --check origin/main HEAD` is clean. No conflict markers.
+
+**Verification on the combined state.**
+- CI `admin-security` block, extracted from `ci.yml` and run verbatim in `app/procharts`
+  (`TZ=UTC CI=true`), on the final tree: exit 0, 19 segments, 0 failures. Includes `test:scanner`
+  (57/57 plus the 3 custom checks) and `npx tsc -p tsconfig.json --noEmit` (clean).
+- `test:mcp-scanner` 11/11 and `test:scanner-vwap-mcp` 3/3 on the final tree, including #560's
+  new sector rejection test.
+- Indicator suites after the lint fix: `test:indicators` 44/44 (117,969 checks),
+  `test:snr` 45/45, `test:scanner-volume-zones` 6/6, `test:chart-sr-volume-settings` 6/6,
+  `test:shared-indicators` and `test:indicator-name` pass.
+- Lint: `next lint` exit 0 with 0 errors (warnings only) on the final tree.
+  `npx eslint lib/indicators.ts` clean.
+- Standard production build, lint on:
+  `NEXT_DIST_DIR=.next-verification-build npm --prefix app/procharts run build` exit 0.
+  Compiled, lint and types passed, 28/28 static pages, Pagefind indexed 9 pages. This ran after
+  the `indicators.ts` fix and before `a2dcf21c` (MCP input validation, its test and docs) and
+  `e0f57f7f` (`ScannerClient.tsx` import lines). It was not rerun on the final tree. The final
+  tree passed `tsc`, `next lint` and direct ESLint on `ScannerClient.tsx`.
+- Shared packages: `tsc -p packages/scanner-core/tsconfig.json` and
+  `packages/proscript/tsconfig.json` clean.
+- Services: `services/scanner` `npm test` 415 pass, 10 skipped (PostgreSQL), 0 fail;
+  `services/data-quality` `npm test` 64 pass, 13 skipped (PostgreSQL), 0 fail. `npm run build`
+  for scanner, data-quality and market-data, then each Dockerfile's exact
+  `node --input-type=module -e` smoke import from the service folder: all pass. Scanner prints
+  `snapshot calculation worker ok: close 11.5, 48 values`. data-quality compiles the
+  scanner-core #560 changed and imports `runGracefulShutdown` and
+  `parseScannerTrendlineOptions`, and the compiled `SCANNER_SECTORS` has 21 entries.
+- CI path matrix: the committed `keys`/`patterns` arrays, extracted from the parsed `ci.yml`,
+  run through the job's own loop in bash 3.2 (BSD grep, cross-checked against JS RegExp, 0
+  disagreements):
+  - `packages/scanner-core/src/query.ts` → packages, scanner, data_quality, app (not market_data).
+  - `packages/proscript/src/index.ts` → packages, market_data, scanner, data_quality, app.
+  - root `package.json` → packages, market_data, scanner, data_quality (not app).
+  - `app/procharts/package.json` → app only.
+  - The `packages/scanner-core-x/` and `packages/proscriptx/` look-alikes → packages and
+    data_quality only.
+
+  Gated jobs for a proscript-only change: build, market-data, scanner, data-quality,
+  admin-security, app-image, as ARCHITECTURE.md says. All 6 workflow files parse (`yaml` strict
+  and `js-yaml`). This PR edits `ci.yml`, so its own CI runs the full matrix and does not
+  exercise the filters.
+- Browser, port 3100 after Codex released it, Playwright-launched `next dev`:
+  `scanner-candlestick.spec.ts` 5/5 and `scanner-sector.spec.ts` 6/6, 11/11 in 53.6 s,
+  `--trace on`. The CDP attachments show `runtimeExceptions: []`, `consoleErrors: []`, and 7
+  `/api/scanner` responses, all 200, for each suite. The last trace frame of "ticking keeps the
+  chip in its place" shows the list open where it opened. The suites mock `/api/scanner` and
+  seed local presets; they do not prove the live scanner service. The first run was before
+  `a2dcf21c`, which changes no scanner UI code. The second run, on the final code tree after
+  `e0f57f7f`, passed 11/11 in 42.5 s with the same CDP results.
+
+**Limits and pre-existing issues, not changed here.**
+- `pnpm typecheck:packages` fails in this worktree: `packages/mcp` lacks its SDK,
+  `packages/webgpu` lacks `@webgpu/types`, and core/data/webgl lack built `dist/`. The root
+  install here was not a full one. None of the 8 workspace packages differ from `main`. CI's
+  "Type check packages" covers them.
+- Docker image builds were left to the PR's CI, as Codex asked. Locally only the `npm run build`
+  plus smoke imports ran.
+- `next lint` and `next build` do not lint `features/`. The five `ScannerClient.tsx` errors
+  fixed above never failed a build. Other `features/` files were not linted here.
+- ARCHITECTURE.md's list of `changes` outputs (`packages`, `market_data`, `scanner`, `app`,
+  `python_runner`, `kubernetes`, `mobile`, `migrations`) omits `data_quality`. The sentence is the
+  same on `main`.
+
+**Cleanup.** After each run, removed `.next-verification-build`, `.next-e2e`, `.next` (lint cache),
+`next-env.d.ts`, `tsconfig.tsbuildinfo`, `public/_pagefind`, `test-results` (traces) and the
+service `dist/` folders. `app/procharts/tsconfig.json` restored to HEAD. Port 3100 has no listener.

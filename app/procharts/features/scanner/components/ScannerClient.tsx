@@ -79,11 +79,9 @@ import {
   resolveScannerVolumeLevelStrength,
   scannerVolumeLevelStrengthColumn,
   scannerVolumeLevelStrengthSort,
-  scannerVolumeLevelTier,
   SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT,
   SCANNER_VOLUME_LEVEL_STRENGTHS,
   scannerVolumeLevelStrengthFloor,
-  type ScannerVolumeLevelTier,
   normalizeScannerSort,
   parseScannerNumber,
   parseScannerMultiTimeframePeriod,
@@ -140,6 +138,8 @@ import {
   proScriptIndicatorSourceHash,
 } from '@/lib/sharedIndicators';
 import type { AutomaticTrendLineOptions, VolumeZoneOptions } from '@/lib/indicators';
+import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
+import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import {
   VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
   VOLUME_ZONE_INPUT_LIMITS,
@@ -149,8 +149,6 @@ import {
   VWAP_BANDS_MODES,
   type VwapBandsMode,
 } from '../../../../../packages/scanner-core/src/vwap';
-import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
-import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import styles from '../scanner.module.css';
 import { extremeFilterSummary } from '../lib/scanner-extreme-editor';
 import {
@@ -231,6 +229,16 @@ import {
   type VwapOptionDraft,
 } from '../lib/scanner-vwap-editor';
 import {
+  SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS,
+  VOLUME_ZONE_SETTING_FIELDS,
+  isCustomVolumeZoneGeometry,
+  showsCustomVolumeZoneGeometry,
+  volumeZoneDraftErrors,
+  volumeZoneOptionDraft,
+  volumeZoneOptionsFromDraft,
+  type VolumeZoneOptionDraft,
+} from '../lib/scanner-volume-zone-editor';
+import {
   downloadScannerExport,
   fetchScannerPage,
   type ScannerExportFormat,
@@ -244,16 +252,6 @@ import {
 } from './scanner-sector-editor';
 import { ScannerStrategyList } from './scanner-strategy-list';
 import { ScannerTrendlineEditor } from './scanner-trendline-editor';
-import {
-  SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS,
-  VOLUME_ZONE_SETTING_FIELDS,
-  isCustomVolumeZoneGeometry,
-  showsCustomVolumeZoneGeometry,
-  volumeZoneDraftErrors,
-  volumeZoneOptionDraft,
-  volumeZoneOptionsFromDraft,
-  type VolumeZoneOptionDraft,
-} from '../lib/scanner-volume-zone-editor';
 import { ScannerHeader } from './ScannerHeader';
 import { ScannerIndexSelector } from './ScannerIndexSelector';
 import { ScannerNotices } from './ScannerNotices';
@@ -2286,16 +2284,31 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                       filter={editingExistingFilter}
                       onChange={(nextFilter) => {
                         const hasPatterns = (nextFilter.patterns?.length ?? 0) > 0;
-                        if (!hasPatterns && !editingFilterIdentity) return;
+                        // Without its chip in the lane (a screen without it was loaded), an
+                        // empty list has nothing to clear, and must not clear the loaded chip
+                        // that shares the interval it names.
+                        if (!hasPatterns && !editingExistingFilter) return;
                         const nextIdentity = scannerFilterIdentity(nextFilter);
-                        const remainingFilters = activeFieldFilters.filter((filter) => {
+                        // The chip keeps its place in the lane, so the open menu anchored to it
+                        // does not jump along the row with every tick. A new interval keeps that
+                        // place too, and replaces the chip already on that interval.
+                        const placeIdentity = editingExistingFilter
+                          ? editingFilterIdentity
+                          : nextIdentity;
+                        let isPlaced = false;
+                        const fieldFilters = activeFieldFilters.flatMap((filter) => {
                           const identity = scannerFilterIdentity(filter);
-                          return identity !== editingFilterIdentity && identity !== nextIdentity;
+                          if (identity === placeIdentity) {
+                            isPlaced = true;
+                            return hasPatterns ? [nextFilter] : [];
+                          }
+                          return identity === editingFilterIdentity || identity === nextIdentity
+                            ? []
+                            : [filter];
                         });
                         updateFilters({
-                          fieldFilters: hasPatterns
-                            ? [...remainingFilters, nextFilter]
-                            : remainingFilters,
+                          fieldFilters:
+                            hasPatterns && !isPlaced ? [...fieldFilters, nextFilter] : fieldFilters,
                         });
                         setEditingFilterIdentity(hasPatterns ? nextIdentity : null);
                       }}
