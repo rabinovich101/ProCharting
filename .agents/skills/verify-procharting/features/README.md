@@ -23,6 +23,7 @@ not a claim that every ProCharting feature is covered.
 | [Details performance tiles](watchlists.md#details-performance-tiles) | Chart right panel details, `/?symbol=STOCK:...`, Price / Total switch | `symbol-performance.spec.ts`, `test:widgetbar-performance-format`, `test:asset-details` |
 | [Chart VWAP indicator](chart.md#vwap) | Indicators picker → VWAP, legend `Settings for VWAP`, `/?symbol=STOCK:...` for event anchors | `chart-vwap-settings.spec.ts`, `test:vwap`, `test:stock-events`, `test:snr` |
 | [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets, Strategies control | `scanner.spec.ts`, `scanner-proscript-signals.spec.ts` |
+| [Scanner Sector checklist](scanner.md#sector-checklist) | `/scanner` → Add filter → Sector, or a Sector chip | `scanner-sector.spec.ts`, `test:scanner`, `services/scanner/tests/scan.test.mts` |
 | [Scanner VWAP filter](scanner.md#vwap) | `/scanner` → Add filter → Volume-Weighted Average Price (VWAP) | `scanner.spec.ts -g "VWAP"`, `test:scanner-vwap`, `test:scanner-vwap-mcp`, `services/scanner/tests/vwap-snapshot.test.mts` |
 | [Scanner MCP capabilities](scanner.md#mcp) | Hosted `/api/mcp` and local stdio: `get_scanner_capabilities` → `scan_market` | `test:mcp-scanner`, `test:scanner-vwap-mcp`; `docs-smoke.mjs` proves guide rendering only |
 | [Documentation](documentation.md) | Backtester documentation link, `/docs`, desktop sidebar, mobile Menu | `docs.spec.ts`, `docs-smoke.mjs` |

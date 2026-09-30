@@ -505,6 +505,56 @@ Select all footer, miniature candle diagrams, and the recorded interval menu.
 Its gallery and token specification live in
 `design/gallery/components/scanner-candlestick-patterns.html` and `design/DESIGN.md`.
 
+## Scanner Sector checklist (2026-09-30)
+
+The Sector filter is a checklist of TradingView's 21 US sectors (`SECTOR_OPTIONS` in
+`features/scanner/lib/scanner-config.ts`) instead of a one-tap list. It stores one chip,
+`{ field: 'sector', operator: 'is', value: '', values: [...] }`. A row matches when its sector
+equals any listed value, ignoring case. The case rule matters: the picker sends sentence case
+("Technology services") while stored rows carry the provider's title case ("Technology
+Services").
+
+`packages/scanner-core/src/query.ts` owns the contract:
+
+- `isScannerFieldFilter` allows `values` only on the fields in `SCANNER_MULTI_VALUE_FIELDS`
+  (sector), only with `is` and an empty `value`, and with no other keys.
+- Entries must be non-empty, at most 80 characters, unique ignoring case, and at most 64 of
+  them.
+- Names are not checked against a fixed list. They are the provider's vocabulary, and a
+  rejected filter drops the whole saved preset that holds it.
+- `isScannerFieldFilterActive` treats an empty list as inactive.
+- `matchesScannerFieldFilter` lowercases the list once per filter object in a `WeakMap`,
+  because a scan asks once per row per pre-pass.
+- Filtering stays in JS, so no SQL, cache key, or `SCANNER_ALGO_VERSION` change is involved.
+
+The chip identity is still `sector`. The checklist therefore replaces a single-value chip
+saved from the old list (`{ operator: 'is', value: 'Finance' }`). That shape still validates
+and matches, and the checklist opens with its sector ticked.
+
+`isSectorChecklistFilter` routes a chip no box can show to the manual is / is not / contains
+editor. Two shapes qualify: an older free-text `isNot` / `contains` chip, and an `is` naming a
+sector the list does not offer. Otherwise the first tick would silently replace that condition.
+
+`features/scanner/components/scanner-sector-editor.tsx` draws with the candlestick
+checklist's classes, minus the interval row and glyphs:
+
+- Ticks apply immediately and are emitted in list order.
+- The ticks are read from the live chip on every render, not kept in the editor. A saved
+  screen loaded while the list is open therefore shows its own sectors.
+- A tick replaces the chip in place, so the menu anchored to it does not move along the lane.
+- Clearing the last tick removes the chip. `positionFilterDialog` then leaves the open menu
+  where it is, because a detached trigger's rect reads as all zeros.
+- The chip reads `Sector is Finance` for one sector and `Sector · 3 sectors` for more, with
+  the names in its tooltip.
+- Ticking all 21 still excludes rows without a sector, so the chip never says All.
+
+The spec is `scanner-sector-checklist` in `design/DESIGN.md`. The gallery is
+`design/gallery/components/scanner-sector-checklist.html`.
+
+During a rollout, an older service or tab treats the new chip as inactive, because its
+`value` is empty. The app's own final `applyScannerQuery` pass still filters rows once the
+app is updated.
+
 
 ## Invalid opening-session daily candles (2026-09-23)
 
@@ -5989,15 +6039,18 @@ The curated stock-screening subjects in the Add filter catalog use the same pres
 but own field-specific definitions rather than falling through to one generic editor.
 Price, daily change, market capitalization, P/E, diluted-EPS growth, dividend yield,
 one-month performance, revenue growth, ROE, and one-year beta expose only meaningful
-numeric bands and display their fixed reporting period in the dialog header. Sector is a
-searchable categorical list; analyst rating maps its named bands to the provider's numeric
+numeric bands and display their fixed reporting period in the dialog header. Sector is the
+exception to the preset list: a searchable checklist that matches any ticked sector (see
+"Scanner Sector checklist (2026-09-30)" above); analyst rating maps its named bands to the provider's numeric
 score and emits a validated `missing` condition for `No rating`; recent and upcoming
 earnings choices generate calendar-date equality or inclusive whole-day range filters when
 the menu opens. Earnings timestamps retain their release time, so the shared evaluator
 expands a selected date through the end of that UTC calendar day instead of requiring an
 impossible midnight timestamp match. Each choice still becomes a normal
 `ScannerFieldFilter`, so URL persistence, saved
-screens, API validation, MCP queries, and `matchesScannerFieldFilter` keep one contract.
+screens, API validation, MCP queries, and `matchesScannerFieldFilter` keep one contract. The
+one exception is the Sector checklist's `values` list, which the MCP tool's closed filter
+schema does not accept yet; MCP can still send a single-sector `value`.
 The catalog is the only creation path: inactive starter shortcuts are not rendered. A separate
 applied-filter lane contains only committed filters, with one edit control and one remove control
 per serialized filter identity; removing a chip returns focus to Add filter so the condition can be

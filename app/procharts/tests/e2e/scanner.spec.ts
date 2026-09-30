@@ -1203,7 +1203,7 @@ test('opens subject-specific preset menus from the filter catalog', async ({ pag
   await addScannerFilter(page, 'Sector');
   const sectorEditor = page.getByRole('dialog', { name: 'Sector filter' });
   await expect(
-    sectorEditor.getByRole('button', { name: 'Technology services', exact: true }),
+    sectorEditor.getByRole('checkbox', { name: 'Technology services', exact: true }),
   ).toBeVisible();
   await sectorEditor.getByRole('button', { name: 'Close filters' }).click();
 
@@ -1289,17 +1289,17 @@ test('applies categorical, missing-rating, and relative earnings presets', async
 
   await addScannerFilter(page, 'Sector');
   const sectorRequest = waitForField('sector');
-  await page
-    .getByRole('dialog', { name: 'Sector filter' })
-    .getByRole('button', { name: 'Technology services', exact: true })
-    .click();
+  const sectorEditor = page.getByRole('dialog', { name: 'Sector filter' });
+  await sectorEditor.getByRole('checkbox', { name: 'Technology services', exact: true }).check();
   const sectorFilters = JSON.parse(
     new URL((await sectorRequest).url()).searchParams.get('filters') ?? '[]',
   );
   expect(sectorFilters).toEqual([
-    { field: 'sector', operator: 'is', value: 'Technology services' },
+    { field: 'sector', operator: 'is', value: '', values: ['Technology services'] },
   ]);
   await expect(page.getByRole('button', { name: 'Sector is Technology services' })).toBeVisible();
+  // A checklist stays open while ticking, unlike the one-tap lists below.
+  await sectorEditor.getByRole('button', { name: 'Close filters' }).click();
 
   await addScannerFilter(page, 'Analyst rating');
   const buyRatingRequest = waitForField('analystRating');
