@@ -237,6 +237,11 @@ import {
 } from '../services/scanner-client-service';
 import { ScannerExtremeEditor } from './scanner-extreme-editor';
 import { ScannerCandlestickEditor, candlestickFilterSummary } from './scanner-candlestick-editor';
+import {
+  ScannerSectorEditor,
+  isSectorChecklistFilter,
+  sectorFilterSummary,
+} from './scanner-sector-editor';
 import { ScannerStrategyList } from './scanner-strategy-list';
 import { ScannerTrendlineEditor } from './scanner-trendline-editor';
 import {
@@ -1525,6 +1530,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
 
   const filterSummary = (filter: ScannerFieldFilter) => {
     if (isScannerCandlestickPatternField(filter.field)) return candlestickFilterSummary(filter);
+    if (filter.field === 'sector' && filter.values !== undefined) {
+      return sectorFilterSummary(filter);
+    }
     if (
       isScannerTrendlineLevelField(filter.field) &&
       (filter.operator === 'near' ||
@@ -2305,6 +2313,34 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                             hasPatterns && !isPlaced ? [...fieldFilters, nextFilter] : fieldFilters,
                         });
                         setEditingFilterIdentity(hasPatterns ? nextIdentity : null);
+                      }}
+                    />
+                  ) : editingField === 'sector' &&
+                    isSectorChecklistFilter(editingExistingFilter) ? (
+                    <ScannerSectorEditor
+                      filter={editingExistingFilter}
+                      onChange={(nextFilter) => {
+                        const hasSectors = (nextFilter.values?.length ?? 0) > 0;
+                        if (!hasSectors && !editingFilterIdentity) return;
+                        const nextIdentity = scannerFilterIdentity(nextFilter);
+                        const isEdited = (filter: ScannerFieldFilter) => {
+                          const identity = scannerFilterIdentity(filter);
+                          return identity === editingFilterIdentity || identity === nextIdentity;
+                        };
+                        // The chip keeps its place in the lane, so the open menu anchored to it
+                        // does not jump along the row with every tick.
+                        let isPlaced = false;
+                        const fieldFilters = activeFieldFilters.flatMap((filter) => {
+                          if (!isEdited(filter)) return [filter];
+                          if (!hasSectors || isPlaced) return [];
+                          isPlaced = true;
+                          return [nextFilter];
+                        });
+                        updateFilters({
+                          fieldFilters:
+                            hasSectors && !isPlaced ? [...fieldFilters, nextFilter] : fieldFilters,
+                        });
+                        setEditingFilterIdentity(hasSectors ? nextIdentity : null);
                       }}
                     />
                   ) : isScannerTrendlineLevelField(editingField) && editingManual ? (
@@ -3532,11 +3568,16 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                   const filterIdentity = scannerFilterIdentity(filter);
                   const opener = `active:${filterIdentity}`;
                   const summary = filterSummary(filter);
+                  // A counted chip ("Sector · 3 sectors") names what it counts on hover.
+                  const title =
+                    (filter.values?.length ?? 0) > 1
+                      ? `${FILTER_LABELS[filter.field]}: ${filter.values?.join(', ')}`
+                      : summary;
                   return (
                     <div className={styles.activeFilter} key={filterIdentity}>
                       <button
                         type="button"
-                        title={summary}
+                        title={title}
                         aria-expanded={filterMenuOpen && filterMenuOpener === opener}
                         aria-controls={FILTER_DIALOG_ID}
                         aria-haspopup="dialog"

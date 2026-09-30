@@ -746,6 +746,13 @@ components:
     outline: "2px {colors.focus-ring}"
   scanner-candlestick-patterns-disabled:
     opacity: 0.45
+  scanner-sector-checklist:
+    inherits: scanner-candlestick-patterns
+    reference: "gallery/components/scanner-sector-checklist.html"
+    anatomy: "Existing Back/title/Close header; Search; alphabetical checklist; fixed Select all footer. No interval/help/clear row and no glyph"
+    options: "The 21 TradingView US sectors, in TradingView's alphabetical order"
+    searchInset: "10px below the header, 10px from each panel side"
+    chip: "Sector is <name> for one; Sector · <n> sectors for two or more, the names in the tooltip; never All"
   scanner-strategies:
     inherits: scanner-filter-panel
     reference: "gallery/components/scanner-filter-builder.html#strategies"
@@ -3379,6 +3386,18 @@ in the chip; multiple patterns show their count, and selecting all shows **All p
 Every chip states the interval. Candle glyphs use the existing chart-bull/chart-bear
 and muted neutral data roles. The app renders these tokens in the chart's theme, which
 the gallery proves in both polarities. No new tokens are introduced.
+
+**Sector** (`scanner-sector-checklist`) is the same checklist without the interval row
+and without glyphs: Search sits 10px under the header, then the 21 TradingView US sectors
+in their alphabetical order, then the Select all footer. The gallery is
+`scanner-sector-checklist.html`, reviewed in dark and light with Playwright. Ticks apply
+immediately and the menu stays open; one condition matches **any** ticked sector, and an
+empty selection removes the chip. One sector is named in the chip as **Sector is Finance**,
+the wording the one-tap list used before; two or more show their count,
+**Sector · 3 sectors**, with the names in the chip's tooltip. Ticking all 21 still shows
+the count and never **All**: rows without a sector, crypto among them, still drop out.
+Rows keep their alphabetical position on reopen, as the candlestick list does. No new
+tokens are introduced.
 
 **Strategies** (`scanner-strategies`) are the Community scripts from the chart's Indicators
 menu that draw a `triangle_up` (buy) or `triangle_down` (sell) `plotshape` marker; a script that

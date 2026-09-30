@@ -15855,6 +15855,89 @@ pass here. `candle-long-idle`'s "duplicate panes share bootstrap work" fails ide
 (3 opening requests against a limit of 2, because a two-pane layout restore refetches after the
 preflight was adopted). It is pre-existing and not touched by this change.
 
+# Scanner Sector filter: tick several sectors (2026-09-30)
+
+## Ask
+
+On /scanner the Sector filter picks one sector at a time. Make it a checklist: tick and untick
+any number of sectors, including all of them.
+
+## Plan
+
+- [x] Map every boundary a Sector chip crosses (read-only workflow, 5 readers): scanner-core
+      validation/matching, app URL/presets/API/MCP/tests/docs, scanner service, design system,
+      TradingView's own Sector filter.
+- [x] Design first: gallery specimen `design/gallery/components/scanner-sector-checklist.html`
+      (+ index card), reviewed with Playwright in dark and light; promoted as
+      `scanner-sector-checklist` in `design/DESIGN.md` (inherits the candlestick checklist).
+- [x] scanner-core: `values?: string[]` on `ScannerFieldFilter`, sector only
+      (`SCANNER_MULTI_VALUE_FIELDS`), `is` + empty `value`, validated, active when non-empty,
+      any-of match ignoring case (lowercased once per filter in a `WeakMap`).
+- [x] App: `scanner-sector-editor.tsx` (search, 21 checkboxes, Select all / Clear all), wired
+      into `ScannerClient` beside the candlestick editor; one-tap sector presets removed; catalog
+      search still finds Sector by a sector name; chip `Sector is X` / `Sector · N sectors` with
+      the names in its tooltip.
+- [x] Tests: `tests/scanner-sector.test.mts` (6), service `scan.test.mts` + `server.test.mts`,
+      new `tests/e2e/scanner-sector.spec.ts` (3), two cases in `scanner.spec.ts` updated.
+- [x] ARCHITECTURE.md, verify-procharting scanner feature map + index.
+- [x] e2e: scanner, scanner-candlestick, scanner-sector specs.
+- [x] App vs gallery parity (Playwright, both themes) + Selenium render of the reference.
+- [x] Adversarial review of the diff (4 dimensions, a skeptic per dimension): 5 confirmed, fixed.
+- [ ] Commit, push, PR.
+
+## Review
+
+**What changed for users.** Sector opens a checklist: search, the 21 TradingView US sectors,
+and Select all / Clear all. Every tick applies at once and the menu stays open. One chip holds
+the whole selection and matches any ticked sector. The chip reads `Sector is Finance` for one,
+or `Sector · 3 sectors` with the names in its tooltip. Ticking all 21 still drops rows with no
+sector (crypto, some ETFs), so the chip never says All. Clearing the last tick removes the chip.
+
+**Data contract.** The chip is `{ field: 'sector', operator: 'is', value: '', values: [...] }`,
+validated in scanner-core (sector only; unique, bounded, not checked against a fixed list) and
+matched ignoring case. Case matters: the picker sends sentence case, the rows hold the
+provider's title case. Old single-value chips still validate, match, and open ticked. Filtering
+stays in JS, so no SQL, cache key or algo-version change. MCP does not accept `values` yet.
+
+**Review fixes (all confirmed by a second agent, each with a test that fails without it).**
+- Older free-text `is not` / `contains` chips, and `is` chips with an unlisted name, opened as
+  an empty checklist; the first tick silently replaced the condition. They now open in the
+  manual editor (`isSectorChecklistFilter`).
+- The ticks lived in editor state, so a screen loaded with the list open showed the old ticks
+  and the next tick carried them over. The editor now reads the live chip.
+- A tick moved the chip to the end of the lane and the menu jumped after it. The chip is now
+  replaced in place.
+- Clearing the last tick detached the menu's anchor chip; the zero rect threw the menu to the
+  viewport corner. `positionFilterDialog` now leaves it in place.
+- Two e2e checks could never fail, and one request waiter raced the preset's own request. Both
+  are fixed.
+
+**Design parity.** The app checklist and the gallery specimen were probed in the same browser.
+All 58 measured values are identical in dark and light: geometry, colors, fonts, hover,
+keyboard focus. The pixel diff of the two 340x527 panels has 0 pixels over 24/255; the maximum
+channel difference is 16, which is anti-aliasing.
+
+Getting there took three kinds of change:
+- **Gallery drift synced back:** the panel inset, the header grid and title position, the app's
+  root text settings, the preflight placeholder, and the lucide icons. These are scoped to the
+  Sector specimen.
+- **Shared focus-ring fix:** a mouse tick left a keyboard focus ring on the row, because the rule
+  used `:focus-within`. It is now `:has(input:focus-visible)`, in the app and in the gallery.
+  This fixes the candlestick list too.
+- **Selenium:** its render of the specimen differs from the Playwright app screenshot by 25
+  (dark) and 126 (light) pixels, all in the native checkbox and panel-edge anti-aliasing. The
+  Selenium MCP cannot run script, so it could not seed the signed-in session the app's scanner
+  needs; the app side of the comparison is Playwright only.
+
+**Verification.**
+- App unit suites: `scanner.test.mts` exit 0; `--test` scanner files 57/57 (6 new);
+  `test:mcp-scanner` 9/9.
+- Scanner service: 415 pass, 10 skipped (Postgres-only), 0 fail.
+- tsc clean for the app, the service and scanner-core.
+- ESLint: the new files are clean. The errors in touched files are the same count as at HEAD.
+- e2e, final run after the review fixes: 111/111 passed: `scanner-sector.spec.ts` 6,
+  `scanner.spec.ts` 103 (including the two updated Sector cases), `scanner-candlestick.spec.ts` 2.
+
 # Scanner candlestick checklist: live chip and in-place ticks (2026-09-30)
 
 Two defects fixed for Sector in PR #558 also affected the candlestick pattern checklist. The
