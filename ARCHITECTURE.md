@@ -1,5 +1,50 @@
 # ProCharting Architecture
 
+## Scanner extended-hours prices (2026-10-01)
+
+Thirteen TradingView Extended hours filters, which complete the category (17 of 17). Like
+#506's fields they ride the 60s fundamentals POST and touch neither `scanner_metrics` nor
+`SCANNER_ALGO_VERSION`.
+
+- **Fetched columns.** `FUNDAMENTAL_COLUMNS` grows from 60 to 73, and the source version moves to
+  `tradingview-fundamentals-v4`. The new columns are `premarket_close`, `_open`, `_high`, `_low`,
+  `_change_abs`, `_change_from_open`, `_change_from_open_abs` and `_gap`, plus
+  `postmarket_close`, `_open`, `_high`, `_low` and `_change_abs`.
+- **Row props.** They become `premarketPrice`, `premarketOpen`, `premarketHigh`,
+  `premarketLow`, `premarketChange`, `premarketChangeFromOpen`,
+  `premarketChangeFromOpenPercent`, `premarketGapPercent`, and the five `postmarket*` twins
+  (no gap, no change from open). Names follow the regular-session `price` / `change` /
+  `changePercent` / `gapPercent` pattern.
+- **Not from the lake.** `market_candles` excludes pre- and post-market prints
+  (`includePrePost=false`), so these values come only from the scan response, under the
+  extended-hours carve-out in `tradingview.ts`.
+- **Two untyped lists must agree.** The column→prop map in `tradingview.ts` and
+  `FUNDAMENTAL_FIELDS` in `rows.ts` are not typed against `ScannerRow`. A prop missing from either
+  one is stored but never screened. `rows.test.mts` now pushes every extended-hours column through
+  the normalizer and `loadScannerBaseRows`, and fails when they drift. The app's `scanner.test.mts`
+  checks that all 13 fields get the numeric operators. Nothing checks `SCANNER_NUMERIC_FILTER_FIELDS`
+  at compile time.
+- **When values exist.** Pre-market values are present for about 28% of stocks and frozen from the
+  open. Post-market values, the shipped change % and volume included, are null for every stock
+  during the regular session (measured 2026-10-01, 10:20 ET), and TradingView's own view shows "—"
+  there too. A null is stored as an absent key, so these filters match nothing then; they never
+  read zero.
+- **UI.** The labels are TradingView's Add filter titles. The four extended-hours percent chips
+  (Pre-market change %, Pre-market change from open %, Pre-market gap %, Post-market change %)
+  open on the Change % bands, as TradingView's preset data has them. The Extended hours column set
+  is TradingView's 13 columns, in its order and with its short titles, and every column sorts. The
+  export allowlist gains `gapPercent`, `volumeChangePercent`, `premarketGapPercent`,
+  `premarketPrice` and `postmarketPrice`. The view exports 14 columns with Name, under the PDF cap
+  of 16. The other ten new fields (open, high, low, the change values) are filter-only, as #506's
+  were.
+- **Row width.** A fully populated row stores 61 numeric values. On Postgres 17 the storage
+  regression still measures HOT 1.0 at the fixture's full width (max row 1,720 B, against 1,504 B
+  before). There is room for about 17 more full-width props before rows cross the ~2 KB TOAST
+  threshold.
+- **Deploy.** The app and the scanner image validate queries with the same scanner-core lists, so
+  ship them together. An app that knows the new fields talking to an older scanner gets "not a
+  valid scanner query" for any scan that uses one.
+
 ## Stock charts open on the current price (2026-09-29)
 
 Opening a stock during the session painted the previous session's close first and moved to the

@@ -87,6 +87,19 @@ export const FUNDAMENTAL_COLUMNS = [
   'postmarket_change',
   'premarket_volume',
   'postmarket_volume',
+  'premarket_close',
+  'premarket_open',
+  'premarket_high',
+  'premarket_low',
+  'premarket_change_abs',
+  'premarket_change_from_open_abs',
+  'premarket_change_from_open',
+  'premarket_gap',
+  'postmarket_close',
+  'postmarket_open',
+  'postmarket_high',
+  'postmarket_low',
+  'postmarket_change_abs',
 ] as const;
 
 type FundamentalColumn = (typeof FUNDAMENTAL_COLUMNS)[number];
@@ -144,6 +157,19 @@ const NUMERIC_FIELDS: ReadonlyArray<readonly [FundamentalColumn, string]> = [
   ['postmarket_change', 'postmarketChangePercent'],
   ['premarket_volume', 'premarketVolume'],
   ['postmarket_volume', 'postmarketVolume'],
+  ['premarket_close', 'premarketPrice'],
+  ['premarket_open', 'premarketOpen'],
+  ['premarket_high', 'premarketHigh'],
+  ['premarket_low', 'premarketLow'],
+  ['premarket_change_abs', 'premarketChange'],
+  ['premarket_change_from_open_abs', 'premarketChangeFromOpen'],
+  ['premarket_change_from_open', 'premarketChangeFromOpenPercent'],
+  ['premarket_gap', 'premarketGapPercent'],
+  ['postmarket_close', 'postmarketPrice'],
+  ['postmarket_open', 'postmarketOpen'],
+  ['postmarket_high', 'postmarketHigh'],
+  ['postmarket_low', 'postmarketLow'],
+  ['postmarket_change_abs', 'postmarketChange'],
 ];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

@@ -4,9 +4,11 @@ Baseline audit: **2026-09-05**. Candlestick status updated **2026-09-25** after
 [PR #498](https://github.com/rabinovich101/ProCharting/pull/498) shipped. Re-scored
 **2026-09-26**: Technicals corrected for the five oscillators that shipped on 2026-09-06, and 13
 filters added (Free float %, Change from open, Volume change and Volume change %, Earnings
-yield %, three per-share values, five cash-flow lines). Other rows were not re-audited.
+yield %, three per-share values, five cash-flow lines). Re-scored **2026-10-01**: Extended hours
+complete, 13 price filters added (pre- and post-market price, open, high, low, change, pre-market
+change from open, change from open % and gap %). Other rows were not re-audited.
 
-**Start with [The gap today](#the-gap-today-2026-09-26)** for what is missing and what each part
+**Start with [The gap today](#the-gap-today-2026-10-01)** for what is missing and what each part
 costs, then [Ready to build next](#ready-to-build-next-verified-2026-09-26). The category sections
 further down are the row-by-row reference.
 
@@ -23,8 +25,8 @@ is a hand-written summary and is **not** authoritative — it invents rows Tradi
 (ISIN, Issuer, OBV, short interest, ex-dividend date) and omits whole families it does. Where the
 two disagree, this file follows the dialog.
 
-> **Catalog on 2026-09-26:** 127 field ids in `SCANNER_FILTER_FIELDS`
-> ([query.ts:157](packages/scanner-core/src/query.ts:157)), of which **113 are visible** in
+> **Catalog on 2026-10-01:** 140 field ids in `SCANNER_FILTER_FIELDS`
+> ([query.ts](packages/scanner-core/src/query.ts)), of which **126 are visible** in
 > `FILTER_CATALOG` across 16 groups
 > ([scanner-config.ts](app/procharts/features/scanner/lib/scanner-config.ts)). The other 14 are
 > the 7 legacy aliases (`sma20`…`ema200`, `relativeVolume10d`), the 6 `percent*` readings behind
@@ -35,7 +37,7 @@ two disagree, this file follows the dialog.
 
 ## Scorecard
 
-Counted filter-for-filter against the baseline dialog, updated on 2026-09-26. A TradingView
+Counted filter-for-filter against the baseline dialog, updated on 2026-10-01. A TradingView
 filter with a parameter selector
 ("Performance %", "Average volume", "Volatility") counts as **one** row, matching how TV counts it.
 
@@ -43,7 +45,7 @@ filter with a parameter selector
 |---|---:|---:|---:|---:|
 | Security info | 25 | 12 | 13 | 48% |
 | Market data — regular hours | 23 | 20 | 3 | 87% |
-| Market data — extended hours | 17 | 4 | 13 | 24% |
+| Market data — extended hours | 17 | 17 | 0 | 100% |
 | Technicals | 39 | 21 | 18 | 54% |
 | Financials — income statement | 22 | 4 | 18 | 18% |
 | Financials — cash flow | 10 | 5 | 5 | 50% |
@@ -52,11 +54,12 @@ filter with a parameter selector
 | Growth | 9 | 4 | 5 | 44% |
 | Margins | 69 | 13 | 56 | 19% |
 | Dividends | 8 | 3 | 5 | 38% |
-| **Total** | **261** | **96** | **165** | **37%** |
+| **Total** | **261** | **109** | **152** | **42%** |
 
-The previous scorecard read 78. Five of the 18 are a correction, not new work: CCI, DMI,
-Stochastic, Stochastic RSI and MFI shipped on 2026-09-06 and were still scored missing. The other
-13 shipped on 2026-09-26.
+The scorecard read 78 until 2026-09-26, then 96. Five of those 18 were a correction, not new work:
+CCI, DMI, Stochastic, Stochastic RSI and MFI shipped on 2026-09-06 and were still scored missing.
+The other 13 shipped on 2026-09-26. The 13 extended-hours price filters shipped on 2026-10-01
+(96 → 109).
 
 A 🟡 row counts as *have* (shipped but narrower); a 🟢 row counts as *missing* (derivable, but not
 a filter today).
@@ -73,14 +76,14 @@ category in the product — Margins, at 69 filters — was scored as if it had 2
 
 ---
 
-## The gap today (2026-09-26)
+## The gap today (2026-10-01)
 
-165 of TradingView's 261 filters are missing. What decides the cost of each one is the data path
+152 of TradingView's 261 filters are missing. What decides the cost of each one is the data path
 it needs, not its category.
 
 | Path | What it costs | Missing TradingView filters | Count |
 |---|---|---:|---:|
-| **Fetch** on the 60s fundamentals POST (`FUNDAMENTAL_COLUMNS`) | No rebuild, no migration. Each column grows the per-minute `scanner_fundamentals` rewrite: +10 keys took the average row from ~1,150 to ~1,432 bytes (+25%) | Security info 13, Last trade time 1, Extended hours 13, Income statement 18, Cash-flow estimates 5, Balance sheet 15, Valuation 14, Growth 5, Margins 56, Dividends 5 | 145 |
+| **Fetch** on the 60s fundamentals POST (`FUNDAMENTAL_COLUMNS`) | No rebuild, no migration. Each column grows the per-minute `scanner_fundamentals` rewrite: +10 keys took the average row from ~1,150 to ~1,432 bytes (+25%) | Security info 13, Last trade time 1, Income statement 18, Cash-flow estimates 5, Balance sheet 15, Valuation 14, Growth 5, Margins 56, Dividends 5 | 132 |
 | **Snapshot math** in `metrics.ts` | A `SCANNER_ALGO_VERSION` bump. The universe rebuild browns scans out for 36–54 minutes, so batch them and deploy with the market closed | Williams %R, Momentum, Rate of change, Awesome oscillator, Ultimate oscillator, Chaikin money flow, Aroon, Bull bear power, ADR, ADR %, Pivot points ×5, Relative volume at time | 16 |
 | **Undecided** | Fetch 1D-only on the POST (an exception to "technicals come from the lake"), or compute locally once the oscillators above exist | Technical rating, Moving averages rating, Oscillators rating | 3 |
 | **Unconfirmed** | Open the chip on TradingView to find the backing column | Price × average volume | 1 |
@@ -100,6 +103,7 @@ Shipped fields that are narrower than TradingView's (🟡, counted as *have*):
 | Average volume | 90 days | Snapshot math |
 | Volatility | Week and month | Snapshot math |
 | Candlestick pattern | 2h/4h for indices and non-US listings | Session metadata |
+| All 17 extended-hours filters | Operators. Ours take `gt` `gte` `lt` `lte` `eq` `between` against a number. TradingView's screener facade lists more operations for these chips (2026-10-01):<br>• price-like: crosses, above % / below %, and another extended-hours field as target ("Pre-market price above Pre-market high")<br>• change: `outside` and change targets<br>• volumes: above % / below % and volume targets<br>The regular-hours numeric filters (Price, Change %, Volume …) take the same six operators and were not re-scored | Query + UI |
 
 Gaps that are not filters:
 
@@ -118,13 +122,9 @@ Gaps that are not filters:
 Each item below was checked against the code at `0b5b03e` and against live `america/scan`
 responses. Sizes are for one working session, tests and docs included.
 
-1. **Extended-hours prices — 13 filters, fetch path, ~3h.** `premarket_close`, `_open`, `_high`,
-   `_low`, `_change_abs`, `_change_from_open`, `_change_from_open_abs`, `_gap`; `postmarket_close`,
-   `_open`, `_high`, `_low`, `_change_abs`. All live and self-consistent. Coverage matches the
-   shipped pre/post-market change: 24.8% of stocks pre-market, 41.5% post-market. After the close
-   they hold the last session, as on TradingView. The extended-hours carve-out in
-   `tradingview.ts` already covers them. It completes Extended hours (4 → 17) and makes an exact
-   "Pre-market gap" screen possible.
+1. **Extended-hours prices — shipped 2026-10-01.** See [§2 Extended hours](#extended-hours--17-of-17).
+   The claim made here, "after the close they hold the last session", was half wrong: post-market
+   columns are empty during the regular session.
 2. **Popular screens gallery + Bollinger squeeze — UI, design-system flow, ~7h.** TradingView's
    market-movers pages list 32 screens (`/markets/stocks-usa/market-movers-*`); the full list is in
    [`stock-screener-filters.md`](stock-screener-filters.md#popular-screens-preset-filter-packs).
@@ -133,8 +133,8 @@ responses. Sizes are for one working session, tests and docs included.
      52-week high/low, and pre-market and after-hours gainers, losers and most active.
    - **Approximate:** High dividend (TradingView sorts by forward yield; ours is TTM), Highest
      revenue and Highest net income (ours are fiscal-year, see *Parity defects*).
-   - **Blocked:** Pre-market gappers (item 1), Highest cash (item 6), and the two per-employee
-     screens. Not checked: Penny stocks and Pink sheet stocks, whose filters could not be read.
+   - **Blocked:** Highest cash (item 6) and the two per-employee screens. Pre-market gappers has
+     its field since 2026-10-01 (`premarketGapPercent`), but its filters were not re-read. Not checked: Penny stocks and Pink sheet stocks, whose filters could not be read.
    - The squeeze needs two Bollinger chips (upper inside Keltner upper, lower inside Keltner lower).
      Upper-only overcounts by 21% (2,662 vs 2,191 stocks). The editor keeps one chip per field, so
      it can only ship as a named screen. About 43% of stocks count as squeezed, so add a "Squeeze
@@ -282,7 +282,7 @@ universe rebuild.
 
 ---
 
-## 2. Market data — 24 of 40
+## 2. Market data — 37 of 40
 
 ### Regular hours — 20 of 23
 
@@ -315,16 +315,59 @@ universe rebuild.
 > filterable levels. **TradingView has no such filter.** Our `percentOfHigh` family is surplus, not
 > catch-up.
 
-### Extended hours — 4 of 17
+### Extended hours — 17 of 17
 
-TradingView ships a full extended-hours OHLC. We have change % and volume only.
+Complete since 2026-10-01. All 17 ride the 60s fundamentals POST. Names are TradingView's Add
+filter titles from its screener bundle. TradingView has no post-market gap and no post-market
+change from open.
 
-| TradingView filter | Status |
-|---|---|
-| Pre-market change % · Pre-market volume | ✅ `premarketChangePercent`, `premarketVolume` |
-| Post-market change % · Post-market volume | ✅ `postmarketChangePercent`, `postmarketVolume` |
-| Pre-market price / open / high / low / change / change from open / change from open % / gap % | 🔵 ×8 — `premarket_close` confirmed live (AAPL 328.30) |
-| Post-market price / open / high / low / change | 🔵 ×5 — `postmarket_close` confirmed live (AAPL 320.01) |
+| TradingView filter | API column | Status |
+|---|---|---|
+| Pre-market price | `premarket_close` | 🟡 `premarketPrice` |
+| Pre-market open · high · low | `premarket_open` · `_high` · `_low` | 🟡 `premarketOpen` · `premarketHigh` · `premarketLow` |
+| Pre-market change % | `premarket_change` | 🟡 `premarketChangePercent`, Change % bands since 2026-10-01 |
+| Pre-market change | `premarket_change_abs` | 🟡 `premarketChange` |
+| Pre-market change from open % | `premarket_change_from_open` | 🟡 `premarketChangeFromOpenPercent`, Change % bands |
+| Pre-market change from open | `premarket_change_from_open_abs` | 🟡 `premarketChangeFromOpen` |
+| Pre-market gap % | `premarket_gap` | 🟡 `premarketGapPercent`, Change % bands |
+| Pre-market volume | `premarket_volume` | 🟡 `premarketVolume` |
+| Post-market price | `postmarket_close` | 🟡 `postmarketPrice` |
+| Post-market open · high · low | `postmarket_open` · `_high` · `_low` | 🟡 `postmarketOpen` · `postmarketHigh` · `postmarketLow` |
+| Post-market change % | `postmarket_change` | 🟡 `postmarketChangePercent`, Change % bands since 2026-10-01 |
+| Post-market change | `postmarket_change_abs` | 🟡 `postmarketChange` |
+| Post-market volume | `postmarket_volume` | 🟡 `postmarketVolume` |
+
+All 17 are 🟡 for one reason: operators. Each takes a number only, while TradingView's chips also
+compare against another field (see *The gap today*). Only the seven in the Extended hours column
+set show as columns and export. The other ten are filter-only.
+
+TradingView's preset data gives Change %'s twelve bands to exactly four of these: Pre-market
+change %, Pre-market change from open %, Pre-market gap % and Post-market change %. The two that
+had shipped before 2026-10-01 opened on Manual setup; they now carry the bands too. The other
+thirteen have no presets on TradingView either.
+
+The Extended hours column set now matches TradingView's 13 columns, in its order and with its
+short titles: Symbol, Pre-mkt price, Pre-mkt chg %, Pre-mkt gap %, Pre-mkt vol, Price, Chg %,
+Gap %, Vol, Vol chg %, Post-mkt price, Post-mkt chg %, Post-mkt vol.
+
+**When the values exist.** Measured on `america/scan` at 10:19–10:22 ET on 2026-10-01:
+
+- **Pre-market** columns were filled for 3,315 of 11,669 stocks (28.4%), all at once or not at all,
+  and frozen from the open: two pulls three minutes apart returned the same values while `close`
+  moved.
+- **Post-market** columns, including the shipped change % and volume, were null for every stock
+  (0 of 19,890 rows of any type). TradingView's own Extended hours view showed "—" in those cells
+  at the same time.
+
+So post-market filters match nothing during the regular session, on TradingView and here. When
+TradingView clears the columns between the post-market close and the next open was not measured.
+The earlier claim in this file, "after the close they hold the last session", held only for
+pre-market.
+
+The pre-market base is the last session's close: `close[1]` for 3,179 rows, and `close` for the
+136 stocks with no print yet that day. With that base, change, change % and gap % agree with TradingView
+to 1e-13 on all 3,315 rows. The post-market base could not be checked while those columns were
+empty.
 
 > **Do not source these from the lake.** `market_candles` deliberately excludes extended-hours
 > prints — every candle fetch sets `includePrePost=false`
@@ -616,6 +659,8 @@ Missing: **Forecasts · Balance sheet · Cash flow · Per share**. Cash flow and
 data since 2026-09-26 (the filters shipped); only the table views are unbuilt. Forecasts and
 Balance sheet are still blocked by the column list.
 
+Extended hours matches TradingView's 13 columns since 2026-10-01; it had 6 before.
+
 ### Operator gaps
 
 | TradingView operator | Status | Ours |
@@ -654,7 +699,9 @@ absent from the live filter dialog.
 - **Timeframed `changePercent`** — TradingView's Chg % is the session; ours takes all 10 timeframes.
 - **Crypto in the same scanner** — Binance and Bybit spot, USD-M, COIN-M, Linear, Inverse alongside
   stocks and indices.
-- **`outside` operator** — TradingView has no "not between".
+- **`outside` operator** — TradingView has no "not between". Its screener facade does list an
+  `outside` operation for some chips (seen 2026-10-01); whether the dialog offers it was not
+  checked.
 
 ---
 
@@ -666,6 +713,8 @@ absent from the live filter dialog.
 - **Candlestick pattern** (2026-09-25, #498 and #501).
 - **Earnings yield %, Book value / Revenue / Free cash flow per share, Free float %, the five
   cash-flow lines, Change from open, Volume change, Volume change %** (2026-09-26, #506).
+- **Extended-hours prices** (2026-10-01): the 13 pre- and post-market price filters, the Change %
+  bands on the four extended-hours percent chips, and TradingView's Extended hours column set.
 - **MACD histogram** — dropped: TradingView's MACD filter offers only Level and Signal.
 
 Everything still open is under *The gap today* and *Ready to build next*.

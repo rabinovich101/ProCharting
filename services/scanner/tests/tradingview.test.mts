@@ -153,6 +153,99 @@ test('per-share, yield, float and cash-flow columns map onto their props', () =>
   );
 });
 
+test('extended-hours price columns map onto their props', () => {
+  // AAPL's values from america/scan at 2026-10-01 14:22Z, regular session: the pre-market columns
+  // hold that morning's session and every post-market column is null.
+  const [row] = normalizeFundamentalsPayload({
+    data: [
+      buildRow({
+        name: 'AAPL',
+        type: 'stock',
+        premarket_close: 330,
+        premarket_open: 332.68,
+        premarket_high: 333.74,
+        premarket_low: 330,
+        premarket_change_abs: -3.019999999999982,
+        premarket_change_from_open_abs: -2.680000000000007,
+        premarket_change_from_open: -0.8055789347120377,
+        premarket_gap: -0.10209597021199177,
+        postmarket_close: null,
+        postmarket_open: null,
+        postmarket_high: null,
+        postmarket_low: null,
+        postmarket_change_abs: null,
+      }),
+    ],
+  });
+  assert.ok(row);
+  assert.deepEqual(
+    {
+      premarketPrice: row.values.premarketPrice,
+      premarketOpen: row.values.premarketOpen,
+      premarketHigh: row.values.premarketHigh,
+      premarketLow: row.values.premarketLow,
+      premarketChange: row.values.premarketChange,
+      premarketChangeFromOpen: row.values.premarketChangeFromOpen,
+      premarketChangeFromOpenPercent: row.values.premarketChangeFromOpenPercent,
+      premarketGapPercent: row.values.premarketGapPercent,
+    },
+    {
+      premarketPrice: 330,
+      premarketOpen: 332.68,
+      premarketHigh: 333.74,
+      premarketLow: 330,
+      premarketChange: -3.019999999999982,
+      premarketChangeFromOpen: -2.680000000000007,
+      premarketChangeFromOpenPercent: -0.8055789347120377,
+      premarketGapPercent: -0.10209597021199177,
+    },
+  );
+  // A cleared post-market session must not screen as a price of zero.
+  for (const prop of [
+    'postmarketPrice',
+    'postmarketOpen',
+    'postmarketHigh',
+    'postmarketLow',
+    'postmarketChange',
+  ]) {
+    assert.ok(!(prop in row.values), `${prop} must be absent while TradingView has no value`);
+  }
+});
+
+test('each extended-hours column feeds its own prop', () => {
+  // Distinct synthetic values, so a swapped pair in the column map fails. The live capture above
+  // cannot pin this: AAPL's pre-market close equals its low, and every post-market value was null.
+  const expected: Array<readonly [string, string]> = [
+    ['premarket_close', 'premarketPrice'],
+    ['premarket_open', 'premarketOpen'],
+    ['premarket_high', 'premarketHigh'],
+    ['premarket_low', 'premarketLow'],
+    ['premarket_change', 'premarketChangePercent'],
+    ['premarket_change_abs', 'premarketChange'],
+    ['premarket_change_from_open', 'premarketChangeFromOpenPercent'],
+    ['premarket_change_from_open_abs', 'premarketChangeFromOpen'],
+    ['premarket_gap', 'premarketGapPercent'],
+    ['premarket_volume', 'premarketVolume'],
+    ['postmarket_close', 'postmarketPrice'],
+    ['postmarket_open', 'postmarketOpen'],
+    ['postmarket_high', 'postmarketHigh'],
+    ['postmarket_low', 'postmarketLow'],
+    ['postmarket_change', 'postmarketChangePercent'],
+    ['postmarket_change_abs', 'postmarketChange'],
+    ['postmarket_volume', 'postmarketVolume'],
+  ];
+  const overrides: Record<string, unknown> = { name: 'TEST', type: 'stock' };
+  expected.forEach(([column], index) => {
+    overrides[column] = 1_000 + index;
+  });
+  const [row] = normalizeFundamentalsPayload({ data: [buildRow(overrides)] });
+  assert.ok(row);
+  assert.deepEqual(
+    Object.fromEntries(expected.map(([, prop]) => [prop, row.values[prop]])),
+    Object.fromEntries(expected.map(([, prop], index) => [prop, 1_000 + index])),
+  );
+});
+
 test('a missing numeric is absent rather than zero', () => {
   const [row] = normalizeFundamentalsPayload({
     data: [buildRow({ name: 'NEW', type: 'stock', market_cap_basic: 100 })],
