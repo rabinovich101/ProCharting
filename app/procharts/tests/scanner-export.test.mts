@@ -26,6 +26,7 @@ import {
   serializeScannerExportColumns,
   type ScannerTableColumn,
 } from '../lib/scannerTable';
+import { TABLE_COLUMNS } from '../features/scanner/lib/scanner-config';
 
 const row: ScannerRow = {
   id: 'STOCK:TEST',
@@ -325,6 +326,51 @@ test('accepts the current Custom and Income statement view columns', () => {
     columns.map((column) => column.key),
     ['sector', 'revenueGrowth'],
   );
+});
+
+test('exports every column of the Extended hours view in its table format', () => {
+  const viewColumns = TABLE_COLUMNS.extendedHours;
+  const columns = parseScannerExportColumns(serializeScannerExportColumns(viewColumns), []);
+  assert.ok(columns);
+  assert.deepEqual(
+    columns.map((column) => column.key),
+    [
+      'symbol',
+      'name',
+      'premarketPrice',
+      'premarketChangePercent',
+      'premarketGapPercent',
+      'premarketVolume',
+      'price',
+      'changePercent',
+      'gapPercent',
+      'volume',
+      'volumeChangePercent',
+      'postmarketPrice',
+      'postmarketChangePercent',
+      'postmarketVolume',
+    ],
+  );
+  const formats = new Map(columns.map((column) => [column.key, column.format] as const));
+  assert.equal(formats.get('premarketPrice'), 'price');
+  assert.equal(formats.get('premarketGapPercent'), 'percent');
+  assert.equal(formats.get('gapPercent'), 'percent');
+  assert.equal(formats.get('volumeChangePercent'), 'percent');
+  assert.equal(formats.get('postmarketPrice'), 'price');
+  // The export replaces the client's format with its own, so the two tables must agree.
+  for (const viewColumn of viewColumns) {
+    assert.equal(formats.get(viewColumn.key), viewColumn.format, viewColumn.key);
+  }
+  assert.equal(columns.length, 14);
+  assert.ok(columns.length <= SCANNER_PDF_MAX_COLUMNS);
+
+  // Live AAPL at 2026-10-01 14:22Z: pre-market close 330, gap -0.10210, post-market not yet open.
+  const extendedRow: ScannerRow = { ...row, premarketPrice: 330, premarketGapPercent: -0.1021 };
+  const cell = (key: string) =>
+    formatScannerTableValue(extendedRow, columns.find((column) => column.key === key)!);
+  assert.equal(cell('premarketPrice'), '330 USD');
+  assert.equal(cell('premarketGapPercent'), '-0.10%');
+  assert.equal(cell('postmarketPrice'), '—');
 });
 
 test('accepts every dynamic S/R column a valid scanner state can display', () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { scannerIndicatorColumn } from '../../../packages/scanner-core/src/index.ts';
+import { SCANNER_FILTER_FIELDS, scannerIndicatorColumn } from '../../../packages/scanner-core/src/index.ts';
 import {
   SCANNER_ACCURATE_EXTREME_VERSIONS,
   SCANNER_ACCURATE_CANDLESTICK_VERSIONS,
@@ -9,6 +9,7 @@ import {
   scannerCompatibleAlgoVersions,
 } from '../../../packages/scanner-core/src/index.ts';
 import { loadScannerBaseRows, loadScannerTechnicals, parseTechnicalColumn } from '../src/rows.ts';
+import { FUNDAMENTAL_COLUMNS, normalizeFundamentalsPayload } from '../src/tradingview.ts';
 
 /** Minimal stand-in for the pg pool: records queries and replays canned rows. */
 const fakeDb = (responses: Array<Record<string, unknown>[]>) => {
@@ -243,6 +244,50 @@ test('change from open and volume change are read off the stored bar pair', asyn
   assert.ok(!('volumeChangePercent' in fresh));
   assert.ok(!('changeFromOpen' in bare));
   assert.equal(bare.volumeChangePercent, 25);
+});
+
+test('every extended-hours column the fetch stores reaches the scanner row', async () => {
+  // The fetch maps columns to props in tradingview.ts and the row copies props in rows.ts. Neither
+  // list is typed against ScannerRow, so a prop missing from one is stored and never screened.
+  const columns = FUNDAMENTAL_COLUMNS.filter(
+    (column) => column.startsWith('premarket_') || column.startsWith('postmarket_'),
+  );
+  assert.equal(columns.length, 17);
+  const fields = FUNDAMENTAL_COLUMNS.map((column, index) =>
+    column === 'name' ? 'TEST' : column === 'type' ? 'stock' : columns.includes(column) ? index + 0.5 : null,
+  );
+  const [fetched] = normalizeFundamentalsPayload({ data: [{ s: 'NASDAQ:TEST', d: fields }] });
+  assert.ok(fetched);
+  const props = Object.keys(fetched.values);
+  // The stored names must be the filter fields the app sends, or a filter matches nobody.
+  assert.deepEqual(
+    [...props].sort(),
+    SCANNER_FILTER_FIELDS.filter(
+      (field) => field.startsWith('premarket') || field.startsWith('postmarket'),
+    ).sort(),
+  );
+  const db = fakeDb([
+    [
+      {
+        symbol: 'TEST',
+        as_of: 1_700_000_000_000,
+        close: 10,
+        high: 11,
+        low: 9,
+        volume: 100,
+        quote_volume: 1_000,
+        updated_at: '2026-01-01T00:00:00.000Z',
+        metric_values: {},
+        fundamental_values: fetched.values,
+      },
+    ],
+  ]);
+  const { rows } = await loadScannerBaseRows(db, 'stocks', 'scanner-v1');
+  const row = rows[0] as unknown as Record<string, unknown> | undefined;
+  assert.ok(row);
+  for (const prop of props) {
+    assert.equal(row[prop], fetched.values[prop], `${prop} must reach the scanner row`);
+  }
 });
 
 test('each row reaches the chart by its own lake key, dots included', async () => {
