@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 
-import { upsertFundamentals, type FundamentalsRow } from '../src/db.ts';
+import { upsertFundamentals, type Db, type FundamentalsRow } from '../src/db.ts';
+import { FUNDAMENTALS_SOURCE_VERSION, refreshFundamentals } from '../src/fundamentals-worker.ts';
 import { FUNDAMENTAL_COLUMNS, normalizeFundamentalsPayload } from '../src/tradingview.ts';
 
 const databaseUrl = process.env.SCANNER_FUNDAMENTALS_TEST_DATABASE_URL;
@@ -252,6 +253,70 @@ await test(
             [rows[0].symbol],
           );
           assert.deepEqual(membership.rows[0].index_ids, ['DJ:DJI']);
+        },
+      );
+
+      // After the HOT check, so its update counts measure upserts alone. The cutoff is the run's
+      // `started_at` as Postgres stamped it and `fetched_at` is the upsert's `now()`, so this is
+      // the one place both sides of the prune predicate come from the real clock.
+      await t.test(
+        'a complete refresh deletes the symbols it did not rewrite, an incomplete one none',
+        async () => {
+          await db.query('truncate public.scanner_fundamentals, public.scanner_fundamentals_runs');
+          const kept = createFundamentalsRows(3);
+          const gone = {
+            ...kept[0],
+            symbol: 'DELISTED',
+            values: { ...kept[0].values, postmarketChangePercent: 12.5 },
+          };
+          await upsertFundamentals(db, [...kept, gone], 'storage-test-v1');
+
+          const providerRows = kept.map((row) => ({
+            s: `NASDAQ:${row.symbol}`,
+            d: FUNDAMENTAL_COLUMNS.map((column) => {
+              if (column === 'name') return row.symbol;
+              if (column === 'type') return 'stock';
+              if (column === 'market_cap_basic') return row.values.marketCap;
+              return null;
+            }),
+          }));
+          const realFetch = globalThis.fetch;
+          const refreshWith = async (payload: unknown) => {
+            globalThis.fetch = (async () => Response.json(payload)) as typeof globalThis.fetch;
+            try {
+              return await refreshFundamentals(db as unknown as Db, {
+                refreshMs: 60_000,
+                timeoutMs: 5_000,
+                minPruneRows: 1,
+              });
+            } finally {
+              globalThis.fetch = realFetch;
+            }
+          };
+          const storedSymbols = async (): Promise<string[]> =>
+            (
+              await db.query<{ symbol: string }>(
+                'select symbol from public.scanner_fundamentals order by symbol',
+              )
+            ).rows.map((row) => row.symbol);
+
+          const short = await refreshWith({ totalCount: 4, data: providerRows });
+          assert.equal(short.status, 'succeeded');
+          assert.equal(short.rowsRemoved, 0);
+          assert.deepEqual(await storedSymbols(), ['DELISTED', ...kept.map((row) => row.symbol)]);
+
+          const complete = await refreshWith({ totalCount: 3, data: providerRows });
+          assert.equal(complete.status, 'succeeded');
+          assert.equal(complete.rowsWritten, 3);
+          assert.equal(complete.rowsRemoved, 1);
+          assert.deepEqual(await storedSymbols(), kept.map((row) => row.symbol));
+          const versions = await db.query<{ source_version: string }>(
+            'select distinct source_version from public.scanner_fundamentals',
+          );
+          assert.deepEqual(
+            versions.rows.map((row) => row.source_version),
+            [FUNDAMENTALS_SOURCE_VERSION],
+          );
         },
       );
     } finally {

@@ -559,6 +559,35 @@ test('a deletion falls back to a full read without paying for a delta first', as
   assert.equal(state.baseLoads, 2);
 });
 
+test('a fundamentals deletion is never patched over by a metrics delta', async () => {
+  const db = fakeDb(state);
+  const marketCapFilter = query({
+    fieldFilters: [{ field: 'marketCap', operator: 'gt', value: '0' }],
+  });
+  const before = await runScan(db, marketCapFilter, OPTIONS);
+  assert.equal(before.total, 2);
+
+  // The fundamentals prune removes AAPL's row. A delete moves neither `max(fetched_at)` nor any
+  // metrics row, so only the fundamentals count changes -- while, in the same window, the worker
+  // rewrites MSFT's metrics. A delta keyed on `metrics.updated_at` never returns AAPL, so patching
+  // it would keep the deleted fundamentals attached to AAPL until the next refresh.
+  state.fundamentalsCount = 1;
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'AAPL'
+      ? { ...row, market: null, sector: null, fundamental_values: null }
+      : { ...row, close: 555, updated_at: '2026-01-02T00:00:00.000Z' },
+  );
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+
+  const after = await runScan(db, marketCapFilter, { ...OPTIONS, strict: true });
+  assert.equal(state.deltaLoads, 0, 'a changed fundamentals set must not be answered by a delta');
+  assert.deepEqual(
+    after.rows.map((row) => row.symbol),
+    ['MSFT'],
+    'the pruned symbol no longer matches on fundamentals it does not have',
+  );
+});
+
 test('filters, sorting and paging come from the app own evaluator', async () => {
   const db = fakeDb(state);
   const sorted = await runScan(db, query({ sort: 'quoteVolume', direction: 'desc' }), OPTIONS);
