@@ -110,8 +110,8 @@ previous snapshot keeps serving, and the scan boundary reports its age. Clearing
 letting the error reach the scan would turn a provider blip into an empty scanner, which is a far
 worse answer than slightly older fundamentals.
 
-A symbol the provider stops returning (delisted, reclassified, renamed) is deleted by the next
-complete refresh, so its last extended-hours quote or valuation cannot keep matching filters. The
+A symbol the provider stops returning (delisted, renamed, or an inactive OTC name the screener scan
+omits) is deleted by the next complete refresh, so its last extended-hours quote or valuation cannot keep matching filters. The
 delete runs only after a successful upsert whose payload held the provider's whole `totalCount`
 and at least `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` rows; it removes rows whose `fetched_at` is
 older than the run's database-clock start.

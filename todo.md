@@ -16736,3 +16736,74 @@ and 10 root `todo-*.md` files.
   - Scanner recovery after the 2026-09-21 WAL change (from `todo-live-price-diagnosis.md`) was never
     confirmed in that checklist.
 - No app behavior changed, so the browser verification step does not apply.
+
+# Scanner fundamentals: delete rows the provider stopped returning (2026-10-01)
+
+## Ask
+
+`upsertFundamentals` was the only writer of `scanner_fundamentals` and nothing deleted a row, so a
+symbol that dropped out of the 60s fetch kept its last `values` indefinitely, extended-hours quotes
+included. Confirm in production read-only, decide and implement a fix guarded against short or
+failed fetches, check the base-row cache watermark, add tests, keep the HOT storage regression green.
+
+## Checklist
+
+- [x] Local DB: 2,432 of 13,775 rows older than the latest successful run (v1–v3), 30 with post-market keys, 0 joined by local metrics.
+- [x] Production: SSH failed (the agent holds no key; proxmox refuses). Measured through the public `/api/scanner` and the provider instead.
+- [x] Provider: `totalCount` is the full match count whatever `range` asks (11,706 for 20,000 and for 500), so `data.length >= totalCount` proves a complete fetch.
+- [x] Advisor review before coding and after the production finding.
+- [x] Cache watermark: failing test first (`deltaLoads` 1, expected 0), then `fundamentals_count` added to `rowSetWatermark`.
+- [x] `fetchFundamentals` returns `{ rows, complete }`; `startFundamentalsRun` returns the database `started_at`; `deleteStaleFundamentalsRows` deletes `fetched_at < started_at`.
+- [x] `refreshFundamentals` prunes only when complete and `rowsWritten >= SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` (5,000); logs only when rows were removed.
+- [x] Unit tests (`tests/fundamentals-worker.test.mts`): complete prune with DB-clock cutoff, short page, missing `totalCount`, prune floor, failed/empty fetches. Mutation check: an app-clock cutoff and a removed completeness guard each fail a test.
+- [x] Real-Postgres subtest appended to `fundamentals-storage-postgres.test.mts` (after the HOT check).
+- [x] User decision: prune all (over a by-ticker backfill).
+- [x] ARCHITECTURE.md, services/scanner/README.md, data-quality audit comment, verify-procharting scanner feature map.
+- [ ] Commit, push, PR, CI, merge.
+- [ ] After deploy: stale count drops to 0 (query below), needs SSH.
+
+## Review
+
+Production on 2026-10-01, via the public scanner API:
+
+- 2,069 of the 12,985 scanner rows with `marketCap > 0` had symbols missing from that day's `type = stock` scan (2,016 OTC).
+- 1,974 had a metrics bar after 2026-09-21; 38 still carried non-zero extended-hours values.
+- Asked by `exchange:ticker`, TradingView returned 1,934 as `stock` but only 3 as `active_symbol`. 47 of the 53 exchange-listed ones (DOMO, LEG, HLX, CRNX, …) were not returned at all.
+- A directory-shaped scan (`stock`/`fund`/`dr`) returned 1 of 1,230 checked, so symbol search already drops them every 6h.
+- Two `type = stock` fetches four minutes apart returned the same 11,706 rows.
+
+So the task's premise (dropped = delisted/reclassified/renamed) holds for ~135 of them. The rest are
+inactive OTC names that TradingView's screener omits. Offered the choice between pruning all and
+refreshing them by ticker (one extra provider request per minute); the user chose prune all. Their
+scanner rows stay, without fundamentals.
+
+Decisions:
+
+- No `source_version` clause in the delete: after a complete upsert every live row has a later
+  `fetched_at` whatever its version, and workers run only under the advisory-lock leader.
+- Upsert and delete are separate statements. The scan between them is covered by the watermark fix:
+  before it, a scan cached between the upsert and the delete, followed by any metrics write, was
+  patched by `patchBaseRows` and kept the deleted fundamentals until the next refresh.
+- `FUNDAMENTALS_SOURCE_VERSION` untouched (PR #568 bumps it to v4); no version bump needed.
+- The first complete run after deploy removes the whole backlog.
+
+Checks:
+
+- scanner `npm test` with all eight Postgres suites on a throwaway `postgres:15-alpine`: 444 tests, 443 pass, 1 skip (the S/R Vol registry suite, needs another env var), 0 fail.
+- HOT ratio subtest green.
+- `npm run build` (tsc) clean.
+- No browser change, so no Playwright run: the scanner UI renders whatever `/scan` returns, and the change is in the service's background worker and cache identity.
+
+Post-deploy check (read-only, on the VM):
+
+```sql
+set default_transaction_read_only = on;
+select count(*) as stale,
+       count(*) filter (where exists (select 1 from public.scanner_metrics m
+         where m.venue = 'stocks' and m.interval = '1d' and m.symbol = f.symbol)) as stale_with_1d_metrics
+  from public.scanner_fundamentals f
+ where f.fetched_at < (select max(started_at) from public.scanner_fundamentals_runs where status = 'succeeded');
+```
+
+Expected: 2,000+ before the deploy, 0 within a minute after it. The scanner logs
+`fundamentals refresh removed N symbols` once.

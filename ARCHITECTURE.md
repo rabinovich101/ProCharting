@@ -758,12 +758,29 @@ and operational checks are in `docs/verification/scanner-recovery.md`.
 ## Scanner fundamentals prune (2026-10-01)
 
 `upsertFundamentals` is the only writer of `scanner_fundamentals`, and before this change nothing
-deleted a row. A symbol the provider stopped returning (delisted, reclassified, renamed) kept its
-last `values` indefinitely, including extended-hours quotes, and kept matching filters as long as it
-still had `scanner_metrics` rows (`loadScannerBaseRows` left-joins fundamentals onto metrics). On
-the local database on 2026-10-01, 2,432 of 13,775 rows predated the latest successful run, 30 of
-them still holding post-market keys. None of the 1,139 that the stale local directory still listed
-as stocks were in that day's provider response.
+deleted a row. A symbol the provider stopped returning kept its last `values` indefinitely,
+including extended-hours quotes, and kept matching filters as long as it still had
+`scanner_metrics` rows (`loadScannerBaseRows` left-joins fundamentals onto metrics).
+
+Measured on 2026-10-01:
+
+- Local database: 2,432 of 13,775 rows predated the latest successful run, 30 of them still
+  holding post-market keys.
+- Production, through the public `/api/scanner` (SSH was unavailable, so no SQL): 2,069 of the
+  12,985 scanner rows that carry a market cap had symbols missing from that day's `type = stock`
+  scan. 1,974 of them had a metrics bar after 2026-09-21, and 38 still carried non-zero
+  extended-hours values.
+- What those 2,069 are: 2,016 are OTC. Asked by `exchange:ticker`, TradingView returned 1,934 as
+  `stock` but only 3 as `active_symbol`. 47 of the 53 exchange-listed ones (DOMO, LEG, HLX, CRNX
+  and others) were not returned at all.
+
+So most of what the prune removes is inactive OTC names that the screener scan omits. The symbol
+directory's `type in (stock, fund, dr)` scan omits them too (1 of 1,230 checked), so its 6-hourly
+prune already drops them from search. The rest are delistings and renames. Their scanner rows stay,
+without fundamentals, and the fundamentals universe matches TradingView's screener. Refreshing them
+by ticker was the alternative, rejected: one more provider request per minute to keep fundamentals
+for names TradingView's own screener does not list. Two fetches four minutes apart returned the same
+11,706 rows, so membership turns over by the day rather than the minute.
 
 `refreshFundamentals` now runs `deleteStaleFundamentalsRows` after a successful upsert. The
 statement is `delete ... where fetched_at < $1`, and the cutoff is the run's `started_at` as

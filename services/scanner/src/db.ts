@@ -765,8 +765,8 @@ export const upsertFundamentals = async (
 };
 
 /**
- * A symbol the provider stopped returning (delisted, reclassified, renamed) has to leave the
- * snapshot, or its last `values` -- extended-hours quotes included -- keep matching filters for as
+ * A symbol the provider stopped returning (delisted, renamed, or an inactive OTC name the screener
+ * scan omits) has to leave the snapshot, or its last `values` -- extended-hours quotes included -- keep matching filters for as
  * long as it has metrics. The refresh is a full snapshot and the upsert restamps every row it
  * writes, so after a complete one anything older than the run's start is gone upstream. That holds
  * whatever `source_version` a row carries, so the version needs no clause of its own.
