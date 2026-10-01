@@ -7098,7 +7098,8 @@ Phase 6.5 may group this state and its effects into custom hooks only when those
 hooks are invoked directly inside `ChartWorkspaceContent`. A custom-hook setter
 still schedules the workspace render and therefore trips route 1; moving the
 same state into `ChartStage` or another child does not. The rolling extraction
-order and completion gates live in `PHASE6_ROADMAP.md`.
+order and completion gates lived in `PHASE6_ROADMAP.md`, closed 2026-08-19
+(`git show f822765f:PHASE6_ROADMAP.md`).
 
 The phase-6.5a price-scale extraction has a causal proof of that contract. A
 keyboard `ArrowDown` route through `setScaleSettingsPaneIndex` produced two
@@ -10516,7 +10517,7 @@ writes and checkpoint flushes blocked candle persistence, scanner refreshes, and
 data-quality maintenance; the exact 15,000-bar support-distance scan timed out.
 `infra/supabase/scripts/market-data-wal.sql` configures reloadable WAL compression
 and smoother, less frequent checkpoints outside schema migrations. It preserves
-`fsync` and full-page writes. See `todo-live-price-diagnosis.md` for measurements.
+`fsync` and full-page writes. Measurements: `git show f822765f:todo-live-price-diagnosis.md`.
 The same day, WAL moved to a separate NVMe logical volume; tables and indexes stay
 on the rotational disk. See "VM 102 storage topology" and
 [the WAL storage runbook](docs/runbooks/postgres-wal-storage.md).

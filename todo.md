@@ -16699,6 +16699,44 @@ manifests are `/tmp/procharting-merged-branch-cleanup-20261001.json` and
 `/tmp/procharting-remote-branch-cleanup-20261001.json`; textual browser proof is
 `/tmp/procharting-pr561-verification/proof.md`. All pre-existing worktree paths were retained.
 
+# Clean up finished todo lists (2026-10-01)
+
+## Ask
+
+Remove the todo lists that are no longer needed and clear the uncommitted changes in the main
+checkout. Those changes were 11 file deletions that had never been committed: `PHASE6_ROADMAP.md`
+and 10 root `todo-*.md` files.
+
+## Checklist
+
+- [x] List every todo/checklist file and count open vs checked items.
+- [x] Find live references outside this log and the generated `.ua/` index.
+- [x] Remove the 13 root `todo-*.md` agent checklists, `PHASE6_ROADMAP.md` and `app/procharts/todo.md`.
+- [x] Point the two `ARCHITECTURE.md` references at the files in git history.
+- [x] Carry the two open items forward here.
+
+## Review
+
+- Removed: `todo-candle-audit-precision.md`, `todo-candle-audit.md`, `todo-chart-delay-review.md`,
+  `todo-data-quality-deployment.md`, `todo-discovery-pacing.md`, `todo-live-price-diagnosis.md`,
+  `todo-maintenance-recovery.md`, `todo-mcp-docs-agent.md`, `todo-mcp-protocol-agent.md`,
+  `todo-scanner-api-pool.md`, `todo-scanner-mcp-agent.md`, `todo-scanner-readiness.md`,
+  `todo-scanner-support-price.md`, `PHASE6_ROADMAP.md` (closed 2026-08-19) and
+  `app/procharts/todo.md` (a second log; nothing reads it and it has been unchanged since 2026-09-13).
+  Restore any of them with `git show f822765f:<path>`.
+- Kept: this file. CLAUDE.md requires it.
+- References to these files in earlier entries of this log are left as written, because the log
+  is append-only.
+- `ARCHITECTURE.md` now points to `git show f822765f:PHASE6_ROADMAP.md` for the phase-6 gates and to
+  `git show f822765f:todo-live-price-diagnosis.md` for the 2026-09-21 WAL measurements.
+- Open items carried forward:
+  - Parallel Channel parity (from `app/procharts/todo.md`) is still blocked on TradingView ground
+    truth. The blocked items are the width-preserving endpoint drag, the middle-line toggle and its
+    default, extend left/right, the background option and a clickable interior.
+  - Scanner recovery after the 2026-09-21 WAL change (from `todo-live-price-diagnosis.md`) was never
+    confirmed in that checklist.
+- No app behavior changed, so the browser verification step does not apply.
+
 # Scanner extended-hours prices (2026-10-01)
 
 ## Ask
