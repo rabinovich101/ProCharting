@@ -518,6 +518,8 @@ for (const sort of [
   'performance1w',
   'grossMargin',
   'premarketVolume',
+  'premarketGapPercent',
+  'postmarketPrice',
 ] as const) {
   assert.equal(parseScannerSearchParams(new URLSearchParams({ sort })).sort, sort);
 }
@@ -2707,6 +2709,67 @@ assert.equal(missingFundamental.total, 2);
 assert.equal(
   missingFundamental.rows.some((row) => row.symbol === 'BTCUSDT'),
   false,
+);
+
+// The thirteen extended-hours fields read off TradingView's america/scan are plain numbers, so
+// each offers exactly the conditions Pre-market change % already did. A field left out of
+// SCANNER_NUMERIC_FILTER_FIELDS falls through to the text operators and fails here.
+const EXTENDED_HOURS_FIELDS = [
+  'premarketPrice',
+  'premarketOpen',
+  'premarketHigh',
+  'premarketLow',
+  'premarketChange',
+  'premarketChangeFromOpen',
+  'premarketChangeFromOpenPercent',
+  'premarketGapPercent',
+  'postmarketPrice',
+  'postmarketOpen',
+  'postmarketHigh',
+  'postmarketLow',
+  'postmarketChange',
+] as const;
+assert.deepEqual(
+  scannerFilterOperatorsFor('premarketChangePercent'),
+  scannerFilterOperatorsFor('peRatio'),
+);
+for (const field of EXTENDED_HOURS_FIELDS) {
+  assert.deepEqual(
+    scannerFilterOperatorsFor(field),
+    scannerFilterOperatorsFor('premarketChangePercent'),
+    `${field} must offer the numeric conditions`,
+  );
+}
+
+// Live america/scan values at 2026-10-01 14:22Z: AAPL premarket_gap -0.10210, NVDA 0.87573.
+// 8,354 of the 11,669 stocks in that scan had no pre-market print, so the third row has no gap.
+const premarketGapRows: ScannerRow[] = [
+  { ...rows[0]!, premarketGapPercent: -0.1021 },
+  { ...rows[2]!, premarketGapPercent: 0.87573 },
+  { ...rows[0]!, id: 'STOCK:QUIET', symbol: 'QUIET', name: 'No pre-market trade' },
+];
+const negativePremarketGap = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([{ field: 'premarketGapPercent', operator: 'lt', value: '0' }]),
+  }),
+);
+assert.deepEqual(negativePremarketGap.fieldFilters, [
+  { field: 'premarketGapPercent', operator: 'lt', value: '0' },
+]);
+assert.deepEqual(
+  applyScannerQuery(premarketGapRows, negativePremarketGap).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+// `lt 0` would drop a missing value read as zero too, so `lt 1` is the case that proves a
+// missing gap is not zero: both real gaps pass and the row without one still does not.
+const smallPremarketGap = parseScannerSearchParams(
+  new URLSearchParams({
+    filters: JSON.stringify([{ field: 'premarketGapPercent', operator: 'lt', value: '1' }]),
+  }),
+);
+assert.deepEqual(
+  applyScannerQuery(premarketGapRows, smallPremarketGap).rows.map((row) => row.symbol),
+  ['NVDA', 'AAPL'],
 );
 
 const searched = applyScannerQuery(rows, {

@@ -88,6 +88,7 @@ const SCANNER_EXPORT_COLUMN_KEYS = [
   'epsDiluted',
   'epsGrowth',
   'evToEbitda',
+  'gapPercent',
   'grossMargin',
   'grossProfit',
   'grossProfitGrowth',
@@ -111,8 +112,11 @@ const SCANNER_EXPORT_COLUMN_KEYS = [
   'performance6m',
   'performanceYtd',
   'postmarketChangePercent',
+  'postmarketPrice',
   'postmarketVolume',
   'premarketChangePercent',
+  'premarketGapPercent',
+  'premarketPrice',
   'premarketVolume',
   'price',
   'priceToBook',
@@ -140,6 +144,7 @@ const SCANNER_EXPORT_COLUMN_KEYS = [
   'symbol',
   'totalRevenue',
   'volume',
+  'volumeChangePercent',
 ] as const satisfies ReadonlyArray<keyof ScannerRow | ScannerLevelField>;
 
 type ScannerExportColumnKey = (typeof SCANNER_EXPORT_COLUMN_KEYS)[number];
@@ -161,6 +166,7 @@ const SCANNER_EXPORT_COLUMN_FORMATS = {
   epsDiluted: 'price',
   epsGrowth: 'percent',
   evToEbitda: 'ratio',
+  gapPercent: 'percent',
   grossMargin: 'percent',
   grossProfit: 'compactCurrency',
   grossProfitGrowth: 'percent',
@@ -184,8 +190,11 @@ const SCANNER_EXPORT_COLUMN_FORMATS = {
   performance6m: 'percent',
   performanceYtd: 'percent',
   postmarketChangePercent: 'percent',
+  postmarketPrice: 'price',
   postmarketVolume: 'compact',
   premarketChangePercent: 'percent',
+  premarketGapPercent: 'percent',
+  premarketPrice: 'price',
   premarketVolume: 'compact',
   price: 'price',
   priceToBook: 'ratio',
@@ -213,6 +222,7 @@ const SCANNER_EXPORT_COLUMN_FORMATS = {
   symbol: 'text',
   totalRevenue: 'compactCurrency',
   volume: 'compact',
+  volumeChangePercent: 'percent',
 } as const satisfies Record<ScannerExportColumnKey, ScannerTableValueFormat>;
 
 /** Every validated field filter may contribute one visible S/R column. */

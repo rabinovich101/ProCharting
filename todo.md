@@ -16737,6 +16737,111 @@ and 10 root `todo-*.md` files.
     confirmed in that checklist.
 - No app behavior changed, so the browser verification step does not apply.
 
+# Scanner extended-hours prices (2026-10-01)
+
+## Ask
+
+Pick one missing filter set from `tradingview-stock-screener-gap.md` and build it in the scanner.
+Picked "Ready to build next" item 1: the 13 extended-hours price filters, which complete
+TradingView's Extended hours category (4 of 17 → 17 of 17).
+
+## Checklist
+
+- [x] Confirm in code that none of the 13 is shipped and that no open PR touches them.
+- [x] Probe `america/scan`: values, identities, coverage and metainfo types for all 13 columns.
+- [x] Read TradingView's Add filter names, preset bands and Extended hours column set from its
+      screener bundle and an anonymous screener session.
+- [x] Check the 13 prop names with the naming-analyzer skill.
+- [x] scanner-core: sort keys, filter fields, numeric filter fields, `ScannerRow`.
+- [x] Service: fetch columns, column→prop map, `FUNDAMENTAL_FIELDS`, source version v4.
+- [x] App: labels, catalog group, input units, Change % bands on the four extended-hours percent
+      chips, TradingView's 13-column Extended hours view, export allowlist.
+- [x] Tests: service mapping and passthrough, app operators and missing-not-zero, export, e2e.
+- [x] Live parity on the local scanner against `america/scan`.
+- [x] Postgres 17 storage regression at the wider row.
+- [x] Docs: gap doc, `stock-screener-filters.md`, ARCHITECTURE.md, feature map.
+- [ ] Post-market identities (base of `postmarket_change_abs`): the columns are null during the
+      regular session, so this needs a check between 16:00 and 20:00 ET.
+- [ ] Merge (the user runs it; `gh pr merge` is refused to this session).
+
+## Review
+
+**What changed.** These 13 TradingView columns ride the existing 60s fundamentals POST:
+`premarket_close`, `_open`, `_high`, `_low`, `_change_abs`, `_change_from_open_abs`,
+`_change_from_open`, `_gap`, and `postmarket_close`, `_open`, `_high`, `_low`, `_change_abs`.
+They become `premarketPrice` … `premarketGapPercent` and the five `postmarket*` twins. There is no
+migration and no `SCANNER_ALGO_VERSION` bump; `FUNDAMENTALS_SOURCE_VERSION` moves from v3 to v4.
+
+The app side:
+- Labels are TradingView's Add filter titles.
+- The Extended hours group lists all 17 fields, in the Market data group's order.
+- Pre-market change %, Pre-market change from open %, Pre-market gap % and Post-market change %
+  open on the Change % bands. These are exactly the four TradingView's preset data gives them.
+  The two shipped ones had opened on Manual setup.
+- The Extended hours tab is TradingView's 13-column set, in its order and with its short titles,
+  and every column sorts. Before this it had 6 columns.
+
+**Evidence.**
+- **america/scan, 2026-10-01 10:19–10:22 ET.**
+  - Pre-market columns were filled for 3,315 of 11,669 stocks, all-or-none per stock, and frozen
+    from the open.
+  - With the last session's close as base (`close[1]`, or `close` for the 136 stocks with no print
+    that day), change, change % and gap % agree to 1e-13. Change from open uses the pre-market open.
+  - Every post-market column was null for every row of any type. TradingView's own Extended hours
+    view showed "—" there too.
+- **Local scanner running this branch.** v4 runs landed for 11,319 symbols.
+  - 424 of 424 pre-market values (53 stocks × 8) equalled `america/scan` fetched at the same
+    moment. 18 of 18 filter and sort comparisons matched, among them gap % > 1 with price > 100
+    and one filter per new field. Post-market props were absent, never 0.
+  - Universe-wide, 26,168 stored values equalled upstream with 0 mismatches.
+- **Postgres 17.10.** `fundamentals-storage-postgres.test.mts` passes 4/4, with HOT 1.0 at 73
+  columns (max row 1,720 B, against 1,504 B at HEAD). There is room for about 17 more full-width
+  props before rows cross the TOAST threshold.
+- **Tests.**
+  - Service: `npm test` and `npm run build` green.
+  - App: `tsc` clean, `test:scanner` green, `test:scanner-export` 18/18 and `test:mcp-scanner`
+    11/11.
+  - e2e: `scanner-extended-hours.spec.ts` 8/8 and the #506 spec 6/6.
+  - Mutation checks: dropping a prop from `rows.ts` fails the passthrough test, and zeroing a
+    missing value fails two e2e cases.
+
+**Corrected in the gap doc.** It said the 13 columns "hold the last session after the close".
+That is true for pre-market only. Post-market columns are empty during the regular session, and
+that already affected the shipped Post-market change % and volume.
+
+**Left out on purpose.**
+- TradingView's price-like extended chips also offer crosses and field-vs-field targets ("Pre-market
+  price above Pre-market high"). Ours take a number, as the regular Price, Open, High and Low
+  already do. They are marked 🟡 in the gap doc and not built.
+- Price cells read "330 USD" where TradingView reads "330.00 USD". That is the app-wide price
+  formatter, not this change.
+
+**Pre-existing, seen while verifying.** `upsertFundamentals` never prunes. A symbol that drops out
+of the fetch keeps its last values, and 2,446 local rows from v1–v3 remain. Not changed here.
+
+**Final review (three lenses, each finding refuted or kept).** Seven findings were fixed:
+- Docs claimed all 17 fields export; only the seven in the Extended hours view do.
+- The gap doc's operator note contradicted itself. All 17 rows are now 🟡 for one named reason.
+- The scorecard history and the "16 technicals" wording were stale.
+- The post-market JSDoc claimed a clearing time nobody measured.
+- The mapping test could not catch a swapped column pair (AAPL's pre-market close equals its low).
+  A distinct-value test over all 17 columns now does.
+- The passthrough test could not catch a rename made in both lists. It now compares against
+  scanner-core's filter fields.
+- The e2e helper could check absence while the table sat empty during the refetch debounce. It now
+  checks presence first.
+
+Both mutations fail the tests now. Reruns: service `npm test` 418/418 and build, app `tsc`,
+`test:scanner`, `test:scanner-export` 18/18, `test:mcp-scanner` 11/11. e2e:
+`scanner-extended-hours` 8/8, the #506 spec 6/6, `scanner.spec.ts` 103/103.
+
+The #506 spec's `expectVisibleCompanies` has the same absence-before-presence ordering. It was
+left alone here.
+
+**Cleanup.** The local scanner was stopped (8090 free, no advisory locks). The throwaway Postgres
+container was removed. The e2e runs removed `test-results`, `.next-e2e` and `next-env.d.ts`, and
+3100 is free.
+
 # Scanner fundamentals: delete rows the provider stopped returning (2026-10-01)
 
 ## Ask

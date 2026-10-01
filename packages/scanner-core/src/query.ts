@@ -62,6 +62,19 @@ export const SCANNER_SORT_KEYS = [
   'postmarketChangePercent',
   'premarketVolume',
   'postmarketVolume',
+  'premarketPrice',
+  'premarketOpen',
+  'premarketHigh',
+  'premarketLow',
+  'premarketChange',
+  'premarketChangeFromOpen',
+  'premarketChangeFromOpenPercent',
+  'premarketGapPercent',
+  'postmarketPrice',
+  'postmarketOpen',
+  'postmarketHigh',
+  'postmarketLow',
+  'postmarketChange',
   'marketCap',
   'enterpriseValue',
   'floatShares',
@@ -190,6 +203,19 @@ export const SCANNER_FILTER_FIELDS = [
   'postmarketChangePercent',
   'premarketVolume',
   'postmarketVolume',
+  'premarketPrice',
+  'premarketOpen',
+  'premarketHigh',
+  'premarketLow',
+  'premarketChange',
+  'premarketChangeFromOpen',
+  'premarketChangeFromOpenPercent',
+  'premarketGapPercent',
+  'postmarketPrice',
+  'postmarketOpen',
+  'postmarketHigh',
+  'postmarketLow',
+  'postmarketChange',
   'marketCap',
   'enterpriseValue',
   'floatShares',
@@ -2172,6 +2198,19 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'postmarketChangePercent',
   'premarketVolume',
   'postmarketVolume',
+  'premarketPrice',
+  'premarketOpen',
+  'premarketHigh',
+  'premarketLow',
+  'premarketChange',
+  'premarketChangeFromOpen',
+  'premarketChangeFromOpenPercent',
+  'premarketGapPercent',
+  'postmarketPrice',
+  'postmarketOpen',
+  'postmarketHigh',
+  'postmarketLow',
+  'postmarketChange',
   'marketCap',
   'enterpriseValue',
   'floatShares',
@@ -2458,6 +2497,25 @@ export interface ScannerRow {
   postmarketChangePercent?: number;
   premarketVolume?: number;
   postmarketVolume?: number;
+  /** Latest pre-market trade, held through the regular session after the open. */
+  premarketPrice?: number;
+  premarketOpen?: number;
+  premarketHigh?: number;
+  premarketLow?: number;
+  /** Pre-market price minus the previous session close, in price units. */
+  premarketChange?: number;
+  /** Pre-market price minus the pre-market open, in price units. */
+  premarketChangeFromOpen?: number;
+  premarketChangeFromOpenPercent?: number;
+  /** Pre-market open against the previous session close, in percent. */
+  premarketGapPercent?: number;
+  /** Latest post-market trade. TradingView's post-market columns are empty during the regular session. */
+  postmarketPrice?: number;
+  postmarketOpen?: number;
+  postmarketHigh?: number;
+  postmarketLow?: number;
+  /** Post-market change in price units, TradingView's `postmarket_change_abs`. */
+  postmarketChange?: number;
   marketCap?: number;
   enterpriseValue?: number;
   floatShares?: number;
