@@ -766,10 +766,14 @@ Measured on 2026-10-01:
 
 - Local database: 2,432 of 13,775 rows predated the latest successful run, 30 of them still
   holding post-market keys.
-- Production, through the public `/api/scanner` (SSH was unavailable, so no SQL): 2,069 of the
-  12,985 scanner rows that carry a market cap had symbols missing from that day's `type = stock`
-  scan. 1,974 of them had a metrics bar after 2026-09-21, and 38 still carried non-zero
-  extended-hours values.
+- Production SQL (read-only): 13,921 rows. 2,566 were older than the latest successful run, and
+  2,298 of those had a `stocks/1d` metrics row, so they surfaced in scans. 44 held extended-hours
+  keys and 2,452 were OTC. Successful runs in the previous 7 days wrote 11,276–11,484 rows. No
+  successful run since the first one on 2026-08-24 wrote fewer than 11,123, and all 663 failed runs
+  were network or connection errors.
+- Production, through the public `/api/scanner`: 2,069 of the 12,985 scanner rows that carry a
+  market cap had symbols missing from that day's `type = stock` scan. 1,974 of them had a metrics
+  bar after 2026-09-21, and 38 still carried non-zero extended-hours values.
 - What those 2,069 are: 2,016 are OTC. Asked by `exchange:ticker`, TradingView returned 1,934 as
   `stock` but only 3 as `active_symbol`. 47 of the 53 exchange-listed ones (DOMO, LEG, HLX, CRNX
   and others) were not returned at all.
@@ -802,6 +806,13 @@ under the advisory-lock leader, so only one process writes this table at a time.
 run after a deploy removes the whole backlog of rows from older versions. The upsert and the delete
 are two statements; the cache section below covers the scan that lands between them. The worker
 logs only refreshes that removed something, since it runs every minute.
+
+A pruned symbol keeps its metrics row, and `rows.ts` maps its missing `market` to `''` because
+`ScannerRow.market` is required. `matchesScannerFieldFilter` (scanner-core) compared that `''` as a
+value, so `market is not OTC` matched it. Pruning would have moved about 2,000 OTC names into scans
+that exclude OTC. The matcher now treats an empty text value as no value, which matches no `is`,
+`is not` or `contains` condition, the same as an absent sector. A read-only adversarial review
+found this: four reviewers, three refuters per finding, six findings raised, this one upheld 3/3.
 
 ## Scanner API database isolation (2026-09-20)
 

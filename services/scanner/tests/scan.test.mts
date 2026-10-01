@@ -560,6 +560,11 @@ test('a deletion falls back to a full read without paying for a delta first', as
 });
 
 test('a fundamentals deletion is never patched over by a metrics delta', async () => {
+  // AAPL's metrics predate the watermark, so the inclusive delta bound cannot re-read it: a patch
+  // would serve the AAPL row held in the cache, and the row assertion below would see it.
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'AAPL' ? { ...row, updated_at: '2025-12-31T00:00:00.000Z' } : row,
+  );
   const db = fakeDb(state);
   const marketCapFilter = query({
     fieldFilters: [{ field: 'marketCap', operator: 'gt', value: '0' }],

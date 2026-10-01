@@ -16749,7 +16749,8 @@ failed fetches, check the base-row cache watermark, add tests, keep the HOT stor
 ## Checklist
 
 - [x] Local DB: 2,432 of 13,775 rows older than the latest successful run (v1–v3), 30 with post-market keys, 0 joined by local metrics.
-- [x] Production: SSH failed (the agent holds no key; proxmox refuses). Measured through the public `/api/scanner` and the provider instead.
+- [x] Production: SSH failed at first (the agent held no key; proxmox refused). Measured through the public `/api/scanner` and the provider instead.
+- [x] Production SQL, read-only, after the user loaded the key: 13,921 rows, 2,566 older than the latest successful run (16:17:45Z), 2,298 with a `stocks/1d` metrics row, 44 with extended-hours keys, 2,452 OTC.
 - [x] Provider: `totalCount` is the full match count whatever `range` asks (11,706 for 20,000 and for 500), so `data.length >= totalCount` proves a complete fetch.
 - [x] Advisor review before coding and after the production finding.
 - [x] Cache watermark: failing test first (`deltaLoads` 1, expected 0), then `fundamentals_count` added to `rowSetWatermark`.
@@ -16759,7 +16760,10 @@ failed fetches, check the base-row cache watermark, add tests, keep the HOT stor
 - [x] Real-Postgres subtest appended to `fundamentals-storage-postgres.test.mts` (after the HOT check).
 - [x] User decision: prune all (over a by-ticker backfill).
 - [x] ARCHITECTURE.md, services/scanner/README.md, data-quality audit comment, verify-procharting scanner feature map.
-- [ ] Commit, push, PR, CI, merge.
+- [x] Read-only adversarial review workflow (4 reviewers, 3 refuters per finding): 6 findings, 1 upheld 3/3, fixed below.
+- [x] `market: ''` on a pruned symbol matched `market is not OTC`: the scanner-core matcher now treats an empty text value as no value. Failing test first in `app/procharts/tests/scanner.test.mts`.
+- [x] Scan cache test strengthened so its row assertion alone catches the patch bug (checked by reverting the watermark fix).
+- [ ] Commit, push, PR (#569 open), CI, merge.
 - [ ] After deploy: stale count drops to 0 (query below), needs SSH.
 
 ## Review
@@ -16797,6 +16801,22 @@ Checks:
   - Before: 13,775 rows, 2,432 stale.
   - Run: `succeeded`, 11,355 written, 2,426 removed. All 11,355 remaining rows carry the run's single stamp.
   - After rollback: 13,775 rows, 2,432 stale; the DB is unchanged.
+
+Production SQL (read-only, 2026-10-01 after the key was loaded):
+
+- 13,921 rows; 2,566 older than the latest successful run (16:17:45Z).
+  - v1: 1,010 rows, last fetched 2026-09-14; v2: 844 rows, last fetched 2026-09-25.
+  - 2,298 have a `stocks/1d` metrics row; 2,395 have any stocks metrics.
+  - 44 hold extended-hours keys; 2,452 are OTC.
+- Successful runs, last 7 days: 8,907, writing 11,276–11,484 rows. All time, none wrote fewer than 11,123.
+- Failed runs, all time: 434 `fetch failed`, 151 `timeout exceeded when trying to connect`, 77 `This operation was aborted`, 1 `terminated`. All are network or connection errors, so the prune floor and the completeness check only matter for a provider regression that has not happened yet.
+- A delete that fails after a successful upsert marks that run `failed`. Only the coverage block reports the run status (scans judge on symbol count and data age), and the next run prunes.
+
+Adversarial review (read-only workflow; 22 agents):
+
+- Upheld 3/3: a pruned symbol gets `market: ''` (`rows.ts`, `ScannerRow.market` is required), and `matchesScannerFieldFilter` compared `''` as a value, so `market is not OTC` matched about 2,000 pruned OTC names. Fixed in `packages/scanner-core/src/query.ts`; the app's scanner tests (57), MCP scanner (11) and export (17) pass.
+- Rejected 0/3: a backward DB clock step deleting the table; a missing raw-vs-normalized completeness test; the README timeout default (pre-existing).
+- Rejected 0/3 and 1/3: the scan test's row assertion being vacuous. It was weak: the inclusive delta bound re-read AAPL, so only `deltaLoads` caught the bug. Strengthened anyway.
 
 Post-deploy check (read-only, on the VM):
 
