@@ -16936,3 +16936,29 @@ select count(*) as stale,
 
 Expected: 2,000+ before the deploy, 0 within a minute after it. The scanner logs
 `fundamentals refresh removed N symbols` once.
+
+# Scanner: funds and receipts take their market from the directory (2026-10-01)
+
+## Ask
+
+#569's matcher change, which treats an empty market as no value, also stopped exchange-listed ETFs
+and receipts from matching `Market is not OTC`. The user chose to fill `market` from
+`symbol_directory.exchange`.
+
+## Checklist
+
+- [x] Production counts:
+  - 11,493 of 22,743 stock-group rows have no fundamentals: 6,639 funds, 1,516 DRs, 3,338 in neither table.
+  - `is not OTC` matched 5,353 after #569.
+- [x] Failing test first in `tests/symbol-directory-postgres.test.mts`. It runs the real base-row query on migrations 019, 020 and 022, plus a minimal queue table. On main SPYX (fund) and BLANK (stock, exchange '') got ''.
+- [x] `loadScannerBaseRows`: `coalesce(nullif(fundamentals.market, ''), directory.exchange)`, directory joined for the `stocks` venue only. Delta and full reads project the same.
+- [x] Production `EXPLAIN ANALYZE` (read-only), base-row read: 435–471 ms before, 465–509 ms after (noise).
+- [x] Production projection: 8,157 funds/DRs gain an exchange; 3,336 stay unknown; `is not OTC` ≈ 12,027.
+- [x] ARCHITECTURE.md, rows.ts header, scanner feature map.
+- [ ] Commit, push, PR, CI, merge.
+
+## Review
+
+- Unknown market still matches no market condition (the #569 contract). Only the source of the value changes.
+- No cache stamp added: the 60 s fundamentals refresh moves `max(fetched_at)` and forces a full read, which picks up the directory's 6-hourly changes.
+- Name, currency and sector of funds still come from fundamentals only; not in scope.

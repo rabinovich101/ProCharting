@@ -859,6 +859,19 @@ that exclude OTC. The matcher now treats an empty text value as no value, which 
 `is not` or `contains` condition, the same as an absent sector. A read-only adversarial review
 found this: four reviewers, three refuters per finding, six findings raised, this one upheld 3/3.
 
+That change also dropped funds and depositary receipts from market screens. Fundamentals cover
+`type = stock` only, so in production 11,493 of the 22,743 stock-group rows had no fundamentals:
+6,639 funds, 1,516 receipts and 3,338 symbols in neither table. All of them matched `is not X` by
+accident, and none matched `is NASDAQ`. `loadScannerBaseRows` now reads
+`coalesce(nullif(fundamentals.market, ''), directory.exchange)`. The `symbol_directory` join is
+limited to the `stocks` venue, so an index or crypto symbol cannot pick up a US ticker's exchange.
+On production data that gives 8,157 funds and receipts their exchange (AMEX 2,772, NASDAQ 1,651,
+CBOE 1,645, OTC 1,482, NYSE 605), and `is not OTC` matches about 12,000 rows instead of 5,353. The
+3,336 symbols in neither table keep no market and match no market condition. The join is a hash
+over 19.7k directory rows: the full base-row read measured 435–471 ms before and 465–509 ms after,
+within run-to-run noise. The cache needs no new stamp, because every 60 s fundamentals refresh moves
+`max(fetched_at)` and forces a full read, which picks up the directory's 6-hourly changes.
+
 ## Scanner API database isolation (2026-09-20)
 
 The scanner reserves API connections separately from its background workers while keeping `DB_POOL_MAX` as the total per-process connection budget. With the default six connections, two serve HTTP requests and four serve snapshot/metadata workers and the persistent leadership connection. API-only replicas use the full budget for HTTP. A worker replica needs at least three connections (one API, one leader, one background query). Both pools close during shutdown. Health still checks database schema and worker leadership; slow background work cannot consume its reserved connections.
