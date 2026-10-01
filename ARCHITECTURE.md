@@ -10479,6 +10479,54 @@ a held lock reports `leadership: waiting` and flips to `acquired` within three s
 holder exiting — the deploy's own handover, and the reason the start period is measured against the
 20-second shutdown budget rather than the probe interval.
 
+## A killed scanner leader's lock outlived it (2026-10-01)
+
+The deploy of #569 (Deploy VM run 36896383990, attempt 1) failed with `container scanner-scanner-1
+is unhealthy` and rolled back. The #569 image never ran its workers. It logged `listening` and never
+`acquired worker leadership`, because the outgoing #568 leader's advisory lock was still held:
+
+- The outgoing container took 10.45 s to stop. That is Docker's default 10 s stop timeout and then
+  SIGKILL. The compose file sets no `stop_grace_period`, so the scanner's own 20 s shutdown budget
+  (the figure the section above relies on) never applies under Docker.
+- It was 22 minutes into activation's stale-series sweep (`enqueueStaleSeries`, an `insert ... select`
+  over `market_candles`), which runs on the lock session. `stop()` cannot interrupt activation, so
+  the workers kept running after SIGTERM. Fundamentals run 49443 started 6 s after it and never
+  finished.
+- After the SIGKILL, PostgreSQL kept executing the orphaned statement. A backend notices a dead
+  client only when it next reads the socket, and `client_connection_check_interval` was 0. The
+  statement ended, and the lock was freed, at 17:13:00, 171 s after the kill and past the incoming
+  container's ~115 s healthcheck budget (90 s `start_period`, then 5 retries at 5 s).
+- `pg_stat_statements` since 05:03Z that day: 3 sweeps of 1,493 s, 2,412 s (mean) and 3,581 s, each
+  inserting 0 rows. The shortest, from the #568 leader's start at 16:48:07, ends at exactly 17:13:00.
+
+The deploy history shows this was not new. Since 2026-09-13 there were 23 SIGKILL stops, 5 of them
+followed by a handover over 60 s; none of 40 graceful stops took more than 31.5 s. The #565 deploy on
+2026-09-30 became healthy at 105 s of its ~115 s budget.
+
+The fix is in `leader-lock.ts`. Before queueing in `pg_advisory_lock`, the lock session sets
+`client_connection_check_interval = '2s'` and server TCP keepalives (10 s idle, 5 s interval, 3
+probes). PostgreSQL 14+ then polls the socket during statements and lock waits, so a dead leader's
+backend exits within about 2 s of the FIN and frees the lock. A killed waiter also leaves the queue
+instead of being granted the lock first. All four settings are user-settable. A refusal logs a
+warning and does not cost leadership, since the check is a safeguard, not a precondition.
+
+`tests/database-pools.test.mts` proves it against PostgreSQL 15 (CI's `SCANNER_API_POOL_TEST_DATABASE_URL`).
+The test runs `pg_sleep(60)` on the lock session and destroys the client socket, which is what a
+SIGKILL does. Without the settings the lock was still held 6.1 s later; with them it is free.
+
+Still open:
+
+- The sweep takes 25–60 minutes to insert nothing.
+- `stop()` still cannot interrupt activation, so an outgoing leader mid-sweep keeps working until
+  Docker kills it.
+- This fix protects only handovers whose outgoing container already runs it. Until then, check that
+  the leader's lock session is idle before a deploy:
+
+  ```sql
+  select a.state, left(a.query, 60) from pg_locks l join pg_stat_activity a using (pid)
+   where l.locktype = 'advisory' and l.classid = 1347568456 and l.objid = 1396919890 and l.granted;
+  ```
+
 ## An S/R Vol filter opens on the chart's own zones (2026-09-17)
 
 The two S/R Vol distance filters screened one fixed level set while the chart drew whatever its

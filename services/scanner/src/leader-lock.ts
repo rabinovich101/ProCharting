@@ -10,6 +10,13 @@ const LOCK_SQL = 'select pg_advisory_lock($1::integer, $2::integer)';
 const UNLOCK_SQL =
   'select pg_advisory_unlock($1::integer, $2::integer) as unlocked';
 const HEARTBEAT_SQL = 'select 1';
+// PostgreSQL notices a dead client only when it next reads the socket. A statement running on this
+// session -- activation's stale-series sweep, which has taken 25-60 minutes -- keeps executing after
+// the leader is killed and keeps this session's lock until it ends, which on 2026-10-01 held the
+// lock past the incoming container's healthcheck budget. The check polls the socket every 2s during
+// statements and lock waits; the keepalives catch a peer that vanished without a FIN.
+const DEAD_CLIENT_CHECK_SQL = `set client_connection_check_interval = '2s';
+  set tcp_keepalives_idle = 10; set tcp_keepalives_interval = 5; set tcp_keepalives_count = 3`;
 
 class ScannerLeaderHeartbeatTimeoutError extends Error {
   constructor(timeoutMs: number) {
@@ -130,6 +137,15 @@ export class ScannerWorkerLeader {
       }
 
       client.once('error', onClientError);
+      try {
+        await Promise.race([client.query(DEAD_CLIENT_CHECK_SQL), connectionLost]);
+      } catch (error) {
+        // A safeguard, not a precondition: without it a killed leader frees the lock only once its
+        // in-flight statement ends. A lost connection fails the lock query below as before.
+        if (!connectionFailed && !this.stopping) {
+          console.warn('[scanner] could not enable dead-client checks on the worker lock session:', error);
+        }
+      }
       await Promise.race([client.query(LOCK_SQL, [...lockKeys]), connectionLost]);
       if (this.stopping) return;
       this.acquired = true;

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import pg from 'pg';
 import { closeHttpServer } from '../../graceful-shutdown.ts';
 import { createScannerDatabasePools } from '../src/database-pools.ts';
+import { ScannerWorkerLeader, type AdvisoryLockClient } from '../src/leader-lock.ts';
 import { createServer, type ServerOptions } from '../src/server.ts';
 
 const databaseUrl = process.env.SCANNER_API_POOL_TEST_DATABASE_URL;
@@ -182,6 +183,77 @@ test(
         public.scanner_fundamentals, public.scanner_refresh_queue,
         public.market_candles, public.market_series_revisions`);
       await fixture.end();
+    }
+  },
+);
+
+// On 2026-10-01 a deploy SIGKILLed the leader 25 minutes into its stale-series sweep, which runs on
+// the lock session. PostgreSQL kept executing the orphaned statement and held the worker lock for
+// ~3 minutes, past the incoming container's healthcheck budget. Destroying the socket is what the
+// kernel does to a killed process's connections: it sends FIN, and nothing reads it mid-statement.
+test(
+  'the worker lock is freed within seconds when its holder dies mid-statement',
+  { skip: !databaseUrl, timeout: 30_000 },
+  async () => {
+    const lockKeys = [0x54455354, 0x4c4f434b] as const;
+    const observer = new pg.Client({ connectionString: databaseUrl });
+    const pools = createScannerDatabasePools(databaseUrl!, 3, true);
+    let lockClient: AdvisoryLockClient | null = null;
+    const leader = new ScannerWorkerLeader({
+      connect: () => pools.background.connect(),
+      lockKeys,
+      onLeadershipStart: async (_signal, client) => {
+        lockClient = client;
+        await client.query('select pg_sleep(60)').catch(() => {});
+      },
+      onLeadershipEnd: () => {},
+    });
+    await observer.connect();
+    const running = leader.start().catch(() => {});
+    try {
+      // Keyed on this leader's own backend, so a session another run left behind cannot pass.
+      const sleeping = async (): Promise<boolean> => {
+        const pid = (lockClient as unknown as { processID?: number } | null)?.processID;
+        if (pid === undefined) return false;
+        const result = await observer.query(
+          `select count(*)::int as total from pg_stat_activity activity
+             join pg_locks lock on lock.pid = activity.pid
+            where activity.pid = $3 and lock.locktype = 'advisory' and lock.classid = $1
+              and lock.objid = $2 and lock.granted and activity.query = 'select pg_sleep(60)'`,
+          [lockKeys[0], lockKeys[1], pid],
+        );
+        return result.rows[0].total === 1;
+      };
+      for (let attempt = 0; !(await sleeping()); attempt += 1) {
+        assert.ok(attempt < 200, 'the leader never started its statement on the lock session');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
+      const socket = (lockClient as unknown as { connection: { stream: { destroy(): void } } })
+        .connection.stream;
+      socket.destroy();
+      const killedAt = Date.now();
+
+      let freed = false;
+      while (!freed && Date.now() - killedAt < 6_000) {
+        freed = (
+          await observer.query('select pg_try_advisory_lock($1::integer, $2::integer) as locked', [
+            lockKeys[0],
+            lockKeys[1],
+          ])
+        ).rows[0].locked === true;
+        if (!freed) await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      assert.ok(freed, `the dead leader still held the lock ${Date.now() - killedAt}ms after it died`);
+      await observer.query('select pg_advisory_unlock($1::integer, $2::integer)', [
+        lockKeys[0],
+        lockKeys[1],
+      ]);
+    } finally {
+      await leader.stop().catch(() => {});
+      await running;
+      await pools.close();
+      await observer.end();
     }
   },
 );
