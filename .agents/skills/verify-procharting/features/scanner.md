@@ -9,6 +9,8 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-candlestick`: search all 44 candlestick patterns, choose an interval and match any selected pattern.
 - `scanner-sector`: tick several of the 21 sectors in one Sector chip and match any of them.
 - `scanner-fundamental-fields`: per-share, earnings yield, float, volume change and cash-flow filters.
+- `scanner-extended-hours`: the 17 pre- and post-market filters and TradingView's Extended hours
+  column set.
 - `scanner-strategies`: screen stocks by a Community strategy's buy or sell marker.
 - `scanner-vwap`: screen price against an anchored VWAP or its bands with the chart study's
   Anchor Period, Bands Calculation Mode and multiplier.
@@ -207,11 +209,48 @@ Earnings yield %, Book value / Revenue / Free cash flow per share, and the five 
   `FUNDAMENTAL_COLUMNS`, so it runs at production row width.
 - **Live parity:** run the local scanner service (see [data-quality operations](data-quality.md)
   and `services/scanner/scripts/local-env.sh`), let one fundamentals refresh land at
-  `tradingview-fundamentals-v3`, then compare `POST /scan` rows and filter result sets with
+  `tradingview-fundamentals-v3` or later (v4 since 2026-10-01), then compare `POST /scan` rows and filter result sets with
   `america/scan` for the same symbols. For the derived fields, compare against TradingView's
   `change_from_open_abs[1]` / `volume_change[1]` when the lake's last bar is the previous session.
   Yahoo volumes differ slightly from TradingView's, so volume change % can differ in the second
   decimal.
+
+## Extended hours
+
+`scanner-extended-hours`: `Add filter` → `Extended hours · Stocks 17`, and the `Extended hours`
+table tab. Thirteen price filters joined the four shipped ones on 2026-10-01: Pre-market price,
+open, high, low, change, change from open, change from open % and gap %, and Post-market price,
+open, high, low and change.
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner-extended-hours.spec.ts --trace on`.
+  - **Fixture.** Mocked rows carry real `america/scan` pre-market values from 2026-10-01 14:22Z
+    (AAPL, NVDA, MSFT, Ford, PLTR). JPM has no extended-hours data. NVDA has illustrative
+    post-market values, because the live post-market columns were null at capture. Rows go
+    through the real field-filter evaluator.
+  - **Catalog.** The group heading and all 13 TradingView names (exact match), the `USD` / `%`
+    units, and no compact hint.
+  - **Presets.** Pre-market gap % and Pre-market change % open on the twelve Change % bands.
+  - **Missing is not zero.** These cases fail if a missing value reads as 0:
+    - the Pre-market gap % `0% to 5%` band includes 0, yet keeps only NVDA and PLTR, so JPM drops;
+    - Post-market price less than 1000 keeps only NVDA.
+
+    Gap % less than 0 (AAPL, MSFT, Ford) cannot tell a missing value from 0.
+  - **Table.** The Extended hours tab has exactly TradingView's 13 headers in order (Symbol,
+    Pre-mkt price, Pre-mkt chg %, Pre-mkt gap %, Pre-mkt vol, Price, Chg %, Gap %, Vol, Vol chg %,
+    Post-mkt price, Post-mkt chg %, Post-mkt vol), with "—" where a stock has no value.
+- **Unit:** `test:scanner` checks that all 13 fields get the numeric operators (no compile-time
+  check covers `SCANNER_NUMERIC_FILTER_FIELDS`) and that a missing gap is not read as 0.
+  `test:scanner-export` checks that the view exports all 14 columns, Name included, in the table's
+  formats and under the PDF cap.
+- **Service:** `tradingview.test.mts` maps real AAPL values. `rows.test.mts` pushes every
+  `premarket_*` / `postmarket_*` column through the normalizer and `loadScannerBaseRows`, so a prop
+  missing from either hand-kept list fails.
+- **Live parity:** start the local scanner as in the section above and wait for a run at
+  `tradingview-fundamentals-v4` in `scanner_fundamentals_runs`. Then compare `POST /scan` with
+  `america/scan` fetched at the same moment. Pre-market values are frozen from the open, so the
+  comparison is exact during the session. On 2026-10-01: 424 of 424 values equal, and every filter
+  and sort result set equal. Post-market columns are null for every stock during the regular
+  session (on TradingView too), so check post-market only between 16:00 and 20:00 ET.
 
 ## VWAP
 

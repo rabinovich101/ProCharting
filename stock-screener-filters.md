@@ -8,16 +8,16 @@ against the supplied recording, TradingView's official catalog, and the merged
 [implementation (#498)](https://github.com/rabinovich101/ProCharting/pull/498).
 Other sections retain their earlier reference scope; this update is not a full catalog audit.
 
-## ProCharting status (2026-09-26)
+## ProCharting status (2026-10-01)
 
 This file describes TradingView. ProCharting's coverage is tracked in
 [`tradingview-stock-screener-gap.md`](tradingview-stock-screener-gap.md), which counts against
-TradingView's live **+ Add filter** dialog: **96 of 261 filters**.
+TradingView's live **+ Add filter** dialog: **109 of 261 filters**.
 
 | TradingView category | Have | Missing |
 |---|---:|---:|
 | Security info | 12 | 13 |
-| Market data (regular + extended hours) | 24 | 16 |
+| Market data (regular + extended hours) | 37 | 3 |
 | Technicals | 21 | 18 |
 | Financials (income statement, cash flow, balance sheet) | 9 | 38 |
 | Valuation | 10 | 14 |
@@ -25,8 +25,9 @@ TradingView's live **+ Add filter** dialog: **96 of 261 filters**.
 | Margins | 13 | 56 |
 | Dividends | 3 | 5 |
 
-145 of the 165 missing filters are columns the scanner could fetch from TradingView on its
-existing 60s request; 16 are technicals it must compute from its own candles. See the gap doc's
+132 of the 152 missing filters are columns the scanner could fetch from TradingView on its
+existing 60s request; 16 must be computed from its own candles (15 technicals and Relative volume
+at time). See the gap doc's
 *The gap today* for the full split and *Ready to build next* for verified next steps.
 
 Some rows in this file are not TradingView filters: ISIN, Issuer, Symbol/Name/Description (that
@@ -149,6 +150,52 @@ Price, volume, liquidity, risk, and session metrics.
 - Post-market price  
 - Post-market change (abs / %)  
 - Post-market volume  
+
+#### Extended hours — verified 2026-10-01
+
+TradingView has 17 extended-hours filters, all under Market data. Names are the Add filter titles
+from its screener bundle (`tableColumnTitleMap` and the English i18n chunk); preset bands come from
+its `filter-presets-stock-merged` data. TradingView has no post-market gap and no post-market
+change from open.
+
+| TradingView filter | API column | Unit | Presets | ProCharting field |
+|---|---|---|---|---|
+| Pre-market price | `premarket_close` | price | — | `premarketPrice` |
+| Pre-market open | `premarket_open` | price | — | `premarketOpen` |
+| Pre-market high | `premarket_high` | price | — | `premarketHigh` |
+| Pre-market low | `premarket_low` | price | — | `premarketLow` |
+| Pre-market change % | `premarket_change` | % | Change % bands | `premarketChangePercent` |
+| Pre-market change | `premarket_change_abs` | price | — | `premarketChange` |
+| Pre-market change from open % | `premarket_change_from_open` | % | Change % bands | `premarketChangeFromOpenPercent` |
+| Pre-market change from open | `premarket_change_from_open_abs` | price | — | `premarketChangeFromOpen` |
+| Pre-market gap % | `premarket_gap` | % | Change % bands | `premarketGapPercent` |
+| Pre-market volume | `premarket_volume` | volume | — | `premarketVolume` |
+| Post-market price | `postmarket_close` | price | — | `postmarketPrice` |
+| Post-market open | `postmarket_open` | price | — | `postmarketOpen` |
+| Post-market high | `postmarket_high` | price | — | `postmarketHigh` |
+| Post-market low | `postmarket_low` | price | — | `postmarketLow` |
+| Post-market change % | `postmarket_change` | % | Change % bands | `postmarketChangePercent` |
+| Post-market change | `postmarket_change_abs` | price | — | `postmarketChange` |
+| Post-market volume | `postmarket_volume` | volume | — | `postmarketVolume` |
+
+"Change % bands" are the twelve Change % presets, Exceptional up (above 30%) to Extreme down
+(below −30%). TradingView's price-like chips also offer crosses and comparisons against another
+extended-hours field; ProCharting's take a number only.
+
+On `america/scan` at 10:19–10:22 ET the pre-market columns were filled for 3,315 of 11,669 stocks
+and frozen from the open. Every post-market column was null for every stock. TradingView's own
+Extended hours view showed "—" in those cells. The pre-market base is the last session's close:
+`close[1]`, or `close` for a stock with no print yet that day. Against that base, change, change %
+and gap % agree to 1e-13.
+
+**ProCharting:** all 17 are filterable and sortable. `FUNDAMENTALS_SOURCE_VERSION` is
+`tradingview-fundamentals-v4`; no `SCANNER_ALGO_VERSION` bump. The Extended hours column set is
+TradingView's 13 columns in its order with its short titles. The seven extended-hours fields in it
+show and export. The other ten (pre- and post-market open, high, low and change, and pre-market
+change from open in price and %) are filter-only. On a live local scan all 424
+pre-market values (53 stocks × 8 fields) equalled `america/scan` at the same moment. Filter result
+sets and the sort by gap % matched too. Across the stored universe, 26,168 populated values matched
+and no value was wrong.
 
 ### Risk / stats
 
@@ -569,8 +616,8 @@ ProCharting has no gallery yet. Against shipped fields:
 - **Approximate:**
   - High dividend: TradingView sorts by forward yield; ours is TTM.
   - Highest revenue and Highest net income: our values are fiscal-year.
+- **Has its field, not re-checked:** Pre-market gappers (`premarketGapPercent` since 2026-10-01).
 - **Blocked on a missing field:**
-  - Pre-market gappers: needs `premarket_gap`.
   - Highest cash: needs the balance sheet.
   - The two per-employee screens: need the per-employee family.
 - **Not checked:** Penny stocks (sorted by price, ascending) and Pink sheet stocks (sorted by
