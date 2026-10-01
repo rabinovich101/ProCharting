@@ -62,6 +62,9 @@ export const config = {
   fundamentalsTimeoutMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_TIMEOUT_MS, 15_000),
   // A snapshot older than this is reported to callers as a warning rather than served silently.
   fundamentalsStaleMs: intFromEnv(process.env.SCANNER_FUNDAMENTALS_STALE_MS, 15 * 60_000),
+  // A refresh smaller than this does not prune, even when the provider reports it complete. About
+  // 11.3k US stocks are written per refresh, so this only trips on a provider-side collapse.
+  fundamentalsMinPruneRows: intFromEnv(process.env.SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS, 5_000),
 
   symbolDirectoryWorkerEnabled: process.env.SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED?.trim() !== '0',
   // A listing directory changes by the hour at most -- new tickers, renames, delistings. Refreshing

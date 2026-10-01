@@ -408,8 +408,18 @@ Run the existing Auto Trend Line and S/R Vol browser cases, including custom set
 The fundamentals storage regression uses `SCANNER_FUNDAMENTALS_TEST_DATABASE_URL`
 pointing at an empty disposable database. It applies the real install and upgrade
 migrations, checks replay, and exercises full-table refreshes while preserving
-per-symbol freshness, including provider omissions. The symbol primary key is the
+per-symbol freshness, including provider omissions. Its last subtest runs
+`refreshFundamentals` against the real table: a page short of the provider's `totalCount`
+keeps an omitted symbol, and a complete one deletes it. The symbol primary key is the
 only fundamentals index; fillfactor 50 reserves room for one replacement generation.
+After a deploy, rows older than the latest successful run should drop to 0 within a minute:
+`select count(*) from public.scanner_fundamentals where fetched_at < (select max(started_at)
+from public.scanner_fundamentals_runs where status = 'succeeded')`. A non-zero count that
+persists means the prune keeps being skipped; the scanner logs a line only when a run removes
+symbols.
+A pruned symbol keeps its scanner row with `market: ''`. No market condition (`is`, `is not`,
+`contains`) matches it; `app/procharts/tests/scanner.test.mts` checks this, and a `Market is not
+OTC` screen must not grow after the prune.
 Production recovery additionally needs real scan timings and disk/database evidence;
 mocked scanner rows cannot prove database contention cleared. In a disposable browser,
 wait for completed scan responses before asserting rows: skeleton rows also use `tbody tr`.

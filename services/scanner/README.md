@@ -110,6 +110,12 @@ previous snapshot keeps serving, and the scan boundary reports its age. Clearing
 letting the error reach the scan would turn a provider blip into an empty scanner, which is a far
 worse answer than slightly older fundamentals.
 
+A symbol the provider stops returning (delisted, renamed, or an inactive OTC name the screener scan
+omits) is deleted by the next complete refresh, so its last extended-hours quote or valuation cannot keep matching filters. The
+delete runs only after a successful upsert whose payload held the provider's whole `totalCount`
+and at least `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` rows; it removes rows whose `fetched_at` is
+older than the run's database-clock start.
+
 `strict: true` — the export and MCP paths — refuses anything an interactive scan would only warn
 about. An export that quietly dropped a condition would look complete and be wrong.
 
@@ -132,6 +138,7 @@ about. An export that quietly dropped a condition would look complete and be wro
 | `SCANNER_FUNDAMENTALS_REFRESH_MS` | `60000` | matches the app's previous 60-second cache |
 | `SCANNER_FUNDAMENTALS_TIMEOUT_MS` | `30000` | |
 | `SCANNER_FUNDAMENTALS_STALE_MS` | `900000` | age at which a scan warns |
+| `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` | `5000` | below this a refresh does not delete symbols the provider stopped returning |
 | `SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED` | `1` | `0` stops refreshing the searchable symbol directory |
 | `SCANNER_SYMBOL_DIRECTORY_REFRESH_MS` | `21600000` | a listing directory changes by the hour at most |
 | `SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS` | `30000` | |

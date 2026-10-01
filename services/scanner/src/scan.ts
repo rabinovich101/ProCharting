@@ -223,7 +223,14 @@ const readWatermark = async (
   );
   const row = (result.rows[0] ?? {}) as Record<string, unknown>;
   const stamp = (value: unknown): string => (value === null || value === undefined ? '-' : String(value));
-  const rowSetWatermark = [row.fundamentals_watermark, row.refresh_watermark, row.refresh_count]
+  // The fundamentals count is here, not only in `count`: the refresh's prune deletes rows without
+  // moving `max(fetched_at)`, and the delta patch compares this stamp and the metrics count alone.
+  const rowSetWatermark = [
+    row.fundamentals_watermark,
+    row.fundamentals_count,
+    row.refresh_watermark,
+    row.refresh_count,
+  ]
     .map(stamp)
     .join('|');
   return {

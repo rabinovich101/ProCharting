@@ -243,7 +243,18 @@ export const normalizeFundamentalsPayload = (payload: unknown): FundamentalsRow[
   return Array.from(rows.values());
 };
 
-export const fetchFundamentals = async (timeoutMs: number): Promise<FundamentalsRow[]> => {
+export interface FundamentalsFetch {
+  rows: FundamentalsRow[];
+  /**
+   * The provider returned every row its filter matched. Its `totalCount` is the full match count
+   * whatever `range` asked for, so a capped or cut-short page reads as incomplete. Measured on the
+   * raw rows: normalization drops duplicate and malformed tickers, which is not truncation. A
+   * payload without the count is incomplete, so the prune never runs on an unproven fetch.
+   */
+  complete: boolean;
+}
+
+export const fetchFundamentals = async (timeoutMs: number): Promise<FundamentalsFetch> => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -265,7 +276,14 @@ export const fetchFundamentals = async (timeoutMs: number): Promise<Fundamentals
     if (!response.ok) {
       throw new Error(`The fundamentals provider returned HTTP ${response.status}.`);
     }
-    return normalizeFundamentalsPayload((await response.json()));
+    const payload: unknown = await response.json();
+    const rows = normalizeFundamentalsPayload(payload);
+    const complete =
+      isRecord(payload) &&
+      Array.isArray(payload.data) &&
+      typeof payload.totalCount === 'number' &&
+      payload.data.length >= payload.totalCount;
+    return { rows, complete };
   } finally {
     clearTimeout(timeout);
   }

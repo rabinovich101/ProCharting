@@ -4255,6 +4255,9 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
     const normalizedRow = rowValue.toLocaleLowerCase();
     const normalizedValue = filter.value.trim().toLocaleLowerCase();
     if (!normalizedValue) return true;
+    // An empty text is no value: the scanner service maps a stock with no fundamentals row to
+    // `market: ''`. It must not match `is not OTC` any more than an absent sector would.
+    if (!normalizedRow) return false;
     if (filter.operator === 'is') return normalizedRow === normalizedValue;
     if (filter.operator === 'isNot') return normalizedRow !== normalizedValue;
     if (filter.operator === 'contains') return normalizedRow.includes(normalizedValue);

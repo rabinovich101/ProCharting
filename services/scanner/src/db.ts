@@ -677,15 +677,27 @@ export interface FundamentalsRow {
   values: Record<string, number>;
 }
 
+/**
+ * A started run, carrying the database clock reading that began it. `startedAt` is the prune's
+ * cutoff, for the reason `SymbolDirectoryRun` gives: `fetched_at` is the database's `now()`, so an
+ * app-clock cutoff would put two clocks on either side of the predicate.
+ */
+export interface FundamentalsRun {
+  id: number;
+  startedAt: Date;
+}
+
 export const startFundamentalsRun = async (
   db: DbQueryExecutor,
   sourceVersion: string,
-): Promise<number> => {
+): Promise<FundamentalsRun> => {
   const result = await db.query(
-    `insert into public.scanner_fundamentals_runs (source_version) values ($1) returning id`,
+    `insert into public.scanner_fundamentals_runs (source_version) values ($1)
+     returning id, started_at`,
     [sourceVersion],
   );
-  return Number((result.rows[0] as { id: number }).id);
+  const row = result.rows[0] as { id: number; started_at: Date | string };
+  return { id: Number(row.id), startedAt: new Date(row.started_at) };
 };
 
 export const finishFundamentalsRun = async (
@@ -748,6 +760,26 @@ export const upsertFundamentals = async (
       rows.map((r) => JSON.stringify(r.values)),
       sourceVersion,
     ],
+  );
+  return result.rowCount ?? 0;
+};
+
+/**
+ * A symbol the provider stopped returning (delisted, renamed, or an inactive OTC name the screener
+ * scan omits) has to leave the snapshot, or its last `values` -- extended-hours quotes included -- keep matching filters for as
+ * long as it has metrics. The refresh is a full snapshot and the upsert restamps every row it
+ * writes, so after a complete one anything older than the run's start is gone upstream. That holds
+ * whatever `source_version` a row carries, so the version needs no clause of its own.
+ *
+ * `fetchedBefore` must be a database clock reading -- take it from `startFundamentalsRun`.
+ */
+export const deleteStaleFundamentalsRows = async (
+  db: DbQueryExecutor,
+  fetchedBefore: Date,
+): Promise<number> => {
+  const result = await db.query(
+    `delete from public.scanner_fundamentals where fetched_at < $1`,
+    [fetchedBefore],
   );
   return result.rowCount ?? 0;
 };

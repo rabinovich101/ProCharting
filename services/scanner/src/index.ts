@@ -47,6 +47,7 @@ const snapshotWorker = new SnapshotWorker(databases.background, {
 const fundamentalsWorker = new FundamentalsWorker(databases.background, {
   refreshMs: config.fundamentalsRefreshMs,
   timeoutMs: config.fundamentalsTimeoutMs,
+  minPruneRows: config.fundamentalsMinPruneRows,
 });
 
 const symbolDirectoryWorker = new SymbolDirectoryWorker(databases.background, {

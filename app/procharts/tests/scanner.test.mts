@@ -2637,6 +2637,22 @@ assert.deepEqual(
   ['AAPL'],
 );
 
+// The scanner service maps a stock with no fundamentals row to `market: ''`. It has no market, so
+// no market condition matches it -- `is not OTC` included -- the same as an absent sector.
+const unclassifiedRows: ScannerRow[] = [rows[0]!, { ...rows[0]!, id: 'STOCK:NOFUND', symbol: 'NOFUND', market: '' }];
+for (const operator of ['is', 'isNot', 'contains'] as const) {
+  const marketFilter = parseScannerSearchParams(
+    new URLSearchParams({
+      filters: JSON.stringify([{ field: 'market', operator, value: operator === 'is' ? 'NASDAQ' : 'OTC' }]),
+    }),
+  );
+  assert.deepEqual(
+    applyScannerQuery(unclassifiedRows, marketFilter).rows.map((row) => row.symbol),
+    operator === 'contains' ? [] : ['AAPL'],
+    `market ${operator}`,
+  );
+}
+
 const timedEarningsRows: ScannerRow[] = [
   { ...rows[0]!, earningsNextDate: Date.parse('2026-08-10T20:30:00Z') },
   { ...rows[2]!, earningsNextDate: Date.parse('2026-08-11T12:00:00Z') },

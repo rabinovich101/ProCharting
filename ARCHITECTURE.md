@@ -800,6 +800,65 @@ over a minute. The local PostgreSQL regression measured 79–87% less WAL with t
 layout, including a workload where every market-cap value changes. Recovery evidence
 and operational checks are in `docs/verification/scanner-recovery.md`.
 
+## Scanner fundamentals prune (2026-10-01)
+
+`upsertFundamentals` is the only writer of `scanner_fundamentals`, and before this change nothing
+deleted a row. A symbol the provider stopped returning kept its last `values` indefinitely,
+including extended-hours quotes, and kept matching filters as long as it still had
+`scanner_metrics` rows (`loadScannerBaseRows` left-joins fundamentals onto metrics).
+
+Measured on 2026-10-01:
+
+- Local database: 2,432 of 13,775 rows predated the latest successful run, 30 of them still
+  holding post-market keys.
+- Production SQL (read-only): 13,921 rows. 2,566 were older than the latest successful run, and
+  2,298 of those had a `stocks/1d` metrics row, so they surfaced in scans. 44 held extended-hours
+  keys and 2,452 were OTC. Successful runs in the previous 7 days wrote 11,276–11,484 rows. No
+  successful run since the first one on 2026-08-24 wrote fewer than 11,123, and all 663 failed runs
+  were network or connection errors.
+- Production, through the public `/api/scanner`: 2,069 of the 12,985 scanner rows that carry a
+  market cap had symbols missing from that day's `type = stock` scan. 1,974 of them had a metrics
+  bar after 2026-09-21, and 38 still carried non-zero extended-hours values.
+- What those 2,069 are: 2,016 are OTC. Asked by `exchange:ticker`, TradingView returned 1,934 as
+  `stock` but only 3 as `active_symbol`. 47 of the 53 exchange-listed ones (DOMO, LEG, HLX, CRNX
+  and others) were not returned at all.
+
+So most of what the prune removes is inactive OTC names that the screener scan omits. The symbol
+directory's `type in (stock, fund, dr)` scan omits them too (1 of 1,230 checked), so its 6-hourly
+prune already drops them from search. The rest are delistings and renames. Their scanner rows stay,
+without fundamentals, and the fundamentals universe matches TradingView's screener. Refreshing them
+by ticker was the alternative, rejected: one more provider request per minute to keep fundamentals
+for names TradingView's own screener does not list. Two fetches four minutes apart returned the same
+11,706 rows, so membership turns over by the day rather than the minute.
+
+`refreshFundamentals` now runs `deleteStaleFundamentalsRows` after a successful upsert. The
+statement is `delete ... where fetched_at < $1`, and the cutoff is the run's `started_at` as
+returned by `startFundamentalsRun`. That is the database clock, for the same reason as the symbol
+directory prune: the upsert stamps `fetched_at` with `now()`. The prune runs only when both
+conditions hold:
+
+- The fetch is complete. `fetchFundamentals` compares the raw `data.length` with the provider's
+  `totalCount`, which reports the full match count whatever `range` asked for: 11,706 matches for
+  both a 20,000 and a 500 range. A cut-short page, a universe that outgrew the 20,000 range, or a
+  payload without the count all skip the prune.
+- At least `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` rows were written (default 5,000; about 11.3k are
+  written per refresh). This stops a provider-side collapse that reports itself complete.
+
+A failed or empty fetch never reaches the prune: `normalizeFundamentalsPayload` throws on zero
+stock rows before anything is written. The delete has no `source_version` clause, because after a
+complete upsert every live row carries a later `fetched_at` whatever its version. Workers run only
+under the advisory-lock leader, so only one process writes this table at a time. The first complete
+run after a deploy removes the whole backlog of rows from older versions. The upsert and the delete
+are two statements; the cache section below covers the scan that lands between them. The worker
+logs only refreshes that removed something, since it runs every minute.
+
+A pruned symbol keeps its metrics row, and `rows.ts` maps its missing `market` to `''` because
+`ScannerRow.market` is required. `matchesScannerFieldFilter` (scanner-core) compared that `''` as a
+value, so `market is not OTC` matched it. Pruning would have moved about 2,000 OTC names into scans
+that exclude OTC. The matcher now treats an empty text value as no value, which matches no `is`,
+`is not` or `contains` condition, the same as an absent sector. A read-only adversarial review
+found this: four reviewers, three refuters per finding, six findings raised, this one upheld 3/3.
+
 ## Scanner API database isolation (2026-09-20)
 
 The scanner reserves API connections separately from its background workers while keeping `DB_POOL_MAX` as the total per-process connection budget. With the default six connections, two serve HTTP requests and four serve snapshot/metadata workers and the persistent leadership connection. API-only replicas use the full budget for HTTP. A worker replica needs at least three connections (one API, one leader, one background query). Both pools close during shutdown. Health still checks database schema and worker leadership; slow background work cannot consume its reserved connections.
@@ -3992,7 +4051,10 @@ transaction timestamp, so an exclusive bound would drop a row written in the sam
 that set the stamp. The patch falls back to a full read whenever the merged set cannot be *proved*
 equal to the snapshot -- when the fundamentals or queue stamp moved (those rewrite what a joined row
 says without touching `metrics.updated_at`), when the delta comes back empty, or when the row count
-disagrees. A count smaller than the held set is a delete, which no `updated_at` read can ever
+disagrees. The fundamentals stamp carries the fundamentals row count as well as `max(fetched_at)`:
+the refresh's prune deletes rows without moving the timestamp. Without the count, a scan cached
+between the upsert and the delete, followed by any metrics write, was patched instead of re-read,
+and the deleted rows' fundamentals stayed attached to their symbols until the next refresh. A count smaller than the held set is a delete, which no `updated_at` read can ever
 reveal; that case is caught before any query is issued, since a merge can only add or replace.
 `upgrading` is carried as a set of symbols rather than a count, because a delta sees only part of
 the universe and the figure has to describe all of it.

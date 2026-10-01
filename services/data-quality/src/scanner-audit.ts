@@ -262,8 +262,9 @@ export const auditScannerReadiness = async (
     if (page.rows.length < batchSize) break;
   }
 
-  // Retired symbols retain their last known fundamentals. Audit current listings that the
-  // fundamentals provider covers; directory-only instruments such as ETFs need no fundamentals.
+  // A complete fundamentals refresh deletes symbols the provider stopped returning, but a short or
+  // failed one keeps them. Audit current listings that the fundamentals provider covers;
+  // directory-only instruments such as ETFs need no fundamentals.
   const fundamentals = await db.query(
     `select count(*)::int as total,
        count(*) filter (where fundamentals.fetched_at < clock_timestamp()

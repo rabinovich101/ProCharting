@@ -277,6 +277,7 @@ test('fundamentals worker stop interrupts its refresh interval', async () => {
   const worker = new FundamentalsWorker(db as never, {
     refreshMs: LONG_SLEEP_MS,
     timeoutMs: 1_000,
+    minPruneRows: 1,
   });
 
   try {
