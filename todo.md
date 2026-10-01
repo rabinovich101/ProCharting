@@ -16792,7 +16792,11 @@ Checks:
 - scanner `npm test` with all eight Postgres suites on a throwaway `postgres:15-alpine`: 444 tests, 443 pass, 1 skip (the S/R Vol registry suite, needs another env var), 0 fail.
 - HOT ratio subtest green.
 - `npm run build` (tsc) clean.
-- No browser change, so no Playwright run: the scanner UI renders whatever `/scan` returns, and the change is in the service's background worker and cache identity.
+- No browser change, so no Playwright run: the scanner UI renders whatever `/scan` returns, and the change is in the service's background worker and cache identity. The verify-procharting skill says a web check does not prove scanner-service behavior.
+- Live run against the local Supabase DB: `refreshFundamentals` with the real provider, on a `pg.Client` inside `BEGIN … ROLLBACK`, connected through `services/scanner/scripts/local-env.sh`.
+  - Before: 13,775 rows, 2,432 stale.
+  - Run: `succeeded`, 11,355 written, 2,426 removed. All 11,355 remaining rows carry the run's single stamp.
+  - After rollback: 13,775 rows, 2,432 stale; the DB is unchanged.
 
 Post-deploy check (read-only, on the VM):
 
