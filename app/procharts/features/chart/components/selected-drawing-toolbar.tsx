@@ -193,7 +193,7 @@ interface SelectedDrawingToolbarProps {
  * line style, text, visibility, templates, alert, lock, more) plus the settings
  * dialog behind it. Owns no state — the open menu, the settings tab and the
  * status line all live in `ChartWorkspace` so the chart's dirty gate still sees a
- * parent render (see ARCHITECTURE.md "Chart Render Loop Contract").
+ * parent render (see docs/architecture/chart-canvas.md "Chart Render Loop Contract").
  */
 export function SelectedDrawingToolbar({
   paneIndex,

@@ -35,8 +35,8 @@ const getArrowStep = (key: string): -1 | 0 | 1 => {
  *
  * Owns React state for the Price | Total choice only. The choice changes nothing but these tiles --
  * no chart pixels, nothing persisted -- so rendering alone cannot leave the chart's dirty gate stale
- * (ARCHITECTURE.md "Chart Render Loop Contract"). The caller keys it by symbol, which is what resets
- * the choice to Price on every symbol change.
+ * (docs/architecture/chart-canvas.md "Chart Render Loop Contract"). The caller keys it by symbol,
+ * which is what resets the choice to Price on every symbol change.
  */
 export function SymbolPerformance({ performance }: { performance: AssetPerformance }) {
   const titleId = useId();

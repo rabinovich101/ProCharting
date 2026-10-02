@@ -181,7 +181,7 @@ packages/webgl/            # WebGL2 renderer
 packages/webgpu/           # WebGPU renderer
 infra/supabase/            # Docker-only Supabase helper boundary
 infra/kubernetes/          # Production Kustomize package and operations runbook
-ARCHITECTURE.md            # Architecture notes
+ARCHITECTURE.md            # Architecture index; topic files in docs/architecture/
 ```
 
 ## MCP Server (AI Market Tools)

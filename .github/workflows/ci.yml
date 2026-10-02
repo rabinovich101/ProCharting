@@ -684,8 +684,8 @@ jobs:
     # They run inside Playwright's own image rather than after `playwright install
     # --with-deps`, because that installer shells out to `sudo apt-get` and the `gha`
     # account this runner executes as deliberately has no sudo grant (see the runner
-    # isolation section of ARCHITECTURE.md). The image carries the browsers and their
-    # system libraries already, and its tag is the exact @playwright/test version in
+    # isolation section of docs/architecture/deploy-and-infra.md). The image carries the
+    # browsers and their system libraries already, and its tag is the exact @playwright/test version in
     # app/mobile/package.json -- a mismatch there is what makes a browser download at
     # run time -- pinned by manifest-list digest the way every `uses:` here is pinned.
     #
