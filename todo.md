@@ -16937,6 +16937,47 @@ select count(*) as stale,
 Expected: 2,000+ before the deploy, 0 within a minute after it. The scanner logs
 `fundamentals refresh removed N symbols` once.
 
+# Scanner worker lock outlived a killed leader; #569 deploy (2026-10-01)
+
+## Ask
+
+The #569 deploy (Deploy VM run 36896383990) failed with `container scanner-scanner-1 is unhealthy`
+and rolled back to #568. Continue: get #569 deployed and fix what failed.
+
+## Checklist
+
+- [x] Timeline from the run log and production (read-only).
+  - The old #568 container took 10.45 s to stop, i.e. Docker's 10 s timeout and then SIGKILL.
+  - The new container never logged `acquired worker leadership` and was unhealthy at 115.5 s.
+  - The rollback container became leader at 17:13:00.
+- [x] #569's code never ran in production. No fundamentals run came from it; run 49443 (old container, started 6 s after SIGTERM) never finished.
+- [x] Read-only investigation workflow (7 agents: deploy history, shutdown path, lock lifetime, design, 3 skeptics). Root cause upheld, no refutation.
+- [x] Measured: `pg_stat_statements` shows the stale-series sweep (on the lock session) ran 1,493 / 2,412 (mean) / 3,581 s, inserting 0 rows. 16:48:07 + 1,493 s = 17:13:00, the moment the lock freed.
+- [x] Lock session idle (`select 1` heartbeat), user approved the re-run → attempt 2 succeeded.
+  - Old container stopped in 0.39 s.
+  - New leader 26 ms after `listening`, healthy in 8 s.
+  - `fundamentals refresh removed 2520 symbols`.
+- [x] Post-deploy: 11,421 rows, 0 stale, 0 stale with metrics; every refresh since writes 11,421.
+- [x] Fix (user chose the dead-client check): `leader-lock.ts` sets `client_connection_check_interval = '2s'` and TCP keepalives on the lock session before `pg_advisory_lock`. A refusal only warns.
+- [x] Real-Postgres test in `tests/database-pools.test.mts`: destroy the lock socket mid `pg_sleep(60)`. Without the SET the lock was held 6.1 s later; with it, free. Unit tests for the order and the non-fatal refusal; lock-wait fakes answer the SET at once.
+- [x] ARCHITECTURE.md section, compose comment (it claimed a 20 s graceful handover Docker never allows).
+- [ ] Commit, push, PR, CI, merge.
+- [ ] ETFs/DRs lost `Market is not OTC` matches with #569's matcher change (see Review).
+
+## Review
+
+- Root cause: the outgoing leader was mid stale-series sweep on the lock session.
+  - `stop()` cannot interrupt activation, so the workers ran on until SIGKILL.
+  - The compose file has no `stop_grace_period`, so the app's 20 s shutdown never applies.
+  - After the kill PostgreSQL kept executing the orphaned `insert ... select` (`client_connection_check_interval` = 0) and held the session lock until it ended, 171 s later, past the ~115 s healthcheck budget.
+- Deploy history since 09-13: 23 SIGKILL stops, 5 followed by a handover over 60 s; none of 40 graceful stops took more than 31.5 s. #565 (09-30) was healthy at 105 s of ~115 s.
+- Still open:
+  - the sweep takes 25–60 min to insert nothing;
+  - `stop()` cannot cancel activation;
+  - the first deploy of this fix is still exposed, so check that the leader's lock session is idle first (query in ARCHITECTURE.md).
+- Side effect of #569 found after deploy. 11,493 of 22,743 stocks-group rows have no fundamentals: 6,639 funds, 1,516 DRs, ~3,338 not in the directory. They carry `market: ''`, which the #569 matcher now treats as no value, so roughly 6,700 exchange-listed funds/DRs no longer match `market is not OTC`. They used to match by accident. `symbol_directory.exchange` knows their exchange.
+- Checks: scanner `npm test` with all eight Postgres suites on `postgres:15-alpine`: 450 tests, 449 pass, 1 skip (S/R Vol registry, env), 0 fail. `npm run build` clean; `docker compose config` parses.
+
 # Scanner: funds and receipts take their market from the directory (2026-10-01)
 
 ## Ask

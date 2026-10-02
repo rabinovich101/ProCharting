@@ -54,10 +54,14 @@ class FakeClient extends EventEmitter {
 const asAdvisoryClient = (client: FakeClient): AdvisoryLockClient =>
   client as unknown as AdvisoryLockClient;
 
+/** The session settings sent before the lock; answered at once so a fake's events mean the lock. */
+const isSessionSetup = (text: string): boolean => text.includes('client_connection_check_interval');
+
 test('a duplicate scanner worker waits for the session lock and takes over after release', async () => {
   const events: string[] = [];
   const secondGrant = deferred<QueryResult>();
   const firstClient = new FakeClient(async (text) => {
+    if (isSessionSetup(text)) return { rows: [] };
     if (text.includes('pg_advisory_unlock')) {
       events.push('unlock:first');
       secondGrant.resolve({ rows: [] });
@@ -67,6 +71,7 @@ test('a duplicate scanner worker waits for the session lock and takes over after
     return { rows: [] };
   });
   const secondClient = new FakeClient(async (text) => {
+    if (isSessionSetup(text)) return { rows: [] };
     if (text.includes('pg_advisory_unlock')) {
       events.push('unlock:second');
       return { rows: [{ unlocked: true }] };
@@ -112,11 +117,69 @@ test('a duplicate scanner worker waits for the session lock and takes over after
   assert.deepEqual(secondClient.releases, [false]);
 });
 
+test('the lock session enables dead-client checks before it queues for the lock', async () => {
+  const texts: string[] = [];
+  let started = false;
+  const client = new FakeClient(async (text) => {
+    texts.push(text);
+    return text.includes('pg_advisory_unlock') ? { rows: [{ unlocked: true }] } : { rows: [] };
+  });
+  const leader = new ScannerWorkerLeader({
+    connect: async () => asAdvisoryClient(client),
+    onLeadershipStart: () => {
+      started = true;
+    },
+    onLeadershipEnd: () => {},
+  });
+
+  const running = leader.start();
+  await waitFor(() => started);
+  await leader.stop();
+  await running;
+  // Before the lock, so a waiter killed in the queue also leaves it instead of being granted first.
+  assert.match(texts[0] ?? '', /set client_connection_check_interval = '2s'/);
+  assert.match(texts[0] ?? '', /set tcp_keepalives_idle = 10/);
+  assert.match(texts[1] ?? '', /pg_advisory_lock\(/);
+});
+
+test('a lock session that refuses the dead-client checks still takes leadership', async () => {
+  const warn = console.warn;
+  const warnings: unknown[][] = [];
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args);
+  };
+  try {
+    let started = false;
+    const client = new FakeClient(async (text) => {
+      if (text.includes('client_connection_check_interval')) {
+        throw new Error('unrecognized configuration parameter');
+      }
+      return text.includes('pg_advisory_unlock') ? { rows: [{ unlocked: true }] } : { rows: [] };
+    });
+    const leader = new ScannerWorkerLeader({
+      connect: async () => asAdvisoryClient(client),
+      onLeadershipStart: () => {
+        started = true;
+      },
+      onLeadershipEnd: () => {},
+    });
+
+    const running = leader.start();
+    await waitFor(() => started);
+    await leader.stop();
+    await running;
+    assert.equal(warnings.length, 1, 'the refusal is reported once');
+    assert.deepEqual(client.releases, [false], 'and the lock is released normally');
+  } finally {
+    console.warn = warn;
+  }
+});
+
 test('shutdown destroys a session still blocked on advisory-lock acquisition', async () => {
   const pending = deferred<QueryResult>();
   let leadershipStarted = false;
   const client = new FakeClient(
-    async () => pending.promise,
+    async (text) => (isSessionSetup(text) ? { rows: [] } : pending.promise),
     (destroy) => {
       if (destroy) pending.reject(new Error('connection destroyed'));
     },
