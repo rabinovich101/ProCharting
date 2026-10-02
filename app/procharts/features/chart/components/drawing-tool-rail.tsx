@@ -105,7 +105,7 @@ interface DrawingToolRailProps {
  * group buttons and their menus, Measure, the rail's own zoom in/out, and the magnet mode
  * control. Sets no state of its own — every setter arrives as a prop, so a click here still
  * re-renders `ChartWorkspace` and trips the render loop's "any render marks dirty" catch-all.
- * See ARCHITECTURE.md §"Chart Render Loop Contract".
+ * See docs/architecture/chart-canvas.md §"Chart Render Loop Contract".
  */
 export function DrawingToolRail({
   drawingToolsRef,

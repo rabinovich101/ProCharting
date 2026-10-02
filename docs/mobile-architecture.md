@@ -87,8 +87,9 @@ saved-watchlist contracts and stays separate from fetched quote state.
 Account watchlists share the website database through the pure saved-watchlists
 contract and owner-scoped reads. The website migrates its legacy browser library
 once; mobile loads only the authenticated account document and refreshes on
-foreground, manual refresh and a 15-second active interval. See ARCHITECTURE.md
-for migration and account-isolation details. Watchlist membership editing (adding a searched symbol), Explore, Community, push
+foreground, manual refresh and a 15-second active interval. See
+[architecture/mobile.md](architecture/mobile.md#saved-watchlists-publicuser_watchlists) for
+migration and account-isolation details. Watchlist membership editing (adding a searched symbol), Explore, Community, push
 notifications and store distribution remain future integration steps.
 Local iPhone development signing uses the Personal Team in the ignored
 generated iOS project. Sorting and native tab selection remain local presentation preferences.

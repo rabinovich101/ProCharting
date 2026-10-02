@@ -343,6 +343,7 @@ The relay then carries `tailState` **beside** `state` on its `status` event -- n
 third `state` token, which would recolour the toolbar feed dot and move alert gating -- and
 the chart's instrument legend lights its `Stale` chip once a pane's feed has stopped
 vouching for it for a delivery grace while its newest bar's interval has closed
-(`ARCHITECTURE.md` -> "Pane freshness"). The two open items above are unchanged: a delisted
-symbol is still indistinguishable from a dark one on the wire (the chip separates them by
+(`docs/architecture/quotes-and-symbols.md` -> "Pane freshness"). The two open items above are
+unchanged: a delisted symbol is still indistinguishable from a dark one on the wire (the chip
+separates them by
 the tail's own age and goes dark after seven days), and alerts still evaluate on a dark tail.

@@ -7,7 +7,7 @@ fundamentals refresh rewrote every row every minute (1.55M updates since 08:35 U
 dead row versions were not reclaimed fast enough. The scanner's watermark query reads this heap on
 every scan, so it averaged 4.6 s, with a 151 s maximum when cold.
 
-The change-only refresh (ARCHITECTURE.md, "Scanner fundamentals change-only writes") stops the
+The change-only refresh ([scanner-engine.md, Fundamentals](../architecture/scanner-engine.md#fundamentals)) stops the
 rewrites of unchanged rows. It does not shrink the file. Plain `VACUUM` marks the space reusable
 but keeps the pages, and a sequential scan still reads all of them. Only a table rewrite returns the
 space: `VACUUM FULL` (blocking, proven here on 2026-09-21) or `pg_repack` (mostly online, only if

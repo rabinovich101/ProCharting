@@ -83,7 +83,7 @@ Only now touch app code. Rules:
 ### 7 · Sync & ship
 If implementation forced a change (a padding, a mix percentage), **back-port it
 to DESIGN.md + tokens.css + the gallery page first**, then commit. The system
-and the app must never drift. Update `ARCHITECTURE.md` if structure changed.
+and the app must never drift. Update the matching `docs/architecture/` file if structure changed.
 Commit, push, clean temp screenshots.
 
 ## Rules for AI sessions (read this first)

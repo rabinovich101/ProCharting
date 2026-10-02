@@ -28,7 +28,7 @@ interface IconToolMenuProps {
  * The Icons flyout on the drawing rail: the emoji / stickers / icons picker. State stays in
  * `ChartWorkspace` and `setActiveIconToolTab` arrives as a prop, so switching tabs still
  * re-renders the workspace and the render loop's "any render marks dirty" catch-all keeps
- * firing. See ARCHITECTURE.md §"Chart Render Loop Contract".
+ * firing. See docs/architecture/chart-canvas.md §"Chart Render Loop Contract".
  */
 export function IconToolMenu({
   theme,
