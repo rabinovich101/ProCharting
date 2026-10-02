@@ -981,3 +981,14 @@ Two deploys (runs 36985853665, 36988064919) failed `gate_scanner_scan`. Gate sca
 - [ ] The app maps the engine's 429 to a 502. Consider passing it through as 429/503 with `Retry-After`.
 - [ ] Cold-start cost: every fundamentals refresh moves the row-set watermark and forces a full base-row read.
 - [ ] Add a verify-procharting scanner feature-map note for the admission and abandon behaviour. It was not written in this task.
+
+# Supabase browser fallback docblock names only non-production (2026-10-02)
+
+The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrowserClient.ts` said the Docker evaluation image and the e2e harness use the build-time `NEXT_PUBLIC_*` fallback. The code skips the fallback when `NODE_ENV` is `production`. The Docker image (`Dockerfile:50`) and CI's e2e run (`E2E_NEXT_SERVER=production`, `next start`) are production builds, and their URL comes from `PROCHARTS_PUBLIC_ORIGIN`.
+
+- [x] Rewrite the docblock: the fallback applies only outside production (`next dev`); production builds return null without the server-published config.
+- [x] Commit, push, PR.
+
+## Review
+- Comment-only change. No code, behaviour or architecture changed, so no verify-procharting run, feature-map update or ARCHITECTURE.md edit.
+- The wording matches "Browser auth boundary" in `docs/architecture/accounts-and-auth.md` on PR #575's branch. That file is not on main yet.
