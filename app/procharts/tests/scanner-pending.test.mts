@@ -77,6 +77,32 @@ test('scanner route preserves pending status and serves rows only after completi
   assert.deepEqual((await completed.json()).rows, []);
 });
 
+test('the scanner route stops the engine request when its own client leaves', async () => {
+  // The engine holds an admission slot for every open scan, so a request nobody waits for any
+  // more must be closed, not left to run to the app's 20s abort.
+  const engineFetch = globalThis.fetch;
+  let engineSignal: AbortSignal | undefined;
+  globalThis.fetch = ((_input, init) => {
+    engineSignal = init?.signal ?? undefined;
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    });
+  }) as typeof fetch;
+  try {
+    const client = new AbortController();
+    const answered = GET(
+      new Request('https://app.example.test/api/scanner?assets=stocks', { signal: client.signal }),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(engineSignal?.aborted, false, 'the engine request is open while the client waits');
+    client.abort();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(engineSignal?.aborted, true, 'the engine request closed with the client');
+    await answered;
+  } finally {
+    globalThis.fetch = engineFetch;
+  }
+});
 
 test('candlestick scans disclose crypto-only coverage and strict exports reject it', async () => {
   const filters = [{ field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'] }];

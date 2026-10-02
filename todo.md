@@ -919,3 +919,113 @@ and receipts from matching `Market is not OTC`. The user chose to fill `market` 
 - Unknown market still matches no market condition (the #569 contract). Only the source of the value changes.
 - No cache stamp added: the 60 s fundamentals refresh moves `max(fetched_at)` and forces a full read, which picks up the directory's 6-hourly changes.
 - Name, currency and sector of funds still come from fundamentals only; not in scope.
+
+# A failed OAuth redirect breaks later sign-ins in the tab (2026-10-02)
+
+## Ask
+
+Production 2026-10-02 08:41Z: a Google `/auth/v1/callback` timed out (504) during Postgres crash
+recovery, the retry got `invalid_grant`, and GoTrue sent the browser to
+`/?error=server_error&error_code=unexpected_failure&error_description=...&symbol=STOCK:HON`. The
+next three sign-ins sent that URL as `redirect_to`; each callback returned 302, the browser never
+requested `/auth/v1/user`, and the user stayed signed out.
+
+## Checklist
+
+- [x] Root cause in auth-js 2.114: `parseParametersFromURL` lets the query override the fragment,
+  and `_getSessionFromURL` throws `AuthImplicitGrantRedirectError` on any `error*` key, so the
+  `#access_token=...` session is discarded. `AuthDialog` built `redirectTo` from `location.search`.
+- [x] GoTrue `redirectErrors` (supabase/auth `internal/api/external.go`) writes the error to the
+  query and repeats it as the whole fragment with an `sb` marker.
+- [x] Other `redirectTo` builders: `resetPasswordForEmail` and both `emailRedirectTo` use fixed
+  paths on `origin`; the native app returns through `/auth/mobile-callback`. Not affected.
+- [x] E2E first (`email-auth.spec.ts` › OAuth sign-in), run on unfixed code: failed, the landing
+  URL was `?error=...&symbol=ETHUSDT#access_token=...` with no `GET /auth/v1/user`.
+- [x] `buildOAuthReturnUrl` in `features/auth/lib/oauth-redirect.ts`, used by `AuthDialog`: e2e
+  green with the URL still dirty at click time.
+- [x] `useSupabaseAuthUser` removes the keys from the address bar after `getSession()`
+  (`stripOAuthError`), with the e2e address-bar assertion added.
+- [x] `tests/oauth-redirect.test.mts` in `test:auth-middleware`.
+- [x] ARCHITECTURE.md auth paragraph; verify-procharting `features/auth.md` and README row.
+- [ ] Commit, push, PR, CI, merge.
+- [ ] On production, sign in with Google from a URL carrying the error query and fragment.
+- [ ] A failed OAuth callback still shows the user no message (out of scope here).
+
+## Review
+
+- `buildOAuthReturnUrl` returns the old string unchanged when no error key is present; only a URL
+  that had one is re-serialized (`STOCK:HON` becomes `STOCK%3AHON`, which the app reads the same).
+- The address-bar cleanup passes `window.history.state`, as the chart's `?symbol=` sync does.
+- It also lets analytics start: `GoogleAnalytics` stays off while any callback key is in the URL.
+- Checks:
+  - `test:auth-middleware` 22/22; `tsc -p app/procharts/tsconfig.json` clean.
+  - `email-auth`, `deep-link-symbol` and `native-oauth-callback` specs all pass.
+  - `signed-out-auth` has 10 failures. All 10 also fail on parent `12bed9fb` and match the
+    2026-09-26 baseline names.
+- Not verified:
+  - The `/scanner` and `/backtester` account-gate entry points were not driven. They use the
+    same `AuthDialog` and the same guard hook as `/`.
+  - CI's web e2e step runs only `pane-stale.spec.ts`, so in CI only `tests/oauth-redirect.test.mts`
+    guards this fix. The new e2e test runs locally.
+
+# Scanner: abandoned scans release their slot; the gate names busy refusals (2026-10-02)
+
+Two deploys (runs 36985853665, 36988064919) failed `gate_scanner_scan`. Gate scans abandoned at the app's 20 s abort kept engine slots through a 254 s cold base-row read, until the engine answered 429 to every scan.
+
+- [x] App route passes `request.signal` to `executeScannerQuery` (`app/api/scanner/route.ts`).
+- [x] Engine aborts a scan when its response closes early (`services/scanner/src/server.ts`). The slot is still released only in `finally`.
+- [x] `waitUnlessAborted` detaches a waiter from the shared base-row reload and the custom-extremes read without cancelling them. `runScan` stops at stage boundaries.
+- [x] `probe_scanner_scan` reads the status and body without `curl -f`. Busy (429, or a 502 with the busy message) is exit 3 and is counted separately in the verdict.
+- [x] Tests: two in `services/scanner/tests/server.test.mts`, one in `app/procharts/tests/scanner-pending.test.mts`, and the stub modes `scanner_busy`, `scanner_busy_429` and `scanner_slot_leak` in `deploy-vm.test.sh`. Every new test fails on the old code.
+
+## Review
+- Scanner suite 428 pass / 0 fail / 11 skipped. `tsc` is clean. `deploy-vm.test.sh` passes. `scanner-pending` passes 5/5.
+- No `statement_timeout` was added: a pool-wide one would kill the shared 254 s cold read (docs/architecture/scanner-engine.md, "Admission and abandoned scans").
+
+## Open items
+- [ ] A `statement_timeout` scoped to a scan's own queries (a dedicated client with `set local`), leaving the shared reads untimed.
+- [ ] The app maps the engine's 429 to a 502. Consider passing it through as 429/503 with `Retry-After`.
+- [ ] Cold-start cost: every fundamentals refresh moves the row-set watermark and forces a full base-row read.
+- [ ] Add a verify-procharting scanner feature-map note for the admission and abandon behaviour. It was not written in this task.
+
+# ARCHITECTURE.md: an index plus docs/architecture topic files (2026-10-02)
+
+## Ask
+
+ARCHITECTURE.md is 10,694 lines. Make it shorter.
+
+## Checklist
+
+- [x] Map every line of the old file to one of 18 topic files (no line unassigned or doubled).
+- [x] Write each topic file from its line ranges: current state only, conflicts settled against the
+  code; two READ-ONLY checkers per file (coverage, accuracy), then a fixer.
+- [x] Cross-file consistency pass: 24 findings (3 code contradictions, duplicated facts, history
+  wording), all applied.
+- [x] Replace ARCHITECTURE.md with a 137-line index and a rule against dated sections.
+- [x] Repoint citers: five chart component comments, session-volume-profile.spec.ts, ci.yml,
+  README.md, design/WORKFLOW.md, six docs, todo.md Open items.
+- [x] Port what #573 and #574 added to the old file into accounts-and-auth.md, scanner-engine.md and
+  deploy-and-infra.md.
+
+## Review
+
+- ARCHITECTURE.md: 10,694 lines / 809 KB -> 137 lines. docs/architecture/: 18 files, 6,751
+  lines / 503 KB. Dropped on purpose: dated changelog sections, incident write-ups, one-off
+  measurements, superseded models, template-era roadmap text. Old file:
+  `git show a4969942:ARCHITECTURE.md`.
+- Wrong claims corrected while splitting, among others: the product chart does not use
+  `@procharting/core` (it paints its own Canvas2D); there is no browser candle cache; the app's
+  stock snapshot envelope does reach Redis (the lake service does not); the browser Supabase config
+  has no build-time fallback in production; guests never see the watchlist.
+- Kept heading names other files cite: "Chart Render Loop Contract", "Painters", "GitHub Actions
+  runner isolation", "Runner placement", "Pane freshness", "Market breadth symbols", "Custom
+  ProScript Indicators", "Admission and abandoned scans". Migrations 034 and 036 still say
+  ARCHITECTURE.md; they are hashed by supabase.sh, so they were left alone.
+- Closed: data_quality in the documented ci.yml outputs; the ARCHITECTURE.md half of the stale doc
+  text item.
+- Checks: 137 relative links and anchors across the index and topic files resolve; code and YAML
+  edits are comment lines only. Docs-only change, so there is no browser behaviour to verify.
+- Not done: CLAUDE.md:12 / AGENTS.md:12 still say "update ARCHITECTURE.md"; adding "or the matching
+  docs/architecture file" needs the user's permission. The docblock at
+  app/procharts/features/auth/lib/supabaseBrowserClient.ts:52 still claims the Docker image and e2e
+  use the build-time Supabase fallback.

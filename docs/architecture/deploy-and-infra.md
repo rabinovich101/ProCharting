@@ -214,8 +214,13 @@ must:
   measures scan cost. Over the 12 s `PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS` it reports slow; over
   the 20 s `PROCHARTS_SCANNER_PROBE_CEILING_SECONDS` (= the app's `SCANNER_TIMEOUT_MS` in
   `app/procharts/lib/scanner-service.ts`), refused, 202 or malformed it reports errored. It names
-  which because a slow engine would have worked on a quiet one; `validate_scanner_probe_config`
-  keeps the budget below the ceiling. 18 tries 10 s apart (`PROCHARTS_SCANNER_PROBE_*`), because
+  which because a slow engine would have worked on a quiet one. A third answer, busy (HTTP 429, or
+  the app's 502 carrying the engine's `The scanner is busy` message), is counted apart from both;
+  every verdict names the busy count, and a run of only busy answers gets its own verdict (see
+  [scanner-engine.md](scanner-engine.md#admission-and-abandoned-scans)). The probe does not use
+  `curl -f`, which discards 4xx/5xx bodies: each failed attempt prints its status and a one-line
+  body excerpt, and a curl timeout is reported as no answer inside the ceiling.
+  `validate_scanner_probe_config` keeps the budget below the ceiling. 18 tries 10 s apart (`PROCHARTS_SCANNER_PROBE_*`), because
   algo-version rebuilds and the deploy's own restarts brown scans out for minutes; only a slot that
   never serves one good scan is refused. It stays out of the public probe, which re-runs on every
   cutover attempt and after the drain. A refusal leaves the old slot serving, but the deploy fails,

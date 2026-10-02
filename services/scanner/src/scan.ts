@@ -56,6 +56,7 @@ import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './inte
 import { refineScannerRows, type RefineCoverage } from './refine.ts';
 import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './price-extremes.ts';
 import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
+import { waitUnlessAborted } from './wait-unless-aborted.ts';
 import {
   claimProScriptSweep,
   enqueueProScriptSweep,
@@ -110,6 +111,11 @@ export interface ScanOptions {
   proscriptSettingsTtlMs: number;
   /** How long a claimed study sweep suppresses the next claim for the same study. */
   proscriptSweepRetryMs: number;
+  /**
+   * Aborts when the caller is gone. The scan then stops before its next query and stops waiting on
+   * shared reads, so it gives up its admission slot without cancelling work other scans still need.
+   */
+  signal?: AbortSignal;
 }
 
 export interface ScanCoverage {
@@ -366,16 +372,21 @@ const loadBaseRowsCached = async (
   db: Db,
   venue: Venue,
   strict: boolean,
+  signal?: AbortSignal,
 ): Promise<BaseRowsCacheEntry> => {
   const key = `${venue}|${SCANNER_ALGO_VERSION}`;
   const interval = SCANNER_TIMEFRAME_TO_INTERVAL['1D'] ?? '1d';
   const current = await readWatermark(db, venue, interval);
+  signal?.throwIfAborted();
   const cached = baseRowsCache.get(key);
   if (cached && cached.watermark === current.watermark && cached.count === current.count) {
     return cached;
   }
-  // Nothing to fall back on -- the first scan after a start has to wait for the read.
-  if (!cached) return refreshBaseRows(db, venue, key, current);
+  // Nothing to fall back on -- the first scan after a start has to wait for the read. That wait is
+  // the one an abandoned scan used to sit in for the whole read (254s cold on 2026-10-02) while
+  // holding its admission slot, so a caller that leaves stops waiting; the read runs on for the
+  // scans still waiting and for the cache.
+  if (!cached) return waitUnlessAborted(refreshBaseRows(db, venue, key, current), signal);
   // Only the metrics stamp may be answered from rows read before it moved. A fundamentals refresh,
   // a deletion or a queue change decides which rows exist and whether the set is complete, and
   // reporting those from an older read is the defect the cache identity was widened to prevent.
@@ -385,7 +396,7 @@ const loadBaseRowsCached = async (
     void refreshBaseRows(db, venue, key, current, cached);
     return cached;
   }
-  return refreshBaseRows(db, venue, key, current, cached);
+  return waitUnlessAborted(refreshBaseRows(db, venue, key, current, cached), signal);
 };
 
 /** Only for tests and for a deliberate operator reset; a scan never needs to clear its own cache. */
@@ -808,7 +819,8 @@ export const runScan = async (
   }
 
   const warnings: string[] = [];
-  const base = await loadBaseRowsCached(db, options.venue, options.strict === true);
+  const signal = options.signal;
+  const base = await loadBaseRowsCached(db, options.venue, options.strict === true, signal);
   if (base.rows.length === 0) {
     throw new ScanUnavailableError(
       'The scanner snapshot is empty. The market-data lake has no settled candles for this venue yet.',
@@ -875,6 +887,7 @@ export const runScan = async (
     collectScannerProScriptSignalRequests(query.fieldFilters),
     options,
   );
+  signal?.throwIfAborted();
   // Anchored VWAPs and their standard deviations are ordinary snapshot keys, but newer than the
   // bare `VWAP`: a row the version rebuild has not reached yet carries none of them. Their marker is
   // read beside them so such a row reads as "not calculated yet" rather than as a non-match.
@@ -913,6 +926,7 @@ export const runScan = async (
     SCANNER_ALGO_VERSION,
     options.maintainedIntervals,
   );
+  signal?.throwIfAborted();
   if (technicals.unsupported.length > 0) {
     const message = `The scanner snapshot does not maintain ${technicals.unsupported.join(', ')}. Choose a timeframe the snapshot covers.`;
     // A condition whose values are missing silently matches nothing, which reads as "no results"
@@ -922,6 +936,7 @@ export const runScan = async (
   }
 
   const freshness = await selectFundamentalsFreshness(db);
+  signal?.throwIfAborted();
   if (freshness.symbols === 0) {
     const message =
       'Fundamental and classification data has never been loaded, so those filters and columns are empty.';
@@ -1081,6 +1096,7 @@ export const runScan = async (
     options.trendlineSweepRetryMs,
     { missing: trendline.pending, candidates: trendline.candidates },
   );
+  signal?.throwIfAborted();
   const trendlineCoverage: RefineCoverage = {
     candidates: trendline.candidates,
     evaluated: trendline.candidates - trendline.pending,
@@ -1141,6 +1157,7 @@ export const runScan = async (
     options.volumeZoneSweepRetryMs,
     { missing: zonePending, candidates: zoneCandidates.length },
   );
+  signal?.throwIfAborted();
   const volumeZoneCoverage: RefineCoverage = {
     candidates: zoneCandidates.length,
     evaluated: zoneCandidates.length - zonePending,
@@ -1172,6 +1189,7 @@ export const runScan = async (
     options.proscriptSweepRetryMs,
     { missing: proscript.pending, candidates: proscript.candidates },
   );
+  signal?.throwIfAborted();
   const proscriptCoverage: RefineCoverage = {
     candidates: proscript.candidates,
     evaluated: proscript.candidates - proscript.pending,
@@ -1241,6 +1259,7 @@ export const runScan = async (
     venue: options.venue,
     maintainedIntervals: options.maintainedIntervals,
     concurrency: options.refineConcurrency,
+    signal,
   });
   if (options.strict && !extremes.coverage.complete) {
     throw new ScanUnavailableError(extremes.warnings.join(' '));
@@ -1263,6 +1282,7 @@ export const runScan = async (
     }),
   });
   warnings.push(...refined.warnings);
+  signal?.throwIfAborted();
 
   const result = applyScannerQuery(
     refined.rows,

@@ -233,7 +233,9 @@ are cached per venue and re-read only when the watermark moves.
   state. Every 60 s fundamentals refresh forces a full read, which also picks up `symbol_directory`
   changes, so the directory join needs no stamp.
 - If only the metrics stamp moved, scans may use held rows for `BASE_ROWS_MAX_STALE_MS` (60 s)
-  while one re-read runs that every other scan shares. Fundamentals, queue or count changes
+  while one re-read runs that every other scan shares (a scan whose client leaves stops waiting on
+  it without cancelling it; see [Admission and abandoned scans](#admission-and-abandoned-scans)).
+  Fundamentals, queue or count changes
   invalidate at once. A `strict` scan never gets held rows. Reason: during a version rebuild the
   worker rewrites `scanner_metrics` continuously, and a full ~13k-row read per scan can exceed the
   app's 20 s `SCANNER_TIMEOUT_MS` (502 from `/api/scanner`).
@@ -248,6 +250,44 @@ are cached per venue and re-read only when the watermark moves.
   sees part of the universe.
 - Open todo.md items measure the patch saving on production-shaped rows, check the 60 s window at
   production size, and track rebuild brownouts from `rowSetWatermark` moves.
+
+## Admission and abandoned scans
+
+`POST /scan` admits at most `SCANNER_SCAN_MAX_IN_FLIGHT` (16) scans at once and answers the rest
+429 `The scanner is busy. Try again shortly.` with `retry-after: 2`. The app reports that refusal as
+a 502 carrying the engine's message, because `executeScannerQuery` gives a scan whose every venue
+failed the default 502 status.
+
+A slot belongs to a scan whose client is still connected:
+
+- The app route passes `request.signal` to `executeScannerQuery`; `lib/scanner-service.ts` closes
+  the engine request at its own 20 s `SCANNER_TIMEOUT_MS` abort.
+- `server.ts` aborts the scan's `ScanOptions.signal` when the response closes before it finished.
+  It listens on `res`, not `request`, because a request's `'close'` fires once its body is read.
+- A scan waiting on a shared read stops waiting through `waitUnlessAborted`
+  (`wait-unless-aborted.ts`): the base-row reload (`refreshBaseRows`) and the custom-extremes read
+  (`cachedCustomExtremeValues`). The read keeps running for the other waiters and fills the cache.
+- A scan inside its own query cannot withdraw it. It keeps the slot until that query returns, then
+  stops at the next `signal.throwIfAborted()` stage boundary in `runScan`.
+- The slot is released only in `handleScan`'s `finally`, never twice; the engine logs
+  `scan abandoned by its client after <n>ms; slot released`.
+- The custom-SNR shared calculation is not detached, because `pendingAfterMs` already answers 202
+  after 8 s.
+- Without this, scans the app abandoned at 20 s held their slots through a cold base-row read (254 s
+  after a VM reset) until the engine refused everything. `services/scanner/tests/server.test.mts`
+  reproduces it with real `fetch` aborts.
+
+The request path has no `statement_timeout`:
+
+- The API pool runs the shared base-row read, which can take minutes cold. A pool-level timeout
+  short enough to bound a slot would kill that read on every attempt, so a cold engine would never
+  warm.
+- With the workers off, `background === api` (`database-pools.ts`), so it would also reach the
+  snapshot worker, and it would kill refine's shared candle reads.
+- A timeout scoped to a scan's own queries needs a dedicated client with `set local
+  statement_timeout`, as the lake's breadth kernel does; that is an open item in `todo.md`. The wait
+  for a pool connection is bounded by `connectionTimeoutMillis` (10 s), which surfaces as a 500 that
+  the app reports as a 502.
 
 ## Refresh queue and snapshot worker
 

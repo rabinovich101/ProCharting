@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { getSupabaseBrowserClient } from '../lib/supabaseBrowserClient';
 import { AUTH_OAUTH_PROVIDERS, type AuthMode, type AuthOAuthProvider } from '../lib/authProviders';
+import { buildOAuthReturnUrl } from '../lib/oauth-redirect';
 import {
   EMAIL_CONFIRMATION_PATH,
   isEmailConfirmationRequiredError,
@@ -249,7 +250,7 @@ export function AuthDialog({
 
     try {
       onTrackingIntent?.('sign_in');
-      const returnUrl = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+      const returnUrl = buildOAuthReturnUrl(window.location.href);
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: { redirectTo: returnUrl },

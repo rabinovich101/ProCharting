@@ -81,6 +81,13 @@ tables:
 
 - `features/auth/components/AuthDialog.tsx` offers email/password plus Google and GitHub
   (`signInWithOAuth`). One session lifecycle, so every gate observes one `SIGNED_IN` event.
+- The OAuth `redirectTo` is the current page minus `error`, `error_code` and `error_description`
+  (`buildOAuthReturnUrl` in `features/auth/lib/oauth-redirect.ts`). GoTrue returns a failed callback
+  with those keys in the query and again as the whole fragment, and auth-js lets the query override
+  the fragment, so a later successful callback to a URL still carrying them would lose its session.
+  `useSupabaseAuthUser`, which the root-layout `EmailConfirmationGuard` runs on every page a sign-in
+  can return to, also strips them from the address bar (`stripOAuthError`) once `getSession()` has
+  settled. A failed OAuth callback still shows the user no message.
 - Login accepts legacy passwords. Signup and reset use `features/auth/lib/passwordSecurity.ts`:
   15 characters minimum, 72 UTF-8 bytes maximum (bcrypt input limit), contextual/common-term,
   variety, repetition and sequence checks. The generator uses Web Crypto rejection sampling and a
