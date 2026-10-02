@@ -956,3 +956,8 @@ requested `/auth/v1/user`, and the user stayed signed out.
   - `email-auth`, `deep-link-symbol` and `native-oauth-callback` specs all pass.
   - `signed-out-auth` has 10 failures. All 10 also fail on parent `12bed9fb` and match the
     2026-09-26 baseline names.
+- Not verified:
+  - The `/scanner` and `/backtester` account-gate entry points were not driven. They use the
+    same `AuthDialog` and the same guard hook as `/`.
+  - CI's web e2e step runs only `pane-stale.spec.ts`, so in CI only `tests/oauth-redirect.test.mts`
+    guards this fix. The new e2e test runs locally.
