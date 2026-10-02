@@ -456,7 +456,8 @@ TradingView's screener backend is unpublished. The matching catalog and publishe
 rules do not guarantee identical live results across feeds, adjustments, sessions, and
 available history. The exact catalog and sources are in
 [`docs/tradingview-candlestick-reference.md`](docs/tradingview-candlestick-reference.md);
-the implementation is documented in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+the implementation is documented in
+[`docs/architecture/scanner-fields.md`](docs/architecture/scanner-fields.md#candlestick-patterns).
 
 > **Not TradingView filters:** On-Balance Volume, Accumulation/Distribution, Volume Oscillator,
 > Chaikin Oscillator, Connors RSI, Supertrend, BB-inside-KC squeeze, "MA cross" as a standalone
@@ -759,4 +760,5 @@ Everything still open is under *The gap today* and *Ready to build next*.
   and [`packages/scanner-core/src/query.ts`](packages/scanner-core/src/query.ts) — detection and
   selection semantics.
 - [`services/scanner/src/candlestick-timeframes.ts`](services/scanner/src/candlestick-timeframes.ts)
-  and [`ARCHITECTURE.md`](ARCHITECTURE.md) — derived US-session intervals and coverage limitations.
+  and [`docs/architecture/scanner-fields.md`](docs/architecture/scanner-fields.md#candlestick-patterns)
+  — derived US-session intervals and coverage limitations.

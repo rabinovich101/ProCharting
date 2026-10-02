@@ -4,8 +4,9 @@ import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 /**
  * The Session Volume Profile chart style, end to end. The committed suite never switched chart
- * style before this spec, so the painters had no coverage at all (ARCHITECTURE.md § painters);
- * these assertions read canvas ink rather than the DOM, because the whole feature is painted.
+ * style before this spec, so the painters had no coverage at all
+ * (docs/architecture/chart-controls.md § Painters); these assertions read canvas ink rather than
+ * the DOM, because the whole feature is painted.
  *
  * Three things are worth guarding and none of them are visible to a DOM assertion:
  * - the style paints profiles and NO candles;

@@ -166,8 +166,8 @@ interface WatchlistPageProps {
  * The widget bar's Watchlist page: the saved list on top, a drag handle, and the
  * details read-out for the active symbol below it. Owns no React state — every
  * durable setter comes down from `ChartWorkspace` so the chart's dirty gate still
- * sees a parent render. Native drag refs are visual-only (see ARCHITECTURE.md
- * "Chart Render Loop Contract").
+ * sees a parent render. Native drag refs are visual-only (see
+ * docs/architecture/chart-canvas.md "Chart Render Loop Contract").
  */
 export function WatchlistPage({
   watchlistSyncStatus,

@@ -199,8 +199,9 @@ exchange's calendar, the live row merges into the anchor, and writing the anchor
 live row in the next UTC period. Thin US symbols whose Yahoo weekly response has no anchor row at
 all (AIIOW) can still reach this state. For London-zone series (forex, ^FTSE) a missing April 1M
 bar, or a first BST week joined to the last GMT week, is expected: the lake's period index is UTC
-and those periods share a UTC period, so they fold into one row (ARCHITECTURE.md). The folded row is
-keyed in the earlier UTC period, so during UTC April (1M) and the first BST week (1W) its tail audits
+and those periods share a UTC period, so they fold into one row
+(`docs/architecture/market-data-lake.md`). The folded row is keyed in the earlier UTC period, so
+during UTC April (1M) and the first BST week (1W) its tail audits
 report `repaired` whenever the close moved. That is the fold, not a data defect.
 
 ```sql
