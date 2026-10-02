@@ -23,7 +23,7 @@ The repository runner is registered with the single custom label `procharts-ci`.
 
 `.github/workflows/ci.yml` routes pushes and same-repository pull requests to `procharts-ci`. A fork pull request resolves to `ubuntu-latest`, so fork-controlled workflow code never reaches the persistent guest. `.github/workflows/deploy-vm.yml` builds images on `procharts-ci`, then deploys on `procharts-vm` only after the build succeeds.
 
-The nine heavy CI jobs run on `ubuntu-latest` instead while the repository variable `CI_RUNNER` is `github-hosted`. `.github/workflows/ci-runner.yml` runs on `procharts-ci` and sets it: `github-hosted` while the account's included Actions minutes last, `self-hosted` once `CI_GITHUB_MINUTES_QUOTA - CI_GITHUB_MINUTES_RESERVE` are used or GitHub refuses to start a hosted job. It then re-runs the refused run here. `changes`, `ci-required` and the monitor itself always run on `procharts-ci`, so VM 104 must stay online in both modes. ARCHITECTURE.md §1.0 **Runner placement** has the full rules.
+The nine heavy CI jobs run on `ubuntu-latest` instead while the repository variable `CI_RUNNER` is `github-hosted`. `.github/workflows/ci-runner.yml` runs on `procharts-ci` and sets it: `github-hosted` while the account's included Actions minutes last, `self-hosted` once `CI_GITHUB_MINUTES_QUOTA - CI_GITHUB_MINUTES_RESERVE` are used or GitHub refuses to start a hosted job. It then re-runs the refused run here. `changes`, `ci-required` and the monitor itself always run on `procharts-ci`, so VM 104 must stay online in both modes. `docs/architecture/deploy-and-infra.md` § Runner placement has the full rules.
 
 | Setting | Kind | Meaning |
 | --- | --- | --- |

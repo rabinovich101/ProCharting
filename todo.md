@@ -62,8 +62,9 @@ needs production access or a live session to confirm.
   expired snapshots as HTTP 200 indefinitely. Source: 2026-09-20 — The `Delayed` chip becomes the
   `Stale` chip: keyed off the feed, not the calendar (2026-09-20), old log L11832.
 - [ ] After the snapshots fallback fix, add a Stale-chip trigger comparing an independent live quote
-  with the pane's newest bar (ARCHITECTURE.md:6944). Source: 2026-09-20 — The `Delayed` chip becomes
-  the `Stale` chip: keyed off the feed, not the calendar (2026-09-20), old log L11811.
+  with the pane's newest bar (docs/architecture/quotes-and-symbols.md, "Pane freshness"). Source:
+  2026-09-20 — The `Delayed` chip becomes the `Stale` chip: keyed off the feed, not the calendar
+  (2026-09-20), old log L11811.
 - [ ] Fix 2: `fresh` (services/market-data/src/gapfill.ts) still means "the provider answered", not
   "the tail is current". Fix 3: the running minute is never stored for any stock
   (`omitYahooTerminalLiveQuote`, upstream/stocks.ts drops Yahoo's terminal live quote). Source:
@@ -102,8 +103,9 @@ needs production access or a live session to confirm.
   `repair-candle-adjustments.js --symbols=MNST` per interval (dry run first). Source: Restore stock
   chart availability (2026-09-08), old log L1955. (unconfirmed: production check)
 - [ ] Fix AMC's 1d (and 1W) price-basis step at 2020-07-27 (Yahoo 40.00 vs SIP 24.63,
-  ARCHITECTURE.md:950) as a separate daily-series task. Source: SPY 1D 2026-02-02 low 69.005: refuse
-  SIP daily bad prints, audit against independent references (2026-09-28), old log L15405.
+  docs/architecture/market-data-lake.md, "Known gaps and open items") as a separate daily-series
+  task. Source: SPY 1D 2026-02-02 low 69.005: refuse SIP daily bad prints, audit against independent
+  references (2026-09-28), old log L15405.
 - [ ] Dispute SIP daily open/close bad prints against an independent reference;
   `resolveSipDailyExtremeClaims` cannot refuse them. Source: SPY 1D 2026-02-02 low 69.005: refuse
   SIP daily bad prints, audit against independent references (2026-09-28), old log L15379.
@@ -126,17 +128,17 @@ needs production access or a live session to confirm.
   coverage gap: dot-form class shares and units never got 1w/1M (2026-09-28), old log L15102.
 - [ ] Capture Yahoo 1d/1m payloads for the 12 New York futures and DX-Y.NYB on a weekday evening
   (22:00Z-04:00Z) and on Sunday 2026-10-04 to confirm the #553/#555 keying (upstream/stocks.ts:110);
-  save a fixture and update ARCHITECTURE.md:3360. Source: Sunday daily bars on New York futures
-  (2026-09-29), old log L15680, L15681.
+  save a fixture and update docs/architecture/market-data-lake.md ("Yahoo daily keying"). Source:
+  Sunday daily bars on New York futures (2026-09-29), old log L15680, L15681.
 - [ ] Run `repair-weekend-daily-candles.js` in the production market-data container (dry run,
   `--apply`, dry run; services/market-data/README.md:449-476) to delete the 19 Sunday 1d rows, then
   check GC=F 1d has no 1790481600000 key. Source: repair-daily: no forex re-key onto weekend keys
   (2026-09-29), old log L15635; Sunday daily bars on New York futures (2026-09-29), old log L15682.
   (unconfirmed: no record that it ran)
 - [ ] After New York midnight, run `repair-evening-daily-candles.js` in production (dry run,
-  `--apply`, dry run) to restore GC=F 2026-09-28 from GCZ26.CMX; document #555 near
-  ARCHITECTURE.md:3374. Source: Sunday daily bars on New York futures (2026-09-29), old log L15702.
-  (unconfirmed: production run)
+  `--apply`, dry run) to restore GC=F 2026-09-28 from GCZ26.CMX; document #555 in
+  docs/architecture/market-data-lake.md ("Repair CLIs"). Source: Sunday daily bars on New York
+  futures (2026-09-29), old log L15702. (unconfirmed: production run)
 - [ ] With user approval, run docs/runbooks/2026-09-28-dot-key-weekly-audit-reset.sql in production
   (dry run, then `-v apply=1`) to restart 1w/1M history for the ~60 dot keys. Source: Weekly scanner
   coverage gap: dot-form class shares and units never got 1w/1M (2026-09-28), old log L15114.
@@ -335,7 +337,8 @@ needs production access or a live session to confirm.
   watchlist poll and single-symbol poll stop evicting each other. Source: OHLC presentation
   smoothness — three defects from the 2026-09-01 screen recording (2026-09-01), old log L6290.
 - [ ] Export candle-loading telemetry (gap repairs, revalidation, reconnects,
-  stock-candle-snapshot-cache hits) to a metrics sink; none is exported (ARCHITECTURE.md:2991).
+  stock-candle-snapshot-cache hits) to a metrics sink; none is exported
+  (docs/architecture/chart-data-loading.md, "Known gaps and tests").
   Source: Candle-loading data-flow architecture review (2026-08-28), old log L4965.
 - [ ] Confirm from production `market_fetch_windows` that the 2026-09-03 MU 5m/15m pane bootstrap
   returns prior-session history while the SSE window is empty. Source: Empty live-bootstrap
@@ -358,7 +361,8 @@ needs production access or a live session to confirm.
   `stop()` cannot cancel worker activation, so a deploy can SIGKILL a leader mid-sweep. Source: same
   entry, old log L16975-16976.
 - [ ] Until #570's dead-client lock check has shipped once, check that the leader's lock session is
-  idle before a scanner deploy (query in ARCHITECTURE.md). Source: same entry, old log L16977.
+  idle before a scanner deploy (query in docs/architecture/scanner-engine.md, "Database pools and
+  worker leadership"). Source: same entry, old log L16977.
   (unconfirmed: #570's deploy not recorded)
 - [ ] Stop 35-55 min rebuild brownouts of `/api/scanner?assets=stocks`: fundamentals restamps (every
   60 s) and, as an unverified lead, queue counters move `rowSetWatermark` and force a full ~13k-row
@@ -367,7 +371,8 @@ needs production access or a live session to confirm.
   the scanner's cache refresh incremental (2026-09-14), old log L8792; 2026-09-15 — The deploy gate
   called a serving scanner a dead one (2026-09-15), old log L9263.
 - [ ] Measure the real saving of `patchBaseRows` (services/scanner/src/scan.ts) on production-shaped
-  ~96-key `values` JSONB and replace the synthetic figure in ARCHITECTURE.md. Source: 2026-09-14 —
+  ~96-key `values` JSONB and replace the synthetic figure in docs/architecture/scanner-engine.md
+  ("Base-row cache"). Source: 2026-09-14 —
   Make the scanner's cache refresh incremental (2026-09-14), old log L8790.
 - [ ] Check at production size that the 60 s `BASE_ROWS_MAX_STALE_MS` held-rows window
   (services/scanner/src/scan.ts) serves scans during a rebuild. Source: 2026-09-14 — Stop an
@@ -380,7 +385,8 @@ needs production access or a live session to confirm.
   (2026-09-28), old log L14808, L14809, L14810, L14811, L14813, L14814, L14867; Integration: PRs
   #533, #535, #540, #541, #528, #531, #536, #537, #538, #539 on main (2026-09-28), old log L14998.
   (unconfirmed: needs a re-queueing deploy)
-- [ ] Run `nproc` on production VM 102, correct ARCHITECTURE.md:1084 if needed, then decide whether
+- [ ] Run `nproc` on production VM 102, correct docs/architecture/scanner-engine.md ("Refresh queue
+  and snapshot worker") if needed, then decide whether
   `SCANNER_SNAPSHOT_CPU_WORKERS` should exceed 1. Source: Scanner: snapshot calculations on a
   worker-thread pool (2026-09-28), old log L14815. (unconfirmed: production check)
 - [ ] Re-run the recorded daily and weekly near-support scan (pivot 8, lookback 15000, 3 touches,
@@ -401,14 +407,13 @@ needs production access or a live session to confirm.
 - [ ] Make `pnpm lint` enforcing: clear the remaining errors (67 after f7354d6d on 2026-09-05;
   mostly `no-unsafe-*` in services/ and packages/scanner-core), then remove the warning-only escape
   from the CI `Lint audit` step. Referenced by .github/workflows/ci.yml:171,
-  ARCHITECTURE.md:7511-7512 (stale ~109 count) and ARCHITECTURE.md:8404-8405 (its typecheck half is
-  already enforcing). Source: Daily charts: no current-day candle, and yesterday's bar wears today's
-  price (2026-09-02), old log L3276; Add forex, commodities and government bonds (2026-08-30), old
-  log L3765; Reduce GitHub Actions spend (2026-08-29), old log L3830; Yahoo intraday live-quote
-  candle pollution (2026-08-27), old log L4559; Yahoo intraday live-quote candle pollution
-  (2026-08-28), old log L4781; Cold intraday chart loading and non-JSON failure recovery
-  (2026-09-03), old log L6512; CLAUDE.md / docs/guidelines.md compliance audit and remediation
-  (2026-09-04), old log L6927.
+  docs/architecture/repository.md ("Typecheck, lint and CI"). Source: Daily charts: no current-day
+  candle, and yesterday's bar wears today's price (2026-09-02), old log L3276; Add forex,
+  commodities and government bonds (2026-08-30), old log L3765; Reduce GitHub Actions spend
+  (2026-08-29), old log L3830; Yahoo intraday live-quote candle pollution (2026-08-27), old log
+  L4559; Yahoo intraday live-quote candle pollution (2026-08-28), old log L4781; Cold intraday chart
+  loading and non-JSON failure recovery (2026-09-03), old log L6512; CLAUDE.md / docs/guidelines.md
+  compliance audit and remediation (2026-09-04), old log L6927.
 - [ ] Work down the ~245 app `no-non-null-assertion` uses (~63 in chart-workspace.tsx), then raise
   the rule from `warn` to `error` (line 24) to match the root .eslintrc.json. Referenced by
   app/procharts/.eslintrc.cjs:6-9. Source: CLAUDE.md / docs/guidelines.md compliance audit and
@@ -540,9 +545,10 @@ needs production access or a live session to confirm.
   listener through a job OOM and restart it on failure (2026-09-27), old log L14001. (unconfirmed:
   host state)
 - [ ] At month-end, find a hosted CI job GitHub refused at the minutes limit in the ci-runner.yml
-  logs and record its shape in verify-procharting features/github-actions.md and ARCHITECTURE.md
-  §1.0. Source: CI: GitHub-hosted runners until the free minutes run out, then VM 104 (2026-09-28),
-  old log L13865. (unconfirmed: needs a month-end run)
+  logs and record its shape in verify-procharting features/github-actions.md and
+  docs/architecture/deploy-and-infra.md ("Runner placement"). Source: CI: GitHub-hosted runners
+  until the free minutes run out, then VM 104 (2026-09-28), old log L13865. (unconfirmed: needs a
+  month-end run)
 - [ ] Read-only check that docs/runbooks/postgres-wal-storage.md matches VM 102 (fstab WAL lines,
   Docker drop-in, retained pg_wal directory, retention settings); fix the runbook where it differs.
   Source: PostgreSQL WAL storage runbook (2026-09-28), old log L14515. (unconfirmed: needs VM
@@ -563,8 +569,8 @@ needs production access or a live session to confirm.
   the whole universe; take no action until one exists. Source: chartsgap.md group 3 (2026-09-26),
   git show baca2e76:chartsgap.md.
 - [ ] Compare INDEX:S5FI/S4FI/S6FI daily closes with TradingView on recent sessions and record the
-  deviations against the Limits in ARCHITECTURE.md "Market breadth symbols". Source: Market breadth
-  symbols S4FI, S5FI, S6FI (2026-09-26), old log L272.
+  deviations against the Limits in docs/architecture/quotes-and-symbols.md "Market breadth symbols".
+  Source: Market breadth symbols S4FI, S5FI, S6FI (2026-09-26), old log L272.
 - [ ] Build breadth history from point-in-time index constituents to remove survivorship bias.
   Source: chartsgap.md follow-up 6 (2026-09-26), git show baca2e76:chartsgap.md.
 - [ ] Make `fetchLakeBreadth` (app/procharts/lib/market-data.ts) return the failure status, and show
@@ -704,8 +710,9 @@ needs production access or a live session to confirm.
 - [ ] Add the Session Volume Profile pre/post-market sub-session modes; only "All" exists. Source:
   2026-09-22 — Session volume profile chart type, old log L12351.
 - [ ] Store pane viewport state as (rightOffset, barSpacing) so resizes and saved layouts keep
-  TradingView's spacing (ARCHITECTURE.md 'Deferred', ~line 2733). Source: Width-derived candle load
-  + TradingView bar-density parity (2026-08-29), old log L3961.
+  TradingView's spacing (docs/architecture/chart-data-loading.md, "Bar density and the default
+  view"). Source: Width-derived candle load + TradingView bar-density parity (2026-08-29), old log
+  L3961.
 - [ ] Replace the workspace-wide `chartDirtyRef` (chart-workspace.tsx:3121) with per-pane
   invalidation and a separate crosshair layer, then remeasure 16-pane cost. Source: Chart
   reliability and rendering fixes (2026-09-12), old log L1750.
@@ -778,16 +785,15 @@ needs production access or a live session to confirm.
   app/procharts/app/api/auth/config/route.ts:11, the one route still sending a flat `{ error }`
   string; its only consumer (app/mobile auth-config-api.ts) ignores the body. Source: CLAUDE.md /
   docs/guidelines.md compliance audit and remediation (2026-09-04), old log L6940.
-- [ ] Correct stale doc text found while pruning this log: ARCHITECTURE.md ~1194-1197 (RSS caveat),
-  ~2987-3000 (browser snapshot; logs/plan "external follow-up"), ~10012 (mdx/types);
-  docs/findings-delisted-symbols-confirmed-fresh.md:100-104 (sweep-universe mechanism);
-  docs/reviews/2026-09-20-data-quality-architecture.md:18-19 and :422 (calendar "Not done"). Source:
-  todo.md pruning review (2026-10-02).
+- [ ] Correct stale doc text found while pruning this log (its ARCHITECTURE.md half was fixed by the
+  docs/architecture split): docs/findings-delisted-symbols-confirmed-fresh.md:100-104
+  (sweep-universe mechanism); docs/reviews/2026-09-20-data-quality-architecture.md:18-19 and :422
+  (calendar "Not done"). Source: todo.md pruning review (2026-10-02).
 - [ ] Re-pin `@headlessui/react` 2.2.8 in app/procharts/package.json (only package-lock.json holds
-  it since aabf7222) or correct ARCHITECTURE.md:5101, to keep Fragment-ref console errors out.
-  Source: 2026-09-15 — Python indicators: review (closes the checklist above) (2026-09-15), old log
-  L9067; 2026-09-15 — Audit the Python indicator rules against the published docs (2026-09-15), old
-  log L9188.
+  it since aabf7222) or correct docs/architecture/strategy-lab.md ("User documentation"), to keep
+  Fragment-ref console errors out. Source: 2026-09-15 — Python indicators: review (closes the
+  checklist above) (2026-09-15), old log L9067; 2026-09-15 — Audit the Python indicator rules
+  against the published docs (2026-09-15), old log L9188.
 - [ ] Decide the JSDoc ASCII-only rule: amend row 3 of docs/guidelines.md to allow typographic
   punctuation, or sweep the ~296 non-ASCII JSDoc lines. Source: CLAUDE.md / docs/guidelines.md
   compliance audit and remediation (2026-09-04), old log L6942.
@@ -800,9 +806,9 @@ needs production access or a live session to confirm.
 - [ ] Point the 'Operate' section of infra/supabase/README.md to
   docs/runbooks/postgres-wal-storage.md; WAL moved to NVMe on 2026-09-21. Source: PostgreSQL WAL
   storage runbook (2026-09-28), old log L14569.
-- [ ] Add `data_quality` to the ci.yml `changes` outputs listed in ARCHITECTURE.md §1.0 (~line
-  7453). Source: PR integration branch `claude/pr-integration-20261001` (2026-10-01), old log
-  L16669.
+- [x] Add `data_quality` to the ci.yml `changes` outputs listed in ARCHITECTURE.md §1.0 (~line
+  7453). Done: docs/architecture/deploy-and-infra.md, "Continuous Integration", lists it. Source: PR
+  integration branch `claude/pr-integration-20261001` (2026-10-01), old log L16669.
 - [ ] Decide on the unported scanner-live-quality.spec.ts and migration-021.tracked.patch, then
   delete the local backup `.git/cleanup-backup-2026-09-28/` in the main checkout. Source: PostgreSQL
   WAL storage runbook (2026-09-28), old log L14502.
