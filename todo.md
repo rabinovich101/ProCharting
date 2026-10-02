@@ -1025,7 +1025,8 @@ ARCHITECTURE.md is 10,694 lines. Make it shorter.
   text item.
 - Checks: 137 relative links and anchors across the index and topic files resolve; code and YAML
   edits are comment lines only. Docs-only change, so there is no browser behaviour to verify.
-- Not done: CLAUDE.md:12 / AGENTS.md:12 still say "update ARCHITECTURE.md"; adding "or the matching
-  docs/architecture file" needs the user's permission. The docblock at
+- CLAUDE.md:12 and AGENTS.md:12 (changed with the user's permission) now say ARCHITECTURE.md is an
+  index and the detail goes in the matching docs/architecture/*.md file.
+- Not done: the docblock at
   app/procharts/features/auth/lib/supabaseBrowserClient.ts:52 still claims the Docker image and e2e
   use the build-time Supabase fallback.
