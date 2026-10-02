@@ -60,6 +60,9 @@ benchmark-results/
 graphify-out/.graphify_python
 graphify-out/.graphify_root
 
+# Understand-Anything knowledge graph (generated locally by /understand)
+.ua/
+
 # Git worktrees for other branches (each is its own checkout, never part of this one)
 .worktrees/
 

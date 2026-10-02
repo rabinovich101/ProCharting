@@ -173,7 +173,8 @@ export interface BaseRowsResult {
  *
  * A symbol with no fundamentals row still appears: its classification and valuation fields are
  * simply absent, which is what the filters already treat as "does not match" for those fields.
- * Dropping it instead would let a fundamentals outage silently shrink the technical universe.
+ * Dropping it instead would let a fundamentals outage silently shrink the technical universe. Its
+ * market comes from the symbol directory when that lists it, which covers funds and receipts.
  */
 /**
  * `since` narrows the read to the rows written at or after that stamp, for the incremental refresh in
@@ -215,7 +216,7 @@ export const loadScannerBaseRows = async (
                 and (pending_metrics.symbol is null
                      or not (pending_metrics.algo_version = any($3::text[])))) as missing_snapshots,
             fundamentals.name,
-            fundamentals.market,
+            coalesce(nullif(fundamentals.market, ''), directory.exchange) as market,
             fundamentals.currency,
             fundamentals.sector,
             fundamentals.industry,
@@ -228,6 +229,10 @@ export const loadScannerBaseRows = async (
        from public.scanner_metrics as metrics
        left join public.scanner_fundamentals as fundamentals
               on fundamentals.symbol = metrics.symbol
+       -- Fundamentals cover stocks only. The directory also lists funds and depositary receipts, so
+       -- it supplies their exchange; without it they reached the filters with no market at all.
+       left join public.symbol_directory as directory
+              on directory.symbol = metrics.symbol and metrics.venue = 'stocks'
       where metrics.venue = $1
         and metrics.interval = $2
         and metrics.algo_version = any($3::text[])${

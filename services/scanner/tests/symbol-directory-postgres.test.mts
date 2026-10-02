@@ -11,6 +11,11 @@ import {
   type SymbolDirectoryRow,
 } from '../src/db.ts';
 import { SYMBOL_DIRECTORY_SOURCE_VERSION } from '../src/symbol-directory-worker.ts';
+import { loadScannerBaseRows } from '../src/rows.ts';
+import {
+  SCANNER_ALGO_VERSION,
+  matchesScannerFieldFilter,
+} from '../../../packages/scanner-core/src/index.ts';
 
 const databaseUrl = process.env.SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL;
 const migrationDirectory = new URL('../../../infra/supabase/migrations/', import.meta.url);
@@ -198,6 +203,59 @@ await test(
           assert.equal(raw.rows[0].nav_is_sql_null, true);
         },
       );
+
+      // Fundamentals cover stocks only, so funds, depositary receipts and pruned stocks used to reach
+      // the scanner with `market: ''`, which matches no market condition. The directory knows the
+      // exchange of every fund and receipt it lists.
+      await t.test('a scanner row without fundamentals takes its market from the directory', async () => {
+        await db.query(await readMigration('019_scanner_metrics.sql'));
+        await db.query(await readMigration('020_scanner_fundamentals.sql'));
+        // The base-row read counts pending series; the real queue migration needs the candle lake.
+        await db.query(
+          'create table public.scanner_refresh_queue (venue text, symbol text, interval text)',
+        );
+        await db.query(
+          `insert into public.symbol_directory (symbol, name, exchange, instrument_type, currency, source_version)
+           values ('MKTA', 'Listed on two', 'NYSE', 'stock', 'USD', 'test'),
+                  ('SPYX', 'An ETF', 'AMEX', 'fund', 'USD', 'test'),
+                  ('BLANK', 'No exchange upstream', 'NYSE', 'stock', 'USD', 'test')`,
+        );
+        await db.query(
+          `insert into public.scanner_fundamentals (symbol, market, source_version)
+           values ('MKTA', 'NASDAQ', 'test'), ('BLANK', '', 'test')`,
+        );
+        await db.query(
+          `insert into public.scanner_metrics
+             (venue, symbol, interval, as_of, algo_version, candle_revision, bars, open, high, low, close, volume)
+           select venue, symbol, '1d', 1, $1, 1, 1, 1, 1, 1, 1, 1
+             from (values ('stocks', 'MKTA'), ('stocks', 'SPYX'), ('stocks', 'BLANK'),
+                          ('stocks', 'GONE'), ('indices', 'SPYX')) as listed(venue, symbol)`,
+          [SCANNER_ALGO_VERSION],
+        );
+
+        const marketsOf = async (venue: 'stocks' | 'indices', since?: string) =>
+          Object.fromEntries(
+            (await loadScannerBaseRows(db, venue, SCANNER_ALGO_VERSION, since)).rows.map((row) => [
+              row.symbol,
+              row.market,
+            ]),
+          );
+        const expected = { MKTA: 'NASDAQ', SPYX: 'AMEX', BLANK: 'NYSE', GONE: '' };
+        assert.deepEqual(await marketsOf('stocks'), expected, 'fundamentals first, then the directory');
+        assert.deepEqual(
+          await marketsOf('stocks', '1970-01-01T00:00:00Z'),
+          expected,
+          'a delta read projects the same market as a full one',
+        );
+        assert.deepEqual(await marketsOf('indices'), { SPYX: '' }, 'only stock rows read the directory');
+
+        const notOtc = { field: 'market', operator: 'isNot', value: 'OTC' } as const;
+        const matching = (await loadScannerBaseRows(db, 'stocks', SCANNER_ALGO_VERSION)).rows
+          .filter((row) => matchesScannerFieldFilter(row, notOtc))
+          .map((row) => row.symbol)
+          .sort();
+        assert.deepEqual(matching, ['BLANK', 'MKTA', 'SPYX'], 'an unknown market still matches nothing');
+      });
     } finally {
       await db.query('rollback').catch(() => {});
       await db.end();

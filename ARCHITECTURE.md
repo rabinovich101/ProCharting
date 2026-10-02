@@ -371,8 +371,8 @@ constituents above their own 5/20/50/100/150/200-day SMA (`FD`, `TW`, `FI`, `OH`
 the S&P 500, 400, 600 and 100, the Nasdaq 100, the four Dow averages, the Russell 1000, 2000 and
 3000, and all US stocks (`S5`, `S4`, `S6`, `S1`, `ND`, `DI`, `DT`, `DU`, `DC`, `R1`, `R2`, `R3`,
 `MM`), 78 symbols. Yahoo does not carry these series, so they are computed from the daily candles
-the lake already stores. The remaining TradingView statistics symbols are listed in
-[chartsgap.md](chartsgap.md).
+the lake already stores. The remaining TradingView statistics symbols are open items in `todo.md`
+(Market breadth); the 2026-09-26 audit that listed them is `git show baca2e76:chartsgap.md`.
 
 - **Catalog.** `lib/market-breadth.ts` holds the symbols, their TradingView names (Barchart's
   abbreviated Dow labels included; `MM` reads "Percent of Stocks Above N-Day Average"), each
@@ -858,6 +858,19 @@ value, so `market is not OTC` matched it. Pruning would have moved about 2,000 O
 that exclude OTC. The matcher now treats an empty text value as no value, which matches no `is`,
 `is not` or `contains` condition, the same as an absent sector. A read-only adversarial review
 found this: four reviewers, three refuters per finding, six findings raised, this one upheld 3/3.
+
+That change also dropped funds and depositary receipts from market screens. Fundamentals cover
+`type = stock` only, so in production 11,493 of the 22,743 stock-group rows had no fundamentals:
+6,639 funds, 1,516 receipts and 3,338 symbols in neither table. All of them matched `is not X` by
+accident, and none matched `is NASDAQ`. `loadScannerBaseRows` now reads
+`coalesce(nullif(fundamentals.market, ''), directory.exchange)`. The `symbol_directory` join is
+limited to the `stocks` venue, so an index or crypto symbol cannot pick up a US ticker's exchange.
+On production data that gives 8,157 funds and receipts their exchange (AMEX 2,772, NASDAQ 1,651,
+CBOE 1,645, OTC 1,482, NYSE 605), and `is not OTC` matches about 12,000 rows instead of 5,353. The
+3,336 symbols in neither table keep no market and match no market condition. The join is a hash
+over 19.7k directory rows: the full base-row read measured 435–471 ms before and 465–509 ms after,
+within run-to-run noise. The cache needs no new stamp, because every 60 s fundamentals refresh moves
+`max(fetched_at)` and forces a full read, which picks up the directory's 6-hourly changes.
 
 ## Scanner API database isolation (2026-09-20)
 
@@ -9289,8 +9302,8 @@ The futures route's 3-24 already covered USD-M, including the 17-character `LGEL
 symbols, the short spot pairs, the 16 USD-M perpetuals under 6 and the three of 17. It now applies
 each route's pattern. Remeasure against exchangeInfo before tightening any of these bounds.
 
-The reusable browser QA checklist for this app is
-`app/procharts/CHART_QA.md`.
+The reusable browser QA flow for this app is the verify-procharting skill,
+`.agents/skills/verify-procharting/SKILL.md`, and its `features/` maps.
 
 The test app owns a local ESLint config so `next build` resolves its TypeScript
 project from `app/procharts` instead of inheriting root workspace
