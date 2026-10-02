@@ -1146,3 +1146,50 @@ test.describe('password recovery', () => {
     expect(headers['x-frame-options']).toBe('DENY');
   });
 });
+
+test.describe('OAuth sign-in', () => {
+  test('signs in after an earlier OAuth redirect failed in the same tab', async ({ page }) => {
+    const authRequests = await installAuthMocks(page);
+    const redirectTargets: string[] = [];
+    const callbackFragment = new URLSearchParams({
+      access_token: PASSWORD_SESSION.access_token,
+      expires_in: '3600',
+      refresh_token: PASSWORD_SESSION.refresh_token,
+      token_type: 'bearer',
+    });
+    // Registered after the catch-all, so it wins. Stands in for a successful GoTrue
+    // callback: back to `redirect_to` with the session in the fragment.
+    await page.route('**/auth/v1/authorize**', async (route) => {
+      const redirectTo = new URL(route.request().url()).searchParams.get('redirect_to') ?? '';
+      redirectTargets.push(redirectTo);
+      await route.fulfill({
+        headers: { location: `${redirectTo}#${callbackFragment}` },
+        status: 302,
+      });
+    });
+    await installChartMocks(page);
+
+    // Where GoTrue sends the browser when the code exchange fails: the error in the
+    // query and again in the fragment, next to the page's own params.
+    const failure = new URLSearchParams({
+      error: 'server_error',
+      error_code: 'unexpected_failure',
+      error_description: 'Unable to exchange external code: 4/0Ab',
+    });
+    await page.goto(`/?${failure}&symbol=ETHUSDT#${failure}&sb=`);
+    // Gone from the address bar once auth-js has read it, so a reload does not repeat it.
+    await expect.poll(() => page.url()).toBe(`${E2E_BASE_URL}/?symbol=ETHUSDT`);
+
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await page
+      .getByRole('dialog', { name: 'Log in' })
+      .getByRole('button', { name: 'Continue with Google' })
+      .click();
+
+    await expect(
+      page.getByRole('button', { name: `Signed in as ${TEST_USER_EMAIL}. Sign out` }),
+    ).toBeVisible();
+    expect(redirectTargets).toEqual([`${E2E_BASE_URL}/?symbol=ETHUSDT`]);
+    expect(findAuthRequests(authRequests, 'GET', '/auth/v1/user')).toHaveLength(1);
+  });
+});
