@@ -8222,6 +8222,17 @@ requests, with a streamed 16 KiB request ceiling; it intentionally does not
 apply the new-password policy to password login so legacy credentials remain
 usable.
 
+The OAuth `redirectTo` is the current page minus `error`, `error_code` and
+`error_description` (`buildOAuthReturnUrl` in `features/auth/lib/oauth-redirect.ts`).
+GoTrue returns a failed callback to the page with those keys in the query and
+again as the whole fragment. auth-js lets the query override the fragment, so a
+later successful callback to a URL that still carried them had its session
+discarded. On 2026-10-02 a 504 during Postgres crash recovery left one tab unable
+to sign in until the query was removed by hand. `useSupabaseAuthUser`, which the
+root-layout `EmailConfirmationGuard` runs on every page a sign-in can return to,
+also removes them from the address bar (`stripOAuthError`) once `getSession()`
+has settled. A failed OAuth callback still shows the user no message.
+
 Email/password signup now has an explicit pending-confirmation state. A signup
 that returns no session, a session whose email-provider user has no
 `email_confirmed_at`, or a password-login `email_not_confirmed` response writes
