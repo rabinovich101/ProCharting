@@ -188,6 +188,23 @@ cat > "$TEST_ROOT/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 url="${*: -1}"
 printf 'curl %s\n' "$*" >> "$DEPLOY_TEST_LOG"
+# Real curl prints an HTTP error response, status line and body, and exits 0;
+# only `-f`/`--fail` turns it into exit 22 and discards the body. The scanner
+# probe dropped `-f` to read that body, so the scanner modes answer the way curl
+# would for whichever form the caller used.
+fails_on_http_error=0
+for arg in "$@"; do
+  [[ "$arg" == --fail || "$arg" =~ ^-[A-Za-z]*f[A-Za-z]*$ ]] && fails_on_http_error=1
+done
+answer_http_error() {
+  ((fails_on_http_error)) && exit 22
+  printf 'HTTP/1.1 %s\r\nContent-Type: application/json\r\n\r\n%s\n' "$1" "$2"
+  exit 0
+}
+# The app's generic scanner failure, and the engine's busy refusal as the app
+# reports it: a 502 carrying the engine's own message.
+scanner_unavailable_body='{"error":{"code":"UNAVAILABLE","message":"Scanner data is temporarily unavailable."},"warnings":[]}'
+scanner_busy_body='{"error":{"code":"UNAVAILABLE","message":"The scanner is busy. Try again shortly."},"warnings":["The scanner is busy. Try again shortly."]}'
 if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == late_stock_failure &&
   "$url" == http://127.0.0.1:3000/api/stocks\?* &&
   ( -z "${DEPLOY_TEST_RUNNING_TAG_FILE:-}" ||
@@ -213,7 +230,8 @@ if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == scanner_flaky && "$url" == *"/api/s
   [[ -f "${DEPLOY_TEST_SCANNER_ATTEMPT_FILE:-}" ]] && attempts="$(cat "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE")"
   attempts=$((attempts + 1))
   printf '%s\n' "$attempts" > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
-  ((attempts <= ${DEPLOY_TEST_SCANNER_FLAKY_FAILURES:-1})) && exit 22
+  ((attempts <= ${DEPLOY_TEST_SCANNER_FLAKY_FAILURES:-1})) &&
+    answer_http_error '502 Bad Gateway' "$scanner_unavailable_body"
 fi
 # A scan that answers correctly, just too slowly -- what an algo-version rebuild
 # does to the engine. `DEPLOY_TEST_SCANNER_SLOW_RESPONSES` is how many of the
@@ -234,8 +252,20 @@ if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == scanner_brownout && "$url" == *"/ap
   [[ -f "${DEPLOY_TEST_SCANNER_ATTEMPT_FILE:-}" ]] && attempts="$(cat "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE")"
   attempts=$((attempts + 1))
   printf '%s\n' "$attempts" > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
-  ((attempts <= ${DEPLOY_TEST_SCANNER_BROWNOUT_FAILURES:-1})) && exit 22
+  # Past the ceiling is curl's own timeout, exit 28, with nothing to print.
+  ((attempts <= ${DEPLOY_TEST_SCANNER_BROWNOUT_FAILURES:-1})) && exit 28
   sleep "${DEPLOY_TEST_SCANNER_SLOW_SECONDS:-2}"
+fi
+# The 2026-10-02 gate: each scan the app abandoned at its 20s abort kept an
+# engine slot, so the first reads time out and every later one is refused as
+# busy. `DEPLOY_TEST_SCANNER_LEAK_TIMEOUTS` counts the timeouts.
+if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == scanner_slot_leak && "$url" == *"/api/scanner?"* ]]; then
+  attempts=0
+  [[ -f "${DEPLOY_TEST_SCANNER_ATTEMPT_FILE:-}" ]] && attempts="$(cat "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE")"
+  attempts=$((attempts + 1))
+  printf '%s\n' "$attempts" > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+  ((attempts <= ${DEPLOY_TEST_SCANNER_LEAK_TIMEOUTS:-2})) && exit 28
+  answer_http_error '502 Bad Gateway' "$scanner_busy_body"
 fi
 # A shared service that still answers /health, just slower than the app slot
 # that is about to gate it will wait. The stub honours --max-time the way curl
@@ -289,7 +319,12 @@ case "${DEPLOY_TEST_CURL_MODE:-healthy}:$url" in
   stock_unconfirmed:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: false\r\nX-Market-Data-Refresh: degraded\r\n\r\n[[1700000000000,100,102,99,101,1000]]\n' ;;
   *:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: true\r\n\r\n[[1700000000000,100,102,99,101,1000]]\n' ;;
   data_quality_down:*:8095/health) exit 22 ;;
-  scanner_down:*/api/scanner\?*) exit 22 ;;
+  scanner_down:*/api/scanner\?*) answer_http_error '502 Bad Gateway' "$scanner_unavailable_body" ;;
+  scanner_busy:*/api/scanner\?*) answer_http_error '502 Bad Gateway' "$scanner_busy_body" ;;
+  # The engine's own refusal, in the engine's string-form error body.
+  scanner_busy_429:*/api/scanner\?*)
+    answer_http_error '429 Too Many Requests' '{"error":"The scanner is busy. Try again shortly."}'
+    ;;
   scanner_pending:*/api/scanner\?*)
     printf 'HTTP/1.1 202 Accepted\r\nRetry-After: 2\r\n\r\n{"status":"pending","message":"Custom SNR levels are being calculated."}\n'
     ;;
@@ -943,11 +978,11 @@ done
 validate_scanner_probe_config
 
 # Everything that is not a served scan stops the candidate before cutover: a 502
-# from the route, the 202 the engine returns while it is still building a
-# condition (which curl -f does not reject), an empty page, and a row the table
-# could not render.
-for scanner_failure in scanner_down scanner_pending scanner_pending_rows scanner_empty \
-  scanner_malformed; do
+# from the route, the engine's busy refusal in either form, the 202 the engine
+# returns while it is still building a condition, an empty page, and a row the
+# table could not render.
+for scanner_failure in scanner_down scanner_busy scanner_busy_429 scanner_pending \
+  scanner_pending_rows scanner_empty scanner_malformed; do
   : > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
   if ( SCANNER_PROBE_ATTEMPTS=1
     DEPLOY_TEST_CURL_MODE="$scanner_failure" gate_app_container blue sha-abc123
@@ -1028,6 +1063,71 @@ if [[ "$scanner_brownout_output" != *"were intermittent in 3 attempts: 1 answere
 fi
 if [[ "$scanner_brownout_output" != *"2 did not answer"* ]]; then
   echo "Expected the intermittent verdict to count the scans that never answered." >&2
+  exit 1
+fi
+
+# The probe keeps what `curl -f` threw away: the status and the reason the app
+# wrote. On 2026-10-02 the gate printed eighteen bare failures.
+: > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+scanner_down_output="$(
+  SCANNER_PROBE_ATTEMPTS=1 DEPLOY_TEST_CURL_MODE=scanner_down \
+    gate_scanner_scan "http://127.0.0.1:3001" 2>&1 || true
+)"
+if [[ "$scanner_down_output" != *"HTTP 502"*"Scanner data is temporarily unavailable."* ]]; then
+  echo "Expected a failed scan to report its status and the app's message." >&2
+  exit 1
+fi
+if [[ "$scanner_down_output" == *"busy"* ]]; then
+  echo "A scan that failed for another reason was reported as busy." >&2
+  exit 1
+fi
+
+# A busy refusal is the engine having no free scan slot, which says nothing
+# about the release's scan path, so it has its own verdict. The app reports it
+# as a 502 carrying the engine's message; the engine itself says 429.
+for scanner_busy_mode in scanner_busy scanner_busy_429; do
+  : > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+  scanner_busy_output="$(
+    SCANNER_PROBE_ATTEMPTS=2 DEPLOY_TEST_CURL_MODE="$scanner_busy_mode" \
+      gate_scanner_scan "http://127.0.0.1:3001" 2>&1 || true
+  )"
+  if [[ "$scanner_busy_output" != *"refused all 2 scans as busy"* ]]; then
+    echo "Expected an engine that refuses every scan as busy ($scanner_busy_mode) to say so." >&2
+    exit 1
+  fi
+  if [[ "$scanner_busy_output" != *"2 of the 2 attempts were refused as busy"* ]]; then
+    echo "Expected the busy verdict ($scanner_busy_mode) to count the refusals." >&2
+    exit 1
+  fi
+  if [[ "$scanner_busy_output" != *"The scanner is busy. Try again shortly."* ]]; then
+    echo "Expected each busy attempt ($scanner_busy_mode) to print the engine's message." >&2
+    exit 1
+  fi
+  if [[ "$scanner_busy_output" == *"never succeeded"* ]]; then
+    echo "An engine refusing scans as busy ($scanner_busy_mode) was reported as a broken scan path." >&2
+    exit 1
+  fi
+done
+
+# The 2026-10-02 shape: timeouts first, then busy refusals once the abandoned
+# scans held every slot. The scan path never answered, and the busy part is
+# still named rather than folded into the error count.
+: > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+scanner_leak_output="$(
+  SCANNER_PROBE_ATTEMPTS=4 DEPLOY_TEST_CURL_MODE=scanner_slot_leak \
+    DEPLOY_TEST_SCANNER_LEAK_TIMEOUTS=2 \
+    gate_scanner_scan "http://127.0.0.1:3001" 2>&1 || true
+)"
+if [[ "$scanner_leak_output" != *"never succeeded at http://127.0.0.1:3001 in 4 attempts"* ]]; then
+  echo "Expected timeouts followed by busy refusals to fail as a scan that never succeeded." >&2
+  exit 1
+fi
+if [[ "$scanner_leak_output" != *"2 of the 4 attempts were refused as busy"* ]]; then
+  echo "Expected the verdict to count the busy refusals apart from the timeouts." >&2
+  exit 1
+fi
+if [[ "$scanner_leak_output" != *"no answer inside the 20s abort ceiling"* ]]; then
+  echo "Expected a timed-out scan to be reported as no answer inside the ceiling." >&2
   exit 1
 fi
 
