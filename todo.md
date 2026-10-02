@@ -16977,3 +16977,29 @@ and rolled back to #568. Continue: get #569 deployed and fix what failed.
   - the first deploy of this fix is still exposed, so check that the leader's lock session is idle first (query in ARCHITECTURE.md).
 - Side effect of #569 found after deploy. 11,493 of 22,743 stocks-group rows have no fundamentals: 6,639 funds, 1,516 DRs, ~3,338 not in the directory. They carry `market: ''`, which the #569 matcher now treats as no value, so roughly 6,700 exchange-listed funds/DRs no longer match `market is not OTC`. They used to match by accident. `symbol_directory.exchange` knows their exchange.
 - Checks: scanner `npm test` with all eight Postgres suites on `postgres:15-alpine`: 450 tests, 449 pass, 1 skip (S/R Vol registry, env), 0 fail. `npm run build` clean; `docker compose config` parses.
+
+# Scanner: funds and receipts take their market from the directory (2026-10-01)
+
+## Ask
+
+#569's matcher change, which treats an empty market as no value, also stopped exchange-listed ETFs
+and receipts from matching `Market is not OTC`. The user chose to fill `market` from
+`symbol_directory.exchange`.
+
+## Checklist
+
+- [x] Production counts:
+  - 11,493 of 22,743 stock-group rows have no fundamentals: 6,639 funds, 1,516 DRs, 3,338 in neither table.
+  - `is not OTC` matched 5,353 after #569.
+- [x] Failing test first in `tests/symbol-directory-postgres.test.mts`. It runs the real base-row query on migrations 019, 020 and 022, plus a minimal queue table. On main SPYX (fund) and BLANK (stock, exchange '') got ''.
+- [x] `loadScannerBaseRows`: `coalesce(nullif(fundamentals.market, ''), directory.exchange)`, directory joined for the `stocks` venue only. Delta and full reads project the same.
+- [x] Production `EXPLAIN ANALYZE` (read-only), base-row read: 435–471 ms before, 465–509 ms after (noise).
+- [x] Production projection: 8,157 funds/DRs gain an exchange; 3,336 stay unknown; `is not OTC` ≈ 12,027.
+- [x] ARCHITECTURE.md, rows.ts header, scanner feature map.
+- [ ] Commit, push, PR, CI, merge.
+
+## Review
+
+- Unknown market still matches no market condition (the #569 contract). Only the source of the value changes.
+- No cache stamp added: the 60 s fundamentals refresh moves `max(fetched_at)` and forces a full read, which picks up the directory's 6-hourly changes.
+- Name, currency and sector of funds still come from fundamentals only; not in scope.

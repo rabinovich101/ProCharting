@@ -419,7 +419,9 @@ persists means the prune keeps being skipped; the scanner logs a line only when 
 symbols.
 A pruned symbol keeps its scanner row with `market: ''`. No market condition (`is`, `is not`,
 `contains`) matches it; `app/procharts/tests/scanner.test.mts` checks this, and a `Market is not
-OTC` screen must not grow after the prune.
+OTC` screen must not grow after the prune. Funds and depositary receipts take their market from
+`symbol_directory.exchange`, so `Market is not OTC` includes exchange-listed ETFs and excludes OTC
+funds. `tests/symbol-directory-postgres.test.mts` runs the real base-row query for this.
 Production recovery additionally needs real scan timings and disk/database evidence;
 mocked scanner rows cannot prove database contention cleared. In a disposable browser,
 wait for completed scan responses before asserting rows: skeleton rows also use `tbody tr`.
