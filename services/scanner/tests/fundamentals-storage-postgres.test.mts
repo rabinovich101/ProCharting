@@ -3,7 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 
-import { upsertFundamentals, type Db, type FundamentalsRow } from '../src/db.ts';
+import {
+  selectFundamentalsFreshness,
+  upsertFundamentals,
+  type Db,
+  type FundamentalsRow,
+} from '../src/db.ts';
 import { FUNDAMENTALS_SOURCE_VERSION, refreshFundamentals } from '../src/fundamentals-worker.ts';
 import { FUNDAMENTAL_COLUMNS, normalizeFundamentalsPayload } from '../src/tradingview.ts';
 
@@ -75,6 +80,10 @@ await test(
         new URL('039_scanner_fundamentals_storage.sql', migrationDirectory),
         'utf8',
       );
+      const changeOnlyMigration = await readFile(
+        new URL('042_scanner_fundamentals_change_only_writes.sql', migrationDirectory),
+        'utf8',
+      );
       for (const role of ['anon', 'authenticated', 'service_role']) {
         const existingRole = await db.query('select 1 from pg_roles where rolname = $1', [role]);
         if (existingRole.rowCount === 0) {
@@ -112,12 +121,15 @@ await test(
             on public.scanner_fundamentals (industry) where industry is not null;
           create index scanner_fundamentals_index_ids_idx
             on public.scanner_fundamentals using gin (index_ids)`);
+          await db.query(changeOnlyMigration);
           const rows = createFundamentalsRows(500);
           assert.equal(await upsertFundamentals(db, rows, 'storage-test-v1'), rows.length);
           await db.query(storageMigration);
+          await db.query(changeOnlyMigration);
           await assertStorageLayout();
           await db.query(initialMigration);
           await db.query(storageMigration);
+          await db.query(changeOnlyMigration);
           await assertStorageLayout();
           const symbols = await db.query<{ total: number }>(
             'select count(*)::int as total from public.scanner_fundamentals',
@@ -129,7 +141,33 @@ await test(
       await t.test('a fresh installation has the same storage layout', async () => {
         await db.query('drop table public.scanner_fundamentals, public.scanner_fundamentals_runs');
         await db.query(initialMigration);
+        await db.query(changeOnlyMigration);
         await assertStorageLayout();
+      });
+
+      // Every deploy that changes any migration replays this one. `add column if not exists` would
+      // wait for the lock a running scan holds, fail at the 5-second timeout and fail the deploy.
+      await t.test('a replay of 042 waits for no lock a running scan holds', async () => {
+        const reader = new pg.Client({ connectionString: databaseUrl });
+        await reader.connect();
+        try {
+          await reader.query('begin');
+          await reader.query('select count(*) from public.scanner_fundamentals');
+          await reader.query('select count(*) from public.scanner_fundamentals_runs');
+          await db.query(changeOnlyMigration);
+        } finally {
+          await reader.query('rollback').catch(() => {});
+          await reader.end();
+        }
+        const columns = await db.query<{ column_name: string }>(
+          `select column_name from information_schema.columns
+            where table_schema = 'public'
+              and column_name in ('unconfirmed_since', 'rows_fetched') order by 1`,
+        );
+        assert.deepEqual(
+          columns.rows.map((row) => row.column_name),
+          ['rows_fetched', 'unconfirmed_since'],
+        );
       });
 
       await t.test(
@@ -256,11 +294,10 @@ await test(
         },
       );
 
-      // After the HOT check, so its update counts measure upserts alone. The cutoff is the run's
-      // `started_at` as Postgres stamped it and `fetched_at` is the upsert's `now()`, so this is
-      // the one place both sides of the prune predicate come from the real clock.
+      // After the HOT check, so its update counts measure upserts alone. The omission mark is the
+      // run's `started_at` as Postgres stamped it, read back through the worker's own path.
       await t.test(
-        'a complete refresh deletes the symbols it did not rewrite, an incomplete one none',
+        'a complete refresh deletes the symbols it did not return, an incomplete one marks them',
         async () => {
           await db.query('truncate public.scanner_fundamentals, public.scanner_fundamentals_runs');
           const kept = createFundamentalsRows(3);
@@ -305,9 +342,19 @@ await test(
           assert.equal(short.rowsRemoved, 0);
           assert.deepEqual(await storedSymbols(), ['DELISTED', ...kept.map((row) => row.symbol)]);
 
+          // No run had confirmed DELISTED, so its mark is its own fetch time, not the short run's start.
+          const marked = await db.query<{ marked: boolean }>(
+            `select unconfirmed_since = fetched_at as marked
+               from public.scanner_fundamentals where symbol = 'DELISTED'`,
+          );
+          assert.equal(marked.rows[0].marked, true, 'the short run marks what it did not return');
+
+          // Same payload, now complete: nothing changed, so nothing is written, and the prune
+          // still runs because it is gated on rows returned.
           const complete = await refreshWith({ totalCount: 3, data: providerRows });
           assert.equal(complete.status, 'succeeded');
-          assert.equal(complete.rowsWritten, 3);
+          assert.equal(complete.rowsFetched, 3);
+          assert.equal(complete.rowsWritten, 0);
           assert.equal(complete.rowsRemoved, 1);
           assert.deepEqual(await storedSymbols(), kept.map((row) => row.symbol));
           const versions = await db.query<{ source_version: string }>(
@@ -317,8 +364,135 @@ await test(
             versions.rows.map((row) => row.source_version),
             [FUNDAMENTALS_SOURCE_VERSION],
           );
+
+          // An outage, then a short page. The last succeeded run returned every stored symbol three
+          // hours ago, the content is four hours old, and an hour ago a run failed. The symbol the
+          // short page leaves out was last confirmed three hours ago, and that is its mark.
+          const at = async (ago: string): Promise<Date> =>
+            (await db.query<{ at: Date }>(`select now() - $1::interval as at`, [ago])).rows[0].at;
+          const lastConfirmed = await at('3 hours');
+          await db.query('update public.scanner_fundamentals set fetched_at = $1', [await at('4 hours')]);
+          await db.query(`update public.scanner_fundamentals_runs set started_at = $1`, [lastConfirmed]);
+          await db.query(
+            `insert into public.scanner_fundamentals_runs (started_at, status) values ($1, 'failed')`,
+            [await at('1 hour')],
+          );
+          // A short run by code from before 042, a minute ago: it marked nothing, so it confirms
+          // nothing about what it left out.
+          await db.query(
+            `insert into public.scanner_fundamentals_runs (started_at, status, rows_fetched)
+             values ($1, 'succeeded', null)`,
+            [await at('1 minute')],
+          );
+          const shortAgain = await refreshWith({ totalCount: 3, data: providerRows.slice(0, 2) });
+          assert.equal(shortAgain.rowsRemoved, 0);
+          const unconfirmed = async () =>
+            (
+              await db.query<{ at: Date | null }>(
+                'select unconfirmed_since as at from public.scanner_fundamentals where symbol = $1',
+                [kept[2].symbol],
+              )
+            ).rows[0].at?.getTime();
+          assert.equal(await unconfirmed(), lastConfirmed.getTime());
+          await refreshWith({ totalCount: 3, data: providerRows.slice(0, 2) });
+          assert.equal(await unconfirmed(), lastConfirmed.getTime(), 'a later omission keeps the mark');
+          await refreshWith({ totalCount: 3, data: providerRows });
+          assert.equal(await unconfirmed(), undefined, 'the symbol returning clears it');
         },
       );
+
+      // The bloat this guards against came from rewriting every row every minute. A row lock is a
+      // write too: `on conflict do update ... where` skips the update but still sets `xmax` on the
+      // conflicting row. So the check is the tuple itself, not the update counter.
+      await t.test('an unchanged refresh touches no row, a changed one only its own', async () => {
+        await db.query('truncate public.scanner_fundamentals, public.scanner_fundamentals_runs');
+        const rows = createFundamentalsRows(50);
+        assert.equal(await upsertFundamentals(db, rows, 'storage-test-v1'), rows.length);
+        const tuples = async () =>
+          Object.fromEntries(
+            (
+              await db.query<{ symbol: string; tuple: string }>(
+                `select symbol, concat_ws('|', ctid, xmin, xmax, fetched_at, unconfirmed_since) as tuple
+                   from public.scanner_fundamentals`,
+              )
+            ).rows.map((row) => [row.symbol, row.tuple]),
+          );
+        const before = await tuples();
+
+        assert.equal(await upsertFundamentals(db, rows, 'storage-test-v1'), 0);
+        assert.deepEqual(await tuples(), before, 'no tuple was rewritten or locked');
+
+        const changed = rows.map((row, index) =>
+          index === 3 || index === 7
+            ? { ...row, values: { ...row.values, marketCap: row.values.marketCap + 1 } }
+            : row,
+        );
+        assert.equal(await upsertFundamentals(db, changed, 'storage-test-v1'), 2);
+        const after = await tuples();
+        const moved = Object.keys(after)
+          .filter((symbol) => after[symbol] !== before[symbol])
+          .sort();
+        assert.deepEqual(moved, [rows[3].symbol, rows[7].symbol]);
+
+        // Every compared column counts, not only `values`.
+        const renamed = changed.map((row, index) =>
+          index === 0 ? { ...row, indexIds: ['NASDAQ:NDX', 'SP:SPX'] } : row,
+        );
+        assert.equal(await upsertFundamentals(db, renamed, 'storage-test-v1'), 1, 'index order');
+        assert.equal(
+          await upsertFundamentals(db, renamed, 'storage-test-v2'),
+          rows.length,
+          'a new source version rewrites every row once',
+        );
+
+        // A marked row is written to clear the mark, even with identical content.
+        await db.query(
+          `update public.scanner_fundamentals set unconfirmed_since = now() where symbol = $1`,
+          [rows[5].symbol],
+        );
+        assert.equal(await upsertFundamentals(db, renamed, 'storage-test-v2'), 1);
+        const cleared = await db.query<{ omitted: number }>(
+          'select count(*)::int as omitted from public.scanner_fundamentals where unconfirmed_since is not null',
+        );
+        assert.equal(cleared.rows[0].omitted, 0);
+      });
+
+      await t.test('freshness is the newest succeeded run, not the newest content', async () => {
+        await db.query('truncate public.scanner_fundamentals, public.scanner_fundamentals_runs');
+        await upsertFundamentals(db, createFundamentalsRows(5), 'storage-test-v1');
+        // Content unchanged for two days: the refresh has confirmed it every minute without a write.
+        await db.query(`update public.scanner_fundamentals set fetched_at = now() - interval '2 days'`);
+        await db.query(`insert into public.scanner_fundamentals_runs
+            (started_at, finished_at, status, source_version)
+          values (now() - interval '2 minutes', now() - interval '2 minutes', 'succeeded', 'v'),
+                 (now() - interval '1 minute', now() - interval '1 minute', 'failed', 'v')`);
+        const confirmed = await selectFundamentalsFreshness(db);
+        assert.equal(confirmed.symbols, 5);
+        assert.ok(
+          confirmed.ageMs !== null && confirmed.ageMs >= 110_000 && confirmed.ageMs < 600_000,
+          `age ${confirmed.ageMs} comes from the succeeded run`,
+        );
+        assert.equal(confirmed.lastRunStatus, 'failed');
+
+        // With no succeeded run newer than the content, the content's own stamp is the age.
+        await db.query(`delete from public.scanner_fundamentals_runs where status = 'succeeded'`);
+        const unconfirmed = await selectFundamentalsFreshness(db);
+        assert.ok(
+          unconfirmed.ageMs !== null && unconfirmed.ageMs > 47 * 3_600_000,
+          `age ${unconfirmed.ageMs} falls back to fetched_at`,
+        );
+
+        // A run whose upsert committed and which then failed: the content is newer than the newest
+        // succeeded run, and it is the content's stamp that counts.
+        await db.query(`insert into public.scanner_fundamentals_runs (started_at, status)
+          values (now() - interval '2 hours', 'succeeded')`);
+        await db.query(`update public.scanner_fundamentals set fetched_at = now() - interval '30 seconds'`);
+        const written = await selectFundamentalsFreshness(db);
+        assert.ok(
+          written.ageMs !== null && written.ageMs < 5 * 60_000,
+          `age ${written.ageMs} comes from the newer content`,
+        );
+      });
     } finally {
       await db.query('rollback').catch(() => {});
       if (ownsTables) {

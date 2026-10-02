@@ -1,5 +1,6 @@
 import {
   SCANNER_ALGO_VERSION,
+  scannerCompatibleAlgoVersions,
   applyScannerQuery,
   collectScannerIndicatorColumns,
   collectScannerCandlestickColumns,
@@ -55,7 +56,7 @@ import { selectFundamentalsFreshness, type Db, type DbQueryExecutor } from './db
 import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './intervals.ts';
 import { refineScannerRows, type RefineCoverage } from './refine.ts';
 import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './price-extremes.ts';
-import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
+import { loadScannerBaseRows, loadScannerTechnicals, MISSING_SNAPSHOTS_SQL } from './rows.ts';
 import { waitUnlessAborted } from './wait-unless-aborted.ts';
 import {
   claimProScriptSweep,
@@ -145,18 +146,23 @@ export interface ScanResult {
 }
 
 interface BaseRowsCacheEntry {
-  watermark: string | null;
+  watermark: string;
+  membership: string;
   rows: ScannerRow[];
   asOf: number | null;
-  count: number;
   upgrading: number;
   missing: number;
-  rowSetWatermark: string;
+  joinedWatermark: string;
   /** The raw metrics stamp this set was read at -- the lower bound of the next delta read. */
   metricsWatermark: string | null;
   /** Which symbols are behind the current algo version, so a delta read can adjust the count. */
   upgradingSymbols: Set<string>;
-  loadedAt: number;
+  /**
+   * The last time the snapshot was seen at this entry's identity: the watermark read behind its
+   * load, or a later scan's read that matched it. Rows served after the identity moved are at most
+   * this old, which is what `BASE_ROWS_MAX_STALE_MS` bounds.
+   */
+  confirmedAt: number;
 }
 
 /**
@@ -170,86 +176,110 @@ const baseRowsCache = new Map<string, BaseRowsCacheEntry>();
 /**
  * How long a scan may be answered from rows the snapshot has already moved past.
  *
- * This exists for the algo-version bump. A bump enqueues the whole universe, the snapshot worker
- * then writes `scanner_metrics` continuously, and `readWatermark` therefore reports a new identity
- * on essentially every request -- so the cache above hits nothing for the length of the rebuild and
- * every scan pays a full universe read of ~13k rows. Measured in production on 2026-09-14 that read
- * costs ~4s idle and exceeds the app's 20s client timeout under the rebuild's own write load, which
- * took `/api/scanner` down for half an hour on a release whose contents were correct.
+ * This exists for the algo-version bump and for the fundamentals refresh. A bump enqueues the whole
+ * universe, the snapshot worker then writes `scanner_metrics` continuously, and `readWatermark`
+ * therefore reports a new identity on essentially every request -- so the cache above hits nothing
+ * for the length of the rebuild and every scan pays a full universe read of ~13k rows. Measured in
+ * production on 2026-09-14 that read costs ~4s idle and exceeds the app's 20s client timeout under
+ * the rebuild's own write load, which took `/api/scanner` down for half an hour on a release whose
+ * contents were correct. During a session the one-minute fundamentals refresh changes about a fifth
+ * of the rows (market cap and the price ratios follow price), which moves the identity every minute
+ * in the same way; on 2026-10-02 that put a 2.5-7.6s read in front of the first scan after each
+ * refresh.
  *
  * Answering from the rows already held is the same trade `scannerCompatibleAlgoVersions` makes for
  * correctness: a row that predates the newest version still answers, it simply lacks what that
  * version had not computed yet. Here it is a few seconds old instead, and the `updatedAt` the
- * response already carries reports exactly how old.
+ * response already carries reports exactly how old. The bound runs from `confirmedAt`, the last
+ * time a watermark read matched the held rows, not from when they were loaded. Refreshes land about
+ * every 65 s, so a bound from the load expired before most of them and put a blocking read in front
+ * of the first scan after one, on a scanner in constant use (2 of 6 refreshes in a live check on
+ * 2026-10-02). After an idle minute nothing has confirmed the rows recently, and that scan waits.
  */
 const BASE_ROWS_MAX_STALE_MS = 60_000;
 
 /** One reload at a time per venue; every other scan meanwhile reads the rows it is replacing. */
 const inFlightBaseRows = new Map<string, Promise<BaseRowsCacheEntry>>();
 
-interface SnapshotWatermark {
-  watermark: string | null;
+export interface SnapshotWatermark {
+  /** The whole identity. A held entry stamped with the same one is current. */
+  watermark: string;
   /**
-   * Everything in the identity except the metrics stamp: the fundamentals refresh and the queue
-   * state. These decide *which* rows exist and whether the set is complete, so unlike the metrics
-   * stamp they can never be answered from rows read before they moved.
+   * The metrics row count and the queued series with no compatible snapshot. These decide *which*
+   * rows exist and whether the set is complete, so unlike every stamp below they are never answered
+   * from rows read before they moved.
    */
-  rowSetWatermark: string;
+  membership: string;
+  /**
+   * The tables left-joined onto each metrics row: fundamentals and the symbol directory. They change
+   * what a row says without moving `metrics.updated_at`, so a delta keyed on it cannot see them --
+   * a patch refuses when they move. They never add or remove a row.
+   */
+  joinedWatermark: string;
   metricsWatermark: string | null;
   /** `scanner_metrics` alone, which is what a patched row set must be provably equal to. */
   metricsCount: number;
-  count: number;
+  /** Taken before the query, so the snapshot is known to have been at this identity no earlier. */
+  readAt: number;
 }
 
 /**
- * Identity of the cached row set and its completeness. It covers both sources of base values:
- * the snapshot supplies price and technicals, the fundamentals table supplies classification and
- * valuation, and a refresh of either one changes what a scan should return. Watching only the
- * snapshot would leave a freshly loaded fundamentals set invisible until a candle happened to move.
- * Queue changes also invalidate the cached count of missing snapshots before any metric is written.
+ * Identity of the cached row set and its completeness. It covers every source of base values: the
+ * snapshot supplies price and technicals, the fundamentals table classification and valuation, and
+ * the symbol directory the market of a fund or receipt. A change to any of them changes what a scan
+ * should return.
+ *
+ * The fundamentals refresh writes only changed rows, so `max(fetched_at)` stays put on a refresh
+ * that changed nothing. The directory stamp moves on every 6-hourly refresh, changed or not, which
+ * costs one full read per refresh. The metrics stamp is safe to patch from only because snapshot
+ * upserts run one at a time (`snapshot-worker.ts`), so its order is commit order. The queue
+ * contributes its missing-snapshot count rather than `max(enqueued_at)`: the ingestion trigger
+ * moves that stamp on every candle write, many times a minute during a session, while the count is
+ * the only thing in a base row set the queue decides. Counts sit beside the stamps because a delete
+ * moves a set without moving its maximum.
+ *
+ * Exported for the PostgreSQL suite that proves which writes move it; a scan never calls it directly.
  */
-const readWatermark = async (
+export const readWatermark = async (
   db: DbQueryExecutor,
   venue: Venue,
   interval: string,
 ): Promise<SnapshotWatermark> => {
+  const readAt = Date.now();
   const result = await db.query(
     `select
        (select count(*)::int from public.scanner_metrics
          where venue = $1 and interval = $2) as metrics_count,
        (select max(updated_at)::text from public.scanner_metrics
          where venue = $1 and interval = $2) as metrics_watermark,
+       ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
        (select count(*)::int from public.scanner_fundamentals) as fundamentals_count,
        (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark,
-       (select count(*)::int from public.scanner_refresh_queue
-         where venue = $1 and interval = $2) as refresh_count,
-       (select max(enqueued_at)::text from public.scanner_refresh_queue
-         where venue = $1 and interval = $2) as refresh_watermark`,
-    [venue, interval],
+       (select count(*)::int from public.symbol_directory) as directory_count,
+       (select max(fetched_at)::text from public.symbol_directory) as directory_watermark`,
+    [venue, interval, scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION)],
   );
   const row = (result.rows[0] ?? {}) as Record<string, unknown>;
   const stamp = (value: unknown): string => (value === null || value === undefined ? '-' : String(value));
-  // The fundamentals count is here, not only in `count`: the refresh's prune deletes rows without
-  // moving `max(fetched_at)`, and the delta patch compares this stamp and the metrics count alone.
-  const rowSetWatermark = [
+  const membership = [row.metrics_count, row.missing_snapshots].map(stamp).join('|');
+  const joinedWatermark = [
     row.fundamentals_watermark,
     row.fundamentals_count,
-    row.refresh_watermark,
-    row.refresh_count,
+    row.directory_watermark,
+    row.directory_count,
   ]
     .map(stamp)
     .join('|');
   return {
-    watermark: [row.metrics_watermark, rowSetWatermark].map(stamp).join('|'),
-    rowSetWatermark,
+    watermark: [stamp(row.metrics_watermark), membership, joinedWatermark].join('|'),
+    membership,
+    joinedWatermark,
     metricsWatermark:
       row.metrics_watermark === null || row.metrics_watermark === undefined
         ? null
         : String(row.metrics_watermark),
     metricsCount: Number(row.metrics_count ?? 0),
-    // Counts are part of the identity because a delete moves the row set without moving either
-    // maximum timestamp.
-    count: Number(row.metrics_count ?? 0) + Number(row.fundamentals_count ?? 0),
+    readAt,
   };
 };
 
@@ -278,9 +308,9 @@ const patchBaseRows = async (
 ): Promise<BaseRowsCacheEntry | null> => {
   // No boundary to read from.
   if (cached.metricsWatermark === null) return null;
-  // A fundamentals refresh or a queue change rewrites what the joined row says without touching
+  // A fundamentals or directory change rewrites what the joined row says without touching
   // `metrics.updated_at`, so those rows would never appear in a delta keyed on it.
-  if (cached.rowSetWatermark !== current.rowSetWatermark) return null;
+  if (cached.joinedWatermark !== current.joinedWatermark) return null;
   // A merge only adds or replaces, so it can never shrink the set. A smaller snapshot is a delete
   // and no delta can reconcile it -- caught here so that case costs no query at all.
   if (current.metricsCount < cached.rows.length) return null;
@@ -305,9 +335,9 @@ const patchBaseRows = async (
 
   return {
     watermark: current.watermark,
-    rowSetWatermark: current.rowSetWatermark,
+    membership: current.membership,
+    joinedWatermark: current.joinedWatermark,
     metricsWatermark: current.metricsWatermark,
-    count: current.count,
     rows: [...merged.values()],
     asOf:
       delta.asOf !== null && (cached.asOf === null || delta.asOf > cached.asOf)
@@ -315,9 +345,10 @@ const patchBaseRows = async (
         : cached.asOf,
     upgrading: upgradingSymbols.size,
     upgradingSymbols,
-    // Row-independent in the query: the queue count is the same scalar on a delta and a full read.
+    // Row-independent in the query: the queue count is the same scalar on a delta and a full read,
+    // so a patch also carries a missing count that moved.
     missing: delta.missing,
-    loadedAt: Date.now(),
+    confirmedAt: current.readAt,
   };
 };
 
@@ -339,15 +370,15 @@ const refreshBaseRows = (
     const loaded = await loadScannerBaseRows(db, venue, SCANNER_ALGO_VERSION);
     const entry: BaseRowsCacheEntry = {
       watermark: current.watermark,
-      count: current.count,
+      membership: current.membership,
       rows: loaded.rows,
       asOf: loaded.asOf,
       upgrading: loaded.upgrading,
       upgradingSymbols: new Set(loaded.upgradingSymbols),
       missing: loaded.missing,
-      rowSetWatermark: current.rowSetWatermark,
+      joinedWatermark: current.joinedWatermark,
       metricsWatermark: current.metricsWatermark,
-      loadedAt: Date.now(),
+      confirmedAt: current.readAt,
     };
     baseRowsCache.set(key, entry);
     return entry;
@@ -379,7 +410,8 @@ const loadBaseRowsCached = async (
   const current = await readWatermark(db, venue, interval);
   signal?.throwIfAborted();
   const cached = baseRowsCache.get(key);
-  if (cached && cached.watermark === current.watermark && cached.count === current.count) {
+  if (cached && cached.watermark === current.watermark) {
+    cached.confirmedAt = Math.max(cached.confirmedAt, current.readAt);
     return cached;
   }
   // Nothing to fall back on -- the first scan after a start has to wait for the read. That wait is
@@ -387,12 +419,12 @@ const loadBaseRowsCached = async (
   // holding its admission slot, so a caller that leaves stops waiting; the read runs on for the
   // scans still waiting and for the cache.
   if (!cached) return waitUnlessAborted(refreshBaseRows(db, venue, key, current), signal);
-  // Only the metrics stamp may be answered from rows read before it moved. A fundamentals refresh,
-  // a deletion or a queue change decides which rows exist and whether the set is complete, and
+  // A moved value -- a metrics write, a fundamentals refresh or prune, a directory refresh -- may be
+  // answered from rows read before it moved. A metrics row added or deleted, or a change in what is
+  // still awaiting a snapshot, decides which rows exist and whether the set is complete, and
   // reporting those from an older read is the defect the cache identity was widened to prevent.
-  const onlyMetricsMoved =
-    cached.rowSetWatermark === current.rowSetWatermark && cached.count === current.count;
-  if (!strict && onlyMetricsMoved && Date.now() - cached.loadedAt < BASE_ROWS_MAX_STALE_MS) {
+  const sameMembership = cached.membership === current.membership;
+  if (!strict && sameMembership && Date.now() - cached.confirmedAt < BASE_ROWS_MAX_STALE_MS) {
     void refreshBaseRows(db, venue, key, current, cached);
     return cached;
   }
