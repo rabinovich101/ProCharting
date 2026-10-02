@@ -19,11 +19,14 @@ import {
 import { selectDailyExtremeWindows, type DailyExtremeRequest, type DbQueryExecutor } from './db.ts';
 import type { Venue } from './intervals.ts';
 import type { RefineCoverage } from './refine.ts';
+import { waitUnlessAborted } from './wait-unless-aborted.ts';
 
 interface CustomExtremeOptions {
   venue: Venue;
   maintainedIntervals: readonly string[];
   concurrency: number;
+  /** Stops this scan waiting on a read other scans may share; the read itself runs on. */
+  signal?: AbortSignal;
 }
 
 interface CustomExtremeResult {
@@ -221,7 +224,10 @@ export const enrichScannerCustomExtremes = async (
     }
   }
 
-  const values = await cachedCustomExtremeValues(db, options.venue, requests, options.concurrency);
+  const values = await waitUnlessAborted(
+    cachedCustomExtremeValues(db, options.venue, requests, options.concurrency),
+    options.signal,
+  );
 
   let evaluated = 0;
   const enriched = candidates.map((row) => {
