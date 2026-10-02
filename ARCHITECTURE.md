@@ -9302,8 +9302,8 @@ The futures route's 3-24 already covered USD-M, including the 17-character `LGEL
 symbols, the short spot pairs, the 16 USD-M perpetuals under 6 and the three of 17. It now applies
 each route's pattern. Remeasure against exchangeInfo before tightening any of these bounds.
 
-The reusable browser QA checklist for this app is
-`app/procharts/CHART_QA.md`.
+The reusable browser QA flow for this app is the verify-procharting skill,
+`.agents/skills/verify-procharting/SKILL.md`, and its `features/` maps.
 
 The test app owns a local ESLint config so `next build` resolves its TypeScript
 project from `app/procharts` instead of inheriting root workspace

@@ -831,6 +831,7 @@ down to what is still needed.
 - [x] Carry the open items from the entries main appended during this task: #569 and #570 into
   Open items; #571 (it closed the funds/DRs `market` item) kept verbatim below.
 - [x] Replace `todo.md` with the open items and this entry.
+- [x] Audit the rest of the tree for unneeded files and remove the unreferenced ones.
 
 ## Review
 
@@ -855,12 +856,33 @@ down to what is still needed.
   `app/procharts/middleware.ts:54` (Security and auth).
 - Line numbers and entry titles cited by older commits and docs now resolve only through the git
   copy of the log.
-- Found but not removed, because they are outside the files named in the ask (no live references):
-  `dev.sh`, five create-next-app SVGs in `app/procharts/public/`,
-  `app/procharts/saved-layout-feature-analysis.json`, `research/tv-candle-load-research.md`,
-  `docs/mobile-live-integration-plan.md`, `docs/reports/scanner-high-low-audit-2026-09-06.md`,
-  `docs/candle-rendering-flow/flow.png`, `design/qa/2026-08-28-production-main-page/`, and the
-  generated indexes `graphify-out/` (12 MB) and `.ua/` (5.4 MB).
+- Also removed after a repo-wide audit (no live references; the user ran the `git rm`, since the
+  session's permission check blocked deletions beyond the named files). Restore with
+  `git show 96b66a4a:<path>`.
+  - `dev.sh`: runs `examples/basic`, which does not exist.
+  - `app/procharts/public/{next,file,window,globe,vercel}.svg`: unused create-next-app assets.
+  - `app/procharts/saved-layout-feature-analysis.json`: one-off analysis of a local screen
+    recording; saved layouts shipped in June.
+  - `app/procharts/CHART_QA.md`: stale May checklist, superseded by the verify-procharting skill.
+    `ARCHITECTURE.md` now points at the skill.
+  - `research/tv-candle-load-research.md` and `docs/mobile-live-integration-plan.md`: finished
+    plans. `research/tv-candle-load-report.md` and `docs/mobile-architecture.md` are kept.
+  - `docs/reports/scanner-high-low-audit-2026-09-06.md`: one-off audit with no open items.
+  - `docs/candle-rendering-flow/flow.png`: unlinked raster copy of `flow.html`/`flow.svg`.
+  - `design/qa/2026-08-28-production-main-page/` and `design/qa/2026-09-16-symbol-details/`: QA
+    captures for merged PRs that nothing cites.
+  - `docs/benchmarks/auto-trend-consensus-2026-09-12/delivery.md` with its two PNGs, and
+    `docs/benchmarks/auto-trend-generalization-2026-09-12/browser-validation.json` with its two
+    PNGs. These are handoff and one-run records; the e2e spec writes its own screenshots to
+    `test-results/`.
+  - `.ua/` (5.4 MB): the Understand-Anything index, never refreshed and unreferenced. It is now in
+    `.gitignore`.
+- Kept, because something live points at them:
+  - `graphify-out/`: the global `/graphify` workflow and `ARCHITECTURE.md` use it.
+  - the auto-trend benchmark JSONs and fixtures, which tests and the benchmark README cite.
+  - the `app/mcp-*` sweep outputs, which scripts write and `ARCHITECTURE.md` lists.
+  - `benchmarks/`, a pnpm workspace member.
+  - `docs/verification/` proofs, the verify skill's evidence home.
 - The comment in migration 040 that names "chartsgap group 1b" is left as written; applied
   migrations are not edited.
 - No app behavior changed, so browser verification does not apply. `deploy-vm.yml` has no
