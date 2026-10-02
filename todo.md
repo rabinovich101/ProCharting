@@ -913,3 +913,51 @@ and receipts from matching `Market is not OTC`. The user chose to fill `market` 
 - Unknown market still matches no market condition (the #569 contract). Only the source of the value changes.
 - No cache stamp added: the 60 s fundamentals refresh moves `max(fetched_at)` and forces a full read, which picks up the directory's 6-hourly changes.
 - Name, currency and sector of funds still come from fundamentals only; not in scope.
+
+# A failed OAuth redirect breaks later sign-ins in the tab (2026-10-02)
+
+## Ask
+
+Production 2026-10-02 08:41Z: a Google `/auth/v1/callback` timed out (504) during Postgres crash
+recovery, the retry got `invalid_grant`, and GoTrue sent the browser to
+`/?error=server_error&error_code=unexpected_failure&error_description=...&symbol=STOCK:HON`. The
+next three sign-ins sent that URL as `redirect_to`; each callback returned 302, the browser never
+requested `/auth/v1/user`, and the user stayed signed out.
+
+## Checklist
+
+- [x] Root cause in auth-js 2.114: `parseParametersFromURL` lets the query override the fragment,
+  and `_getSessionFromURL` throws `AuthImplicitGrantRedirectError` on any `error*` key, so the
+  `#access_token=...` session is discarded. `AuthDialog` built `redirectTo` from `location.search`.
+- [x] GoTrue `redirectErrors` (supabase/auth `internal/api/external.go`) writes the error to the
+  query and repeats it as the whole fragment with an `sb` marker.
+- [x] Other `redirectTo` builders: `resetPasswordForEmail` and both `emailRedirectTo` use fixed
+  paths on `origin`; the native app returns through `/auth/mobile-callback`. Not affected.
+- [x] E2E first (`email-auth.spec.ts` › OAuth sign-in), run on unfixed code: failed, the landing
+  URL was `?error=...&symbol=ETHUSDT#access_token=...` with no `GET /auth/v1/user`.
+- [x] `buildOAuthReturnUrl` in `features/auth/lib/oauth-redirect.ts`, used by `AuthDialog`: e2e
+  green with the URL still dirty at click time.
+- [x] `useSupabaseAuthUser` removes the keys from the address bar after `getSession()`
+  (`stripOAuthError`), with the e2e address-bar assertion added.
+- [x] `tests/oauth-redirect.test.mts` in `test:auth-middleware`.
+- [x] ARCHITECTURE.md auth paragraph; verify-procharting `features/auth.md` and README row.
+- [ ] Commit, push, PR, CI, merge.
+- [ ] On production, sign in with Google from a URL carrying the error query and fragment.
+- [ ] A failed OAuth callback still shows the user no message (out of scope here).
+
+## Review
+
+- `buildOAuthReturnUrl` returns the old string unchanged when no error key is present; only a URL
+  that had one is re-serialized (`STOCK:HON` becomes `STOCK%3AHON`, which the app reads the same).
+- The address-bar cleanup passes `window.history.state`, as the chart's `?symbol=` sync does.
+- It also lets analytics start: `GoogleAnalytics` stays off while any callback key is in the URL.
+- Checks:
+  - `test:auth-middleware` 22/22; `tsc -p app/procharts/tsconfig.json` clean.
+  - `email-auth`, `deep-link-symbol` and `native-oauth-callback` specs all pass.
+  - `signed-out-auth` has 10 failures. All 10 also fail on parent `12bed9fb` and match the
+    2026-09-26 baseline names.
+- Not verified:
+  - The `/scanner` and `/backtester` account-gate entry points were not driven. They use the
+    same `AuthDialog` and the same guard hook as `/`.
+  - CI's web e2e step runs only `pane-stale.spec.ts`, so in CI only `tests/oauth-redirect.test.mts`
+    guards this fix. The new e2e test runs locally.
