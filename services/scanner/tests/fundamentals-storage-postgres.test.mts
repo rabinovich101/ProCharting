@@ -61,7 +61,7 @@ const createFundamentalsRows = (count: number): FundamentalsRow[] =>
 
 await test(
   'fundamentals storage supports repeated refreshes without rebuilding secondary indexes',
-  { skip: !databaseUrl, timeout: 30_000 },
+  { skip: !databaseUrl, timeout: 90_000 },
   async (t) => {
     const db = new pg.Client({ connectionString: databaseUrl });
     const createdRoles: string[] = [];
@@ -155,6 +155,54 @@ await test(
           await reader.query('select count(*) from public.scanner_fundamentals');
           await reader.query('select count(*) from public.scanner_fundamentals_runs');
           await db.query(changeOnlyMigration);
+        } finally {
+          await reader.query('rollback').catch(() => {});
+          await reader.end();
+        }
+        const columns = await db.query<{ column_name: string }>(
+          `select column_name from information_schema.columns
+            where table_schema = 'public'
+              and column_name in ('unconfirmed_since', 'rows_fetched') order by 1`,
+        );
+        assert.deepEqual(
+          columns.rows.map((row) => row.column_name),
+          ['rows_fetched', 'unconfirmed_since'],
+        );
+      });
+
+      // The first application has to take the lock once, while the old release still runs: its
+      // leader rewrites the table every minute and its scans read it for seconds at a time. One
+      // 5-second attempt behind a reader that holds on for 7 failed the deploy; short retried
+      // attempts get in at the first gap.
+      await t.test('the first application of 042 waits out a reader longer than one attempt', async () => {
+        await db.query(`alter table public.scanner_fundamentals drop column unconfirmed_since;
+          alter table public.scanner_fundamentals_runs drop column rows_fetched`);
+        const reader = new pg.Client({ connectionString: databaseUrl });
+        await reader.connect();
+        try {
+          await reader.query('begin');
+          await reader.query('select count(*) from public.scanner_fundamentals');
+          await reader.query('select count(*) from public.scanner_fundamentals_runs');
+          const released = new Promise<void>((resolve) => {
+            setTimeout(() => {
+              void reader.query('rollback').then(() => resolve());
+            }, 7_000);
+          });
+          const migrated = db.query(changeOnlyMigration);
+          // A scan arriving mid-retry queues behind one attempt at most, not behind the whole wait.
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+          const scan = new pg.Client({ connectionString: databaseUrl });
+          await scan.connect();
+          try {
+            const started = performance.now();
+            await scan.query('select count(*) from public.scanner_fundamentals');
+            const waited = performance.now() - started;
+            assert.ok(waited < 2_500, `a scan waited ${Math.round(waited)} ms behind the migration`);
+          } finally {
+            await scan.end();
+          }
+          await migrated;
+          await released;
         } finally {
           await reader.query('rollback').catch(() => {});
           await reader.end();

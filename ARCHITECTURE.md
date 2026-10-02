@@ -983,9 +983,15 @@ refresh, which is the stale window above.
 **Migration 042** adds both columns behind a `pg_attribute` check. `add column if not exists` takes
 an ACCESS EXCLUSIVE lock before it checks, and the runner replays the whole phase whenever any
 migration changes, so each replay would queue behind running scans, block new ones while queued, and
-fail the deploy at the 5 s lock timeout. The storage regression replays 042 while a second
-connection holds the table, and the unguarded form fails it with "canceling statement due to lock
-timeout". The first application still takes the lock once, bounded by the same 5 s.
+fail the deploy at the lock timeout. The first application still needs the lock once, while the
+previous release runs: its leader rewrites the table every minute and its scans hold it for seconds
+(lock timeouts on this table stopped the 2026-09-21 recovery's first attempts). So the guarded DDL
+retries in 2-second lock attempts, up to 60, a second apart, each in a subtransaction whose
+rollback releases what it took. The storage regression covers both: a replay while another
+connection holds the table (the unguarded form fails it), and a first application behind a reader
+that holds on for 7 seconds. That one succeeds once the reader lets go, while a scan arriving
+mid-wait answers in under 2.5 s. One 5-second attempt failed it with "canceling statement due to lock
+timeout", and one long attempt held that scan for 4 s.
 
 No `SCANNER_ALGO_VERSION` bump: `scanner_metrics` keys are unchanged. No
 `FUNDAMENTALS_SOURCE_VERSION` bump: the fetched columns are unchanged.

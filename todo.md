@@ -998,7 +998,8 @@ heap (mean 4.6 s, max 151 s).
 - [x] Prune by the returned symbol set, gated on rows returned; non-pruning runs mark the rest with
   `unconfirmed_since` = their last confirmation.
 - [x] Freshness from the newest succeeded run (`selectFundamentalsFreshness`, data-quality audit).
-- [x] Migration 042 (`unconfirmed_since`, `rows_fetched`) guarded so replays take no lock.
+- [x] Migration 042 (`unconfirmed_since`, `rows_fetched`) guarded so replays take no lock; the first
+  application retries 2 s lock attempts so the old release's writer and scans cannot fail it.
 - [x] Cache identity: missing-snapshot count instead of queue stamps, symbol-directory stamp added,
   joined-table moves served stale for non-strict scans, bound from last confirmation.
 - [x] Snapshot upserts serialized so `updated_at` order is commit order (found by review).
@@ -1042,8 +1043,15 @@ heap (mean 4.6 s, max 151 s).
   - The first run of this branch, before the confirmation bound, still blocked on 2 of 6; that
     measurement is what moved the bound.
 - Corrected during the work: a session refresh changes ~20% of rows, not "most" as first written.
+- Final advisor pass: the first application of 042 needs ACCESS EXCLUSIVE once while the old release
+  runs; a single 5 s attempt failed behind a 7 s reader in the new storage test. It now retries 2 s
+  attempts (a scan mid-wait answered in < 2.5 s; one long attempt held it 4 s).
+- No Playwright/DevTools browser run: the change is service-only, the existing scanner browser specs
+  mock `/api/scanner` responses, and the skill notes a web check does not prove scanner-service
+  behaviour. The live service probe against the real provider is the evidence.
+- After deploy a refresh no longer blocks scans, but every scan still pays the watermark's seq scan
+  of the 823 MB heap (4.6 s mean) until the owner-approved reclaim runs.
 - Not verified:
   - production behaviour (no deploy, no production writes);
   - the reclaim itself;
-  - a first application of 042 against production lock contention: it can fail the deploy at its
-    5 s lock timeout if a long scan holds the table, and is safe to retry.
+  - 042's first application against production's real lock traffic (covered locally only).
