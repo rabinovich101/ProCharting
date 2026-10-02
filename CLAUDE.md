@@ -9,7 +9,7 @@ Review Changes: Add a review section to the todo.md file with a summary of the c
 Do Not Be Lazy: NEVER BE LAZY. If there is a bug, find the root cause and fix it properly. Do not implement temporary fixes.
 Simplicity in Fixes: Make all fixes and code changes as simple as humanly possible. They should only impact necessary code relevant to the task and nothing else to avoid introducing new bugs.
 after you finnish ALWAYS test with camoufox or Playwright and devtools (if it's mobile app test with xcodebuildmcp )your changes.
-always update ARCHITECTURE.md file when current architecture is changed or you find something new.
+always update ARCHITECTURE.md file (an index; put the detail in the matching docs/architecture/*.md file) when current architecture is changed or you find something new.
 Only modify code directly related to the task. Don't refactor, reformat, or 'improve' unrelated code.
 commit , push (check for conflicts),wait until merge it, clean
 clean playwright images or what ever you use as you Finnish
