@@ -4036,7 +4036,8 @@ and re-runs the entire query for every page.
 
 That identity is deliberately split in two. The metrics stamp alone may be answered from rows read
 before it moved, for up to `BASE_ROWS_MAX_STALE_MS` (60s), while one re-read runs behind them and
-every other scan meanwhile rides that same in-flight read rather than opening its own. Everything
+every other scan meanwhile rides that same in-flight read rather than opening its own (a scan whose
+client leaves stops riding it without cancelling it; see "Admission and abandoned scans"). Everything
 else in the identity -- the fundamentals refresh, the queue state and the row counts -- still
 invalidates on the spot, because those decide *which* rows exist and whether the set is complete,
 and a `strict` scan (an export, or a complete-series request) is never handed held rows at all:
@@ -4208,6 +4209,50 @@ the scan would turn a provider blip into an empty scanner. Strict mode exists to
 answering a condition it could not evaluate, so it refuses never-loaded fundamentals but only
 discloses old ones — failing a purely technical export because market caps are a quarter of an hour
 behind would be a refusal with nothing wrong behind it.
+
+### Admission and abandoned scans (2026-10-02)
+
+`POST /scan` admits at most `SCANNER_SCAN_MAX_IN_FLIGHT` (16) scans at once and answers the rest
+429 `The scanner is busy. Try again shortly.` with `retry-after: 2`. The app reports that refusal as
+a 502 carrying the engine's message, because `executeScannerQuery` gives a scan whose every venue
+failed the default 502 status.
+
+A slot belongs to a scan whose client is still connected:
+
+- The app route passes `request.signal` to `executeScannerQuery`. `lib/scanner-service.ts` already
+  closed the engine request at its own 20 s `SCANNER_TIMEOUT_MS` abort.
+- `server.ts` aborts the scan's `ScanOptions.signal` when the response closes before it finished.
+  It listens on `res`, not `request`, because a request's `'close'` fires once its body is read.
+- A scan waiting on a shared read stops waiting through `waitUnlessAborted`
+  (`wait-unless-aborted.ts`). This applies to the base-row reload (`refreshBaseRows`) and the
+  custom-extremes read (`cachedCustomExtremeValues`). The read itself keeps running for the other
+  waiters and fills the cache.
+- A scan inside its own query cannot withdraw it. It keeps the slot until that query returns, then
+  stops at the next `signal.throwIfAborted()` stage boundary in `runScan`.
+- The slot is released only in `handleScan`'s `finally`, never twice. The engine logs
+  `scan abandoned by its client after <n>ms; slot released`.
+- The custom-SNR shared calculation is not detached, because `pendingAfterMs` already answers 202
+  after 8 s.
+
+Before this, nothing listened for the disconnect. On 2026-10-02, after a VM reset, the first full
+base-row read took 254 s cold. Each deploy-gate scan the app abandoned at 20 s kept its slot until
+that read finished. After sixteen such scans the engine refused every remaining scan, which failed
+runs 36985853665 and 36988064919. `services/scanner/tests/server.test.mts` reproduces this with real
+`fetch` aborts.
+
+The request path has no `statement_timeout`:
+
+- The API pool runs the shared base-row read, which took 254 s cold on 2026-10-02. A pool-level
+  timeout short enough to bound a slot would kill that read on every attempt, so a cold engine
+  would never warm.
+- With the workers off, `background === api` (`database-pools.ts`), so the timeout would also
+  reach the snapshot worker.
+- Refine's shared candle reads would be killed the same way.
+
+A timeout scoped to a scan's own queries needs a dedicated client with `set local
+statement_timeout`, as the lake's breadth kernel does. That is an open item in `todo.md`. The wait
+for a pool connection is already bounded by `connectionTimeoutMillis` (10 s), which surfaces as a
+500 that the app reports as a 502.
 
 ### Shared core
 
@@ -7752,7 +7797,14 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    thresholds split the failure in half: between them the scan is **slow**,
    beyond the ceiling -- or refused, 202 "still building", or malformed -- it
    **errored**, and the gate says which, because a slow engine is a release that
-   would have worked on a quiet one. An algo-version bump degrades scan latency
+   would have worked on a quiet one. A third answer, **busy**, is counted apart
+   from both. It is an HTTP 429, or the app's 502 carrying the engine's
+   `The scanner is busy` message. Every verdict names the busy count, and a run
+   of nothing but busy answers gets its own verdict. The probe does not use
+   `curl -f`, which discarded the body of every 4xx and 5xx. Each failed attempt
+   prints its status and a one-line body excerpt, and a curl timeout is reported
+   as no answer inside the ceiling (see "Admission and abandoned scans").
+   An algo-version bump degrades scan latency
    until its rebuild drains (PR #419 shortened that window without closing it),
    so the ladder is longer and wider-spaced than the candle one --
    `PROCHARTS_SCANNER_PROBE_ATTEMPTS` eighteen attempts,

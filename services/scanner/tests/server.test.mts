@@ -449,6 +449,161 @@ test('the boundary sheds load instead of queueing without limit', async () => {
   await Promise.all(heldResponses.map((response) => response.arrayBuffer()));
 });
 
+/** Polls a condition the server reaches asynchronously, failing loudly instead of hanging. */
+const waitFor = async (condition: () => boolean, label: string): Promise<void> => {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.fail(`timed out waiting for ${label}`);
+};
+
+/**
+ * A server whose requests the test can watch close. The test's own 'close' listener is added
+ * after the server's, so by the time it fires the server has already aborted that scan.
+ */
+const startWatchedServer = async (scanDb: unknown, maxInFlight: number) => {
+  const watched = createServer(scanDb as never, { ...OPTIONS, maxInFlight });
+  const closes: Promise<void>[] = [];
+  watched.on('request', (_request, res) => {
+    closes.push(new Promise<void>((resolve) => res.once('close', () => resolve())));
+  });
+  await new Promise<void>((resolve) => watched.listen(0, resolve));
+  const endpoint = `http://127.0.0.1:${(watched.address() as AddressInfo).port}/scan`;
+  const scanAt = (init: RequestInit = {}) =>
+    fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: validQuery }),
+      ...init,
+    });
+  const stop = async (): Promise<void> => {
+    watched.closeAllConnections();
+    await new Promise<void>((resolve) => watched.close(() => resolve()));
+  };
+  return { closes, scanAt, stop };
+};
+
+/** Lets every rejection an abort queued settle, so the slot release in `finally` has run. */
+const drainMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a client that leaves releases its slot without cancelling the shared base-row read', async () => {
+  // The 2026-10-02 deploy gate: each scan the app abandoned at its 20s abort sat in the cold
+  // base-row read holding an admission slot, and once all of them were held the engine answered
+  // every scan 429 for the rest of the deploy.
+  clearScannerRowCache();
+  let releaseBaseLoad!: () => void;
+  baseLoadGate = new Promise<void>((resolve) => {
+    releaseBaseLoad = resolve;
+  });
+  let baseReads = 0;
+  let freshnessReads = 0;
+  const countingDb = {
+    query: (text: string, params?: unknown[]) => {
+      if (text.includes('scanner_fundamentals as fundamentals')) baseReads += 1;
+      if (text.includes('last_status')) freshnessReads += 1;
+      return (db as { query: (text: string, params?: unknown[]) => unknown }).query(text, params);
+    },
+  };
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (message: unknown) => {
+    warnings.push(String(message));
+  };
+  const { closes, scanAt, stop } = await startWatchedServer(countingDb, 2);
+  try {
+    const leaving = [new AbortController(), new AbortController()];
+    const abandoned = leaving.map((client) =>
+      scanAt({ signal: client.signal }).then(
+        () => assert.fail('an aborted fetch never resolves'),
+        (error: unknown) => error,
+      ),
+    );
+    await waitFor(() => closes.length === 2 && baseReads === 1, 'both scans to reach the read');
+    // Both now wait on the one shared read, and every slot is taken.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal((await scanAt()).status, 429, 'the boundary is full before anyone leaves');
+
+    for (const client of leaving) client.abort();
+    for (const error of await Promise.all(abandoned)) {
+      assert.equal((error as Error).name, 'AbortError');
+    }
+    await Promise.all(closes.slice(0, 2));
+    await drainMicrotasks();
+
+    // Both slots came back: two new scans are admitted and join the read still in progress.
+    const staying = [scanAt(), scanAt()];
+    await waitFor(() => closes.length === 5, 'the two new scans to arrive');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // And no more than two: a slot released on disconnect is not released again at the end.
+    assert.equal((await scanAt()).status, 429, 'the cap still holds after the release');
+
+    baseLoadGate = null;
+    releaseBaseLoad();
+    for (const response of await Promise.all(staying)) {
+      assert.equal(response.status, 200);
+      const body = (await response.json()) as { rows: Array<{ symbol: string }> };
+      assert.equal(body.rows[0]?.symbol, 'AAPL');
+    }
+    assert.equal(baseReads, 1, 'the shared read was neither cancelled nor started again');
+    assert.equal(freshnessReads, 2, 'the abandoned scans issued no query after they were left');
+    assert.equal(warnings.filter((line) => line.includes('scan abandoned')).length, 2);
+  } finally {
+    console.warn = originalWarn;
+    baseLoadGate = null;
+    releaseBaseLoad();
+    await stop();
+  }
+});
+
+test('a scan abandoned during its own query stops before the next one', async () => {
+  // Outside the shared read a query cannot be withdrawn, so the slot is held until it returns --
+  // bounded by that one query -- and nothing after it runs.
+  let releaseWatermark!: () => void;
+  let watermarkGate: Promise<void> | null = new Promise<void>((resolve) => {
+    releaseWatermark = resolve;
+  });
+  let watermarkReads = 0;
+  let freshnessReads = 0;
+  const gatedDb = {
+    query: async (text: string, params?: unknown[]) => {
+      if (text.includes('metrics_watermark')) {
+        watermarkReads += 1;
+        if (watermarkGate) await watermarkGate;
+      }
+      if (text.includes('last_status')) freshnessReads += 1;
+      return (db as { query: (text: string, params?: unknown[]) => unknown }).query(text, params);
+    },
+  };
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  const { closes, scanAt, stop } = await startWatchedServer(gatedDb, 1);
+  try {
+    const client = new AbortController();
+    const abandoned = scanAt({ signal: client.signal }).catch((error: unknown) => error);
+    await waitFor(() => watermarkReads === 1, 'the scan to start its watermark read');
+    client.abort();
+    await abandoned;
+    await closes[0];
+    await drainMicrotasks();
+    assert.equal((await scanAt()).status, 429, 'the slot is held while its query runs');
+
+    watermarkGate = null;
+    releaseWatermark();
+    await drainMicrotasks();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const next = await scanAt();
+    assert.equal(next.status, 200, 'the slot is free once that query returned');
+    await next.arrayBuffer();
+    assert.equal(freshnessReads, 1, 'only the scan that stayed read on past the watermark');
+  } finally {
+    console.warn = originalWarn;
+    watermarkGate = null;
+    releaseWatermark();
+    await stop();
+  }
+});
+
 test('symbol search answers from the directory with freshness attached', async () => {
   const response = await fetch(`${base}/symbols?q=aap`);
   assert.equal(response.status, 200);

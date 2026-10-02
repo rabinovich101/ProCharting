@@ -961,3 +961,23 @@ requested `/auth/v1/user`, and the user stayed signed out.
     same `AuthDialog` and the same guard hook as `/`.
   - CI's web e2e step runs only `pane-stale.spec.ts`, so in CI only `tests/oauth-redirect.test.mts`
     guards this fix. The new e2e test runs locally.
+
+# Scanner: abandoned scans release their slot; the gate names busy refusals (2026-10-02)
+
+Two deploys (runs 36985853665, 36988064919) failed `gate_scanner_scan`. Gate scans abandoned at the app's 20 s abort kept engine slots through a 254 s cold base-row read, until the engine answered 429 to every scan.
+
+- [x] App route passes `request.signal` to `executeScannerQuery` (`app/api/scanner/route.ts`).
+- [x] Engine aborts a scan when its response closes early (`services/scanner/src/server.ts`). The slot is still released only in `finally`.
+- [x] `waitUnlessAborted` detaches a waiter from the shared base-row reload and the custom-extremes read without cancelling them. `runScan` stops at stage boundaries.
+- [x] `probe_scanner_scan` reads the status and body without `curl -f`. Busy (429, or a 502 with the busy message) is exit 3 and is counted separately in the verdict.
+- [x] Tests: two in `services/scanner/tests/server.test.mts`, one in `app/procharts/tests/scanner-pending.test.mts`, and the stub modes `scanner_busy`, `scanner_busy_429` and `scanner_slot_leak` in `deploy-vm.test.sh`. Every new test fails on the old code.
+
+## Review
+- Scanner suite 428 pass / 0 fail / 11 skipped. `tsc` is clean. `deploy-vm.test.sh` passes. `scanner-pending` passes 5/5.
+- No `statement_timeout` was added: a pool-wide one would kill the shared 254 s cold read (ARCHITECTURE.md, "Admission and abandoned scans").
+
+## Open items
+- [ ] A `statement_timeout` scoped to a scan's own queries (a dedicated client with `set local`), leaving the shared reads untimed.
+- [ ] The app maps the engine's 429 to a 502. Consider passing it through as 429/503 with `Retry-After`.
+- [ ] Cold-start cost: every fundamentals refresh moves the row-set watermark and forces a full base-row read.
+- [ ] Add a verify-procharting scanner feature-map note for the admission and abandon behaviour. It was not written in this task.

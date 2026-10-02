@@ -10,7 +10,9 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const query = parseScannerSearchParams(new URL(request.url).searchParams);
   try {
-    const result = await executeScannerQuery(query);
+    // A client that leaves before the engine answers closes the engine connection with it, so the
+    // engine releases the scan's admission slot instead of finishing it for nobody.
+    const result = await executeScannerQuery(query, { signal: request.signal });
     return NextResponse.json(result, {
       headers: {
         'Cache-Control': 'private, no-store',

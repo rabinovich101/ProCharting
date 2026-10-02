@@ -119,6 +119,18 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
       );
     }
     inFlight += 1;
+    // A caller that gives up -- the app's 20s abort, a closed tab, the deploy gate's timeout --
+    // closes the connection, and nothing it could still be sent is worth a slot. Before this the
+    // slot was held until the scan finished for nobody: on 2026-10-02 each abandoned gate scan
+    // sat in the cold base-row read holding one, and after sixteen the engine answered every
+    // scan 429. `res` and not `request`: a request's 'close' fires once its body has been read.
+    // The slot is still released only in `finally`, so it is never released twice.
+    const clientDisconnect = new AbortController();
+    const startedAt = Date.now();
+    const abortOnDisconnect = (): void => {
+      if (!res.writableFinished) clientDisconnect.abort();
+    };
+    res.on('close', abortOnDisconnect);
     try {
       const raw = await readBody(request, options.maxBodyBytes);
       let payload: unknown;
@@ -165,10 +177,21 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
         volumeZoneMaxSets: options.volumeZoneMaxSets,
         volumeZoneSettingsTtlMs: options.volumeZoneSettingsTtlMs,
         volumeZoneSweepRetryMs: options.volumeZoneSweepRetryMs,
+        signal: clientDisconnect.signal,
       };
       const result = await runScan(db, query, scanOptions);
       return json(res, 200, { algoVersion: SCANNER_ALGO_VERSION, ...result });
+    } catch (error) {
+      // Nobody is left to answer, and a 500 with a stack would read as an engine fault.
+      if (clientDisconnect.signal.aborted && error === clientDisconnect.signal.reason) {
+        console.warn(
+          `[scanner] scan abandoned by its client after ${Date.now() - startedAt}ms; slot released`,
+        );
+        return;
+      }
+      throw error;
     } finally {
+      res.off('close', abortOnDisconnect);
       inFlight -= 1;
     }
   };

@@ -1678,43 +1678,80 @@ gate_stock_candles() {
 # under that abort, so a release that would time out on users cannot reach
 # cutover.
 #
-# Exit codes are three-valued on purpose: a scan that answers late is a
-# different fact from a scan that does not answer, and only the caller can say
-# what to do about it.
+# Exit codes are four-valued on purpose: a scan that answers late is a
+# different fact from a scan that does not answer, and a scan the engine had no
+# room for is a third one. Only the caller can say what to do about each.
 #   0  200 inside the budget
 #   1  errored: refused, non-200 (202 "still building" included), malformed, or
 #      past the abort ceiling, which is the shape the incident took
 #   2  slow: a real 200, just later than the budget
+#   3  busy: the engine refused the scan because every in-flight scan slot
+#      (SCANNER_SCAN_MAX_IN_FLIGHT) was taken
+#
+# No `curl -f`: it turns every 4xx and 5xx into exit 22 and discards the body,
+# which is the only place the reason is written. On 2026-10-02 the gate logged
+# eighteen bare failures, and that the last ones were the engine's busy refusal
+# -- not a broken release -- had to be inferred from timing afterwards. The
+# status line and a one-line excerpt of the body are now printed per attempt.
 probe_scanner_scan() {
-  local origin="$1" started elapsed
+  local origin="$1" started elapsed response curl_status=0 verdict=0 summary
   started=$SECONDS
-  if ! curl -fsS --include --max-time "$SCANNER_PROBE_CEILING_SECONDS" \
+  response="$(curl -sS --include --max-time "$SCANNER_PROBE_CEILING_SECONDS" \
     --header "Host: ${CADDY_PUBLIC_HOST}" \
-    "${origin}/api/scanner?assets=stocks&limit=20" | node -e '
+    "${origin}/api/scanner?assets=stocks&limit=20" 2>&1)" || curl_status=$?
+  elapsed=$((SECONDS - started))
+  if ((curl_status != 0)); then
+    if ((curl_status == 28)); then
+      echo "Scanner scan at ${origin} got no answer inside the ${SCANNER_PROBE_CEILING_SECONDS}s abort ceiling (${elapsed}s)." >&2
+    else
+      echo "Scanner scan failed at ${origin} after ${elapsed}s (abort ceiling ${SCANNER_PROBE_CEILING_SECONDS}s): curl exit ${curl_status}: ${response//$'\n'/ }" >&2
+    fi
+    return 1
+  fi
+  summary="$(printf '%s' "$response" | node -e '
       let data = "";
       process.stdin.on("data", (chunk) => data += chunk).on("end", () => {
-        try {
-          const boundary = data.indexOf("\r\n\r\n");
+        const boundary = data.indexOf("\r\n\r\n");
+        const body = boundary < 0 ? "" : data.slice(boundary + 4);
+        const status = Number((data.match(/^HTTP\/[\d.]+ (\d{3})/) || [])[1] || 0);
+        let payload = null;
+        try { payload = JSON.parse(body); } catch {}
+        const verdict = (() => {
           // 202 is the engine still building a condition this scan needs. It is
-          // not an answer, and `curl -f` rejects only 4xx and 5xx, so the status
-          // line has to be read rather than inferred from the exit code.
-          if (boundary < 0 || !/^HTTP\/[\d.]+ 200\b/.test(data)) process.exit(1);
-          const payload = JSON.parse(data.slice(boundary + 4));
-          if (!Array.isArray(payload.rows) || payload.rows.length === 0) process.exit(1);
-          if (typeof payload.total !== "number" || payload.total < payload.rows.length) process.exit(1);
+          // not an answer, so anything but 200 fails here.
+          if (status !== 200) {
+            const error = payload && payload.error;
+            const message =
+              typeof error === "string" ? error : String((error && error.message) || "");
+            // The engine says busy with a 429 (services/scanner/src/server.ts).
+            // The app reports that refusal as a 502 carrying the engine message,
+            // and a rollback slot runs whatever app image it was built with, so
+            // the body is read as well as the status.
+            return status === 429 || (status === 502 && /busy/i.test(message)) ? 3 : 1;
+          }
+          if (!payload || !Array.isArray(payload.rows) || payload.rows.length === 0) return 1;
+          if (typeof payload.total !== "number" || payload.total < payload.rows.length) return 1;
           if (!payload.rows.every((row) =>
             row && typeof row.symbol === "string" && row.symbol.length > 0 &&
             Number.isFinite(row.price)
-          )) process.exit(1);
-        } catch { process.exit(1); }
+          )) return 1;
+          return 0;
+        })();
+        if (verdict !== 0) {
+          process.stdout.write(`HTTP ${status || "?"} ${body}`.replace(/\s+/g, " ").trim().slice(0, 300));
+        }
+        process.exitCode = verdict;
       });
-    '; then
-    elapsed=$((SECONDS - started))
-    echo "Scanner scan failed at ${origin} after ${elapsed}s (abort ceiling ${SCANNER_PROBE_CEILING_SECONDS}s)." >&2
+    ')" || verdict=$?
+  if ((verdict == 3)); then
+    echo "Scanner scan at ${origin} was refused as busy after ${elapsed}s: ${summary}" >&2
+    return 3
+  fi
+  if ((verdict != 0)); then
+    echo "Scanner scan failed at ${origin} after ${elapsed}s (abort ceiling ${SCANNER_PROBE_CEILING_SECONDS}s): ${summary}" >&2
     return 1
   fi
 
-  elapsed=$((SECONDS - started))
   if ((elapsed > SCANNER_PROBE_BUDGET_SECONDS)); then
     echo "Scanner scan answered at ${origin} in ${elapsed}s, over the ${SCANNER_PROBE_BUDGET_SECONDS}s budget." >&2
     return 2
@@ -1736,8 +1773,14 @@ probe_scanner_scan() {
 # ceiling, then one that answered at 19s. Reporting that as "never succeeded"
 # sends the operator hunting a broken scan path while the engine is serving, so
 # any single answered scan -- however late -- rules that verdict out.
+#
+# A busy refusal is counted apart from both, because it says nothing about this
+# release's scan path: the engine never started the scan. It is reported in its
+# own words whichever verdict fires. Before the engine released the slot of a
+# scan whose client left, the gate's own abandoned attempts were what filled
+# the slots on 2026-10-02.
 gate_scanner_scan() {
-  local origin="$1" attempt status answered=0 errored=0
+  local origin="$1" attempt status answered=0 errored=0 busy=0 busy_note=""
   for ((attempt = 1; attempt <= SCANNER_PROBE_ATTEMPTS; attempt += 1)); do
     status=0
     probe_scanner_scan "$origin" || status=$?
@@ -1749,6 +1792,8 @@ gate_scanner_scan() {
     fi
     if ((status == 2)); then
       answered=$((answered + 1))
+    elif ((status == 3)); then
+      busy=$((busy + 1))
     else
       errored=$((errored + 1))
     fi
@@ -1757,12 +1802,17 @@ gate_scanner_scan() {
     fi
   done
 
-  if ((answered == 0)); then
-    echo "ERROR: scanner scans never succeeded at ${origin} in ${SCANNER_PROBE_ATTEMPTS} attempts." >&2
-  elif ((errored == 0)); then
+  if ((busy > 0)); then
+    busy_note=" ${busy} of the ${SCANNER_PROBE_ATTEMPTS} attempts were refused as busy: all of the engine's in-flight scan slots (SCANNER_SCAN_MAX_IN_FLIGHT) were held by scans still running, so these never started."
+  fi
+  if ((answered == 0 && errored == 0)); then
+    echo "ERROR: the scanner at ${origin} refused all ${SCANNER_PROBE_ATTEMPTS} scans as busy.${busy_note}" >&2
+  elif ((answered == 0)); then
+    echo "ERROR: scanner scans never succeeded at ${origin} in ${SCANNER_PROBE_ATTEMPTS} attempts.${busy_note}" >&2
+  elif ((errored == 0 && busy == 0)); then
     echo "ERROR: scanner scans at ${origin} answered, but none finished inside the ${SCANNER_PROBE_BUDGET_SECONDS}s budget in ${SCANNER_PROBE_ATTEMPTS} attempts. The engine is serving too slowly for the app's ${SCANNER_PROBE_CEILING_SECONDS}s abort; if a snapshot rebuild is still draining, retry the deploy or raise PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS." >&2
   else
-    echo "ERROR: scanner scans at ${origin} were intermittent in ${SCANNER_PROBE_ATTEMPTS} attempts: ${answered} answered but over the ${SCANNER_PROBE_BUDGET_SECONDS}s budget, and ${errored} did not answer inside the ${SCANNER_PROBE_CEILING_SECONDS}s abort. The engine is serving, so this is latency and not a broken scan path -- the shape a draining algo-version rebuild makes. Wait for the rebuild to drain and retry the deploy, or raise PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS." >&2
+    echo "ERROR: scanner scans at ${origin} were intermittent in ${SCANNER_PROBE_ATTEMPTS} attempts: ${answered} answered but over the ${SCANNER_PROBE_BUDGET_SECONDS}s budget, and ${errored} did not answer inside the ${SCANNER_PROBE_CEILING_SECONDS}s abort. The engine is serving, so this is latency and not a broken scan path -- the shape a draining algo-version rebuild makes. Wait for the rebuild to drain and retry the deploy, or raise PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS.${busy_note}" >&2
   fi
   return 1
 }
