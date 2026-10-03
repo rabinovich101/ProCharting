@@ -1,6 +1,7 @@
 import {
-  deleteStaleFundamentalsRows,
+  deleteUnreturnedFundamentalsRows,
   finishFundamentalsRun,
+  markOmittedFundamentalsRows,
   startFundamentalsRun,
   upsertFundamentals,
   type Db,
@@ -12,7 +13,7 @@ export interface FundamentalsWorkerOptions {
   refreshMs: number;
   timeoutMs: number;
   /**
-   * Below this many rows a refresh is treated as truncated even when the provider calls it
+   * Below this many returned rows a refresh is treated as truncated even when the provider calls it
    * complete: the snapshot is still updated, but the prune is skipped so a provider that briefly
    * matches far fewer stocks cannot delete most of the universe's fundamentals.
    */
@@ -21,6 +22,9 @@ export interface FundamentalsWorkerOptions {
 
 export interface FundamentalsRefreshSummary {
   status: 'succeeded' | 'failed';
+  /** Rows the provider returned. */
+  rowsFetched: number;
+  /** Rows inserted or changed; an unchanged row is not written. */
   rowsWritten: number;
   rowsRemoved: number;
   error?: string;
@@ -38,8 +42,13 @@ export const FUNDAMENTALS_SOURCE_VERSION = 'tradingview-fundamentals-v4';
  * scan boundary reports the age, so stale data is never silently passed off as current.
  *
  * A symbol the provider no longer returns is a different case: its row is not slightly old, it is
- * never refreshed again. So a complete refresh of at least `minPruneRows` deletes every row it did
- * not rewrite. A failed, short or unproven fetch deletes nothing.
+ * never refreshed again. So a complete refresh of at least `minPruneRows` returned rows deletes
+ * every stored symbol it did not return. A short or unproven fetch deletes nothing and marks those
+ * symbols omitted instead, so they are not counted as confirmed by this run. A failed fetch touches
+ * no row.
+ *
+ * The prune floor counts returned rows, not written ones: only changed rows are written, and a
+ * quiet weekend refresh writes none.
  */
 export const refreshFundamentals = async (
   db: Db,
@@ -49,16 +58,23 @@ export const refreshFundamentals = async (
   try {
     const { rows, complete } = await fetchFundamentals(options.timeoutMs);
     const rowsWritten = await upsertFundamentals(db, rows, FUNDAMENTALS_SOURCE_VERSION);
-    const rowsRemoved =
-      complete && rowsWritten >= options.minPruneRows
-        ? await deleteStaleFundamentalsRows(db, run.startedAt)
-        : 0;
-    await finishFundamentalsRun(db, run.id, { status: 'succeeded', rowsWritten });
-    return { status: 'succeeded', rowsWritten, rowsRemoved };
+    const returned = rows.map((row) => row.symbol);
+    let rowsRemoved = 0;
+    if (complete && rows.length >= options.minPruneRows) {
+      rowsRemoved = await deleteUnreturnedFundamentalsRows(db, returned);
+    } else {
+      await markOmittedFundamentalsRows(db, returned);
+    }
+    await finishFundamentalsRun(db, run.id, {
+      status: 'succeeded',
+      rowsWritten,
+      rowsFetched: rows.length,
+    });
+    return { status: 'succeeded', rowsFetched: rows.length, rowsWritten, rowsRemoved };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'fundamentals refresh failed';
     await finishFundamentalsRun(db, run.id, { status: 'failed', error: message });
-    return { status: 'failed', rowsWritten: 0, rowsRemoved: 0, error: message };
+    return { status: 'failed', rowsFetched: 0, rowsWritten: 0, rowsRemoved: 0, error: message };
   }
 };
 
@@ -93,6 +109,7 @@ export class FundamentalsWorker {
       const summary = await refreshFundamentals(this.db, this.options).catch(
         (error): FundamentalsRefreshSummary => ({
           status: 'failed',
+          rowsFetched: 0,
           rowsWritten: 0,
           rowsRemoved: 0,
           error: error instanceof Error ? error.message : String(error),
