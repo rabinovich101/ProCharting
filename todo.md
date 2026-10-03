@@ -1010,10 +1010,12 @@ ARCHITECTURE.md is 10,694 lines. Make it shorter.
 
 ## Review
 
-- ARCHITECTURE.md: 10,694 lines / 809 KB -> 137 lines. docs/architecture/: 18 files, 6,751
-  lines / 503 KB. Dropped on purpose: dated changelog sections, incident write-ups, one-off
-  measurements, superseded models, template-era roadmap text. Old file:
-  `git show a4969942:ARCHITECTURE.md`.
+- ARCHITECTURE.md: 10,694 lines / 809 KB -> 137 lines. docs/architecture/: 18 files, 4,233 lines /
+  312 KB, after a second pass that dropped detail recoverable from the code (function-level
+  mechanics, internal constants, identifier lists); a checker compared each file with its pre-cut
+  version and the lost contracts, decisions, gaps and pointers were restored. Dropped on purpose:
+  dated changelog sections, incident write-ups, one-off measurements, superseded models,
+  template-era roadmap text. Old file: `git show a4969942:ARCHITECTURE.md`.
 - Wrong claims corrected while splitting, among others: the product chart does not use
   `@procharting/core` (it paints its own Canvas2D); there is no browser candle cache; the app's
   stock snapshot envelope does reach Redis (the lake service does not); the browser Supabase config
