@@ -308,6 +308,39 @@ test('a drained series is written once and leaves the queue', async () => {
   assert.deepEqual(db.recorded.released, []);
 });
 
+test('units compute concurrently but write one at a time', async () => {
+  // Three 50-symbol units. Overlapping upserts can commit out of `updated_at` order, which the
+  // scanner's base-row cache cannot see; only the writes are serialized, not the reads.
+  const symbols = Array.from({ length: 120 }, (_, index) => `S${String(index).padStart(3, '0')}`);
+  const db = fakeDb(
+    symbols.map((symbol) => ({ venue: 'stocks', symbol, interval: '1d' })),
+    Object.fromEntries(symbols.map((symbol) => [symbol, 300])),
+  );
+  const inner = db.query;
+  let reading = 0;
+  let maxReading = 0;
+  let writing = 0;
+  let maxWriting = 0;
+  db.query = async (text: string, params: unknown[] = []) => {
+    const isWrite = text.includes('insert into public.scanner_metrics');
+    const isRead = text.includes('cross join lateral') && !text.includes('first_daily_time');
+    if (isWrite) maxWriting = Math.max(maxWriting, ++writing);
+    if (isRead) maxReading = Math.max(maxReading, ++reading);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, isWrite || isRead ? 20 : 0));
+      return await inner(text, params);
+    } finally {
+      if (isWrite) writing -= 1;
+      if (isRead) reading -= 1;
+    }
+  };
+
+  const summary = await drainSnapshotQueue(db as never, OPTIONS);
+  assert.equal(summary.written, symbols.length);
+  assert.equal(maxWriting, 1, 'no two upserts overlap');
+  assert.ok(maxReading > 1, `candle reads still overlap (${maxReading})`);
+});
+
 test('each row is stamped with the version and the revision it was computed from', async () => {
   const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
   await drainSnapshotQueue(db as never, OPTIONS);

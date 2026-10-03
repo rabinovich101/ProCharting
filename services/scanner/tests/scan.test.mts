@@ -91,8 +91,8 @@ interface FakeState {
   /** Base reads that carried a `since` bound, i.e. took the incremental path. */
   deltaLoads: number;
   missingSnapshots: number;
-  refreshCount: number;
-  refreshWatermark: string | null;
+  directoryWatermark: string | null;
+  directoryCount: number;
   afterWatermarkRead?: () => void;
   /** Holds the universe re-read open, so a test can observe what a scan does while one runs. */
   holdBaseLoad?: Promise<void>;
@@ -243,10 +243,11 @@ const fakeDb = (state: FakeState) =>
             {
               metrics_count: state.metricsCount,
               metrics_watermark: state.metricsWatermark,
+              missing_snapshots: state.missingSnapshots,
               fundamentals_count: state.fundamentalsCount,
               fundamentals_watermark: state.fundamentalsWatermark,
-              refresh_count: state.refreshCount,
-              refresh_watermark: state.refreshWatermark,
+              directory_count: state.directoryCount,
+              directory_watermark: state.directoryWatermark,
             },
           ],
         };
@@ -257,11 +258,12 @@ const fakeDb = (state: FakeState) =>
       }
       if (text.includes('scanner_fundamentals as fundamentals')) {
         state.baseLoads += 1;
-        if (state.holdBaseLoad) await state.holdBaseLoad;
         // The service bounds the incremental read with $4; the bound is inclusive there, so it is
         // inclusive here too or the fake would flatter a delta the real query cannot produce.
+        // Counted before the hold, so a test can see which kind of read is in flight.
         const since = params[3] === undefined ? null : String(params[3]);
         if (since !== null) state.deltaLoads += 1;
+        if (state.holdBaseLoad) await state.holdBaseLoad;
         const selected =
           since === null
             ? state.baseRows
@@ -314,8 +316,8 @@ beforeEach(() => {
     baseLoads: 0,
     deltaLoads: 0,
     missingSnapshots: 0,
-    refreshCount: 0,
-    refreshWatermark: null,
+    directoryWatermark: '2026-01-01T00:00:00.000Z',
+    directoryCount: 2,
   };
 });
 
@@ -407,16 +409,12 @@ test('queue changes invalidate cached completeness even when metric rows are unc
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   state.missingSnapshots = 1;
-  state.refreshCount = 1;
-  state.refreshWatermark = '2026-01-02T00:00:00.000Z';
   await assert.rejects(
     () => runScan(db, query(), { ...OPTIONS, strict: true }),
     /1 are awaiting snapshots/,
   );
   // A one-bar series is removed from the queue without ever receiving a snapshot.
   state.missingSnapshots = 0;
-  state.refreshCount = 0;
-  state.refreshWatermark = null;
   const complete = await runScan(db, query(), { ...OPTIONS, strict: true });
   assert.equal(complete.total, 2);
   assert.deepEqual(complete.warnings, []);
@@ -438,6 +436,68 @@ test('the base row set is cached until the snapshot or the fundamentals move', a
   state.fundamentalsWatermark = '2026-01-03T00:00:00.000Z';
   await runScan(db, query(), OPTIONS);
   assert.equal(state.baseLoads, 3);
+
+  // So does a directory refresh: it supplies the market of every fund and receipt.
+  state.directoryWatermark = '2026-01-04T00:00:00.000Z';
+  await runScan(db, query(), OPTIONS);
+  assert.equal(state.baseLoads, 4);
+});
+
+test('a change in what awaits a snapshot is never answered from held rows', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  assert.equal(state.baseLoads, 1);
+  // An interactive scan, which may ride held rows for a moved value, must still re-read here: the
+  // count it reports is the completeness of the set, not a value in it.
+  state.missingSnapshots = 3;
+  const result = await runScan(db, query(), OPTIONS);
+  assert.equal(state.baseLoads, 2);
+  assert.ok(result.warnings.some((warning) => warning.includes('3 are awaiting snapshots')));
+});
+
+// Bounded like the rebuild test below: a regression blocks the first scan on the held read forever.
+test('a fundamentals refresh is answered from the rows already held', { timeout: 5_000 }, async () => {
+  const db = fakeDb(state);
+  const marketCapFilter = query({
+    fieldFilters: [{ field: 'marketCap', operator: 'gt', value: '0' }],
+  });
+  const before = await runScan(db, marketCapFilter, OPTIONS);
+  assert.equal(before.total, 2);
+  assert.equal(state.baseLoads, 1);
+
+  // A session refresh: the worker rewrites the rows whose market cap moved, and the prune drops
+  // AAPL. Neither adds or removes a metrics row. The re-read is held open the way the real one is,
+  // 2.5-7.6s on production on 2026-10-02.
+  let release = (): void => {};
+  state.holdBaseLoad = new Promise<void>((resolve) => {
+    release = () => resolve();
+  });
+  state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+  state.fundamentalsCount = 1;
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'AAPL' ? { ...row, market: null, sector: null, fundamental_values: null } : row,
+  );
+
+  try {
+    const during = await runScan(db, marketCapFilter, OPTIONS);
+    assert.equal(during.total, 2, 'answered from the held rows without waiting');
+    assert.equal(state.baseLoads, 2, 'and started exactly one re-read');
+    assert.equal(state.deltaLoads, 0, 'a joined-table move is never patched by a metrics delta');
+
+    const alsoDuring = await runScan(db, marketCapFilter, OPTIONS);
+    assert.equal(alsoDuring.total, 2);
+    assert.equal(state.baseLoads, 2, 'the in-flight re-read is shared, never duplicated');
+  } finally {
+    release();
+    state.holdBaseLoad = undefined;
+  }
+
+  // An export refuses a set it cannot certify, so it reads the refreshed fundamentals itself.
+  const strict = await runScan(db, marketCapFilter, { ...OPTIONS, strict: true });
+  assert.deepEqual(
+    strict.rows.map((row) => row.symbol),
+    ['MSFT'],
+  );
 });
 
 test('a deletion invalidates the cache even though no timestamp moved', async () => {
@@ -482,6 +542,76 @@ test('a rebuild is answered from the rows already held rather than waiting for t
     release();
     state.holdBaseLoad = undefined;
   }
+});
+
+/** Runs `body` with `Date.now()` under the test's control, starting at the real time. */
+const withClock = async (body: (advance: (ms: number) => void) => Promise<void>): Promise<void> => {
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    await body((ms) => {
+      now += ms;
+    });
+  } finally {
+    Date.now = realNow;
+  }
+};
+
+// Bounded: a regression blocks on the held re-read forever instead of failing.
+test('held rows that scans keep confirming stay servable past a minute', { timeout: 5_000 }, async () => {
+  await withClock(async (advance) => {
+    const db = fakeDb(state);
+    await runScan(db, query(), OPTIONS);
+    // Scans every 50 s find the snapshot unchanged, so the held rows are confirmed current each time.
+    advance(50_000);
+    await runScan(db, query(), OPTIONS);
+    advance(50_000);
+    assert.equal(state.baseLoads, 1);
+
+    // A refresh lands 100 s after the load and 50 s after the last confirmation.
+    let release = (): void => {};
+    state.holdBaseLoad = new Promise<void>((resolve) => {
+      release = () => resolve();
+    });
+    state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+    try {
+      const during = await runScan(db, query(), OPTIONS);
+      assert.equal(during.total, 2, 'answered from the held rows');
+      assert.equal(state.baseLoads, 2, 'with one re-read behind them');
+    } finally {
+      release();
+      state.holdBaseLoad = undefined;
+    }
+  });
+});
+
+test('held rows nobody confirmed for a minute are re-read before answering', async () => {
+  await withClock(async (advance) => {
+    const db = fakeDb(state);
+    await runScan(db, query(), OPTIONS);
+    advance(70_000);
+    let release = (): void => {};
+    state.holdBaseLoad = new Promise<void>((resolve) => {
+      release = () => resolve();
+    });
+    state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+    let answered = false;
+    const scan = runScan(db, query(), OPTIONS).then((result) => {
+      answered = true;
+      return result;
+    });
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(answered, false, 'the scan waits for the re-read');
+    } finally {
+      release();
+      state.holdBaseLoad = undefined;
+    }
+    assert.equal((await scan).total, 2);
+    assert.equal(state.baseLoads, 2);
+  });
 });
 
 test('a strict scan during a rebuild re-reads instead of answering from held rows', async () => {

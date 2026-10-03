@@ -48,9 +48,15 @@ cannot get wrong: select the venue's rows, join the fundamentals, and project th
 
 The cost that design would have saved is paid by a cache instead. The base row set does not depend
 on the query, so it is held whole and re-read only when its watermark moves — and the watermark
-covers *both* sources, because a fundamentals refresh changes what a scan should return even when no
-candle moved. This matters more than it looks: the scanner UI pages a hundred rows at a time and
-re-runs the entire query for every page.
+covers every source a row reads (the snapshot, the fundamentals, the symbol directory's exchange),
+because a fundamentals refresh changes what a scan should return even when no candle moved. The
+fundamentals stamp moves only when content does (the refresh writes changed rows only), the
+directory stamp moves on its 6-hourly refresh, and the queue contributes its missing-snapshot count
+rather than its newest enqueue. Snapshot upserts run one at a time, so the metrics stamp follows
+commit order. A moved value is served from the held rows
+for up to 60 s while one re-read runs behind them; a change in which rows exist or in what still
+awaits a snapshot is always re-read first. This matters more than it looks: the scanner UI pages a
+hundred rows at a time and re-runs the entire query for every page.
 
 ## The snapshot
 
@@ -110,11 +116,21 @@ previous snapshot keeps serving, and the scan boundary reports its age. Clearing
 letting the error reach the scan would turn a provider blip into an empty scanner, which is a far
 worse answer than slightly older fundamentals.
 
+A refresh writes only the rows whose content changed; an unchanged row keeps its tuple and its
+`fetched_at`. Freshness is therefore confirmed per run: every row the newest succeeded
+`scanner_fundamentals_runs` row returned is current as of that run's `started_at`, and the scan
+reports the snapshot's age from it. `rows_fetched` is what the provider returned and
+`rows_written` what changed, so a quiet refresh records about 11.4k fetched and a few hundred or
+zero written.
+
 A symbol the provider stops returning (delisted, renamed, or an inactive OTC name the screener scan
-omits) is deleted by the next complete refresh, so its last extended-hours quote or valuation cannot keep matching filters. The
-delete runs only after a successful upsert whose payload held the provider's whole `totalCount`
-and at least `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` rows; it removes rows whose `fetched_at` is
-older than the run's database-clock start.
+omits) is deleted by the next complete refresh, so its last extended-hours quote or valuation cannot
+keep matching filters. The delete runs only after a successful upsert whose payload held the
+provider's whole `totalCount` and at least `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` returned rows; it
+removes every stored symbol the payload did not contain. A refresh that cannot prove completeness
+deletes nothing and stamps those symbols' `unconfirmed_since` with their last confirmation
+instead, so they are never counted as confirmed by a run that left them out. The mark clears when
+the symbol returns.
 
 `strict: true` — the export and MCP paths — refuses anything an interactive scan would only warn
 about. An export that quietly dropped a condition would look complete and be wrong.
@@ -130,7 +146,7 @@ about. An export that quietly dropped a condition would look complete and be wro
 | `SCANNER_SNAPSHOT_BARS` | `1000` | bars each recomputation reads |
 | `SCANNER_SNAPSHOT_WORKER_ENABLED` | `1` | `0` disables the refresh loop |
 | `SCANNER_SNAPSHOT_BATCH_SIZE` | `200` | series claimed per drain |
-| `SCANNER_SNAPSHOT_CONCURRENCY` | `4` | parallel candle reads per drain |
+| `SCANNER_SNAPSHOT_CONCURRENCY` | `4` | parallel candle reads per drain; the upserts run one at a time |
 | `SCANNER_SNAPSHOT_CPU_WORKERS` | `1` | worker threads for the per-symbol snapshot calculation; clamped to 1..`SCANNER_SNAPSHOT_CONCURRENCY` |
 | `SCANNER_SNAPSHOT_IDLE_POLL_MS` | `5000` | backoff when the queue is empty |
 | `SCANNER_SNAPSHOT_LEASE_MS` | `120000` | claim lease; a dead worker's rows expire |

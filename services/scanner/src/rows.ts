@@ -151,6 +151,22 @@ const text = (value: unknown): string | undefined => {
   return trimmed.length > 0 ? trimmed : undefined;
 };
 
+/**
+ * Daily queued series with no compatible snapshot: the shortfall a scan reports, and the only
+ * queue-derived value a base row set carries. Bound as `$1` venue, `$2` interval and `$3` the
+ * compatible algo versions. `scan.ts` reads the same expression into the base-row cache identity,
+ * so the identity moves exactly when this count does and not on every enqueue.
+ */
+export const MISSING_SNAPSHOTS_SQL = `(select count(*)::int
+               from public.scanner_refresh_queue as queue
+               left join public.scanner_metrics as pending_metrics
+                      on pending_metrics.venue = queue.venue
+                     and pending_metrics.symbol = queue.symbol
+                     and pending_metrics.interval = queue.interval
+              where queue.venue = $1 and queue.interval = $2
+                and (pending_metrics.symbol is null
+                     or not (pending_metrics.algo_version = any($3::text[]))))`;
+
 export interface BaseRowsResult {
   rows: ScannerRow[];
   /** Older rows in this exact result whose price extremes were withheld during rollout. */
@@ -206,15 +222,7 @@ export const loadScannerBaseRows = async (
             metrics.quote_volume,
             metrics.values as metric_values,
             metrics.updated_at,
-            (select count(*)::int
-               from public.scanner_refresh_queue as queue
-               left join public.scanner_metrics as pending_metrics
-                      on pending_metrics.venue = queue.venue
-                     and pending_metrics.symbol = queue.symbol
-                     and pending_metrics.interval = queue.interval
-              where queue.venue = $1 and queue.interval = $2
-                and (pending_metrics.symbol is null
-                     or not (pending_metrics.algo_version = any($3::text[])))) as missing_snapshots,
+            ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
             fundamentals.name,
             coalesce(nullif(fundamentals.market, ''), directory.exchange) as market,
             fundamentals.currency,

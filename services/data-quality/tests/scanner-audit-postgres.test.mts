@@ -39,7 +39,10 @@ test(
         primary key (venue, symbol, interval));
       create table public.scanner_trendline_settings (venue text, interval text, signature text, options jsonb);
       create table public.scanner_volume_zone_settings (venue text, signature text, options jsonb);
-      create table public.scanner_fundamentals (symbol text, fetched_at timestamptz);
+      create table public.scanner_fundamentals (
+        symbol text, fetched_at timestamptz, unconfirmed_since timestamptz);
+      create table public.scanner_fundamentals_runs (
+        started_at timestamptz, status text, rows_fetched integer);
       create table public.symbol_directory (symbol text primary key);
       insert into public.scanner_fundamentals values ('AAPL', now());
       insert into public.symbol_directory values ('AAPL');
@@ -114,9 +117,50 @@ test(
         1,
         'a currently listed stale stock is still reported',
       );
-      await db.query(
-        "update public.scanner_fundamentals set fetched_at = now() where symbol = 'AAPL'",
+
+      // The refresh leaves an unchanged row alone, so an hour-old `fetched_at` is ordinary once a
+      // run confirms it. Only the newest succeeded run counts, and only for rows it returned.
+      const fundamentalsIssue = async () =>
+        (await auditScannerReadiness(db, { intervals: ['1d'] })).issues.find(
+          (issue) => issue.key === 'scanner:fundamentals',
+        );
+      await db.query(`insert into public.scanner_fundamentals_runs values
+        (now() - interval '2 hours', 'succeeded', 11400), (now(), 'failed', null),
+        (now() - interval '2 minutes', 'succeeded', null)`);
+      assert.equal(
+        (await fundamentalsIssue())?.details.stale,
+        1,
+        'an old succeeded run, a newer failed one and a pre-042 run confirm nothing recent',
       );
+      await db.query(
+        "insert into public.scanner_fundamentals_runs values (now() - interval '1 minute', 'succeeded', 11400)",
+      );
+      assert.equal(
+        await fundamentalsIssue(),
+        undefined,
+        'an unchanged row is confirmed by the newest succeeded run',
+      );
+      // `unconfirmed_since` is the last confirmation of a row the newest run left out.
+      await db.query(`update public.scanner_fundamentals
+        set unconfirmed_since = now() - interval '30 minutes' where symbol = 'AAPL'`);
+      const omitted = await fundamentalsIssue();
+      assert.equal(omitted?.details.stale, 1, 'a row the newest run left out is not confirmed by it');
+      await db.query(`update public.scanner_fundamentals
+        set unconfirmed_since = now() - interval '1 minute' where symbol = 'AAPL'`);
+      assert.equal(
+        await fundamentalsIssue(),
+        undefined,
+        'an omitted row last confirmed within the threshold is not yet stale',
+      );
+
+      // A run that committed its upsert and then failed: the newest succeeded run is two hours old,
+      // but the content was fetched a moment ago.
+      await db.query(`delete from public.scanner_fundamentals_runs
+        where status = 'succeeded' and started_at > now() - interval '1 hour'`);
+      await db.query(
+        "update public.scanner_fundamentals set fetched_at = now(), unconfirmed_since = null where symbol = 'AAPL'",
+      );
+      assert.equal(await fundamentalsIssue(), undefined, 'fresh content is never stale');
 
       // Model a historical rewrite that leaves latest OHLC unchanged, with a lost queue entry.
       // Its source revision advances before snapshot completion time, defeating timestamp-only checks.
@@ -192,7 +236,10 @@ test(
           primary key (venue, symbol, interval));
         create table public.scanner_trendline_settings (venue text, interval text, signature text, options jsonb);
         create table public.scanner_volume_zone_settings (venue text, signature text, options jsonb);
-        create table public.scanner_fundamentals (symbol text, fetched_at timestamptz);
+        create table public.scanner_fundamentals (
+        symbol text, fetched_at timestamptz, unconfirmed_since timestamptz);
+      create table public.scanner_fundamentals_runs (
+        started_at timestamptz, status text, rows_fetched integer);
         create table public.symbol_directory (symbol text primary key);
         insert into public.symbol_directory values ('AAPL');
         insert into public.scanner_fundamentals values ('AAPL', now());
@@ -273,7 +320,7 @@ test(
         public.market_series_revisions, public.market_candles, public.scanner_metrics,
         public.market_ingestion_state, public.market_fetch_windows, public.scanner_refresh_queue,
         public.scanner_trendline_settings, public.scanner_volume_zone_settings,
-        public.scanner_fundamentals, public.symbol_directory cascade`);
+        public.scanner_fundamentals, public.scanner_fundamentals_runs, public.symbol_directory cascade`);
       await db.query('drop function if exists public.record_market_series_revision() cascade');
       await db.end();
     }
@@ -309,7 +356,10 @@ test(
         primary key (venue, symbol, interval));
       create table public.scanner_trendline_settings (venue text, interval text, signature text, options jsonb);
       create table public.scanner_volume_zone_settings (venue text, signature text, options jsonb);
-      create table public.scanner_fundamentals (symbol text, fetched_at timestamptz);
+      create table public.scanner_fundamentals (
+        symbol text, fetched_at timestamptz, unconfirmed_since timestamptz);
+      create table public.scanner_fundamentals_runs (
+        started_at timestamptz, status text, rows_fetched integer);
       create table public.symbol_directory (symbol text primary key);
       insert into public.symbol_directory values ('AAPL');
       insert into public.scanner_fundamentals values ('AAPL', now());

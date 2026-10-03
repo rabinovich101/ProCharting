@@ -45,12 +45,14 @@ const fetchWithAuthTimeout = (input: FetchInput, init?: FetchInit) =>
 
 /**
  * Read the values the server published into the page, falling back to whatever
- * the build inlined.
+ * the build inlined only when `NODE_ENV` is not `production` (`next dev`).
  *
  * Read lazily rather than at module scope so the lookup cannot race the inline
  * script, and so a deployment that wires Supabase up later does not need the
- * bundle rebuilt. The fallback keeps local dev, the e2e harness and the Docker
- * evaluation image working unchanged — all three supply `NEXT_PUBLIC_*`.
+ * bundle rebuilt. Production builds (the VM, the Docker evaluation image and
+ * CI's e2e run under `next start`) never use the `NEXT_PUBLIC_*` fallback: they
+ * return null unless the server published a config, whose URL comes from
+ * `PROCHARTS_PUBLIC_ORIGIN`.
  */
 const readPublicConfig = (): SupabasePublicConfig | null => {
   const injected = (window as unknown as Record<string, unknown>)[SUPABASE_PUBLIC_CONFIG_GLOBAL] as

@@ -408,15 +408,21 @@ Run the existing Auto Trend Line and S/R Vol browser cases, including custom set
 The fundamentals storage regression uses `SCANNER_FUNDAMENTALS_TEST_DATABASE_URL`
 pointing at an empty disposable database. It applies the real install and upgrade
 migrations, checks replay, and exercises full-table refreshes while preserving
-per-symbol freshness, including provider omissions. Its last subtest runs
-`refreshFundamentals` against the real table: a page short of the provider's `totalCount`
-keeps an omitted symbol, and a complete one deletes it. The symbol primary key is the
-only fundamentals index; fillfactor 50 reserves room for one replacement generation.
-After a deploy, rows older than the latest successful run should drop to 0 within a minute:
-`select count(*) from public.scanner_fundamentals where fetched_at < (select max(started_at)
-from public.scanner_fundamentals_runs where status = 'succeeded')`. A non-zero count that
-persists means the prune keeps being skipped; the scanner logs a line only when a run removes
-symbols.
+per-symbol freshness, including provider omissions. It runs `refreshFundamentals` against
+the real table: a page short of the provider's `totalCount` keeps an omitted symbol and marks
+its `unconfirmed_since`, and a complete one deletes it even when nothing changed. It also checks
+that an identical refresh leaves every row's `(ctid, xmin, xmax)` untouched, and that a replay of
+migration 042 waits for no lock a running scan holds. The symbol primary key is the only
+fundamentals index; fillfactor 50 reserves room for one replacement generation.
+`tests/base-rows-identity-postgres.test.mts` (`SCANNER_IDENTITY_TEST_DATABASE_URL`) checks which
+writes move the base-row cache identity, with the real queue trigger.
+Since 2026-10-02 the refresh writes only changed rows, so an old `fetched_at` is normal and is no
+longer a prune check. After a deploy, check the run history and the omission mark instead:
+`select id, status, rows_fetched, rows_written from public.scanner_fundamentals_runs order by id
+desc limit 10` (about 11.4k fetched; written is what changed) and
+`select count(*) from public.scanner_fundamentals where unconfirmed_since is not null`, which should
+be 0 after a complete refresh. A non-zero count that persists means the prune keeps being skipped;
+the scanner logs a line only when a run removes symbols.
 A pruned symbol keeps its scanner row with `market: ''`. No market condition (`is`, `is not`,
 `contains`) matches it; `app/procharts/tests/scanner.test.mts` checks this, and a `Market is not
 OTC` screen must not grow after the prune. Funds and depositary receipts take their market from

@@ -985,7 +985,8 @@ Two deploys (runs 36985853665, 36988064919) failed `gate_scanner_scan`. Gate sca
 ## Open items
 - [ ] A `statement_timeout` scoped to a scan's own queries (a dedicated client with `set local`), leaving the shared reads untimed.
 - [ ] The app maps the engine's 429 to a 502. Consider passing it through as 429/503 with `Retry-After`.
-- [ ] Cold-start cost: every fundamentals refresh moves the row-set watermark and forces a full base-row read.
+- [x] Cold-start cost: every fundamentals refresh moves the row-set watermark and forces a full base-row read.
+  Closed by "Scanner fundamentals: change-only writes" below (PR #576).
 - [ ] Add a verify-procharting scanner feature-map note for the admission and abandon behaviour. It was not written in this task.
 
 # ARCHITECTURE.md: an index plus docs/architecture topic files (2026-10-02)
@@ -1009,12 +1010,12 @@ ARCHITECTURE.md is 10,694 lines. Make it shorter.
 
 ## Review
 
-- ARCHITECTURE.md: 10,694 lines / 809 KB -> 137 lines. docs/architecture/: 18 files, 4,208
-  lines / 310 KB, after a second pass that dropped detail recoverable from the code (function-level
+- ARCHITECTURE.md: 10,694 lines / 809 KB -> 137 lines. docs/architecture/: 18 files, 4,233 lines /
+  312 KB, after a second pass that dropped detail recoverable from the code (function-level
   mechanics, internal constants, identifier lists); a checker compared each file with its pre-cut
-  version and the lost contracts, decisions, gaps and pointers were restored. Dropped on purpose: dated changelog sections, incident write-ups, one-off
-  measurements, superseded models, template-era roadmap text. Old file:
-  `git show a4969942:ARCHITECTURE.md`.
+  version and the lost contracts, decisions, gaps and pointers were restored. Dropped on purpose:
+  dated changelog sections, incident write-ups, one-off measurements, superseded models,
+  template-era roadmap text. Old file: `git show a4969942:ARCHITECTURE.md`.
 - Wrong claims corrected while splitting, among others: the product chart does not use
   `@procharting/core` (it paints its own Canvas2D); there is no browser candle cache; the app's
   stock snapshot envelope does reach Redis (the lake service does not); the browser Supabase config
@@ -1032,3 +1033,90 @@ ARCHITECTURE.md is 10,694 lines. Make it shorter.
 - Not done: the docblock at
   app/procharts/features/auth/lib/supabaseBrowserClient.ts:52 still claims the Docker image and e2e
   use the build-time Supabase fallback.
+
+# Scanner fundamentals: change-only writes and a cache identity that moves with content (2026-10-02)
+
+Production on 2026-10-02: `scanner_fundamentals` had an 823 MB heap for ~11,400 rows (1.55M updates
+since 08:35 UTC) because the 60 s refresh rewrote every row with `fetched_at = now()`. That restamp,
+and the queue's `max(enqueued_at)`, sat in the base-row cache identity, so the first scan after each
+refresh or candle write paid a blocking full read (2.5-7.6 s). The watermark seq-scanned the bloated
+heap (mean 4.6 s, max 151 s).
+
+## Checklist
+
+- [x] Read `fundamentals-worker.ts` and the #569 prune before changing them.
+- [x] `upsertFundamentals` writes only new or changed rows (row-wise `is distinct from` in the
+  `select`, so unchanged rows are not locked either).
+- [x] Prune by the returned symbol set, gated on rows returned; non-pruning runs mark the rest with
+  `unconfirmed_since` = their last confirmation.
+- [x] Freshness from the newest succeeded run (`selectFundamentalsFreshness`, data-quality audit).
+- [x] Migration 042 (`unconfirmed_since`, `rows_fetched`) guarded so replays take no lock; the first
+  application retries 2 s lock attempts so the old release's writer and scans cannot fail it.
+- [x] Cache identity: missing-snapshot count instead of queue stamps, symbol-directory stamp added,
+  joined-table moves served stale for non-strict scans, bound from last confirmation.
+- [x] Snapshot upserts serialized so `updated_at` order is commit order (found by review).
+- [x] Postgres-backed tests: storage suite, new `base-rows-identity-postgres` suite (CI database
+  added), data-quality audit suite; unit tests for worker, scan cache and snapshot drain.
+- [x] Reclaim runbook `docs/runbooks/scanner-fundamentals-bloat-reclaim.md` (not run).
+- [x] docs/architecture/scanner-engine.md, scanner README, data-quality runbook, verify-procharting
+  scanner map.
+- [ ] Commit, push, PR, CI, merge.
+- [ ] After deploy: `rows_fetched` ≈ 11.4k and `rows_written` a fraction of it; update rate down.
+- [ ] Owner-approved heap reclaim per the runbook, then record sizes in
+  `docs/verification/scanner-recovery.md`.
+
+## Review
+
+- No `SCANNER_ALGO_VERSION` bump (no `scanner_metrics` key changed) and no
+  `FUNDAMENTALS_SOURCE_VERSION` bump (fetched columns unchanged).
+- Tests:
+  - scanner: 469 pass, 1 skip (`SCANNER_VOLUME_ZONE_TEST_DATABASE_URL`, unset in CI too); build ok.
+  - data-quality: 97 pass, 7 skip (session census suites, unset in CI too).
+  - Both against a local Postgres 15 with every CI database variable set.
+  - Each new test was run against the code it replaces, or a one-piece mutation, and failed there.
+  - Mutations covered: restamp, `on conflict ... where` lock, queue stamp, missing directory stamp,
+    unguarded 042, mark = `now()`, no patch guard, unserialized upserts, hits not confirming, no
+    age bound, pre-042 runs counted as confirmations.
+- Review workflow 1: 6 dimensions, 3 refuters per finding. 19 findings, 11 upheld, all fixed:
+  - the mark stored the omitting run's start, so after an outage it reported a stale symbol fresh;
+  - out-of-order snapshot commits, which the old queue stamps had masked;
+  - test gaps;
+  - runbook errors: the horizon query missed `idle in transaction`, `pg_repack` superuser,
+    lock check by text, 651 MB mislabeled;
+  - a README claim.
+- Review workflow 2, on the fixes and the #574 merge: 4 findings, 3 upheld, all fixed:
+  - runs from pre-042 code (`rows_fetched` null) were counted as confirmations by the mark and the
+    audit;
+  - adding `readAt` broke the identity suite's whole-object comparisons (caught before any push);
+  - a stale docstring in the worker fake.
+- Live check against TradingView inside the session (2026-10-02, 14:51-15:09 ET), `origin/main`
+  vs this branch:
+  - rows written per refresh: 11,404 vs 2,134-2,398;
+  - interactive scans blocked by a refresh: 5/5 vs 0/6.
+  - The first run of this branch, before the confirmation bound, still blocked on 2 of 6; that
+    measurement is what moved the bound.
+- Corrected during the work: a session refresh changes ~20% of rows, not "most" as first written.
+- Final advisor pass: the first application of 042 needs ACCESS EXCLUSIVE once while the old release
+  runs; a single 5 s attempt failed behind a 7 s reader in the new storage test. It now retries 2 s
+  attempts (a scan mid-wait answered in < 2.5 s; one long attempt held it 4 s).
+- No Playwright/DevTools browser run: the change is service-only, the existing scanner browser specs
+  mock `/api/scanner` responses, and the skill notes a web check does not prove scanner-service
+  behaviour. The live service probe against the real provider is the evidence.
+- After deploy a refresh no longer blocks scans, but every scan still pays the watermark's seq scan
+  of the 823 MB heap (4.6 s mean) until the owner-approved reclaim runs.
+- Not verified:
+  - production behaviour (no deploy, no production writes);
+  - the reclaim itself;
+  - 042's first application against production's real lock traffic (covered locally only).
+
+# Supabase browser fallback docblock names only non-production (2026-10-02)
+
+The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrowserClient.ts` said the Docker evaluation image and the e2e harness use the build-time `NEXT_PUBLIC_*` fallback. The code skips the fallback when `NODE_ENV` is `production`. The Docker image (`Dockerfile:50`) and CI's e2e run (`E2E_NEXT_SERVER=production`, `next start`) are production builds, and their URL comes from `PROCHARTS_PUBLIC_ORIGIN`.
+
+- [x] Rewrite the docblock: the fallback applies only outside production (`next dev`); production builds return null without the server-published config.
+- [x] Commit, push, PR.
+
+## Review
+- Comment-only change. No code, behaviour or architecture changed, so no verify-procharting run, feature-map update or ARCHITECTURE.md edit.
+- The wording matches "Browser auth boundary" in `docs/architecture/accounts-and-auth.md`.
+- Closes the docblock item in the #575 entry's "Not done" above.
