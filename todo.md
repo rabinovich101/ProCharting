@@ -1010,10 +1010,12 @@ ARCHITECTURE.md is 10,694 lines. Make it shorter.
 
 ## Review
 
-- ARCHITECTURE.md: 10,694 lines / 809 KB -> 137 lines. docs/architecture/: 18 files, 6,751
-  lines / 503 KB. Dropped on purpose: dated changelog sections, incident write-ups, one-off
-  measurements, superseded models, template-era roadmap text. Old file:
-  `git show a4969942:ARCHITECTURE.md`.
+- ARCHITECTURE.md: 10,694 lines / 809 KB -> 137 lines. docs/architecture/: 18 files, 4,233 lines /
+  312 KB, after a second pass that dropped detail recoverable from the code (function-level
+  mechanics, internal constants, identifier lists); a checker compared each file with its pre-cut
+  version and the lost contracts, decisions, gaps and pointers were restored. Dropped on purpose:
+  dated changelog sections, incident write-ups, one-off measurements, superseded models,
+  template-era roadmap text. Old file: `git show a4969942:ARCHITECTURE.md`.
 - Wrong claims corrected while splitting, among others: the product chart does not use
   `@procharting/core` (it paints its own Canvas2D); there is no browser candle cache; the app's
   stock snapshot envelope does reach Redis (the lake service does not); the browser Supabase config
@@ -1026,8 +1028,9 @@ ARCHITECTURE.md is 10,694 lines. Make it shorter.
   text item.
 - Checks: 137 relative links and anchors across the index and topic files resolve; code and YAML
   edits are comment lines only. Docs-only change, so there is no browser behaviour to verify.
-- Not done: CLAUDE.md:12 / AGENTS.md:12 still say "update ARCHITECTURE.md"; adding "or the matching
-  docs/architecture file" needs the user's permission. The docblock at
+- CLAUDE.md:12 and AGENTS.md:12 (changed with the user's permission) now say ARCHITECTURE.md is an
+  index and the detail goes in the matching docs/architecture/*.md file.
+- Not done: the docblock at
   app/procharts/features/auth/lib/supabaseBrowserClient.ts:52 still claims the Docker image and e2e
   use the build-time Supabase fallback.
 
