@@ -195,6 +195,19 @@ export const drainSnapshotQueue = async (
     chunksOf(group.series, 50).map((series) => ({ ...group, series })),
   );
 
+  // Units compute concurrently, but their upserts run one at a time. Each upsert stamps
+  // `updated_at = now()`, the statement's start, so two overlapping upserts can commit in the
+  // opposite order to their stamps. The scanner's base-row cache reads `max(updated_at)` and then
+  // patches in rows stamped at or after it: a row that commits after a reader saw a later stamp
+  // would sit below that bound and never be read. Serialized, a statement starts only after the
+  // previous one committed, so a visible stamp implies every earlier stamp is visible too.
+  let writing: Promise<unknown> = Promise.resolve();
+  const writeInOrder = <T>(write: () => Promise<T>): Promise<T> => {
+    const result = writing.then(write);
+    writing = result.catch(() => {});
+    return result;
+  };
+
   await mapConcurrent(units, options.concurrency, async (unit) => {
     const keys = unit.series;
     const symbols = unit.series.map((entry) => entry.symbol);
@@ -290,7 +303,7 @@ export const drainSnapshotQueue = async (
       if (rows.length > 0) {
         // Read-modify-write across an await loses updates when workers interleave: `x += await f()`
         // captures `x` before suspending. The count is resolved first, then applied.
-        const written = await upsertSnapshotRows(db, rows);
+        const written = await writeInOrder(() => upsertSnapshotRows(db, rows));
         summary.written += written;
       }
       done.push(...keys);

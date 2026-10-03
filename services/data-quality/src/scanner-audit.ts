@@ -265,13 +265,31 @@ export const auditScannerReadiness = async (
   // A complete fundamentals refresh deletes symbols the provider stopped returning, but a short or
   // failed one keeps them. Audit current listings that the fundamentals provider covers;
   // directory-only instruments such as ETFs need no fundamentals.
+  //
+  // The refresh rewrites a row only when its content changes, so `fetched_at` alone is as old as
+  // the content and would flag every unchanged stock overnight. A row the newest succeeded run
+  // returned is confirmed as of that run's start. A row it did not return was either deleted or
+  // carries `unconfirmed_since`, its last confirmation before a run left it out. `fetched_at` is
+  // the floor for a row written by a run that failed after its upsert. Runs without `rows_fetched`
+  // came from code before migration 042, which marked nothing: they confirm only the rows they
+  // restamped, and those carry it in `fetched_at`.
   const fundamentals = await db.query(
-    `select count(*)::int as total,
-       count(*) filter (where fundamentals.fetched_at < clock_timestamp()
+    `with confirmed as (
+       select max(started_at) as at
+         from public.scanner_fundamentals_runs
+        where status = 'succeeded' and rows_fetched is not null
+     ), listed as (
+       select coalesce(fundamentals.unconfirmed_since,
+                       greatest(confirmed.at, fundamentals.fetched_at)) as confirmed_at
+         from public.scanner_fundamentals fundamentals
+        inner join public.symbol_directory listed on listed.symbol = fundamentals.symbol
+        cross join confirmed
+     )
+     select count(*)::int as total,
+       count(*) filter (where confirmed_at < clock_timestamp()
          - make_interval(secs => $1))::int as stale,
-       max(fundamentals.fetched_at) as newest
-     from public.scanner_fundamentals fundamentals
-     inner join public.symbol_directory listed on listed.symbol = fundamentals.symbol`,
+       max(confirmed_at) as newest
+     from listed`,
     [(options.fundamentalsStaleMs ?? 15 * 60_000) / 1_000],
   );
   const coverage = fundamentals.rows[0];

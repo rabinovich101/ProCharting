@@ -228,28 +228,42 @@ parameterized families are snapshot exceptions, precomputed per registered setti
 The UI pages 100 rows at a time and re-runs the query per page, so the query-independent base rows
 are cached per venue and re-read only when the watermark moves.
 
-- Identity: `scanner_metrics` (max `updated_at`, row count), `scanner_fundamentals`
-  (`max(fetched_at)` and row count, since the prune deletes without moving the timestamp) and queue
-  state. Every 60 s fundamentals refresh forces a full read, which also picks up `symbol_directory`
-  changes, so the directory join needs no stamp.
-- If only the metrics stamp moved, scans may use held rows for `BASE_ROWS_MAX_STALE_MS` (60 s)
-  while one re-read runs that every other scan shares (a scan whose client leaves stops waiting on
-  it without cancelling it; see [Admission and abandoned scans](#admission-and-abandoned-scans)).
-  Fundamentals, queue or count changes
-  invalidate at once. A `strict` scan never gets held rows. Reason: during a version rebuild the
-  worker rewrites `scanner_metrics` continuously, and a full ~13k-row read per scan can exceed the
-  app's 20 s `SCANNER_TIMEOUT_MS` (502 from `/api/scanner`).
+- Identity (`readWatermark`), in three parts:
+  - *membership*: the `scanner_metrics` row count and the missing-snapshot count
+    (`MISSING_SNAPSHOTS_SQL` in `rows.ts`, the same expression the base-row read reports). The
+    queue contributes that count, not `max(enqueued_at)`, which the candle trigger moves on every
+    write;
+  - the metrics stamp, `max(updated_at)`;
+  - *joined* stamps for the left-joined tables: `scanner_fundamentals` and `symbol_directory`,
+    each `max(fetched_at)` and row count (a delete moves a set without moving its maximum). The
+    fundamentals stamp moves only when content changes ([Fundamentals](#fundamentals)); the
+    directory stamp moves on every 6 h refresh. A joined table never adds or removes a row.
+- A moved value (the metrics stamp or a joined stamp) may be answered from held rows for
+  `BASE_ROWS_MAX_STALE_MS` (60 s), measured from the entry's `confirmedAt`: the last watermark read
+  that matched it, at its load or at any later scan's cache hit. One re-read runs behind them that
+  every other scan shares (a scan whose client leaves stops waiting on it without cancelling it;
+  see [Admission and abandoned scans](#admission-and-abandoned-scans)). A membership change
+  invalidates at once, and a `strict` scan never gets held rows. Reasons: during a version rebuild
+  the worker rewrites `scanner_metrics` continuously, and the one-minute fundamentals refresh moves
+  the joined stamp about every 65 s; a full read in front of the next scan can exceed the app's
+  20 s `SCANNER_TIMEOUT_MS` (502 from `/api/scanner`). A bound from the load would expire between
+  refreshes on a scanner in constant use; from `confirmedAt` it does not, and served rows are still
+  never more than 60 s behind. The first scan after an idle minute waits.
 - `patchBaseRows` reads only rows with `updated_at` at or after the held watermark, via
   `scanner_metrics_watermark_idx (venue, interval, updated_at desc)`, and merges them. On a 13k-row
   table with synthetic `values` (not the production ~96-key documents), one worker batch was a
   60-row index scan touching 3 buffers (0.03 ms) against a full sequential scan touching 200
   (2.2 ms); the real cost of a full read is parsing ~13k `values` documents in Node. The bound is
   inclusive because a worker batch shares one transaction timestamp. It falls back to a full read
-  when the fundamentals or queue stamp moved, the delta is empty, or the merged count disagrees; a
-  smaller count is a delete, caught before any query. `upgrading` is a symbol set because a delta
-  sees part of the universe.
+  when a joined stamp moved, the delta is empty, or the merged count disagrees; a smaller count is a
+  delete, caught before any query. A moved missing count does not stop a patch: the delta read
+  computes it over the whole queue. `upgrading` is a symbol set because a delta sees part of the
+  universe. The patch is sound only because snapshot upserts commit in stamp order
+  ([Refresh queue and snapshot worker](#refresh-queue-and-snapshot-worker)).
 - Open todo.md items measure the patch saving on production-shaped rows, check the 60 s window at
-  production size, and track rebuild brownouts from `rowSetWatermark` moves.
+  production size, and track rebuild brownouts from identity moves.
+- `tests/base-rows-identity-postgres.test.mts` runs the real queue trigger and writers against
+  Postgres and checks which part of the identity each write moves.
 
 ## Admission and abandoned scans
 
@@ -308,7 +322,11 @@ The request path has no `statement_timeout`:
   50 ms per symbol at 15,000 bars.
 - A series with too little history has its row deleted, so a delisted symbol stops answering.
 - Claims of `SCANNER_SNAPSHOT_BATCH_SIZE` (200) run as 50-symbol units per venue/interval,
-  `SCANNER_SNAPSHOT_CONCURRENCY` (4) at a time.
+  `SCANNER_SNAPSHOT_CONCURRENCY` (4) at a time. Their `upsertSnapshotRows` calls run one at a time
+  (`writeInOrder`). Each stamps `updated_at = now()`, the statement's start, so overlapping upserts
+  could commit in the opposite order to their stamps, and a base-row patch (rows at or after the
+  held stamp) would never read the late one. Serialized, a visible stamp implies every earlier one
+  is visible. Candle reads and calculation stay concurrent.
 - `SCANNER_SNAPSHOT_INTERVALS` defaults to all eleven canonical lake intervals. The data-quality
   service maintains their source coverage through bounded audits, and initial ingestion and
   provider rate limits decide when each becomes ready, so a configured interval can still be
@@ -412,10 +430,30 @@ last bar time, so the next page recomputes nothing.
 
 - `fundamentals-worker.ts` (leader only) runs `refreshFundamentals` every
   `SCANNER_FUNDAMENTALS_REFRESH_MS` (60 s). `upsertFundamentals` (`db.ts`), the only writer of
-  `scanner_fundamentals`, rewrites the whole table in one statement; the prune then runs as a
-  separate statement. A scan landing between the two is covered by the fundamentals row count in
-  the base-row cache identity. Data older than `SCANNER_FUNDAMENTALS_STALE_MS` (15 min) is a scan
-  warning.
+  `scanner_fundamentals`, writes in one statement only the rows that are new, changed (row-wise
+  `is distinct from` over every stored value column and `source_version`, not `fetched_at` or the
+  generated `market_cap` / `pe_ratio`) or marked unconfirmed. The filter is in the `select`:
+  `on conflict ... do update ... where` would skip the update but still lock the conflicting row,
+  which sets `xmax`, dirties the page and writes WAL for every row each minute.
+  `tests/fundamentals-storage-postgres.test.mts` checks each row's `(ctid, xmin, xmax)` across an
+  identical refresh. `fetched_at` is therefore when the stored content was fetched, not when it was
+  last confirmed. During a session about a fifth of the rows change per refresh.
+- The prune or the omission mark runs as a separate statement; a scan landing between them is
+  covered by the fundamentals row count in the base-row cache identity. Data older than
+  `SCANNER_FUNDAMENTALS_STALE_MS` (15 min) is a scan warning.
+- Confirmation is per run. The newest succeeded `scanner_fundamentals_runs` row that recorded
+  `rows_fetched` confirms every symbol it returned, as of its `started_at`. A succeeded run that
+  cannot prune stamps `unconfirmed_since` on the stored symbols it did not return, with their last
+  confirmation: `greatest(fetched_at, newest such run's started_at)`, taken before the run records
+  its own success, so the newest such run is the previous one. That run returned every unmarked row
+  still stored, or the row would already be marked or deleted. A row keeps its first mark, and the
+  upsert clears it when the symbol returns. Runs from code before migration 042 left `rows_fetched`
+  null and marked nothing, so they do not count; the rows they returned carry their restamp in
+  `fetched_at`. Readers: `selectFundamentalsFreshness` (scan warning, `coverage.fundamentals`) uses
+  `greatest(newest succeeded started_at, max(fetched_at))`; the data-quality
+  `scanner_fundamentals_stale` audit uses, per listed row,
+  `coalesce(unconfirmed_since, greatest(newest such started_at, fetched_at))`. `rows_fetched` is
+  what the provider returned and `rows_written` what changed.
 - A failed refresh is recorded and swallowed: old rows keep serving and the scan reports their age
   in `coverage.fundamentals.ageMs`, because clearing the table or letting the error reach the scan
   would turn a provider blip into an empty scanner. Strict mode refuses never-loaded fundamentals
@@ -429,22 +467,31 @@ last bar time, so the next page recomputes nothing.
   updates are HOT. The room frees only when autovacuum or read pruning removes the old generation;
   a transaction open in this database blocks both, a write transaction open in another database on
   the server blocks read pruning but not VACUUM, and refreshes meanwhile move rows to new pages.
-  The replayable migration changes only indexes and storage settings; a bloated heap needs a
-  separate one-time rewrite with scanner and data-quality stopped. The layout cut fundamentals WAL
-  by 79-87% locally. Checks: `docs/verification/scanner-recovery.md`.
-- Prune: after a successful upsert, `deleteStaleFundamentalsRows` runs
-  `delete ... where fetched_at < $1` with the run's `started_at` from `startFundamentalsRun`. The
-  cutoff must be the database clock because the upsert stamps `fetched_at` with `now()`; an
-  app-clock cutoff could skew past live rows. It runs only when both hold:
+  The replayable migrations change only indexes, storage settings and nullable columns; a bloated
+  heap needs a separate one-time rewrite with scanner and data-quality stopped
+  (`docs/runbooks/scanner-fundamentals-bloat-reclaim.md`, owner-approved, never a migration). The
+  layout cut fundamentals WAL by 79-87% locally. Checks: `docs/verification/scanner-recovery.md`.
+- Migration 042 adds `unconfirmed_since` and `scanner_fundamentals_runs.rows_fetched` behind a
+  `pg_attribute` check, because `add column if not exists` takes ACCESS EXCLUSIVE before it checks
+  and the runner replays the phase on every migration change. The first application still needs
+  that lock once while the previous release writes and scans the table, so it retries 2 s lock
+  attempts, up to 60, a second apart, each in a subtransaction whose rollback releases what it
+  took; a scan waits at most about one attempt behind it. The storage suite covers a replay under a
+  held lock and a first application behind a reader that holds on for 7 s.
+- Prune: after a successful upsert, `deleteUnreturnedFundamentalsRows` deletes the stored symbols
+  the payload did not contain (an anti-join over `unnest`, a hash join; `<> all` over ~11k
+  elements would compare every pair). It compares symbols, not `fetched_at`, because an unchanged
+  row is not rewritten. It runs only when both hold, and otherwise `markOmittedFundamentalsRows`
+  runs instead:
   - The fetch is complete: `data.length` reaches the provider's `totalCount`, the full match count
     whatever `range` asked. The request asks `range: [0, 20_000]` (`tradingview.ts`), so a universe
     past 20,000 rows, a cut-short page or a payload without `totalCount` reads as incomplete and
     the prune stops without any error.
-  - At least `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` (5,000; ~11.3k are written) rows were written.
-    This stops a provider-side collapse that reports itself complete.
-- `normalizeFundamentalsPayload` throws on zero stock rows before any write. The delete has no
-  `source_version` clause: after a complete upsert every live row carries a later `fetched_at`
-  whatever its version. Only refreshes that removed rows are logged.
+  - At least `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` (5,000; ~11.4k are returned) rows were
+    returned. Rows written is no measure: an unchanged complete refresh writes nothing and must
+    still prune. This stops a provider-side collapse that reports itself complete.
+- `normalizeFundamentalsPayload` throws on zero stock rows before any write. The delete compares
+  symbols, so it needs no `source_version` clause. Only refreshes that removed rows are logged.
 - Pruned symbols are mostly inactive OTC names that TradingView's screener and the symbol directory
   also omit, plus delistings and renames; their metrics rows stay. Refreshing them by ticker was
   rejected as extra provider traffic. Fundamentals cover `type = stock` only (see `market` above).
@@ -515,8 +562,9 @@ scan's `market` fallback. Two leader-only workers write it.
   shims. Never `export *`: a `.mts` test importing by static ESM syntax needs statically
   enumerable re-exports.
 - CI's `scanner` job runs `postgres:15-alpine` (Supabase's major version) with one database per
-  `SCANNER_*_TEST_DATABASE_URL`: eight, where the trend-line and ProScript suites share one and
-  `SCANNER_API_POOL_TEST_DATABASE_URL` serves `database-pools.test.mts`. Suites build
+  `SCANNER_*_TEST_DATABASE_URL`: nine, where the trend-line and ProScript suites share one,
+  `SCANNER_API_POOL_TEST_DATABASE_URL` serves `database-pools.test.mts` and
+  `SCANNER_IDENTITY_TEST_DATABASE_URL` serves `base-rows-identity-postgres.test.mts`. Suites build
   `market_candles` or `scanner_refresh_queue` in rolled-back transactions and the runner is
   file-concurrent, so they cannot share freely. A suite without its URL skips itself; CI does not
   set `SCANNER_VOLUME_ZONE_TEST_DATABASE_URL` (todo.md).

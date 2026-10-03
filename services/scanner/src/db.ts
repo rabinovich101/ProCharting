@@ -678,9 +678,8 @@ export interface FundamentalsRow {
 }
 
 /**
- * A started run, carrying the database clock reading that began it. `startedAt` is the prune's
- * cutoff, for the reason `SymbolDirectoryRun` gives: `fetched_at` is the database's `now()`, so an
- * app-clock cutoff would put two clocks on either side of the predicate.
+ * A started run, carrying the database clock reading that began it. Once the run succeeds, its
+ * stored `started_at` is the time every symbol it returned is confirmed at.
  */
 export interface FundamentalsRun {
   id: number;
@@ -703,16 +702,37 @@ export const startFundamentalsRun = async (
 export const finishFundamentalsRun = async (
   db: DbQueryExecutor,
   id: number,
-  outcome: { status: 'succeeded' | 'failed'; rowsWritten?: number; error?: string },
+  outcome: {
+    status: 'succeeded' | 'failed';
+    rowsWritten?: number;
+    rowsFetched?: number;
+    error?: string;
+  },
 ): Promise<void> => {
   await db.query(
     `update public.scanner_fundamentals_runs
-        set status = $2, rows_written = $3, error = $4, finished_at = now()
+        set status = $2, rows_written = $3, rows_fetched = $5, error = $4, finished_at = now()
       where id = $1`,
-    [id, outcome.status, outcome.rowsWritten ?? 0, outcome.error?.slice(0, 1_000) ?? null],
+    [
+      id,
+      outcome.status,
+      outcome.rowsWritten ?? 0,
+      outcome.error?.slice(0, 1_000) ?? null,
+      outcome.rowsFetched ?? null,
+    ],
   );
 };
 
+/**
+ * Writes the rows that are new or whose content changed, and returns how many it wrote.
+ *
+ * An unchanged row is filtered out in the `select`, before the insert, so it is never touched.
+ * `on conflict ... do update ... where` would skip the update but still lock every conflicting row,
+ * and a row lock rewrites the tuple header: a dirtied page and WAL for every symbol, every minute.
+ * `fetched_at` therefore moves only with the content, which is what keeps a refresh that changed
+ * nothing out of the scanner's base-row cache identity. A row marked omitted is written even when
+ * its content is unchanged, to clear the mark.
+ */
 export const upsertFundamentals = async (
   db: DbQueryExecutor,
   rows: readonly FundamentalsRow[],
@@ -720,17 +740,36 @@ export const upsertFundamentals = async (
 ): Promise<number> => {
   if (rows.length === 0) return 0;
   const result = await db.query(
-    `insert into public.scanner_fundamentals
+    `with incoming as (
+       select symbol, name, market, currency, sector, industry, country, icon_url,
+              coalesce(string_to_array(nullif(index_ids, ''), ','), '{}') as index_ids,
+              earnings_next_date, earnings_date, values::jsonb as values,
+              $13::text as source_version
+         from unnest(
+           $1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
+           $8::text[], $9::text[], $10::bigint[], $11::bigint[], $12::text[]
+         ) as rows(symbol, name, market, currency, sector, industry, country, icon_url,
+                   index_ids, earnings_next_date, earnings_date, values)
+     )
+     insert into public.scanner_fundamentals
        (symbol, name, market, currency, sector, industry, country, icon_url, index_ids,
         earnings_next_date, earnings_date, values, source_version, fetched_at)
-     select symbol, name, market, currency, sector, industry, country, icon_url,
-            coalesce(string_to_array(nullif(index_ids, ''), ','), '{}'), earnings_next_date, earnings_date,
-            values::jsonb, $13, now()
-       from unnest(
-         $1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
-         $8::text[], $9::text[], $10::bigint[], $11::bigint[], $12::text[]
-       ) as rows(symbol, name, market, currency, sector, industry, country, icon_url,
-                 index_ids, earnings_next_date, earnings_date, values)
+     select incoming.symbol, incoming.name, incoming.market, incoming.currency, incoming.sector,
+            incoming.industry, incoming.country, incoming.icon_url, incoming.index_ids,
+            incoming.earnings_next_date, incoming.earnings_date, incoming.values,
+            incoming.source_version, now()
+       from incoming
+       left join public.scanner_fundamentals as stored on stored.symbol = incoming.symbol
+      where stored.symbol is null
+         or stored.unconfirmed_since is not null
+         or (stored.name, stored.market, stored.currency, stored.sector, stored.industry,
+             stored.country, stored.icon_url, stored.index_ids, stored.earnings_next_date,
+             stored.earnings_date, stored.values, stored.source_version)
+            is distinct from
+            (incoming.name, incoming.market, incoming.currency, incoming.sector,
+             incoming.industry, incoming.country, incoming.icon_url, incoming.index_ids,
+             incoming.earnings_next_date, incoming.earnings_date, incoming.values,
+             incoming.source_version)
      on conflict (symbol) do update set
        name = excluded.name,
        market = excluded.market,
@@ -744,6 +783,7 @@ export const upsertFundamentals = async (
        earnings_date = excluded.earnings_date,
        values = excluded.values,
        source_version = excluded.source_version,
+       unconfirmed_since = null,
        fetched_at = now()`,
     [
       rows.map((r) => r.symbol),
@@ -766,20 +806,60 @@ export const upsertFundamentals = async (
 
 /**
  * A symbol the provider stopped returning (delisted, renamed, or an inactive OTC name the screener
- * scan omits) has to leave the snapshot, or its last `values` -- extended-hours quotes included -- keep matching filters for as
- * long as it has metrics. The refresh is a full snapshot and the upsert restamps every row it
- * writes, so after a complete one anything older than the run's start is gone upstream. That holds
- * whatever `source_version` a row carries, so the version needs no clause of its own.
+ * scan omits) has to leave the snapshot, or its last `values` -- extended-hours quotes included --
+ * keep matching filters for as long as it has metrics. After a complete refresh, every stored
+ * symbol outside `returned` is gone upstream, whatever `source_version` its row carries.
  *
- * `fetchedBefore` must be a database clock reading -- take it from `startFundamentalsRun`.
+ * Compared by symbol, not by `fetched_at`: an unchanged row is not rewritten, so its stamp is as
+ * old as its content and says nothing about whether the provider still returns it. The anti-join
+ * over `unnest` is a hash join; `<> all` over ~11k elements would compare every pair.
  */
-export const deleteStaleFundamentalsRows = async (
+export const deleteUnreturnedFundamentalsRows = async (
   db: DbQueryExecutor,
-  fetchedBefore: Date,
+  returned: readonly string[],
+): Promise<number> => {
+  // An empty list would delete the whole table. The caller's prune floor already rules it out.
+  if (returned.length === 0) return 0;
+  const result = await db.query(
+    `delete from public.scanner_fundamentals as stored
+      where not exists (
+        select 1 from unnest($1::text[]) as returned(symbol) where returned.symbol = stored.symbol
+      )`,
+    [returned],
+  );
+  return result.rowCount ?? 0;
+};
+
+/**
+ * Marks the stored symbols a refresh did not return, when that refresh could not prove they are
+ * gone (a short page, or fewer rows than the prune floor). Freshness is confirmed per run, so
+ * without the mark this run would count these rows as current.
+ *
+ * The mark is the row's last confirmation, not this run's start: after a two-hour outage, a short
+ * page must leave an omitted row two hours old. Call it before the run is recorded as succeeded,
+ * so the newest succeeded run is the previous one. That run returned every unmarked row still
+ * stored, or the row would already be marked or deleted; a row written since then has the newer
+ * `fetched_at`. Only runs that record `rows_fetched` count: a run by code from before migration 042
+ * (before a deploy, during a blue-green overlap, after a rollback) marked nothing, so it proves
+ * nothing about the rows it left out, while the rows it did return carry its restamp in
+ * `fetched_at`. A row keeps its first mark, and `upsertFundamentals` clears it when the symbol comes
+ * back.
+ */
+export const markOmittedFundamentalsRows = async (
+  db: DbQueryExecutor,
+  returned: readonly string[],
 ): Promise<number> => {
   const result = await db.query(
-    `delete from public.scanner_fundamentals where fetched_at < $1`,
-    [fetchedBefore],
+    `update public.scanner_fundamentals as stored
+        set unconfirmed_since = greatest(
+              stored.fetched_at,
+              (select max(started_at) from public.scanner_fundamentals_runs
+                where status = 'succeeded' and rows_fetched is not null))
+      where stored.unconfirmed_since is null
+        and not exists (
+          select 1 from unnest($1::text[]) as returned(symbol) where returned.symbol = stored.symbol
+        )`,
+    [returned],
   );
   return result.rowCount ?? 0;
 };
@@ -792,15 +872,25 @@ export interface FundamentalsFreshness {
   lastRunError: string | null;
 }
 
+/**
+ * The snapshot's age is the newest succeeded run's start, since an unchanged row is confirmed by
+ * the run rather than rewritten. `max(fetched_at)` is the floor: a run whose writes committed
+ * before it failed still stored what it fetched.
+ */
 export const selectFundamentalsFreshness = async (
   db: DbQueryExecutor,
 ): Promise<FundamentalsFreshness> => {
   const result = await db.query(
-    `select
+    `with confirmed as (
+       select greatest(
+         (select max(started_at) from public.scanner_fundamentals_runs where status = 'succeeded'),
+         (select max(fetched_at) from public.scanner_fundamentals)
+       ) as at
+     )
+     select
        (select count(*)::int from public.scanner_fundamentals) as symbols,
-       (select max(fetched_at)::text from public.scanner_fundamentals) as fetched_at,
-       (select extract(epoch from (now() - max(fetched_at))) * 1000
-          from public.scanner_fundamentals) as age_ms,
+       (select at::text from confirmed) as fetched_at,
+       (select extract(epoch from (now() - at)) * 1000 from confirmed) as age_ms,
        (select status from public.scanner_fundamentals_runs
          where finished_at is not null order by finished_at desc limit 1) as last_status,
        (select error from public.scanner_fundamentals_runs
