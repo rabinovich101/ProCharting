@@ -3214,10 +3214,13 @@ export const resolveScannerVolumeLevel = (
   // either zone is not one -- it is a current row whose engine found no zone on this side, and
   // the honest answer there is none. Deciding on this side's key alone read a symbol with a
   // resistance zone and no support as legacy, and quoted a support the chart no longer draws.
-  const rewritten = SCANNER_VOLUME_LEVEL_FIELDS.some((field) => {
-    const price = row.technicals?.[scannerVolumeZoneColumn(field)];
-    return typeof price === 'number' && Number.isFinite(price);
-  });
+  // The marker also identifies a completed calculation with no zones on either side.
+  const rewritten =
+    row.technicals?.SRVZOK === 1 ||
+    SCANNER_VOLUME_LEVEL_FIELDS.some((field) => {
+      const price = row.technicals?.[scannerVolumeZoneColumn(field)];
+      return typeof price === 'number' && Number.isFinite(price);
+    });
   if (rewritten) return undefined;
 
   const resistance = isScannerResistanceLevelField(filter.field);

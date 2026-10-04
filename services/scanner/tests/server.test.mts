@@ -556,9 +556,7 @@ test('a client that leaves releases its slot without cancelling the shared base-
   }
 });
 
-test('a scan abandoned during its own query stops before the next one', async () => {
-  // Outside the shared read a query cannot be withdrawn, so the slot is held until it returns --
-  // bounded by that one query -- and nothing after it runs.
+test('a scan abandoned during the shared watermark read releases admission for the next caller', async () => {
   let releaseWatermark!: () => void;
   let watermarkGate: Promise<void> | null = new Promise<void>((resolve) => {
     releaseWatermark = resolve;
@@ -586,14 +584,18 @@ test('a scan abandoned during its own query stops before the next one', async ()
     await abandoned;
     await closes[0];
     await drainMicrotasks();
-    assert.equal((await scanAt()).status, 429, 'the slot is held while its query runs');
+    const nextRequest = scanAt();
+    await drainMicrotasks();
+    assert.equal(watermarkReads, 1, 'the next caller shares the read still in progress');
 
     watermarkGate = null;
     releaseWatermark();
-    await drainMicrotasks();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const next = await scanAt();
-    assert.equal(next.status, 200, 'the slot is free once that query returned');
+    const next = await nextRequest;
+    assert.equal(
+      next.status,
+      200,
+      'the abandoned caller released admission before the read returned',
+    );
     await next.arrayBuffer();
     assert.equal(freshnessReads, 1, 'only the scan that stayed read on past the watermark');
   } finally {
@@ -820,5 +822,50 @@ test('coverage never needs more pool connections at once than the API pool has',
     assert.equal(peak, 1, `coverage held ${peak} connections at once; the pool can lend 1`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('a failed support scan records field and geometry without search text', async () => {
+  clearScannerRowCache();
+  const failedDb = {
+    query: async () => {
+      throw new Error('test acquisition timeout');
+    },
+  };
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  const originalError = console.error;
+  console.warn = (line: unknown) => warnings.push(String(line));
+  console.error = () => {};
+  const { scanAt, stop } = await startWatchedServer(failedDb, 1);
+  try {
+    const response = await scanAt({
+      body: JSON.stringify({
+        query: {
+          ...validQuery,
+          query: 'private search text',
+          fieldFilters: [
+            { field: 'trendlineSupportDistance', operator: 'near', value: '1', timeframe: '1D' },
+            { field: 'srVolumeSupportDistance', operator: 'between', value: '0', valueTo: '1' },
+          ],
+        },
+      }),
+    });
+    assert.equal(response.status, 500);
+    await response.arrayBuffer();
+    const diagnostics = warnings.map((line) => JSON.parse(line));
+    assert.deepEqual(
+      diagnostics.map((event) => event.field),
+      ['trendlineSupportDistance', 'srVolumeSupportDistance'],
+    );
+    assert.ok(diagnostics.every((event) => event.event === 'scanner-support-distance-failed'));
+    assert.ok(diagnostics.every((event) => event.geometrySignature === 'default'));
+    assert.ok(diagnostics.every((event) => event.errorType === 'Error'));
+    assert.ok(diagnostics.every((event) => typeof event.durationMs === 'number'));
+    assert.ok(warnings.every((line) => !line.includes('private search text')));
+  } finally {
+    console.warn = originalWarn;
+    console.error = originalError;
+    await stop();
   }
 });

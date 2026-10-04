@@ -94,6 +94,8 @@ interface FakeState {
   directoryWatermark: string | null;
   directoryCount: number;
   afterWatermarkRead?: () => void;
+  watermarkReads: number;
+  holdWatermarkRead?: Promise<void>;
   /** Holds the universe re-read open, so a test can observe what a scan does while one runs. */
   holdBaseLoad?: Promise<void>;
 }
@@ -238,6 +240,8 @@ const fakeDb = (state: FakeState) =>
         return { rows: [{ inserted: true }], rowCount: 1 };
       }
       if (text.includes('metrics_watermark')) {
+      state.watermarkReads += 1;
+      await state.holdWatermarkRead;
         const result = {
           rows: [
             {
@@ -309,6 +313,7 @@ beforeEach(() => {
     proscriptSwept: new Set(),
     metricsWatermark: '2026-01-01T00:00:00.000Z',
     metricsCount: 2,
+    watermarkReads: 0,
     fundamentalsWatermark: '2026-01-01T00:00:00.000Z',
     fundamentalsCount: 2,
     fundamentalsAgeMs: 1_000,
@@ -910,7 +915,7 @@ test('a volume-scored S/R filter is served from the snapshot, not from candle hi
 
   const projected = state.technicalReads.flatMap(([, params]) => params.slice(3) as string[]);
   // The merged zone keys, plus the per-tier keys a row written before the rework answers from.
-  for (const column of ['SRVZS', 'SRVZS.score', 'SRVZS.tiers', 'SRVS', 'SRVS@M']) {
+  for (const column of ['SRVZOK', 'SRVZS', 'SRVZS.score', 'SRVZS.tiers', 'SRVS', 'SRVS@M']) {
     assert.ok(projected.includes(column), `${column} is projected as a snapshot column`);
   }
   assert.deepEqual(
@@ -930,6 +935,21 @@ test('a volume-scored S/R filter is served from the snapshot, not from candle hi
   );
 });
 
+test('completed empty S/R Vol zones do not answer from legacy per-tier levels', async () => {
+  const db = withTechnicals(state, {
+    AAPL: { SRVZOK: 1, SRVS: 99.5, SRVR: 100.5 },
+    MSFT: { SRVS: 99.5, SRVR: 100.5 },
+  });
+
+  const result = await runScan(db, volumeSupportQuery('-1', '1'), WEEKLY_OPTIONS);
+
+  assert.deepEqual(
+    result.rows.map((row) => row.symbol),
+    ['MSFT'],
+    'a completed no-zone row is excluded while a genuinely older row keeps its fallback',
+  );
+  assert.equal(result.coverage.localSeries.complete, true);
+});
 test('a thinly traded name is not hidden by the traded-value ordering', async () => {
   // The defect this pins: the cap ranked candidates by turnover, and distance to a support level is
   // uncorrelated with turnover, so the least liquid matches were dropped first. Same shape as the
@@ -1909,3 +1929,88 @@ test('a weekly anchored VWAP reads the weekly row and discloses symbols without 
   );
   assert.equal(result.coverage.localSeries.candidates, 1, 'only the row that could carry a value');
 });
+
+test(
+  'concurrent scans share a slow snapshot identity read before loading rows',
+  { timeout: 5_000 },
+  async () => {
+    let release = (): void => {};
+    state.holdWatermarkRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const db = fakeDb(state);
+    const scans = Array.from({ length: 16 }, () => runScan(db, query(), OPTIONS));
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(
+        state.watermarkReads,
+        1,
+        'a burst consumes one API connection for the same identity',
+      );
+      assert.equal(state.baseLoads, 0);
+    } finally {
+      release();
+    }
+    const results = await Promise.all(scans);
+    assert.ok(results.every((result) => result.total === 2));
+    assert.equal(state.baseLoads, 1);
+    state.holdWatermarkRead = undefined;
+    await runScan(db, query(), OPTIONS);
+    assert.equal(
+      state.watermarkReads,
+      2,
+      'the next scan reads a new identity rather than reusing a settled promise',
+    );
+  },
+);
+
+test(
+  'a cancelled scan leaves a shared identity read without holding its admission slot',
+  { timeout: 5_000 },
+  async () => {
+    let release = (): void => {};
+    state.holdWatermarkRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const db = fakeDb(state);
+    const controller = new AbortController();
+    const reason = new Error('test client disconnected');
+    const abandoned = runScan(db, query(), { ...OPTIONS, signal: controller.signal });
+    const rejection = assert.rejects(abandoned, (error) => error === reason);
+    const remaining = runScan(db, query(), OPTIONS);
+    try {
+      controller.abort(reason);
+      await rejection;
+      assert.equal(
+        state.baseLoads,
+        0,
+        'cancellation finishes while the database read is still blocked',
+      );
+      assert.equal(state.watermarkReads, 1, 'the other caller retains the shared read');
+    } finally {
+      release();
+    }
+    assert.equal((await remaining).total, 2);
+  },
+);
+
+test(
+  'a failed shared identity read clears its slot so a later scan can recover',
+  { timeout: 5_000 },
+  async () => {
+    let rejectRead = (_reason: Error): void => {};
+    state.holdWatermarkRead = new Promise<void>((_resolve, reject) => {
+      rejectRead = reject;
+    });
+    const db = fakeDb(state);
+    const reason = new Error('test database acquisition timed out');
+    const scans = Array.from({ length: 3 }, () => runScan(db, query(), OPTIONS));
+    const failures = scans.map((scan) => assert.rejects(scan, (error) => error === reason));
+    rejectRead(reason);
+    await Promise.all(failures);
+    assert.equal(state.watermarkReads, 1);
+    state.holdWatermarkRead = undefined;
+    assert.equal((await runScan(db, query(), OPTIONS)).total, 2);
+    assert.equal(state.watermarkReads, 2);
+  },
+);

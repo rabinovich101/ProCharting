@@ -1120,3 +1120,60 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Comment-only change. No code, behaviour or architecture changed, so no verify-procharting run, feature-map update or ARCHITECTURE.md edit.
 - The wording matches "Browser auth boundary" in `docs/architecture/accounts-and-auth.md`.
 - Closes the docblock item in the #575 entry's "Not done" above.
+
+# Restore scanner support distances and diagnose failures (2026-10-04)
+
+## Checklist — primary agent
+
+- [x] Read repository guidance, verification feature maps, and naming/React skills.
+- [x] Inspect live support snapshots, scan responses, and internal diagnostics.
+- [x] Fix the verified cause with scoped changes.
+- [x] Add actionable internal diagnostics and regression coverage.
+- [x] Update architecture and matching verification map.
+- [x] Run relevant unit/integration tests and Playwright with DevTools evidence.
+- [x] Review the patch and prepare the tested branch for commit and PR.
+- [x] Clean owned verification artifacts and preserve textual proof.
+- [ ] Commit, push, and wait for merge (tracked by the PR).
+
+## Checklist — support_pipeline agent
+
+- [x] Trace support metrics, snapshot registration, worker completion, and filtering.
+- [x] Identify concrete service/core failures and minimum regression cases.
+- [x] Review the final service/core patch.
+
+## Checklist — distance_ui agent
+
+- [x] Trace editor defaults, serialized filters, route input, and visible result states.
+- [x] Identify frontend failures and affected browser entry points.
+- [x] Verify the final editor/results behavior and request contract.
+
+## Review
+
+- Live triage found repeated scanner database acquisition timeouts. Both filters returned matches
+  in isolation: 2,739 daily Auto Trend Lines near-support matches, 2,004 shipped S/R Vol matches,
+  and 1,722 custom S/R Vol matches within +/-1% at strength 2. Registry coverage was complete.
+  The reported exact saved screen was not supplied, so these observations do not prove its combined
+  filters should match.
+- Concurrent scans previously repeated the same watermark query before base-row deduplication,
+  and cancellation held admission until that read completed. Scans now share the in-flight read;
+  cancelled callers leave immediately; failure clears the slot for recovery. A 16-caller regression
+  and real HTTP cancellation test cover the behavior.
+- Default S/R Vol now projects SRVZOK. A completed calculation with no zones cannot quote obsolete
+  per-tier levels; genuinely legacy rows keep compatibility. No database migration or algorithm
+  version bump is needed.
+- Structured internal JSON logs distinguish missing calculations, unavailable qualifying levels,
+  valid empty scans, sparse intervals, request failures, and cancellations. Counts include geometry,
+  readiness, level availability, and per-filter/final matches; no search text or account identifiers.
+  Expected HTTP 202 progress is excluded from failure logs.
+- Updated architecture index/topics and scanner verification map. Independent review corrected
+  sparse weekly series being mislabeled pending and normal progress being logged as failure.
+- Verification: 119 scanner service/HTTP/snapshot/diagnostics tests pass; scanner TypeScript build
+  passes; app scanner tests and 57 query regressions pass; 15 trend-line/zone editor tests pass.
+  Four focused Playwright cases verify support payloads/results and incomplete-empty, completed-empty,
+  and unavailable states. DevTools records expected 200/200/503 transitions with no runtime exceptions,
+  console errors, or unexpected network failures. Account and scan data are browser fixtures; live
+  service coverage/counts above are separate observations.
+- Textual evidence: .cache/verification/support-calculations/devtools.json. Task-created screenshots,
+  traces, Next.js test build, downloads, and test-results are removed after inspection. Port 3100
+  belongs to no remaining test process. .env and AGENTS.md were not modified.
+- Commit, PR, CI, merge, and deployment status are recorded in the PR and final response.

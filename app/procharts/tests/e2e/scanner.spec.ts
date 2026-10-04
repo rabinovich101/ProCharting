@@ -3748,6 +3748,140 @@ test('keeps the complete footer when the search covered the whole universe', asy
   await expect(page.getByText('Partial search', { exact: true })).toHaveCount(0);
 });
 
+const supportCalculationCases = [
+  {
+    name: 'Auto Trend Lines support',
+    field: 'trendlineSupportDistance',
+    warning:
+      'Auto trend lines are being calculated for 4 of 4 candidates. Results are incomplete until the snapshot refresh finishes.',
+  },
+  {
+    name: 'S/R Vol support',
+    field: 'srVolumeSupportDistance',
+    warning:
+      'S/R Vol zones are being calculated for these settings on 4 of 4 candidates. Results are incomplete until the snapshot refresh finishes.',
+  },
+] as const;
+
+for (const support of supportCalculationCases) {
+  test(`distinguishes ${support.name} missing calculations from completed empty results and service failure`, async ({
+    page,
+  }, testInfo) => {
+    await installMocks(page);
+    await page.route('**/rest/v1/scanner_presets**', (route) => route.fulfill({ json: [] }));
+    let state: 'incomplete' | 'complete' | 'unavailable' = 'incomplete';
+    const diagnostics = {
+      runtimeExceptions: [] as string[],
+      consoleErrors: [] as string[],
+      networkFailures: [] as string[],
+      scannerResponses: [] as Array<{ status: number; filters: ScannerFieldFilter[] }>,
+    };
+    const devtools = await page.context().newCDPSession(page);
+    devtools.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
+      diagnostics.runtimeExceptions.push(
+        exceptionDetails.exception?.description ?? exceptionDetails.text,
+      );
+    });
+    devtools.on('Runtime.consoleAPICalled', (event) => {
+      if (event.type === 'error') {
+        diagnostics.consoleErrors.push(
+          event.args.map((argument) => argument.value ?? argument.description ?? '').join(' '),
+        );
+      }
+    });
+    devtools.on('Network.loadingFailed', (event) => {
+      if (!event.canceled) diagnostics.networkFailures.push(event.errorText);
+    });
+    devtools.on('Network.responseReceived', ({ response }) => {
+      const url = new URL(response.url);
+      if (url.pathname === '/api/scanner') {
+        diagnostics.scannerResponses.push({
+          status: response.status,
+          filters: JSON.parse(url.searchParams.get('filters') ?? '[]') as ScannerFieldFilter[],
+        });
+      }
+    });
+    await devtools.send('Runtime.enable');
+    await devtools.send('Network.enable');
+    await page.route('**/api/scanner?**', async (route) => {
+      const url = new URL(route.request().url());
+      const filters = JSON.parse(url.searchParams.get('filters') ?? '[]') as ScannerFieldFilter[];
+      const hasSupportFilter = filters.some((filter) => filter.field === support.field);
+      if (hasSupportFilter && state === 'unavailable') {
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: 'UNAVAILABLE', message: 'Support calculations are unavailable.' } },
+        });
+        return;
+      }
+      const complete = !hasSupportFilter || state === 'complete';
+      await route.fulfill({
+        json: {
+          rows: [],
+          total: 0,
+          offset: 0,
+          limit: 100,
+          updatedAt: Date.now(),
+          warnings: complete ? [] : [support.warning],
+          localSeries: { candidates: 4, evaluated: complete ? 4 : 0, complete },
+        },
+      });
+    });
+    try {
+      await page.goto('/scanner');
+      await expect(page.getByText('No assets match', { exact: true })).toBeVisible();
+      if (support.field === 'trendlineSupportDistance') {
+        await addTrendlineFilter(page, 'support');
+        await page
+          .getByRole('dialog', { name: TRENDLINE_DIALOG })
+          .getByRole('button', { name: /Near line within 1%/ })
+          .click();
+      } else {
+        await addScannerFilter(page, 'Distance to support (S/R Vol) %');
+        await page
+          .getByRole('dialog', { name: 'Distance to support (S/R Vol) % filter' })
+          .getByRole('button', { name: /^Near the zone within 1%/ })
+          .click();
+      }
+      await expect(page.getByRole('status').getByText(support.warning, { exact: true })).toBeVisible();
+      await expect(page.getByText('No assets match', { exact: true })).toBeVisible();
+      await expect(page.getByText('Scanner unavailable', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('All results loaded', { exact: true })).toHaveCount(0);
+
+      state = 'complete';
+      await page.getByRole('button', { name: 'Refresh scanner', exact: true }).click();
+      await expect(page.getByText('No assets match', { exact: true })).toBeVisible();
+      await expect(page.getByText(support.warning, { exact: true })).toHaveCount(0);
+      await expect(page.getByText('Incomplete results', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('Scanner unavailable', { exact: true })).toHaveCount(0);
+
+      state = 'unavailable';
+      await page.getByRole('button', { name: 'Refresh scanner', exact: true }).click();
+      await expect(page.getByText('Scanner unavailable', { exact: true })).toBeVisible();
+      await expect(
+        page.getByText('Support calculations are unavailable.', { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText('No assets match', { exact: true })).toHaveCount(0);
+      await expect(page.locator('tbody tr[role="link"]')).toHaveCount(0);
+      const supportResponses = diagnostics.scannerResponses.filter(({ filters }) =>
+        filters.some((filter) => filter.field === support.field),
+      );
+      expect(supportResponses.map(({ status }) => status)).toEqual([200, 200, 503]);
+      expect(diagnostics.runtimeExceptions).toEqual([]);
+      expect(diagnostics.consoleErrors).toEqual([]);
+      expect(diagnostics.networkFailures).toEqual([]);
+    } finally {
+      await testInfo.attach(`${support.field}-devtools`, {
+        body: JSON.stringify(diagnostics, null, 2),
+        contentType: 'application/json',
+      });
+      await devtools.detach().catch((error: unknown) => {
+        if (!page.isClosed()) throw error;
+      });
+    }
+  });
+}
+
 type SubmittedScannerFilter = Record<string, string>;
 
 const collectSubmittedFilters = (page: Page) => {

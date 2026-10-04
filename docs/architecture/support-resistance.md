@@ -118,11 +118,13 @@ on the chip's side, not the nearest, because strength ranks outcomes and nearnes
   keyed `(venue, signature)` with no interval, because the level set has no timeframe:
   `SCANNER_VOLUME_ZONE_MAX_SETS` (4) per venue, LRU; idle sets drop after
   `SCANNER_VOLUME_ZONE_SETTINGS_TTL_MS` (7 days).
-- **Ready markers.** Each dialled geometry has its own `SRVZOK<suffix>` column (the shipped one has
-  none), so it needs no `SCANNER_ALGO_VERSION` bump (a bump browns the scanner out) and an unswept
-  geometry cannot silently match nobody. The writer also sets a bare `SRVZOK = 1` on every daily
-  row, pinned in `services/scanner/tests/snapshot-keys.test.mts` and read by
-  `services/data-quality/src/scanner-audit.ts`; scans never gate on it.
+- **Ready markers.** Each dialled geometry has its own `SRVZOK<suffix>` column, so an unswept
+  geometry reports incomplete coverage. The writer also sets bare `SRVZOK = 1` on every daily
+  row. Scans project it to distinguish a completed default calculation with no zones from a legacy
+  row: a completed empty calculation must not fall back to older per-tier levels. Legacy rows
+  without the marker retain that fallback. The default accessor still returns no required marker,
+  so compatible old snapshots remain readable. Data-quality audits require the bare marker on
+  current rows; no writer-key or algorithm-version change is needed.
 - **Snapshot only**: requests clamp to `SCANNER_MAX_DAILY_BARS` (1,300), too few for the M tier.
 - **Cost.** A sweep at the registry cap takes about 8 min locally, 15-25 min worst case on the VM,
   on `SCANNER_SNAPSHOT_CPU_WORKERS` threads (default 1). `SCANNER_VOLUME_ZONE_SWEEP_RETRY_MS` (30
