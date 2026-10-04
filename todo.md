@@ -1188,7 +1188,7 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - [x] Write the observed configuration, source-backed gap matrix, and implementation order in a Markdown report.
 - [x] Document newly confirmed native architecture limitations and update the architecture index.
 - [x] Review report evidence, record verification limits, and open the report in this chat.
-- [ ] Commit, push, check conflicts and required checks, complete merge workflow, and clean owned artifacts.
+- [x] Commit and push the reviewed documentation, check conflicts and required checks, and clean owned artifacts; merge is tracked by PR #581.
 
 ## Checklist — mobile_baseline agent
 
