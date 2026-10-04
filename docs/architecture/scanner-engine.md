@@ -130,6 +130,12 @@ monthly tiers need more daily history than a request reads) are precomputed per 
 
 ## Base-row cache (`scan.ts`)
 
+Concurrent scans share one in-flight watermark read per venue before deciding whether to reload
+rows. The promise is removed after success or failure; the next scan checks a new identity.
+A cancelled caller stops waiting immediately while the shared read continues for remaining callers.
+This bounds a same-venue burst to one identity query instead of filling the API pool with duplicate
+work.
+
 The UI re-runs the query per 100-row page, so base rows are cached per venue by watermark.
 
 - Identity (`readWatermark`) has three parts: membership (the `scanner_metrics` row count and the
@@ -162,10 +168,10 @@ to a scan whose client is still connected:
 - The app passes `request.signal` to `executeScannerQuery`, and `lib/scanner-service.ts` aborts at
   20 s (`SCANNER_TIMEOUT_MS`). `server.ts` aborts `ScanOptions.signal` when the response closes
   early, listening on `res` because a request's `'close'` fires once its body is read.
-- A scan waiting on the shared base-row reload or custom-extremes read stops waiting through
-  `waitUnlessAborted`; the read continues for other waiters. A scan inside its own query keeps the
-  slot until it returns, then stops at the next `signal.throwIfAborted()` in `runScan`. Custom SNR
-  is not detached: it answers 202 after 8 s.
+- A scan waiting on the shared watermark, base-row reload, or custom-extremes read stops waiting
+  through `waitUnlessAborted`; the read continues for other waiters. Cancellation releases admission
+  before these reads return. A scan inside another query stops at its next signal check. Custom SNR
+  answers HTTP 202 after 8 seconds instead of detaching its read.
 - `handleScan`'s `finally` releases the slot exactly once and logs `scan abandoned by its client
   after <n>ms; slot released`. `services/scanner/tests/server.test.mts` reproduces the old failure
   (abandoned scans holding slots through a 254 s cold read) with real `fetch` aborts.
@@ -336,3 +342,26 @@ Performance / Returns kind ([chart-widget-bar.md](chart-widget-bar.md#asset-deta
 - CI's `scanner` job runs `postgres:15-alpine` with one database per `SCANNER_*_TEST_DATABASE_URL`,
   because suites build tables in rolled-back transactions and run file-concurrently. A suite
   without its URL skips itself; CI does not set `SCANNER_VOLUME_ZONE_TEST_DATABASE_URL` (todo.md).
+
+## Support-distance diagnostics
+
+`support-distance-diagnostics.ts` emits JSON events for active Auto Trend Lines and S/R Vol
+support/resistance distance conditions when the scan returns no matches or required calculations
+are missing. `scanner-support-distance` records field, timeframe, geometry signature, eligible
+candidates, ready/missing calculations, available qualifying levels, per-filter matches, and final
+matches. Other snapshot-resolvable conditions still narrow diagnostic candidates; support filters and
+conditions needing per-scan calculation are removed before counting so missing values cannot hide
+missing work.
+
+Reasons are `missing-calculations`, `no-levels`, `unmaintained-series`, and `healthy-no-matches`. Missing calculations log
+at warning level; completed empty scans log at info level. No-levels describes unavailable qualifying
+geometry, not proof of a detector failure. A completed marker with no level remains a valid result.
+Default-zone readiness counts preserve compatibility with legacy rows. Auto Trend Lines count
+only maintained series in readiness; `unmaintainedCount` records absent series separately.
+
+`server.ts` emits `scanner-support-distance-failed` with requested field/geometry, elapsed time, and
+error type when a support scan fails before completion. Expected HTTP 202 progress emits no failure
+event. Client cancellation emits `scanner-support-distance-abandoned` at info level. Events omit
+account identifiers, symbols,
+search text, and raw errors. Inspect them alongside `/coverage` and data-quality issues to distinguish
+calculation gaps, restrictive conditions, and database/request failures.

@@ -2277,6 +2277,18 @@ assert.equal(
   'no support zone is no support, not the deprecated SRVS@W beside it',
 );
 assert.equal(resolveScannerLevelValue(volumeLevelRows[2]!, nearVolumeSupport), undefined);
+const completedEmptyVolumeZones: ScannerRow = {
+  ...volumeLevelRows[1]!,
+  technicals: { ...volumeLevelRows[1]!.technicals, SRVZOK: 1 },
+};
+for (const filter of [nearVolumeSupport, nearVolumeResistance]) {
+  assert.equal(
+    resolveScannerVolumeLevel(completedEmptyVolumeZones, filter),
+    undefined,
+    'a completed calculation with no zones cannot reuse legacy levels on either side',
+  );
+  assert.equal(resolveScannerLevelValue(completedEmptyVolumeZones, filter), undefined);
+}
 
 // Strength sorts by score first and the confirming timeframes second: the tier no longer leads.
 assert.equal(scannerVolumeLevelStrength(['1D', '1W', '1M'], 8), 807);

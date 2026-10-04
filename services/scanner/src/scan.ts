@@ -58,6 +58,7 @@ import { refineScannerRows, type RefineCoverage } from './refine.ts';
 import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './price-extremes.ts';
 import { loadScannerBaseRows, loadScannerTechnicals, MISSING_SNAPSHOTS_SQL } from './rows.ts';
 import { waitUnlessAborted } from './wait-unless-aborted.ts';
+import { buildSupportDistanceDiagnostics } from './support-distance-diagnostics.ts';
 import {
   claimProScriptSweep,
   enqueueProScriptSweep,
@@ -200,6 +201,8 @@ const BASE_ROWS_MAX_STALE_MS = 60_000;
 
 /** One reload at a time per venue; every other scan meanwhile reads the rows it is replacing. */
 const inFlightBaseRows = new Map<string, Promise<BaseRowsCacheEntry>>();
+/** Share the identity read too: a scan burst must not fill the API pool before row-read deduplication. */
+const inFlightWatermarks = new Map<string, Promise<SnapshotWatermark>>();
 
 export interface SnapshotWatermark {
   /** The whole identity. A held entry stamped with the same one is current. */
@@ -407,7 +410,19 @@ const loadBaseRowsCached = async (
 ): Promise<BaseRowsCacheEntry> => {
   const key = `${venue}|${SCANNER_ALGO_VERSION}`;
   const interval = SCANNER_TIMEFRAME_TO_INTERVAL['1D'] ?? '1d';
-  const current = await readWatermark(db, venue, interval);
+  signal?.throwIfAborted();
+  let watermarkRead = inFlightWatermarks.get(key);
+  if (!watermarkRead) {
+    watermarkRead = readWatermark(db, venue, interval);
+    inFlightWatermarks.set(key, watermarkRead);
+    const sharedRead = watermarkRead;
+    void sharedRead
+      .catch(() => {})
+      .finally(() => {
+        if (inFlightWatermarks.get(key) === sharedRead) inFlightWatermarks.delete(key);
+      });
+  }
+  const current = await waitUnlessAborted(watermarkRead, signal);
   signal?.throwIfAborted();
   const cached = baseRowsCache.get(key);
   if (cached && cached.watermark === current.watermark) {
@@ -435,6 +450,7 @@ const loadBaseRowsCached = async (
 export const clearScannerRowCache = (): void => {
   baseRowsCache.clear();
   inFlightBaseRows.clear();
+  inFlightWatermarks.clear();
   clearScannerCustomExtremeCache();
 };
 
@@ -478,6 +494,8 @@ const collectPrecomputedVolumeLevelColumns = (
 ): string[] => {
   const columns = new Set<string>();
   for (const request of collectScannerVolumeLevelRequests(fieldFilters)) {
+    // A completed empty zone set must not read as a legacy row with per-tier levels.
+    columns.add('SRVZOK');
     for (const column of scannerVolumeLevelColumns(request.timeframe)) columns.add(column);
   }
   // One key family per geometry the scan reads. The shipped geometry's family is the bare keys,
@@ -1320,6 +1338,23 @@ export const runScan = async (
     refined.rows,
     unpaginated ? { ...zoneQuery, offset: 0, limit: Number.MAX_SAFE_INTEGER } : zoneQuery,
   );
+  if (
+    collectScannerTrendlineRequests(zoneQuery.fieldFilters).length > 0 ||
+    collectScannerVolumeLevelRequests(zoneQuery.fieldFilters).length > 0
+  ) {
+    // Refinement may drop rows on a support condition before diagnostics can count its missing keys.
+    const refinedBySymbol = new Map(refined.rows.map((row) => [row.symbol, row]));
+    const diagnosticRows = rows.map((row) => refinedBySymbol.get(row.symbol) ?? row);
+    for (const diagnostic of buildSupportDistanceDiagnostics(
+      diagnosticRows,
+      zoneQuery,
+      result.total,
+      technicals.symbolsByInterval,
+    )) {
+      if (diagnostic.missingCount > 0) console.warn(JSON.stringify(diagnostic));
+      else console.info(JSON.stringify(diagnostic));
+    }
+  }
   if (unpaginated && result.rows.length > options.maxRows) {
     throw new ScanValidationError(
       `This scan matches ${result.total.toLocaleString('en-US')} rows, above the ${options.maxRows.toLocaleString('en-US')} an unpaginated request may return. Narrow the filters or request a page.`,

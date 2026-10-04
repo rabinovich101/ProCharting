@@ -21,6 +21,7 @@ import { selectTrendlineSweepCoverage } from './trendline-settings.ts';
 import { selectVolumeZoneSweepCoverage } from './volume-zone-settings.ts';
 import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
 import { ScannerPendingError } from './multi-timeframe-levels.ts';
+import { buildSupportDistanceDiagnostics } from './support-distance-diagnostics.ts';
 
 export interface ServerOptions {
   maintainedIntervals: readonly string[];
@@ -127,6 +128,7 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
     // The slot is still released only in `finally`, so it is never released twice.
     const clientDisconnect = new AbortController();
     const startedAt = Date.now();
+    let scanQuery: ScannerQuery | undefined;
     const abortOnDisconnect = (): void => {
       if (!res.writableFinished) clientDisconnect.abort();
     };
@@ -156,6 +158,7 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
         offset: Number(body.offset ?? 0),
         limit: Number(body.limit ?? 100),
       };
+      scanQuery = query;
 
       const scanOptions: ScanOptions = {
         venue: venue,
@@ -182,8 +185,24 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
       const result = await runScan(db, query, scanOptions);
       return json(res, 200, { algoVersion: SCANNER_ALGO_VERSION, ...result });
     } catch (error) {
+      const abandoned = clientDisconnect.signal.aborted && error === clientDisconnect.signal.reason;
+      if (scanQuery && !(error instanceof ScannerPendingError)) {
+        for (const diagnostic of buildSupportDistanceDiagnostics([], scanQuery, 0)) {
+          const event = JSON.stringify({
+            event: abandoned ? 'scanner-support-distance-abandoned' : 'scanner-support-distance-failed',
+            family: diagnostic.family,
+            field: diagnostic.field,
+            timeframe: diagnostic.timeframe,
+            geometrySignature: diagnostic.geometrySignature,
+            durationMs: Date.now() - startedAt,
+            errorType: error instanceof Error ? error.name : 'UnknownError',
+          });
+          if (abandoned) console.info(event);
+          else console.warn(event);
+        }
+      }
       // Nobody is left to answer, and a 500 with a stack would read as an engine fault.
-      if (clientDisconnect.signal.aborted && error === clientDisconnect.signal.reason) {
+      if (abandoned) {
         console.warn(
           `[scanner] scan abandoned by its client after ${Date.now() - startedAt}ms; slot released`,
         );

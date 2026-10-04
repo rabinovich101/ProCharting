@@ -6,6 +6,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
 
 - `scanner-entry`: enter from the chart or directly and switch asset groups.
 - `scanner-filter`: apply filters and inspect matching rows or the empty state.
+- `scanner-support-calculations`: distinguish pending support geometry from completed empty scans and service failures.
 - `scanner-candlestick`: search all 44 candlestick patterns, choose an interval and match any selected pattern.
 - `scanner-sector`: tick several of the 21 sectors in one Sector chip and match any of them.
 - `scanner-fundamental-fields`: per-share, earnings yield, float, volume change and cash-flow filters.
@@ -441,6 +442,26 @@ The scanner service PostgreSQL API-pool regression uses `SCANNER_API_POOL_TEST_D
 
 ## Support snapshot recovery under write pressure
 
+Open `/scanner` directly or from the chart's `Screeners` button. For Auto Trend Lines,
+choose `Add filter` → `Distance to support/resistance (Auto Trend Lines) %`, select Side
+`Support`, and choose `Near line within 1%`. For S/R Vol, choose `Add filter` →
+`Distance to support (S/R Vol) %` → `Near the zone within 1%`.
+
+Run the support diagnostics cases:
+
+```sh
+rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts -g "missing calculations from completed empty results" --trace on
+```
+
+These cases apply each support filter through its editor, then use `Refresh scanner` to
+move from an empty incomplete response with a calculation warning to a completed empty
+response and finally an HTTP 503. The incomplete response must show its candidate counts
+and warning; the completed response must clear that warning; the 503 must show `Scanner
+unavailable` instead of the normal empty state. Each test attaches CDP Runtime exceptions,
+console errors, network failures and scanner response statuses/filter payloads as JSON,
+and fails on unexpected diagnostics. The account and responses are fixtures, with truly
+empty rows; they prove notices and error presentation, not live snapshot readiness.
+
 For the reported case, use Distance to the support trend line, Near <= 1%, daily
 and weekly, with pivot 8, lookback 15,000, 3 touches, 3 lines, ATR tolerance 0.4,
 and lengths 0–15,000. Distinguish a successful empty result from “Scanner unavailable”.
@@ -483,3 +504,13 @@ must stay identical, and the proof is service-side.
   land a probe spec for this (the Codex `scanner-live-quality.spec.ts` stays
   out). If it still times out, compare scanner CPU and heartbeat failures with
   Postgres wait events before blaming storage again.
+
+Support scan service diagnostics: run `rtk proxy node --experimental-strip-types --test
+services/scanner/tests/scan.test.mts services/scanner/tests/server.test.mts
+services/scanner/tests/support-distance-diagnostics.test.mts`. A 16-request burst must share one
+watermark read; client cancellation must release admission before the shared read returns; a failed
+read must allow the next request to retry. Inspect `scanner-support-distance` JSON events for zero
+matches or missing calculations, and `scanner-support-distance-failed` for request failures.
+Weekly symbols without a maintained series belong in `unmaintainedCount`, not `missingCount`.
+Expected HTTP 202 progress is not a failure. Default `SRVZOK=1` with neither zone must suppress legacy
+per-tier fallback; a genuinely older row may retain that fallback.
