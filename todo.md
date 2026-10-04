@@ -1177,3 +1177,36 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
   traces, Next.js test build, downloads, and test-results are removed after inspection. Port 3100
   belongs to no remaining test process. .env and AGENTS.md were not modified.
 - Commit, PR, CI, merge, and deployment status are recorded in the PR and final response.
+
+
+# TradingView iPhone configuration and native mobile gap report (2026-10-04)
+
+## Checklist — primary agent
+
+- [x] Read project guidance and verification skill with feature index.
+- [x] Inspect signed-in TradingView through iPhone Mirroring using computer use.
+- [x] Write the observed configuration, source-backed gap matrix, and implementation order in a Markdown report.
+- [x] Document newly confirmed native architecture limitations and update the architecture index.
+- [x] Review report evidence, record verification limits, and open the report in this chat.
+- [x] Commit and push the reviewed documentation, check conflicts and required checks, and clean owned artifacts; merge is tracked by PR #581.
+
+## Checklist — mobile_baseline agent
+
+- [x] Try CodeGraph first; record missing index.
+- [x] Audit native mobile features and distinguish them from responsive web.
+- [x] Return source references and architecture boundaries.
+- [x] Run available focused baseline verification and report exact blockers.
+- [x] Clean task-created verification artifacts.
+
+## Review
+
+- Scope: discovery and Markdown gap report before app implementation.
+- TradingView observations come from the user's mirrored signed-in iPhone; project capability claims come from source unless marked tested.
+- No application behavior change is planned in this step.
+- Report: `docs/tradingview-iphone-mobile-gap.md`. Covers observed watchlists, SLAB 1D Trading layout, visible/hidden studies, drawing palette, interval picker, saved layouts, alerts, search and symbol sheet. Separates observed configuration, source evidence, proposed priorities and unverified details. Account identifiers and raw screenshots omitted.
+- Native app already exists; architecture now records one-shot candle loading and component-local chart preferences. No app behavior, verification feature map, AGENTS.md or environment files changed.
+- Independent source review checked all 18 local links and corrected one inconsistent reconnection priority; existing stale-quote handling is distinguished from missing candle freshness handling.
+- 61 existing tests pass with `rtk proxy node --experimental-strip-types --test --test-reporter=spec app/mobile/tests/chart-api.test.mts app/mobile/tests/chart-geometry.test.mts app/mobile/tests/chart-viewport.test.mts app/mobile/tests/timeframes.test.mts app/mobile/tests/watchlist-api.test.mts app/mobile/tests/account-watchlists.test.mts app/mobile/tests/watchlist-selectors.test.mts`.
+- Playwright attempted via `rtk proxy pnpm --dir app/mobile exec playwright test tests/chart.spec.ts tests/watchlist-sync.spec.ts --workers=2 --trace on`; exit 254, `Command "playwright" not found`. This checkout has no installed app/root dependencies. No browser Console/Network evidence or native ProCharting gesture verification is claimed. XcodeBuildMCP was not exposed in the session and no repository CLI integration was available.
+- No test server, screenshots, traces or test-results were created. Port 8087 stayed free. TradingView was returned to its initial Watchlist. The report notes the encountered Paper Trading surface and does not claim broker connection state was preserved; no orders or shares were submitted.
+- Git diff whitespace and report link checks pass. Commit, PR, CI and merge receipts are recorded by the PR and final response.

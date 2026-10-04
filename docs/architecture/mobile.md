@@ -58,7 +58,14 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
 - Search (`lib/use-symbol-search.ts`): `/api/symbols/search` plus the Binance spot catalog; a result
   the active collection carries (via `getQuoteRequest`) charts that row, others become metadata-only
   assets with explicit venue routing, quoted every 30s by `lib/use-symbol-quote.ts`.
-- Gaps: no add-to-watchlist, no paging past the 500 loaded bars (`CHART_BARS`), no double-tap reset.
+- Candle history (`lib/use-candles.ts`) reloads on symbol, interval, limit or explicit retry changes;
+  it has no polling or live stream. Independently polled quotes can therefore update while the
+  plotted candles remain unchanged.
+- Chart interval, style and fullscreen state are component-local (`components/chart-screen.tsx`);
+  native chart preferences do not persist as saved account layouts. Account watchlist synchronization
+  does not import TradingView accounts or chart configurations.
+- Gaps: no add-to-watchlist, no paging past the 500 loaded bars (`CHART_BARS`), no double-tap reset,
+  native indicators, drawings or alerts.
 
 ## Native accounts and OAuth
 
