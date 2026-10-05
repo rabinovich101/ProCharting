@@ -29,12 +29,16 @@ retry limits. Operational tests cover malformed and stale upstream data, functio
 read-only backtest diagnostics and host thresholds. App tests cover response validation, fallback
 inventory, rolling-deployment redaction, token authorization and real MCP protocol interactions.
 
-Twelve distinct browser scenarios pass: seven admin-health, four API-token/MCP access and one runtime-telemetry scenario. Chromium DevTools capture covers: actual login and
+Twelve health browser scenarios pass: seven admin-health, four API-token/MCP access and one runtime-telemetry scenario. Chromium DevTools capture covers: actual login and
 local fallback, fixture filters including real timestamp selection, scoped services/checks/incidents,
 partial sources, export, pause/resume, stale data and session expiry. No runtime exceptions or
 unexpected request failures; HTTP 401/503 are deliberate fixtures. The telemetry fixture records cancelled intercepted 204 keepalive requests separately; no noncancelled request failures or runtime exceptions occurred. Deployment results are recorded below when complete.
 
-Thirty-three health/telemetry tests, 87 market-data tests, the production Next build, TypeScript, focused ESLint, design token parity and VM deploy regressions pass. Separate tests cover configurable cadence and native AbortController compatibility. Native validation uses an 836-module iOS Metro bundle, actual React Native AbortController tests and type/lint checks; XcodeBuildMCP is not
+Thirty-three health/telemetry tests, 87 market-data tests, the production Next build, TypeScript, focused ESLint, design token parity and VM deploy regressions pass. Separate tests cover configurable cadence and native AbortController compatibility. A CI mobile failure exposed duplicate sibling keys introduced by the telemetry mount. Prefixing the
+telemetry key preserves account remount behavior and fixes the React identity collision. All 40
+mobile-web Playwright scenarios now pass locally; the two affected scenarios have no console
+errors or failing HTTP responses in their traces. Screenshots were inspected and raw artifacts removed.
+Native validation uses an 836-module iOS Metro bundle, actual React Native AbortController tests and type/lint checks; XcodeBuildMCP is not
 available in this session, so no installed-device run is claimed. Browser and service fixtures do
 not establish production provider or native runtime health.
 

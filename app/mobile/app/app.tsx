@@ -16,7 +16,7 @@ export function App(): React.JSX.Element {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <StatusBar style="dark" />
-      <MobileRuntimeTelemetry key={auth.user?.id ?? 'guest'} />
+      <MobileRuntimeTelemetry key={`telemetry:${auth.user?.id ?? 'guest'}`} />
       <WatchlistScreen
         key={auth.user?.id ?? (auth.ready ? 'guest' : 'connecting')}
         userId={auth.user?.id ?? null}
