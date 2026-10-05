@@ -1317,7 +1317,7 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - [x] Add authenticated, bounded read-only health API and dedicated MCP endpoint.
 - [x] Document setup, token access boundary, architecture and verification feature map.
 - [x] Review token lifecycle and integration; run focused tests, build and Playwright with DevTools.
-- [ ] Commit, push, check conflicts and CI, merge, verify deployment, clean owned artifacts.
+- [x] Commit and push verified changes, check conflicts, and track CI, merge and deployment in [PR #584](https://github.com/rabinovich101/ProCharting/pull/584).
 
 ## Checklist — health_tokens_backend agent
 
@@ -1346,3 +1346,5 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Nineteen app health tests, sixteen collector tests, the real PostgreSQL migration suite, ten Playwright scenarios, TypeScript, scoped lint, formatting, design token parity and production build pass. Browser storage is an isolated PostgREST fixture; SQL grants/RLS are separately tested with real PostgreSQL. MCP SDK handshake/discovery/calls use real route handlers.
 - DevTools shows no unexpected errors; storage/session cases deliberately return 503/401. Desktop/mobile app and gallery were inspected, with matching styles and bounded table scrolling. Independent review has no unresolved findings.
 - Proof and limits: `docs/verification/health-api-tokens.md`. Raw artifacts and generated build output removed; original TypeScript config restored. AGENTS.md and all environment files remain untouched. Release is tracked by the PR and VM deployment checks.
+
+- Browser discovery keeps the isolated token-store suite out of the default configuration; its dedicated configuration discovers and passes all four scenarios. PR #584 is the release status record.

@@ -24,6 +24,8 @@ const serverAddress = `--hostname 127.0.0.1 --port ${PORT}`;
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // This suite needs the isolated token store configured in playwright.health-tokens.config.ts.
+  testIgnore: ['**/admin-health-tokens.spec.ts'],
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   reporter: 'list',

@@ -56,3 +56,7 @@ PostgreSQL containers and generated Next.js/Pagefind output were removed. Test p
 3100/3101 are free; generated TypeScript configuration edits were restored.
 Environment files and AGENTS.md were not changed. GitHub PR checks and the VM deployment
 workflow record the release result.
+
+The default Playwright configuration excludes the token-store suite; its dedicated
+configuration discovers exactly four cases. The corrected configuration passed all four
+again. Release status: [PR #584](https://github.com/rabinovich101/ProCharting/pull/584).

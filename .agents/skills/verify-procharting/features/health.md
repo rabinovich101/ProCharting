@@ -54,7 +54,8 @@ traces, downloads, and task-created Next output after inspection per the parent 
 ## Health API tokens
 
 Run `playwright test --config playwright.health-tokens.config.ts` from `app/procharts`.
-This extends the same real admin-login harness with a loopback-only PostgREST fixture on
+The default config excludes this fixture-dependent suite; the dedicated config explicitly
+enables it. This extends the same real admin-login harness with a loopback-only PostgREST fixture on
 port 3101. Browser UI, admin cookies, secret generation/digests, API authorization, MCP
 protocol and collector fallback execute in the real app. Database persistence is simulated
 by the fixture; `scripts/tests/supabase-migrations.test.sh` separately verifies migration

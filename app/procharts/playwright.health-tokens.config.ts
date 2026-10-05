@@ -13,6 +13,7 @@ if (!webServer || Array.isArray(webServer)) {
 export default defineConfig({
   ...baseConfig,
   testMatch: 'admin-health-tokens.spec.ts',
+  testIgnore: [],
   webServer: {
     ...webServer,
     env: {
