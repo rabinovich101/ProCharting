@@ -16,6 +16,8 @@ COPY packages/proscript /app/packages/proscript
 # `lib/indicators.ts` and `lib/scanner*.ts` re-export this package by relative path, so the build
 # fails without it exactly as it would without proscript.
 COPY packages/scanner-core /app/packages/scanner-core
+# The application and collector share the same credential-redaction rules.
+COPY services/observability/src/redaction.mjs /app/services/observability/src/redaction.mjs
 
 # The public Supabase browser values are deliberately NOT build inputs. The root
 # layout reads them per request and publishes them to the page, so public config

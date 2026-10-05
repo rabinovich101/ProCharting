@@ -1,0 +1,81 @@
+# Health and project logs
+
+The admin Health page reads this internal collector through the authenticated Next.js server.
+The browser never receives the collector token or reaches the Docker socket.
+
+## Sources and health checks
+
+The fixed inventory covers the web app, market-data, scanner, data-quality, Python runner,
+Redis, Supabase containers, Caddy, Cloudflare Tunnel, and this collector. Missing or stopped
+services remain visible. Docker readiness checks determine service health; running without a
+readiness check is degraded. App containers also receive a bounded `/api/health` request.
+Redis receives an authenticated PING. Caddy and cloudflared share an end-to-end public
+`/api/health` probe: it proves the tunnel/proxy/app path, and cannot attribute a failure to one
+host process.
+
+Logs come from retained Docker stdout/stderr, Caddy's access file, and the host's persistent
+and runtime systemd journals for `caddy.service`, `cloudflared.service`, and
+`redis-server.service`. Supabase components have individual sources. Docker containers are
+selected by fixed production names or the allowlisted repository Compose projects and services.
+Unrelated containers, arbitrary files, arbitrary journal units, and arbitrary HTTP targets cannot
+be selected through the API.
+
+This reads existing retention: it does not install a log database or recover rotated/deleted logs.
+Replaced containers lose their Docker history. One query searches at most 300 lines and 256 KiB
+per instance/source, returns at most 500 entries and 1.5 MB, and marks truncated results. Search
+applies to the retained tail, not an unlimited historical archive. Time windows are 15 minutes,
+1 hour, 6 hours, and 24 hours. Only one snapshot runs at a time, with four services in parallel,
+bounded source deadlines and a 10-second collection deadline.
+An oversized Docker response retries smaller tails (300, 150, 75, 25, then 1 line), each capped
+at 256 KiB, to retain the newest events. A single oversized final entry is truncated.
+
+Browser console output, mobile devices, local development terminals, CI jobs, and discarded
+container logs are not server log sources. The app's structured server logger and existing
+service output are collected without replacing their current logging calls. JSON fields and
+common plaintext credential patterns are redacted before search and before response serialization.
+Request bodies, headers, SQL, session identifiers and email fields are excluded. Producers must
+still avoid writing sensitive data: pattern redaction cannot identify every possible secret.
+
+## Deployment
+
+`deploy-vm.yml` builds `procharting-observability:sha-<commit>`. `deploy-vm.sh` invokes
+`scripts/deploy-observability.sh`, health-gates a candidate, attaches its `observability` alias to
+the Supabase network, and retires the previous collector. An unsuccessful update keeps the old
+collector and does not interrupt product recovery. `PROCHARTS_OBSERVABILITY_DEPLOY=off` disables
+collector updates.
+
+The app uses `OBSERVABILITY_URL=http://observability:8096`. Both sides accept a server-only
+`OBSERVABILITY_TOKEN` override of at least 32 characters. Without it, the deployment derives
+SHA-256 of `procharts-observability:` followed by the trimmed existing `PROCHARTS_ADMIN_PASSWORD`.
+Only the derived token is passed to the collector. No `.env` file is modified. Restart/deploy both
+sides after rotating that source credential. The token is sent in
+`x-procharts-observability-token`; every snapshot requires it. `/health` exposes process status
+only. The collector has no publicly published port.
+
+The container is read-only, capability-free, resource-limited, and has no application database
+credentials. It receives the existing Redis URL for PING, the deployment's public origin, and
+read-only mounts for the Docker socket, Caddy logs and available journal directories. It runs
+as root to read the daemon-owned socket and journal files; Caddy's group is added explicitly.
+The Docker socket remains a privileged host trust boundary even when mounted `:ro`. Only this
+small collector receives it. Its transport permits GET requests for container inventory,
+inspections and bounded logs; it has no command, exec, restart, write or generic proxy endpoint.
+
+For local Compose, export a 32-character `OBSERVABILITY_TOKEN` and
+`OBSERVABILITY_URL=http://observability:8096`, then run `docker compose --profile observability up`.
+The root stack includes this optional profile and passes the token and URL to the app.
+Host journal/Caddy mounts are production-specific and optional; missing sources are reported.
+The production Kubernetes path has no collector integration yet and reports log collection as
+unconfigured until an equivalent restricted collector is deployed there.
+
+## Verify and diagnose
+
+Run `node --test services/observability/tests/*.test.mjs` from the repository root. Tests cover
+authentication, write rejection, concurrency, redaction, Docker allowlists, filters, framing,
+readiness distinctions, a missing runtime, and search/truncation behavior.
+
+If the page reports unavailable logs, check the collector's container health and mounts first.
+401 indicates the app and collector have different tokens; redeploy after checking the intended
+server configuration. 429 means another snapshot is running. Unavailable journal sources can
+mean the host does not persist that journal or the directory was absent at deployment. Empty
+available sources mean no entries in the selected retained tail; they do not prove a service was
+silent outside that tail. Never copy secrets or unredacted raw logs into an issue report.

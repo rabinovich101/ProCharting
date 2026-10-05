@@ -1775,6 +1775,41 @@ colors-admin:
   admin-mono-ink: "#d7e4dd"
 
 components-admin:
+  admin-health-card:
+    backgroundColor: "{colors-admin.admin-panel}"
+    border: "1px solid {colors-admin.admin-border}"
+    rounded: 10px
+    padding: 16px
+    gap: 12px
+    minWidth: 280px
+  admin-health-control:
+    minHeight: 36px
+    padding: "8px 12px"
+    rounded: 6px
+    backgroundColor: "{colors-admin.admin-panel-muted}"
+    textColor: "{colors-admin.admin-soft}"
+    typography: "{typography.control}"
+  admin-health-control-hover:
+    backgroundColor: "{colors-admin.admin-panel-raised}"
+    border: "1px solid {colors-admin.admin-border-strong}"
+  admin-health-control-active:
+    backgroundColor: "{colors-admin.admin-select}"
+    border: "1px solid color-mix(in srgb, {colors-admin.admin-blue} 40%, transparent)"
+  admin-health-control-focus:
+    outline: "2px solid {colors-admin.admin-blue}"
+    outlineOffset: 2px
+  admin-health-control-disabled:
+    opacity: 0.45
+  admin-health-log-table:
+    minWidth: 720px
+    maxHeight: 620px
+    cellPadding: 12px
+    headerPadding: "10px 12px"
+    rowBorder: "1px solid {colors-admin.admin-border}"
+    typography: "{typography.control}"
+    headerBackground: "{colors-admin.admin-panel-muted}"
+    metadataBackground: "{colors-admin.admin-panel-muted}"
+    metadataPadding: 12px
   admin-studio-subnav:
     backgroundColor: "{colors-admin.admin-panel-muted}"
     border: "1px solid {colors-admin.admin-border}"
@@ -4552,3 +4587,40 @@ to Back and the footer. Busy requests disable Back and submissions and show prog
 Initialization has an explicit loading state and retry action on failure. Feedback
 reflects the shared controller's real session and network results. No alternate
 account storage or authentication protocol belongs to this component.
+
+
+## Admin health and logs
+
+`gallery/components/admin-health.html` is the reference for `/admin/health` and
+`/admin/health/<service>`. This surface uses the separate, single-theme admin
+palette. The gallery theme control must not change that palette. Recipes live
+under `.pc-health-*` in `gallery/preview.css` and are mirrored in the health
+feature stylesheet.
+
+The overview shows service cards with a name, a written health state, probe
+summary, response duration and log availability. Each card opens that service's
+page. Cards use the database studio's 10px corners and 16px inset, with 12px gaps.
+Healthy uses admin green, degraded admin yellow, unavailable admin red, and
+unconfigured the muted ink. Color always accompanies a written label.
+
+The logger has Service, Level, Time range and Search logs controls. Filters have
+visible labels and a 36px minimum height. On narrow screens the four-column
+filter row becomes two columns, then one below 420px. The log table keeps its
+720px minimum width inside its own horizontal scroller, never on the document.
+The table contains UTC time, level, service and an expandable message with
+monospace structured context. Rows are newest first; history is bounded and its
+limit, truncation and source availability are visible. Export downloads the
+currently visible rows as JSON.
+
+Live mode refreshes every ten seconds and pauses polling while the tab is
+hidden. Pause retains the displayed result; Refresh explicitly requests another
+snapshot. Refresh failure keeps the previous result and reports that it is stale.
+A missing source cannot be represented as an empty healthy log. Initial loading,
+no matching entries, unavailable sources and expired sessions have written
+states. Pause is selected with the admin blue selection fill; controls and
+cards have a 2px admin blue focus outline and disabled controls use 45% opacity.
+
+Reviewed in Playwright at 1440px and 390px, under both gallery theme selections:
+no document overflow or runtime exceptions; dark and light preserve admin token
+values. The reference includes rest, hover, selected, focus, disabled, loading,
+empty, source unavailable and refresh failure states.

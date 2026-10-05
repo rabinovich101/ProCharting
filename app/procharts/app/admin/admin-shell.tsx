@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ProChartingLogo } from "@/components/brand-logo";
 
-type AdminSection = "users" | "database" | "settings";
+type AdminSection = "users" | "database" | "health" | "settings";
 
 interface AdminShellProps {
   children: ReactNode;
@@ -38,6 +38,12 @@ const ADMIN_NAV_ITEMS: Array<{
     href: "/admin/database",
     id: "database",
     label: "Database",
+  },
+  {
+    description: "Service status and project logs",
+    href: "/admin/health",
+    id: "health",
+    label: "Health",
   },
   {
     description: "Credentials and access controls",

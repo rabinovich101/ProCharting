@@ -1,0 +1,33 @@
+services:
+  observability:
+    profiles: [observability]
+    build:
+      context: ../..
+      dockerfile: services/observability/Dockerfile
+    image: ${OBSERVABILITY_IMAGE:-procharting-observability:local}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 192m
+    cpus: 0.5
+    environment:
+      OBSERVABILITY_TOKEN: ${OBSERVABILITY_TOKEN:-}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      PROCHARTS_PUBLIC_ORIGIN: ${PROCHARTS_PUBLIC_ORIGIN:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    networks:
+      - default
+      - supabase
+
+networks:
+  supabase:
+    external: true
+    name: supabase_default

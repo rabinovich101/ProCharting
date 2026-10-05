@@ -609,6 +609,7 @@ start_app_container() {
     --env "MARKET_DATA_URL=${MARKET_DATA_URL:-}" \
     --env "SCANNER_URL=${SCANNER_URL:-}" \
     --env "REDIS_URL=${REDIS_URL:-}" \
+    --env "OBSERVABILITY_URL=${OBSERVABILITY_URL:-http://observability:8096}" \
     --env "BACKTESTER_TRUSTED_CLIENT_IP_HEADER=${BACKTESTER_TRUSTED_CLIENT_IP_HEADER:-}" \
     --env "PROCHARTS_PUBLIC_ORIGIN=https://${CADDY_PUBLIC_HOST}" \
     "$image"
@@ -2023,6 +2024,15 @@ run_post_market_data_migrations || exit 1
 # probe is only meaningful once that side is up.
 deploy_scanner_service || exit 1
 deploy_data_quality_service || exit 1
+
+# Observability must not block product recovery, including rollback to a release predating its
+# image. Failed candidates retain the previous collector and the admin page reports availability.
+if ! PROCHARTS_SUPABASE_NETWORK="$SUPABASE_NETWORK" \
+  PROCHARTS_IMAGE_TAG="$IMAGE_TAG" \
+  PROCHARTS_PUBLIC_ORIGIN="https://${CADDY_PUBLIC_HOST}" \
+  bash "$ROOT_DIR/scripts/deploy-observability.sh"; then
+  echo 'Observability update unavailable; continuing with the retained collector if present.' >&2
+fi
 
 # Recreating the two engines above puts their boot work on the same database the
 # lake reads, so "healthy when deployed" is not "healthy now". Let them quiet down

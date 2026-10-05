@@ -2,6 +2,7 @@ include:
   - path: services/market-data/docker-compose.yml
   - path: services/scanner/docker-compose.yml
   - path: services/data-quality/docker-compose.yml
+  - path: services/observability/docker-compose.yml
 
 services:
   redis:
@@ -30,6 +31,8 @@ services:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}"
       PROCHARTS_PUBLIC_ORIGIN: "${PROCHARTS_PUBLIC_ORIGIN:-http://localhost:3000}"
       REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      OBSERVABILITY_URL: "${OBSERVABILITY_URL:-}"
+      OBSERVABILITY_TOKEN: "${OBSERVABILITY_TOKEN:-}"
       MARKET_DATA_URL: "${MARKET_DATA_URL:-http://market-data:8080}"
       SCANNER_URL: "${SCANNER_URL:-http://scanner:8090}"
       BACKTESTER_TRUSTED_CLIENT_IP_HEADER: "${BACKTESTER_TRUSTED_CLIENT_IP_HEADER:-}"
