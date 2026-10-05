@@ -11,6 +11,7 @@ and choose a readable theme on desktop or a narrow screen.
 - `docs-search`: find `trailing_stop(value)` from the documentation search.
 - `docs-theme`: choose Dark and retain it across reload.
 - `docs-mobile`: use the Menu at 390px without horizontal overflow.
+- `docs-fonts`: root-layout Rubik, Geist, and Geist Mono load from bundled assets.
 
 ## How to get to it (user POV)
 
@@ -52,6 +53,14 @@ The standalone smoke uses signed-out documentation without a backend or search i
   `aside.nextra-mobile-nav`. Require the guide, its code block, and no page overflow.
 - **Proof:** inspect before/after screenshots, ARIA transcripts, action records, and
   DevTools diagnostics. The helper's narrow path alone does not prove search or mobile.
+- **Bundled fonts:** after opening `/docs`, resolve `--font-rubik`, `--font-geist-sans`, and
+  `--font-geist-mono` on `html`. For each primary family, `document.fonts.load()` must return
+  loaded faces (an empty result or `document.fonts.check()` alone can pass on fallback).
+  Chromium DevTools `CSS.getPlatformFontsForNode` on the main heading must report Rubik
+  with `isCustomFont: true` and a positive glyph count. Capture Network before navigation;
+  font responses must succeed from the app's `/_next/static/media/`, with no requests to
+  Google font hosts. Repeat after sidebar navigation and reload. Pair this with a Docker
+  build: its compilation step disables networking to catch build-time font downloads.
 
 ## Gotchas
 

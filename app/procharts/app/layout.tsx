@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Rubik } from "next/font/google";
+import localFont from "next/font/local";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
 import { CandlePreflightScript } from "@/features/chart/components/candle-preflight-script";
 import { EmailConfirmationGuard } from "@/features/auth/components/EmailConfirmationGuard";
@@ -7,25 +7,31 @@ import { RecoveryCallbackBootstrap } from "@/features/auth/components/RecoveryCa
 import { SupabasePublicConfigScript } from "@/features/auth/components/SupabasePublicConfigScript";
 import "./globals.css";
 
+// Local assets keep production builds independent of Google Fonts responses.
 // Rubik is the UI face of the design system (design/DESIGN.md § Typography).
-// It was named in --font-ui but never loaded, so every screen silently fell back
-// to Geist. Only the four Sentry weights are requested — the scale uses no others.
-const rubik = Rubik({
+const rubik = localFont({
+  src: "./fonts/rubik-variable.woff2",
   variable: "--font-rubik",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "400 700",
+  style: "normal",
   display: "swap",
 });
 
-const geistSans = Geist({
+const geistSans = localFont({
+  src: "./fonts/geist-variable.woff2",
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  weight: "100 900",
+  style: "normal",
+  display: "swap",
 });
 
 // Trails Sentry's Monaco/Menlo stack as the cross-platform fallback.
-const geistMono = Geist_Mono({
+const geistMono = localFont({
+  src: "./fonts/geistmono-variable.woff2",
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: "100 900",
+  style: "normal",
+  display: "swap",
 });
 
 export const metadata: Metadata = {

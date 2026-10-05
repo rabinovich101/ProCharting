@@ -1421,3 +1421,57 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Six Playwright strategy tests and two CDP entry checks pass with the exact published source/hash. No console errors, runtime exceptions, or failed transport requests. Mocked scanner rows prove UI requests and preset repair, not live calculations; local preset API 401 means account synchronization is unverified. Screenshots/traces inspected then removed; port 3100 free and app tsconfig unchanged. The owned PostgreSQL container was removed.
 - Live six-symbol daily sample (BITO, BMNR, ORCL, CRWV, TWTR, SIVB) agrees with original markers when candles end at each row's exact timestamp. This does not negate the reproduced counterexamples or prove full-universe parity. Existing last-N-days semantics use each row's date: stale TWTR/SIVB signals still qualify; that separate freshness behavior and 1,500-bar history limit are documented, not changed.
 - Independent review found no actionable issues in marker indexing, cache reads, atomic snapshot replacement, readiness generation, and sweep recovery. Detailed findings: `docs/verification/boris-50-150-scanner-parity.md`; local text/source/candle/CDP evidence: `.cache/verification/boris-50-150/`. AGENTS.md and environment files unchanged.
+
+# Make Docker font builds deterministic (2026-10-05)
+
+## Main agent checklist
+
+- [x] Read the failed build log and applicable project rules.
+- [x] Replace build-time Google font downloads with local licensed font assets.
+- [x] Document the font source and update the architecture index and feature map.
+- [x] Verify the production build, browser font loading, and DevTools diagnostics.
+- [x] Review the patch, prepare the commit, and clean verification artifacts.
+- [ ] Push and confirm merge; report the final status in chat.
+
+## Build diagnosis agent checklist
+
+- [x] Trace the Next.js Google font loader failure.
+- [x] Review font sources, licensing, and the smallest durable fix.
+
+## Font review agent checklist
+
+- [x] Read the verification skill and identify browser font assertions.
+- [x] Review the font assets, loader change, and verification evidence.
+
+## Review
+
+- Cause: Next 15.4.5's Google font loader assumes downloaded URLs end in a font extension
+  and indexes a failed regex match. The supplied build failed at that expression in
+  `google/loader.js:122`; the current upstream response need not reproduce it.
+- Replaced the three Google loader calls with `next/font/local`, retaining Rubik, Geist,
+  Geist Mono, CSS variables, weight ranges, swap behavior, and root placement. Bundled
+  full variable WOFF2 assets (253,304 bytes total), OFL licenses, source pin, hashes, and
+  reproducible conversion instructions. Character maps were checked after conversion.
+- Docker compilation and Pagefind indexing now run with `RUN --network=none`; dependency
+  installation stays online. Updated the design loading note, architecture index/detail,
+  and documentation verification map. No dependency or environment file changes.
+- Passed: full Docker image build on Node 22, including TypeScript checking, all 28 static
+  pages, Pagefind's nine-page index, and runtime file/ownership checks. Existing Nextra,
+  Turbopack, and missing build-time ESLint warnings remain; targeted local ESLint passed.
+- Passed: design token parity (nine canvas tokens and 2,132 variable references), and
+  `git diff --check`.
+- Passed against the built production container: skill Doctor; Playwright documentation
+  direct entry, sidebar navigation to the MCP guide, Dark selection and persistence
+  after reload. Inspected both screenshots and ARIA transcripts. CDP Console/Runtime/
+  Network reported no exceptions, errors, failed requests, or failed responses.
+- Font audit passed on direct entry, sidebar navigation, and reload: all three families
+  loaded at weights 400/500/600/700; CDP reported custom Rubik glyphs in each heading;
+  all six font responses were HTTP 200 from local `/_next/static/media/`; no Google font
+  requests occurred. Only analytics was stubbed. No auth or market-data fixtures were used;
+  live providers, authentication, docs search, and mobile flows were outside this fix.
+- Textual proof is under `.cache/verification/font-build-c24b/`. The initial attempt to
+  disable networking for the whole Docker build was canceled at dependency installation;
+  the final Dockerfile isolates the offline requirement to compilation and indexing.
+- Independent review found no actionable issues in the code, font binaries, licenses,
+  or verification evidence. Screenshots, the temporary font conversion environment, and
+  verification container/image tags were removed; textual proof remains.
