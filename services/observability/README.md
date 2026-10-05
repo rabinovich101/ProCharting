@@ -20,14 +20,18 @@ selected by fixed production names or the allowlisted repository Compose project
 Unrelated containers, arbitrary files, arbitrary journal units, and arbitrary HTTP targets cannot
 be selected through the API.
 
-This reads existing retention: it does not install a log database or recover rotated/deleted logs.
-Replaced containers lose their Docker history. One query searches at most 300 lines and 256 KiB
-per instance/source, returns at most 500 entries and 1.5 MB, and marks truncated results. Search
-applies to the retained tail, not an unlimited historical archive. Time windows are 15 minutes,
-1 hour, 6 hours, and 24 hours. Only one snapshot runs at a time, with four services in parallel,
-bounded source deadlines and a 10-second collection deadline.
+The durable archive retains collected history across container replacement, capped at 24 hours
+and 1,000 entries / 1 MiB per service. It cannot recover logs deleted before collection. Source
+reads are bounded to 300 lines and 256 KiB per instance or journal directory. Search applies to
+the retained archive before the 500-entry / 1.5 MB response limit. Time windows are 15 minutes,
+1 hour, 6 hours, and 24 hours. Collection runs independently of reads; concurrent readers share
+the latest snapshot. Four services collect in parallel within a 10-second collection deadline.
 An oversized Docker response retries smaller tails (300, 150, 75, 25, then 1 line), each capped
 at 256 KiB, to retain the newest events. A single oversized final entry is truncated.
+Journal reads request only allowlisted fields, newest first, and retain complete rows when a
+byte limit or the two-second deadline interrupts output. Persistent and runtime results are
+deduplicated and merged by timestamp. Missing optional directories do not produce false partial
+states; failed reads of existing directories do. An oversized first row is a failed read.
 
 Browser console output, mobile devices, local development terminals, CI jobs, and discarded
 container logs are not server log sources. The app's structured server logger and existing
@@ -75,7 +79,8 @@ readiness distinctions, a missing runtime, and search/truncation behavior.
 
 If the page reports unavailable logs, check the collector's container health and mounts first.
 401 indicates the app and collector have different tokens; redeploy after checking the intended
-server configuration. 429 means another snapshot is running. Unavailable journal sources can
+server configuration. Stale snapshots remain explicitly marked while refreshing. Event-ingestion
+quotas can return 429. Unavailable journal sources can
 mean the host does not persist that journal or the directory was absent at deployment. Empty
 available sources mean no entries in the selected retained tail; they do not prove a service was
 silent outside that tail. Never copy secrets or unredacted raw logs into an issue report.

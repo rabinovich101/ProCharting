@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { execFile } from 'node:child_process';
-import { open } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { open, stat } from 'node:fs/promises';
 import { request } from 'node:http';
 
 export const SOURCE_BYTE_LIMIT = 262144;
@@ -139,46 +139,136 @@ export async function readAccessLog(path) {
   }
 }
 
-export async function readJournal(unit, since, signal) {
+const JOURNAL_OUTPUT_FIELDS =
+  'MESSAGE,__REALTIME_TIMESTAMP,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER,_COMM,_PID,_BOOT_ID,__CURSOR';
+
+/** Read newest rows first so byte/time bounds preserve useful complete records. */
+function readJournalDirectory(directory, unit, since, signal, dependencies) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('Journal read aborted'));
+    const child = (dependencies.spawn ?? spawn)(
+      'journalctl',
+      [
+        '--directory',
+        directory,
+        '--unit',
+        unit,
+        '--since',
+        `@${since}`,
+        '--lines',
+        String(SOURCE_LINE_LIMIT),
+        '--output=json',
+        `--output-fields=${JOURNAL_OUTPUT_FIELDS}`,
+        '--reverse',
+        '--no-pager',
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    const chunks = [];
+    let bytes = 0;
+    let stderr = '';
+    let bounded = false;
+    let interrupted = false;
+    let settled = false;
+    const stop = () => child.kill('SIGKILL');
+    const abort = () => {
+      interrupted = true;
+      stop();
+    };
+    const deadline = setTimeout(abort, dependencies.timeoutMs ?? 2000);
+    signal?.addEventListener('abort', abort, { once: true });
+
+    function finish(error, code) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      signal?.removeEventListener('abort', abort);
+      const lines = [];
+      let invalid = false;
+      for (const line of Buffer.concat(chunks, bytes).toString('utf8').split('\n')) {
+        if (!line.trim()) continue;
+        try {
+          const record = JSON.parse(line);
+          if (
+            !record ||
+            typeof record !== 'object' ||
+            Array.isArray(record) ||
+            !Number.isFinite(Number(record.__REALTIME_TIMESTAMP)) ||
+            Number(record.__REALTIME_TIMESTAMP) <= 0
+          )
+            throw new Error('Invalid journal row');
+          lines.push(line);
+        } catch {
+          invalid = true;
+        }
+      }
+      const failed = Boolean(
+        error || interrupted || (!bounded && code !== 0) || stderr.trim() || (invalid && !bounded),
+      );
+      if (!lines.length && (failed || bounded))
+        return reject(new Error('Host journal read unavailable'));
+      resolve({
+        lines,
+        truncated: bounded || interrupted || invalid || failed || lines.length >= SOURCE_LINE_LIMIT,
+        failed,
+      });
+    }
+
+    child.stdout.on('data', (chunk) => {
+      if (bounded || settled) return;
+      const retained = Buffer.from(chunk.subarray(0, SOURCE_BYTE_LIMIT - bytes));
+      chunks.push(retained);
+      bytes += retained.length;
+      if (bytes >= SOURCE_BYTE_LIMIT) {
+        bounded = true;
+        stop();
+      }
+    });
+    child.stderr.on('data', (chunk) => {
+      // Keep warnings bounded and private; their presence marks incomplete reads.
+      stderr += chunk.toString('utf8').slice(0, Math.max(0, 8192 - stderr.length));
+    });
+    child.once('error', (error) => finish(error));
+    child.once('close', (code) => finish(null, code));
+  });
+}
+
+export async function readJournal(unit, since, signal, dependencies = {}) {
   if (!['caddy.service', 'cloudflared.service', 'redis-server.service'].includes(unit))
     throw new Error('Unsupported journal unit');
   const reads = await Promise.allSettled(
-    ['/host-journal/persistent', '/host-journal/runtime'].map(
-      (directory) =>
-        new Promise((resolve, reject) => {
-          execFile(
-            'journalctl',
-            [
-              '--directory',
-              directory,
-              '--unit',
-              unit,
-              '--since',
-              `@${since}`,
-              '--lines',
-              String(SOURCE_LINE_LIMIT),
-              '--output=json',
-              '--no-pager',
-            ],
-            {
-              timeout: 2000,
-              maxBuffer: SOURCE_BYTE_LIMIT,
-              signal,
-            },
-            (error, stdout, stderr) =>
-              error || /No journal files were found/i.test(stderr)
-                ? reject(error ?? new Error('Journal files unavailable'))
-                : resolve(stdout.split('\n').filter(Boolean)),
-          );
-        }),
-    ),
+    ['/host-journal/persistent', '/host-journal/runtime'].map(async (directory) => {
+      try {
+        if (!(await (dependencies.stat ?? stat)(directory)).isDirectory())
+          throw new Error('Journal source is not a directory');
+      } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      }
+      return readJournalDirectory(directory, unit, since, signal, dependencies);
+    }),
   );
-  const available = reads.filter((result) => result.status === 'fulfilled');
+  const available = reads.filter((result) => result.status === 'fulfilled' && result.value);
   if (!available.length) throw new Error('Host journal unavailable');
-  const lines = available.flatMap((result) => result.value);
+  const records = new Map();
+  for (const { value } of available) {
+    for (const line of value.lines) {
+      const record = JSON.parse(line);
+      records.set(record.__CURSOR ?? line, {
+        line,
+        timestamp: Number(record.__REALTIME_TIMESTAMP),
+      });
+    }
+  }
+  const lines = [...records.values()]
+    .sort((left, right) => right.timestamp - left.timestamp)
+    .map((record) => record.line);
   return {
-    lines: lines.slice(-SOURCE_LINE_LIMIT),
-    truncated: lines.length >= SOURCE_LINE_LIMIT,
-    unavailableDirectories: reads.length - available.length,
+    lines: lines.slice(0, SOURCE_LINE_LIMIT),
+    truncated:
+      lines.length > SOURCE_LINE_LIMIT || available.some((result) => result.value.truncated),
+    unavailableDirectories:
+      reads.filter((result) => result.status === 'rejected').length +
+      available.filter((result) => result.value.failed).length,
   };
 }

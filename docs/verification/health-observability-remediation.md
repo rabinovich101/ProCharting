@@ -72,3 +72,16 @@ a 512 MiB container cap, 160 MiB Node heap and half a CPU. Event-write regressio
 ingestions leave the checkpoint unchanged until compaction. All owned Docker fixtures were removed.
 CI, merge and deployment receipts are tracked by the implementation pull request; production
 observations are separate from the fixture and local-container evidence above.
+
+
+### Production release
+
+[PR 589](https://github.com/rabinovich101/ProCharting/pull/589) passed all CI checks and merged as `a41be6b4`. [VM deployment 37351269780](https://github.com/rabinovich101/ProCharting/actions/runs/37351269780) succeeded. Live verification confirms 26 services and sources, 12 operational checks, advancing collection/check timestamps, active archive ownership, enforced retention bounds, and authenticated snapshot access. Redaction probes passed with zero exposed command-metadata fields and zero additional redaction candidates in the bounded sample. This does not establish absence across all historical logs.
+
+Real production login, service navigation, changed log filters, empty results, pause/resume, and the 390px layout passed. DevTools recorded zero Console errors or runtime exceptions. Three edge 503 responses were `Prefetch` requests with `Sec-Purpose: prefetch`; navigations and health-data reads succeeded. External Google/Cloudflare analytics DNS lookups failed in the test environment, and superseded navigation/fetch requests were cancelled. Browser telemetry arrived in the collector.
+
+The first workflow reporter run failed before execution because the organization rejects tag-based action references. The follow-up pins checkout and setup-node to the same complete commit hashes used by CI. Its post-merge delivery receipt remains tracked in the follow-up PR. Operational degradation and missing-source states remain visible; they are not reported as healthy merely because the monitoring UI works.
+
+### Journal follow-up
+
+The live journal probe found a second release issue: requesting 300 complete journal records exceeded the 256 KiB buffer, discarded output, and selected older records after the time cutoff. A source-field allowlist and newest-first traversal returned 300 recent Cloudflare records in 94 ms. The reader now retains complete records when a byte limit or two-second deadline interrupts output, merges journal directories by timestamp, and distinguishes absent optional directories from failed existing sources. Nine additional regressions cover these cases, including oversized first records; all 63 collector tests pass. Post-deployment receipts remain tracked in the follow-up PR.
