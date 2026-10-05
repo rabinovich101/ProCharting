@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Health API tokens — ProCharting DS</title>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../tokens.css" /><link rel="stylesheet" href="../preview.css" />
+  <style>
+    body { margin: 0; }
+    .admin-scope { background: var(--admin-bg); color: var(--admin-ink); font-family: var(--font-ui); min-height: 100vh; padding: 24px; box-sizing: border-box; }
+  </style>
+</head>
+<body><main class="admin-scope"><div class="pc-health">
+  <header class="pc-health-heading"><div><h1>Health API tokens</h1><p>Read-only access to service health and project logs. Each token has an expiry and can be revoked.</p></div><div class="pc-health-actions"><button class="pc-health-control" data-theme-toggle type="button">◑ Light</button><a class="pc-health-control" href="admin-health.html">Back to health</a></div></header>
+  <section class="pc-health-logger" aria-labelledby="generate-title">
+    <header class="pc-health-heading"><div><h2 id="generate-title">Generate a token</h2><p>Use a separate token for each client so you can revoke access independently.</p></div><span class="pc-health-pill" data-tone="info">Health and logs · read only</span></header>
+    <form class="pc-health-token-form"><label>Token name<input class="pc-health-control" placeholder="Codex on my laptop" maxlength="80" /></label><label>Expires after<select class="pc-health-control"><option>90 days</option><option>30 days</option><option>365 days</option></select></label><button class="pc-health-control" type="button">Generate token</button></form>
+  </section>
+  <section class="pc-health-logger" aria-labelledby="secret-title">
+    <header class="pc-health-heading"><div><h2 id="secret-title">Copy your token now</h2><p>The full token is shown only once. Save it in your client's .env file and keep it private.</p></div></header>
+    <div class="pc-health-token-body"><pre class="pc-health-token-code" aria-label="Environment configuration">PROCHARTS_HEALTH_URL=https://procharts.thefiscalwire.com/api/observability
+PROCHARTS_HEALTH_TOKEN=pch_example_shown_only_once</pre><div class="pc-health-actions"><button class="pc-health-control">Copy .env configuration</button><button class="pc-health-control">I saved this token</button></div><p class="pc-health-note" role="status">Configuration copied.</p></div>
+  </section>
+  <section class="pc-health-logger" aria-labelledby="tokens-title">
+    <header class="pc-health-heading"><div><h2 id="tokens-title">Your tokens</h2><p>Times are UTC. Full tokens cannot be retrieved after creation.</p></div><button class="pc-health-control">Refresh tokens</button></header>
+    <div class="pc-health-table-scroll" tabindex="0" role="region" aria-label="Token list"><table class="pc-health-table pc-health-token-table" aria-label="Health API tokens"><thead><tr><th>Name</th><th>Status</th><th>Created (UTC)</th><th>Expires (UTC)</th><th>Last used (UTC)</th><th>Actions</th></tr></thead><tbody>
+      <tr><td><strong>Codex on my laptop</strong><code>pch_…example</code></td><td><span class="pc-health-pill" data-tone="good">Active</span></td><td><time>2026-10-05 10:00:00</time></td><td><time>2027-01-03 10:00:00</time></td><td>Never</td><td><button class="pc-health-control">Revoke</button></td></tr>
+      <tr><td><strong>Monitoring</strong><code>pch_…previous</code></td><td><span class="pc-health-pill" data-tone="warn">Expired</span></td><td><time>2026-09-01 10:00:00</time></td><td><time>2026-10-01 10:00:00</time></td><td><time>2026-09-30 08:10:00</time></td><td>—</td></tr>
+      <tr><td><strong>Old laptop</strong><code>pch_…revoked</code></td><td><span class="pc-health-pill">Revoked</span></td><td><time>2026-09-01 10:00:00</time></td><td><time>2026-12-01 10:00:00</time></td><td>Never</td><td>—</td></tr>
+    </tbody></table></div>
+    <div class="pc-health-state pc-health-token-confirm" data-tone="warn"><strong>Revoke Codex on my laptop?</strong><p>Clients using this token will immediately lose access.</p><div class="pc-health-actions"><button class="pc-health-control">Confirm revoke</button><button class="pc-health-control">Cancel</button></div></div>
+  </section>
+  <section class="pc-health-logger"><header class="pc-health-heading"><div><h2>Connect a client</h2><p>The same token works with the HTTP API and MCP.</p></div></header><div class="pc-health-token-body"><p class="pc-health-note">Send the token in the Authorization: Bearer header.</p><pre class="pc-health-token-code">curl --fail --header "Authorization: Bearer $PROCHARTS_HEALTH_TOKEN" "$PROCHARTS_HEALTH_URL"</pre><p class="pc-health-note">MCP endpoint</p><pre class="pc-health-token-code">https://procharts.thefiscalwire.com/api/observability/mcp</pre><p class="pc-health-note">Configure your MCP client's bearer token from PROCHARTS_HEALTH_TOKEN.</p></div></section>
+  <section class="pc-health-logger"><header class="pc-health-heading"><h2>Component states</h2></header><div class="pc-health-token-body"><div class="pc-health-actions"><button class="pc-health-control">Rest</button><button class="pc-health-control is-hover">Hover</button><button class="pc-health-control is-active">Selected</button><button class="pc-health-control is-focus">Focus</button><button class="pc-health-control is-disabled" disabled>Generating…</button></div></div><div class="pc-health-state"><strong>Loading tokens</strong><p>Reading your saved token list.</p></div><div class="pc-health-state"><strong>No tokens yet</strong><p>Generate a token above to connect a client.</p></div><div class="pc-health-state" data-tone="danger"><strong>Could not load tokens</strong><p>Try refreshing the token list.</p></div><div class="pc-health-state" data-tone="warn"><strong>Admin session expired</strong><p>Sign in again to manage API tokens.</p></div></section>
+</div></main><script src="../preview.js"></script></body></html>

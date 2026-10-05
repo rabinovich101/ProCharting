@@ -78,6 +78,8 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    [strategy-lab.md](docs/architecture/strategy-lab.md)
 6. **MCP.** `/api/mcp` (hosted) and `packages/mcp` (stdio) expose scans and backtests to LLM
    clients over the same engines. [mcp-server.md](docs/architecture/mcp-server.md)
+   Private health and logs use `/api/observability` and `/api/observability/mcp`, with
+   read-only tokens managed at `/admin/health/tokens`.
 7. **Accounts.** Supabase Auth owns identities. Saved layouts and watchlists are owner-scoped rows;
    signed-out visitors get the free tier.
    [accounts-and-auth.md](docs/architecture/accounts-and-auth.md)
@@ -107,7 +109,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [repository.md](docs/architecture/repository.md) | Layout, packages, app module boundaries, design system, lint/typecheck, e2e harness, verification skills, knowledge graph |
 | [deploy-and-infra.md](docs/architecture/deploy-and-infra.md) | CI, runner isolation, VM release and rollback, VM storage, scanner availability alerts, Kubernetes boundary |
 | [accounts-and-auth.md](docs/architecture/accounts-and-auth.md) | Supabase runtime and schema, auth flows, admin panel, access tiers, saved layouts |
-| [observability.md](docs/architecture/observability.md) | Admin health pages, private log collection, structured application logging, retention and coverage |
+| [observability.md](docs/architecture/observability.md) | Admin health pages, token management, read-only health API/MCP, private log collection, retention and coverage |
 | [market-data-lake.md](docs/architecture/market-data-lake.md) | Lake schema and service, provider rules, daily/weekly/monthly keying, repair CLIs, data-quality service |
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
 | [quotes-and-symbols.md](docs/architecture/quotes-and-symbols.md) | Instruments, sessions and extended hours, snapshots, price flash, symbol search, market breadth |

@@ -17,6 +17,44 @@ filter changes still fetch. Superseded requests are aborted. A failed refresh la
 result as stale; session expiry hides its contents. Search, severity, service, and time range
 filter retained entries. Expand a row to inspect context; export downloads the visible result.
 
+## Read-only access tokens
+
+The **API tokens** link on the health overview and service pages opens
+`/admin/health/tokens`. An admin names a token, chooses 30, 90 or 365 days, copies its
+secret once, and can revoke it immediately. The list shows its public prefix, creation,
+expiry, last use and revocation state. Secrets stay in component memory until dismissed
+or the page is left; they are never placed in URLs or browser storage.
+
+`/admin/health/tokens/data` independently verifies the admin session for listing,
+creation and revocation. Mutations require same-origin JSON, a one-KiB body limit and
+a five-second body deadline. A health token cannot access this endpoint or other admin
+operations. Management is rate-limited to 60 requests per minute by trusted client address.
+
+`lib/health-token-store.ts` stores metadata and a SHA-256 digest in
+`public.health_api_tokens` (migration `043_health_api_tokens.sql`). Each secret contains
+a UUID and 32 cryptographically random bytes. The service role alone has table access;
+RLS grants no ordinary account access. Authorization performs a conditional database
+update against the digest, expiry and revocation state on every request, recording last
+use without caching permission decisions. Database failure denies access with HTTP 503.
+This survives app restarts and blue-green releases; no Redis or filesystem fallback stores
+credentials. Deployments must apply migration 043 before the new app serves tokens.
+
+`GET /api/observability` accepts `Authorization: Bearer <token>` and returns the same
+bounded, redacted `HealthSnapshot` as the admin viewer. It supports `service`, `level`,
+`since` and `query`; `since` is minutes and accepts `15`, `60`, `360`, or `1440`.
+No cookie or query-string credential grants API access. Missing, invalid, expired and
+revoked tokens return 401; invalid filters return 400. Responses are private and uncached.
+Admission limits requests before database authentication (120/minute per trusted address)
+and after authentication (60/minute per token). Deployments without a trusted client
+address use one shared pre-authentication bucket, matching the existing admission policy.
+
+`/api/observability/mcp` is a separate stateless Streamable HTTP endpoint exposing only
+`get_health_status` and `get_health_logs`. Every request, including discovery and
+initialization, needs the bearer token. JSON-RPC bodies have a 16-KiB limit and a
+five-second read deadline. The public `/api/mcp` and market-data stdio server do not
+gain these private tools. See [MCP transport details](mcp-server.md#private-health-mcp)
+and the [connection guide](../runbooks/health-api-access.md).
+
 ## Collection boundary
 
 `services/observability` is a private, authenticated collector for the VM deployment. It reads
@@ -73,3 +111,11 @@ contract, limits, fallback probes, and structured redaction. Collector tests exe
 source restrictions, decoding, normalization, and transport. `admin-health.spec.ts` drives real
 admin login and validates both unconfigured operation and fixture-driven log interactions.
 Browser fixtures prove presentation; they do not prove that production host sources are mounted.
+
+
+Token-specific checks run through `test:health`: digest-only storage, expiry, cross-instance
+revocation, management request validation, API admission and the real MCP SDK protocol.
+`playwright.health-tokens.config.ts` runs the real admin/API/MCP routes against an isolated
+PostgREST fixture; production database grants and RLS have a separate PostgreSQL migration
+test in `infra/supabase/tests/043_health_api_tokens.test.sql`. Bare health-token secrets
+are covered by the shared collector/logger redaction test.

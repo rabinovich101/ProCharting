@@ -45,6 +45,25 @@ re-runs the live query. The strict executor rejects incomplete required calculat
 field may still lack history, completed custom snapshots or provider parity. Read-only. See
 [scanner-engine.md](scanner-engine.md), [scanner-fields.md](scanner-fields.md).
 
+## Private health MCP
+
+`POST /api/observability/mcp` is an independent, token-authenticated Streamable HTTP
+server implemented in `features/health/server/health-mcp-server.ts`. It advertises only
+`get_health_status` and `get_health_logs`; the public `/api/mcp` and stdio tool list stay
+unchanged. Both tools are read-only, accept flat validated filters, and return a short
+text summary plus JSON and structured content. Log messages are untrusted source data.
+
+Authentication, expiration, revocation and admission apply to initialization and discovery
+as well as tool calls. Each request uses a fresh server/transport with JSON responses and
+no session ID. GET streams and DELETE sessions are not supported. Requests are bounded
+to 16 KiB with a five-second body deadline; the existing collector deadline bounds reads.
+Errors contain fixed messages rather than upstream credentials or database details.
+
+See [token storage and access boundaries](observability.md#read-only-access-tokens) and
+[client setup](../runbooks/health-api-access.md). Protocol tests live in
+`tests/health-mcp.test.mts`; the dedicated health-token Playwright suite exercises both
+raw JSON-RPC and the MCP SDK client against real route handlers with isolated persistence.
+
 ## Candle windowing (`backtest_proscript`)
 
 - `bars` plus optional `startDate`/`endDate`: a bare end date covers its day, future ends clamp to

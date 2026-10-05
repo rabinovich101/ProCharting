@@ -5800,3 +5800,71 @@ a.pc-health-control {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Admin health token management extends the health controls and panels. */
+.pc-health-token-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px auto;
+  align-items: end;
+  gap: 12px;
+  padding: 16px;
+}
+.pc-health-token-form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--admin-muted);
+  font-size: var(--type-label-dense-size);
+}
+.pc-health-token-form input,
+.pc-health-token-form select {
+  width: 100%;
+  min-width: 0;
+}
+.pc-health-token-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+.pc-health-token-code {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--admin-border);
+  border-radius: 6px;
+  background: var(--admin-panel-muted);
+  color: var(--admin-mono-ink);
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pc-health-token-table td:first-child {
+  min-width: 180px;
+  max-width: 280px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pc-health-token-table td:nth-child(2),
+.pc-health-token-table td:nth-child(3) {
+  width: auto;
+}
+.pc-health-token-table td > code {
+  display: block;
+  margin-top: 6px;
+  color: var(--admin-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
+}
+.pc-health-token-table time {
+  white-space: nowrap;
+}
+.pc-health-token-confirm > .pc-health-actions {
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .pc-health-token-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
