@@ -21,16 +21,36 @@ const STUDY_ID = '710cde01-38c7-47e7-b2f7-753ccf4a0169';
 const OTHER_STUDY_ID = '3f1c9d02-55ab-4e7c-9a10-2b6de8410c47';
 
 /**
- * Two `plotshape` statements and no plots — the markers are what this filter screens. The title the
- * picker and the chip show is compiled out of the source (`compileProScriptIndicator(...).title`),
- * not carried as a field on the row.
+ * Published "Boris Roitbreg 50/150" source, verbatim from `GET /api/indicators`.
+ * The service fixture in `services/scanner/tests/proscript-signals.test.mts` uses the same source.
+ * The picker and chip derive the title from this source, rather than a library row field.
  */
-const STUDY_SOURCE = `indicator "Boris Roitbreg 50/150"
+const STUDY_SOURCE = `
+
+
+
+indicator "Boris Roitbreg 50/150"
 overlay = true
 fast = sma(close, 50)
 slow = sma(close, 150)
-buy_signal = crossover(fast, slow)
-sell_signal = crossunder(close, slow)
+slow_avg = sma(slow, 30)
+pole_high = highest(close, 15)
+pole_low = lowest(low, 40)
+atr_fast = atr(20)
+atr_slow = atr(100)
+
+trend_ok = (fast >= slow)
+slope_ok = (slow > slow_avg)
+pole_ok = (pole_high >= (pole_low * 1.3))
+atr_ratio = (atr_fast / atr_slow)
+squeeze_ok = (atr_ratio <= 0.9)
+above_ok = (close >= slow)
+sell_line = (slow * 0.9)
+
+buy_state = (trend_ok and slope_ok and pole_ok and squeeze_ok and above_ok)
+buy_signal = crossover(buy_state, 0.5)
+sell_signal = crossunder(close, sell_line)
+
 plotshape buy_signal triangle_up below
 plotshape sell_signal triangle_down above`;
 

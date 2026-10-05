@@ -1388,3 +1388,36 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Sanitized textual proof remains in `.cache/verification/health-quality-review`. Task-created screenshots, traces, downloads, test output, and `.next-e2e` were removed; tsconfig is unchanged and port 3100 is free. Environment files and AGENTS.md were untouched.
 - Reconciled the review with `75d0901d` (#584), which merged during the audit. Its new API/MCP readers share log context and its token-specific redaction does not fix the command-line credential leak. Those routes were inspected in source, not exercised in production. Documentation conflicts were resolved by preserving both tasks and the new API/MCP architecture entries.
 - Independent review confirmed the findings and absence of real credential values in the report. Markdown links, scoped formatting, and whitespace checks pass. Documentation delivery and merge receipt are tracked by PR #586; no application fix or credential rotation is claimed.
+
+# Boris Roitberg 50/150 scanner parity (2026-10-05)
+
+## Checklist — primary agent
+
+- [x] Compare the original strategy, published study, scanner execution, and signal windows.
+- [x] Reproduce any mismatch with focused tests and correct only confirmed task-related bugs.
+- [x] Record findings, architecture contracts, browser evidence, and verification limits.
+- [x] Review, commit, push, resolve the shared task-log conflict, and track CI/merge in [PR #585](https://github.com/rabinovich101/ProCharting/pull/585).
+- [x] Clean owned browser/database artifacts and preserve textual verification evidence.
+
+## Checklist — strategy_reference agent
+
+- [x] Locate the original source and identify formulas, defaults, timing, and state rules.
+- [x] Compare scanner execution with independently calculated reference signals.
+
+## Checklist — scanner_audit agent
+
+- [x] Trace strategy selection, source identity, history coverage, and signal lookback.
+- [x] Identify concrete differences and existing regression coverage.
+
+## Checklist — browser_verification agent
+
+- [x] Run the scanner strategy user flow with Playwright and inspect DevTools evidence.
+- [x] Record fixture boundaries and clean task-created browser artifacts.
+
+## Review
+
+- Compared the live published Community source `Boris Roitbreg 50/150` (hash `f18a3415af9b`), including its authored Python, with scanner execution. Its formulas match; the scanner's seven-bar shifted rerun suppressed valid buy/sell markers. Removed that extra condition, preserved the original marker semantics, and versioned only strategy readiness as `PSOK2@` so legacy values trigger recalculation.
+- Fourteen calculation regressions pass, including buy bar 180, ATR-seed-sensitive buy bar 200 after both runs warm up, sell bar 151, first initialized signals, short history, multiple markers, and bounded 1,500-bar chart parity. Scanner service: 76/76; real disposable PostgreSQL registry/coverage: 1/1; snapshot worker: 31/31; worker-pool/snapshot-key tests: 18/18; app signal assertions and scanner/app TypeScript checks pass. Initial service checks lacked standalone scanner dependencies; installing its locked dependencies resolved the setup failure.
+- Six Playwright strategy tests and two CDP entry checks pass with the exact published source/hash. No console errors, runtime exceptions, or failed transport requests. Mocked scanner rows prove UI requests and preset repair, not live calculations; local preset API 401 means account synchronization is unverified. Screenshots/traces inspected then removed; port 3100 free and app tsconfig unchanged. The owned PostgreSQL container was removed.
+- Live six-symbol daily sample (BITO, BMNR, ORCL, CRWV, TWTR, SIVB) agrees with original markers when candles end at each row's exact timestamp. This does not negate the reproduced counterexamples or prove full-universe parity. Existing last-N-days semantics use each row's date: stale TWTR/SIVB signals still qualify; that separate freshness behavior and 1,500-bar history limit are documented, not changed.
+- Independent review found no actionable issues in marker indexing, cache reads, atomic snapshot replacement, readiness generation, and sweep recovery. Detailed findings: `docs/verification/boris-50-150-scanner-parity.md`; local text/source/candle/CDP evidence: `.cache/verification/boris-50-150/`. AGENTS.md and environment files unchanged.

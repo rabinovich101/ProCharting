@@ -52,44 +52,15 @@ export { scannerProScriptSignalOfShape };
  */
 export const PROSCRIPT_SIGNAL_WINDOW_BARS = 1_500;
 
-/**
- * How far the second pass shifts its start, to tell a real signal from a warm-up artifact.
- *
- * `compareValues` returns 0, not NaN, for a non-finite operand, and `and` coerces through the same
- * truthiness rule -- so a condition built out of averages that have not filled yet is a *finite
- * zero* on every warm-up bar, and `crossover(state, 0.5)` fires on the first bar the averages go
- * live whether or not anything actually flipped. That artifact sits at a fixed offset from the
- * start of whatever array it is handed, so moving the start moves it to a different calendar day,
- * while a genuine flip stays on its own day. Keeping only the bars both passes agree on is
- * therefore a test of the signal rather than of the study: it needs to know nothing about which
- * averages the script uses or how long they take to fill.
- *
- * Measured against the alternative -- hard-coding "discard the first 179 bars" -- this also
- * survives a study whose warm-up is longer than the one study we happen to have.
- */
-const WARMUP_PROBE_SHIFT_BARS = 7;
-
-const lastAgreedTime = (
-  full: { indexes: number[]; times: number[] },
-  shifted: ReadonlySet<number>,
-): number | undefined => {
-  for (let index = full.indexes.length - 1; index >= 0; index -= 1) {
-    const time = full.times[full.indexes[index]];
-    if (shifted.has(time)) return time;
-  }
-  return undefined;
-};
-
 const signalTimes = (
   source: string,
   candles: readonly StrategyCandle[],
 ): Map<ScannerProScriptSignal, number> | null => {
-  if (candles.length <= WARMUP_PROBE_SHIFT_BARS) return null;
-  let full;
-  let shifted;
+  let indicatorRun;
   try {
-    full = runProScriptIndicator(source, candles);
-    shifted = runProScriptIndicator(source, candles.slice(WARMUP_PROBE_SHIFT_BARS));
+    // Use the chart's exact marker evaluation. Shifting the history changes both warm-up and
+    // recursive indicator seeds, so agreement with a second run would discard valid signals.
+    indicatorRun = runProScriptIndicator(source, candles);
   } catch {
     // A study that no longer compiles, or candles the runtime rejects. The caller still writes the
     // ready marker: "this study finds nothing here" is an answer, and withholding the marker is
@@ -97,24 +68,15 @@ const signalTimes = (
     return null;
   }
 
-  const times = full.candles.map((candle) => candle.time);
-  const agreed = new Map<ScannerProScriptSignal, Set<number>>();
-  for (const shape of shifted.shapes) {
-    const signal = scannerProScriptSignalOfShape(shape.shape);
-    if (signal === undefined) continue;
-    const bucket = agreed.get(signal) ?? new Set<number>();
-    for (const index of shape.indexes) bucket.add(times[index + WARMUP_PROBE_SHIFT_BARS]);
-    agreed.set(signal, bucket);
-  }
-
   const latest = new Map<ScannerProScriptSignal, number>();
-  for (const shape of full.shapes) {
+  for (const shape of indicatorRun.shapes) {
     const signal = scannerProScriptSignalOfShape(shape.shape);
     if (signal === undefined) continue;
-    const time = lastAgreedTime({ indexes: shape.indexes, times }, agreed.get(signal) ?? new Set());
-    if (time === undefined) continue;
+    const index = shape.indexes[shape.indexes.length - 1];
+    if (index === undefined) continue;
+    const time = indicatorRun.candles[index].time;
     // Several markers of one kind merge: the most recent of them is when that side last fired.
-    latest.set(signal, Math.max(latest.get(signal) ?? 0, time));
+    latest.set(signal, Math.max(latest.get(signal) ?? time, time));
   }
   return latest;
 };
