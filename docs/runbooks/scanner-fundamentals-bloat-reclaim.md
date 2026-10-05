@@ -1,6 +1,12 @@
 # Reclaiming the scanner_fundamentals heap
 
-**Status: not run. Needs the owner's approval before any step that writes or stops a service.**
+**Status: completed with owner approval on 2026-10-05. Future runs still need owner's
+approval before any step that writes or stops a service.**
+
+The approved rewrite reduced the heap from 862,855,168 to 38,707,200 bytes in 35 s.
+All 11,437 rows had the same before/after checksum. Scanner and data-quality were
+restarted, their health checks passed, and the next fundamentals refresh succeeded.
+See [the incident verification](../verification/scanner-availability-incident.md).
 
 On 2026-10-02 `public.scanner_fundamentals` had an 823 MB heap for about 11,400 rows. The
 fundamentals refresh rewrote every row every minute (1.55M updates since 08:35 UTC), and the

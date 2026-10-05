@@ -1210,3 +1210,39 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Playwright attempted via `rtk proxy pnpm --dir app/mobile exec playwright test tests/chart.spec.ts tests/watchlist-sync.spec.ts --workers=2 --trace on`; exit 254, `Command "playwright" not found`. This checkout has no installed app/root dependencies. No browser Console/Network evidence or native ProCharting gesture verification is claimed. XcodeBuildMCP was not exposed in the session and no repository CLI integration was available.
 - No test server, screenshots, traces or test-results were created. Port 8087 stayed free. TradingView was returned to its initial Watchlist. The report notes the encountered Paper Trading surface and does not claim broker connection state was preserved; no orders or shares were submitted.
 - Git diff whitespace and report link checks pass. Commit, PR, CI and merge receipts are recorded by the PR and final response.
+# Scanner failure and recurrence alerts (2026-10-05)
+
+## Checklist — primary agent
+- [x] Read project guidance, verification skill, scanner and data-quality feature maps.
+- [x] Inspect production timeout evidence and identify the oversized heap; record that the failure recovered before an end-to-end trace.
+- [x] Record a scoped repair, prevention, and notification plan based on the evidence.
+- [x] Reclaim the confirmed table bloat with explicit maintenance approval; preserve every row and restore services.
+- [x] Implement independent scanner availability alerts and regression coverage.
+- [x] Verify scanner behavior with Playwright and DevTools, plus real service checks.
+- [x] Update architecture and matching verification maps.
+- [ ] Review, commit, push, check conflicts and CI, track merge, and clean owned artifacts.
+
+## Checklist — scanner_code_diagnosis agent
+- [x] Read repository rules and try CodeGraph before source searches.
+- [x] Trace scanner requests, cancellation, worker recovery, and client error states.
+- [x] Report evidenced failure paths and focused regression tests.
+- [x] Independently review the monitor; reject wrong-market and oversized responses.
+
+## Checklist — scanner_monitoring_diagnosis agent
+- [x] Trace data-quality audits, notification delivery, and deploy probes.
+- [x] Identify missing runtime checks and notification delivery gaps.
+- [x] Implement periodic real scans, one assigned incident, repeated-failure detection, and verified recovery.
+- [x] Pass all 12 monitor tests, formatting, syntax, and read-only live checks.
+
+## Checklist — verification_setup agent
+- [x] Install required local dependencies and Chromium; preserve tracked files.
+- [x] Run eight focused scanner Playwright cases and inspect CDP evidence/screenshots.
+- [x] Preserve textual evidence and remove owned screenshots, traces, test-results, and Next.js test output.
+- [x] Confirm tsconfig unchanged and port 3100 free.
+
+## Review
+- Logs confirm scanner requests reached the 20-second deadline while health endpoints remained green. The user reported recovery before a failing request was traced. The watermark query scans the 823 MB fundamentals heap, and changed joined data forces a full base-row reload: a verified I/O exposure and likely latency contributor, not proof of the sole cause of every timeout.
+- Owner-approved maintenance on October 5 reduced the heap from 862,855,168 to 38,707,200 bytes in 35 seconds. All 11,437 rows retained checksum `292147e00be8af37bb8a2ed77ef33530`. Scanner/data-quality restarted healthy; the next fundamentals run succeeded. Public scans completed in 6.314 s and 1.739 s. Change-only writes were already live (119–144 of 11,432 rows in preflight samples), preventing the old unconditional rewrite pattern.
+- Existing production GitHub/webhook channels were both unconfigured. The new five-minute workflow probes the public default stock scan on VM 104, independently of the app VM. Three bad/slow checks create or reopen one issue assigned to the repository owner; two healthy scans close it. GitHub email preferences and scheduler/runner availability remain external dependencies. No additional hosted-minute budget or production secret is required.
+- Validation: 12 monitor tests pass, including native response-body timeout, malformed/wrong-market/oversized rows, repeated failures, deduplication, lost create response, reopening, and recovery. Eight scanner Playwright cases pass with expected 200/200/503 transitions and no CDP runtime exceptions, console errors, or uncanceled network failures. Browser API/account data and GitHub issue writes are fixtures; public scan timings and database maintenance are live observations.
+- Proof: `docs/verification/scanner-availability-incident.md` and local `.cache/verification/scanner-outage/devtools.json`. Test screenshots/traces/build output removed, port 3100 free, app tsconfig unchanged. AGENTS.md and environment files untouched. CI, merge, and the first production monitor run are tracked by the PR.

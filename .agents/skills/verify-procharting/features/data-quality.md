@@ -1,5 +1,25 @@
 # Data-quality operations
 
+## Scanner availability alerts
+
+- Run `rtk proxy node --test scripts/tests/scanner-availability-monitor.test.mjs`.
+  Cover HTTP failures, malformed/empty rows, latency and body-read deadlines,
+  repeated failure, healthy recovery, incident reuse/reopening, and uncertain
+  GitHub create responses. These tests use isolated HTTP/GitHub fixtures.
+- `.github/workflows/scanner-availability.yml` probes the public stock scan from
+  VM 104 every five minutes. It does not replace the database audits below.
+  Three failed probes open an issue assigned to the repository owner; two healthy
+  probes close it. Email delivery follows the owner's GitHub preferences.
+- After merge, dispatch the workflow and inspect its status, elapsed time, and
+  incident action. Do not manufacture a production outage to test notifications.
+  A healthy run does not prove real GitHub issue delivery during an outage.
+- For the existing app warning, run the scanner suite cases for failure text,
+  malformed successful responses, incomplete versus completed empty results, and
+  normal empty results. Inspect CDP Runtime/Console/Network evidence. Fixtures
+  prove the warning and retry control, not live market-provider coverage.
+- Record production observations separately from fixtures. VM 104 or shared-host
+  failure can delay checks, and scheduled Actions are not a strict five-minute SLA.
+
 The private service monitors persisted OHLCV, daily quote consistency, and scanner readiness. Its operations API is not a public account endpoint.
 
 ## Daily quote consistency
