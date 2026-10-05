@@ -32,7 +32,8 @@ COPY services/observability/src/redaction.mjs /app/services/observability/src/re
 ARG PROCHARTS_SUPABASE_PROXY_TARGET="http://127.0.0.1:8000"
 ENV PROCHARTS_SUPABASE_PROXY_TARGET=$PROCHARTS_SUPABASE_PROXY_TARGET
 
-RUN npm run build
+# Fonts are bundled with the app; compilation must not depend on external services.
+RUN --network=none npm run build
 
 # `.dockerignore` excludes `.git`; the immutable release contract therefore
 # receives the exact source revision as an explicit release build input. Local

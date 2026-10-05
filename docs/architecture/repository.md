@@ -159,6 +159,12 @@ code. The process and definition of done are in `design/WORKFLOW.md`.
   sit on `<html>` because `globals.css` composes `--font-ui` at `:root`. Canvas text cannot read
   CSS variables, so `getUiFontStack()` (`features/chart/lib/canvas-text.ts`) reads the resolved
   `--font-ui` off `:root` once and memoises it; a later change to it does not reach canvas text.
+- `app/procharts/app/layout.tsx` loads bundled Rubik, Geist, and Geist Mono variable WOFF2
+  assets through `next/font/local`. Full character coverage and the existing font variables
+  are retained. Font sources, hashes, and OFL licenses live in `app/procharts/app/fonts/`.
+  Docker runs `npm run build` with networking disabled after installing dependencies, so
+  Google Fonts response changes cannot break the image build. Next emits the fonts under
+  `.next/static/media`, which the runtime image already copies.
 
 ## Typecheck, lint and CI
 
