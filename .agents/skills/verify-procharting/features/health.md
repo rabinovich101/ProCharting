@@ -52,6 +52,13 @@ traces, downloads, and task-created Next output after inspection per the parent 
 
 - `node --experimental-strip-types --test app/procharts/tests/health-snapshot.test.mts`
 - `node --test services/observability/tests/*.test.mjs`
+- Logger coverage regressions must preserve safe nested diagnostic causes through normalization,
+  archive append/replay/reload, collector HTTP reads, and app snapshot redaction. Exercise the
+  current application and data-quality JSON envelopes and confirm private fields remain redacted.
+- For a deployed coverage audit, compare the running Docker inventory with the shared registry,
+  then query each relevant service with `level=all`. Record source status, logical-source last
+  event times, archive limits and truncation; a mixed 500-row result does not prove every source
+  has entries. Check configuration separately for mobile/MCP; CI forwards outcomes, not job logs.
 - `node --experimental-strip-types --test services/market-data/tests/backtest-health.test.mts services/market-data/tests/backtests.test.mts services/market-data/tests/server.test.mts`
 - `node --experimental-strip-types --test services/data-quality/tests/status-schema.test.mts`
 - Collector diagnostic tests exercise a real loopback HTTP server for streaming byte overflow,

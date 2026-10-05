@@ -33,12 +33,22 @@ byte limit or the two-second deadline interrupts output. Persistent and runtime 
 deduplicated and merged by timestamp. Missing optional directories do not produce false partial
 states; failed reads of existing directories do. An oversized first row is a failed read.
 
-Browser console output, mobile devices, local development terminals, CI jobs, and discarded
-container logs are not server log sources. The app's structured server logger and existing
-service output are collected without replacing their current logging calls. JSON fields and
+Structured browser, signed-in mobile, configured standalone MCP, and CI outcome events reach
+the same archive through authenticated telemetry ingestion. They do not forward arbitrary
+browser/native console output, complete CI job logs, or local development terminals. Native
+telemetry currently captures render/native-handler errors and heartbeats, without a separate
+Promise-rejection listener. Kubernetes has no collector integration. Discarded container logs
+cannot be recovered. The app's structured server logger and existing service output are
+collected without registering each new logger in the API. JSON fields and
 common plaintext credential patterns are redacted before search and before response serialization.
 Request bodies, headers, SQL, session identifiers and email fields are excluded. Producers must
 still avoid writing sensitive data: pattern redaction cannot identify every possible secret.
+
+REST `/api/observability`, private health MCP, and the admin viewer read the same retained
+entries. Severity filters can hide legacy lines whose level is `unknown`; stderr alone is not
+an error level because several services also write informational output there. Use `level=all`
+and filter by service when checking coverage; inspect source availability and truncation as
+well as the returned rows. A successful request does not prove that every source is reporting.
 
 ## Deployment
 

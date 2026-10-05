@@ -9,6 +9,8 @@ import {
   isHealthSnapshot,
 } from '../features/health/server/health-snapshot.ts';
 import { formatProjectLog } from '../lib/project-logger.ts';
+import { createArchive } from '../../../services/observability/src/archive.mjs';
+import { normalizeLog } from '../../../services/observability/src/snapshot.mjs';
 
 const query = { service: '', level: 'all', query: '', since: '60' } as const;
 const fixture = {
@@ -285,6 +287,39 @@ test('structured logger redacts credentials and preserves diagnostic identity', 
   assert.ok(!JSON.stringify(log).includes('private-password'));
   assert.ok(!JSON.stringify(log).includes('private-auth'));
   assert.ok(!JSON.stringify(log).includes('sensitive-token'));
+});
+
+test('project logger cause codes remain searchable through the archive and app read boundary', async () => {
+  const connectionError = Object.assign(new Error('private connection details'), {
+    code: 'ECONNREFUSED',
+  });
+  const dependencyError = new Error('private dependency details', { cause: connectionError });
+  const requestError = new Error('private request details', { cause: dependencyError });
+  const line = formatProjectLog('error', 'handled_request_failed', 'A server operation failed.', {
+    route: '/api/scanner',
+    error: requestError,
+    token: 'private-collector-token',
+  });
+  const archive = await createArchive();
+  await archive.append([normalizeLog(line, 'app', 'blue', new Date().toISOString())]);
+  const archived = archive.query({ ...query, since: 60, query: 'econnrefused' });
+  assert.equal(archived.entries.length, 1);
+  const snapshot = await getHealthSnapshot(
+    query,
+    { OBSERVABILITY_URL: 'http://collector', OBSERVABILITY_TOKEN: 'test-collector-token' },
+    (async () =>
+      Response.json({ ...fixture, logs: { ...fixture.logs, ...archived } })) as typeof fetch,
+  );
+  assert.equal(snapshot.logs.entries.length, 1);
+  assert.deepEqual(snapshot.logs.entries[0].context?.context, {
+    route: '/api/scanner',
+    error: {
+      name: 'Error',
+      cause: { name: 'Error', cause: { name: 'Error', code: 'ECONNREFUSED' } },
+    },
+    token: '[REDACTED]',
+  });
+  assert.doesNotMatch(JSON.stringify(snapshot), /private-/);
 });
 
 test('a closed log sink cannot terminate the application', async () => {

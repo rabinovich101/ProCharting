@@ -86,6 +86,89 @@ test('journal metadata allowlist and message redaction close credential represen
   assert.equal(ordinary.message, 'operation completed');
 });
 
+test('structured diagnostics survive archive replay and filtered snapshot reads', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'procharts-archive-diagnostics-'));
+  try {
+    const archive = await createArchive({ directory });
+    const now = new Date().toISOString();
+    const diagnostic = normalizeLog(
+      JSON.stringify({
+        time: now,
+        service: 'app',
+        level: 'error',
+        event: 'handled_request_failed',
+        message: 'A server operation could not complete.',
+        context: {
+          route: '/api/scanner',
+          error: {
+            name: 'Error',
+            cause: { name: 'Error', cause: { name: 'Error', code: 'ECONNREFUSED' } },
+          },
+          nested: { token: 'synthetic-private-token' },
+          deep: { one: { two: { three: { four: { five: 'over-depth-diagnostic' } } } } },
+        },
+      }),
+      'app',
+      'blue',
+      now,
+    );
+    const qualityEntries = ['info', 'warn', 'error'].map((level) =>
+      normalizeLog(
+        JSON.stringify({
+          time: now,
+          service: 'data-quality',
+          level,
+          event: `quality_audit_${level}`,
+          errorCode: '57014',
+          findings: 2,
+        }),
+        'data-quality',
+        'data-quality',
+        now,
+      ),
+    );
+    await archive.append([diagnostic], { lastCollectedAt: now });
+    await archive.append([{ ...diagnostic, id: 'journal-diagnostic' }, ...qualityEntries]);
+    const restored = await createArchive({ directory });
+    await withServer({ archive: restored }, async (base) => {
+      const response = await fetch(
+        `${base}/snapshot?schema=2&service=app&level=error&query=ECONNREFUSED`,
+        { headers },
+      );
+      assert.equal(response.status, 200);
+      const snapshot = await response.json();
+      assert.equal(snapshot.logs.entries.length, 2);
+      for (const entry of snapshot.logs.entries) {
+        assert.equal(entry.context.context.error.cause.cause.code, 'ECONNREFUSED');
+        assert.equal(entry.context.context.nested.token, '[REDACTED]');
+      }
+      assert.doesNotMatch(
+        JSON.stringify(snapshot),
+        /synthetic-private-token|over-depth-diagnostic/,
+      );
+      for (const level of ['info', 'warn', 'error']) {
+        const quality = await fetch(
+          `${base}/snapshot?schema=2&service=data-quality&level=${level}&query=57014`,
+          { headers },
+        ).then((result) => result.json());
+        assert.equal(quality.logs.entries.length, 1);
+        assert.equal(quality.logs.entries[0].level, level);
+        assert.equal(quality.logs.entries[0].message, `quality_audit_${level}`);
+        assert.equal(quality.logs.entries[0].timestamp, now);
+        assert.equal(quality.logs.entries[0].context.findings, 2);
+      }
+    });
+    for (const filename of ['archive.json', 'events.jsonl']) {
+      assert.doesNotMatch(
+        await readFile(join(directory, filename), 'utf8'),
+        /synthetic-private-token/,
+      );
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('application severity outranks journal priority and stderr is metadata only', () => {
   const now = new Date().toISOString();
   assert.equal(

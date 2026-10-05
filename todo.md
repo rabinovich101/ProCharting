@@ -1651,3 +1651,59 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 
 - The production probe confirmed a 300-row journal query overflowed 256 KiB and discarded its output. It also selected older records from the selected time window. The corrected allowlisted, reverse query returned 300 recent rows in 94 ms within the existing two-second deadline. Bounded streaming preserves complete newest rows if output is cut short.
 - Nine new regression tests and all 63 collector tests pass. Source availability still reports actual directory errors; absent optional mounts do not produce false partial states.
+
+# Logs API coverage audit (2026-10-05)
+
+## Checklist — root
+
+- [x] Update the clean checkout to current main and read project rules.
+- [x] Trace newer application loggers through collection and the public health API.
+- [x] Fix confirmed gaps and add focused regression coverage.
+- [x] Update architecture and the health verification map with coverage limits.
+- [ ] Review, commit, push, check conflicts and CI, wait for merge, and clean artifacts.
+
+## Checklist — audit_collectors agent
+
+- [x] Inventory deployed processes and current logging sources.
+- [x] Compare those sources with the collector registry and deployment mounts.
+- [x] Report missing sources and intentional collection limits.
+
+## Checklist — audit_api agent
+
+- [x] Trace API and MCP reads through normalization and filtering.
+- [x] Compare newer logger formats with the collector parser.
+- [x] Reproduce omissions and identify focused regression cases.
+
+## Checklist — verify_setup agent
+
+- [x] Run collector and app health/telemetry checks.
+- [x] Run relevant Playwright flows with Console and Network evidence.
+- [x] Report exact coverage and remove task-created browser artifacts.
+
+## Review
+
+- Fixed archive redaction consuming the depth budget of the normalized envelope before nested
+  context. Safe diagnostic cause codes now survive append, checkpoint reload and event-journal
+  replay without changing the API shape or generic redaction limits. Regression tests exercise
+  real project logger output through the app response boundary and filtered collector HTTP reads.
+- Final verification: 64 collector tests, 34 app health/API tests, and app TypeScript pass.
+  Independent review found no required changes; `git diff --check` passes.
+  Browser screenshots and test-results were removed; pre-existing Next output and tsconfig
+  were preserved. Both verification ports are free.
+
+- All 12 health, runtime telemetry and token/API/MCP Playwright cases pass with CDP Console,
+  Runtime and Network evidence. Desktop/mobile screenshots were inspected. Expected fixture
+  401/503 responses and cancelled intercepted keepalive requests were distinguished from errors.
+  Interaction snapshots, analytics and telemetry ingress were mocked; token persistence used a
+  loopback PostgREST fixture. Real admin login, API authorization and MCP protocol were exercised.
+  Browser fixtures do not establish live source collection or native/MCP event delivery.
+  Textual proof remains under `.cache/verification/service-health` and `health-tokens`.
+- Live read-only audit at 2026-10-05 20:42 UTC: collector fresh, 8,102 retained entries, archive
+  trimmed. All 17 deployed containers matched the registry; no unmatched containers. App,
+  scanner, market-data, data-quality, Python, Supabase runtime, Caddy and cloudflared sources
+  were available. Analytics/Vector containers were absent and their sources unavailable.
+  Web-client and CI events were present; mobile and standalone MCP had no recorded events.
+  Current `api_response_failed`, `request_failed` and `application_started` events were returned.
+- Coverage remains bounded: 300 lines / 256 KiB per source read, 24 hours and 1,000 entries /
+  1 MiB per service, 500 returned rows. Raw client console output, local terminals, full CI logs,
+  native Promise rejections and Kubernetes pod logs are not comprehensively captured.

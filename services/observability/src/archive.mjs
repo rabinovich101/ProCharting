@@ -9,6 +9,15 @@ const SERVICE_BYTE_LIMIT = 1024 * 1024;
 const JOURNAL_BYTE_LIMIT = 4 * 1024 * 1024;
 const ARCHIVE_BYTE_LIMIT = 40 * 1024 * 1024;
 
+/** Keep the normalized envelope from consuming the context's redaction depth budget. */
+function redactArchiveEntry(entry) {
+  const { context, ...envelope } = entry;
+  return {
+    ...redactLogValue(envelope),
+    ...(context === undefined ? {} : { context: redactLogValue(context) }),
+  };
+}
+
 /** One active writer owns the snapshot and fsynced event journal; promotion reloads after the old writer stops. */
 export async function createArchive({
   directory,
@@ -127,7 +136,7 @@ export async function createArchive({
       loaded = {
         ...loaded,
         ...saved,
-        entries: saved.entries.map((entry) => redactLogValue(entry)),
+        entries: saved.entries.map(redactArchiveEntry),
       };
       if (!Number.isSafeInteger(loaded.sequence) || loaded.sequence < 0)
         throw new Error('Invalid archive checkpoint');
@@ -151,12 +160,7 @@ export async function createArchive({
           throw new Error('Invalid journal record');
         if (record.sequence <= loaded.sequence) continue;
         if (record.sequence !== loaded.sequence + 1) throw new Error('Journal sequence gap');
-        loaded = nextState(
-          loaded,
-          record.entries.map((entry) => redactLogValue(entry)),
-          {},
-          record.sequence,
-        );
+        loaded = nextState(loaded, record.entries.map(redactArchiveEntry), {}, record.sequence);
       }
       journalBytes = completeBytes;
       // A trailing partial line was never acknowledged; remove it before another append.
@@ -282,7 +286,7 @@ export async function createArchive({
       return enqueue(async () => {
         if (readOnly) throw new Error('Passive archive cannot write');
         if (needsReload) await loadFromDisk();
-        const safeEntries = entries.map((entry) => ({ ...entry, ...redactLogValue(entry) }));
+        const safeEntries = entries.map(redactArchiveEntry);
         const next = nextState(state, safeEntries, updates);
         const record = `${JSON.stringify({ sequence: next.sequence, entries: safeEntries })}\n`;
         const checkpoint =

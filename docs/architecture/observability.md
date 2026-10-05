@@ -99,6 +99,22 @@ without rewriting unrelated call sites. Redaction covers common sensitive keys, 
 credentials, token forms, credentials in URLs, email addresses, and URL queries; callers must
 still avoid logging private payloads or arbitrary secrets.
 
+The API has no per-logger allowlist: new server logger calls within an allowlisted process
+flow through its existing Docker source. REST, private health MCP and the admin viewer share
+the same archive and filters. Archive redaction treats the normalized envelope and its context
+as separate roots, as the app response boundary already does. This preserves the logger's
+bounded nested diagnostic causes without increasing the generic redaction depth limit, and
+applies during append, journal replay and checkpoint reload.
+
+Coverage is not complete project-wide logging. Arbitrary browser/native console messages,
+local terminals, full CI job logs and Kubernetes pod logs are outside this collector. Browser
+telemetry includes unhandled rejections; native telemetry currently has render/native error
+handlers and heartbeats but no separate Promise-rejection listener. Mobile requires a signed-in
+updated app, and standalone MCP requires explicit telemetry configuration. A registered logical
+source with no received events is unconfigured. Legacy lines without a recognized severity stay
+`unknown` even on stderr; use `level=all` when auditing coverage. Filtering by service avoids
+busy sources consuming the shared 500-result response limit, but cannot recover trimmed history.
+
 ## Durable collection and incidents
 
 The collector volume stores redacted logs, last snapshot, incident episodes and notification
