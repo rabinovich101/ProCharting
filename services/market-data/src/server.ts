@@ -1,6 +1,11 @@
 import http from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import {
+  acceptsOperationsToken,
+  readBacktestHealth,
+  type BacktestWorkerHealth,
+} from './backtest-health.ts';
+import {
   BACKTEST_MAX_PAGE_SIZE,
   BacktestCapacityError,
   BacktestConflictError,
@@ -1059,6 +1064,7 @@ export interface ServerOptions {
   backtests?: BacktestApi;
   indicators?: PythonIndicatorCompiler;
   proscriptScreens?: ProScriptScreenApi;
+  backtestWorkerHealth?: () => BacktestWorkerHealth;
 }
 
 export const createServer = (db: Db, options: ServerOptions = {}): http.Server => {
@@ -1069,6 +1075,16 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
     const startedAt = Date.now();
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
+
+      if (url.pathname === '/operations/backtests') {
+        if (!acceptsOperationsToken(request.headers.authorization, process.env.OBSERVABILITY_TOKEN))
+          return sendJson(res, 401, { error: 'Unauthorized' }, { 'cache-control': 'no-store' });
+        if (request.method !== 'GET')
+          return sendJson(res, 405, { error: 'Method not allowed' }, { Allow: 'GET' });
+        return sendJson(res, 200, await readBacktestHealth(db, options.backtestWorkerHealth?.()), {
+          'cache-control': 'no-store',
+        });
+      }
 
       if (url.pathname === '/live' && request.method === 'GET') {
         return sendJson(res, 200, { ok: true });

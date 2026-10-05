@@ -2300,6 +2300,7 @@ export class BacktestWorker {
   private nextCleanupAt = 0;
   private controller: AbortController | null = null;
   private loopPromise: Promise<void> | null = null;
+  private lastProgressAt: number | null = null;
 
   constructor(db: Db, options: BacktestWorkerOptions = {}) {
     this.workerId = options.workerId ?? `${hostname()}:${process.pid}:${randomUUID()}`;
@@ -2372,6 +2373,16 @@ export class BacktestWorker {
     await this.loopPromise;
   }
 
+  /** Successful idle polls and lease renewals prove worker progress without exposing run details. */
+  health(): { running: boolean; lastProgressAt: number | null; pollMs: number; leaseMs: number } {
+    return {
+      running: this.controller !== null && !this.controller.signal.aborted,
+      lastProgressAt: this.lastProgressAt,
+      pollMs: this.pollMs,
+      leaseMs: this.leaseMs,
+    };
+  }
+
   async runOnce(): Promise<boolean> {
     const now = Date.now();
     if (now >= this.nextCleanupAt) {
@@ -2380,6 +2391,7 @@ export class BacktestWorker {
     }
     await this.dependencies.finalizeExpiredCancellations();
     const run = await this.dependencies.claim(this.workerId, this.leaseMs);
+    this.lastProgressAt = Date.now();
     if (!run) return false;
     await this.process(run);
     return true;
@@ -2458,6 +2470,7 @@ export class BacktestWorker {
     for (const target of targets) {
       if (this.controller?.signal.aborted) return;
       const control = await this.dependencies.renew(run.id, this.workerId, this.leaseMs);
+      this.lastProgressAt = Date.now();
       if (!control) return;
       if (control.cancellationRequested) {
         await this.dependencies.finalize(run, this.workerId, true, portfolioInitialCapital);

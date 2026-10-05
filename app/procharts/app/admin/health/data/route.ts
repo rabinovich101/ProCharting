@@ -26,5 +26,7 @@ export async function GET(request: Request) {
       { status: 400, headers: PRIVATE_HEADERS },
     );
   }
-  return NextResponse.json(await getHealthSnapshot(query), { headers: PRIVATE_HEADERS });
+  return NextResponse.json(await getHealthSnapshot(query, process.env, fetch, request.signal), {
+    headers: PRIVATE_HEADERS,
+  });
 }

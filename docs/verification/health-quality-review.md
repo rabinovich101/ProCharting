@@ -90,3 +90,11 @@ auditor is disabled.
 Fix credential exposure first, then severity and handled-error coverage, then
 collector concurrency and readiness reporting. These are recommendations; this
 review does not claim the defects are fixed.
+
+
+## Remediation follow-up
+
+The follow-up implementation is documented in
+[health-observability-remediation.md](health-observability-remediation.md). The findings and live
+observations above describe the pre-fix deployment; they are retained as evidence, not current
+claims about the repaired collector. Token rotation requires separate provider access.

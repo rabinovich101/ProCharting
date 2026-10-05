@@ -44,6 +44,12 @@ The private service monitors persisted OHLCV, daily quote consistency, and scann
 
 ## Verification
 
+`services/data-quality/tests/status-schema.test.mts` runs the real loopback `/status` handler
+against an isolated database stub and requires `verification.scannerCadenceMs` to match the
+configured cadence. The health collector allows the larger of 15 minutes and three scanner
+audit cadences before reporting that auditor stale; a supported hourly cadence must not alert
+at 15 minutes. This schema test does not establish production audit progress.
+
 1. Run service unit tests and build from `services/data-quality`.
 2. Provision isolated PostgreSQL databases. Set `DATA_QUALITY_TEST_DATABASE_URL` to an empty database named `data_quality_test`, and the scanner/candle test URLs to separate empty disposable databases. Never use production. The operations test creates minimal source fixtures, applies migration 037 twice, and removes its fixtures; the scanner integration uses a rollback transaction.
 3. Set `DATA_QUALITY_BROWSER_TEST=1` and run the service tests with the web app's Playwright/Chromium installed. The operations test starts its own loopback HTTP server on a random port. It opens `/status` and `/issues` in Chromium, confirms an incident, resolves it through the real database, reloads the issue list, and checks `/issues?status=resolved`. CDP Runtime and Network diagnostics must have no exceptions or failed requests.

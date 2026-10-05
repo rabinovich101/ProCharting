@@ -11,6 +11,10 @@ touch "$TEST_ROOT/runtime/docker-compose.yml" "$TEST_ROOT/runtime/.env"
 cat > "$TEST_ROOT/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$DEPLOY_TEST_LOG"
+if [[ -n "${DEPLOY_TEST_OBSERVABILITY_CAPTURE:-}" &&
+  "$*" == *"services/market-data/docker-compose.yml"* && "$*" == *" config"* ]]; then
+  printf '%s' "${OBSERVABILITY_TOKEN:-}" > "$DEPLOY_TEST_OBSERVABILITY_CAPTURE"
+fi
 if [[ -n "${DEPLOY_TEST_RUNNING_TAG_FILE:-}" && "$*" == *" up -d --no-build"* ]]; then
   printf 'shared-images:%s|%s|%s|%s\n' "${MARKET_DATA_IMAGE:-}" \
     "${PYTHON_RUNNER_IMAGE:-}" "${SCANNER_IMAGE:-}" "${DATA_QUALITY_IMAGE:-}" >> "$DEPLOY_TEST_LOG"
@@ -2108,5 +2112,70 @@ settle_skipped_output="$(
   echo "Expected nothing to wait for when both engines are skipped, got: $settle_skipped_output" >&2
   exit 1
 }
+
+# The runtime file remains operator-owned while both private services receive
+# the same effective credential through Compose's exported environment.
+for token_case in derived explicit padded missing; do
+  token_env="$TEST_ROOT/observability-${token_case}.env"
+  token_capture="$TEST_ROOT/observability-${token_case}.captured"
+  case "$token_case" in
+    derived)
+      printf '%s\n' "PROCHARTS_ADMIN_PASSWORD=' fixture-admin-password '" > "$token_env"
+      expected_token="$(python3 - <<'PYTOKEN'
+import hashlib
+print(hashlib.sha256(b'procharts-observability:fixture-admin-password').hexdigest())
+PYTOKEN
+)"
+      ;;
+    explicit)
+      printf '%s\n' "PROCHARTS_ADMIN_PASSWORD=fixture-admin-password" \
+        "OBSERVABILITY_TOKEN=fixture-explicit-observability-token-1234567890" > "$token_env"
+      expected_token=fixture-explicit-observability-token-1234567890
+      ;;
+    padded)
+      printf '%s\n' "OBSERVABILITY_TOKEN='  fixture-explicit-observability-token-1234567890  '" > "$token_env"
+      expected_token=fixture-explicit-observability-token-1234567890
+      ;;
+    missing)
+      : > "$token_env"
+      expected_token=''
+      ;;
+  esac
+  original_environment="$(cat "$token_env")"
+  (
+    unset OBSERVABILITY_TOKEN PROCHARTS_ADMIN_PASSWORD
+    ENV_FILE="$token_env"
+    export DEPLOY_TEST_OBSERVABILITY_CAPTURE="$token_capture"
+    export PROCHARTS_OBSERVABILITY_DEPLOY=off
+    configure_caddy_public_host() { :; }
+    ensure_market_data_url_env() { :; }
+    ensure_scanner_url_env() { :; }
+    configure_redis_url() { :; }
+    configure_backtester_client_ip_header() { :; }
+    active_slot() { echo blue; }
+    current_app_tag() { echo sha-a11d999; }
+    preflight_release_target() { :; }
+    validate_runtime_supabase_config() { :; }
+    run_supabase_migrations() { :; }
+    market_data_deploy_disabled() { return 1; }
+    deploy_market_data_service() { market_data_compose config >/dev/null; }
+    deploy_scanner_service() { :; }
+    deploy_data_quality_service() { :; }
+    deploy_app_blue_green() { :; }
+    main >/dev/null
+  )
+  if [[ "$(cat "$token_capture")" != "$expected_token" ]]; then
+    echo "Expected $token_case observability credential to reach market-data Compose." >&2
+    exit 1
+  fi
+  if [[ "$(cat "$token_env")" != "$original_environment" ]]; then
+    echo 'Observability credential derivation changed the operator environment file.' >&2
+    exit 1
+  fi
+done
+if ! grep -Eq '^[[:space:]]+OBSERVABILITY_TOKEN:.*\$\{OBSERVABILITY_TOKEN:-\}' "$MARKET_DATA_COMPOSE"; then
+  echo 'Market-data Compose must pass its inherited observability credential to the service.' >&2
+  exit 1
+fi
 
 echo "deploy-vm tests passed"

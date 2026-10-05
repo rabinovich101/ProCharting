@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { RuntimeTelemetry } from "@/components/runtime-telemetry";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
 import { CandlePreflightScript } from "@/features/chart/components/candle-preflight-script";
 import { EmailConfirmationGuard } from "@/features/auth/components/EmailConfirmationGuard";
@@ -77,6 +78,7 @@ export default function RootLayout({
         <SupabasePublicConfigScript />
         <EmailConfirmationGuard>
           <GoogleAnalytics />
+          <RuntimeTelemetry />
           {children}
         </EmailConfirmationGuard>
       </body>

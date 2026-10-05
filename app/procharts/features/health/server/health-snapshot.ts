@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 
+import serviceRegistry from '../../../../../services/observability/service-registry.json' with { type: 'json' };
+import { redactText, redactValue } from '../../../../../services/observability/src/redaction.mjs';
+
 import type { HealthSnapshot } from '../types/health';
 import type { HealthQuery } from './health-query';
 
@@ -26,6 +29,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isBoundedText(value: unknown, maximum = 16_384): value is string {
   return typeof value === 'string' && value.length <= maximum;
+}
+
+function isTimestamp(value: unknown): value is string {
+  return isBoundedText(value, 64) && Number.isFinite(Date.parse(value));
+}
+
+function isNonnegativeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isHealthStatus(value: unknown): boolean {
+  return ['healthy', 'degraded', 'unavailable', 'unconfigured'].includes(String(value));
 }
 
 /** Reject incompatible responses rather than rendering partial or invented health results. */
@@ -57,8 +72,52 @@ export function isHealthSnapshot(value: unknown): value is HealthSnapshot {
           service.uptimeSeconds >= 0)),
   );
   const logs = value.logs;
+  const archive = logs.archive;
   return (
     servicesAreValid &&
+    (value.alerts === undefined ||
+      (isRecord(value.alerts) &&
+        ['healthy', 'degraded', 'unconfigured'].includes(String(value.alerts.status)) &&
+        isBoundedText(value.alerts.detail))) &&
+    (value.incidents === undefined ||
+      (Array.isArray(value.incidents) &&
+        value.incidents.length <= 200 &&
+        value.incidents.every(
+          (incident: unknown) =>
+            isRecord(incident) &&
+            isBoundedText(incident.id, 256) &&
+            isBoundedText(incident.checkId, 100) &&
+            isBoundedText(incident.service, 64) &&
+            isBoundedText(incident.name, 160) &&
+            isBoundedText(incident.detail) &&
+            ['pending', 'open', 'resolved'].includes(String(incident.status)) &&
+            isNonnegativeNumber(incident.consecutiveFailures) &&
+            isNonnegativeNumber(incident.consecutiveSuccesses) &&
+            isTimestamp(incident.firstFailedAt) &&
+            isTimestamp(incident.updatedAt) &&
+            (incident.openedAt === null || isTimestamp(incident.openedAt)) &&
+            (incident.resolvedAt === null || isTimestamp(incident.resolvedAt)),
+        ))) &&
+    (value.checks === undefined ||
+      (Array.isArray(value.checks) &&
+        value.checks.length <= 100 &&
+        value.checks.every(
+          (check: unknown) =>
+            isRecord(check) &&
+            isBoundedText(check.id, 100) &&
+            isBoundedText(check.name, 160) &&
+            isBoundedText(check.service, 64) &&
+            isHealthStatus(check.status) &&
+            isBoundedText(check.detail) &&
+            isTimestamp(check.checkedAt) &&
+            (check.latencyMs === undefined || isNonnegativeNumber(check.latencyMs)),
+        ))) &&
+    (value.collection === undefined ||
+      (isRecord(value.collection) &&
+        ['fresh', 'stale'].includes(String(value.collection.status)) &&
+        (value.collection.lastSuccessAt === undefined ||
+          isTimestamp(value.collection.lastSuccessAt)) &&
+        (value.collection.detail === undefined || isBoundedText(value.collection.detail)))) &&
     Array.isArray(logs.entries) &&
     logs.entries.length <= 500 &&
     logs.entries.every(
@@ -79,15 +138,32 @@ export function isHealthSnapshot(value: unknown): value is HealthSnapshot {
       (source: unknown) =>
         isRecord(source) &&
         isBoundedText(source.service, 64) &&
-        ['available', 'unavailable', 'unconfigured'].includes(String(source.status)) &&
-        (source.detail === undefined || isBoundedText(source.detail)),
+        ['available', 'partial', 'stale', 'unavailable', 'unconfigured'].includes(
+          String(source.status),
+        ) &&
+        (source.detail === undefined || isBoundedText(source.detail)) &&
+        (source.failures === undefined ||
+          (Array.isArray(source.failures) &&
+            source.failures.length <= 20 &&
+            source.failures.every((failure: unknown) => isBoundedText(failure)))),
     ) &&
     typeof logs.limit === 'number' &&
     Number.isInteger(logs.limit) &&
     logs.limit > 0 &&
     logs.limit <= 500 &&
     typeof logs.truncated === 'boolean' &&
-    isBoundedText(logs.retention)
+    isBoundedText(logs.retention) &&
+    (archive === undefined ||
+      (isRecord(archive) &&
+        typeof archive.enabled === 'boolean' &&
+        typeof archive.trimmed === 'boolean' &&
+        (archive.limitsPerService === undefined || typeof archive.limitsPerService === 'boolean') &&
+        ['entryCount', 'byteLimit', 'entryLimit', 'retentionHours'].every((key) =>
+          isNonnegativeNumber(archive[key]),
+        ) &&
+        ['oldestAt', 'newestAt', 'lastCollectedAt'].every(
+          (key) => archive[key] === undefined || archive[key] === null || isTimestamp(archive[key]),
+        )))
   );
 }
 
@@ -151,57 +227,36 @@ async function createFallbackSnapshot(
   fetcher: typeof fetch,
   reason: string,
 ): Promise<HealthSnapshot> {
-  const services = await Promise.all([
-    Promise.resolve<HealthService>({
-      id: 'app',
-      name: 'Web app',
-      description: 'Next.js product and API',
-      status: 'healthy',
-      detail: 'This process is serving the admin request. Dependency readiness is separate.',
-      uptimeSeconds: Math.round(process.uptime()),
+  const dependencies: Record<string, string | undefined> = {
+    'market-data': environment.MARKET_DATA_URL,
+    scanner: environment.SCANNER_URL,
+    'data-quality': environment.DATA_QUALITY_URL,
+  };
+  const services = await Promise.all(
+    serviceRegistry.map(async ({ id, name, description }): Promise<HealthService> => {
+      const service = { id, name, description };
+      if (id === 'app') {
+        return {
+          ...service,
+          status: 'degraded',
+          detail: 'This process is responding. Dependency and functional checks are unavailable.',
+          uptimeSeconds: Math.round(process.uptime()),
+        };
+      }
+      if (id in dependencies) return probeService(service, dependencies[id], fetcher);
+      return {
+        ...service,
+        status: environment.OBSERVABILITY_URL ? 'unavailable' : 'unconfigured',
+        detail:
+          id === 'observability' ? reason : 'Collector unavailable; service state is not known.',
+      };
     }),
-    probeService(
-      { id: 'market-data', name: 'Market data', description: 'Candle lake and backtest workers' },
-      environment.MARKET_DATA_URL,
-      fetcher,
-    ),
-    probeService(
-      { id: 'scanner', name: 'Scanner', description: 'Stock and index scanning engine' },
-      environment.SCANNER_URL,
-      fetcher,
-    ),
-    probeService(
-      { id: 'data-quality', name: 'Data quality', description: 'Market data audits and repairs' },
-      environment.DATA_QUALITY_URL,
-      fetcher,
-    ),
-  ]);
-  for (const [id, name, description] of [
-    ['python-runner', 'Python runner', 'Sandboxed strategy compiler'],
-    ['supabase-postgres', 'PostgreSQL', 'Account and market data storage'],
-    ['supabase-auth', 'Supabase Auth', 'Account authentication'],
-    ['redis', 'Redis', 'Shared cache and admission limits'],
-    ['caddy', 'Caddy', 'Application reverse proxy'],
-    ['cloudflared', 'Cloudflare Tunnel', 'Public traffic tunnel'],
-  ]) {
-    services.push({
-      id,
-      name,
-      description,
-      status: 'unconfigured',
-      detail: 'Connect the observability collector to inspect this service.',
-    });
-  }
-  services.push({
-    id: 'observability',
-    name: 'Log collector',
-    description: 'Private service health and runtime logs',
-    status: environment.OBSERVABILITY_URL ? 'unavailable' : 'unconfigured',
-    detail: reason,
-  });
+  );
   return {
     checkedAt: new Date().toISOString(),
     services,
+    checks: [],
+    collection: { status: 'stale', detail: reason },
     logs: {
       entries: [],
       sources: services.map(({ id }) => ({
@@ -214,7 +269,7 @@ async function createFallbackSnapshot(
       limit: 500,
       truncated: false,
       retention:
-        'Logs require the private collector. Docker rotation and host journal retention determine available history.',
+        'The collector cannot be reached. Previously displayed entries may be stale; archive availability is unverified.',
     },
   };
 }
@@ -224,6 +279,7 @@ export async function getHealthSnapshot(
   query: HealthQuery,
   environment: HealthEnvironment = process.env,
   fetcher: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<HealthSnapshot> {
   const baseUrl = environment.OBSERVABILITY_URL?.trim();
   const token = getObservabilityToken(environment);
@@ -236,12 +292,14 @@ export async function getHealthSnapshot(
   }
   try {
     const target = new URL('/snapshot', baseUrl);
-    target.search = new URLSearchParams({ ...query }).toString();
+    target.search = new URLSearchParams({ ...query, schema: '2' }).toString();
     const response = await fetcher(target, {
       cache: 'no-store',
       redirect: 'error',
       headers: { 'x-procharts-observability-token': token },
-      signal: AbortSignal.timeout(COLLECTOR_TIMEOUT_MS),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(COLLECTOR_TIMEOUT_MS)])
+        : AbortSignal.timeout(COLLECTOR_TIMEOUT_MS),
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -249,8 +307,20 @@ export async function getHealthSnapshot(
     }
     const snapshot = await readBoundedSnapshot(response);
     if (!isHealthSnapshot(snapshot)) throw new Error('invalid collector snapshot');
-    return snapshot;
+    return {
+      ...snapshot,
+      logs: {
+        ...snapshot.logs,
+        entries: snapshot.logs.entries.map((entry) => ({
+          ...entry,
+          message: redactText(entry.message),
+          ...(entry.instance ? { instance: redactText(entry.instance) } : {}),
+          ...(entry.context ? { context: redactValue(entry.context) } : {}),
+        })),
+      },
+    };
   } catch {
+    signal?.throwIfAborted();
     return createFallbackSnapshot(
       environment,
       fetcher,

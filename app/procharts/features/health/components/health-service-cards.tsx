@@ -43,7 +43,7 @@ export function HealthServiceCards({
             <p>{service.detail}</p>
             <dl>
               <div>
-                <dt>Response</dt>
+                <dt>Collection</dt>
                 <dd>
                   {service.latencyMs === undefined ? '—' : `${Math.round(service.latencyMs)} ms`}
                 </dd>

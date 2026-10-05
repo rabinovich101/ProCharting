@@ -10,6 +10,8 @@
 - **API tokens** on the overview or a service page opens `/admin/health/tokens`.
 - `/admin/health/tokens/data` manages tokens with an independent admin session.
 - Bearer-only `GET /api/observability` and Streamable HTTP `/api/observability/mcp` expose read-only health data.
+- **Operational checks** separates application readiness, sampled reads, audit coverage, workers,
+  and host capacity from the service process cards. **Incident history** retains recurring episodes.
 
 ## Harness
 
@@ -18,23 +20,27 @@ uses `test-admin` / `test-password` and the disposable admin credential file. It
 the Supabase `signInAsTestUser` helper. Read the spec's route fixtures before interpreting proof.
 
 The unauthenticated and unconfigured tests reach the real local backend. Log interaction tests
-intercept only the health snapshot endpoint with deterministic services and log entries. They
-do not verify production Docker, systemd journals, proxy logs, or provider availability.
+intercept the health snapshot endpoint with deterministic services, checks, incidents, partial
+sources and archive metadata. All health cases stub analytics and `/api/telemetry` (204); the
+separate runtime telemetry suite below verifies the browser reporter. These fixtures do not
+verify production Docker, systemd journals, proxy logs, alert delivery or provider availability.
 
 ## Actions and assertions
 
 | Feature ID | User action | Expected result / second observable view |
 | --- | --- | --- |
 | health-access | Open overview/detail/API without an admin session | Pages redirect to admin login; API returns JSON 401 with no logs |
-| health-overview | Sign in and click Health | Service health appears; real local missing collector is unconfigured; no fabricated logs |
-| health-service | Open a card, selector, or detail deep link | Service heading and scoped API query agree; All services restores overview |
-| health-filters | Change Level, Time range, and Search logs | Requests carry selected filters and rendered rows match the returned result |
+| health-overview | Sign in and click Health | Service health appears; missing collector is unconfigured; local app process is degraded without readiness evidence; no fabricated logs |
+| health-service | Open every card, selector, or detail deep link | Service heading, scoped count summary, operational checks, incidents, source details and API query agree; All services restores overview |
+| health-filters | Change Level, Time range, and Search logs | Requests carry selected filters; a 30-minute-old fixture appears for Last hour and disappears for Last 15 minutes |
+| health-operations | Open overview and Scanner detail | Checks show status/detail/time; incident history shows open/resolved episodes; detail shows only scanner checks/incidents |
+| health-retention | Expand Log sources and retention | A partial source stays partial; archive entry/byte/time limits and collection timestamp are visible |
 | health-context | Expand a log row | Context is readable as text, including service-instance diagnostics |
 | health-export | Export visible logs | Downloaded JSON matches visible entries and excludes filtered-out entries |
 | health-polling | Pause, advance time, Refresh, Resume | Automatic reads pause; manual refresh works; resumed polling updates |
-| health-failure | Fail a refresh, then recover | Explicit stale/error notice; successful refresh clears it |
+| health-failure | Fail a refresh, then recover | A stale fallback without an archive retains same-filter entries and last-success time; a stale response with an archive displays newly ingested errors; a changed filter clears old entries for both stale fallback and HTTP 503; successful refresh clears the notice |
 | health-session | Expire the admin session | Logs disappear and Sign in to admin preserves return path |
-| health-layout | Open at desktop and 390px width | No document overflow; table scrolls within its own container |
+| health-layout | Open at desktop and 390px width | No document overflow; logs, operational checks and incident tables each scroll within their own container |
 
 Capture CDP Runtime exceptions, Console errors, Network failures, snapshot response statuses,
 ARIA output, and desktop/mobile screenshots. Inspect gallery parity against
@@ -46,10 +52,36 @@ traces, downloads, and task-created Next output after inspection per the parent 
 
 - `node --experimental-strip-types --test app/procharts/tests/health-snapshot.test.mts`
 - `node --test services/observability/tests/*.test.mjs`
+- `node --experimental-strip-types --test services/market-data/tests/backtest-health.test.mts services/market-data/tests/backtests.test.mts services/market-data/tests/server.test.mts`
+- `node --experimental-strip-types --test services/data-quality/tests/status-schema.test.mts`
+- Collector diagnostic tests exercise a real loopback HTTP server for streaming byte overflow,
+  stalled response deadlines and redirect rejection. Backtest health tests exercise the real
+  private HTTP route with a fake database: auth happens before reads, the transaction is read-only,
+  the statement timeout is 1.5 seconds, errors roll back, and idle worker progress advances only
+  after a successful database poll. These do not prove production queue state.
+- Freshness respects configured cadence: scanner auditors use `max(15 minutes, 3 × scannerCadenceMs)`;
+  backtest worker progress uses `max(2 minutes, 3 × pollMs, 2 × leaseMs)`; queued-run age uses
+  `max(10 minutes, 3 × pollMs)` when the endpoint includes the worker cadence. Regression fixtures
+  cover a healthy hourly scanner auditor and a slow-poll/long-lease worker as well as overdue cases.
 - App TypeScript, scoped ESLint, design token parity, and the relevant deploy-script tests.
 - Production verification requires a deployed collector and source mounts. Check actual source
   availability separately from browser fixture results. Never treat a green process health probe
   as proof that a real scan or backtest succeeded.
+
+## Runtime telemetry
+
+Run `tests/e2e/runtime-telemetry.spec.ts` alongside the health suite. It loads the real admin
+page with analytics stubbed and collector ingestion mocked to 204, observes the startup
+heartbeat, dispatches synthetic browser error and unhandled-rejection events, and verifies
+that aborts are ignored, events contain only source/category/route template, raw error text,
+email and query parameters are absent, and a storm stops at 12 requests. CDP Network plus
+browser Console/Runtime observations must be clean. The screenshot-free textual proof is
+`.cache/verification/service-health/runtime-telemetry.json`.
+
+The browser fixture proves reporting and local bounds. Ingress unit tests separately prove
+source restrictions, origin/authentication, body limits and forwarding. Native mobile,
+standalone MCP and GitHub workflow event delivery require their own execution evidence;
+browser success does not establish those paths.
 
 ## Health API tokens
 

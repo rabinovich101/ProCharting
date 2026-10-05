@@ -1974,6 +1974,18 @@ if [[ -f "$ENV_FILE" ]]; then
   set +a
 fi
 
+# Share the collector's private diagnostic credential with market-data without
+# persisting another secret or changing the operator-owned environment file.
+OBSERVABILITY_TOKEN="$(python3 - <<'PYTOKEN'
+import hashlib
+import os
+token = os.environ.get('OBSERVABILITY_TOKEN', '').strip()
+password = os.environ.get('PROCHARTS_ADMIN_PASSWORD', '').strip()
+print(token or (hashlib.sha256(('procharts-observability:' + password).encode()).hexdigest() if password else ''))
+PYTOKEN
+)"
+export OBSERVABILITY_TOKEN
+
 # A sourced runtime setting must not re-enable the migration that recovery is
 # trying to escape, or prevent recreation of a shared service that just failed.
 if [[ "$RECOVERY_IN_PROGRESS" == 1 ]]; then

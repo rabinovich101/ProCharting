@@ -24,6 +24,7 @@ const authMethods = new Map([
 config.watchFolders = [
   ...(config.watchFolders || []),
   path.resolve(__dirname, '../procharts/features/auth/lib'),
+  path.resolve(__dirname, '../procharts/lib'),
   path.resolve(__dirname, '../procharts/types'),
 ];
 const enhanceMiddleware = config.server.enhanceMiddleware;

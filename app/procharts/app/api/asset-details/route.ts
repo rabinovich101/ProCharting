@@ -23,6 +23,7 @@ import {
   SymbolDirectoryError,
   type SymbolClassificationMatch,
 } from '@/lib/symbol-directory-service';
+import { logHandledProjectFailure } from '@/lib/project-logger';
 import { apiErrorResponse } from '@/lib/api-error';
 import { fetchYahooChartData, type YahooChartData } from '../stocks/_lib';
 
@@ -94,7 +95,10 @@ const loadStockDetails = async (
 
   const [profilePayload, metricResult, marketResult] = await Promise.all([
     fetchJson(profileUrl),
-    fetchJson(metricUrl).catch(() => ({})),
+    fetchJson(metricUrl).catch((error) => {
+      logHandledProjectFailure('/api/asset-details', error, { fallback: true });
+      return {};
+    }),
     market,
   ]);
   const marketCurrency = marketResult.meta.currency?.trim();
@@ -195,6 +199,7 @@ const loadDirectoryRow = async (symbol: string): Promise<DirectoryLookup> => {
   } catch (error) {
     const rejected =
       error instanceof SymbolDirectoryError && error.status >= 400 && error.status < 500;
+    if (!rejected) logHandledProjectFailure('/api/asset-details', error, { fallback: true });
     return { row: null, failed: !rejected };
   }
 };
@@ -236,7 +241,8 @@ const loadPerformance = async (
     if (!price) return null;
     const total = kind === 'returns' ? (row?.navTotalReturn ?? null) : null;
     return { kind, price, total };
-  } catch {
+  } catch (error) {
+    logHandledProjectFailure('/api/asset-details', error, { fallback: true });
     return null;
   }
 };
@@ -254,7 +260,11 @@ export async function GET(request: Request) {
   const symbol = (searchParams.get('symbol') ?? '').toUpperCase();
   const base = (searchParams.get('base') ?? '').toUpperCase();
 
-  if (!ASSET_DETAILS_VENUES.has(venue) || !SYMBOL_PATTERN.test(symbol) || !SYMBOL_PATTERN.test(base)) {
+  if (
+    !ASSET_DETAILS_VENUES.has(venue) ||
+    !SYMBOL_PATTERN.test(symbol) ||
+    !SYMBOL_PATTERN.test(base)
+  ) {
     return apiErrorResponse('Invalid asset details request.', 400);
   }
 
@@ -275,7 +285,12 @@ export async function GET(request: Request) {
 
   const redisCached = await redisJsonCache.get<AssetDetails>(redisKey);
   if (redisCached) {
-    setBoundedCacheEntry(cache, key, { details: redisCached, expiresAt: now + ttl }, CACHE_MAX_ENTRIES);
+    setBoundedCacheEntry(
+      cache,
+      key,
+      { details: redisCached, expiresAt: now + ttl },
+      CACHE_MAX_ENTRIES,
+    );
     return NextResponse.json({ details: redisCached });
   }
 
@@ -316,7 +331,9 @@ export async function GET(request: Request) {
         },
       },
     );
-  } catch {
+  } catch (error) {
+    if (request.signal.aborted) return new Response(null, { status: 499 });
+    logHandledProjectFailure('/api/asset-details', error, { fallback: Boolean(cached), request });
     if (cached) {
       return NextResponse.json({ details: cached.details });
     }

@@ -19,7 +19,9 @@ export const createQualityServer = (
     QualityConfig,
     'intervals' | 'catalogueIntervals' | 'unsuspectedDeferMs' | 'unsuspectedFloorMs'
   > &
-    Partial<Pick<QualityConfig, 'quoteAuditEnabled' | 'quoteAuditMs' | 'quoteSymbols'>>,
+    Partial<
+      Pick<QualityConfig, 'quoteAuditEnabled' | 'quoteAuditMs' | 'quoteSymbols' | 'scannerAuditMs'>
+    >,
 ): Server =>
   createHttpServer((request, response) => {
     void (async (): Promise<void> => {
@@ -50,6 +52,7 @@ export const createQualityServer = (
           verification: {
             unsuspectedDeferMs: coverage.unsuspectedDeferMs,
             guaranteedWithinMs: coverage.unsuspectedFloorMs,
+            scannerCadenceMs: coverage.scannerAuditMs ?? null,
             quotes: {
               enabled: coverage.quoteAuditEnabled ?? null,
               sentinelCadenceMs: coverage.quoteAuditMs ?? null,

@@ -59,6 +59,13 @@ const createHealthSnapshot = (): HealthSnapshot => {
       message: 'Scanner refresh completed',
     },
     {
+      id: 'scanner-info-old',
+      timestamp: new Date(Date.now() - 30 * 60_000).toISOString(),
+      service: 'scanner',
+      level: 'info',
+      message: 'Scanner older retained refresh',
+    },
+    {
       id: 'web-warn-1',
       timestamp,
       service: 'app',
@@ -75,6 +82,41 @@ const createHealthSnapshot = (): HealthSnapshot => {
   ];
   return {
     checkedAt: timestamp,
+    collection: { status: 'fresh', lastSuccessAt: timestamp },
+    checks: [
+      {
+        id: 'scanner-coverage',
+        name: 'Scanner coverage',
+        service: 'scanner',
+        status: 'degraded',
+        detail: 'One interval has incomplete indicator coverage.',
+        checkedAt: timestamp,
+        latencyMs: 18,
+      },
+      {
+        id: 'app-readiness',
+        name: 'App dependency readiness',
+        service: 'app',
+        status: 'healthy',
+        detail: 'Configured dependencies responded.',
+        checkedAt: timestamp,
+        latencyMs: 8,
+      },
+    ],
+    incidents: ['scanner', 'app'].map((service) => ({
+      id: `${service}:${timestamp}`,
+      checkId: `${service}-coverage`,
+      name: `${service} coverage incident`,
+      service,
+      status: service === 'scanner' ? 'open' : 'resolved',
+      detail: 'Bounded test incident.',
+      consecutiveFailures: service === 'scanner' ? 3 : 0,
+      consecutiveSuccesses: service === 'scanner' ? 0 : 2,
+      firstFailedAt: timestamp,
+      openedAt: timestamp,
+      updatedAt: timestamp,
+      resolvedAt: service === 'scanner' ? null : timestamp,
+    })),
     services: serviceDefinitions.map(([id, name]) => ({
       id,
       name,
@@ -91,17 +133,37 @@ const createHealthSnapshot = (): HealthSnapshot => {
     })),
     logs: {
       entries,
-      sources: serviceDefinitions.map(([service]) => ({ service, status: 'available' })),
+      sources: serviceDefinitions.map(([service]) => ({
+        service,
+        status: service === 'scanner' ? 'partial' : 'available',
+        ...(service === 'scanner'
+          ? {
+              failures: ['One fixture instance is unavailable.'],
+              detail: 'One of two log sources is readable.',
+            }
+          : {}),
+      })),
       limit: 500,
       truncated: false,
       retention: 'Fixture logs from the last 24 hours.',
+      archive: {
+        enabled: true,
+        entryCount: 100,
+        entryLimit: 10000,
+        byteLimit: 1048576,
+        retentionHours: 168,
+        oldestAt: timestamp,
+        newestAt: timestamp,
+        lastCollectedAt: timestamp,
+        trimmed: false,
+      },
     },
   };
 };
 
 const mockHealthSnapshot = async (
   page: Page,
-  responseState = { status: 200 },
+  responseState: { status: number; stale?: boolean; archiveStale?: boolean } = { status: 200 },
 ): Promise<string[]> => {
   const requests: string[] = [];
   await page.route(
@@ -120,12 +182,36 @@ const mockHealthSnapshot = async (
       const service = url.searchParams.get('service');
       const level = url.searchParams.get('level');
       const query = url.searchParams.get('query')?.toLowerCase();
+      const since = Number(url.searchParams.get('since') ?? 15);
       snapshot.logs.entries = snapshot.logs.entries.filter(
         (entry) =>
           (!service || service === 'all' || entry.service === service) &&
           (!level || level === 'all' || entry.level === level) &&
+          Date.parse(entry.timestamp) >= Date.now() - since * 60_000 &&
           (!query || JSON.stringify(entry).toLowerCase().includes(query)),
       );
+      if (responseState.stale) {
+        snapshot.collection = {
+          status: 'stale',
+          detail: 'Collector unavailable; retained evidence may be stale.',
+        };
+        snapshot.logs.entries = responseState.archiveStale
+          ? [
+              {
+                id: 'newly-archived-error',
+                timestamp: new Date().toISOString(),
+                service: 'scanner',
+                level: 'error',
+                message: 'Newly archived scanner request failed',
+              },
+            ]
+          : [];
+        if (!responseState.archiveStale) delete snapshot.logs.archive;
+        snapshot.logs.sources = snapshot.logs.sources.map((source) => ({
+          ...source,
+          status: 'unavailable',
+        }));
+      }
       await route.fulfill({ json: snapshot });
     },
   );
@@ -218,6 +304,8 @@ test.describe('admin service health and project logs', () => {
     await page.route('https://www.google-analytics.com/**', (route) =>
       route.fulfill({ status: 204, body: '' }),
     );
+    // This health fixture has no collector; the dedicated telemetry suite verifies reporting.
+    await page.route('**/api/telemetry', (route) => route.fulfill({ status: 204, body: '' }));
   });
 
   test.afterEach(async () => {
@@ -254,7 +342,7 @@ test.describe('admin service health and project logs', () => {
       const response = await page.context().request.get(HEALTH_DATA_PATH);
       expect(response.status()).toBe(200);
       const snapshot = (await response.json()) as HealthSnapshot;
-      expect(snapshot.services.find((service) => service.id === 'app')?.status).toBe('healthy');
+      expect(snapshot.services.find((service) => service.id === 'app')?.status).toBe('degraded');
       expect(snapshot.services.some((service) => service.status === 'unconfigured')).toBe(true);
       expect(snapshot.logs.sources.some((source) => source.status !== 'available')).toBe(true);
       await expect(page.getByRole('link', { name: /Web app/ })).toBeVisible();
@@ -279,6 +367,17 @@ test.describe('admin service health and project logs', () => {
         page.getByText('Scanner provider request timed out', { exact: true }),
       ).toBeVisible();
       await expect(page.getByText('Web cache is warming', { exact: true })).toBeVisible();
+      await expect(page.getByText('Scanner older retained refresh', { exact: true })).toHaveCount(
+        0,
+      );
+      await expect(
+        page.getByRole('heading', { name: 'Operational checks', exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Incident history', exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText(/Scanner: partial/)).toBeVisible();
+      await expect(page.getByText(/Archive enabled · 100 retained entries/)).toBeVisible();
       await expect(page.getByRole('link', { name: /Supabase Storage/ })).toBeVisible();
       await fs.mkdir(PROOF_DIRECTORY, { recursive: true });
       await page.screenshot({
@@ -315,6 +414,24 @@ test.describe('admin service health and project logs', () => {
         'scanner',
       );
       await expect(page.getByText('Web cache is warming', { exact: true })).toHaveCount(0);
+      await expect(page.locator('section[aria-labelledby="health-services-title"]')).toContainText(
+        '0 healthy · 1 degraded · 0 unavailable · 0 unconfigured',
+      );
+      await expect(page.getByLabel('Operational check results').getByRole('row')).toHaveCount(2);
+      await expect(page.getByLabel('Operational check results')).toContainText('Scanner coverage');
+      await expect(page.getByLabel('Operational check results')).not.toContainText(
+        'App dependency readiness',
+      );
+      await expect(page.getByLabel('Incident history entries').getByRole('row')).toHaveCount(2);
+      await expect(page.getByLabel('Incident history entries')).toContainText(
+        'scanner coverage incident',
+      );
+      await page.getByRole('combobox', { name: 'Time range', exact: true }).selectOption('60');
+      await expect(page.getByText('Scanner older retained refresh', { exact: true })).toBeVisible();
+      await page.getByRole('combobox', { name: 'Time range', exact: true }).selectOption('15');
+      await expect(page.getByText('Scanner older retained refresh', { exact: true })).toHaveCount(
+        0,
+      );
       await page.getByRole('combobox', { name: 'Level', exact: true }).selectOption('error');
       await page.getByRole('combobox', { name: 'Time range', exact: true }).selectOption('60');
       await page.getByLabel('Search logs', { exact: true }).fill('provider');
@@ -360,6 +477,14 @@ test.describe('admin service health and project logs', () => {
       await expect
         .poll(() => logScroller.evaluate((element) => element.scrollLeft))
         .toBeGreaterThan(0);
+      for (const label of ['Operational check results', 'Incident history entries']) {
+        const scroller = page.getByLabel(label, { exact: true });
+        await scroller.hover();
+        await page.mouse.wheel(800, 0);
+        await expect
+          .poll(() => scroller.evaluate((element) => element.scrollLeft))
+          .toBeGreaterThan(0);
+      }
       await page.screenshot({
         path: path.join(PROOF_DIRECTORY, 'scanner-mobile.png'),
         fullPage: true,
@@ -455,6 +580,70 @@ test.describe('admin service health and project logs', () => {
         responseState.status = 401;
         await page.getByRole('button', { name: 'Refresh', exact: true }).click();
         await expect(page.getByText('Admin session expired', { exact: true })).toBeVisible();
+      },
+      [401, 503],
+    );
+  });
+
+  test('retains same-filter stale logs clears changed filters and clears expired sessions', async ({
+    page,
+  }, testInfo) => {
+    await verifyBrowser(
+      page,
+      testInfo,
+      async () => {
+        const responseState = { status: 200, stale: false, archiveStale: false };
+        await mockHealthSnapshot(page, responseState);
+        await loginAsAdmin(page);
+        await page.goto('/admin/health/scanner');
+        await expect(page.getByText('Scanner refresh completed', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Pause', exact: true }).click();
+        responseState.stale = true;
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        await expect(
+          page.getByText('Could not refresh health data', { exact: true }),
+        ).toBeVisible();
+        await expect(page.getByText('Scanner refresh completed', { exact: true })).toBeVisible();
+        await expect(page.getByText(/Last successful collection:/)).toBeVisible();
+        responseState.archiveStale = true;
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        await expect(
+          page.getByText('Newly archived scanner request failed', { exact: true }),
+        ).toBeVisible();
+        await expect(page.getByText('Scanner refresh completed', { exact: true })).toHaveCount(0);
+        responseState.archiveStale = false;
+        await page.getByRole('combobox', { name: 'Level', exact: true }).selectOption('error');
+        await expect(page.getByText('Scanner refresh completed', { exact: true })).toHaveCount(0);
+        await expect(
+          page.getByText('Scanner provider request timed out', { exact: true }),
+        ).toHaveCount(0);
+        await expect(
+          page.getByText('Newly archived scanner request failed', { exact: true }),
+        ).toHaveCount(0);
+        responseState.stale = false;
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        await expect(
+          page.getByText('Scanner provider request timed out', { exact: true }),
+        ).toBeVisible();
+        responseState.status = 503;
+        await page.getByRole('combobox', { name: 'Level', exact: true }).selectOption('info');
+        await expect(
+          page.getByText('Could not refresh health data', { exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByText('Scanner provider request timed out', { exact: true }),
+        ).toHaveCount(0);
+        responseState.status = 200;
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        await expect(page.getByText('Scanner refresh completed', { exact: true })).toBeVisible();
+        responseState.status = 401;
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        await expect(page.getByText('Admin session expired', { exact: true })).toBeVisible();
+        await expect(page.getByText('Scanner refresh completed', { exact: true })).toHaveCount(0);
+        await expect(page.getByLabel('Operational check results')).toHaveCount(0);
+        await expect(
+          page.getByRole('link', { name: 'Sign in to admin', exact: true }),
+        ).toHaveAttribute('href', '/admin?next=%2Fadmin%2Fhealth%2Fscanner');
       },
       [401, 503],
     );

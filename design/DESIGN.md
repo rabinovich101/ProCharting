@@ -4625,6 +4625,16 @@ no document overflow or runtime exceptions; dark and light preserve admin token
 values. The reference includes rest, hover, selected, focus, disabled, loading,
 empty, source unavailable and refresh failure states.
 
+Operational checks and incident history use the existing logger panel and table recipes.
+Checks show name, service, written result, detail, UTC observation time and optional probe
+latency. History shows first failure, pending/open/resolved state, service, check detail and
+last observation. A pending episode opens after three failed observations and resolves after
+two healthy observations. Missing data has an explicit unavailable state. Tables scroll
+inside their regions at 390px. Partial and stale sources show their failure details; archive
+bounds and last collection time are visible. Selected-service counts, checks and incidents
+are scoped to that service. Gallery reviewed at 1440px and 390px with both theme selections
+on 2026-10-05; no new tokens or recipes. A written notification status below history identifies unavailable alert delivery.
+
 ## Admin health API tokens
 
 `gallery/components/admin-health-tokens.html` is the reference for

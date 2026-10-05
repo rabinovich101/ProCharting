@@ -1,6 +1,7 @@
 import { Console } from 'node:console';
 
 import { redactLogValue } from '../../../services/observability/src/redaction.mjs';
+import { serverErrorDiagnostic } from './server-error-diagnostics.ts';
 
 export type ProjectLogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -16,9 +17,7 @@ export function formatProjectLog(
   const safeContext = Object.fromEntries(
     Object.entries(context).map(([key, value]) => [
       key,
-      value instanceof Error
-        ? { name: value.name, message: value.message, stack: value.stack }
-        : value,
+      value instanceof Error ? serverErrorDiagnostic(value) : value,
     ]),
   );
   return JSON.stringify(
@@ -31,6 +30,27 @@ export function formatProjectLog(
       context: safeContext,
     }),
     (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value),
+  );
+}
+
+/** Attach only server-generated correlation IDs and explicit route templates. */
+export function logHandledProjectFailure(
+  route: string,
+  error: unknown,
+  options: { fallback?: boolean; request?: Request; status?: number } = {},
+): void {
+  if (options.request?.signal.aborted || (error instanceof Error && error.name === 'AbortError'))
+    return;
+  logProjectEvent(
+    options.fallback ? 'warn' : 'error',
+    options.fallback ? 'dependency_fallback' : 'handled_request_failed',
+    'A server operation could not complete.',
+    {
+      route,
+      error: error instanceof Error ? error : new Error(),
+      status: options.status,
+      requestId: options.request?.headers.get('x-request-id')?.match(/^[a-f0-9-]{36}$/u)?.[0],
+    },
   );
 }
 

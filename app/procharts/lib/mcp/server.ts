@@ -1,8 +1,5 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
 import { callMcpTool, listMcpTools, type McpToolScope } from './tools';
 
@@ -13,7 +10,10 @@ export const MCP_SERVER_VERSION = '0.1.0';
 // HTTP route creates one per request (stateless streamable HTTP mode). The
 // scope travels with the instance because the two transports do not have the
 // same trust: stdio is the caller's own machine, HTTP is anonymous.
-export const createProChartingMcpServer = (scope: McpToolScope = {}): Server => {
+export const createProChartingMcpServer = (
+  scope: McpToolScope = {},
+  onToolFailure?: (error: unknown) => void,
+): Server => {
   const server = new Server(
     { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
     { capabilities: { tools: {} } },
@@ -36,11 +36,18 @@ export const createProChartingMcpServer = (scope: McpToolScope = {}): Server => 
         content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
       };
     } catch (error) {
+      try {
+        onToolFailure?.(error);
+      } catch {
+        /* Telemetry must preserve the tool response. */
+      }
       return {
-        content: [{
-          type: 'text' as const,
-          text: error instanceof Error ? error.message : 'Tool call failed.',
-        }],
+        content: [
+          {
+            type: 'text' as const,
+            text: error instanceof Error ? error.message : 'Tool call failed.',
+          },
+        ],
         isError: true as const,
       };
     }

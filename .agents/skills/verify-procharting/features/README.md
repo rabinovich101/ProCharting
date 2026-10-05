@@ -30,6 +30,7 @@ not a claim that every ProCharting feature is covered.
 | [Account sign-in](auth.md) | Chart `Log in` / `Sign up`, the `/scanner` and `/backtester` account gate, a failed-OAuth URL `/?error=...` | `email-auth.spec.ts`, `signed-out-auth.spec.ts`, `test:auth-middleware` |
 | [Documentation](documentation.md) | Backtester documentation link, `/docs`, desktop sidebar, mobile Menu | `docs.spec.ts`, `docs-smoke.mjs` |
 | [Admin service health and logs](health.md) | Admin sections -> Health, `/admin/health`, service pages, API tokens, `/api/observability` and private MCP | `admin-health.spec.ts`, `admin-health-tokens.spec.ts` (dedicated config), `test:health`, collector tests |
+| [Runtime telemetry](health.md#runtime-telemetry) | Browser runtime errors and foreground heartbeat on app pages | `runtime-telemetry.spec.ts`, telemetry ingress and shared telemetry unit tests; native/MCP delivery requires separate proof |
 | [Chart drawings: parallel channel, regression trend, info line](drawings.md) | Chart left rail, line-tools menu | `drawing-tv-parity.spec.ts`, `test:drawing-tv-parity` |
 | [GitHub Actions runner cleanup, restart policy and placement](github-actions.md) | Actions job logs, Runners settings, Actions variables, **CI runner** workflow, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, `scripts/tests/ci-runner-budget.test.mjs`, live job logs and disk measurements, `systemctl show` restart settings, container `oom_score_adj`, the stale-chip step's `memory-report.sh` summary |
 

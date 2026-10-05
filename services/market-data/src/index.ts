@@ -54,7 +54,12 @@ const breadthWorker = new BreadthWorker(db, {
   nightEndHourUtc: config.breadthNightEndHourUtc,
   maxBuildAgeMs: config.breadthMaxBuildAgeDays * 24 * 60 * 60 * 1_000,
 });
-const server = createServer(db, { backtests, indicators: pythonCompiler, proscriptScreens });
+const server = createServer(db, {
+  backtests,
+  indicators: pythonCompiler,
+  proscriptScreens,
+  backtestWorkerHealth: () => ({ enabled: config.backtestWorkerEnabled, ...worker.health() }),
+});
 
 if (config.backtestWorkerEnabled) worker.start();
 if (config.breadthWorkerEnabled) breadthWorker.start();

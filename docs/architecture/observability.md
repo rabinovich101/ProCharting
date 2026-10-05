@@ -14,7 +14,7 @@ links to Health. The admin-specific design and gallery define the appearance.
 
 The client refreshes every ten seconds while visible. Pause stops polling; manual refresh and
 filter changes still fetch. Superseded requests are aborted. A failed refresh labels the previous
-result as stale; session expiry hides its contents. Search, severity, service, and time range
+result as stale only for the same filters; filter changes clear obsolete rows and session expiry clears the snapshot. Search, severity, service, and time range
 filter retained entries. Expand a row to inspect context; export downloads the visible result.
 
 ## Read-only access tokens
@@ -59,7 +59,7 @@ and the [connection guide](../runbooks/health-api-access.md).
 
 `services/observability` is a private, authenticated collector for the VM deployment. It reads
 allowlisted project Docker containers, Caddy access logs, and fixed host systemd journals.
-It provides only health and bounded snapshot reads. The Next.js app has no Docker socket, host
+It provides health and bounded snapshot reads, authenticated event ingestion, and a private deployment activation endpoint. The Next.js app has no Docker socket, host
 log mount, command execution, or user-selected upstream URL. The collector holds the host's Docker
 trust boundary: a read-only socket mount does not itself make the Docker API read-only. Its code
 uses fixed GET operations and rejects arbitrary selectors.
@@ -71,12 +71,15 @@ the derived value to the collector. Rotating that password requires redeploying 
 The saved app environment file is not modified by this feature.
 
 Health reports distinguish healthy, degraded, unavailable, and unconfigured. A running process
-without a readiness check is degraded rather than assumed healthy. Health probes establish
-service readiness at the time checked; they do not prove market-data coverage or scan latency.
-The independent scanner availability monitor still exercises a real scan.
+without a readiness check is degraded. `service-registry.json` is the shared inventory for the
+collector and the app fallback: 22 VM services plus browser, mobile, client MCP and CI telemetry.
+Cards label time spent gathering status and logs as Collection. Operational probe latency is
+reported with each check. The collector refreshes logs every 15 seconds and operational checks
+every 60 seconds; concurrent readers share collection and filters read the retained archive.
+The independent scanner availability monitor continues to exercise the public scanner.
 
 If the collector is absent, unreachable, or returns an invalid or oversized snapshot, the app
-reports the log-source failure and separately probes configured app dependencies. A missing
+preserves all 26 service definitions, reports stale collection and separately probes configured app dependencies. The responding app process is degraded until readiness is known. A missing
 source produces no invented log entries. Collector requests have a twelve-second deadline and
 a two-MiB response ceiling; fallback probes have independent three-second deadlines.
 
@@ -96,28 +99,79 @@ without rewriting unrelated call sites. Redaction covers common sensitive keys, 
 credentials, token forms, credentials in URLs, email addresses, and URL queries; callers must
 still avoid logging private payloads or arbitrary secrets.
 
-Storage remains with Docker rotation, the Caddy log files, and the host journal. This is a viewer
-of retained runtime logs, not an unlimited archive. Removing a container can remove its history;
-rotated files and expired journal records are not guaranteed. Browser console output, native
-device logs, and GitHub Actions job logs are outside this VM collector. The standalone stdio MCP
-process runs on its client's machine; hosted MCP and backtest worker logs appear under their
-owning app and market-data services.
+## Durable collection and incidents
 
-## Coverage limits
+The collector volume stores redacted logs, last snapshot, incident episodes and notification
+state across container replacement. Event ingestion uses a fsynced, bounded 4 MiB journal and
+sequence checkpoints; background collection compacts it into the atomic snapshot. A 202 event
+response follows durable append, without rewriting the full archive for each event. Each service retains at most 1,000 entries / 1 MiB for up
+to 24 hours. Search and severity/time filters run before the 500-result display limit. Each
+source read is bounded to 300 lines / 256 KiB: high-volume bursts or collector downtime can
+leave gaps. The page exposes limits, oldest record, last collection, truncation and source
+availability; this is bounded operational history, not a complete audit trail.
 
-The [quality review](../verification/health-quality-review.md) distinguishes VM
-process health from product readiness. App and public-path probes
-use `/api/health`; they do not consume `/api/ready`, scanner coverage, or data-quality
-status and issue metrics. Card response times include collection work and log reads.
-The application logger currently emits startup and unhandled Next request errors;
-handled route failures need explicit logging to retain their causes.
+Docker, journal and access-file reads report available, partial or unavailable independently.
+Partial reads include failed instance details. Application severity overrides journal transport
+priority. Journal context is allowlisted; command-line and environment metadata are excluded.
+Shared redaction applies on ingestion and archive reads; the app applies it again before
+admin/API/MCP responses, including during a rolling deployment with an older collector.
 
-The review records unresolved redaction, severity, concurrent-read, partial-source,
-and fallback-inventory defects with reproductions. In particular, journal command-line
-metadata is not safely redacted and must not be treated as safe for export. These are
-current limitations, not completed remediation.
-The token-authenticated API and private MCP share the same snapshot and log context;
-their read-only authorization does not add a second redaction boundary.
+`diagnostics.mjs` checks application `/api/ready`, a public limit-one stock scan, scanner interval
+and indicator coverage/freshness, a read-only SPY candle sample, data-quality status/issues/metrics,
+backtest queue/progress and host memory/load/disk. Market-data exposes authenticated, aggregate
+`GET /operations/backtests`, using a read-only database transaction with a 1.5-second statement
+deadline. Worker progress records successful polling and lease renewal. Host load is pressure,
+not CPU utilization; representative SPY/stock checks do not prove every symbol or market.
+
+Thresholds are explicit: stock intervals need at least 95% settled coverage with no old versions;
+scanner writers and indicator sweeps must update within 48 hours. The SPY sample allows seven
+calendar days for market closures. Data-quality audit checks honor the reported maximum sweep age
+and configured scanner cadence. Backtest progress honors poll/lease cadence; queue age uses at
+least ten minutes. Host memory/disk usage degrades at 90%; five-minute load degrades above 1.5 per
+CPU. Disk coverage is the archive volume filesystem, not every mounted disk.
+
+Three distinct bad observations open an incident; two healthy observations resolve it.
+Unconfigured checks cannot recover an open incident. Recurrence creates a new episode; up to
+200 episodes persist for 30 days. Viewer refreshes do not advance incident counters. The page
+and private MCP expose checks, episodes, collection freshness and notification configuration.
+Optional HTTPS webhook delivery requires `OBSERVABILITY_ALERT_WEBHOOK_URL` and a separate
+`OBSERVABILITY_ALERT_WEBHOOK_TOKEN` of at least 32 characters. Without a destination, the page
+explicitly reports notification delivery unconfigured; incidents still persist.
+
+Deployments start a passive candidate, verify it, stop the prior archive writer, then authenticate
+`POST /activate`. The candidate reloads durable state before writing. Persisted instance identity
+allows the active collector to resume after a restart. Archive and host metric mounts are narrow;
+the app retains no Docker or host filesystem access. No environment file is rewritten.
+
+## Application and client instrumentation
+
+The application logger captures startup, unhandled Next failures, handled API 5xx responses and
+explicit scanner/asset-detail fallback causes with safe error categories. Middleware generates
+request IDs and forwards them to downstream scanner calls. Log callers retain route templates,
+status and permitted diagnostic codes, never request bodies, headers, identities or query values.
+
+`/api/telemetry` accepts a closed, size-bounded event schema. Browser errors, unhandled rejections,
+React error boundaries and periodic heartbeats use same-origin ingress; cross-origin browser
+writes are rejected. Native mobile reports its boundary/native-handler errors and heartbeat
+with a verified Supabase bearer. Client MCP and CI need a dedicated ingestion bearer, using
+`OBSERVABILITY_INGEST_TOKEN` or SHA-256 of `procharts-telemetry:` plus the trimmed admin password.
+This domain differs from the collector token. Health-read tokens cannot ingest events. The app
+forwards accepted events server-side to authenticated collector `/events`; clients never obtain
+the collector credential. Both ingress and collector enforce size and rate limits.
+
+Mobile and browser events contain categories and route templates, not raw messages/stacks.
+Native capture preserves the prior fatal handler. Stdio MCP sends optional heartbeat and failed
+tool outcomes over HTTPS while stdout remains JSON-RPC only. Set `PROCHARTS_TELEMETRY_URL` and
+`PROCHARTS_TELEMETRY_TOKEN` in the MCP client's environment to opt in. CI's workflow completion
+reporter uses the same-named repository variable and secret, reporting workflow/deployment
+outcomes without job-log contents. The reporter checks out trusted default-branch code.
+
+These sources describe received events, not the health of all clients. No event means
+unconfigured; aged events mean stale. Native capture requires an updated installed build,
+client MCP requires explicit configuration, and CI requires its repository configuration.
+Arbitrary browser console output, native device logs, complete CI job logs and distributed traces
+are outside this bounded event collection. The original [quality review](../verification/health-quality-review.md)
+remains historical evidence; remediation proof is recorded separately.
 
 ## Verification
 

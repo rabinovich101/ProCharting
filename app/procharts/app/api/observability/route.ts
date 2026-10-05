@@ -17,5 +17,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!query) {
     return apiErrorResponse('Invalid log filters.', 400, { headers: HEALTH_API_HEADERS });
   }
-  return Response.json(await getHealthSnapshot(query), { headers: HEALTH_API_HEADERS });
+  return Response.json(await getHealthSnapshot(query, process.env, fetch, request.signal), {
+    headers: HEALTH_API_HEADERS,
+  });
 }

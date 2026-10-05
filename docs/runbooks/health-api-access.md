@@ -87,3 +87,38 @@ To rotate access, generate a replacement, update the consuming environment, veri
 read, then revoke the old token. Revocation is checked on every new request. A request
 that was already authorized may finish. The database migration must be deployed before
 token generation works; the application reports storage unavailable if it is missing.
+
+## Collection, incidents and telemetry
+
+The health response includes operational checks, incident episodes, collection freshness and
+notification status. `get_health_status` exposes those same fields; a service filter scopes
+checks and history. Log-source status may be `available`, `partial`, `stale`, `unavailable` or
+`unconfigured`. Read source details before treating an empty result as evidence of no errors.
+
+The redacted archive survives VM collector releases. Accepted events are fsynced to a bounded journal; background collection compacts it into the archive without per-event full-file rewrites. It retains up to 24 hours, 1,000 entries
+or 1 MiB per service, whichever is reached first. Source reads are capped at 300 lines / 256 KiB
+per collection, so noisy bursts and collector downtime can leave gaps. Search is applied before
+the 500-row response limit. Incident history retains 200 episodes for 30 days; three bad samples
+open an episode, and two good samples recover it. Samples run every 60 seconds independently
+of viewer polling. Host disk status measures the filesystem containing the archive volume.
+
+Browser telemetry uses same-origin requests automatically. Mobile telemetry requires an updated
+app and a valid account session. Stdio MCP is opt-in: set `PROCHARTS_TELEMETRY_URL` to the public
+`/api/telemetry` endpoint and `PROCHARTS_TELEMETRY_TOKEN` to a **dedicated ingestion** credential.
+A health-read token never grants ingestion. The server accepts `OBSERVABILITY_INGEST_TOKEN` or,
+when absent, derives a domain-separated value from the existing environment-managed admin
+password. Provision this value privately; do not paste credentials into health queries or chats.
+CI uses the same URL as a repository variable and ingestion token as a repository secret. Its
+reporter records workflow and deployment outcomes, not full job logs.
+
+`OBSERVABILITY_ALERT_WEBHOOK_URL` plus `OBSERVABILITY_ALERT_WEBHOOK_TOKEN` configures outbound
+incident notifications. The URL must be HTTPS and the token at least 32 characters. Delivery
+is bounded to two attempts and one second per collection; failed/pending delivery is visible
+and retried. With no destination, notification status remains unconfigured. The separate
+scanner availability GitHub monitor continues to run independently.
+
+When rotating the admin password, redeploy the app, market-data diagnostics and collector and
+update any derived ingestion credentials configured in CI/MCP clients. An explicit ingestion
+or collector credential can rotate independently. The deployment scripts pass derived values
+without rewriting operator-owned environment files. The previously exposed Cloudflare Tunnel
+credential must be rotated in Cloudflare separately; redaction does not revoke an old token.

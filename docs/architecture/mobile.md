@@ -153,3 +153,17 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
 - Open (todo.md): `production-main-page-repairs.spec.ts` QA-03 (palette-opened phone drawer) is red
   on main; the "Mobile app" section (Android, device OAuth/email, native gestures, history paging);
   the production mobile Menu sign-in check; `expo install --check` / `pnpm export` in CI.
+
+
+## Runtime telemetry
+
+The native entry point installs a reporting wrapper around the existing fatal-error handler,
+then preserves the original handler's behavior. The root runtime boundary reports React failures
+and a five-minute heartbeat while authenticated. Events use `/api/telemetry` with the current
+Supabase bearer and contain safe categories and route templates, without raw messages/stacks.
+The shared schema is `app/procharts/lib/telemetry-event.ts`; Metro watches that directory, and
+CI's mobile path filter includes changes to this schema. The transport uses an AbortController
+and explicit timer because React Native's AbortSignal has no static `timeout` method. Tests
+exercise the actual React Native AbortController implementation. See [observability](observability.md)
+for ingestion, status semantics and configuration. An updated native build must be installed
+before its events can appear; bundle compilation does not establish installed-device behavior.
