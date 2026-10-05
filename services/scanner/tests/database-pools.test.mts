@@ -10,6 +10,40 @@ import { createServer, type ServerOptions } from '../src/server.ts';
 
 const databaseUrl = process.env.SCANNER_API_POOL_TEST_DATABASE_URL;
 
+test('background queries wait outside pg while leadership keeps its reserved connection', {
+  skip: !databaseUrl,
+}, async () => {
+  const pools = createScannerDatabasePools(databaseUrl!, 3, true);
+  const leadership = await pools.background.connect();
+  let settled: Promise<PromiseSettledResult<pg.QueryResult>[]> = Promise.resolve([]);
+  try {
+    // Establish the query connection before shortening pg's acquisition timeout. Real connection
+    // establishment retains its normal timeout; this fixture isolates waiting for a busy pool.
+    await pools.background.query('select 1');
+    pools.background.options.connectionTimeoutMillis = 25;
+    const queries = Array.from({ length: 4 }, (_, index) =>
+      pools.background.query('select pg_sleep(0.075), $1::int as ordinal', [index]),
+    );
+    settled = Promise.allSettled(queries);
+    // pg checks out an idle connection on nextTick, which briefly appears in waitingCount.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(pools.background.waitingCount, 0, 'only admitted work may reach pg acquisition');
+    await new Promise<void>((resolve) => setTimeout(resolve, 40));
+    assert.equal(pools.background.waitingCount, 0, 'queued work must outlive pg acquisition timeout');
+    assert.equal(pools.background.totalCount, 2, 'leadership plus one admitted query fit the budget');
+    assert.equal((await pools.api.query('select 42 as value')).rows[0].value, 42);
+    const results = await settled;
+    assert.deepEqual(results.map((result) => result.status), Array(4).fill('fulfilled'));
+    assert.deepEqual(results.map((result) =>
+      result.status === 'fulfilled' ? result.value.rows[0].ordinal : result.reason,
+    ), [0, 1, 2, 3]);
+  } finally {
+    await settled;
+    leadership.release();
+    await pools.close();
+  }
+});
+
 test('scanner pool reservations preserve the total connection budget', async () => {
   for (const [total, apiMaximum, backgroundMaximum] of [
     [3, 1, 2],

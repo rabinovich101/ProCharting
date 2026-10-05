@@ -1,4 +1,5 @@
 import { createDb, type Db } from './db.ts';
+import { limitPoolQueries } from './query-admission.ts';
 
 export interface ScannerDatabasePools {
   api: Db;
@@ -26,6 +27,9 @@ export const createScannerDatabasePools = (
   const background = workersEnabled
     ? createDb(databaseUrl, totalConnections - apiConnections)
     : api;
+  if (workersEnabled) {
+    limitPoolQueries(background, totalConnections - apiConnections - 1);
+  }
   return {
     api,
     background,

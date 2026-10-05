@@ -56,3 +56,43 @@ Release verification must identify the running app and scanner versions, observe
 recomputation, and check daily/weekly buy/sell coverage and recent results. The deployment and
 live verification receipt is recorded on the delivery pull request and in the local textual
 proof directory. Local tests alone do not establish successful rollout or a completed sweep.
+
+## Deployment and worker follow-up
+
+PR #587 merged as `a147b8c161361c9102a53558cf90167746733285` and its
+[VM deployment](https://github.com/rabinovich101/ProCharting/actions/runs/37344719209) succeeded
+at 17:07 UTC. The running app and scanner were verified on that revision. The later font-only
+release `d12409e8` includes it. Normal daily/weekly scans registered both recalculation sweeps.
+Recalculated daily HIMS, GNRC and CWCO markers matched the published source on both sides.
+
+The full rebuild exposed a separate worker failure. With the default six connections, HTTP
+reserves two and the worker leadership session occupies one. Four snapshot units each submit
+several reads into the remaining three connections. Production had slow candle reads holding
+all three while queued queries failed pg-pool's ten-second acquisition timeout. Its exact error
+was `timeout exceeded when trying to connect`. This was confirmed against pg-pool's queue timer,
+the live pool configuration and database activity. The first failed read also caused
+`Promise.all` to reject while sibling SQL was still running.
+
+The follow-up limits background query dispatch to the available connections using a FIFO and
+waits for every started snapshot read to settle before releasing a failed unit. It retains the
+existing connection budget, actual connection timeout, separate HTTP pool, and leadership slot.
+It does not shorten the history required by other scanner metrics.
+
+For verification, six existing unleased queue entries were moved ahead by changing only their
+enqueue timestamps: TWTR/SIVB daily and ORCL/BITO/NVDA/IREN weekly. No candles, computed values,
+leases, attempts or configuration were edited. Their next normal-worker attempts exposed the
+same acquisition failure, so absence from scan results at that point was not counted as proof.
+Final sample results and remaining coverage must be recorded after the worker fix deploys.
+
+Worker verification: 42 focused admission, database-pool and snapshot-worker tests passed with
+no skips, including a disposable PostgreSQL 17 instance. The saturation regression reserves a
+leadership connection, shortens only the test pool's acquisition timer to 25 ms, and completes
+four 75 ms queries without a queued query entering pg-pool early. API queries remain available.
+The separate six-test PostgreSQL/CDP run passed; browser health statuses followed leadership
+through 200/503/200 with no runtime exceptions while background connections were occupied.
+Scanner TypeScript and scoped lint passed.
+
+All eight strategy Playwright cases passed again after the worker correction. Daily/weekly
+CDP fixtures each recorded five successful scanner responses and no console, runtime, HTTP or
+transport failures. Screenshots were inspected. Independent review found no actionable issues.
+These fixtures establish strategy UI behavior; the PostgreSQL tests establish query admission.

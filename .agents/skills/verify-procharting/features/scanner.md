@@ -461,6 +461,19 @@ The scanner service PostgreSQL API-pool regression uses `SCANNER_API_POOL_TEST_D
 
 ## Support snapshot recovery under write pressure
 
+For strategy rebuilds, check background query admission as well as HTTP isolation. With
+`DB_POOL_MAX=6`, HTTP owns two connections and background work owns four, including the leadership
+client. Slow history reads must queue in the background FIFO before pg-pool instead of failing its
+connection-acquisition timeout. Run the database-pool regressions against an empty disposable
+PostgreSQL database; verify permits recover after SQL failure and the leadership slot stays free.
+Snapshot-worker tests must keep a failed unit claimed until all sibling reads settle.
+
+After deployment, inspect actual `PSOK2@` readiness and queue errors, then compare daily/weekly
+marker timestamps to the published source. A row absent while its strategy is still pending is
+not proof of correct signal exclusion. Verify TWTR/SIVB only after their snapshots are ready.
+The eight strategy Playwright cases cover the UI and shared evaluator; they do not prove worker
+throughput or complete production coverage.
+
 Open `/scanner` directly or from the chart's `Screeners` button. For Auto Trend Lines,
 choose `Add filter` → `Distance to support/resistance (Auto Trend Lines) %`, select Side
 `Support`, and choose `Near line within 1%`. For S/R Vol, choose `Add filter` →

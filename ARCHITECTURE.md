@@ -71,7 +71,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    come from `services/scanner`; crypto rows come straight from Binance and Bybit. In the engine,
    triggers on `market_candles` queue snapshot refreshes, and leader-only workers refresh
    fundamentals and the symbol directory. No stock scan waits on a third party.
-   [scanner-engine.md](docs/architecture/scanner-engine.md),
+   [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md),
    [scanner-fields.md](docs/architecture/scanner-fields.md),
    [Community strategy signal parity, readiness, and scan-time freshness](docs/architecture/indicators.md#community-indicator-signals-and-strategies-in-the-scanner)
 5. **Backtests.** The chart's Strategy Lab runs ProScript in the browser. `/backtester` creates
@@ -114,7 +114,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [market-data-lake.md](docs/architecture/market-data-lake.md) | Lake schema and service, provider rules, daily/weekly/monthly keying, repair CLIs, data-quality service |
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
 | [quotes-and-symbols.md](docs/architecture/quotes-and-symbols.md) | Instruments, sessions and extended hours, snapshots, price flash, symbol search, market breadth |
-| [scanner-engine.md](docs/architecture/scanner-engine.md) | Scanner service, pools and leadership, shared snapshot reads, support diagnostics, refresh queue, sweeps, fundamentals, symbol directory |
+| [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md) | Scanner service, pools and leadership, shared snapshot reads, support diagnostics, refresh queue, sweeps, fundamentals, symbol directory |
 | [scanner-fields.md](docs/architecture/scanner-fields.md) | `/scanner` request path, paging, export, filter builder, field families, table views, presets |
 | [indicators.md](docs/architecture/indicators.md) | VWAP, MACD divergence, Supertrend, slope, Custom ProScript indicators, community signals, volume studies |
 | [support-resistance.md](docs/architecture/support-resistance.md) | Multi-timeframe SNR, S/R Vol zones, S/R Breaks, and their scanner filters |

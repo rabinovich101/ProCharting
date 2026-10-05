@@ -1429,8 +1429,8 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - [x] Confirm the old row-relative window and production deployment state.
 - [x] Review the shared scan clock and update architecture, feature map, and verification report.
 - [x] Run focused type checks and regression tests; review browser and DevTools evidence.
-- [ ] Commit, push, resolve conflicts, wait for CI and merge, and verify deployment.
-- [ ] Clean owned artifacts and branches; preserve textual proof.
+- [x] Commit, push, resolve conflicts, wait for CI and merge, and verify deployment (#587).
+- [x] Clean owned artifacts and branches; preserve textual proof.
 
 ## Checklist — scanner_audit agent
 
@@ -1447,12 +1447,13 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 ## Checklist — strategy_reference agent
 
 - [x] Check the deployed versions, readiness markers, and historical TWTR/SIVB matches.
-- [ ] Verify deployment and recomputation of both the signal parity and freshness corrections.
+- [x] Verify deployment and ready daily marker parity; identify the worker failure blocking full recomputation.
 
 ## Review
 
-- In progress. The previous parity change merged in #585, but its VM deployment failed before
-  rollout. Production still used legacy readiness and returned historical TWTR/SIVB events.
+- The previous parity change merged in #585, but its VM deployment failed before rollout. #587
+  deployed both fixes successfully. Ready daily markers agree with the published source; the
+  worker admission follow-up below records a separate failure discovered during the full rebuild.
 - The freshness correction measures the requested days from the scan clock. It adds no
   delisting blacklist or arbitrary quote-age cutoff; unchanged snapshots expire naturally.
 - Service regressions: 78/78. Shared signal assertions, general scanner assertions and 57 tests,
@@ -1522,3 +1523,48 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - PR #588 passed the image-build and admin-security jobs before synchronization with
   `main`. A concurrent scanner fix conflicted only in this task log; both task entries
   were retained. Final CI and merge status are reported in chat.
+
+# Scanner strategy rebuild worker admission (2026-10-05)
+
+## Checklist — primary agent
+
+- [x] Confirm #587 deployed and identify repeated production acquisition timeouts during recomputation.
+- [x] Document the pool admission contract and update the scanner verification map.
+- [x] Verify focused regressions, independent review, Playwright and DevTools.
+- [ ] Commit, push, resolve conflicts, wait for CI and merge, verify deployment and live samples.
+- [ ] Record remaining universe coverage honestly and clean owned artifacts and branches.
+
+## Checklist — scanner_audit agent
+
+- [x] Trace the six-connection budget, advisory lock, concurrent reads and early failure release.
+- [x] Add FIFO admission for background queries while retaining the reserved leadership slot.
+- [x] Await all spawned snapshot reads before releasing a failed unit.
+- [x] Test bounded dispatch, error recovery, pool isolation, and sibling-read settlement.
+
+## Checklist — browser_verification agent
+
+- [x] Review the admission and snapshot lifecycle changes independently.
+- [x] Run the eight strategy browser cases with DevTools diagnostics.
+- [x] Inspect evidence and remove owned screenshots, traces and build output.
+
+## Review
+
+- #587 deployed successfully at a147b8c1. Ready daily examples HIMS/GNRC/CWCO agree with the
+  published source, but full daily/weekly readiness remains incomplete.
+- The default six connections reserve two for HTTP and one for the worker leadership lock.
+  Four concurrent snapshot units each dispatch multiple reads into the remaining three slots.
+  Slow history reads hold those slots beyond pg-pool's ten-second acquisition timeout. Early
+  Promise.all rejection releases a failed unit while sibling SQL can still be running.
+- A bounded verification operation moved six existing unleased queue entries earlier by changing
+  only enqueued_at (TWTR/SIVB daily; ORCL/BITO/NVDA/IREN weekly). The normal worker retried them,
+  exposing the same acquisition failures. No leases, candles, metrics or configuration were edited.
+- Implementation and release checks are in progress. Text receipts remain under
+  .cache/verification/scanner-signal-freshness/.
+- Focused verification passes 42/42 with no skips, including disposable PostgreSQL queries that
+  wait beyond pg-pool's acquisition timeout and a reserved leadership connection. The separate
+  six-test PostgreSQL/CDP run passes; health returns 200/503/200 as leadership changes while
+  background connections are occupied, with no runtime exceptions. TypeScript and scoped lint pass.
+- Eight strategy Playwright cases pass. Daily/weekly CDP fixtures record five successful scanner
+  responses each with no console, runtime, HTTP or transport failures. Screenshots were inspected.
+  Independent review found no actionable issues. Browser fixtures establish UI parity, not live
+  worker throughput; real PostgreSQL tests separately establish admission under saturation.
