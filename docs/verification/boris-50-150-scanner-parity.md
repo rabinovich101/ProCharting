@@ -79,11 +79,14 @@ prove a real algorithm difference even though the sampled rows agree.
 Text captures, original source, sampled candles, and CDP evidence remain in the ignored
 `.cache/verification/boris-50-150/` directory. No environment or agent instruction files changed.
 
-## Limits that remain
+## Follow-up: signal freshness
 
-The signal window ends at each row's last daily candle, **not today's date**. This is why TWTR's
-2022 buy and SIVB's 2023 sell qualified in the live 30-day scans. This separate freshness behavior
-is unchanged by the calculation fix and should not be interpreted as a current market signal.
+The initial calculation fix retained the window ending at each row's last daily candle. This
+allowed TWTR's 2022 buy and SIVB's 2023 sell to qualify in the live 30-day scans. The follow-up
+[signal freshness correction](scanner-signal-freshness.md) anchors the window to the scan time
+for daily and weekly filters. That report records its separate tests and deployment baseline.
+
+## Limits that remain
 
 The scanner uses at most 1,500 bars. A chart using different history can initialize recursive ATR
 differently. Exact parity requires the same source, candles, and timeframe. Forming candles and

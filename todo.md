@@ -1422,6 +1422,50 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Live six-symbol daily sample (BITO, BMNR, ORCL, CRWV, TWTR, SIVB) agrees with original markers when candles end at each row's exact timestamp. This does not negate the reproduced counterexamples or prove full-universe parity. Existing last-N-days semantics use each row's date: stale TWTR/SIVB signals still qualify; that separate freshness behavior and 1,500-bar history limit are documented, not changed.
 - Independent review found no actionable issues in marker indexing, cache reads, atomic snapshot replacement, readiness generation, and sweep recovery. Detailed findings: `docs/verification/boris-50-150-scanner-parity.md`; local text/source/candle/CDP evidence: `.cache/verification/boris-50-150/`. AGENTS.md and environment files unchanged.
 
+# Scanner strategy signal freshness (2026-10-05)
+
+## Checklist — primary agent
+
+- [x] Confirm the old row-relative window and production deployment state.
+- [x] Review the shared scan clock and update architecture, feature map, and verification report.
+- [x] Run focused type checks and regression tests; review browser and DevTools evidence.
+- [ ] Commit, push, resolve conflicts, wait for CI and merge, and verify deployment.
+- [ ] Clean owned artifacts and branches; preserve textual proof.
+
+## Checklist — scanner_audit agent
+
+- [x] Trace filtering and cache paths across core, scanner service, and app executor.
+- [x] Anchor daily and weekly signal windows to one trusted timestamp per scan.
+- [x] Test boundaries, invalid/future timestamps, inactive stocks, and cached-row expiration.
+
+## Checklist — browser_verification agent
+
+- [x] Extend strategy fixtures with recent and historical events using the real evaluator.
+- [x] Run daily/weekly Strategies flows and saved-screen expiration in Playwright.
+- [x] Inspect screenshots and DevTools, retain text proof, and remove owned artifacts.
+
+## Checklist — strategy_reference agent
+
+- [x] Check the deployed versions, readiness markers, and historical TWTR/SIVB matches.
+- [ ] Verify deployment and recomputation of both the signal parity and freshness corrections.
+
+## Review
+
+- In progress. The previous parity change merged in #585, but its VM deployment failed before
+  rollout. Production still used legacy readiness and returned historical TWTR/SIVB events.
+- The freshness correction measures the requested days from the scan clock. It adds no
+  delisting blacklist or arbitrary quote-age cutoff; unchanged snapshots expire naturally.
+- Service regressions: 78/78. Shared signal assertions, general scanner assertions and 57 tests,
+  export 18/18, MCP 11/11, scanner/core/app TypeScript and scoped lint pass. Exact boundary tests
+  preserve inclusive elapsed-day semantics and reject a signal one millisecond later while
+  reusing the same cached snapshot rows. Independent review found no actionable issues.
+- Eight Playwright strategy cases pass, including daily/weekly real-evaluator fixture flows,
+  30/45-day windows and saved-screen expiration. CDP shows no errors; four screenshots and two
+  traces were inspected. Auth, stored markers and account storage are fixtures, not live proof.
+- Report: `docs/verification/scanner-signal-freshness.md`. Text proof remains in
+  `.cache/verification/scanner-signal-freshness/`; owned raw browser/build outputs were removed,
+  port 3100 is free and app tsconfig is unchanged. AGENTS.md and environment files were untouched.
+
 # Make Docker font builds deterministic (2026-10-05)
 
 ## Main agent checklist
@@ -1431,7 +1475,7 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - [x] Document the font source and update the architecture index and feature map.
 - [x] Verify the production build, browser font loading, and DevTools diagnostics.
 - [x] Review the patch, prepare the commit, and clean verification artifacts.
-- [ ] Push and confirm merge; report the final status in chat.
+- [x] Push the reviewed fix as PR #588; report the final CI and merge status in chat.
 
 ## Build diagnosis agent checklist
 
@@ -1475,3 +1519,6 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Independent review found no actionable issues in the code, font binaries, licenses,
   or verification evidence. Screenshots, the temporary font conversion environment, and
   verification container/image tags were removed; textual proof remains.
+- PR #588 passed the image-build and admin-security jobs before synchronization with
+  `main`. A concurrent scanner fix conflicted only in this task log; both task entries
+  were retained. Final CI and merge status are reported in chat.

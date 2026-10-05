@@ -25,6 +25,7 @@ import { clearVolumeZoneSettingsCache } from '../src/volume-zone-settings.ts';
 import { config } from '../src/config.ts';
 
 const OPTIONS = {
+  now: () => 1_700_000_000_000,
   venue: 'stocks' as const,
   maintainedIntervals: ['1d', '1h'],
   fundamentalsStaleMs: 15 * 60_000,
@@ -1520,6 +1521,55 @@ const proscriptQuery = (timeframe: '1D' | '1W') =>
       },
     ],
   });
+
+for (const timeframe of ['1D', '1W'] as const) {
+  test(`${timeframe} strategy signals expire at scan time even when cached rows do not change`, async () => {
+    publishStudy();
+    const day = 86_400_000;
+    let scanTime = Date.UTC(2026, 9, 5, 12);
+    let clockReads = 0;
+    const options = {
+      ...OPTIONS,
+      maintainedIntervals: ['1d', '1w'],
+      now: () => {
+        clockReads += 1;
+        return scanTime;
+      },
+    };
+    state.baseRows = [
+      baseRow('ACTIVE', { as_of: scanTime }),
+      baseRow('INACTIVE', { as_of: scanTime - 400 * day }),
+    ];
+    const signalColumn = scannerProScriptSignalColumn('buy', INDICATOR_ID, SOURCE_HASH);
+    const technicals = {
+      ACTIVE: { [READY_COLUMN]: 1, [signalColumn]: scanTime - 30 * day },
+      INACTIVE: { [READY_COLUMN]: 1, [signalColumn]: scanTime - 400 * day },
+    };
+    if (timeframe === '1D') state.technicals = technicals;
+    else state.technicalsByInterval['1w'] = technicals;
+
+    const initial = await runScan(fakeDb(state), proscriptQuery(timeframe), options);
+    assert.deepEqual(initial.rows.map((row) => row.symbol), ['ACTIVE']);
+    assert.equal(initial.coverage.localSeries.complete, true);
+    assert.equal(clockReads, 1, 'every row in one request must use the same captured clock');
+    assert.equal(state.baseLoads, 1);
+
+    scanTime += 1;
+    const expired = await runScan(fakeDb(state), proscriptQuery(timeframe), {
+      ...options,
+      strict: true,
+    });
+    assert.equal(expired.total, 0, 'elapsed time must expire a signal without a snapshot refresh');
+    assert.equal(expired.coverage.localSeries.complete, true);
+    assert.equal(clockReads, 2, 'each new request captures a fresh clock exactly once');
+    assert.equal(state.baseLoads, 1, 'unchanged base rows can remain cached across expiration');
+    assert.equal(
+      state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+      false,
+      'time-based expiration does not require a signal recalculation',
+    );
+  });
+}
 
 test('legacy study signals stay unavailable and trigger a sweep until recalculated', async () => {
   publishStudy();

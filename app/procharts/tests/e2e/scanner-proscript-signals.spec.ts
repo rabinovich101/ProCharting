@@ -1,11 +1,16 @@
 import { createHash } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_PROSCRIPT_SOURCE_HASH_LENGTH,
+  matchesScannerFieldFilter,
+  scannerProScriptReadyColumn,
+  scannerProScriptSignalColumn,
   type ScannerFieldFilter,
+  type ScannerRow,
 } from '../../lib/scanner';
 import { signInAsTestUser } from './support/session';
 
@@ -381,3 +386,228 @@ test('drops a saved chip whose study no longer draws a buy or sell marker', asyn
   await expect(appliedChips(page)).toHaveText([SURVIVING_CHIP]);
   await expect.poll(() => submitted.at(-1)?.map((filter) => filter.field)).toEqual(['price']);
 });
+
+const DAY_MS = 86_400_000;
+const FRESHNESS_SCAN_TIME = Date.UTC(2026, 9, 5, 12);
+
+/** Mocked snapshot timestamps; the route below uses the real field evaluator. */
+const makeSignalRow = (
+  symbol: string,
+  name: string,
+  asOf: number,
+  dailyBuyTime: number,
+  weeklyBuyTime: number,
+): ScannerRow => ({
+  id: `STOCK:${symbol}`,
+  symbol,
+  name,
+  assetGroup: 'stocks',
+  venue: 'stocks',
+  market: 'NASDAQ',
+  currency: 'USD',
+  price: 100,
+  change: 1,
+  changePercent: 1,
+  high: 102,
+  low: 98,
+  volume: 1_000_000,
+  quoteVolume: 100_000_000,
+  asOf,
+  technicals: {
+    [scannerProScriptReadyColumn(STUDY_ID, sourceHash(STUDY_SOURCE), '1D')]: 1,
+    [scannerProScriptReadyColumn(STUDY_ID, sourceHash(STUDY_SOURCE), '1W')]: 1,
+    [scannerProScriptSignalColumn('buy', STUDY_ID, sourceHash(STUDY_SOURCE), '1D')]: dailyBuyTime,
+    [scannerProScriptSignalColumn('buy', STUDY_ID, sourceHash(STUDY_SOURCE), '1W')]: weeklyBuyTime,
+  },
+});
+
+for (const timeframe of ['1D', '1W'] as const) {
+  test(`strategy ${timeframe} signal windows use the current scan date after saving and reopening`, async ({
+    page,
+  }, testInfo) => {
+    await installMocks(page);
+    await mockIndicatorLibrary(page, [STUDY]);
+    // Account requests are fixtures; saving and reopening proves local persistence only.
+    await page.route('**/rest/v1/scanner_presets**', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+    );
+    let scanTime = FRESHNESS_SCAN_TIME;
+    const signalRows = [
+      makeSignalRow(
+        'TWTR',
+        'Twitter Inc.',
+        Date.UTC(2022, 9, 27),
+        Date.UTC(2022, 9, 25),
+        Date.UTC(2022, 9, 24),
+      ),
+      makeSignalRow(
+        'SIVB',
+        'SVB Financial Group',
+        Date.UTC(2023, 2, 9),
+        Date.UTC(2023, 2, 7),
+        Date.UTC(2023, 2, 6),
+      ),
+      makeSignalRow(
+        'AAPL',
+        'Apple Inc.',
+        scanTime - DAY_MS,
+        scanTime - 5 * DAY_MS,
+        scanTime - 7 * DAY_MS,
+      ),
+      makeSignalRow(
+        'MSFT',
+        'Microsoft Corporation',
+        scanTime - DAY_MS,
+        scanTime - 40 * DAY_MS,
+        scanTime - 42 * DAY_MS,
+      ),
+    ];
+    const scans: Array<{ scanTime: number; filters: ScannerFieldFilter[]; symbols: string[] }> = [];
+    await page.route(
+      (url) => url.pathname === '/api/scanner',
+      async (route) => {
+        const filters = JSON.parse(
+          new URL(route.request().url()).searchParams.get('filters') ?? '[]',
+        ) as ScannerFieldFilter[];
+        const matchingRows = signalRows.filter((row) =>
+          filters.every((filter) => matchesScannerFieldFilter(row, filter, scanTime)),
+        );
+        scans.push({ scanTime, filters, symbols: matchingRows.map((row) => row.symbol) });
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            rows: matchingRows,
+            total: matchingRows.length,
+            offset: 0,
+            limit: 100,
+            updatedAt: scanTime,
+            warnings: [],
+          }),
+        });
+      },
+    );
+    const diagnostics = {
+      runtimeExceptions: [] as string[],
+      consoleErrors: [] as string[],
+      httpFailures: [] as Array<{ path: string; status: number }>,
+      requestFailures: [] as Array<{ error: string; canceled: boolean }>,
+      scannerResponses: [] as number[],
+    };
+    const devtools = await page.context().newCDPSession(page);
+    devtools.on('Runtime.exceptionThrown', (event) =>
+      diagnostics.runtimeExceptions.push(
+        event.exceptionDetails.exception?.description ?? event.exceptionDetails.text,
+      ),
+    );
+    devtools.on('Runtime.consoleAPICalled', (event) => {
+      if (event.type === 'error')
+        diagnostics.consoleErrors.push(
+          event.args.map((argument) => argument.value ?? argument.description ?? '').join(' '),
+        );
+    });
+    devtools.on('Network.responseReceived', (event) => {
+      const path = new URL(event.response.url).pathname;
+      if (path === '/api/scanner') diagnostics.scannerResponses.push(event.response.status);
+      if (event.response.status >= 400)
+        diagnostics.httpFailures.push({ path, status: event.response.status });
+    });
+    devtools.on('Network.loadingFailed', (event) =>
+      diagnostics.requestFailures.push({
+        error: event.errorText,
+        canceled: event.canceled === true,
+      }),
+    );
+    await devtools.send('Runtime.enable');
+    await devtools.send('Network.enable');
+    try {
+      await page.goto('/scanner');
+      await expect(page.getByText('Twitter Inc.', { exact: true })).toBeVisible();
+      await expect(page.getByText('SVB Financial Group', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Strategies', exact: true }).click();
+      await page
+        .getByRole('dialog', { name: 'Strategies' })
+        .getByRole('button', { name: STUDY_TITLE, exact: true })
+        .click();
+      const editor = page.getByRole('dialog', { name: FILTER_DIALOG });
+      await editor
+        .getByRole('combobox', { name: `${FILTER_NAME} timeframe` })
+        .selectOption(timeframe);
+      await expect(editor.getByRole('textbox', { name: 'Days since the signal' })).toHaveValue(
+        '30',
+      );
+      await editor.getByRole('button', { name: 'Apply' }).click();
+      await expect(page.getByText('Apple Inc.', { exact: true })).toBeVisible();
+      for (const name of ['Twitter Inc.', 'SVB Financial Group', 'Microsoft Corporation']) {
+        await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+      }
+      await expect.poll(() => scans.at(-1)?.symbols).toEqual(['AAPL']);
+      await expect
+        .poll(() => scans.at(-1)?.filters[0])
+        .toMatchObject({
+          timeframe,
+          withinDays: '30',
+          indicatorHash: sourceHash(STUDY_SOURCE),
+        });
+      await page.screenshot({ path: testInfo.outputPath('freshness-30-days.png'), fullPage: true });
+
+      await appliedChips(page).click();
+      await editor.getByRole('textbox', { name: 'Days since the signal' }).fill('45');
+      await editor.getByRole('button', { name: 'Apply' }).click();
+      await expect(page.getByText('Microsoft Corporation', { exact: true })).toBeVisible();
+      await expect.poll(() => scans.at(-1)?.symbols).toEqual(['AAPL', 'MSFT']);
+      const presetName = `Boris recent ${timeframe}`;
+      await page.getByRole('textbox', { name: 'Preset name' }).fill(presetName);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('status')).toContainText('Preset saved');
+
+      // Neither the saved screen nor an inactive stock's asOf may freeze the signal-age clock.
+      scanTime += 31 * DAY_MS;
+      await page.reload();
+      await page
+        .getByRole('combobox', { name: 'Saved scanner presets' })
+        .selectOption({ label: presetName });
+      await expect(appliedChips(page)).toHaveText([
+        `${STUDY_TITLE} ${timeframe} · Buy signal · last 45 days`,
+      ]);
+      await expect(page.getByText('Apple Inc.', { exact: true })).toBeVisible();
+      for (const name of ['Twitter Inc.', 'SVB Financial Group', 'Microsoft Corporation']) {
+        await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+      }
+      await expect.poll(() => scans.at(-1)?.symbols).toEqual(['AAPL']);
+      await expect
+        .poll(() => scans.at(-1)?.filters[0])
+        .toMatchObject({ timeframe, withinDays: '45' });
+      expect(scans.at(-1)?.scanTime).toBe(FRESHNESS_SCAN_TIME + 31 * DAY_MS);
+      expect(diagnostics.runtimeExceptions).toEqual([]);
+      expect(diagnostics.consoleErrors).toEqual([]);
+      expect(diagnostics.httpFailures).toEqual([]);
+      expect(diagnostics.scannerResponses.length).toBeGreaterThan(0);
+      expect(diagnostics.scannerResponses.every((status) => status === 200)).toBe(true);
+      await page.screenshot({
+        path: testInfo.outputPath('freshness-reopened.png'),
+        fullPage: true,
+      });
+    } finally {
+      await writeFile(
+        testInfo.outputPath('freshness-proof.json'),
+        JSON.stringify(
+          {
+            timeframe,
+            sourceHash: sourceHash(STUDY_SOURCE),
+            scans,
+            diagnostics,
+            status: testInfo.status,
+          },
+          null,
+          2,
+        ),
+      );
+      await writeFile(
+        testInfo.outputPath('freshness.aria.txt'),
+        await page.locator('body').ariaSnapshot(),
+      );
+      await devtools.detach();
+    }
+  });
+}

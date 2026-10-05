@@ -73,7 +73,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    fundamentals and the symbol directory. No stock scan waits on a third party.
    [scanner-engine.md](docs/architecture/scanner-engine.md),
    [scanner-fields.md](docs/architecture/scanner-fields.md),
-   [Community strategy signal parity and readiness](docs/architecture/indicators.md#community-indicator-signals-and-strategies-in-the-scanner)
+   [Community strategy signal parity, readiness, and scan-time freshness](docs/architecture/indicators.md#community-indicator-signals-and-strategies-in-the-scanner)
 5. **Backtests.** The chart's Strategy Lab runs ProScript in the browser. `/backtester` creates
    durable runs that `services/market-data` executes.
    [strategy-lab.md](docs/architecture/strategy-lab.md)
