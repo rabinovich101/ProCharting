@@ -212,7 +212,7 @@ study id rides on the filter because `ScannerFilterField` is a compile-time unio
 - Registry, not refine, because refine favours liquid names, where such setups rarely fire.
   `public.scanner_proscript_signals` (migration 035) lists the studies `runScan` registered
   (`services/scanner/src/proscript-signals.ts`); the refresh worker writes their keys to
-  `scanner_metrics.values`, with `PSOK@` on every completed series. Bounds mirror the auto trend
+  `scanner_metrics.values`, with `PSOK2@` on every completed series. Bounds mirror the auto trend
   line registry (seven-day idle TTL, claim-based sweep), but `SCANNER_PROSCRIPT_MAX_SETS` is 8, not
   4, because a study costs about a seventh of a trend-line geometry. No `SCANNER_ALGO_VERSION`
   bump: the sweep re-queues from `scanner_metrics` with no `algo_version` predicate.
@@ -222,15 +222,29 @@ study id rides on the filter because `ScannerFilterField` is a compile-time unio
   shape only: it is pure and shared with `services/scanner`, so it cannot ask whether a row exists.
 - Keys carry a source-hash prefix (`lib/sharedIndicators.ts`); registration rewrites the hash and
   clears `swept_at`, so an edited study reads as calculating until it is recomputed.
-- `triangle_up` is buy, `triangle_down` sell; same-side markers merge to the latest.
-  `compareValues` returns `0` for non-finite operands, so warm-up can fire phantom crossovers; each
-  study runs twice, seven bars apart, keeping only agreed bars. That tests the signal, not the
-  study, so it works for any script without knowing its lookbacks.
+- `triangle_up` is buy, `triangle_down` sell; same-side markers merge to the latest. The worker
+  runs the published source once on its latest 1,500 bars with the chart's indicator runtime.
+  It preserves every emitted marker, including the source's own warm-up behavior. Dropping bars
+  and intersecting a second run changes SMA readiness and recursive ATR seeds, rejecting valid
+  signals. Matching a chart therefore requires the same source, candle history, and timeframe;
+  a longer chart history can produce different recursive indicator values.
+- `PSOK2@` versions signal calculation separately from the source hash. Legacy `PSOK@` rows stay
+  pending until the existing missing-readiness sweep recomputes the requested study/interval.
+  This avoids rebuilding unrelated metric families. The normal sweep retry can defer a repeat
+  claim for up to five minutes; `/coverage` counts legacy readiness as missing.
 - 1D and 1W only (`SCANNER_PROSCRIPT_SIGNAL_TIMEFRAMES`) rather than intervals that match nobody: a
   50/150 average study needs about 15 years of monthly bars. `/coverage` reports `indicatorSignals`.
 - `features/scanner/lib/scanner-strategies.ts` offers only studies that can fire. `applyPreset`
   (`ScannerClient.tsx`) must read `signalIndicatorsRef`, not its closure, or a preset picked
   mid-load keeps a deleted study's chip.
+
+The published `Boris Roitbreg 50/150` study is authored in Python and stored as ProScript. Its buy
+state requires SMA50 >= SMA150, SMA150 > its 30-bar SMA, highest close over 15 bars >= 1.3 times
+the lowest low over 40 bars, ATR20 / ATR100 <= 0.9, and close >= SMA150. A buy marker occurs when
+that conjunction crosses from false to true; a sell marker occurs when close crosses below
+0.9 times SMA150. These are independent indicator events, not a position ledger. A recent buy
+does not establish that the setup still holds or that a later sell has not occurred. Signal age
+uses the row's last daily bar, so stale or inactive symbols can match old calendar dates.
 
 ## Volume footprint, session volume profile and TPO
 

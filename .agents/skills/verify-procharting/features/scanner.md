@@ -176,6 +176,7 @@ a `triangle_up` (buy) or `triangle_down` (sell) `plotshape` marker. Plot-only sc
 - **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner-proscript-signals.spec.ts --trace on`.
   The suite mocks `/api/indicators` with two strategies and one plot-only study and returns empty
   scan rows; it proves the list, the request payload and chip repair, not live signal values.
+  The Boris fixture is the published source with fingerprint `f18a3415af9b`.
 - **Add filter:** the `Strategies · Stocks` group lists `Boris Roitbreg 50/150` and
   `Community momentum`, not `EMA ribbon`. A title search and the word `strategy` reach the rows.
   A row opens the dialog `Strategy signal filter` with `Community strategy` set to that row.
@@ -185,11 +186,21 @@ a `triangle_up` (buy) or `triangle_down` (sell) `plotshape` marker. Plot-only sc
   `Boris Roitbreg 50/150 1W · Sell signal · last 45 days`, the `/api/scanner` `filters` payload with
   the id, the 12-character source hash and `withinDays: "45"`, and the check on the applied row.
 - **States:** a 503 from `/api/indicators` shows `Community strategies are unavailable. Reload the
-  page to try again.`; a search with no match shows `No strategies match your search.`
+page to try again.`; a search with no match shows `No strategies match your search.`
 - **Saved screens:** a chip whose study was deleted, or rewritten to plot only, is dropped and the
   other filters stay; an edited study's chip gets the new hash.
-- **Service:** `services/scanner/tests/proscript-signals.test.mts` covers the marker contract
-  (`scannerProScriptSignalOfShape`, now in `packages/scanner-core`) and the precomputed values.
+- **Service:** `services/scanner/tests/proscript-signals.test.mts` covers the marker contract,
+  published Boris buy/sell events, ATR history sensitivity, and parity with one indicator run
+  on the same 1,500-bar window. No second shifted run may suppress an emitted marker.
+  `app/procharts/tests/scanner-proscript-signals.test.mts`, `services/scanner/tests/scan.test.mts`,
+  and `services/scanner/tests/proscript-signals-postgres.test.mts` cover readiness migration:
+  legacy `PSOK@` values cannot answer a scan; `PSOK2@` becomes ready after recomputation.
+- **Live comparison:** fetch the published source and daily/weekly candles ending at the
+  scanner row's `asOf`; compare its latest `triangle_up` / `triangle_down` timestamps with the
+  row's `PSSB@` / `PSSS@` values. Use the same 1,500-bar cap. Check coverage separately: matching
+  a few symbols does not establish universe-wide correctness. A buy means an event within the
+  requested calendar window, not a currently true setup or an open position. The window ends
+  at each row's last daily candle, so stale symbols need a separate freshness check.
 - **Theme and width:** check the control and panel in dark and light and at 390px; the gallery
   reference is `design/gallery/components/scanner-filter-builder.html#strategies`.
 

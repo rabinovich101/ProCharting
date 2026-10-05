@@ -946,13 +946,16 @@ export const scannerProScriptSignalColumn = (
  * Written for every series the worker completes, including one with too little history to produce
  * a signal at all. Guarding it behind a history test is the defect the Auto Trend Lines shipped:
  * one thin stock with no marker holds the whole universe at "still calculating" for good.
+ *
+ * Generation 2 reads the published study's markers without the shifted-history intersection.
+ * Older readiness markers trigger the existing study sweep before their signals can be read.
  */
 export const scannerProScriptReadyColumn = (
   indicatorId: string,
   sourceHash: string,
   timeframe?: string,
 ): string =>
-  `PSOK@${scannerProScriptSignature(indicatorId, sourceHash)}${indicatorTimeframeSuffix(timeframe)}`;
+  `PSOK2@${scannerProScriptSignature(indicatorId, sourceHash)}${indicatorTimeframeSuffix(timeframe)}`;
 
 /**
  * The TradingView scan column serving a Change % filter on a non-default timeframe

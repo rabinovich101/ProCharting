@@ -8,6 +8,8 @@ import {
   scannerTrendlineOptionsSuffix,
   scannerCandlestickPatternColumn,
   scannerCandlestickReadyColumn,
+  scannerProScriptReadyColumn,
+  scannerProScriptSignalColumn,
   scannerTrendlineSnapshotValues,
   type ScannerQuery,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -1496,7 +1498,7 @@ test('a weekly row without the marker is still waiting, and still asks for a swe
 /** A published study, as the registry joined to `proscript_indicators` hands it back. */
 const INDICATOR_ID = '11111111-2222-3333-4444-555555555555';
 const SOURCE_HASH = 'abcdef012345';
-const READY_COLUMN = `PSOK@${INDICATOR_ID}:${SOURCE_HASH}`;
+const READY_COLUMN = scannerProScriptReadyColumn(INDICATOR_ID, SOURCE_HASH);
 
 const publishStudy = () => {
   state.proscriptRegistry = [
@@ -1518,6 +1520,41 @@ const proscriptQuery = (timeframe: '1D' | '1W') =>
       },
     ],
   });
+
+test('legacy study signals stay unavailable and trigger a sweep until recalculated', async () => {
+  publishStudy();
+  const signalColumn = scannerProScriptSignalColumn('buy', INDICATOR_ID, SOURCE_HASH);
+  const signalTime = Number(state.baseRows[0].as_of);
+  const legacyValues = {
+    [`PSOK@${INDICATOR_ID}:${SOURCE_HASH}`]: 1,
+    [signalColumn]: signalTime,
+  };
+  state.technicals = { AAPL: legacyValues, MSFT: legacyValues };
+
+  const pending = await runScan(fakeDb(state), proscriptQuery('1D'), OPTIONS);
+  assert.equal(pending.total, 0);
+  assert.equal(pending.coverage.localSeries.complete, false);
+  assert.equal(pending.coverage.localSeries.evaluated, 0);
+  assert.ok(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+    'old readiness must request the study sweep even when its source hash did not change',
+  );
+  await assert.rejects(
+    () => runScan(fakeDb(state), proscriptQuery('1D'), { ...OPTIONS, strict: true }),
+    ScanUnavailableError,
+  );
+
+  state.technicals = {
+    AAPL: { [READY_COLUMN]: 1, [signalColumn]: signalTime },
+    MSFT: { [READY_COLUMN]: 1 },
+  };
+  advanceSnapshot(state, '2026-01-01T00:01:00.000Z');
+  const refreshed = await runScan(fakeDb(state), proscriptQuery('1D'), OPTIONS);
+  assert.equal(refreshed.total, 1);
+  assert.equal(refreshed.rows[0].symbol, 'AAPL');
+  assert.equal(refreshed.coverage.localSeries.complete, true);
+  assert.equal(refreshed.coverage.localSeries.evaluated, 2);
+});
 
 test('a study on a symbol with no weekly series is disclosed, not counted as pending', async () => {
   publishStudy();

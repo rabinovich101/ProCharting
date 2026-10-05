@@ -166,6 +166,21 @@ assert.equal(
   'without the ready marker the row has not been run, and must not answer either way',
 );
 assert.equal(matchesScannerFieldFilter(ready('1D'), chip()), false, 'ready but never fired is a no');
+for (const timeframe of ['1D', '1W'] as const) {
+  const suffix = timeframe === '1D' ? '' : '|1W';
+  assert.equal(scannerProScriptReadyColumn(ID, HASH, timeframe), `PSOK2@${ID}:${HASH}${suffix}`);
+  assert.equal(
+    matchesScannerFieldFilter(
+      row({
+        [`PSOK@${ID}:${HASH}${suffix}`]: 1,
+        [scannerProScriptSignalColumn('buy', ID, HASH, timeframe)]: AS_OF,
+      }),
+      chip({ timeframe }),
+    ),
+    false,
+    'a signal computed with the old history intersection must be rebuilt before matching',
+  );
+}
 assert.equal(
   matchesScannerFieldFilter(firedAt(AS_OF, 'buy'), chip({ value: 'sell' })),
   false,

@@ -15,6 +15,9 @@
  * market is no symbol at all: the filter reading it is shipped, valid, and silently matches
  * nobody. The bump is what asks the worker to enrich every row, and listing the previous version
  * as compatible is what keeps the universe answering from the old rows while it does.
+ *
+ * Registered study calculations can instead version their readiness keys. Their per-study sweep
+ * rebuilds missing generations before those signals are served, without a global snapshot rebuild.
  */
 export const SCANNER_ALGO_VERSION = 'scanner-v13';
 

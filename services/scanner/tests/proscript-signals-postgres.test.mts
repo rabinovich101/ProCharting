@@ -4,6 +4,11 @@ import { test } from 'node:test';
 import pg from 'pg';
 
 import {
+  scannerProScriptReadyColumn,
+  scannerProScriptSignalColumn,
+} from '../../../packages/scanner-core/src/index.ts';
+
+import {
   claimProScriptSweep,
   clearProScriptSignalSettingsCache,
   loadProScriptSignalSets,
@@ -151,13 +156,28 @@ test('PostgreSQL binds a registered study to the published one and lets go when 
     // Coverage counts the rows a scan cannot see, which is the only evidence a sweep fell short.
     await db.query(
       `insert into public.scanner_metrics (venue, symbol, interval, values) values
-        ('stocks','AAA','1d', $1::jsonb), ('stocks','BBB','1d', '{}'::jsonb)`,
-      [JSON.stringify({ [`PSOK@${STUDY}:${editedHash}`]: 1 })],
+      ('stocks','AAA','1d', $1::jsonb), ('stocks','BBB','1d', $2::jsonb)`,
+      [
+        JSON.stringify({ [scannerProScriptReadyColumn(STUDY, editedHash)]: 1 }),
+        JSON.stringify({
+          [`PSOK@${STUDY}:${editedHash}`]: 1,
+          [scannerProScriptSignalColumn('buy', STUDY, editedHash)]: Date.now(),
+        }),
+      ],
     );
     const coverage = await selectProScriptSweepCoverage(db, 'stocks');
     assert.deepEqual(
       coverage.map((row) => [row.indicatorId, row.title, row.readable, row.symbols, row.missing]),
       [[STUDY, 'A', true, 2, 1]],
+    );
+    await db.query(`update public.scanner_metrics set values = $1::jsonb where symbol = 'BBB'`, [
+      JSON.stringify({ [scannerProScriptReadyColumn(STUDY, editedHash)]: 1 }),
+    ]);
+    const refreshedCoverage = await selectProScriptSweepCoverage(db, 'stocks');
+    assert.equal(
+      refreshedCoverage[0].missing,
+      0,
+      'only the current generation completes coverage',
     );
 
     // Past the cap the least recently used study goes, and the one just registered stays.

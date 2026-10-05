@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  runProScriptIndicator,
+  type StrategyCandle,
+} from '../../../packages/proscript/src/index.ts';
+
+import {
   PROSCRIPT_SIGNAL_WINDOW_BARS,
   scannerProScriptSignalOfShape,
   scannerProScriptSignalSnapshotValues,
@@ -58,6 +63,20 @@ const series = (bars: number, breakAt = bars - 5) =>
       open: close,
       high: close * 1.005,
       low: close * 0.995,
+      close,
+      volume: 1_000,
+    };
+  });
+
+/** Constant closes followed by a 40% breakout, with a two-point daily range. */
+const buildBreakoutSeries = (bars: number, breakoutAt: number): StrategyCandle[] =>
+  Array.from({ length: bars }, (_, index) => {
+    const close = index < breakoutAt ? 100 : 140;
+    return {
+      time: Date.UTC(2020, 0, 1) + index * DAY,
+      open: close,
+      high: close + 1,
+      low: close - 1,
       close,
       volume: 1_000,
     };
@@ -122,20 +141,73 @@ test('each study writes under its own key, and an edit writes under a different 
   );
 });
 
-test('a signal keeps its calendar day however much history is handed to the study', () => {
-  // The warm-up artifact this guards: `compareValues` returns a finite 0 for a non-finite operand,
-  // so a condition built on averages that have not filled yet is false-but-finite, and
-  // `crossover(state, 0.5)` fires at a fixed offset from the START of the array it is given --
-  // a different calendar day for every window. Only bars two differently-started passes agree on
-  // are kept, so what survives is a real flip rather than the array's own beginning.
-  const full = series(600);
-  const answers = new Set<number | undefined>();
-  for (const drop of [0, 1, 3, 11, 40]) {
-    const values = scannerProScriptSignalSnapshotValues(full.slice(drop), [set()]);
-    answers.add(values[scannerProScriptSignalColumn('sell', ID, HASH)]);
-  }
-  assert.equal(answers.size, 1, `the sell day moved with the window start: ${[...answers]}`);
-  assert.ok([...answers][0] !== undefined);
+test('a real Roitberg buy after warm-up is not suppressed by a shifted history', () => {
+  const candles = buildBreakoutSeries(230, 180).map((candle, index) =>
+    index < 140 ? { ...candle, high: 120, low: 80 } : candle,
+  );
+  // At 179 the slope and pole gates are false. At 180 SMA50=100.8, SMA150=100.2667,
+  // its 30-bar average=100.0089, pole=140/99, and ATR20/ATR100=0.3117: all gates pass.
+  assert.deepEqual(runProScriptIndicator(ROITBERG, candles).shapes[0].indexes, [180]);
+  const values = scannerProScriptSignalSnapshotValues(candles, [set()]);
+  assert.equal(values[scannerProScriptSignalColumn('buy', ID, HASH)], candles[180].time);
+});
+
+test('Roitberg ATR seeds do not discard buys after both histories have warmed up', () => {
+  const candles = buildBreakoutSeries(260, 200).map((candle, index) =>
+    index < 7 ? { ...candle, high: 200 } : candle,
+  );
+  // The original ATR ratio is 0.8066 at the breakout. Dropping the first seven bars changes
+  // Wilder's seed and gives 1.6527 on the same day, even though both histories are warmed up.
+  assert.deepEqual(runProScriptIndicator(ROITBERG, candles).shapes[0].indexes, [200]);
+  const values = scannerProScriptSignalSnapshotValues(candles, [set()]);
+  assert.equal(values[scannerProScriptSignalColumn('buy', ID, HASH)], candles[200].time);
+});
+
+test('the scanner preserves the published first fully initialized Roitberg buy', () => {
+  const candles = buildBreakoutSeries(220, 178).map((candle, index) =>
+    index < 140 ? { ...candle, high: 120, low: 80 } : candle,
+  );
+  // The published conjunction becomes true when SMA(SMA150,30) first exists. Its crossover
+  // is a chart marker, so the scanner must preserve it instead of imposing another warm-up.
+  assert.deepEqual(runProScriptIndicator(ROITBERG, candles).shapes[0].indexes, [178]);
+  const values = scannerProScriptSignalSnapshotValues(candles, [set()]);
+  assert.equal(values[scannerProScriptSignalColumn('buy', ID, HASH)], candles[178].time);
+});
+
+test('a Roitberg sell is preserved while a shifted SMA would still be warming up', () => {
+  const candles = buildBreakoutSeries(180, 180).map((candle, index) =>
+    index < 151 ? candle : { ...candle, open: 80, high: 81, low: 79, close: 80 },
+  );
+  // The prior close is 100 >= 90 and the breakdown close is 80 < 99.8667 * 0.9.
+  assert.deepEqual(runProScriptIndicator(ROITBERG, candles).shapes[1].indexes, [151]);
+  const values = scannerProScriptSignalSnapshotValues(candles, [set()]);
+  assert.equal(values[scannerProScriptSignalColumn('sell', ID, HASH)], candles[151].time);
+});
+
+test('a short history can fire a published marker without a scanner-only minimum', () => {
+  const source = `indicator "Short history"
+buy = crossover(close, 120)
+plotshape buy triangle_up below`;
+  const candles = buildBreakoutSeries(2, 1);
+  const values = scannerProScriptSignalSnapshotValues(candles, [set(HASH, source)]);
+  assert.equal(values[scannerProScriptReadyColumn(ID, HASH)], 1);
+  assert.equal(values[scannerProScriptSignalColumn('buy', ID, HASH)], candles[1].time);
+});
+
+test('several markers on the same side retain the latest time regardless of declaration order', () => {
+  const source = `indicator "Several markers"
+first = (close == 100)
+second = (close == 140)
+other = (close > 0)
+plotshape first triangle_up below
+plotshape second triangle_up below
+plotshape other cross above`;
+  const candles = buildBreakoutSeries(5, 5).map((candle, index) =>
+    index % 2 === 0 ? candle : { ...candle, open: 140, high: 141, low: 139, close: 140 },
+  );
+  const values = scannerProScriptSignalSnapshotValues(candles, [set(HASH, source)]);
+  assert.equal(values[scannerProScriptSignalColumn('buy', ID, HASH)], candles[4].time);
+  assert.equal(values[scannerProScriptSignalColumn('sell', ID, HASH)], undefined);
 });
 
 test('the marker, not the series name, decides which side a signal is', () => {
@@ -163,4 +235,16 @@ test('the evaluation window is bounded, so cost does not grow with a symbol’s 
     sell >= long[long.length - PROSCRIPT_SIGNAL_WINDOW_BARS].time,
     'a signal has to come from inside the window the study was actually run over',
   );
+});
+
+test('the bounded evaluation matches the chart runtime on the identical 1500 bars', () => {
+  const candles = buildBreakoutSeries(PROSCRIPT_SIGNAL_WINDOW_BARS + 900, 1_100).map(
+    (candle, index) => (index >= 900 && index < 907 ? { ...candle, high: 200 } : candle),
+  );
+  const window = candles.slice(-PROSCRIPT_SIGNAL_WINDOW_BARS);
+  const chart = runProScriptIndicator(ROITBERG, window);
+  assert.deepEqual(chart.shapes[0].indexes, [200]);
+  const values = scannerProScriptSignalSnapshotValues(candles, [set()]);
+  assert.equal(values[scannerProScriptSignalColumn('buy', ID, HASH)], window[200].time);
+  assert.equal(values[scannerProScriptSignalColumn('sell', ID, HASH)], undefined);
 });
