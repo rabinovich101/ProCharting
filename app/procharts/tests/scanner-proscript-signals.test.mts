@@ -14,7 +14,9 @@ import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_PROSCRIPT_SIGNAL_TIMEFRAMES,
   SCANNER_PROSCRIPT_WITHIN_DAYS_MAX,
+  applyScannerQuery,
   collectScannerProScriptSignalRequests,
+  filterScannerRows,
   isScannerFieldFilter,
   isScannerFilterState,
   isScannerProScriptSignalFilterActive,
@@ -63,6 +65,12 @@ const ready = (timeframe = '1D', extra: Record<string, number> = {}) =>
 
 const firedAt = (time: number, signal: 'buy' | 'sell' = 'buy', timeframe = '1D') =>
   ready(timeframe, { [scannerProScriptSignalColumn(signal, ID, HASH, timeframe)]: time });
+
+const matchesSignalFilter = (
+  candidate: ScannerRow,
+  filter: ScannerFieldFilter,
+  scanTime = AS_OF,
+) => matchesScannerFieldFilter(candidate, filter, scanTime);
 
 // --- shape ------------------------------------------------------------------------------------
 
@@ -122,55 +130,93 @@ assert.equal(
   isScannerFilterState({ ...DEFAULT_SCANNER_FILTERS, fieldFilters: [survivor] }),
   true,
 );
-assert.equal(matchesScannerFieldFilter(firedAt(AS_OF - DAY), chip({ indicatorId: GONE })), false);
+assert.equal(matchesSignalFilter(firedAt(AS_OF - DAY), chip({ indicatorId: GONE })), false);
 
 // --- the window -------------------------------------------------------------------------------
 
-assert.equal(matchesScannerFieldFilter(firedAt(AS_OF), chip()), true, 'today is inside 30 days');
-assert.equal(matchesScannerFieldFilter(firedAt(AS_OF - 29 * DAY), chip()), true);
-assert.equal(matchesScannerFieldFilter(firedAt(AS_OF - 30 * DAY), chip()), true, 'the edge is inside');
-assert.equal(matchesScannerFieldFilter(firedAt(AS_OF - 31 * DAY), chip()), false);
+assert.equal(matchesSignalFilter(firedAt(AS_OF), chip()), true, 'today is inside 30 days');
+assert.equal(matchesSignalFilter(firedAt(AS_OF - 29 * DAY), chip()), true);
+assert.equal(matchesSignalFilter(firedAt(AS_OF - 30 * DAY), chip()), true, 'the edge is inside');
+assert.equal(matchesSignalFilter(firedAt(AS_OF - 31 * DAY), chip()), false);
 assert.equal(
-  matchesScannerFieldFilter(firedAt(AS_OF - 31 * DAY), chip({ withinDays: '90' })),
+  matchesSignalFilter(firedAt(AS_OF - 31 * DAY), chip({ withinDays: '90' })),
   true,
   'the same stored value has to answer every window the person can type',
 );
 assert.equal(
-  matchesScannerFieldFilter(firedAt(AS_OF + DAY), chip()),
+  matchesSignalFilter(firedAt(AS_OF + DAY), chip()),
   false,
   'a bar after the row’s own asOf is not a signal that has happened yet',
 );
 
-// The window is calendar days ending at the row's daily asOf, whatever timeframe it is read on --
-// "30 days" is the person's 30 days, not 30 weeks.
+// Weekly signals use the same elapsed-day window as daily signals.
 assert.equal(
-  matchesScannerFieldFilter(
+  matchesSignalFilter(
     firedAt(AS_OF - 20 * DAY, 'buy', '1W'),
     chip({ timeframe: '1W' }),
   ),
   true,
 );
 assert.equal(
-  matchesScannerFieldFilter(
+  matchesSignalFilter(
     firedAt(AS_OF - 40 * DAY, 'buy', '1W'),
     chip({ timeframe: '1W' }),
   ),
   false,
 );
 
+for (const timeframe of ['1D', '1W'] as const) {
+  const filter = chip({ timeframe });
+  const recent = firedAt(AS_OF - 10 * DAY, 'buy', timeframe);
+  const inactive = {
+    ...firedAt(AS_OF - 400 * DAY, 'buy', timeframe),
+    asOf: AS_OF - 400 * DAY,
+  };
+  assert.equal(matchesSignalFilter(inactive, filter), false, 'inactive rows cannot freeze the window');
+  assert.equal(
+    matchesSignalFilter({ ...recent, asOf: AS_OF - 400 * DAY }, filter),
+    false,
+    'a recent timestamp beyond the row snapshot is not a valid signal',
+  );
+  assert.equal(
+    matchesSignalFilter({ ...recent, asOf: AS_OF - 10 * DAY }, filter),
+    true,
+    'a genuine recent event remains in the window when the market has not traded since',
+  );
+  assert.equal(matchesSignalFilter(recent, filter, AS_OF + 21 * DAY), false);
+  assert.equal(matchesSignalFilter(recent, filter, AS_OF + 20 * DAY), true);
+  assert.equal(matchesSignalFilter(recent, filter, AS_OF + 20 * DAY + 1), false);
+  assert.equal(
+    matchesSignalFilter({ ...firedAt(AS_OF + 1, 'buy', timeframe), asOf: AS_OF + DAY }, filter),
+    false,
+    'future signals cannot match even when their snapshot timestamp is also in the future',
+  );
+  for (const invalidTime of [0, -1, NaN, Infinity]) {
+    assert.equal(matchesSignalFilter(firedAt(invalidTime, 'buy', timeframe), filter), false);
+    assert.equal(matchesSignalFilter(recent, filter, invalidTime), false);
+    assert.equal(matchesSignalFilter({ ...recent, asOf: invalidTime }, filter), false);
+  }
+  assert.equal(matchesSignalFilter({ ...recent, asOf: undefined }, filter), false);
+
+  const query = { ...DEFAULT_SCANNER_FILTERS, fieldFilters: [filter], offset: 0, limit: 100 };
+  assert.deepEqual(filterScannerRows([inactive, recent], query, AS_OF), [recent]);
+  assert.deepEqual(applyScannerQuery([inactive, recent], query, AS_OF).rows, [recent]);
+  assert.equal(applyScannerQuery([inactive, recent], query, AS_OF + 21 * DAY).total, 0);
+}
+
 // --- what a row has to carry before it can answer ---------------------------------------------
 
 assert.equal(
-  matchesScannerFieldFilter(row({ [scannerProScriptSignalColumn('buy', ID, HASH, '1D')]: AS_OF }), chip()),
+  matchesSignalFilter(row({ [scannerProScriptSignalColumn('buy', ID, HASH, '1D')]: AS_OF }), chip()),
   false,
   'without the ready marker the row has not been run, and must not answer either way',
 );
-assert.equal(matchesScannerFieldFilter(ready('1D'), chip()), false, 'ready but never fired is a no');
+assert.equal(matchesSignalFilter(ready('1D'), chip()), false, 'ready but never fired is a no');
 for (const timeframe of ['1D', '1W'] as const) {
   const suffix = timeframe === '1D' ? '' : '|1W';
   assert.equal(scannerProScriptReadyColumn(ID, HASH, timeframe), `PSOK2@${ID}:${HASH}${suffix}`);
   assert.equal(
-    matchesScannerFieldFilter(
+    matchesSignalFilter(
       row({
         [`PSOK@${ID}:${HASH}${suffix}`]: 1,
         [scannerProScriptSignalColumn('buy', ID, HASH, timeframe)]: AS_OF,
@@ -182,13 +228,13 @@ for (const timeframe of ['1D', '1W'] as const) {
   );
 }
 assert.equal(
-  matchesScannerFieldFilter(firedAt(AS_OF, 'buy'), chip({ value: 'sell' })),
+  matchesSignalFilter(firedAt(AS_OF, 'buy'), chip({ value: 'sell' })),
   false,
   'the two sides are separate keys',
 );
 // The fingerprint in the key is what stops an edited study being answered from the old source.
 assert.equal(
-  matchesScannerFieldFilter(firedAt(AS_OF), chip({ indicatorHash: '0123456789ab' })),
+  matchesSignalFilter(firedAt(AS_OF), chip({ indicatorHash: '0123456789ab' })),
   false,
 );
 

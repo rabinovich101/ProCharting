@@ -54,6 +54,7 @@ export const executeScannerQuery = async (
   query: ScannerQuery,
   options: ScannerQueryExecutionOptions = {},
 ): Promise<ScannerResponse> => {
+  const scanTime = Date.now();
   options.signal?.throwIfAborted();
   const requiresIndexData = (query.indexIds?.length ?? 0) > 0;
   if (requiresIndexData && !query.assetGroups.includes('stocks')) {
@@ -177,7 +178,7 @@ export const executeScannerQuery = async (
 
   // The engine already filtered and sorted its own rows, but a query may span both it and the
   // direct crypto providers, and only one global pass can decide the order and the page.
-  const result = applyScannerQuery(rows, query);
+  const result = applyScannerQuery(rows, query, scanTime);
   return {
     ...result,
     rows: result.rows.map(stripScannerIndexMembership),
