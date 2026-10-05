@@ -103,6 +103,22 @@ device logs, and GitHub Actions job logs are outside this VM collector. The stan
 process runs on its client's machine; hosted MCP and backtest worker logs appear under their
 owning app and market-data services.
 
+## Coverage limits
+
+The [quality review](../verification/health-quality-review.md) distinguishes VM
+process health from product readiness. App and public-path probes
+use `/api/health`; they do not consume `/api/ready`, scanner coverage, or data-quality
+status and issue metrics. Card response times include collection work and log reads.
+The application logger currently emits startup and unhandled Next request errors;
+handled route failures need explicit logging to retain their causes.
+
+The review records unresolved redaction, severity, concurrent-read, partial-source,
+and fallback-inventory defects with reproductions. In particular, journal command-line
+metadata is not safely redacted and must not be treated as safe for export. These are
+current limitations, not completed remediation.
+The token-authenticated API and private MCP share the same snapshot and log context;
+their read-only authorization does not add a second redaction boundary.
+
 ## Verification
 
 The [health feature map](../../.agents/skills/verify-procharting/features/health.md) records
@@ -111,7 +127,6 @@ contract, limits, fallback probes, and structured redaction. Collector tests exe
 source restrictions, decoding, normalization, and transport. `admin-health.spec.ts` drives real
 admin login and validates both unconfigured operation and fixture-driven log interactions.
 Browser fixtures prove presentation; they do not prove that production host sources are mounted.
-
 
 Token-specific checks run through `test:health`: digest-only storage, expiry, cross-instance
 revocation, management request validation, API admission and the real MCP SDK protocol.

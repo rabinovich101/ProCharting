@@ -1348,3 +1348,42 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Proof and limits: `docs/verification/health-api-tokens.md`. Raw artifacts and generated build output removed; original TypeScript config restored. AGENTS.md and all environment files remain untouched. Release is tracked by the PR and VM deployment checks.
 
 - Browser discovery keeps the isolated token-store suite out of the default configuration; its dedicated configuration discovers and passes all four scenarios. PR #584 is the release status record.
+
+# Health and logger quality review (2026-10-05)
+
+## Checklist — primary agent
+
+- [x] Read repository guidance, verification skill, and health feature map.
+- [x] Review live health access, dashboard behavior, and monitoring semantics.
+- [x] Reconcile service coverage and logger findings with source evidence.
+- [x] Record the review and newly confirmed architecture limits.
+- [ ] Review documentation changes, commit, push, check conflicts and merge status, and clean owned artifacts.
+
+## Checklist — logger_audit agent
+
+- [x] Inspect logger emission, normalization, redaction, collection, and retention.
+- [x] Identify missing instrumentation and reproduce concrete failure cases.
+- [x] Return prioritized findings with source references.
+
+## Checklist — health_coverage agent
+
+- [x] Compare service inventory with monitored services and probes.
+- [x] Trace status semantics and gaps in application-operation coverage.
+- [x] Return prioritized findings with source references.
+
+## Checklist — verification agent
+
+- [x] Run health and collector backend tests.
+- [x] Run admin health Playwright tests and inspect DevTools evidence.
+- [x] Record fixtures and limits; clean owned screenshots, traces, and generated output.
+
+## Review
+
+- Report: `docs/verification/health-quality-review.md`. The 22-service VM viewer does not establish whole-project health. Updated the architecture index and observability topic with confirmed limits; no application behavior changed.
+- Live authenticated inspection showed 17 healthy, 3 degraded, and 2 unavailable services. The overview reached 500 entries. All 62 displayed Cloudflare Tunnel messages containing `ERR` were classified as info; Error returned no matches. No browser console errors or warnings appeared in these interactions.
+- P1: live journal context exposes the tunnel credential through `_CMDLINE`; whitespace-separated `--token value` escapes redaction. The report omits the real value. No production export was downloaded and no credential was exercised. Redaction and token rotation remain required follow-up work.
+- P2 findings: severity misclassification, missing structured causes for handled failures, overlapping collection requests producing empty fallback logs, liveness presented as health, hidden partial source failures, and fallback inventory shrinking from 22 to 11 services. Synthetic/local-module reproductions confirmed redaction, severity, concurrency, and partial coverage defects.
+- Verification: 7 health backend, 15 collector/deployment, and 6 admin-health Playwright tests pass. DevTools showed no runtime exceptions, failed requests, or unexpected console errors; the failure/recovery case deliberately returned 503/401. Desktop/390px layouts and gallery style parity were inspected. Interactive logs/service responses are fixtures; production observations above are separate.
+- Test limits: time filtering checks query parameters without implementing time filtering in the fixture; session expiry checks its notice without explicit old-log-clearance or return-path assertions. Production provider readiness and fault behavior were not exercised.
+- Sanitized textual proof remains in `.cache/verification/health-quality-review`. Task-created screenshots, traces, downloads, test output, and `.next-e2e` were removed; tsconfig is unchanged and port 3100 is free. Environment files and AGENTS.md were untouched.
+- Reconciled the review with `75d0901d` (#584), which merged during the audit. Its new API/MCP readers share log context and its token-specific redaction does not fix the command-line credential leak. Those routes were inspected in source, not exercised in production. Documentation conflicts were resolved by preserving both tasks and the new API/MCP architecture entries.
