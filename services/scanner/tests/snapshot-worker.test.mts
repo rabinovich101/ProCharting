@@ -176,6 +176,38 @@ const OPTIONS = {
   leaseMs: 120_000,
 };
 
+test('a failed read retains its claim until every sibling read settles', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+  db.recorded.failNextTail = true;
+  const query = db.query.bind(db);
+  let finishSibling!: () => void;
+  let siblingStarted!: () => void;
+  const started = new Promise<void>((resolve) => { siblingStarted = resolve; });
+  const pendingSibling = new Promise<void>((resolve) => { finishSibling = resolve; });
+  db.query = async (text: string, params: unknown[] = []) => {
+    if (text.includes('max(high) as high')) {
+      siblingStarted();
+      await pendingSibling;
+    }
+    return query(text, params);
+  };
+  let finished = false;
+  const drain = drainSnapshotQueue(db as never, OPTIONS).then((summary) => {
+    finished = true;
+    return summary;
+  });
+  await started;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(finished, false);
+  assert.deepEqual(db.recorded.released, [], 'unfinished SQL still belongs to the current claim');
+  assert.equal(db.recorded.claims, 1);
+  finishSibling();
+  const summary = await drain;
+  assert.equal(summary.failed, 1);
+  assert.deepEqual(db.recorded.released, ['AAPL']);
+  assert.deepEqual(db.recorded.completed, []);
+});
+
 test('an empty queue does no work at all', async () => {
   const db = fakeDb([], {});
   db.recorded.claims = 1; // force the claim to return nothing

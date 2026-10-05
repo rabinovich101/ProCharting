@@ -24,6 +24,16 @@ No user request waits on a third party; TradingView is called only from leader-o
 - `database-pools.ts`: `DB_POOL_MAX` (default 6) is the whole per-process budget: with workers on,
   HTTP gets two and workers plus leadership four; API-only replicas give HTTP all of it. A worker
   replica needs at least 3.
+- Background queries enter a FIFO before reaching pg-pool. Its capacity is the background pool
+  maximum minus the one connection reserved for leadership. Waiting for a query permit does not
+  start pg-pool's ten-second acquisition timer; dispatched queries retain that connection timeout.
+  Snapshot, fundamentals, directory and classification queries share this admission path. HTTP
+  keeps its separate pool and the advisory-lock client keeps its reserved connection.
+- Slow history reads previously occupied the three available background slots while four snapshot
+  units each submitted several queries. Pending queries hit the acquisition timeout, even though
+  the database was connected. The FIFO bounds dispatch instead of increasing connection counts
+  or extending timeouts. Snapshot read groups settle every started query before releasing a failed
+  unit, so a retry cannot overlap abandoned sibling reads from that unit.
 - Workers are single-writer under an advisory lock (`leader-lock.ts`); the heartbeat runs every 5 s
   with a 3 s timeout, and a miss reads as lost leadership.
 - `/health` answers 503 `leadership: waiting` until this process owns the workers, not until

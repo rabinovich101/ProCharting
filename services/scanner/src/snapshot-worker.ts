@@ -239,7 +239,8 @@ export const drainSnapshotQueue = async (
       signal?.throwIfAborted();
       // Price-extreme filters always read daily base rows. Aggregating the unused intraday
       // histories on every refresh adds a full-history read to the hottest queue entries.
-      const [series, allTime, usSessionSymbols, earningsTimes, dailyStarts] = await Promise.all([
+      // A failed read must not release the claim while its sibling queries still occupy the pool.
+      const reads = await Promise.allSettled([
         selectCandleTails(db, unit.venue, symbols, unit.interval, unit.interval === '1d' ? null : bars),
         unit.interval === '1d'
           ? selectCandleExtremes(db, unit.venue, symbols, unit.interval)
@@ -255,6 +256,15 @@ export const drainSnapshotQueue = async (
           ? undefined
           : selectFirstDailyCandleTimes(db, unit.venue, symbols),
       ]);
+      const readValue = <T>(result: PromiseSettledResult<T>): T => {
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
+      };
+      const series = readValue(reads[0]);
+      const allTime = readValue(reads[1]);
+      const usSessionSymbols = readValue(reads[2]);
+      const earningsTimes = readValue(reads[3]);
+      const dailyStarts = readValue(reads[4]);
       signal?.throwIfAborted();
       const rows: SnapshotRow[] = [];
       for (const entry of series) {
