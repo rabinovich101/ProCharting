@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Admin health and logs — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" /><link rel="stylesheet" href="../preview.css" />
+<style>
+body { margin: 0; }
+.admin-scope { background: var(--admin-bg); color: var(--admin-ink); font-family: var(--font-ui); min-height: 100vh; padding: 24px; box-sizing: border-box; }
+.reference-heading { max-width: 1440px; margin: 0 auto 24px; }
+.reference-heading h1 { font-size: var(--type-heading-lg-size); margin: 12px 0; }
+.reference-heading p { color: var(--admin-muted); font-size: var(--type-control-size); }
+.reference-states { max-width: 1440px; margin: 24px auto; display: grid; gap: 16px; }
+</style>
+</head>
+<body><main class="admin-scope">
+<header class="reference-heading"><button class="pc-health-control" data-theme-toggle type="button">◑ Light</button><h1>Service health</h1><p>Service checks and recent project logs. Select a service to investigate.</p></header>
+<div class="pc-health">
+<section aria-labelledby="services-title">
+<div class="pc-health-heading"><div><h2 id="services-title">Services</h2><p>8 healthy · 1 unavailable · 1 unconfigured</p></div><div class="pc-health-actions"><span class="pc-health-pill" data-tone="good">Live · every 10s</span><button class="pc-health-control">Pause</button><button class="pc-health-control">Refresh</button></div></div>
+<ul class="pc-health-grid">
+<li><a class="pc-health-card" href="#logger"><div class="pc-health-card-head"><h3>Web application</h3><span class="pc-health-pill" data-tone="good">Healthy</span></div><p>Serving requests. Release 8cfd18a.</p><dl><div><dt>Response</dt><dd>12 ms</dd></div><div><dt>Logs</dt><dd>Available</dd></div></dl></a></li>
+<li><a class="pc-health-card is-active" href="#logger"><div class="pc-health-card-head"><h3>Market data</h3><span class="pc-health-pill" data-tone="good">Healthy</span></div><p>Candle queries and live market feeds.</p><dl><div><dt>Response</dt><dd>24 ms</dd></div><div><dt>Logs</dt><dd>Available</dd></div></dl></a></li>
+<li><a class="pc-health-card" href="#logger"><div class="pc-health-card-head"><h3>Scanner</h3><span class="pc-health-pill" data-tone="danger">Unavailable</span></div><p>Health check timed out. Last logs remain available.</p><dl><div><dt>Response</dt><dd>3,000 ms</dd></div><div><dt>Logs</dt><dd>Available</dd></div></dl></a></li>
+<li><a class="pc-health-card" href="#logger"><div class="pc-health-card-head"><h3>Python runner</h3><span class="pc-health-pill">Unconfigured</span></div><p>This service is not configured on this deployment.</p><dl><div><dt>Response</dt><dd>—</dd></div><div><dt>Logs</dt><dd>Unconfigured</dd></div></dl></a></li>
+</ul></section>
+<section class="pc-health-logger" id="logger" aria-labelledby="logger-title">
+<header class="pc-health-heading"><div><h2 id="logger-title">Project logs</h2><p>Recent entries from the services running this project.</p></div><button class="pc-health-control">Export visible logs</button></header>
+<div class="pc-health-filters"><label>Service<select class="pc-health-control"><option>All services</option><option>Market data</option></select></label><label>Level<select class="pc-health-control"><option>All levels</option><option>Error</option></select></label><label>Time range<select class="pc-health-control"><option>Last 15 minutes</option><option>Last hour</option></select></label><label>Search logs<input class="pc-health-control" type="search" placeholder="Message or context" /></label></div>
+<div class="pc-health-log-summary"><span>4 entries · newest first · up to 500 entries</span><span>Updated <time>14:32:08 UTC</time></span></div>
+<div class="pc-health-table-scroll"><table class="pc-health-table"><thead><tr><th>Time (UTC)</th><th>Level</th><th>Service</th><th>Message &amp; context</th></tr></thead><tbody>
+<tr><td><time>2026-10-05 14:32:08</time></td><td><span class="pc-health-pill" data-tone="danger">error</span></td><td><span class="pc-health-service-name">scanner</span></td><td><details class="pc-health-entry" open><summary>Health probe exceeded its time limit</summary><pre>{
+  "operation": "health.probe",
+  "durationMs": 3000,
+  "requestId": "req_2a19",
+  "retryable": true
+}</pre></details></td></tr>
+<tr><td><time>2026-10-05 14:32:04</time></td><td><span class="pc-health-pill" data-tone="warn">warn</span></td><td><span class="pc-health-service-name">market-data</span></td><td><details class="pc-health-entry"><summary>Provider retry scheduled after rate limit</summary><pre>{ "retryAfterMs": 1000 }</pre></details></td></tr>
+<tr><td><time>2026-10-05 14:32:02</time></td><td><span class="pc-health-pill" data-tone="info">info</span></td><td><details class="pc-health-entry"><summary>app</summary><pre>{ "instance": "procharting-app" }</pre></details></td><td><details class="pc-health-entry"><summary>Request completed</summary><pre>{ "statusCode": 200, "durationMs": 12 }</pre></details></td></tr>
+<tr><td><time>2026-10-05 14:31:59</time></td><td><span class="pc-health-pill">debug</span></td><td><span class="pc-health-service-name">market-data</span></td><td><details class="pc-health-entry"><summary>Candle batch served from cache</summary><pre>{ "rows": 500 }</pre></details></td></tr>
+</tbody></table></div>
+<details class="pc-health-sources"><summary>Log sources and retention</summary><p>Bounded recent history. Services without a connected log source are listed below.</p><ul><li>Python runner: not configured</li></ul></details>
+</section>
+</div>
+<section class="reference-states" aria-label="Component states"><h2>Control and card states</h2><div class="pc-health-actions"><button class="pc-health-control">Rest</button><button class="pc-health-control is-hover">Hover</button><button class="pc-health-control is-active">Selected</button><button class="pc-health-control is-focus">Focus</button><button class="pc-health-control is-disabled" disabled>Disabled</button></div><div class="pc-health-grid"><a href="#" class="pc-health-card is-hover"><h3>Card hover</h3><p>Raised fill and border.</p></a><a href="#" class="pc-health-card is-focus"><h3>Card focus</h3><p>Visible focus outline.</p></a></div><div class="pc-health-logger"><div class="pc-health-state" role="status"><strong>Checking services</strong><p>Loading health checks and recent logs.</p></div></div><div class="pc-health-logger"><div class="pc-health-state" role="status"><strong>No matching logs</strong><p>Try a wider time range or change the filters.</p></div></div><div class="pc-health-logger"><div class="pc-health-state" data-tone="danger" role="alert"><strong>Could not refresh health data</strong><p>The previous result is still shown. Select Refresh to try again.</p></div></div><div class="pc-health-logger"><div class="pc-health-state" data-tone="warn"><strong>Log source unavailable</strong><p>Health checks remain available. Expand log sources for connection details.</p></div></div></section>
+</main><script src="../preview.js"></script></body></html>

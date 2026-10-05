@@ -1246,3 +1246,64 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Existing production GitHub/webhook channels were both unconfigured. The new five-minute workflow probes the public default stock scan on VM 104, independently of the app VM. Three bad/slow checks create or reopen one issue assigned to the repository owner; two healthy scans close it. GitHub email preferences and scheduler/runner availability remain external dependencies. No additional hosted-minute budget or production secret is required.
 - Validation: 12 monitor tests pass, including native response-body timeout, malformed/wrong-market/oversized rows, repeated failures, deduplication, lost create response, reopening, and recovery. Eight scanner Playwright cases pass with expected 200/200/503 transitions and no CDP runtime exceptions, console errors, or uncanceled network failures. Browser API/account data and GitHub issue writes are fixtures; public scan timings and database maintenance are live observations.
 - Proof: `docs/verification/scanner-availability-incident.md` and local `.cache/verification/scanner-outage/devtools.json`. Test screenshots/traces/build output removed, port 3100 free, app tsconfig unchanged. AGENTS.md and environment files untouched. CI, merge, and the first production monitor run are tracked by the PR.
+# Service health and project logs (2026-10-05)
+
+## Checklist — primary agent
+
+- [x] Read guidance and inspect existing health probes, logging, and admin authentication.
+- [x] Add an authenticated health/log API and structured application logger.
+- [x] Update architecture index, operations documentation, and verification feature map.
+- [x] Review integration, run focused tests and Playwright with DevTools evidence.
+- [ ] Commit, push, check conflicts and CI, track merge, and clean owned verification output.
+
+## Checklist — service_observability agent
+
+- [x] Inventory services, health endpoints, and retained runtime log sources.
+- [x] Implement a bounded, authenticated collector with redaction and service status.
+- [x] Wire the collector into image publishing and VM deployment without editing environment files.
+- [x] Test Docker/host log parsing, source restrictions, timeouts, and retention limits.
+
+## Checklist — admin_health_ui agent
+
+- [x] Inspect admin authentication, routes, and design recipes.
+- [x] Draw, review, and promote health/logger gallery design.
+- [x] Build overview and per-service pages with search, filters, refresh/pause, and export.
+- [x] Verify gallery parity, interaction states, and narrow layouts.
+
+## Checklist — verification_setup agent
+
+- [x] Read verification skill and feature index; record generated-path baseline.
+- [x] Install dependencies and Chromium without changing tracked configuration.
+- [x] Verify authenticated admin navigation, filtering, export, and failure states.
+- [x] Preserve textual proof and clean task-created screenshots, traces, and build output.
+
+## Review
+
+- Existing `/api/health`, `/api/ready`, and private service probes have no admin health UI.
+- Runtime logs already reside in Docker rotation and host files/journals. The viewer will state
+  source availability and retention boundaries rather than claim an unlimited archive.
+- Added protected overview/detail pages and a searchable logger with severity/time/service filters,
+  expandable context, JSON export, polling/pause, source availability, and explicit retention limits.
+- The private collector covers 22 service definitions, reads only fixed Docker/host sources, and
+  shares redaction rules with the app logger. Next instrumentation captures startup and server
+  request failures without headers, bodies, raw queries, or account-specific paths.
+- Application validation: seven focused backend/logger tests, TypeScript, scoped ESLint,
+  Prettier, design-token parity, and the production build pass. The production build caught an
+  Edge-bundle import; an explicit Node-only instrumentation branch fixes it.
+- Six Playwright cases pass, plus the affected mobile-scroll/export follow-up. Real admin login,
+  redirects/401, and local unconfigured states use the actual backend; interactive logs/services
+  use response fixtures. CDP has no runtime exceptions or unexpected network failures; the
+  error-state scenario deliberately returns 503 and 401. Gallery/app computed styles match.
+- Independent review reproduced and fixed asynchronous EPIPE handling in the logger. The closed
+  stdout/stderr regression passes. Collector review checks retention of newest entries, partial
+  source failures, source allowlists, redaction, Docker API compatibility, and deployment recovery.
+- Text proof remains in .cache/verification/service-health. Task-created screenshots, traces,
+  downloads, Next test/build output and Pagefind assets were removed; original tsconfig restored.
+  AGENTS.md and environment files were not edited. Browser/device/CI logs and deleted runtime logs
+  are outside the VM collector's coverage; live production availability awaits deployment.
+
+- Collector validation: 15 unit/deployment regressions pass. Real Docker 29.7.2 image build and
+  hardened runtime smoke pass; the actual 22-service snapshot satisfies the app contract. A noisy
+  400-line source retains its latest error after a bounded tail retry. Authentication, redaction,
+  optional Compose profile, network attachment and failed-candidate recovery were verified.
+- Independent review has no unresolved findings. Owned Docker fixtures/network/image were removed.

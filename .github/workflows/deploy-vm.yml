@@ -97,6 +97,18 @@ jobs:
           cache-from: type=gha,scope=data-quality
           cache-to: type=gha,mode=max,scope=data-quality
 
+      - name: Build and push observability image
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        with:
+          context: .
+          file: services/observability/Dockerfile
+          push: true
+          tags: |
+            ${{ env.PROCHARTS_IMAGE_NAMESPACE }}/procharting-observability:sha-${{ github.sha }}
+            ${{ env.PROCHARTS_IMAGE_NAMESPACE }}/procharting-observability:latest
+          cache-from: type=gha,scope=observability
+          cache-to: type=gha,mode=max,scope=observability
+
       - name: Build and push python-runner image
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
