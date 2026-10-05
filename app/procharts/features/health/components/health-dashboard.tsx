@@ -8,6 +8,7 @@ import { useHealthSnapshot } from '../hooks/use-health-snapshot';
 import type { HealthLogEntry, HealthLogLevel } from '../types/health';
 import { HealthLogTable, formatHealthTimestamp } from './health-log-table';
 import { HealthServiceCards } from './health-service-cards';
+import { HealthOperationalChecks } from './health-operational-checks';
 
 import './health-dashboard.css';
 
@@ -35,9 +36,11 @@ export function HealthDashboard({ selectedService }: { selectedService?: string 
   const service = snapshot?.services.find((candidate) => candidate.id === selectedService);
   const services = selectedService ? (service ? [service] : []) : (snapshot?.services ?? []);
   const entries = snapshot?.logs.entries ?? [];
-  const unavailableSources = snapshot?.logs.sources.filter(
-    (source) => source.status !== 'available',
-  );
+  const sources =
+    snapshot?.logs.sources.filter(
+      (source) => !selectedService || source.service === selectedService,
+    ) ?? [];
+  const unavailableSources = sources.filter((source) => source.status !== 'available');
   const serviceNames = new Map(snapshot?.services.map((item) => [item.id, item.name]));
   const nextPath = selectedService
     ? `/admin/health/${encodeURIComponent(selectedService)}`
@@ -82,13 +85,11 @@ export function HealthDashboard({ selectedService }: { selectedService?: string 
             <h2 id="health-services-title">{service ? service.name : 'Services'}</h2>
             {snapshot ? (
               <p>
-                {snapshot.services.filter((item) => item.status === 'healthy').length} healthy ·{' '}
-                {snapshot.services.filter((item) => item.status === 'degraded').length} degraded ·{' '}
-                {snapshot.services.filter((item) => item.status === 'unavailable').length}{' '}
-                unavailable
+                {services.filter((item) => item.status === 'healthy').length} healthy ·{' '}
+                {services.filter((item) => item.status === 'degraded').length} degraded ·{' '}
+                {services.filter((item) => item.status === 'unavailable').length} unavailable
                 {' · '}
-                {snapshot.services.filter((item) => item.status === 'unconfigured').length}{' '}
-                unconfigured
+                {services.filter((item) => item.status === 'unconfigured').length} unconfigured
               </p>
             ) : null}
           </div>
@@ -118,8 +119,20 @@ export function HealthDashboard({ selectedService }: { selectedService?: string 
           <div className="pc-health-state" data-tone="danger" role="alert">
             <strong>Could not refresh health data</strong>
             <p>
-              {snapshot ? 'The previous result is still shown. ' : ''}Select Refresh to try again.
+              {snapshot?.collection?.status === 'stale'
+                ? (snapshot.collection.detail ??
+                  'Collection is stale; displayed logs may be from the last successful read.')
+                : snapshot
+                  ? 'The previous result is still shown. '
+                  : ''}{' '}
+              Select Refresh to try again.
             </p>
+            {snapshot?.collection?.lastSuccessAt ? (
+              <p>
+                Last successful collection:{' '}
+                {formatHealthTimestamp(snapshot.collection.lastSuccessAt)} UTC.
+              </p>
+            ) : null}
           </div>
         ) : null}
         {!snapshot && !hasError ? (
@@ -142,6 +155,19 @@ export function HealthDashboard({ selectedService }: { selectedService?: string 
           />
         ) : null}
       </section>
+
+      {snapshot ? (
+        <HealthOperationalChecks
+          checks={snapshot.checks}
+          incidents={snapshot.incidents}
+          selectedService={selectedService}
+        />
+      ) : null}
+      {snapshot?.alerts ? (
+        <p role="status">
+          Incident notifications: {snapshot.alerts.status}. {snapshot.alerts.detail}
+        </p>
+      ) : null}
 
       <section className="pc-health-logger" aria-labelledby="health-logger-title">
         <header className="pc-health-heading">
@@ -227,7 +253,9 @@ export function HealthDashboard({ selectedService }: { selectedService?: string 
           <span>
             {entries.length} entries · newest first
             {snapshot ? ` · up to ${snapshot.logs.limit} entries` : ''}
-            {snapshot?.logs.truncated ? ' · result limited; narrow the filters' : ''}
+            {snapshot?.logs.truncated
+              ? ' · result or source history limited; review retention'
+              : ''}
           </span>
           <span>
             {isRefreshing ? 'Updating…' : snapshot ? 'Updated ' : 'Waiting for logs'}
@@ -253,14 +281,31 @@ export function HealthDashboard({ selectedService }: { selectedService?: string 
           >
             <summary>
               Log sources and retention
-              {unavailableSources?.length ? ` · ${unavailableSources.length} not connected` : ''}
+              {unavailableSources.length ? ` · ${unavailableSources.length} incomplete` : ''}
             </summary>
             <p>{snapshot.logs.retention}</p>
+            {snapshot.logs.archive ? (
+              <p>
+                Archive {snapshot.logs.archive.enabled ? 'enabled' : 'disabled'} ·{' '}
+                {snapshot.logs.archive.entryCount} retained entries across all services ·
+                {` ${snapshot.logs.archive.entryLimit} entries / ${Math.round(snapshot.logs.archive.byteLimit / 1024)} KiB maximum${snapshot.logs.archive.limitsPerService ? ' per service' : ''} · ${snapshot.logs.archive.retentionHours} hours`}
+                {snapshot.logs.archive.trimmed
+                  ? ' · Older entries were removed by retention limits.'
+                  : ''}
+                {snapshot.logs.archive.oldestAt
+                  ? ` · Oldest ${formatHealthTimestamp(snapshot.logs.archive.oldestAt)} UTC`
+                  : ''}
+                {snapshot.logs.archive.lastCollectedAt
+                  ? ` · Last collection ${formatHealthTimestamp(snapshot.logs.archive.lastCollectedAt)} UTC`
+                  : ''}
+              </p>
+            ) : null}
             <ul>
-              {snapshot.logs.sources.map((source) => (
+              {sources.map((source) => (
                 <li key={source.service}>
                   {serviceNames.get(source.service) ?? source.service}: {source.status}
                   {source.detail ? ` — ${source.detail}` : ''}
+                  {source.failures?.length ? ` — ${source.failures.join('; ')}` : ''}
                 </li>
               ))}
             </ul>

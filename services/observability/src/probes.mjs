@@ -15,6 +15,79 @@ export async function probeHttp(url, signal) {
   }
 }
 
+/** Deployment-owned URLs only. Response bytes and time are bounded even for streaming bodies. */
+export async function readProbe(
+  url,
+  {
+    signal,
+    fetchImpl = fetch,
+    method = 'GET',
+    body,
+    timeoutMs = 8000,
+    maxBytes = 262144,
+    format = 'json',
+    headers = {},
+  } = {},
+) {
+  const signals = [AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])];
+  const response = await fetchImpl(url, {
+    method,
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.any(signals),
+    headers: {
+      ...headers,
+      Accept: format === 'json' ? 'application/json' : 'text/plain',
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`HTTP ${response.status}`);
+  }
+  if (Number(response.headers.get('content-length')) > maxBytes) {
+    await response.body?.cancel();
+    throw new Error('Response exceeds probe byte limit');
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Empty response');
+  const chunks = [];
+  let bytes = 0;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > maxBytes) throw new Error('Response exceeds probe byte limit');
+      chunks.push(Buffer.from(chunk.value));
+    }
+  } finally {
+    await reader.cancel();
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  return format === 'json' ? JSON.parse(text) : text;
+}
+
+/** Reject credentials and base paths so diagnostic suffixes cannot change the destination. */
+export function diagnosticUrl(origin, path) {
+  try {
+    const url = new URL(origin);
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash
+    )
+      return null;
+    return new URL(path, url).href;
+  } catch {
+    return null;
+  }
+}
+
 export function appHealthUrl(name) {
   if (!/^(procharts-app-(blue|green)|(?:procharting|procharts)-procharting-\d+)$/.test(name))
     return null;

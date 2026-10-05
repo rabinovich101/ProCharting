@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install --yes --no-install-recommends systemd \
 WORKDIR /app
 COPY services/observability/package.json ./
 COPY services/observability/src ./src
+COPY services/observability/service-registry.json ./service-registry.json
 ENV NODE_ENV=production
 EXPOSE 8096
 # Root can read the daemon socket and host journal mounts. The collector is isolated from the app,

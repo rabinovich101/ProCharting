@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { parseScannerSearchParams } from '@/lib/scanner';
 import { executeScannerQuery, ScannerDataError } from '@/lib/scannerServer';
+import { logHandledProjectFailure } from '@/lib/project-logger';
 import { apiErrorResponse } from '@/lib/api-error';
 
 export const runtime = 'nodejs';
@@ -12,13 +13,18 @@ export async function GET(request: Request) {
   try {
     // A client that leaves before the engine answers closes the engine connection with it, so the
     // engine releases the scan's admission slot instead of finishing it for nobody.
-    const result = await executeScannerQuery(query, { signal: request.signal });
+    const result = await executeScannerQuery(query, {
+      signal: request.signal,
+      requestId: request.headers.get('x-request-id') ?? undefined,
+    });
     return NextResponse.json(result, {
       headers: {
         'Cache-Control': 'private, no-store',
       },
     });
   } catch (error) {
+    if (request.signal.aborted || (error instanceof Error && error.name === 'AbortError'))
+      return new Response(null, { status: 499 });
     const scannerError =
       error instanceof ScannerDataError
         ? error
@@ -29,7 +35,10 @@ export async function GET(request: Request) {
         { status: 202, headers: { 'Cache-Control': 'private, no-store', 'Retry-After': '2' } },
       );
     }
-    return apiErrorResponse(scannerError.message, 502, {
+    const status =
+      scannerError.status >= 400 && scannerError.status < 600 ? scannerError.status : 502;
+    if (status >= 500) logHandledProjectFailure('/api/scanner', error, { request, status });
+    return apiErrorResponse(scannerError.message, status, {
       extra: { warnings: scannerError.warnings },
     });
   }

@@ -36,6 +36,32 @@ const snapshot: HealthSnapshot = {
       detail: 'Timed out',
     },
   ],
+  checks: ['app', 'scanner'].map((service) => ({
+    id: `${service}-ready`,
+    name: 'Readiness',
+    service,
+    status: 'degraded',
+    detail: 'Dependency failed',
+    checkedAt: '2026-10-05T12:00:00.000Z',
+  })),
+  incidents: [
+    {
+      id: 'scanner-ready:2026-10-05T11:55:00.000Z',
+      checkId: 'scanner-ready',
+      service: 'scanner',
+      name: 'Readiness',
+      status: 'open',
+      detail: 'Dependency failed',
+      consecutiveFailures: 3,
+      consecutiveSuccesses: 0,
+      firstFailedAt: '2026-10-05T11:55:00.000Z',
+      openedAt: '2026-10-05T11:57:00.000Z',
+      resolvedAt: null,
+      updatedAt: '2026-10-05T12:00:00.000Z',
+    },
+  ],
+  collection: { status: 'fresh', lastSuccessAt: '2026-10-05T12:00:00.000Z' },
+  alerts: { status: 'unconfigured', detail: 'No destination' },
   logs: {
     entries: [
       {
@@ -89,6 +115,11 @@ test('health MCP advertises only read tools and returns status/logs through the 
   assert.deepEqual(status.structuredContent, {
     checkedAt: snapshot.checkedAt,
     services: [snapshot.services[1]],
+    checks: [snapshot.checks?.[1]],
+    incidents: snapshot.incidents,
+    collection: snapshot.collection,
+    alerts: snapshot.alerts,
+    archive: snapshot.logs.archive,
     logSources: snapshot.logs.sources,
     retention: snapshot.logs.retention,
   });
@@ -97,7 +128,11 @@ test('health MCP advertises only read tools and returns status/logs through the 
     arguments: { service: 'scanner', level: 'error', since: '15', query: 'failed' },
   });
   assert.notEqual(logs.isError, true);
-  assert.deepEqual(logs.structuredContent, { checkedAt: snapshot.checkedAt, ...snapshot.logs });
+  assert.deepEqual(logs.structuredContent, {
+    checkedAt: snapshot.checkedAt,
+    collection: snapshot.collection,
+    ...snapshot.logs,
+  });
   assert.deepEqual(queries[1], {
     service: 'scanner',
     level: 'error',

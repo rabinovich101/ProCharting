@@ -1,3 +1,46 @@
+# Complete health and logging coverage (2026-10-05)
+
+## Checklist — primary agent
+
+- [x] Read the review and current architecture; establish implementation ownership.
+- [x] Preserve the full inventory, validate expanded contracts, and display partial, stale, and unconfigured coverage honestly.
+- [x] Draw and verify dashboard checks, retention, and incident views in the design gallery before implementation.
+- [x] Integrate fixes, update architecture and verification maps, and run browser/DevTools and regression tests.
+- [ ] Inspect production deployment and resolve credential rotation access without printing secrets.
+- [ ] Independently review, commit, push, check conflicts and CI, merge, verify deployment, and clean owned artifacts.
+
+## Checklist — collector_fixes agent
+
+- [x] Fix credential redaction, journal field selection, severity, concurrency, and partial-source reporting.
+- [x] Add bounded durable redacted logs, background collection, source registration, and authenticated event ingestion.
+- [x] Preserve durable state across releases and test archive, ingestion, and deployment boundaries.
+
+## Checklist — coverage_checks agent
+
+- [x] Add readiness, functional, scanner coverage, data-quality, worker, and host checks.
+- [x] Record incident transitions and connect available operations notification delivery.
+- [x] Test failure, staleness, disabled, and unconfigured cases without production fault injection.
+
+## Checklist — instrumentation agent
+
+- [x] Log handled application failures and degraded fallbacks with safe correlation fields.
+- [x] Capture web/mobile runtime errors, client MCP outcomes, and CI/deployment outcomes through bounded authenticated transport.
+- [x] Test collection, redaction, rate limits, and protocol compatibility.
+
+## Review
+
+- Implemented shared 26-service inventory, durable per-service redacted history, operational checks,
+  persistent incidents, partial/stale coverage, authenticated client/CI ingestion, and safe application
+  failure instrumentation. Independent review is complete; CI and deployment receipts are tracked by the implementation PR.
+- Gallery reviewed at 1440px/390px in both theme selections; admin uses its existing fixed palette.
+- Current proof: 54 collector tests, 87 focused market-data tests, 33 health/telemetry tests,
+  TypeScript, scoped lint, design token parity, VM deploy regressions and a production build pass.
+  All 12 distinct health/token/runtime browser scenarios pass with CDP; expected intercepted204 cancellations are recorded separately.
+- Independent review caught and repaired authorization-text redaction, sensitive object-key redaction,
+  cached stale archive delivery and filtered-row retention. Telemetry quotas are isolated and stable scanner cause diagnostics have regression coverage. Native sending is tested against React Native AbortController; iOS bundle compilation passes. Archive capacity/storm tests cover bounded memory and avoid per-event full checkpoint writes. Hardened Docker restart and replacement handover pass.
+- GitHub telemetry URL and dedicated secret configured privately without editing any environment file.
+  Provider-side tunnel token rotation still needs authorized Cloudflare account access.
+
 # todo.md
 
 Task plans and reviews, as CLAUDE.md requires. Append each new task at the end as a

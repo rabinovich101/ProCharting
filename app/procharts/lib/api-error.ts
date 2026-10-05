@@ -84,15 +84,30 @@ export const readApiErrorCode = (payload: unknown): ApiErrorCode | null => {
  * helper is usable from every route handler and from the plain-`Response` paths that
  * already exist, without dragging `next/server` into modules that do not need it.
  */
+export type ApiFailureReporter = (status: number, code: ApiErrorCode) => void;
+const failureReporterKey = Symbol.for('procharts.api-failure-reporter');
+type ReporterGlobal = typeof globalThis & { [failureReporterKey]?: ApiFailureReporter };
+
+/** Installed by Node instrumentation; this shared response module remains browser-safe. */
+export function setApiFailureReporter(reporter: ApiFailureReporter): void {
+  (globalThis as ReporterGlobal)[failureReporterKey] = reporter;
+}
+
 export const apiErrorResponse = (
   message: string,
   status: number,
-  init: { headers?: HeadersInit; code?: ApiErrorCode; extra?: Record<string, unknown> } = {}
-): Response =>
-  Response.json(
-    {
-      error: { code: init.code ?? apiErrorCodeForStatus(status), message },
-      ...init.extra,
-    } satisfies ApiErrorBody & Record<string, unknown>,
-    { headers: init.headers, status }
+  init: { headers?: HeadersInit; code?: ApiErrorCode; extra?: Record<string, unknown> } = {},
+): Response => {
+  const code = init.code ?? apiErrorCodeForStatus(status);
+  if (status >= 500) {
+    try {
+      (globalThis as ReporterGlobal)[failureReporterKey]?.(status, code);
+    } catch {
+      /* Logging cannot replace the response. */
+    }
+  }
+  return Response.json(
+    { error: { code, message }, ...init.extra } satisfies ApiErrorBody & Record<string, unknown>,
+    { headers: init.headers, status },
   );
+};

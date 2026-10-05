@@ -1,5 +1,6 @@
 'use client';
 
+import { useTelemetryError } from '@/lib/browser-telemetry';
 import { RouteErrorScreen } from '@/components/route-error-screen';
 
 import './globals.css';
@@ -14,7 +15,7 @@ import './globals.css';
  * retry button that visibly does nothing is worse than a link to a surface known to work.
  */
 export default function GlobalError({ error }: { error: Error; reset: () => void }) {
-  void error;
+  useTelemetryError(error);
   return (
     <html lang="en">
       <body>

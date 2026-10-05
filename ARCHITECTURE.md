@@ -28,7 +28,7 @@ builds nothing: CI pushes images to GHCR and `scripts/deploy-vm.sh` releases the
 | Market data | `services/market-data` | OHLCV lake in Postgres for stocks, indices, forex, commodities and bonds; durable backtest runs |
 | Scanner | `services/scanner` | Precomputed `scanner_metrics` snapshot; answers `POST /scan` as one indexed query |
 | Data quality | `services/data-quality` | Audits and repairs lake candles and scanner readiness |
-| Observability | `services/observability` | Private service health and retained runtime logs for Admin Health |
+| Observability | `services/observability` | Private operational checks, incidents, retained logs and bounded client telemetry for Admin Health |
 | Python runner | `services/python-runner` | Sandboxed compiler for the Python strategy beta |
 | Supabase | `infra/supabase` | Self-hosted Auth (GoTrue) and Postgres with RLS; the lake and scanner tables live here too |
 | Redis | `app/procharts/lib/redis-cache.ts` | Shared API cache, rate limits, distributed admission |
@@ -110,7 +110,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [repository.md](docs/architecture/repository.md) | Layout, packages, app module boundaries, design system and bundled fonts, lint/typecheck, e2e harness, verification skills, knowledge graph |
 | [deploy-and-infra.md](docs/architecture/deploy-and-infra.md) | CI, runner isolation, VM release and rollback, VM storage, scanner availability alerts, Kubernetes boundary |
 | [accounts-and-auth.md](docs/architecture/accounts-and-auth.md) | Supabase runtime and schema, auth flows, admin panel, access tiers, saved layouts |
-| [observability.md](docs/architecture/observability.md) | Admin health pages, token management, read-only health API/MCP, private log collection, retention, and coverage limits |
+| [observability.md](docs/architecture/observability.md) | Admin health pages, token management, read-only health API/MCP, operational checks, incidents, durable log collection, telemetry ingestion, retention and coverage limits |
 | [market-data-lake.md](docs/architecture/market-data-lake.md) | Lake schema and service, provider rules, daily/weekly/monthly keying, repair CLIs, data-quality service |
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
 | [quotes-and-symbols.md](docs/architecture/quotes-and-symbols.md) | Instruments, sessions and extended hours, snapshots, price flash, symbol search, market breadth |
@@ -125,7 +125,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [chart-canvas.md](docs/architecture/chart-canvas.md) | ChartWorkspace modules, render loop and dismiss contracts, drawings and their persistence |
 | [chart-widget-bar.md](docs/architecture/chart-widget-bar.md) | Widget bar, watchlist, asset details, performance block, live browser title |
 | [chart-controls.md](docs/architecture/chart-controls.md) | Command bar, dialogs, legends, painters, bar replay, price scale, time axis, alerts |
-| [mobile.md](docs/architecture/mobile.md) | Expo app, saved watchlists, native candle freshness and chart-state limits, mobile web chart shell, finger drawing |
+| [mobile.md](docs/architecture/mobile.md) | Expo app, saved watchlists, native candle freshness, chart-state limits and runtime telemetry, mobile web chart shell, finger drawing |
 
 Related: [docs/mobile-architecture.md](docs/mobile-architecture.md) (native app plan),
 [docs/runbooks/](docs/runbooks/), [docs/guidelines.md](docs/guidelines.md) (coding rules).

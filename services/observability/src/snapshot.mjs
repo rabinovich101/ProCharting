@@ -1,8 +1,10 @@
+import { collectDiagnostics } from './diagnostics.mjs';
 import { createHash } from 'node:crypto';
 import { redactText, redactValue } from './redaction.mjs';
 import { appHealthUrl, probeHttp, probeRedis, publicHealthUrl } from './probes.mjs';
 import {
   decodeDockerLogs,
+  dockerLogLines,
   matchesService,
   readAccessLog,
   readDocker,
@@ -33,19 +35,32 @@ export function parseFilters(parameters) {
 function inferLevel(value, text) {
   const normalized = typeof value === 'string' ? value.toLowerCase() : '';
   if (LEVELS.includes(normalized)) return normalized;
-  if (['fatal', 'critical', 'panic'].includes(normalized)) return 'error';
-  if (normalized === 'warning') return 'warn';
+  if (['fatal', 'critical', 'panic', 'err'].includes(normalized)) return 'error';
+  if (['warning', 'wrn'].includes(normalized)) return 'warn';
   if (typeof value === 'number')
     return value >= 50 ? 'error' : value >= 40 ? 'warn' : value >= 30 ? 'info' : 'debug';
+  if (/\b(ERR|ERROR|FATAL|CRITICAL|PANIC|EXCEPTION)\b/.test(text)) return 'error';
+  if (/\b(WRN|WARN|WARNING)\b/.test(text)) return 'warn';
   if (/\b(error|fatal|critical|exception|failed)\b/i.test(text)) return 'error';
-  if (/\b(warn(?:ing)?|degraded)\b/i.test(text)) return 'warn';
-  if (/\bdebug\b/i.test(text)) return 'debug';
-  if (/\binfo\b/i.test(text)) return 'info';
+  if (/\b(warn(?:ing)?|degraded|invalid provider candle omitted)\b/i.test(text)) return 'warn';
+  if (/\b(debug|DBG)\b/i.test(text)) return 'debug';
+  if (/\b(info|INF)\b/i.test(text)) return 'info';
   return 'unknown';
 }
 
-/** Normalize heterogeneous logs only after stripping credentials and sensitive structured fields. */
-export function normalizeLog(line, service, instance, checkedAt, sequence = 0) {
+const JOURNAL_FIELDS = new Set([
+  'MESSAGE',
+  '__REALTIME_TIMESTAMP',
+  'PRIORITY',
+  '_SYSTEMD_UNIT',
+  'SYSLOG_IDENTIFIER',
+  '_COMM',
+  '_PID',
+  '_BOOT_ID',
+  '__CURSOR',
+]);
+
+export function normalizeLog(line, service, instance, checkedAt, sequence = 0, stream) {
   const prefix = /^(\d{4}-\d{2}-\d{2}T\S+)\s+(.*)$/s.exec(line);
   const text = prefix ? prefix[2] : line;
   let parsed;
@@ -55,18 +70,22 @@ export function normalizeLog(line, service, instance, checkedAt, sequence = 0) {
     parsed = null;
   }
   const record = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
-  const journalTimestamp = record?.__REALTIME_TIMESTAMP
-    ? Number(record.__REALTIME_TIMESTAMP) / 1000
+  const journal = record && ('MESSAGE' in record || '__REALTIME_TIMESTAMP' in record);
+  const safeRecord = record
+    ? redactValue(
+        journal
+          ? Object.fromEntries(Object.entries(record).filter(([key]) => JOURNAL_FIELDS.has(key)))
+          : record,
+      )
     : null;
   const rawTimestamp =
     prefix?.[1] ??
     record?.time ??
     record?.timestamp ??
     (typeof record?.ts === 'number' ? record.ts * 1000 : null) ??
-    journalTimestamp ??
+    (record?.__REALTIME_TIMESTAMP ? Number(record.__REALTIME_TIMESTAMP) / 1000 : null) ??
     checkedAt;
   const timestamp = new Date(rawTimestamp);
-  const safeRecord = record ? redactValue(record) : null;
   const message = redactText(
     safeRecord?.message ??
       safeRecord?.msg ??
@@ -74,44 +93,69 @@ export function normalizeLog(line, service, instance, checkedAt, sequence = 0) {
       safeRecord?.event ??
       (safeRecord ? JSON.stringify(safeRecord) : text),
   );
+  // Journald priority describes its transport; an application severity is more specific.
+  let embeddedRecord;
+  if (journal) {
+    try {
+      embeddedRecord = JSON.parse(record.MESSAGE);
+    } catch {
+      /* Plain journal message. */
+    }
+  }
+  let level = inferLevel(
+    record?.level ?? record?.severity ?? embeddedRecord?.level ?? embeddedRecord?.severity,
+    message,
+  );
   const priority = record?.PRIORITY === undefined ? null : Number(record.PRIORITY);
-  const level =
-    priority === null
-      ? inferLevel(record?.level ?? record?.severity, message)
-      : priority <= 3
-        ? 'error'
-        : priority === 4
-          ? 'warn'
-          : priority === 7
-            ? 'debug'
-            : 'info';
+  if (
+    level === 'unknown' &&
+    priority !== null &&
+    Number.isInteger(priority) &&
+    priority >= 0 &&
+    priority <= 7
+  )
+    level = priority <= 3 ? 'error' : priority === 4 ? 'warn' : priority === 7 ? 'debug' : 'info';
   const normalizedTimestamp = Number.isNaN(timestamp.getTime())
     ? checkedAt
     : timestamp.toISOString();
   const id = createHash('sha256')
-    .update(`${service}:${instance}:${normalizedTimestamp}:${sequence}:${message}`)
+    .update(`${service}:${instance}:${normalizedTimestamp}:${stream ?? ''}:${message}`)
+    .update(JSON.stringify(safeRecord ?? {}))
     .digest('hex')
     .slice(0, 20);
   let context = safeRecord
     ? Object.fromEntries(
         Object.entries(safeRecord).filter(
           ([key]) =>
-            !['time', 'timestamp', 'ts', 'message', 'msg', 'MESSAGE', 'level', 'severity'].includes(
-              key,
-            ),
+            ![
+              'time',
+              'timestamp',
+              'ts',
+              '__REALTIME_TIMESTAMP',
+              'message',
+              'msg',
+              'MESSAGE',
+              'level',
+              'severity',
+            ].includes(key),
         ),
       )
-    : undefined;
-  if (context && JSON.stringify(context).length > 4000)
-    context = { truncated: true, detail: JSON.stringify(context).slice(0, 4000) };
+    : {};
+  if (stream) context.stream = stream;
+  if (JSON.stringify(context).length > 4000)
+    context = {
+      truncated: true,
+      detail: JSON.stringify(context).slice(0, 4000),
+      ...(stream ? { stream } : {}),
+    };
   return {
     id,
     timestamp: normalizedTimestamp,
     service,
-    instance,
+    instance: redactText(instance).slice(0, 120),
     level,
     message,
-    ...(context ? { context } : {}),
+    ...(Object.keys(context).length ? { context } : {}),
   };
 }
 
@@ -148,11 +192,31 @@ export async function collectSnapshot(filters, dependencies = {}) {
   const checkedAt = new Date().toISOString();
   const since = Math.floor(Date.now() / 1000 - filters.since * 60);
   const controller = new AbortController();
+  dependencies.signal?.addEventListener('abort', () => controller.abort(), { once: true });
   const deadline = setTimeout(() => controller.abort(), 10000);
   const publicUrl = publicHealthUrl(
     dependencies.publicOrigin ?? process.env.PROCHARTS_PUBLIC_ORIGIN,
   );
   const publicReady = publicUrl ? httpProbe(publicUrl, controller.signal) : Promise.resolve(null);
+  const diagnostics = Promise.resolve()
+    .then(() =>
+      (dependencies.collectDiagnostics ?? collectDiagnostics)({
+        ...dependencies,
+        signal: controller.signal,
+        checkedAt,
+      }),
+    )
+    .catch(() => [
+      {
+        id: 'diagnostic-collection',
+        name: 'Operational checks',
+        service: 'observability',
+        status: 'unavailable',
+        detail: 'Operational check collection failed.',
+        checkedAt,
+        latencyMs: 0,
+      },
+    ]);
   const services = [];
   const sources = [];
   const entries = [];
@@ -170,6 +234,23 @@ export async function collectSnapshot(filters, dependencies = {}) {
 
   async function collectService(definition) {
     const startedAt = Date.now();
+    if (definition.logical) {
+      services.push({
+        id: definition.id,
+        name: definition.name,
+        description: definition.description,
+        status: 'unconfigured',
+        detail: 'No client telemetry has been received.',
+        latencyMs: 0,
+      });
+      if (!filters.service || filters.service === definition.id)
+        sources.push({
+          service: definition.id,
+          status: 'unconfigured',
+          detail: 'No client telemetry has been received.',
+        });
+      return;
+    }
     const matching = containers
       .filter(
         (container) => /^[a-f0-9]{64}$/.test(container.Id) && matchesService(container, definition),
@@ -183,6 +264,7 @@ export async function collectSnapshot(filters, dependencies = {}) {
     };
     let available = false;
     let failedSources = 0;
+    const failures = [];
     const serviceEntries = [];
     const inspections = [];
     const selected = !filters.service || filters.service === definition.id;
@@ -195,23 +277,24 @@ export async function collectSnapshot(filters, dependencies = {}) {
         inspections.push({ ...inspection, collectorContainerId: container.Id });
         if (selected) {
           const logs = await readRetainedDockerLogs(docker, container.Id, since, controller.signal);
-          const frames = decodeDockerLogs(logs.buffer, inspection.Config?.Tty === true);
-          const lines = frames
-            .map((frame) => frame.text)
-            .join('')
-            .split('\n')
-            .filter(Boolean);
+          const frames = decodeDockerLogs(logs.buffer, inspection.Config?.Tty);
+          const lines = dockerLogLines(frames);
           const instance = (container.Names?.[0] || container.Id.slice(0, 12)).replace(/^\//, '');
           serviceEntries.push(
             ...lines
               .slice(-SOURCE_LINE_LIMIT)
-              .map((line, index) => normalizeLog(line, definition.id, instance, checkedAt, index)),
+              .map(({ line, stream }, index) =>
+                normalizeLog(line, definition.id, instance, checkedAt, index, stream),
+              ),
           );
           truncated ||= logs.truncated || lines.length >= SOURCE_LINE_LIMIT;
           available = true;
         }
       } catch {
         failedSources += 1;
+        failures.push(
+          `${(container.Names?.[0] || container.Id.slice(0, 12)).replace(/^\//, '')}: inspection or logs unavailable`,
+        );
       }
     }
     if (matching.length) health = summarizeContainerHealth(matching, inspections);
@@ -317,7 +400,8 @@ export async function collectSnapshot(filters, dependencies = {}) {
     if (selected) {
       sources.push({
         service: definition.id,
-        status: available ? 'available' : 'unavailable',
+        ...(failures.length ? { failures } : {}),
+        status: available ? (failedSources ? 'partial' : 'available') : 'unavailable',
         detail: available
           ? failedSources
             ? `Partial coverage: ${failedSources} source read(s) unavailable; showing readable retained logs.`
@@ -334,10 +418,12 @@ export async function collectSnapshot(filters, dependencies = {}) {
       );
     }
   }
+  let checks = [];
   try {
     for (let offset = 0; offset < SERVICE_DEFINITIONS.length; offset += 4) {
       await Promise.all(SERVICE_DEFINITIONS.slice(offset, offset + 4).map(collectService));
     }
+    checks = await diagnostics;
   } finally {
     clearTimeout(deadline);
   }
@@ -350,11 +436,12 @@ export async function collectSnapshot(filters, dependencies = {}) {
   return {
     checkedAt,
     services,
+    checks,
     logs: {
-      entries: entries.slice(0, ENTRY_LIMIT),
+      entries: entries.slice(0, dependencies.entryLimit ?? ENTRY_LIMIT),
       sources,
       limit: ENTRY_LIMIT,
-      truncated: truncated || entries.length > ENTRY_LIMIT,
+      truncated: truncated || entries.length > (dependencies.entryLimit ?? ENTRY_LIMIT),
       retention:
         'Retained Docker logs and host journals only; up to 300 lines and 256 KiB per source, 500 displayed entries. Container replacement and host rotation can remove older logs. Search applies to this bounded tail.',
     },

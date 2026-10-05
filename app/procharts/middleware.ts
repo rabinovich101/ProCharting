@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 import { isAuthLoopbackHostname, readCanonicalAuthOrigin } from '@/features/auth/lib/authOrigins';
+import { telemetryRoute } from '@/lib/telemetry-event';
 import { getPasswordSecurityReport } from '@/features/auth/lib/passwordSecurity';
 
 const MAX_PUBLIC_AUTH_BODY_BYTES = 16 * 1024;
@@ -304,7 +305,12 @@ export async function middleware(request: NextRequest) {
   const recoveryRedirectResponse = enforceRecoveryRedirect(request);
   if (recoveryRedirectResponse) return recoveryRedirectResponse;
 
-  const response = NextResponse.next();
+  const requestId = crypto.randomUUID();
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-request-id', requestId);
+  requestHeaders.set('x-procharts-route', telemetryRoute(request.nextUrl.pathname));
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set('x-request-id', requestId);
   const pathname = request.nextUrl.pathname;
 
   if (pathname.startsWith('/auth/')) {

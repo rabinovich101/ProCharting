@@ -28,7 +28,7 @@ case "$1" in
       if [[ "$1" == --env-file ]]; then cp "$2" "$TEST_RUNTIME_ENV"; break; fi
       shift
     done ;;
-  exec) [[ "$TEST_FAILURE" != gate ]] ;;
+  exec) [[ "$TEST_FAILURE" != gate && ( "$TEST_FAILURE" != activate || "$2" != procharts-observability ) ]] ;;
   rename) [[ "$TEST_FAILURE" != rename || "$2" != procharts-observability-candidate ]] ;;
 esac
 `,
@@ -75,15 +75,32 @@ test('deployment gates candidate source access and passes only a derived admin t
   assert.doesNotMatch(result.commands, /--privileged|--publish/);
 });
 
-for (const failure of ['pull', 'gate', 'rename']) {
+for (const failure of ['pull', 'gate', 'rename', 'activate']) {
   test(`deployment preserves the previous collector after ${failure} failure`, () => {
     const result = runDeployment(failure);
     assert.notEqual(result.status, 0);
-    assert.doesNotMatch(result.commands, /^rm -f procharts-observability$/m);
-    if (failure === 'rename')
+    if (failure !== 'activate')
+      assert.doesNotMatch(result.commands, /^rm -f procharts-observability$/m);
+    if (failure === 'rename' || failure === 'activate')
       assert.match(
         result.commands,
         /rename procharts-observability-previous procharts-observability/,
       );
   });
 }
+
+test('deployment persists archive and activates only after previous writer stops', () => {
+  const result = runDeployment();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    result.commands,
+    /type=volume,src=procharts-observability-archive,dst=\/var\/lib\/procharts-observability/,
+  );
+  assert.match(result.environment, /OBSERVABILITY_PASSIVE=true/);
+  assert.match(result.environment, /NODE_OPTIONS=--max-old-space-size=160/);
+  assert.match(result.commands, /--memory 512m/);
+  assert.match(result.commands, /--read-only --cap-drop ALL/);
+  const stopped = result.commands.indexOf('stop procharts-observability');
+  const activated = result.commands.indexOf('exec procharts-observability node');
+  assert.ok(stopped >= 0 && activated > stopped);
+});

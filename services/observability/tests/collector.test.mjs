@@ -194,7 +194,7 @@ test('a missing runtime yields a complete inventory and unavailable sources', as
   assert.equal(result.logs.sources.length, SERVICE_DEFINITIONS.length);
   assert.equal(result.services.find((service) => service.id === 'scanner').status, 'unavailable');
   assert.equal(
-    result.logs.sources.every((source) => source.status === 'unavailable'),
+    result.logs.sources.every((source) => ['unavailable', 'unconfigured'].includes(source.status)),
     true,
   );
   assert.doesNotMatch(JSON.stringify(result), /private host details/);
@@ -259,9 +259,14 @@ test('HTTP boundary authenticates logs, rejects writes and bounds concurrent col
     assert.equal((await fetch(`${origin}/snapshot?service=arbitrary`, { headers })).status, 400);
     const first = fetch(`${origin}/snapshot`, { headers });
     while (!finish) await new Promise((resolve) => setImmediate(resolve));
-    assert.equal((await fetch(`${origin}/snapshot`, { headers })).status, 429);
-    finish({ logs: { entries: [] } });
+    const second = fetch(`${origin}/snapshot`, { headers });
+    finish({
+      checkedAt: new Date().toISOString(),
+      services: [],
+      logs: { entries: [], sources: [] },
+    });
     assert.equal((await first).status, 200);
+    assert.equal((await second).status, 200);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

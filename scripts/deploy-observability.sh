@@ -17,10 +17,17 @@ runtime_env="$(mktemp)"
 chmod 600 "$runtime_env"
 candidate_started=0
 previous_renamed=0
+promoted=0
+previous_stopped=0
 cleanup() {
   rm -f "$runtime_env"
+  if [[ "$promoted" == 1 ]]; then docker rm -f "$current" >/dev/null 2>&1 || true; fi
   if [[ "$candidate_started" == 1 ]]; then docker rm -f "$candidate" >/dev/null 2>&1 || true; fi
   if [[ "$previous_renamed" == 1 ]]; then docker rename "$previous" "$current" >/dev/null 2>&1 || true; fi
+  if [[ "$previous_stopped" == 1 ]]; then
+    docker start "$current" >/dev/null 2>&1 || true
+    docker exec "$current" node --input-type=module -e 'await fetch("http://127.0.0.1:8096/activate", {method:"POST",headers:{"x-procharts-observability-token":process.env.OBSERVABILITY_TOKEN},signal:AbortSignal.timeout(12000)});' >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
 
@@ -31,14 +38,34 @@ import { writeFileSync } from 'node:fs';
 const password = process.env.PROCHARTS_ADMIN_PASSWORD?.trim();
 const token = process.env.OBSERVABILITY_TOKEN?.trim() || (password ? createHash('sha256').update(`procharts-observability:${password}`).digest('hex') : '');
 if (token.length < 32 || /[\r\n]/.test(token)) process.exit(1);
-const values = { OBSERVABILITY_TOKEN: token, REDIS_URL: process.env.REDIS_URL || '', PROCHARTS_PUBLIC_ORIGIN: process.env.PROCHARTS_PUBLIC_ORIGIN || '' };
+const values = {
+  OBSERVABILITY_TOKEN: token,
+  NODE_OPTIONS: '--max-old-space-size=160',
+  OBSERVABILITY_PASSIVE: 'true',
+  OBSERVABILITY_ARCHIVE_PATH: '/var/lib/procharts-observability',
+  OBSERVABILITY_APP_ORIGIN: process.env.OBSERVABILITY_APP_ORIGIN || process.env.PROCHARTS_PUBLIC_ORIGIN || '',
+  SCANNER_URL: process.env.SCANNER_URL || 'http://scanner:8090',
+  MARKET_DATA_URL: process.env.MARKET_DATA_URL || 'http://market-data:8080',
+  DATA_QUALITY_URL: process.env.DATA_QUALITY_URL || 'http://data-quality:8095',
+  BACKTEST_WORKER_URL: process.env.BACKTEST_WORKER_URL || 'http://market-data:8080',
+  OBSERVABILITY_HOST_PROC_PATH: '/host-proc',
+  OBSERVABILITY_HOST_DISK_PATH: '/var/lib/procharts-observability',
+  OBSERVABILITY_ALERT_WEBHOOK_URL: process.env.OBSERVABILITY_ALERT_WEBHOOK_URL || '',
+  OBSERVABILITY_ALERT_WEBHOOK_TOKEN: process.env.OBSERVABILITY_ALERT_WEBHOOK_TOKEN || '',
+  REDIS_URL: process.env.REDIS_URL || '',
+  PROCHARTS_PUBLIC_ORIGIN: process.env.PROCHARTS_PUBLIC_ORIGIN || '',
+};
 if (Object.values(values).some((value) => /[\r\n]/.test(value))) process.exit(1);
 writeFileSync(process.argv[2], Object.entries(values).map(([key, value]) => `${key}=${value}`).join('\n') + '\n', { mode: 0o600 });
 NODE
 
 docker pull "$image" >/dev/null
 docker rm -f "$candidate" >/dev/null 2>&1 || true
-mounts=(--mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock,readonly)
+mounts=(--mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock,readonly
+  --mount type=volume,src=procharts-observability-archive,dst=/var/lib/procharts-observability
+  --mount type=bind,src=/proc/meminfo,dst=/host-proc/meminfo,readonly
+  --mount type=bind,src=/proc/loadavg,dst=/host-proc/loadavg,readonly
+  --mount type=bind,src=/proc/stat,dst=/host-proc/stat,readonly)
 groups=(--group-add 0)
 if [[ -d /var/log/caddy ]]; then
   mounts+=(--mount type=bind,src=/var/log/caddy,dst=/host-caddy,readonly)
@@ -50,7 +77,7 @@ if [[ -d /run/log/journal ]]; then mounts+=(--mount type=bind,src=/run/log/journ
 docker run --detach --name "$candidate" --restart unless-stopped --network none \
   --add-host host.docker.internal:host-gateway \
   --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 64 \
-  --memory 192m --cpus 0.5 --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
+  --memory 512m --cpus 0.5 --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
   --env-file "$runtime_env" "${mounts[@]}" "${groups[@]}" "$image" >/dev/null
 candidate_started=1
 
@@ -66,7 +93,7 @@ fi
 
 # Prove authentication and the retained Docker log transport, not only process liveness.
 docker exec "$candidate" node --input-type=module -e '
-  const response = await fetch("http://127.0.0.1:8096/snapshot?service=observability", {
+  const response = await fetch("http://127.0.0.1:8096/snapshot?service=observability&schema=2", {
     headers: { "x-procharts-observability-token": process.env.OBSERVABILITY_TOKEN },
     signal: AbortSignal.timeout(12000),
   });
@@ -79,11 +106,23 @@ docker exec "$candidate" node --input-type=module -e '
 docker network disconnect none "$candidate"
 docker network connect --alias observability "$network" "$candidate"
 if docker inspect "$current" >/dev/null 2>&1; then
+  docker stop "$current" >/dev/null
+  previous_stopped=1
   docker rename "$current" "$previous"
   previous_renamed=1
 fi
 docker rename "$candidate" "$current"
 candidate_started=0
+promoted=1
+docker exec "$current" node --input-type=module -e '
+  const response = await fetch("http://127.0.0.1:8096/activate", {
+    method: "POST", headers: { "x-procharts-observability-token": process.env.OBSERVABILITY_TOKEN },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) process.exit(1);
+' >/dev/null
+promoted=0
 previous_renamed=0
+previous_stopped=0
 docker rm -f "$previous" >/dev/null 2>&1 || true
 echo 'Observability collector ready on the internal service network.'

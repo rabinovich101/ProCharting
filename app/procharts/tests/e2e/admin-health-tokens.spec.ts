@@ -146,6 +146,8 @@ test.describe('health API tokens', () => {
     await page.route('https://www.google-analytics.com/**', (route) =>
       route.fulfill({ status: 204, body: '' }),
     );
+    // This fixture verifies token authorization with no telemetry collector configured.
+    await page.route('**/api/telemetry', (route) => route.fulfill({ status: 204, body: '' }));
   });
   test.afterEach(async () => fs.rm(ADMIN_CREDENTIALS_FILE, { force: true }));
 
@@ -254,7 +256,7 @@ test.describe('health API tokens', () => {
       expect(snapshotResponse.status()).toBe(200);
       expect(snapshotResponse.headers()['cache-control']).toContain('no-store');
       const snapshot = (await snapshotResponse.json()) as HealthSnapshot;
-      expect(snapshot.services.find((service) => service.id === 'app')?.status).toBe('healthy');
+      expect(snapshot.services.find((service) => service.id === 'app')?.status).toBe('degraded');
       expect(snapshot.logs.entries).toEqual([]);
       expect(snapshot.logs.sources.some((source) => source.status !== 'available')).toBe(true);
       const mcpHeaders = { authorization, accept: 'application/json, text/event-stream' };

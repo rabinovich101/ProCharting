@@ -1,5 +1,6 @@
 'use client';
 
+import { useTelemetryError } from '@/lib/browser-telemetry';
 import { RouteErrorScreen } from '@/components/route-error-screen';
 
 /**
@@ -8,7 +9,7 @@ import { RouteErrorScreen } from '@/components/route-error-screen';
  * it and `reset()` re-renders only this subtree.
  */
 export default function Error({ error, reset }: { error: Error; reset: () => void }) {
-  void error;
+  useTelemetryError(error);
   return (
     <RouteErrorScreen
       body="Your filters are kept. Retrying re-runs the scan without reloading the app."

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { open } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -5,144 +6,9 @@ import { request } from 'node:http';
 export const SOURCE_BYTE_LIMIT = 262144;
 export const SOURCE_LINE_LIMIT = 300;
 
-export const SERVICE_DEFINITIONS = [
-  {
-    id: 'app',
-    name: 'Web app',
-    description: 'Charts, accounts, admin and API routes',
-    names: ['procharts-app-blue', 'procharts-app-green'],
-    compose: ['procharting'],
-  },
-  {
-    id: 'market-data',
-    name: 'Market data',
-    description: 'Candle lake and backtest workers',
-    compose: ['market-data'],
-  },
-  {
-    id: 'scanner',
-    name: 'Scanner',
-    description: 'Scanner API and snapshot workers',
-    compose: ['scanner'],
-  },
-  {
-    id: 'data-quality',
-    name: 'Data quality',
-    description: 'Market-data audits and repairs',
-    compose: ['data-quality'],
-  },
-  {
-    id: 'python-runner',
-    name: 'Python runner',
-    description: 'Isolated strategy compiler',
-    compose: ['python-runner'],
-  },
-  {
-    id: 'redis',
-    name: 'Redis',
-    description: 'Cache, rate limits and admission',
-    compose: ['redis'],
-    unit: 'redis-server.service',
-  },
-  {
-    id: 'supabase-postgres',
-    name: 'PostgreSQL',
-    description: 'Supabase and market database',
-    names: ['supabase-db'],
-  },
-  {
-    id: 'supabase-auth',
-    name: 'Supabase Auth',
-    description: 'Account authentication',
-    names: ['supabase-auth'],
-  },
-  {
-    id: 'supabase-gateway',
-    name: 'Supabase gateway',
-    description: 'Kong API gateway',
-    names: ['supabase-kong'],
-  },
-  {
-    id: 'supabase-rest',
-    name: 'Supabase REST',
-    description: 'PostgREST data API',
-    names: ['supabase-rest'],
-  },
-  {
-    id: 'supabase-realtime',
-    name: 'Supabase Realtime',
-    description: 'Database change subscriptions',
-    names: ['realtime-dev.supabase-realtime', 'supabase-realtime'],
-  },
-  {
-    id: 'supabase-storage',
-    name: 'Supabase Storage',
-    description: 'Object storage API',
-    names: ['supabase-storage'],
-  },
-  {
-    id: 'supabase-meta',
-    name: 'Database metadata',
-    description: 'Supabase database administration',
-    names: ['supabase-meta'],
-  },
-  {
-    id: 'supabase-studio',
-    name: 'Supabase Studio',
-    description: 'Database administration interface',
-    names: ['supabase-studio'],
-  },
-  {
-    id: 'supabase-pooler',
-    name: 'Database pooler',
-    description: 'Supavisor connection pooling',
-    names: ['supabase-pooler'],
-  },
-  {
-    id: 'supabase-analytics',
-    name: 'Supabase Analytics',
-    description: 'Supabase log analytics',
-    names: ['supabase-analytics'],
-  },
-  {
-    id: 'supabase-vector',
-    name: 'Supabase log collector',
-    description: 'Supabase Vector pipeline',
-    names: ['supabase-vector'],
-  },
-  {
-    id: 'supabase-imgproxy',
-    name: 'Image proxy',
-    description: 'Storage image transformation',
-    names: ['supabase-imgproxy'],
-  },
-  {
-    id: 'supabase-functions',
-    name: 'Edge functions',
-    description: 'Supabase edge function runtime',
-    names: ['supabase-edge-functions'],
-  },
-  {
-    id: 'caddy',
-    name: 'Caddy',
-    description: 'Web reverse proxy and access logs',
-    unit: 'caddy.service',
-    accessFile: '/host-caddy/procharts.log',
-  },
-  {
-    id: 'cloudflared',
-    name: 'Cloudflare Tunnel',
-    description: 'Public tunnel to the web proxy',
-    unit: 'cloudflared.service',
-  },
-  {
-    id: 'observability',
-    name: 'Health collector',
-    description: 'Bounded read-only health and log collection',
-    names: ['procharts-observability', 'procharts-observability-candidate'],
-    compose: ['observability'],
-  },
-];
+export const SERVICE_DEFINITIONS = JSON.parse(
+  readFileSync(new URL('../service-registry.json', import.meta.url), 'utf8'),
+);
 
 /** Only repository-owned Compose projects and explicit production names are eligible. */
 export function matchesService(container, definition) {
@@ -237,6 +103,19 @@ export function decodeDockerLogs(buffer, isTty = false) {
     offset += 8 + length;
   }
   return frames;
+}
+
+/** Reassemble split frames independently so stdout and stderr never corrupt one another. */
+export function dockerLogLines(frames) {
+  const pending = new Map();
+  const lines = [];
+  for (const { text, stream } of frames) {
+    const parts = `${pending.get(stream) ?? ''}${text}`.split('\n');
+    pending.set(stream, parts.pop());
+    lines.push(...parts.filter(Boolean).map((line) => ({ line, stream })));
+  }
+  for (const [stream, line] of pending) if (line) lines.push({ line, stream });
+  return lines;
 }
 
 export async function readAccessLog(path) {

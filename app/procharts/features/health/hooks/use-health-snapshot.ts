@@ -22,6 +22,7 @@ export function useHealthSnapshot(filters: HealthFilters, isPaused: boolean) {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [searchQuery, setSearchQuery] = useState(filters.query);
   const isPausedReference = useRef(isPaused);
+  const snapshotQueryReference = useRef('');
 
   useEffect(() => {
     isPausedReference.current = isPaused;
@@ -47,6 +48,18 @@ export function useHealthSnapshot(filters: HealthFilters, isPaused: boolean) {
         query: searchQuery,
       });
       if (filters.service) searchParams.set('service', filters.service);
+      const snapshotQuery = searchParams.toString();
+      const canRetainLogs = snapshotQueryReference.current === snapshotQuery;
+      if (!canRetainLogs) {
+        setSnapshot((previous) =>
+          previous
+            ? {
+                ...previous,
+                logs: { ...previous.logs, entries: [], truncated: false },
+              }
+            : null,
+        );
+      }
 
       try {
         const response = await fetch(`/admin/health/data?${searchParams}`, {
@@ -55,14 +68,33 @@ export function useHealthSnapshot(filters: HealthFilters, isPaused: boolean) {
         });
         if (response.status === 401 || response.status === 403 || response.redirected) {
           isSessionExpired = true;
+          setSnapshot(null);
           setHasExpiredSession(true);
           return;
         }
         if (!response.ok) throw new Error('Health snapshot request failed.');
         const nextSnapshot: HealthSnapshot = await response.json();
         if (controller.signal.aborted) return;
-        setSnapshot(nextSnapshot);
-        setHasError(false);
+        setSnapshot((previous) => {
+          if (
+            nextSnapshot.collection?.status !== 'stale' ||
+            nextSnapshot.logs.archive ||
+            !canRetainLogs ||
+            !previous
+          ) {
+            return nextSnapshot;
+          }
+          return {
+            ...nextSnapshot,
+            collection: {
+              ...nextSnapshot.collection,
+              lastSuccessAt: previous.collection?.lastSuccessAt ?? previous.checkedAt,
+            },
+            logs: { ...previous.logs, sources: nextSnapshot.logs.sources },
+          };
+        });
+        snapshotQueryReference.current = snapshotQuery;
+        setHasError(nextSnapshot.collection?.status === 'stale');
       } catch {
         if (!controller.signal.aborted) setHasError(true);
       } finally {

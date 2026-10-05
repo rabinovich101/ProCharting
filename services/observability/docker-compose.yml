@@ -10,13 +10,28 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 64
-    mem_limit: 192m
+    mem_limit: 512m
     cpus: 0.5
     environment:
+      NODE_OPTIONS: --max-old-space-size=160
       OBSERVABILITY_TOKEN: ${OBSERVABILITY_TOKEN:-}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       PROCHARTS_PUBLIC_ORIGIN: ${PROCHARTS_PUBLIC_ORIGIN:-}
+      OBSERVABILITY_ARCHIVE_PATH: /var/lib/procharts-observability
+      OBSERVABILITY_APP_ORIGIN: ${OBSERVABILITY_APP_ORIGIN:-}
+      SCANNER_URL: ${SCANNER_URL:-http://scanner:8090}
+      MARKET_DATA_URL: ${MARKET_DATA_URL:-http://market-data:8080}
+      DATA_QUALITY_URL: ${DATA_QUALITY_URL:-http://data-quality:8095}
+      BACKTEST_WORKER_URL: ${BACKTEST_WORKER_URL:-http://market-data:8080}
+      OBSERVABILITY_HOST_PROC_PATH: /host-proc
+      OBSERVABILITY_HOST_DISK_PATH: /var/lib/procharts-observability
+      OBSERVABILITY_ALERT_WEBHOOK_URL: ${OBSERVABILITY_ALERT_WEBHOOK_URL:-}
+      OBSERVABILITY_ALERT_WEBHOOK_TOKEN: ${OBSERVABILITY_ALERT_WEBHOOK_TOKEN:-}
     volumes:
+      - observability-archive:/var/lib/procharts-observability
+      - /proc/meminfo:/host-proc/meminfo:ro
+      - /proc/loadavg:/host-proc/loadavg:ro
+      - /proc/stat:/host-proc/stat:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     logging:
       driver: json-file
@@ -31,3 +46,6 @@ networks:
   supabase:
     external: true
     name: supabase_default
+
+volumes:
+  observability-archive:

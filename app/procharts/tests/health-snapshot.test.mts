@@ -40,6 +40,82 @@ const fixture = {
   },
 };
 
+test('operational checks, partial collection and bounded incident history survive validation', () => {
+  const check = {
+    id: 'scanner-coverage',
+    name: 'Scanner coverage',
+    service: 'scanner',
+    status: 'degraded',
+    detail: 'One stale interval.',
+    checkedAt: fixture.checkedAt,
+    latencyMs: 12,
+  };
+  const incident = {
+    id: `scanner-coverage:${fixture.checkedAt}`,
+    checkId: check.id,
+    name: check.name,
+    service: check.service,
+    status: 'open',
+    detail: check.detail,
+    consecutiveFailures: 3,
+    consecutiveSuccesses: 0,
+    firstFailedAt: fixture.checkedAt,
+    openedAt: fixture.checkedAt,
+    resolvedAt: null,
+    updatedAt: fixture.checkedAt,
+  };
+  const operational = {
+    ...fixture,
+    checks: [check],
+    incidents: [incident],
+    collection: {
+      status: 'stale',
+      lastSuccessAt: fixture.checkedAt,
+      detail: 'Showing retained evidence.',
+    },
+    logs: {
+      ...fixture.logs,
+      sources: [{ service: 'scanner', status: 'partial', failures: ['One unreadable instance.'] }],
+      archive: {
+        enabled: true,
+        entryCount: 10,
+        byteLimit: 1048576,
+        entryLimit: 1000,
+        retentionHours: 168,
+        oldestAt: fixture.checkedAt,
+        newestAt: fixture.checkedAt,
+        lastCollectedAt: fixture.checkedAt,
+        trimmed: false,
+      },
+    },
+  };
+  assert.equal(isHealthSnapshot(operational), true);
+  for (const malformed of [
+    { ...operational, checks: [{ ...check, checkedAt: 'yesterday' }] },
+    { ...operational, checks: [{ ...check, status: 'running' }] },
+    { ...operational, checks: [{ ...check, latencyMs: -1 }] },
+    { ...operational, checks: Array(101).fill(check) },
+    { ...operational, incidents: [{ ...incident, status: 'healthy' }] },
+    { ...operational, incidents: [{ ...incident, openedAt: 'yesterday' }] },
+    { ...operational, incidents: [{ ...incident, resolvedAt: 'yesterday' }] },
+    { ...operational, incidents: [{ ...incident, consecutiveFailures: -1 }] },
+    { ...operational, incidents: Array(201).fill(incident) },
+    { ...operational, collection: { status: 'fresh', lastSuccessAt: 'yesterday' } },
+    {
+      ...operational,
+      logs: { ...operational.logs, archive: { ...operational.logs.archive, byteLimit: -1 } },
+    },
+    {
+      ...operational,
+      logs: {
+        ...operational.logs,
+        sources: [{ service: 'scanner', status: 'partial', failures: Array(21).fill('error') }],
+      },
+    },
+  ])
+    assert.equal(isHealthSnapshot(malformed), false, JSON.stringify(malformed));
+});
+
 test('health filters reject arbitrary paths, unsupported ranges and oversized queries', () => {
   assert.deepEqual(parseHealthQuery(new URLSearchParams()), query);
   for (const parameters of [
@@ -69,7 +145,7 @@ test('collector authentication uses a derived secret and forwards only validated
     calls += 1;
     assert.equal(
       String(input),
-      'http://collector:8096/snapshot?service=&level=all&query=&since=60',
+      'http://collector:8096/snapshot?service=&level=all&query=&since=60&schema=2',
     );
     assert.equal(
       new Headers(init?.headers).get('x-procharts-observability-token'),
@@ -91,11 +167,50 @@ test('missing collector reports no logs and does not invent dependency readiness
   const snapshot = await getHealthSnapshot(query, {}, (() => {
     throw new Error('unexpected fetch');
   }) as typeof fetch);
-  assert.equal(snapshot.services.find(({ id }) => id === 'app')?.status, 'healthy');
+  assert.equal(snapshot.services.find(({ id }) => id === 'app')?.status, 'degraded');
   assert.equal(snapshot.services.find(({ id }) => id === 'scanner')?.status, 'unconfigured');
   assert.equal(snapshot.services.find(({ id }) => id === 'observability')?.status, 'unconfigured');
   assert.deepEqual(snapshot.logs.entries, []);
   assert.ok(snapshot.logs.sources.every(({ status }) => status === 'unconfigured'));
+  assert.equal(snapshot.services.length, 26);
+  assert.deepEqual(
+    snapshot.logs.sources.map(({ service }) => service),
+    snapshot.services.map(({ id }) => id),
+  );
+});
+
+test('app read boundary redacts legacy collector secrets while retaining operational context', async () => {
+  const legacy = structuredClone(fixture);
+  legacy.logs.entries[0] = {
+    ...legacy.logs.entries[0],
+    message:
+      'ERR worker failed Authorization: Bearer synthetic-bearer-secret --token synthetic-cli-secret',
+    context: {
+      _CMDLINE: 'cloudflared --token synthetic-command-secret',
+      route: '/api/scanner',
+      requestId: 'trace-123',
+      count: 2,
+    },
+  } as (typeof legacy.logs.entries)[number];
+  const snapshot = await getHealthSnapshot(
+    query,
+    {
+      OBSERVABILITY_URL: 'http://collector:8096',
+      OBSERVABILITY_TOKEN: 'test-private-collector-credential',
+    },
+    (async () => Response.json(legacy)) as typeof fetch,
+  );
+  const serialized = JSON.stringify(snapshot);
+  for (const secret of [
+    'synthetic-bearer-secret',
+    'synthetic-cli-secret',
+    'synthetic-command-secret',
+  ]) {
+    assert.equal(serialized.includes(secret), false);
+  }
+  assert.equal(snapshot.logs.entries[0].context?.route, '/api/scanner');
+  assert.equal(snapshot.logs.entries[0].context?.requestId, 'trace-123');
+  assert.match(snapshot.logs.entries[0].message, /ERR worker failed/);
 });
 
 test('failed collector preserves independent probe results and explicit log-source failure', async () => {

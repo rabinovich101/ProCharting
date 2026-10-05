@@ -14,20 +14,30 @@ import {
   ScannerServiceError,
   type ScannerServiceVenue,
 } from '@/lib/scanner-service';
+import type { ServerDiagnosticCode } from './server-error-diagnostics';
 
 export class ScannerDataError extends Error {
   readonly warnings: string[];
   readonly status: number;
+  readonly diagnosticCode?: ServerDiagnosticCode;
 
-  constructor(message: string, warnings: string[], status = 502) {
-    super(message);
+  constructor(
+    message: string,
+    warnings: string[],
+    status = 502,
+    cause?: unknown,
+    diagnosticCode?: ServerDiagnosticCode,
+  ) {
+    super(message, { cause });
     this.name = 'ScannerDataError';
     this.warnings = warnings;
     this.status = status;
+    this.diagnosticCode = diagnosticCode;
   }
 }
 
 interface ScannerQueryExecutionOptions {
+  requestId?: string;
   completeLocalSeries?: boolean;
   signal?: AbortSignal;
   strictProviders?: boolean;
@@ -76,6 +86,8 @@ export const executeScannerQuery = async (
       'The scanner service is not configured. Set SCANNER_URL so scans can be served from the local market-data lake.',
       [],
       503,
+      undefined,
+      'SCANNER_NOT_CONFIGURED',
     );
   }
 
@@ -97,6 +109,7 @@ export const executeScannerQuery = async (
       const result = await fetchScannerServiceRows(LAKE_GROUPS[group]!, query, {
         strict: options.completeLocalSeries || options.strictProviders,
         signal: options.signal,
+        requestId: options.requestId,
       });
       return result;
     }),
@@ -147,6 +160,7 @@ export const executeScannerQuery = async (
           : 'The complete scan is temporarily unavailable. Try again when all selected markets are available.',
         warnings,
         reason instanceof ScannerServiceError ? reason.status : 503,
+        reason,
       );
     }
   }
@@ -158,6 +172,10 @@ export const executeScannerQuery = async (
         ? first.reason.message
         : 'Scanner data is temporarily unavailable.',
       warnings,
+      first?.status === 'rejected' && first.reason instanceof ScannerServiceError
+        ? first.reason.status
+        : 502,
+      first?.status === 'rejected' ? first.reason : undefined,
     );
   }
 

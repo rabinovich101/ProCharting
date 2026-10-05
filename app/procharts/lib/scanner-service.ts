@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { ScannerFilterState, ScannerLocalSeriesCoverage, ScannerRow } from '@/lib/scanner';
 import { readApiErrorMessage } from './api-error.ts';
+import type { ServerDiagnosticCode } from './server-error-diagnostics';
 
 /**
  * Client for the local scanner engine (`services/scanner`).
@@ -21,11 +22,18 @@ export type ScannerServiceVenue = 'stocks' | 'indices';
 
 export class ScannerServiceError extends Error {
   readonly status: number;
+  readonly diagnosticCode: ServerDiagnosticCode;
 
-  constructor(message: string, status: number) {
-    super(message);
+  constructor(
+    message: string,
+    status: number,
+    diagnosticCode: ServerDiagnosticCode = 'SCANNER_UPSTREAM_STATUS',
+    cause?: unknown,
+  ) {
+    super(message, { cause });
     this.name = 'ScannerServiceError';
     this.status = status;
+    this.diagnosticCode = diagnosticCode;
   }
 }
 
@@ -71,10 +79,10 @@ export const isScannerServiceConfigured = () => Boolean(SCANNER_URL);
 export const fetchScannerServiceRows = async (
   venue: ScannerServiceVenue,
   query: ScannerFilterState,
-  options: { strict?: boolean; signal?: AbortSignal } = {},
+  options: { strict?: boolean; signal?: AbortSignal; requestId?: string } = {},
 ): Promise<ScannerServiceResult> => {
   if (!SCANNER_URL) {
-    throw new ScannerServiceError('SCANNER_URL is not configured.', 503);
+    throw new ScannerServiceError('SCANNER_URL is not configured.', 503, 'SCANNER_NOT_CONFIGURED');
   }
 
   const controller = new AbortController();
@@ -85,11 +93,29 @@ export const fetchScannerServiceRows = async (
   try {
     const response = await fetch(`${SCANNER_URL}/scan`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        ...(options.requestId && /^[a-f0-9-]{36}$/u.test(options.requestId)
+          ? { 'x-request-id': options.requestId }
+          : {}),
+      },
       body: JSON.stringify({ venue, query, offset: 0, limit: 0, strict: options.strict === true }),
       signal: controller.signal,
     });
-    const payload: unknown = await response.json().catch(() => null);
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      if (response.ok && response.status !== 202) {
+        throw new ScannerServiceError(
+          'The scanner service returned invalid JSON.',
+          502,
+          'SCANNER_INVALID_JSON',
+          error,
+        );
+      }
+      payload = null;
+    }
     if (response.status === 202) {
       throw new ScannerServiceError(
         readApiErrorMessage(payload, 'Custom SNR levels are being calculated. Retrying shortly.'),
@@ -105,11 +131,19 @@ export const fetchScannerServiceRows = async (
       );
     }
     if (!isRecord(payload) || !Array.isArray(payload.rows) || typeof payload.total !== 'number') {
-      throw new ScannerServiceError('The scanner service returned an unexpected payload.', 502);
+      throw new ScannerServiceError(
+        'The scanner service returned an unexpected payload.',
+        502,
+        'SCANNER_INVALID_PAYLOAD',
+      );
     }
     const rows = payload.rows.filter(isScannerServiceRow);
     if (rows.length !== payload.rows.length) {
-      throw new ScannerServiceError('The scanner service returned a malformed row.', 502);
+      throw new ScannerServiceError(
+        'The scanner service returned a malformed row.',
+        502,
+        'SCANNER_INVALID_ROW',
+      );
     }
     const coverage = isRecord(payload.coverage) ? payload.coverage : {};
     // A missing or malformed coverage block must not read as "complete" -- that is the one direction
@@ -135,6 +169,14 @@ export const fetchScannerServiceRows = async (
             }
           : null,
     };
+  } catch (error) {
+    if (error instanceof ScannerServiceError || options.signal?.aborted) throw error;
+    throw new ScannerServiceError(
+      'The scanner connection failed.',
+      503,
+      controller.signal.aborted ? 'SCANNER_TIMEOUT' : 'SCANNER_TRANSPORT_FAILED',
+      error,
+    );
   } finally {
     clearTimeout(timeout);
     options.signal?.removeEventListener('abort', abort);
