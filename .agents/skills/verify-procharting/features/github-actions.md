@@ -96,3 +96,19 @@ two small jobs on `procharts-ci`, and the `python-runner` re-run (attempt 2) on 
 A refused job cannot be produced on demand without spending the account's included minutes, so
 the refused-job shape (`failure`, no runner, no steps) is covered only by the unit test until the
 first real month-end. When it happens, record the job's annotation text from the monitor log.
+
+## Workflow health reporter action policy
+
+Entry point: **Actions → Report workflow health** (`.github/workflows/report-observability.yml`).
+The organization requires every external action reference to use a complete 40-character commit
+SHA. Match the checkout and setup-node pins in `ci.yml`; tags such as `@v4` fail before a job
+starts, as seen in [run 37353214013](https://github.com/rabinovich101/ProCharting/actions/runs/37353214013).
+
+Before release, parse the workflow YAML and verify every `uses` reference is fully pinned,
+checkout still selects the repository default branch with persisted credentials disabled,
+Node remains 22, permissions remain `contents: read`, and the completion trigger invokes
+`scripts/report-observability.mjs`. After merge, inspect a new authenticated Actions run:
+setup must proceed past action-policy validation and the reporter must confirm bounded event
+delivery. Static validation does not prove the configured ingestion endpoint accepted an event.
+No application UI behavior changes for action-pin-only fixes, so use Actions job/annotation
+and authenticated delivery evidence rather than rerunning chart or admin browser suites.

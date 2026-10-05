@@ -1577,8 +1577,10 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - [x] Preserve the full inventory, validate expanded contracts, and display partial, stale, and unconfigured coverage honestly.
 - [x] Draw and verify dashboard checks, retention, and incident views in the design gallery before implementation.
 - [x] Integrate fixes, update architecture and verification maps, and run browser/DevTools and regression tests.
-- [ ] Inspect production deployment and resolve credential rotation access without printing secrets.
-- [ ] Independently review, commit, push, check conflicts and CI, merge, verify deployment, and clean owned artifacts.
+- [x] Inspect the production deployment, collector ownership, and redaction without printing secrets.
+- [ ] Rotate the exposed Cloudflare credential when authorized provider access is available.
+- [x] Independently review, commit, push, check conflicts and CI, merge, and verify the app/collector deployment.
+- [ ] Finish the workflow-reporter follow-up and final cleanup; release receipts are tracked by the PRs.
 
 ## Checklist — collector_fixes agent
 
@@ -1614,3 +1616,25 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - CI found a duplicate React sibling key in the new mobile telemetry mount. The telemetry key is now
   namespaced; all 40 mobile-web Playwright tests pass locally, including clean Console/Network
   evidence for the two affected flows. Raw traces/screenshots removed; CI rerun tracks release.
+
+# Pin workflow health reporter actions (2026-10-05)
+
+## Checklist — coverage_checks follow-up
+
+- [x] Confirm the reporter uses action tags rejected by the repository's full-SHA policy.
+- [x] Pin checkout and setup-node to the exact action commits already used by CI.
+- [x] Validate YAML, full-SHA parity, trusted checkout, Node 22, permissions, trigger and reporter command.
+- [x] Record the policy requirement in the GitHub Actions verification map.
+- [ ] Merge and verify a new Report workflow health run reaches authenticated event delivery.
+
+## Review
+
+- [Report run 37353214013](https://github.com/rabinovich101/ProCharting/actions/runs/37353214013)
+  failed during setup because the organization requires complete action commit SHAs.
+  The reporter now uses CI's checkout and setup-node pins; its trigger, default-branch checkout,
+  permissions and telemetry behavior are unchanged.
+- Ruby/Psych YAML parsing and focused policy/contract assertions pass. The reporter passes
+  `node --check`; `git diff --check` passes. No full application suite was rerun for this
+  workflow-reference change. GitHub delivery still requires post-merge verification.
+
+- Live release `a41be6b4` deployed successfully in run `37351269780`. Collector reads verify all 26 services/sources, fresh collection, 12 operational checks, active archive ownership, 24-hour per-service bounds, authenticated access, and redaction checks. Real browser login, scoped logs, empty filters, and mobile layout pass; Console/runtime diagnostics are clean. Edge 503s are speculative prefetch refusals; third-party analytics DNS failures and cancelled navigation requests are recorded separately.
