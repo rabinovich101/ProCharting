@@ -216,7 +216,13 @@ study id rides on the filter because `ScannerFilterField` is a compile-time unio
   line registry (seven-day idle TTL, claim-based sweep), but `SCANNER_PROSCRIPT_MAX_SETS` is 8, not
   4, because a study costs about a seventh of a trend-line geometry. No `SCANNER_ALGO_VERSION`
   bump: the sweep re-queues from `scanner_metrics` with no `algo_version` predicate.
-- A bar-time value serves any typed window, which ends at the row's daily `asOf` on every timeframe.
+- A bar-time value serves any typed window. Daily and weekly signals use the inclusive interval
+  from the scan timestamp minus N times 24 hours through that timestamp. Each service scan and
+  app executor captures its clock once before asynchronous work; every shared filtering pass
+  receives it. The row's daily `asOf` only bounds which signals its snapshot could have observed.
+  Invalid timestamps and signals after the scan time or row timestamp cannot match. The internal
+  clock is not a request field. Cached rows are filtered again, so signal expiry needs no snapshot
+  rebuild or date-dependent cache key.
 - Deletion cascades, so nothing refreshes the study's keys; `ScannerClient` drops only that chip,
   since `isScannerFilterState` rejects a whole saved set over one bad filter. `query.ts` checks id
   shape only: it is pure and shared with `services/scanner`, so it cannot ask whether a row exists.
@@ -244,7 +250,8 @@ the lowest low over 40 bars, ATR20 / ATR100 <= 0.9, and close >= SMA150. A buy m
 that conjunction crosses from false to true; a sell marker occurs when close crosses below
 0.9 times SMA150. These are independent indicator events, not a position ledger. A recent buy
 does not establish that the setup still holds or that a later sell has not occurred. Signal age
-uses the row's last daily bar, so stale or inactive symbols can match old calendar dates.
+uses the current scan time, so an inactive symbol cannot keep an old event inside a recent window.
+This does not determine listing status or impose a separate quote-age cutoff.
 
 ## Volume footprint, session volume profile and TPO
 

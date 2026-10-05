@@ -82,6 +82,8 @@ export { RefineLimitError } from './refine.ts';
 export { ScannerPendingError } from './multi-timeframe-levels.ts';
 
 export interface ScanOptions {
+  /** Internal clock, captured once per scan; never read from the request query. */
+  now?: () => number;
   venue: Venue;
   maintainedIntervals: readonly string[];
   fundamentalsStaleMs: number;
@@ -857,6 +859,7 @@ export const runScan = async (
   query: ScannerQuery,
   options: ScanOptions,
 ): Promise<ScanResult> => {
+  const scanTime = options.now?.() ?? Date.now();
   if (!Number.isInteger(query.offset) || query.offset < 0) {
     throw new ScanValidationError('offset must be a non-negative integer.');
   }
@@ -1022,7 +1025,7 @@ export const runScan = async (
     candlestickFilters.every(
       (filter) =>
         row.technicals?.[scannerCandlestickReadyColumn(filter.timeframe)] !== 1 ||
-        matchesScannerFieldFilter(row, filter),
+        matchesScannerFieldFilter(row, filter, scanTime),
     );
   const candlestickCoverage: RefineCoverage = {
     candidates: 0, evaluated: 0, complete: !hasUnsupportedCandlestickSession,
@@ -1037,21 +1040,25 @@ export const runScan = async (
         (isScannerVolumeLevelField(filter.field) &&
           scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) !== null),
     );
-    const candidates = filterScannerRows(rows, {
-      ...zoneQuery,
-      fieldFilters: candidateFilters.filter((filter) => !deferredFilters.includes(filter)),
-    }).filter((row) =>
+    const candidates = filterScannerRows(
+      rows,
+      {
+        ...zoneQuery,
+        fieldFilters: candidateFilters.filter((filter) => !deferredFilters.includes(filter)),
+      },
+      scanTime,
+    ).filter((row) =>
       deferredFilters.every((filter) => {
         if (isScannerExtremeField(filter.field)) {
           return (
             resolveScannerExtremeLevel(row, filter.field, scannerExtremePeriodOf(filter)) === undefined ||
-            matchesScannerFieldFilter(row, filter)
+            matchesScannerFieldFilter(row, filter, scanTime)
           );
         }
         const ready = scannerVolumeZoneReadyColumn(filter.volumeZoneOptions);
         return (
           (ready !== null && !Number.isFinite(row.technicals?.[ready])) ||
-          matchesScannerFieldFilter(row, filter)
+          matchesScannerFieldFilter(row, filter, scanTime)
         );
       }),
     );
@@ -1089,15 +1096,19 @@ export const runScan = async (
   // counts exactly what it counted before adjustable zones existed.
   let strippedCandidates: ScannerRow[] | undefined;
   const candidatesWithoutLocalFilters = (): ScannerRow[] =>
-    (strippedCandidates ??= filterScannerRows(rows, {
-      ...zoneQuery,
-      fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
-        (filter) =>
-          filter.field !== 'candlestickPattern' &&
-          (!isScannerVolumeLevelField(filter.field) ||
-            scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null),
-      ),
-    }).filter(matchesKnownCandlesticks));
+    (strippedCandidates ??= filterScannerRows(
+      rows,
+      {
+        ...zoneQuery,
+        fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
+          (filter) =>
+            filter.field !== 'candlestickPattern' &&
+            (!isScannerVolumeLevelField(filter.field) ||
+              scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null),
+        ),
+      },
+      scanTime,
+    ).filter(matchesKnownCandlesticks));
   const defaultSnrCandidates =
     defaultSnrRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
   const defaultSnrMissing = defaultSnrCandidates.filter((row) =>
@@ -1182,13 +1193,17 @@ export const runScan = async (
   const zoneCandidates =
     zoneReadyColumns.length === 0
       ? []
-      : filterScannerRows(rows, {
-          ...zoneQuery,
-          fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
-            (filter) =>
-              filter.field !== 'candlestickPattern' && !isScannerVolumeLevelField(filter.field),
-          ),
-        }).filter(matchesKnownCandlesticks);
+      : filterScannerRows(
+          rows,
+          {
+            ...zoneQuery,
+            fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
+              (filter) =>
+                filter.field !== 'candlestickPattern' && !isScannerVolumeLevelField(filter.field),
+            ),
+          },
+          scanTime,
+        ).filter(matchesKnownCandlesticks);
   const unreadyZoneRequests = zoneSettings.served.filter((request) => {
     const column = scannerVolumeZoneReadyColumn(request.options);
     return (
@@ -1257,16 +1272,20 @@ export const runScan = async (
   const vwapCandidates =
     vwapRequests.length === 0
       ? []
-      : filterScannerRows(rows, {
-          ...zoneQuery,
-          fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
-            (filter) =>
-              filter.field !== 'candlestickPattern' &&
-              scannerVwapReadyColumn(filter) === null &&
-              (!isScannerVolumeLevelField(filter.field) ||
-                scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null),
-          ),
-        }).filter(matchesKnownCandlesticks);
+      : filterScannerRows(
+          rows,
+          {
+            ...zoneQuery,
+            fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
+              (filter) =>
+                filter.field !== 'candlestickPattern' &&
+                scannerVwapReadyColumn(filter) === null &&
+                (!isScannerVolumeLevelField(filter.field) ||
+                  scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null),
+            ),
+          },
+          scanTime,
+        ).filter(matchesKnownCandlesticks);
   const vwap = snapshotConditionCoverage(
     vwapCandidates,
     vwapRequests,
@@ -1337,6 +1356,7 @@ export const runScan = async (
   const result = applyScannerQuery(
     refined.rows,
     unpaginated ? { ...zoneQuery, offset: 0, limit: Number.MAX_SAFE_INTEGER } : zoneQuery,
+    scanTime,
   );
   if (
     collectScannerTrendlineRequests(zoneQuery.fieldFilters).length > 0 ||

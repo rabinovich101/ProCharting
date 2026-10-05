@@ -3047,14 +3047,14 @@ export const resolveScannerProScriptSignalTime = (
 /**
  * Whether the study drew this marker inside the window the chip names.
  *
- * The window ends at the row's own daily `asOf`, not at the wall clock and not at the filter's own
- * timeframe: "30 days" is the person's 30 days, and a weekly chip still means the last 30 days
- * rather than the last 30 weeks. A row the study has not been run on yet cannot answer either way,
- * and says no rather than guessing -- `ScannerNotices` is what tells the person it is still coming.
+ * The window ends at one timestamp captured for the scan. Daily and weekly chips both count
+ * elapsed calendar days, so an inactive symbol cannot keep an old signal inside its own window.
+ * The row's daily `asOf` only bounds which signals its snapshot could have observed.
  */
 const matchesScannerProScriptSignalFilter = (
   row: ScannerRow,
   filter: ScannerFieldFilter,
+  scanTime: number,
 ): boolean => {
   if (!hasScannerProScriptSignalValues(row, filter)) return false;
   const firedAt = resolveScannerProScriptSignalTime(row, filter);
@@ -3062,8 +3062,11 @@ const matchesScannerProScriptSignalFilter = (
   const days = parseScannerProScriptWithinDays(filter.withinDays);
   if (days === null) return false;
   const asOf = row.asOf ?? 0;
-  const from = scannerExtremeWindowStart(asOf, `${days}D`);
-  return from !== null && firedAt >= from && firedAt <= asOf;
+  if (!Number.isFinite(scanTime) || scanTime <= 0 || !Number.isFinite(asOf) || asOf <= 0) {
+    return false;
+  }
+  const from = scannerExtremeWindowStart(scanTime, `${days}D`);
+  return from !== null && firedAt >= from && firedAt <= Math.min(scanTime, asOf);
 };
 
 /** The timeframe a level filter reads, defaulting the way every indicator filter does. */
@@ -4194,7 +4197,11 @@ const normalizedScannerFilterValues = (filter: ScannerFieldFilter): ReadonlySet<
 };
 
 /** One row's verdict for one filter. Shared by the scan API, the MCP tool and the tests. */
-export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+export const matchesScannerFieldFilter = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+  scanTime = Date.now(),
+): boolean => {
   // The slope stacks on top of the chip's own condition, and can also stand on its own.
   if (isScannerSlopeFilterActive(filter) && !matchesScannerSlopeCondition(row, filter)) return false;
   if (!isScannerFieldFilterActive(filter)) return true;
@@ -4213,7 +4220,7 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
     );
   }
   if (isScannerProScriptSignalField(filter.field)) {
-    return matchesScannerProScriptSignalFilter(row, filter);
+    return matchesScannerProScriptSignalFilter(row, filter, scanTime);
   }
   if (isScannerMacdDivergenceField(filter.field)) {
     return (
@@ -4314,6 +4321,7 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
 export const filterScannerRows = (
   rows: readonly ScannerRow[],
   query: ScannerFilterState,
+  scanTime = Date.now(),
 ): ScannerRow[] => {
   const search = query.query.toLocaleUpperCase();
   const minPrice = parseScannerNumber(query.minPrice);
@@ -4344,7 +4352,7 @@ export const filterScannerRows = (
     if (minVolume !== null && row.quoteVolume < minVolume) return false;
     if (maxVolume !== null && row.quoteVolume > maxVolume) return false;
     for (const filter of fieldFilters) {
-      if (!matchesScannerFieldFilter(row, filter)) return false;
+      if (!matchesScannerFieldFilter(row, filter, scanTime)) return false;
     }
     return true;
   });
@@ -4374,8 +4382,9 @@ export const createScannerSortValueResolver = (
 export const applyScannerQuery = (
   rows: readonly ScannerRow[],
   query: ScannerQuery,
+  scanTime = Date.now(),
 ): { rows: ScannerRow[]; total: number } => {
-  const filtered = filterScannerRows(rows, query);
+  const filtered = filterScannerRows(rows, query, scanTime);
 
   const direction = query.direction === 'asc' ? 1 : -1;
   // Computed columns use the same resolver as their table cell; fixed numeric keys read row props.
