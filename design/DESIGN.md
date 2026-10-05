@@ -4624,3 +4624,31 @@ Reviewed in Playwright at 1440px and 390px, under both gallery theme selections:
 no document overflow or runtime exceptions; dark and light preserve admin token
 values. The reference includes rest, hover, selected, focus, disabled, loading,
 empty, source unavailable and refresh failure states.
+
+## Admin health API tokens
+
+`gallery/components/admin-health-tokens.html` is the reference for
+`/admin/health/tokens`. It extends the single-theme admin health controls, panels,
+status pills and scrolling table without new tokens. The health heading links to
+this page with the existing control recipe.
+
+The generation form has a flexible name field, a 160px expiry selector and a
+Generate token action, with 12px gaps and a 16px inset. Below 760px it becomes one
+column. Labels use admin muted ink and the label-dense typography. Generated
+credentials appear once in a separate panel, with a copy action and explicit
+dismissal. Further creation is disabled until that credential is dismissed.
+
+Code blocks use admin panel-muted, admin mono ink, a 1px admin border, 6px
+corners, 12px inset, label-dense monospace type and a 1.6 line height. They wrap
+long URLs and tokens within the panel. The connection panel shows the HTTP bearer
+example and MCP endpoint; the secret is confined to the one-time panel.
+
+The lifecycle table shows token name and prefix, written Active/Expired/Revoked
+status, UTC creation/expiry/last-used times, and a revoke action. Name cells are
+180–280px and wrap; dates stay on one line inside the table's own scroller. Revoke
+confirmation uses the existing warning state with 12px between copy and actions.
+Loading, empty, failure, expired session, copying and mutation states retain
+explicit text. Rest, hover, focus and disabled controls reuse the health recipe.
+
+The gallery was inspected at 1440px and 390px under dark and light theme settings:
+no document overflow or runtime exceptions; both themes preserve admin tokens.

@@ -64,11 +64,16 @@ export function HealthDashboard({ selectedService }: { selectedService?: string 
           <h1>{service ? `${service.name} health` : 'Service health'}</h1>
           <p>Service checks and recent project logs. Select a service to investigate.</p>
         </div>
-        {selectedService ? (
-          <Link className="pc-health-control" href="/admin/health">
-            All services
+        <div className="pc-health-actions">
+          <Link className="pc-health-control" href="/admin/health/tokens">
+            API tokens
           </Link>
-        ) : null}
+          {selectedService ? (
+            <Link className="pc-health-control" href="/admin/health">
+              All services
+            </Link>
+          ) : null}
+        </div>
       </header>
 
       <section aria-labelledby="health-services-title">

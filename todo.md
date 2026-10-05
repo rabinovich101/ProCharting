@@ -1308,6 +1308,47 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
   optional Compose profile, network attachment and failed-candidate recovery were verified.
 - Independent review has no unresolved findings. Owned Docker fixtures/network/image were removed.
 
+
+# Health API access tokens (2026-10-05)
+
+## Checklist — primary agent
+
+- [x] Inspect health collection, admin sessions, API/MCP architecture and repository guidance.
+- [x] Add authenticated, bounded read-only health API and dedicated MCP endpoint.
+- [x] Document setup, token access boundary, architecture and verification feature map.
+- [x] Review token lifecycle and integration; run focused tests, build and Playwright with DevTools.
+- [x] Commit and push verified changes, check conflicts, and track CI, merge and deployment in [PR #584](https://github.com/rabinovich101/ProCharting/pull/584).
+
+## Checklist — health_tokens_backend agent
+
+- [x] Add durable hashed-token storage and backward-compatible migration.
+- [x] Add admin-only token creation/list/revocation and bearer verification.
+- [x] Test validation, expiration, revocation, secret handling and storage failures.
+
+## Checklist — health_tokens_ui agent
+
+- [x] Draw, review and promote token-management design using existing admin recipes.
+- [x] Build token creation, one-time secret copy, list and revoke interactions.
+- [x] Provide API/MCP connection examples and verify responsive states.
+
+## Checklist — health_tokens_verification agent
+
+- [x] Prepare isolated dependencies and browser fixtures without changing environment files.
+- [x] Exercise admin/token lifecycle and real HTTP/API/MCP authorization with Playwright.
+- [x] Inspect desktop/mobile presentation and DevTools console/network diagnostics.
+- [x] Record proof and remove owned screenshots, traces, fixture data and generated output.
+
+## Review
+
+- Added `/admin/health/tokens` with named 30/90/365-day tokens, one-time .env copy, lifecycle metadata and revocation. Only SHA-256 digests persist in the RLS-protected database table.
+- Added bearer-only `/api/observability` and private Streamable HTTP `/api/observability/mcp` with two read-only tools. Admin management remains cookie-authenticated; tokens cannot grant account, SQL or service mutation access.
+- Authentication fails closed and checks expiry/revocation on every request. Requests have rate, body and collector bounds; logs redact bare embedded token secrets. Migration 043 revokes inherited grants before assigning minimal service-role access.
+- Nineteen app health tests, sixteen collector tests, the real PostgreSQL migration suite, ten Playwright scenarios, TypeScript, scoped lint, formatting, design token parity and production build pass. Browser storage is an isolated PostgREST fixture; SQL grants/RLS are separately tested with real PostgreSQL. MCP SDK handshake/discovery/calls use real route handlers.
+- DevTools shows no unexpected errors; storage/session cases deliberately return 503/401. Desktop/mobile app and gallery were inspected, with matching styles and bounded table scrolling. Independent review has no unresolved findings.
+- Proof and limits: `docs/verification/health-api-tokens.md`. Raw artifacts and generated build output removed; original TypeScript config restored. AGENTS.md and all environment files remain untouched. Release is tracked by the PR and VM deployment checks.
+
+- Browser discovery keeps the isolated token-store suite out of the default configuration; its dedicated configuration discovers and passes all four scenarios. PR #584 is the release status record.
+
 # Boris Roitberg 50/150 scanner parity (2026-10-05)
 
 ## Checklist — primary agent
@@ -1315,7 +1356,8 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - [x] Compare the original strategy, published study, scanner execution, and signal windows.
 - [x] Reproduce any mismatch with focused tests and correct only confirmed task-related bugs.
 - [x] Record findings, architecture contracts, browser evidence, and verification limits.
-- [ ] Review changes, commit, push, check conflicts and CI, track merge, and clean owned artifacts.
+- [x] Review, commit, push, resolve the shared task-log conflict, and track CI/merge in [PR #585](https://github.com/rabinovich101/ProCharting/pull/585).
+- [x] Clean owned browser/database artifacts and preserve textual verification evidence.
 
 ## Checklist — strategy_reference agent
 

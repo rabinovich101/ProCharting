@@ -48,4 +48,11 @@ docker exec --env PGPASSWORD="$POSTGRES_TEST_PASSWORD" "$CONTAINER_NAME" psql \
   -X -h 127.0.0.1 -U postgres -d market_candles_replay -v ON_ERROR_STOP=1 \
   -f /workspace/infra/supabase/tests/market_candles_replay.test.sql
 
+# Token permissions must be verified against real PostgreSQL roles and RLS.
+docker exec --env PGPASSWORD="$POSTGRES_TEST_PASSWORD" "$CONTAINER_NAME" createdb \
+  -h 127.0.0.1 -U postgres health_api_tokens
+docker exec --env PGPASSWORD="$POSTGRES_TEST_PASSWORD" "$CONTAINER_NAME" psql \
+  -X -h 127.0.0.1 -U postgres -d health_api_tokens -v ON_ERROR_STOP=1 \
+  -f /workspace/infra/supabase/tests/043_health_api_tokens.test.sql
+
 echo "Supabase migration tests passed"

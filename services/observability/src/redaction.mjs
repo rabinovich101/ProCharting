@@ -6,6 +6,7 @@ export function redactText(value) {
   return String(value)
     .replace(/\u001b\[[0-9;]*[a-zA-Z]/g, '')
     .replace(/\b(?:Bearer|Basic)\s+[^\s,;"'}]+/gi, '[REDACTED]')
+    .replace(/pch_[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}/g, '[REDACTED]')
     .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@')
     .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[REDACTED]')
     .replace(
