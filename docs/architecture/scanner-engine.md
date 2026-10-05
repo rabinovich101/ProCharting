@@ -256,6 +256,22 @@ other condition has narrowed the candidates, cached per symbol, timeframe, bar c
   disclosed as a notice; one that has its series and resolved nothing keeps the incomplete warning
   and strict refusal.
 
+## Availability and database read cost
+
+`/health` proves schema access and worker leadership, not that a scan finishes within
+the app's 20-second deadline. The independent
+[availability monitor](deploy-and-infra.md#scanner-availability-monitoring) exercises
+the public stock scan and manages incident/recovery notifications.
+
+Every stock scan waits for `readWatermark`, including its fundamentals count and
+maximum `fetched_at`. A changed fundamentals/directory fingerprint forces a full
+base-row reload; the metrics-only delta cannot see changed joined values. Interactive
+requests may use held rows during refresh only within the existing 60-second
+confirmation bound. A bloated fundamentals heap therefore remains a latency risk
+even after change-only writes ship. Reclaiming that existing storage is an explicit
+maintenance operation in the [reclaim runbook](../runbooks/scanner-fundamentals-bloat-reclaim.md),
+not a deployment migration or automatic response to an alert.
+
 ## Fundamentals
 
 - `fundamentals-worker.ts` (leader only) refreshes every `SCANNER_FUNDAMENTALS_REFRESH_MS` (60 s);

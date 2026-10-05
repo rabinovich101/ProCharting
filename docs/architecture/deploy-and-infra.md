@@ -125,6 +125,30 @@ with migrations in `auto`, because it also retries a release that stopped before
 9. Advisory wait (never fails) for consecutive market-data and scanner health passes.
 10. App blue-green release.
 
+### Scanner availability monitoring
+
+`.github/workflows/scanner-availability.yml` checks the public stock scan every five
+minutes and on manual dispatch. It runs on `procharts-ci` (VM 104), separately from
+the application on VM 102. The fixed self-hosted runner avoids consuming the private
+repository's hosted-minute allowance. A runner or shared-host outage can queue checks;
+GitHub scheduling can also be delayed, so five minutes is not a delivery guarantee.
+
+`scripts/scanner-availability-monitor.mjs` requires HTTP 200, nonempty valid rows, and
+a response within 12 seconds, with a 20-second deadline including body parsing.
+Three unsuccessful probes, ten seconds apart, open one GitHub issue. The workflow
+assigns the repository owner, or `SCANNER_MONITOR_ASSIGNEE` when configured. GitHub
+notification preferences determine email delivery. An open incident needs two
+consecutive healthy probes to close; recurrence reopens the same issue. Unchanged
+failures do not add comments. A marker and direct paginated issue listing reconcile
+an uncertain create response without blindly retrying it.
+
+The job uses its own `issues: write` token and does not depend on the optional
+data-quality webhook or GitHub token in production. Outages and notification errors
+fail the workflow. The scan checks default stock availability, not every filter,
+market, account flow, or data-freshness guarantee. See
+[`scanner-availability-incident.md`](../verification/scanner-availability-incident.md)
+for the incident evidence and maintenance plan.
+
 ### App gate and cutover
 
 The app image is pulled (failure aborts before any slot changes) and started on the idle slot,

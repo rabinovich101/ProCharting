@@ -1,0 +1,58 @@
+name: Scanner availability
+
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/scanner-availability.yml'
+      - 'scripts/scanner-availability-monitor.mjs'
+      - 'scripts/tests/scanner-availability-monitor.test.mjs'
+
+permissions:
+  contents: read
+
+# Serialize incident changes, including manual runs. A pending run can be replaced safely.
+concurrency:
+  group: scanner-availability-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - run: node --test scripts/tests/scanner-availability-monitor.test.mjs
+
+  monitor:
+    if: github.event_name != 'pull_request'
+    # VM 104 is separate from the application on VM 102. Keep this off the hosted-runner
+    # quota: five-minute checks exceed its monthly allowance. A VM 104 outage queues jobs;
+    # GitHub schedules can also be delayed, so this cadence is not an availability guarantee.
+    runs-on: procharts-ci
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - name: Check scanner and reconcile its incident
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SCANNER_MONITOR_URL: ${{ vars.SCANNER_MONITOR_URL }}
+          # Assignment subscribes the owner; GitHub notification preferences control email delivery.
+          SCANNER_MONITOR_ASSIGNEE: ${{ vars.SCANNER_MONITOR_ASSIGNEE || github.repository_owner }}
+        run: node scripts/scanner-availability-monitor.mjs

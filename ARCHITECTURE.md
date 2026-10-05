@@ -104,7 +104,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | File | Covers |
 | --- | --- |
 | [repository.md](docs/architecture/repository.md) | Layout, packages, app module boundaries, design system, lint/typecheck, e2e harness, verification skills, knowledge graph |
-| [deploy-and-infra.md](docs/architecture/deploy-and-infra.md) | CI, runner isolation, VM release and rollback, VM storage, Kubernetes boundary |
+| [deploy-and-infra.md](docs/architecture/deploy-and-infra.md) | CI, runner isolation, VM release and rollback, VM storage, scanner availability alerts, Kubernetes boundary |
 | [accounts-and-auth.md](docs/architecture/accounts-and-auth.md) | Supabase runtime and schema, auth flows, admin panel, access tiers, saved layouts |
 | [market-data-lake.md](docs/architecture/market-data-lake.md) | Lake schema and service, provider rules, daily/weekly/monthly keying, repair CLIs, data-quality service |
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
