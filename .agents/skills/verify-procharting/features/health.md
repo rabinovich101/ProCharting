@@ -112,3 +112,8 @@ after inspection. Gallery: `design/gallery/components/admin-health-tokens.html`.
 
 `test:health` also runs token storage/CSRF, API admission and MCP protocol/body-limit tests.
 Collector tests include bare health-token redaction.
+
+
+## Host journal collection
+
+Use `services/observability/tests/journal-source.test.mjs` for newest-first field selection, bounded streaming, subprocess exit/timeout/abort behavior, optional journal directories, and cross-directory ordering. Run the full collector suite after source-reader changes. Live verification must compare sanitized host/collector row counts and timestamps, then confirm current rows appear in the retained snapshot with application severity and redacted metadata. A successful empty journal read does not prove the host has no logs; compare the retained source tail before accepting that result. Never print raw journal records or credentials.

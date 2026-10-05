@@ -112,7 +112,7 @@ availability; this is bounded operational history, not a complete audit trail.
 
 Docker, journal and access-file reads report available, partial or unavailable independently.
 Partial reads include failed instance details. Application severity overrides journal transport
-priority. Journal context is allowlisted; command-line and environment metadata are excluded.
+priority. Journal queries request only allowlisted fields and read newest entries first. Complete rows survive byte limits and the two-second source deadline; interrupted reads remain partial and truncated. Results from persistent and runtime journals are deduplicated and ordered by timestamp before the 300-row limit. An absent optional directory does not make a readable directory partial, while errors from existing directories remain visible. Command-line and environment metadata are excluded at journal output and normalization.
 Shared redaction applies on ingestion and archive reads; the app applies it again before
 admin/API/MCP responses, including during a rolling deployment with an older collector.
 

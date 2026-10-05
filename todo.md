@@ -1617,7 +1617,7 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
   namespaced; all 40 mobile-web Playwright tests pass locally, including clean Console/Network
   evidence for the two affected flows. Raw traces/screenshots removed; CI rerun tracks release.
 
-# Pin workflow health reporter actions (2026-10-05)
+# Finish journal collection and workflow reporting (2026-10-05)
 
 ## Checklist — coverage_checks follow-up
 
@@ -1638,3 +1638,16 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
   workflow-reference change. GitHub delivery still requires post-merge verification.
 
 - Live release `a41be6b4` deployed successfully in run `37351269780`. Collector reads verify all 26 services/sources, fresh collection, 12 operational checks, active archive ownership, 24-hour per-service bounds, authenticated access, and redaction checks. Real browser login, scoped logs, empty filters, and mobile layout pass; Console/runtime diagnostics are clean. Edge 503s are speculative prefetch refusals; third-party analytics DNS failures and cancelled navigation requests are recorded separately.
+
+## Checklist — collector_fixes follow-up
+
+- [x] Confirm the live journal query selects older rows and exceeds its metadata buffer.
+- [x] Read safe fields newest first; retain complete rows at limits and report partial reads.
+- [x] Test byte/time bounds, split UTF-8, optional directories, ordering, and subprocess failures.
+- [x] Run the complete collector suite and update architecture and verification evidence.
+- [ ] Verify the deployed archive contains current Cloudflare errors with correct severity and redaction.
+
+## Journal review
+
+- The production probe confirmed a 300-row journal query overflowed 256 KiB and discarded its output. It also selected older records from the selected time window. The corrected allowlisted, reverse query returned 300 recent rows in 94 ms within the existing two-second deadline. Bounded streaming preserves complete newest rows if output is cut short.
+- Nine new regression tests and all 63 collector tests pass. Source availability still reports actual directory errors; absent optional mounts do not produce false partial states.
