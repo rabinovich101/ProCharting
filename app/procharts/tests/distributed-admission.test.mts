@@ -289,7 +289,9 @@ test('a peer that drops the connection during the handshake backs off instead of
   }
 });
 
-test('renewals after Redis drops the connection back off instead of reconnecting per heartbeat', async () => {
+test('a renewal whose reconnect fails backs off the renewals that follow it', async () => {
+  // Production renews each stream every 20 s, longer than the 5 s backoff, so what this saves
+  // is the other streams in the same process renewing within those 5 s.
   // The first connection answers the handshake and the acquire until the test drops it. Every
   // later connection is dropped as soon as it is accepted.
   let acceptedConnections = 0;
@@ -305,7 +307,8 @@ test('renewals after Redis drops the connection back off instead of reconnecting
       const lines = chunk.toString('latin1').split('\r\n');
       const reply = lines.includes('EVAL') ? ':1\r\n' : '+OK\r\n';
       for (const line of lines) {
-        // Every RESP command starts with one array header line.
+        // Every RESP command starts with one array header line. node-redis writes each command
+        // in one write, and over loopback each arrives in one read.
         if (line.startsWith('*')) socket.write(reply);
       }
     });

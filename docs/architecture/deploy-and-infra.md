@@ -274,8 +274,9 @@ only client and the header is edge-sanitised, so Caddy must never set or rewrite
   lockouts.
 - **Stream leases.** They last 60 s and every heartbeat renews them. So the leases of a slot the
   deploy removed with `docker rm -f` lapse within a minute
-  ([chart-data-loading.md](chart-data-loading.md)). A failed renewal never marks Redis
-  unavailable for the process.
+  ([chart-data-loading.md](chart-data-loading.md)). A failed renewal command never marks Redis
+  unavailable for the process. A renewal that has to reconnect and cannot sets the same 5 s
+  connect backoff as an admission would.
 - **Rolling back past this release.** Older app images hold 15-minute stream leases. Rolling back
   to one brings back up to 15 minutes of 429s after each deploy for an address with four or more
   streams open.

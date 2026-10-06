@@ -2217,30 +2217,58 @@ dropped-handshake test to each module's test file and prove it fails on the old 
 - [x] Run both tests on the old code and record the failure.
 - [x] `connectRedis` (both modules): set `redisUnavailableUntil`, then `destroy()` inside its own
   try/catch.
+- [x] Merge main (#598, #599) and resolve the `todo.md` conflicts.
+- [x] Probe #599's `renew()` path with production defaults on the old and new code.
+- [x] Add a renewal test with default options and prove it fails on the old code.
+- [x] Narrow #599's "a failed renewal never marks Redis unavailable" wording: the `AdmissionResult`
+  JSDoc, the `renew` catch comment and `deploy-and-infra.md`.
+- [x] Read-only review workflow (merge integrity, impact, test robustness, #599's breaker), one
+  skeptic per finding.
 - [x] Both test scripts, the full `npm test`, and `tsc -p app/procharts/tsconfig.json`.
 - [x] Docs: `accounts-and-auth.md` does not describe the connect backoff, so it needs no change.
 
 ## Review
 
-- The ask's production impact did not happen. Each caller (`acquire`, `release`, `runRedis`)
-  catches the rejection and calls `onRedisError`. In every production caller that is the default
-  `markRedisUnavailable`, which sets the same 5 s backoff. A probe with default options and a
-  dropping peer counted 1 connection for two calls on the old code in both modules. Only an
-  overridden `onRedisError` gave one connection per call (2 connections, 2 handler calls).
+- Before #599 the bug had no production effect. Each caller (`acquire`, `release`, `runRedis`)
+  catches the rejection and calls `onRedisError`, which in production is `markRedisUnavailable`
+  and sets the same 5 s backoff. A probe with default options and a dropping peer counted 1
+  connection for two calls on the old code in both modules.
+- #599 (merged into this branch) added `renew()`, whose catch skips `onRedisError` on purpose, and
+  the stock stream route renews every open stream's lease every 20 s. With the old catch, a
+  renewal whose reconnect is refused, unresolvable, dropped or blackholed leaves no backoff, so
+  the next renewal in the process reconnects again. The fix allows one attempt per 5 s backoff per
+  process:
+  - one stream alone reconnects on every heartbeat in both versions (20 s is longer than 5 s);
+  - review probes over 60 s: 10 streams 2 s apart, 30 connects old and 10 new; 100 streams 200 ms
+    apart, 200 old and 8 new;
+  - a failing acquire or release in the same process still backs off through `onRedisError`, so
+    mixed traffic lowers the old count;
+  - an established connection that goes silent stays `isReady` and is outside both versions.
+- Behavior change against #599's wording: a renewal whose reconnect fails now sets the 5 s
+  backoff, so acquires in the next 5 s return `unavailable` (503) without trying Redis. A stalled
+  handshake already did this before the change. The cost is at most 5 s of 503s after Redis
+  recovers, and only when a renewal was the call that found it gone. #599's concern, a failed
+  reply on a live connection, still does not touch the backoff. The JSDoc, the catch comment and
+  `deploy-and-infra.md` now say so.
 - What changes: `connectRedis` returns null on failure and sets its own backoff, whatever the
   caller's error handler does. A failed connect no longer goes through the command-error handler.
   The existing `destroyRedisClient()` was not reused because it destroys the module-global client
   and resets `redisConnection` and `redisConnectionUrl`.
-- The tests import an isolated module instance (`?test=dropped-handshake`), because the existing
-  stalled-handshake test leaves the shared instance in its 5 s backoff. They pass a counting
-  `onRedisError`, because the default one would set the backoff itself and hide the defect. Each
-  makes two calls and asserts 1 accepted connection and 0 handler calls.
-- Old code: both new tests failed with `actual: 2, expected: 1` (distributed-admission 10 pass,
-  1 fail; admin-login-rate-limit 11 pass, 1 fail). New code: distributed-admission 11 pass,
-  1 skipped (`TEST_REDIS_URL` unset); admin-login-rate-limit 12 pass.
-- With `TEST_REDIS_URL` on a local `redis:7-alpine`, distributed-admission is 12/12, the Lua test
-  included. `npm test` in `app/procharts` after merging main (#598): all 74 scripts exit 0,
-  965 TAP tests, 964 pass, 1 skipped, 0 fail. `tsc -p tsconfig.json --noEmit` is clean.
-- No browser check. With the default handler the routes return the same `unavailable` before and
-  after the change, so the browser cannot tell the two apart. The new tests drive the real
-  node-redis client against a TCP peer instead.
+- Tests. Each imports an isolated module instance (`?test=...`), because the stalled-handshake
+  test leaves the shared one in its 5 s backoff.
+  - Dropped handshake (both files): a counting `onRedisError`, because the default one sets the
+    backoff itself and hides the defect. Two calls, 1 accepted connection, 0 handler calls.
+  - Renewal (`distributed-admission`): default options. The peer answers the handshake and the
+    acquire, the test drops that connection, and every later connection is dropped. It renews
+    until one reconnect happens, renews twice more, and asserts 2 connections.
+- Old code: the dropped-handshake tests failed with `actual: 2, expected: 1`, the renewal test
+  with `actual: 4, expected: 2`. A copy with only the `redisUnavailableUntil` line removed fails
+  the same way, so the tests depend on `connectRedis` setting the backoff.
+- After merging #599: distributed-admission 15 pass, 3 skipped (`TEST_REDIS_URL` unset), 18/18
+  on a local `redis:7-alpine`; admin-login-rate-limit 12/12. The review ran the scripts over 240
+  times, 8 processes at a time, with no failure. `npm test` in `app/procharts`: all 74 scripts
+  exit 0, 973 TAP tests, 970 pass, 3 skipped (the real-Redis tests), 0 fail.
+  `tsc -p tsconfig.json --noEmit` is clean.
+- No browser check. On acquire the routes return the same `unavailable` before and after. On
+  renewal the difference is the number of server-side connects, not a response. The renewal test
+  covers it.

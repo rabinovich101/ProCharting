@@ -119,9 +119,10 @@ export interface AdmissionRequest {
 /**
  * `renew` extends the concurrency lease by another `leaseTtlMs` from now. A holder that keeps
  * renewing can use a short TTL, so a lease whose process died without releasing (a deploy
- * removing the old app slot, a crash) frees its slot within one TTL. A failed renewal neither
- * throws nor marks Redis unavailable: the lease simply lapses, which admits one more caller
- * rather than cutting this one or anyone else.
+ * removing the old app slot, a crash) frees its slot within one TTL. A failed renewal never
+ * throws, and a failed renewal command does not mark Redis unavailable: the lease simply lapses,
+ * which admits one more caller rather than cutting this one or anyone else. A renewal that has
+ * to reconnect and cannot sets the same connect backoff as any other caller.
  */
 export type AdmissionResult =
   | { status: 'acquired'; release: () => Promise<void>; renew: () => Promise<void> }
@@ -442,7 +443,8 @@ export const createDistributedAdmission = (options: DistributedAdmissionOptions 
               // The lease lapses at its last expiry instead of being extended. This must not
               // trip the process-wide breaker: renewals run every heartbeat whatever the
               // traffic, so one stalled or out-of-memory reply would otherwise turn into 503s
-              // for every admission. A dead client is replaced on the next acquire.
+              // for every admission. The next renewal or acquire replaces a dead client, and
+              // `connectRedis` backs off if that connect fails.
             }
           },
         };
