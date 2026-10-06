@@ -141,7 +141,7 @@ about. An export that quietly dropped a condition would look complete and be wro
 |---|---|---|
 | `DATABASE_URL` | — | required; the Supabase Postgres holding the lake |
 | `PORT` | `8090` | |
-| `DB_POOL_MAX` | `6` | |
+| `DB_POOL_MAX` | `7` | |
 | `SCANNER_SNAPSHOT_INTERVALS` | `1m,5m,15m,30m,1h,4h,8h,12h,1d,1w,1M` | intervals the snapshot maintains |
 | `SCANNER_SNAPSHOT_BARS` | `1000` | bars each recomputation reads |
 | `SCANNER_SNAPSHOT_WORKER_ENABLED` | `1` | `0` disables the refresh loop |
@@ -190,4 +190,4 @@ Migration 037 and `services/data-quality` add periodic source-version and comple
 
 ### API and background database capacity
 
-`DB_POOL_MAX` remains the total connection budget for one scanner process. Worker-enabled processes reserve up to two connections for HTTP and leave at least two for leadership and background work; the default six becomes two API and four background connections. Worker-enabled values below three fail startup. API-only replicas use the entire budget for requests. A saturated snapshot queue therefore cannot consume HTTP connection slots, while readiness still checks the database schema and worker leadership. Both pools drain on shutdown.
+`DB_POOL_MAX` remains the total connection budget for one scanner process. `/health` always gets one connection of its own, so a long scan or `/coverage` read cannot make readiness wait for a request connection. Worker-enabled processes reserve up to two connections for HTTP requests and leave at least two for leadership and background work; the default seven becomes one health, two API and four background connections. Worker-enabled values below four fail startup. API-only replicas give requests the entire budget except the health connection, and need at least two. A saturated snapshot queue therefore cannot consume HTTP connection slots, while readiness still checks the database schema and worker leadership. `/coverage` runs each read in its own read-only transaction with an 8 s `set local statement_timeout` and stops reading when its client disconnects. All pools drain on shutdown.

@@ -98,7 +98,13 @@ const CLASSIFICATION_ROWS = [
   },
 ];
 
-const db = {
+/** A pool double whose leased clients run the same fake queries; `/coverage` leases per read. */
+const withClients = <T extends { query: unknown }>(fake: T) => ({
+  ...fake,
+  connect: async () => ({ query: fake.query, on: () => {}, off: () => {}, release: () => {} }),
+});
+
+const db = withClients({
   query: async (text: string, params: unknown[] = []) => {
     if (text.includes('to_regclass')) {
       return {
@@ -191,9 +197,9 @@ const db = {
     }
     return { rows: [] };
   },
-} as never;
+}) as never;
 
-const server = createServer(db, OPTIONS);
+const server = createServer(db, { ...OPTIONS, healthDb: db });
 let base = '';
 
 before(async () => {
@@ -261,7 +267,11 @@ test('liveness is local and never waits for database or worker leadership', asyn
 
 test('worker health stays unready until advisory leadership is active', async () => {
   let leadershipReady = false;
-  const workerServer = createServer(db, { ...OPTIONS, isReady: () => leadershipReady });
+  const workerServer = createServer(db, {
+    ...OPTIONS,
+    healthDb: db,
+    isReady: () => leadershipReady,
+  });
   await new Promise<void>((resolve) => workerServer.listen(0, resolve));
   const workerBase = `http://127.0.0.1:${(workerServer.address() as AddressInfo).port}`;
 
@@ -788,39 +798,149 @@ test('coverage never needs more pool connections at once than the API pool has',
   // one request, and the last two waited out connectionTimeoutMillis and threw "timeout exceeded
   // when trying to connect". That failed the deploy's readiness probe -- and the rollback's too,
   // since both images carry the same split.
+  // Each read now leases its own client, so a lease is the unit counted.
   let held = 0;
   let peak = 0;
-  const lease = async <T>(run: () => Promise<T>): Promise<T> => {
-    held += 1;
-    peak = Math.max(peak, held);
-    if (held > 1) {
-      throw new Error(`pool exhausted: ${held} concurrent connections requested, capacity is 1`);
-    }
-    try {
-      return await run();
-    } finally {
-      held -= 1;
-    }
-  };
+  const leases: string[][] = [];
+  const listenersDuringReads: number[] = [];
+  const listenersAtRelease: number[] = [];
   const db = {
-    query: (sql: string) =>
-      lease(async () => {
-        // Yield, so anything started in parallel overlaps this and trips the capacity check.
-        await new Promise((resolve) => setImmediate(resolve));
-        if (sql.includes('scanner_trendline_settings')) return { rows: [] };
-        if (sql.includes('scanner_volume_zone_settings')) return { rows: [] };
-        if (sql.includes('scanner_proscript_signals')) return { rows: [] };
-        return { rows: [{ venue: 'stocks', symbols: 0, fresh: 0, algo_version: null }] };
-      }),
+    connect: async () => {
+      held += 1;
+      peak = Math.max(peak, held);
+      if (held > 1) {
+        throw new Error(`pool exhausted: ${held} concurrent connections requested, capacity is 1`);
+      }
+      const statements: string[] = [];
+      leases.push(statements);
+      let errorListeners = 0;
+      return {
+        on: (event: string) => {
+          if (event === 'error') errorListeners += 1;
+        },
+        off: (event: string) => {
+          if (event === 'error') errorListeners -= 1;
+        },
+        query: async (sql: string) => {
+          statements.push(sql);
+          listenersDuringReads.push(errorListeners);
+          // Yield, so anything started in parallel overlaps this and trips the capacity check.
+          await new Promise((resolve) => setImmediate(resolve));
+          if (sql.includes('scanner_trendline_settings')) return { rows: [] };
+          if (sql.includes('scanner_volume_zone_settings')) return { rows: [] };
+          if (sql.includes('scanner_proscript_signals')) return { rows: [] };
+          return { rows: [{ venue: 'stocks', symbols: 0, fresh: 0, algo_version: null }] };
+        },
+        release: () => {
+          listenersAtRelease.push(errorListeners);
+          held -= 1;
+        },
+      };
+    },
   };
-  const server = createServer(db as never, OPTIONS as never);
+  const server = createServer(
+    db as never,
+    { ...OPTIONS, coverageStatementTimeoutMs: 1_500 } as never,
+  );
   await new Promise<void>((resolve) => server.listen(0, resolve));
   try {
     const { port } = server.address() as AddressInfo;
     const response = await fetch(`http://127.0.0.1:${port}/coverage?venue=stocks`);
     assert.equal(response.status, 200, 'coverage answers on a single-connection pool');
     assert.equal(peak, 1, `coverage held ${peak} connections at once; the pool can lend 1`);
+    assert.equal(held, 0, 'every leased client went back to the pool');
+    // One read-only transaction per read: `set local` bounds that read, and the connection goes
+    // back without a timeout the shared cold base-row read could later inherit.
+    assert.equal(leases.length, 4);
+    for (const statements of leases) {
+      assert.equal(statements[0], 'begin read only');
+      assert.equal(statements[1], 'set local statement_timeout = 1500');
+      assert.equal(statements.at(-1), 'commit');
+    }
+    // pg-pool drops its own listener at checkout, so a leased client needs one until release, or a
+    // session Postgres terminates mid-read crashes the process.
+    assert.ok(listenersDuringReads.every((count) => count === 1));
+    assert.deepEqual(listenersAtRelease, [0, 0, 0, 0]);
   } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('coverage stops reading once its client leaves', async () => {
+  // The observability probe abandons /coverage after 8 s and asks again 75 s later. After the
+  // 2026-10-06 reboot the reads of each abandoned probe ran on, and with the scan's shared reads
+  // they held both API connections for 32 minutes.
+  let releaseSnapshotRead!: () => void;
+  const snapshotReadGate = new Promise<void>((resolve) => {
+    releaseSnapshotRead = resolve;
+  });
+  const reads: string[] = [];
+  let leased = 0;
+  let released = 0;
+  const db = {
+    connect: async () => {
+      leased += 1;
+      return {
+        on: () => {},
+        off: () => {},
+        query: async (sql: string) => {
+          if (sql.includes('scanner_metrics')) {
+            reads.push('snapshot');
+            await snapshotReadGate;
+          } else if (/scanner_(trendline|volume_zone|proscript)/.test(sql)) {
+            reads.push(sql);
+          }
+          return { rows: [] };
+        },
+        release: () => {
+          released += 1;
+        },
+      };
+    },
+  };
+  const server = createServer(db as never, OPTIONS as never);
+  // Added after the server's own listeners, so by the time it fires the server has aborted.
+  const closed = new Promise<void>((resolve) => {
+    server.once('request', (_request, res) => res.once('close', () => resolve()));
+  });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const client = new AbortController();
+    const response = fetch(`http://127.0.0.1:${port}/coverage?venue=stocks`, {
+      signal: client.signal,
+    }).catch((error: unknown) => error);
+    await waitFor(() => reads.length === 1, 'the first coverage read');
+    client.abort();
+    await response;
+    await closed;
+
+    releaseSnapshotRead();
+    await waitFor(() => released === 1, 'the leased client to go back');
+    await drainMicrotasks();
+    assert.equal(leased, 1, 'no read may start after the client has left');
+    assert.deepEqual(reads, ['snapshot']);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('health answers from its own pool while every request connection is held', async () => {
+  // 2026-10-06: both API connections stayed checked out for 32 minutes and every docker
+  // healthcheck failed with "timeout exceeded when trying to connect".
+  const stalled = { query: () => new Promise(() => {}), connect: () => new Promise(() => {}) };
+  const server = createServer(stalled as never, { ...OPTIONS, healthDb: db } as never);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${port}/health`, {
+      signal: AbortSignal.timeout(2_000),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).database, 'up');
+  } finally {
+    server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

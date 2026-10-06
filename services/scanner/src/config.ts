@@ -33,7 +33,8 @@ const DEFAULT_SNAPSHOT_INTERVALS = [
 export const config = {
   port: intFromEnv(process.env.PORT, 8090),
   databaseUrl: process.env.DATABASE_URL ?? '',
-  dbPoolMax: intFromEnv(process.env.DB_POOL_MAX, 6),
+  // One `/health` connection, two API connections, four background (one of them leadership).
+  dbPoolMax: intFromEnv(process.env.DB_POOL_MAX, 7),
   leaderHeartbeatIntervalMs: intFromEnv(process.env.SCANNER_LEADER_HEARTBEAT_INTERVAL_MS, 5_000),
   leaderHeartbeatTimeoutMs: intFromEnv(process.env.SCANNER_LEADER_HEARTBEAT_TIMEOUT_MS, 3_000),
 

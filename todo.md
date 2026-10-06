@@ -366,12 +366,11 @@ needs production access or a live session to confirm.
 
 ### Scanner: performance and production checks
 
-- [ ] After a cold start, the scanner's two HTTP connections stayed checked out from about 05:06
-  to 05:38 UTC on 2026-10-06. In that window `/health`, `/coverage` and every scan failed with
-  pg-pool's 10 s acquisition timeout. Give HTTP queries a `statement_timeout`, abort `/coverage` when
-  its client disconnects, and keep `/health` off the scan connections. First sample
-  `pg_stat_activity` for the scanner API client between 05:03 and 05:40 UTC after a reboot, to name
-  the statements holding them. Source: Finish Codex's health-watch investigation (2026-10-06).
+- [ ] Name the statements that held both scanner API connections from 05:06 to 05:38 UTC on
+  2026-10-06. Run the read-only `pg_stat_statements` query in docs/architecture/deploy-and-infra.md
+  ("VM 102 daily reboot") before a crash restart clears it. If they were the scan's shared
+  watermark and base-row reads, `/coverage` and `/symbols` can still be starved after a cold start
+  (scanner-engine.md, Known gaps). Source: scanner API pool starvation fix (2026-10-06).
 - [ ] The stale-series sweep on the scanner's lock session runs 25-60 min and inserts nothing, and
   `stop()` cannot cancel worker activation, so a deploy can SIGKILL a leader mid-sweep. Source: same
   entry, old log L16975-16976.
@@ -1899,3 +1898,73 @@ a real-Postgres repro, and prove the test fails before the fix. Stacked on PR #5
   No browser check: only services changed, and nothing the app renders changed.
 - Not fixed here: data-quality's own checkouts (`persistAuditedCandles`, `syncGitHubIssues`) have
   the same gap. Recorded under Open items and Known gaps.
+
+# Scanner API pool starvation after the daily reboot (2026-10-06)
+
+## Ask
+
+Prove which statements held both scanner HTTP connections from about 05:06 to 05:38 UTC on
+2026-10-06, and fix it so `/health` and scans cannot be starved by long HTTP-pool statements,
+without a pool-wide `statement_timeout`. Add regression tests, update the Known gaps entry and the
+"VM 102 daily reboot" section, and remove the matching Open item.
+
+## Checklist
+
+- [x] Read the scanner log for 05:00-05:45 UTC over `ssh procharts` (read-only `docker logs`).
+- [x] Reproduce the outage locally against PostgreSQL 15 with the unchanged code.
+- [x] Give `/health` its own connection inside `DB_POOL_MAX` (default 6 -> 7).
+- [x] Bound each `/coverage` read with a transaction-local `statement_timeout` and stop it when its
+  client leaves.
+- [x] Regression tests: fake-pool server tests and a PostgreSQL incident test; confirm they fail on
+  the old code.
+- [x] Chromium/CDP evidence before and after the fix.
+- [x] Update scanner-engine.md, deploy-and-infra.md, the scanner README and the verification map.
+- [x] Replace the Open item.
+- [ ] Commit, push, PR, CI, merge.
+
+## Review
+
+- Evidence from the scanner log. Every 75 s the observability probe sent `/api/ready`, a stock
+  scan (abandoned after about 9.7 s) and `/coverage`. Docker's healthcheck sent `/health` every
+  8 s. Both API connections were busy from 05:03:02. Pool timeouts paused twice before 05:06:15,
+  then ran every 8 s with no gap until 05:38:22, 317 in all. So from about 05:06:05 to 05:38:15 no
+  API connection was released. The Postgres log has no durations, so the logs do not name the two
+  statements.
+- Proof still pending: `pg_stat_statements` survives a clean restart and is emptied by a crash
+  restart (checked on PostgreSQL 15). Production's counters therefore start at the 05:02 crash
+  recovery and include the window. The read-only query is in deploy-and-infra.md, for the user to
+  run, together with a `pg_stat_activity` sampler for the next reboot.
+- Local reproduction, PostgreSQL 15, `DB_POOL_MAX=6`, a lock on `scanner_metrics` in place of the
+  disk. One abandoned probe scan and one abandoned `/coverage` held both API connections (the
+  scan's shared watermark read and `selectSnapshotCoverage`) for the whole 32 s stall. Every
+  `/health` failed with `timeout exceeded when trying to connect`. After the fix the same run
+  answers `/health` in 5-22 ms. The coverage read is cancelled at 8 s and its connection comes
+  back, and the scan's shared read keeps running.
+- Changes:
+  - `database-pools.ts`: a one-connection `health` pool inside `DB_POOL_MAX`. The default rises to
+    7, so HTTP keeps two connections and the workers four. Minimums are now 4 with workers and 2
+    without.
+  - `server.ts`: `/health` reads on `healthDb`. Each `/coverage` read runs in its own
+    `begin read only` / `set local statement_timeout = 8000` transaction, and no read starts after
+    the client leaves.
+  - There is no pool-wide timeout, so the cold base-row read is untouched.
+- Kubernetes still sets `DB_POOL_MAX=6`. Its worker replica now runs two background queries at a
+  time instead of three, and its API pods have five request connections instead of six. The
+  manifests were left alone because the cluster has never been applied.
+- Tests: `services/scanner` 481 tests, 471 pass, 10 skipped (Postgres suites without their URLs),
+  0 fail; `database-pools.test.mts` 7/7 against PostgreSQL 15. Five new or changed cases fail on
+  the old code. Chromium/CDP: during the stall the old code's three `/health` requests were
+  cancelled at 3 s; the new code's returned 200 in 2-16 ms, with no runtime exceptions.
+- Residual risk, recorded in Known gaps: after a cold start the scan's own shared reads can still
+  hold both request connections, and then `/coverage` and `/symbols` wait out the 10 s
+  acquisition timeout. Scans join those reads instead.
+- Merging main brought in #595 (pool `'error'` listeners) and #596 (held market-data clients):
+  - #595's two pool tests now use `DB_POOL_MAX=4` (the new worker minimum) and include
+    `pools.health`: 5 logged idle errors, 4 terminated sessions, 3 pool errors.
+  - A read-only review of the merge found that the `/coverage` client, leased for a whole
+    transaction, had no `'error'` listener. A session Postgres terminated mid-read would have
+    exited the process. `logHeldClientErrors` (`db.ts`, as in #596) now covers it.
+  - A real-Postgres test terminates the backend of an in-flight `/coverage` read; it fails with
+    `Connection terminated unexpectedly` without the listener.
+  - After the merge: `services/scanner` 485 tests, 475 pass, 10 skipped, 0 fail;
+    `database-pools.test.mts` 10/10 against PostgreSQL 15.

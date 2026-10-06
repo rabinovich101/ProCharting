@@ -84,6 +84,7 @@ const server = createServer(databases.api, {
   volumeZoneSweepRetryMs: config.volumeZoneSweepRetryMs,
   symbolDirectoryMaxLimit: config.symbolDirectoryMaxLimit,
   symbolClassificationMaxSymbols: config.symbolClassificationMaxSymbols,
+  healthDb: databases.health,
   isReady: workersEnabled ? (): boolean => workerLeadershipReady : undefined,
 });
 
