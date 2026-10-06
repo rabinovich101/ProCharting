@@ -1,5 +1,7 @@
+import { readApiErrorMessage } from '@/lib/api-error';
 import type { MarketBreadthUniverseId } from '@/lib/market-breadth';
 import { YAHOO_SEED_ASSET_CLASS } from '@/lib/marketCatalog';
+import { logProjectEvent } from '@/lib/project-logger';
 
 // Client for the self-hosted market-data lake (services/market-data).
 // `null` means the lake was not able to answer. Stock OHLCV callers fail closed;
@@ -251,6 +253,50 @@ const parseLakeRefreshState = (
   return refreshRequested ? 'degraded' : 'not-requested';
 };
 
+const LAKE_CANDLES_FAILURE_LOG_INTERVAL_MS = 10 * 60_000;
+const LAKE_CANDLES_FAILURE_LOG_MAX_KEYS = 500;
+const lakeCandlesFailureLoggedAt = new Map<string, number>();
+
+/**
+ * Every caller only sees `null`, and /api/stocks answers it with a 502 that names no cause, so
+ * without this line a lake that rejects or cannot serve a series is invisible. It is throttled
+ * to one line per series and cause per ten minutes because the SSE relay polls each charted
+ * series every ten seconds. Warn and error only: the stdio MCP bundle includes this module and
+ * its stdout is the JSON-RPC channel.
+ */
+const logLakeCandlesFailure = (
+  request: LakeCandlesRequest,
+  upstreamStatus: number | null,
+  lakeError: string,
+) => {
+  const key = [upstreamStatus, request.venue, request.symbol, request.interval, lakeError].join(
+    '\u0000',
+  );
+  const now = Date.now();
+  const loggedAt = lakeCandlesFailureLoggedAt.get(key);
+  if (loggedAt !== undefined && now - loggedAt < LAKE_CANDLES_FAILURE_LOG_INTERVAL_MS) return;
+  lakeCandlesFailureLoggedAt.delete(key);
+  lakeCandlesFailureLoggedAt.set(key, now);
+  if (lakeCandlesFailureLoggedAt.size > LAKE_CANDLES_FAILURE_LOG_MAX_KEYS) {
+    const oldest = lakeCandlesFailureLoggedAt.keys().next().value;
+    if (oldest !== undefined) lakeCandlesFailureLoggedAt.delete(oldest);
+  }
+  // A 4xx means the app sent a request the lake does not accept, which is a contract bug that
+  // retrying cannot fix, not an outage.
+  const level = upstreamStatus !== null && upstreamStatus < 500 ? 'error' : 'warn';
+  logProjectEvent(level, 'lake_candles_failed', 'The market-data lake did not return candles.', {
+    venue: request.venue,
+    symbol: request.symbol,
+    interval: request.interval,
+    limit: request.limit,
+    endTime: request.endTime,
+    startTime: request.startTime,
+    refreshTail: request.refreshTail === true,
+    upstreamStatus,
+    lakeError: lakeError.slice(0, 200),
+  });
+};
+
 export const fetchLakeCandlesResult = async (
   request: LakeCandlesRequest,
 ): Promise<LakeCandlesResult | null> => {
@@ -273,10 +319,24 @@ export const fetchLakeCandlesResult = async (
       cache: 'no-store',
       signal: request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null);
+      // A caller that cancelled its own read is not a lake failure.
+      if (!request.signal?.aborted) {
+        logLakeCandlesFailure(
+          request,
+          response.status,
+          readApiErrorMessage(body, `HTTP ${response.status}`),
+        );
+      }
+      return null;
+    }
     const payload: unknown = await response.json();
     request.signal?.throwIfAborted();
-    if (!Array.isArray(payload)) return null;
+    if (!Array.isArray(payload)) {
+      logLakeCandlesFailure(request, response.status, 'The lake answered without a candle array.');
+      return null;
+    }
     return {
       candles: payload,
       refresh: parseLakeRefreshState(
@@ -287,8 +347,13 @@ export const fetchLakeCandlesResult = async (
       // the lake, which is the coupling `refresh` already pays for. Absent on an older lake.
       tailState: response.headers.get('x-market-data-tail-state'),
     };
-  } catch {
+  } catch (error) {
     request.signal?.throwIfAborted();
+    logLakeCandlesFailure(
+      request,
+      null,
+      error instanceof Error ? `${error.name}: ${error.message}` : 'The lake request failed.',
+    );
     return null;
   }
 };

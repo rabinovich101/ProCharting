@@ -66,7 +66,9 @@ cannot abort another's call. Failures are never cached (Bybit errors arrive in H
 `app/api/stocks/route.ts` with `lib/stock-candle-snapshot-cache.ts`. The lake client
 (`lib/market-data.ts`), enabled only when `MARKET_DATA_URL` is set, returns `null` on any error or
 timeout (`MARKET_DATA_TIMEOUT_MS`, default 14 s) and reads a missing refresh header as degraded;
-venue routing: [market-data-lake.md](market-data-lake.md#app-integration).
+venue routing: [market-data-lake.md](market-data-lake.md#app-integration). Every `null` from a
+candle read is logged as `lake_candles_failed`; see
+[observability.md](observability.md#application-and-client-instrumentation).
 
 - Only parsed lake output enters the bounded L1/Redis envelope (7 days); stock-route tails reach
   Redis only through it, and the lake service has no Redis client. Redis calls have a 250 ms
@@ -213,6 +215,6 @@ venue routing: [market-data-lake.md](market-data-lake.md#app-integration).
   (225 TradingView rows), `tests/e2e/candle-long-idle.spec.ts` (reload waits for the network,
   duplicate panes share bootstrap, reconcile before live), `tests/e2e/stock-first-paint.spec.ts`
   (per-frame legend through load, switch, reload and a newer account layout).
-- CI: the `admin-security` job ([deploy-and-infra.md](deploy-and-infra.md)) runs `test:api-error`
-  and `test:stock-stream-route`; `test:candle-loading`, `test:bar-density`, `test:history-backfill`,
-  `test:stock-route` and `test:stock-stream` (EventSource helper) run in no CI job.
+- CI: the `admin-security` job ([deploy-and-infra.md](deploy-and-infra.md)) runs `test:api-error`,
+  `test:stock-stream-route`, `test:stock-route` and `test:candle-loading`; `test:bar-density`,
+  `test:history-backfill` and `test:stock-stream` (EventSource helper) run in no CI job.

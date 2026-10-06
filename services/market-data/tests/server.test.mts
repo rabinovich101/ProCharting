@@ -1455,6 +1455,107 @@ test('indicator compile bounds the request body', async () => {
   });
 });
 
+test('GET /candles answers the page before a 1970 inception with an empty 200, and logs every rejection', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalLog = console.log;
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ] as const;
+  const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+
+  // Every listing older than 1970 is stored from Yahoo's first bar after period1=0: IBM's 1d
+  // series starts 1970-01-02T14:30Z and its 1w/1M series at 1970-01-01T05:00Z. The app's
+  // pagers ask for `firstBar - 1` next, which is where their history ends.
+  const firstDailyTime = Date.UTC(1970, 0, 2, 14, 30);
+  const firstPeriodTime = Date.UTC(1970, 0, 1, 5);
+  const yahooPeriod1s: string[] = [];
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (String(input).includes('127.0.0.1')) return originalFetch(input, init);
+    yahooPeriod1s.push(new URL(String(input)).searchParams.get('period1') ?? '');
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              meta: { symbol: 'IBM', firstTradeDate: -252_322_200 },
+              timestamp: [firstDailyTime / 1000],
+              indicators: {
+                quote: [{ open: [18.3], high: [18.5], low: [18.2], close: [18.4], volume: [400] }],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string) => {
+      if (text.includes('from public.market_candles')) return { rowCount: 0, rows: [] };
+      if (text.includes('from public.market_fetch_windows')) return { rowCount: 0, rows: [] };
+      if (text.includes('insert into public.market_fetch_windows')) return { rowCount: 1, rows: [] };
+      throw new Error(`Unexpected query in 1970 inception test: ${text}`);
+    },
+  } as unknown as Db;
+
+  const logged: string[] = [];
+  console.log = (...args: unknown[]) => void logged.push(args.map(String).join(' '));
+  const server = createServer(db, {});
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const candles = (interval: string, query: string) =>
+      originalFetch(
+        `http://127.0.0.1:${address.port}/candles?venue=stocks&symbol=IBM&interval=${interval}&limit=1000&${query}`,
+      );
+
+    for (const [interval, endTime] of [
+      ['1d', firstDailyTime - 1],
+      ['1w', firstPeriodTime - 1],
+      ['1M', firstPeriodTime - 1],
+    ] as const) {
+      const response = await candles(interval, `endTime=${endTime}`);
+      assert.equal(response.status, 200, `${interval} endTime=${endTime}`);
+      assert.deepEqual(await response.json(), [], 'nothing is stored before 1970');
+    }
+    // The provider is still never asked for a time before the epoch.
+    assert.ok(yahooPeriod1s.length > 0);
+    assert.ok(yahooPeriod1s.every((period1) => period1 === '0'));
+
+    for (const invalid of ['0', '-1', 'abc', '1.5', '', '9007199254740992']) {
+      const response = await candles('1d', `endTime=${encodeURIComponent(invalid)}`);
+      assert.equal(response.status, 400, `endTime=${invalid}`);
+      assert.deepEqual(await response.json(), { error: 'Invalid endTime.' });
+    }
+    const startRejected = await candles('1d', 'startTime=0&endTime=138599999');
+    assert.equal(startRejected.status, 400);
+    assert.deepEqual(await startRejected.json(), { error: 'Invalid startTime.' });
+
+    // These rejections answer without awaiting anything; each one must still reach the log.
+    assert.equal(logged.filter((line) => line.includes('/candles?') && line.endsWith(')')).length, 10);
+    assert.ok(logged.some((line) => line.includes('endTime=abc') && line.includes('→ 400')));
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    console.log = originalLog;
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of originalAlpacaValues) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test('an unverified live tail keeps the legacy refresh token and reports the true state beside it', async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;

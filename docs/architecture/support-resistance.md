@@ -14,12 +14,21 @@ Paths starting `features/`, `lib/` or `tests/` are relative to `app/procharts/`.
 - `features/chart/lib/use-support-resistance-sources.ts` loads complete daily history once for every
   pane with a visible `sr-multi-timeframe` or `sr-volume` study.
 - `features/chart/services/support-resistance-history.ts` pages backward until an empty read (a
-  short page does not prove inception; the stock API accepts timestamps back to early 1970). Only
-  the latest page must be confirmed; older pages carry `confirmed: false` on purpose.
+  short page does not prove inception). Only the latest page must be confirmed; older pages carry
+  `confirmed: false` on purpose.
+- Every listing older than 1970 is stored from 1970-01-02 (IBM, KO, GE, PG, ^GSPC and others), so
+  its last request is `endTime=138599999`. `/api/stocks` and the lake's `GET /candles` both accept
+  any positive time and answer that page with an empty array. Until 2026-10-06 the lake required
+  10 digits, rejected the page with 400, and S/R Vol and SNR drew nothing on those symbols.
+  `services/market-data/tests/server.test.mts` pins the 1d, 1w and 1M values and the app side is
+  pinned in `tests/stock-route.test.mts`; CI runs both.
 - W (Monday-based) and M bars come from those dailies via `aggregateSupportResistanceCandles`,
   shared with the scanner. Native lake W/M rows are never used: they cover too few symbols.
 - Visible sources refresh every 60 s and on tab focus. A failed refresh deletes them, so the legend
-  shows no data rather than a stale reading.
+  shows no data rather than a stale reading. A failure the lake caused is in the app log as
+  `lake_candles_failed` with the symbol, `endTime`, lake status and lake message. Client-only
+  causes (an unconfirmed latest page, pagination that does not move back, a candle the browser
+  rejects) are not logged anywhere.
 
 ## Multi-timeframe SNR indicator (`sr-multi-timeframe`)
 

@@ -160,10 +160,19 @@ const createDisconnectSignal = (
   return controller.signal;
 };
 
+/**
+ * GET /candles takes any positive millisecond time, the same rule as the app's
+ * /api/stocks `parseEndTime`. Its history pagers send `firstBar - 1`, and every listing older
+ * than 1970 is stored from 1970-01-02 (Yahoo's period1 is clamped to 0), so their last page
+ * asks for a 9-digit endTime. The 10-digit floor this used to share with the batch route
+ * rejected that page, and S/R Vol and SNR then dropped the whole history for IBM, KO, GE and
+ * every other pre-1970 listing.
+ */
 const parseTimeParam = (value: string | null, name: string): number | undefined => {
   if (value === null) return undefined;
-  if (!TIME_PARAM_PATTERN.test(value)) throw new Error(`Invalid ${name}.`);
-  return Number(value);
+  const time = /^\d{1,16}$/.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(time) || time <= 0) throw new Error(`Invalid ${name}.`);
+  return time;
 };
 
 const parsePageInteger = (
@@ -1073,6 +1082,14 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
   const proscriptScreens = options.proscriptScreens ?? createProScriptScreenApi(db, universe);
   return http.createServer(async (request, res) => {
     const startedAt = Date.now();
+    // Registered before routing: a handler that answers without awaiting anything, which is
+    // every GET /candles validation 400, finishes before a `finally` block runs, so a listener
+    // added there never saw it and those rejections were missing from the log.
+    res.once('finish', () => {
+      console.log(
+        `[market-data] ${request.method} ${request.url} → ${res.statusCode} (${Date.now() - startedAt}ms)`,
+      );
+    });
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
 
@@ -1169,12 +1186,6 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
     } catch (error) {
       console.error('[market-data] unhandled request error:', error);
       return sendJson(res, 500, { error: 'Internal error.' });
-    } finally {
-      res.on('finish', () => {
-        console.log(
-          `[market-data] ${request.method} ${request.url} → ${res.statusCode} (${Date.now() - startedAt}ms)`,
-        );
-      });
     }
   });
 };
