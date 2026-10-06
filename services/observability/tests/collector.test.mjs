@@ -103,6 +103,20 @@ test('Docker selection refuses unrelated projects, and API refuses mutations or 
     ),
     false,
   );
+  // The VM's Redis is its own Compose project, infra/redis.
+  const redis = SERVICE_DEFINITIONS.find((service) => service.id === 'redis');
+  assert.equal(
+    matchesService(
+      {
+        Labels: {
+          'com.docker.compose.service': 'redis',
+          'com.docker.compose.project': 'redis',
+        },
+      },
+      redis,
+    ),
+    true,
+  );
   await assert.rejects(readDocker('/containers/abc/exec'), /Unsupported Docker read/);
   await assert.rejects(readDocker('/images/json'), /Unsupported Docker read/);
 });

@@ -59,6 +59,40 @@ test('an expired local lease recovers a concurrency slot after a crashed owner',
   assert.equal((await admission.acquire(leaseRequest)).status, 'acquired');
 });
 
+test('renewing a local lease keeps its slot past the original expiry', async () => {
+  let clock = 0;
+  const admission = createDistributedAdmission({
+    createLeaseId: () => `lease-${clock}`,
+    getRedisUrl: () => '',
+    isKubernetesRuntime: () => false,
+    now: () => clock,
+  });
+  const leaseRequest = request();
+  leaseRequest.rates[0]!.limit = 10;
+
+  const held = await admission.acquire(leaseRequest);
+  assert.equal(held.status, 'acquired');
+  clock = 900;
+  if (held.status === 'acquired') await held.renew();
+  clock = 1_500;
+  assert.equal((await admission.acquire(leaseRequest)).status, 'denied', 'renewed to 1,900');
+  clock = 1_901;
+  const successor = await admission.acquire(leaseRequest);
+  assert.equal(successor.status, 'acquired', 'the lease lapses once renewals stop');
+
+  // The lapsed lease was pruned when its successor took the slot. A late renewal from its
+  // owner, arriving while the successor still holds the slot, must not take a slot back.
+  clock = 1_950;
+  if (held.status === 'acquired') await held.renew();
+  if (successor.status === 'acquired') await successor.release();
+  clock = 1_960;
+  assert.equal(
+    (await admission.acquire(leaseRequest)).status,
+    'acquired',
+    'a late renewal must not resurrect a pruned lease',
+  );
+});
+
 test('Kubernetes fails closed when its shared Redis admission state is absent', async () => {
   const admission = createDistributedAdmission({
     getRedisUrl: () => '',
@@ -101,6 +135,62 @@ test('Redis admission hashes identities, acquires once, and releases the same le
   assert.equal(calls.length, 2, 'release is idempotent');
   assert.deepEqual(calls[1]!.arguments, ['fixed-lease']);
   assert.deepEqual(calls[1]!.keys, [calls[0]!.keys[1]]);
+});
+
+test('Redis renewal extends only the concurrency lease it holds, until released', async () => {
+  const calls: Array<{ arguments: string[]; keys: string[]; script: string }> = [];
+  const client: DistributedAdmissionRedisClient = {
+    eval: async (script, options) => {
+      calls.push({ script, ...options });
+      return 1;
+    },
+  };
+  const admission = createDistributedAdmission({
+    createLeaseId: () => 'fixed-lease',
+    getRedisUrl: () => 'redis://test',
+    resolveRedisClient: async () => client,
+  });
+
+  const result = await admission.acquire(request());
+  assert.equal(result.status, 'acquired');
+  if (result.status !== 'acquired') return;
+  await result.renew();
+  assert.equal(calls.length, 2);
+  assert.match(calls[1]!.script, /ZSCORE/u);
+  assert.deepEqual(calls[1]!.arguments, ['fixed-lease', '1000']);
+  assert.deepEqual(calls[1]!.keys, [calls[0]!.keys[1]], 'rate windows are never renewed');
+
+  await result.release();
+  await result.renew();
+  assert.equal(calls.length, 3, 'a released lease is not renewed');
+
+  const rateOnly = await admission.acquire({ ...request(), concurrency: [] });
+  assert.equal(rateOnly.status, 'acquired');
+  if (rateOnly.status === 'acquired') await rateOnly.renew();
+  assert.equal(calls.length, 4, 'a rate-only admission has no lease to renew');
+});
+
+test('a failed Redis renewal lets the lease lapse without throwing or tripping the breaker', async () => {
+  let evalCalls = 0;
+  let failures = 0;
+  const admission = createDistributedAdmission({
+    getRedisUrl: () => 'redis://test',
+    onRedisError: () => {
+      failures += 1;
+    },
+    resolveRedisClient: async () => ({
+      eval: async () => {
+        evalCalls += 1;
+        if (evalCalls === 1) return 1;
+        throw new Error('offline');
+      },
+    }),
+  });
+  const result = await admission.acquire(request());
+  assert.equal(result.status, 'acquired');
+  if (result.status === 'acquired') await result.renew();
+  assert.equal(evalCalls, 2);
+  assert.equal(failures, 0, 'a renewal runs every heartbeat; its failure must not 503 everyone');
 });
 
 test('Redis denials and failures have distinct fail-closed outcomes', async () => {
@@ -241,6 +331,122 @@ test(
       if (second.status === 'acquired') await second.release();
       assert.equal((await admission.acquire(integrationRequest)).status, 'denied');
     } finally {
+      await client.quit();
+    }
+  },
+);
+
+test(
+  'a real Redis keeps a renewed lease and frees an abandoned one within its TTL',
+  { skip: !process.env.TEST_REDIS_URL },
+  async () => {
+    const client = createClient({ url: process.env.TEST_REDIS_URL });
+    client.on('error', () => {});
+    await client.connect();
+    const admission = createDistributedAdmission({
+      getRedisUrl: () => process.env.TEST_REDIS_URL!,
+      resolveRedisClient: async () => client,
+    });
+    const leaseRequest = (group: string): AdmissionRequest => ({
+      group,
+      leaseTtlMs: 300,
+      rates: [],
+      concurrency: [{ identity: 'user-123', limit: 1, scope: 'user' }],
+    });
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    try {
+      const renewedGroup = `renewed-${process.pid}`;
+      const renewed = await admission.acquire(leaseRequest(renewedGroup));
+      assert.equal(renewed.status, 'acquired');
+      for (let beat = 0; beat < 4; beat += 1) {
+        await pause(150);
+        if (renewed.status === 'acquired') await renewed.renew();
+      }
+      assert.equal(
+        (await admission.acquire(leaseRequest(renewedGroup))).status,
+        'denied',
+        'a lease renewed every half TTL must still hold its slot after twice the TTL',
+      );
+      if (renewed.status === 'acquired') await renewed.release();
+
+      const abandonedGroup = `abandoned-${process.pid}`;
+      const abandoned = await admission.acquire(leaseRequest(abandonedGroup));
+      assert.equal(abandoned.status, 'acquired');
+      assert.equal((await admission.acquire(leaseRequest(abandonedGroup))).status, 'denied');
+      await pause(350);
+      const reclaimed = await admission.acquire(leaseRequest(abandonedGroup));
+      assert.equal(reclaimed.status, 'acquired', 'an unrenewed lease frees its slot after its TTL');
+
+      // The successor's acquire pruned the abandoned lease. Its owner's late renewal must not
+      // put it back, or the slot stays taken after the successor releases.
+      if (abandoned.status === 'acquired') await abandoned.renew();
+      if (reclaimed.status === 'acquired') await reclaimed.release();
+      const next = await admission.acquire(leaseRequest(abandonedGroup));
+      assert.equal(next.status, 'acquired', 'a late renewal must not resurrect a pruned lease');
+      if (next.status === 'acquired') await next.release();
+    } finally {
+      await client.quit();
+    }
+  },
+);
+
+test(
+  'a real Redis at its noeviction ceiling still admits, and a refused renewal trips nothing',
+  { skip: !process.env.TEST_REDIS_URL },
+  async () => {
+    const client = createClient({ url: process.env.TEST_REDIS_URL });
+    client.on('error', () => {});
+    await client.connect();
+    let failures = 0;
+    const admission = createDistributedAdmission({
+      getRedisUrl: () => process.env.TEST_REDIS_URL!,
+      onRedisError: () => {
+        failures += 1;
+      },
+      resolveRedisClient: async () => client,
+    });
+    const leaseRequest: AdmissionRequest = {
+      group: `oom-${process.pid}`,
+      leaseTtlMs: 60_000,
+      rates: [{ identity: 'user-123', limit: 10, scope: 'user', windowMs: 60_000 }],
+      concurrency: [{ identity: 'user-123', limit: 2, scope: 'user' }],
+    };
+    const held = await admission.acquire(leaseRequest);
+    assert.equal(held.status, 'acquired');
+    const original = await client.configGet(['maxmemory', 'maxmemory-policy']);
+
+    try {
+      // Below current usage: every write that can grow memory is refused, as when the cache
+      // has filled the instance.
+      await client.configSet({ maxmemory: '1', 'maxmemory-policy': 'noeviction' });
+      await assert.rejects(() => client.set(`oom-probe-${process.pid}`, 'x'), /OOM/u);
+
+      // Acquire's first write (ZREMRANGEBYSCORE) is not deny-oom, so the script may finish.
+      // A change to its first write would make every admission 503 once the cache is full.
+      const second = await admission.acquire(leaseRequest);
+      assert.equal(second.status, 'acquired', 'admission must still work at the ceiling');
+
+      // Renewal's ZADD is refused; the lease lapses quietly and the breaker stays closed.
+      const [leaseKey] = await client.keys(
+        `procharting:v1:admission:${leaseRequest.group}:concurrency:*`,
+      );
+      assert.ok(leaseKey);
+      const expiryBefore = await client.zRangeWithScores(leaseKey, 0, -1);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (held.status === 'acquired') await held.renew();
+      assert.deepEqual(
+        await client.zRangeWithScores(leaseKey, 0, -1),
+        expiryBefore,
+        'the renewal was refused at the ceiling, so no expiry moved',
+      );
+      assert.equal(failures, 0, 'a refused renewal must not mark Redis unavailable');
+
+      if (second.status === 'acquired') await second.release();
+      if (held.status === 'acquired') await held.release();
+      assert.equal(failures, 0, 'release still works at the ceiling');
+    } finally {
+      await client.configSet(original);
       await client.quit();
     }
   },

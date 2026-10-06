@@ -297,7 +297,7 @@ test('SSE rejects a malformed fresh lake tail instead of claiming live authority
   }
 });
 
-test('SSE closes before its concurrency lease expires and admits the reconnect', async (context) => {
+test('SSE closes at its lifetime cap and admits the reconnect', async (context) => {
   const originalHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
   process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = 'x-real-ip';
   context.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: uiTime });
@@ -345,7 +345,7 @@ test('SSE closes before its concurrency lease expires and admits the reconnect',
 
     context.mock.timers.tick(14 * 60_000);
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(closed, 6, 'all live connections must close before their 15-minute leases expire');
+    assert.equal(closed, 6, 'all live connections must close at the 14-minute lifetime cap');
     await Promise.all(finished);
     assert.equal(released, 6);
 
@@ -362,6 +362,97 @@ test('SSE closes before its concurrency lease expires and admits the reconnect',
   }
 });
 
+test('SSE renews its lease on every heartbeat, so a live stream keeps its slot', async (context) => {
+  const originalHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+  process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = 'x-real-ip';
+  context.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: uiTime });
+  const limiter = createDistributedAdmission({
+    getRedisUrl: () => '',
+    isKubernetesRuntime: () => false,
+    now: () => Date.now(),
+  });
+  context.mock.method(distributedAdmission, 'acquire', (options: AdmissionRequest) =>
+    limiter.acquire(options),
+  );
+  const makeRequest = () =>
+    new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d', {
+      headers: { 'x-real-ip': '192.0.2.44' },
+    });
+  const responses: Response[] = [];
+  try {
+    responses.push(...(await Promise.all(Array.from({ length: 6 }, () => GET(makeRequest())))));
+    for (const response of responses) assert.equal(response.status, 200);
+
+    // One heartbeat at a time, probing just before each next one: a single long tick would fire
+    // every interval at its end time and hide a wrong cadence or a TTL shorter than the gap.
+    // Six heartbeats span two minutes, two lease lifetimes, so only renewal keeps the slots.
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    context.mock.timers.tick(20_000);
+    await settle();
+    for (let heartbeat = 1; heartbeat <= 6; heartbeat += 1) {
+      context.mock.timers.tick(19_000);
+      await settle();
+      const probe = await GET(makeRequest());
+      if (probe.status === 200) await probe.body?.cancel();
+      assert.equal(
+        probe.status,
+        429,
+        `a live stream's lease lapsed ${19 + heartbeat * 20} s after it opened`,
+      );
+      context.mock.timers.tick(1_000);
+      await settle();
+    }
+  } finally {
+    await Promise.all(responses.map((response) => response.body?.cancel()));
+    if (originalHeader === undefined) delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+    else process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = originalHeader;
+  }
+});
+
+test('SSE leases held by a process that stopped renewing free within one lease lifetime', async (context) => {
+  const originalHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+  process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = 'x-real-ip';
+  context.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: uiTime });
+  const limiter = createDistributedAdmission({
+    getRedisUrl: () => '',
+    isKubernetesRuntime: () => false,
+    now: () => Date.now(),
+  });
+  // The first six streams stand for the old slot a deploy removes: their leases stay in the
+  // shared store, but nothing renews or releases them any more.
+  let acquired = 0;
+  context.mock.method(distributedAdmission, 'acquire', async (options: AdmissionRequest) => {
+    const admission = await limiter.acquire(options);
+    if (admission.status !== 'acquired' || ++acquired > 6) return admission;
+    return { ...admission, release: async () => {}, renew: async () => {} };
+  });
+  const makeRequest = () =>
+    new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d', {
+      headers: { 'x-real-ip': '192.0.2.45' },
+    });
+  const responses: Response[] = [];
+  try {
+    responses.push(...(await Promise.all(Array.from({ length: 6 }, () => GET(makeRequest())))));
+    responses.push(await GET(makeRequest()));
+    assert.equal(responses.at(-1)!.status, 429);
+
+    context.mock.timers.tick(59_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    responses.push(await GET(makeRequest()));
+    assert.equal(responses.at(-1)!.status, 429, 'an abandoned lease still holds within its minute');
+
+    context.mock.timers.tick(1_000 + 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    const reconnect = await GET(makeRequest());
+    responses.push(reconnect);
+    assert.equal(reconnect.status, 200, 'an abandoned lease must free its slot within a minute');
+  } finally {
+    await Promise.all(responses.map((response) => response.body?.cancel()));
+    if (originalHeader === undefined) delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+    else process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = originalHeader;
+  }
+});
+
 test('SSE releases admission when its request aborts before the stream starts', async (context) => {
   const originalHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
   process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = 'x-real-ip';
@@ -371,6 +462,7 @@ test('SSE releases admission when its request aborts before the stream starts', 
     release: async () => {
       released += 1;
     },
+    renew: async () => {},
   }));
   const controller = new AbortController();
   controller.abort();

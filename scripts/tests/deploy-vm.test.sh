@@ -124,6 +124,13 @@ case "$1" in
     ;;
 esac
 
+# A changed infra/redis definition hashes differently from the running Redis.
+if [[ "${DEPLOY_TEST_REDIS_MODE:-healthy}" == changed* &&
+  "$*" == *"infra/redis/docker-compose.yml config --hash redis" ]]; then
+  printf 'redis\tconfig-hash-redis-changed\n'
+  exit 0
+fi
+
 # --- release-reuse surface ----------------------------------------------
 # Only reachable with DEPLOY_TEST_REUSE_MODE set: without it no Compose service
 # reports a running container, which is what keeps the cases above on the full
@@ -154,6 +161,10 @@ if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "up_fail" && "$*" == *" up -d --n
   exit 1
 fi
 if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "version_fail" && "$*" == "compose version" ]]; then
+  exit 1
+fi
+if [[ "${DEPLOY_TEST_REDIS_MODE:-healthy}" == *up_fail &&
+  "$*" == *"infra/redis/docker-compose.yml up "* ]]; then
   exit 1
 fi
 if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "python_down" && "$*" == *" exec -T market-data node --input-type=module -e "* ]]; then
@@ -1708,6 +1719,85 @@ if [[ "$MARKET_DATA_URL" != "http://lake.internal:8080" ]]; then
   exit 1
 fi
 
+# --- Redis ----------------------------------------------------------------
+# The deploy runs Redis as a Compose service on the Supabase network, so the app gets its service
+# name by default and a loopback value is rewritten to it. Another host is an administrator's own
+# Redis. With the Redis deploy off or impossible, an unset URL must stay unset: pointing the app
+# at a Redis nobody started would make its admission fail closed.
+expect_redis_url() {
+  local description="$1" expected="$2" actual
+  actual="$(ensure_redis_url_env && printf '%s' "${REDIS_URL:-}")"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "Expected $description to give REDIS_URL='$expected', got '$actual'." >&2
+    exit 1
+  fi
+}
+(
+  unset REDIS_URL PROCHARTS_REDIS_DEPLOY
+  expect_redis_url "an unset URL" "redis://redis:6379"
+  REDIS_URL="redis://127.0.0.1:6379" expect_redis_url "a loopback URL" "redis://redis:6379"
+  REDIS_URL="redis://localhost:6379/0" expect_redis_url "a localhost URL" "redis://redis:6379"
+  REDIS_URL="redis://cache.internal:6379" expect_redis_url "another host" "redis://cache.internal:6379"
+)
+(
+  unset REDIS_URL
+  export PROCHARTS_REDIS_DEPLOY=off
+  expect_redis_url "an unset URL with the Redis deploy off" ""
+  REDIS_URL="redis://127.0.0.1:6379" expect_redis_url "a loopback URL with the Redis deploy off" \
+    "redis://host.docker.internal:6379"
+)
+(
+  unset REDIS_URL PROCHARTS_REDIS_DEPLOY
+  export PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/missing-runtime"
+  expect_redis_url "an unset URL without a Supabase runtime" ""
+)
+
+# Started with `up` and never force-recreated, so an unchanged Redis keeps its state.
+: > "$DEPLOY_TEST_LOG"
+deploy_redis_service >/dev/null
+assert_log_contains "docker compose -f $REPO_ROOT/infra/redis/docker-compose.yml up -d --pull missing --wait --wait-timeout 60"
+assert_log_count 0 "--force-recreate"
+
+: > "$DEPLOY_TEST_LOG"
+PROCHARTS_REDIS_DEPLOY=off deploy_redis_service >/dev/null
+assert_log_count 0 "infra/redis"
+
+# First deploy: nothing uses Redis yet, so a failed start leaves the live release unchanged.
+: > "$DEPLOY_TEST_LOG"
+if redis_output="$(DEPLOY_TEST_REDIS_MODE=up_fail deploy_redis_service 2>&1)"; then
+  echo "Expected a Redis that does not become healthy to fail its deploy step." >&2
+  exit 1
+fi
+assert_log_contains "infra/redis/docker-compose.yml logs --tail=120 redis"
+if [[ "$redis_output" != *"does not use it yet and is unchanged"* ]]; then
+  echo "A first Redis start that failed must say the live release is unchanged." >&2
+  exit 1
+fi
+
+# A running Redis with the same definition is left alone, without a warning.
+redis_output="$(DEPLOY_TEST_REUSE_MODE=match deploy_redis_service 2>&1)"
+if [[ "$redis_output" == *WARNING* ]]; then
+  echo "An unchanged running Redis must not be reported as recreated." >&2
+  exit 1
+fi
+
+# A changed definition is recreated under a live slot that already uses Redis: say so, and if the
+# new Redis never answers, say that the live slot is failing closed rather than unchanged.
+redis_output="$(DEPLOY_TEST_REUSE_MODE=match DEPLOY_TEST_REDIS_MODE=changed deploy_redis_service 2>&1)"
+if [[ "$redis_output" != *"WARNING: the Redis definition changed"* ]]; then
+  echo "A changed Redis definition must warn that its state resets under the live slot." >&2
+  exit 1
+fi
+if redis_output="$(DEPLOY_TEST_REUSE_MODE=match DEPLOY_TEST_REDIS_MODE=changed_up_fail deploy_redis_service 2>&1)"; then
+  echo "Expected a recreated Redis that does not become healthy to fail its deploy step." >&2
+  exit 1
+fi
+if [[ "$redis_output" != *"failing closed now"* || "$redis_output" == *"is unchanged"* ]]; then
+  echo "A failed Redis recreate under a live slot must say the live slot is failing closed." >&2
+  exit 1
+fi
+
+
 # main must prove the Caddy source of truth before migrations or either service
 # can mutate production. This closes the setup/deploy overlap window.
 : > "$DEPLOY_TEST_LOG"
@@ -1716,7 +1806,7 @@ if ! (
   configure_caddy_public_host() { :; }
   ensure_market_data_url_env() { :; }
   ensure_scanner_url_env() { :; }
-  configure_redis_url() { :; }
+  ensure_redis_url_env() { :; }
   configure_backtester_client_ip_header() { :; }
   active_slot() { echo blue; }
   current_app_tag() { echo sha-a11d999; }
@@ -1725,6 +1815,9 @@ if ! (
   }
   validate_runtime_supabase_config() {
     printf 'validate-runtime-supabase-config\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_redis_service() {
+    printf 'deploy-redis-service\n' >> "$DEPLOY_TEST_LOG"
   }
   run_supabase_migrations() {
     printf 'run-supabase-migrations:%s\n' "${1:-all}" >> "$DEPLOY_TEST_LOG"
@@ -1751,6 +1844,8 @@ if ! (
   exit 1
 fi
 assert_log_before "preflight-release-target" "validate-runtime-supabase-config"
+assert_log_before "validate-runtime-supabase-config" "deploy-redis-service"
+assert_log_before "deploy-redis-service" "run-supabase-migrations:pre-market-data"
 assert_log_before "validate-runtime-supabase-config" "run-supabase-migrations:pre-market-data"
 assert_log_before "run-supabase-migrations:pre-market-data" "deploy-market-data-service"
 assert_log_before "deploy-market-data-service" "run-supabase-migrations:post-market-data"
@@ -1758,6 +1853,43 @@ assert_log_before "run-supabase-migrations:post-market-data" "deploy-scanner-ser
 assert_log_before "deploy-scanner-service" "deploy-data-quality-service"
 assert_log_before "deploy-data-quality-service" "deploy-app-blue-green"
 assert_log_count 0 "probe-deployed-app"
+
+# A Redis that will not start stops the release before migrations or any other service moves.
+# Nothing else changed, so the recovery trap is not armed yet.
+: > "$DEPLOY_TEST_LOG"
+if (
+  ENV_FILE="$TEST_ROOT/missing-app-env"
+  export DEPLOY_TEST_REDIS_MODE=up_fail
+  configure_caddy_public_host() { :; }
+  configure_backtester_client_ip_header() { :; }
+  active_slot() { echo blue; }
+  current_app_tag() { echo sha-a11d999; }
+  preflight_release_target() { :; }
+  validate_runtime_supabase_config() { :; }
+  run_supabase_migrations() {
+    printf 'run-supabase-migrations:%s\n' "${1:-all}" >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_market_data_service() {
+    printf 'deploy-market-data-service\n' >> "$DEPLOY_TEST_LOG"
+  }
+  deploy_app_blue_green() {
+    printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
+  }
+  recover_failed_deployment() {
+    printf 'recover-failed-deployment\n' >> "$DEPLOY_TEST_LOG"
+  }
+  main
+) >/dev/null 2>&1; then
+  echo "Expected a Redis that will not start to abort main." >&2
+  exit 1
+fi
+assert_log_contains "infra/redis/docker-compose.yml up -d --pull missing --wait"
+for forbidden in run-supabase-migrations deploy-market-data-service deploy-app-blue-green recover-failed-deployment "docker run"; do
+  if grep -Fq -- "$forbidden" "$DEPLOY_TEST_LOG"; then
+    echo "A failed Redis start still ran $forbidden." >&2
+    exit 1
+  fi
+done
 
 # A failed post-service repair must stop before scanner/app rollout even when
 # main is invoked from a conditional context that suppresses Bash errexit.
@@ -1767,12 +1899,13 @@ if (
   configure_caddy_public_host() { :; }
   ensure_market_data_url_env() { :; }
   ensure_scanner_url_env() { :; }
-  configure_redis_url() { :; }
+  ensure_redis_url_env() { :; }
   configure_backtester_client_ip_header() { :; }
   active_slot() { echo blue; }
   current_app_tag() { echo sha-a11d999; }
   preflight_release_target() { :; }
   validate_runtime_supabase_config() { :; }
+  deploy_redis_service() { :; }
   run_supabase_migrations() {
     printf 'run-supabase-migrations:%s\n' "${1:-all}" >> "$DEPLOY_TEST_LOG"
     [[ "${1:-all}" != post-market-data ]]
@@ -1812,6 +1945,9 @@ if (
     printf 'preflight-release-target\n' >> "$DEPLOY_TEST_LOG"
     return 1
   }
+  deploy_redis_service() {
+    printf 'deploy-redis-service\n' >> "$DEPLOY_TEST_LOG"
+  }
   run_supabase_migrations() {
     printf 'run-supabase-migrations\n' >> "$DEPLOY_TEST_LOG"
   }
@@ -1833,7 +1969,7 @@ if (
   exit 1
 fi
 assert_log_contains "preflight-release-target"
-for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-data-quality-service deploy-app-blue-green; do
+for forbidden in deploy-redis-service run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-data-quality-service deploy-app-blue-green; do
   if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
     echo "Caddy preflight failure still ran $forbidden." >&2
     exit 1
@@ -1850,6 +1986,9 @@ if (
   validate_runtime_supabase_config() {
     printf 'validate-runtime-supabase-config\n' >> "$DEPLOY_TEST_LOG"
     return 1
+  }
+  deploy_redis_service() {
+    printf 'deploy-redis-service\n' >> "$DEPLOY_TEST_LOG"
   }
   run_supabase_migrations() {
     printf 'run-supabase-migrations\n' >> "$DEPLOY_TEST_LOG"
@@ -1872,7 +2011,7 @@ if (
   exit 1
 fi
 assert_log_before "preflight-release-target" "validate-runtime-supabase-config"
-for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-data-quality-service deploy-app-blue-green; do
+for forbidden in deploy-redis-service run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-data-quality-service deploy-app-blue-green; do
   if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
     echo "Supabase runtime config failure still ran $forbidden." >&2
     exit 1
@@ -1962,7 +2101,7 @@ for invalid_tag in '' '<no value>' sha-not-a-commit; do
     configure_caddy_public_host() { :; }
     ensure_market_data_url_env() { :; }
     ensure_scanner_url_env() { :; }
-    configure_redis_url() { :; }
+    ensure_redis_url_env() { :; }
     configure_backtester_client_ip_header() { :; }
     preflight_release_target() { :; }
     validate_runtime_supabase_config() { :; }
@@ -2150,12 +2289,13 @@ PYTOKEN
     configure_caddy_public_host() { :; }
     ensure_market_data_url_env() { :; }
     ensure_scanner_url_env() { :; }
-    configure_redis_url() { :; }
+    ensure_redis_url_env() { :; }
     configure_backtester_client_ip_header() { :; }
     active_slot() { echo blue; }
     current_app_tag() { echo sha-a11d999; }
     preflight_release_target() { :; }
     validate_runtime_supabase_config() { :; }
+    deploy_redis_service() { :; }
     run_supabase_migrations() { :; }
     market_data_deploy_disabled() { return 1; }
     deploy_market_data_service() { market_data_compose config >/dev/null; }

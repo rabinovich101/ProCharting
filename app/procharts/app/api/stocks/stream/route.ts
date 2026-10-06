@@ -30,8 +30,12 @@ export const dynamic = 'force-dynamic';
 const HEARTBEAT_MS = 20_000;
 const SHARED_CACHE_MAX_ENTRIES = 200;
 // One browser tab holds one stream; the cap allows a handful of tabs per address while
-// stopping a caller from pinning open an unbounded number of polling connections. End each
-// response before its lease expires; EventSource reconnects and acquires a fresh slot.
+// stopping a caller from pinning open an unbounded number of polling connections. Each
+// heartbeat renews the stream's lease, which survives two missed heartbeats and lapses at the
+// third. A process that dies without releasing -- the old slot a deploy removes while it still
+// holds streams -- therefore frees its callers' slots within a minute instead of blocking their
+// reconnects. Every response still ends at MAX_STREAM_DURATION_MS, so one connection cannot be
+// held open forever; EventSource reconnects and passes admission again.
 //
 // `whenAddressUnknown: 'admit'` below is load-bearing. Without a configured
 // BACKTESTER_TRUSTED_CLIENT_IP_HEADER every caller resolves to the same `unknown` identity, so
@@ -40,7 +44,7 @@ const SHARED_CACHE_MAX_ENTRIES = 200;
 const MAX_CONCURRENT_STREAMS_PER_IP = 6;
 const MAX_STREAM_OPENS_PER_WINDOW = 60;
 const STREAM_RATE_WINDOW_MS = 60_000;
-const STREAM_LEASE_TTL_MS = 15 * 60_000;
+const STREAM_LEASE_TTL_MS = 3 * HEARTBEAT_MS;
 const MAX_STREAM_DURATION_MS = 14 * 60_000;
 
 interface CanonicalTailResult {
@@ -286,7 +290,9 @@ export async function GET(request: Request) {
           controller.enqueue(encoder.encode(': heartbeat\n\n'));
         } catch {
           stop();
+          return;
         }
+        void admission.renew();
       }, HEARTBEAT_MS);
       void poll();
     },

@@ -116,7 +116,8 @@ Separate from Supabase accounts: `/admin/login` sets a signed HTTP-only cookie s
 - Login limit (`lib/admin-login-rate-limit.ts`): 5 failures per 10 min, then a 15 min lockout,
   keyed on a hash of the proxy IP header, never the username. `REDIS_URL` shares state and a Redis
   failure denies login; without it Kubernetes (`KUBERNETES_SERVICE_HOST`) denies login and any
-  other runtime, production included, uses a bounded in-process limiter.
+  other runtime uses a bounded in-process limiter. The VM deploy sets it to its own Redis
+  (`infra/redis`), so production login state is shared across slots.
 - `PROCHARTS_ADMIN_USERNAME` / `PROCHARTS_ADMIN_PASSWORD` bootstrap until `/admin/settings` writes a
   scrypt hash to `PROCHARTS_ADMIN_CREDENTIALS_FILE` (default `~/.procharts/admin-credentials.json`).
   `PROCHARTS_ADMIN_CREDENTIALS_READ_ONLY=1` (Kubernetes pods) ignores the file: env password only.
