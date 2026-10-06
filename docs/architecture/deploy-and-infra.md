@@ -299,12 +299,14 @@ During the 05:03 to 05:40 window:
 
 What this means in practice:
 
-- The reboot takes the whole site down for about 1.5 minutes every morning and the scanner for
-  about 40 minutes.
+- The reboot takes the whole site down for about 1.5 minutes every morning. The 40-minute scanner
+  outage was measured once, on 2026-10-06. `sar` shows the same `sdb` saturation after the
+  2026-10-01, 10-03 and 10-05 reboots, and older scanner logs are not retained.
+- `deploy-vm.yml` has no docs-only filter, so any merge to `main` deploys. Do not merge or deploy
+  between 08:00 and about 09:30 local.
 - The Postgres SIGKILL is the 10 s Compose stop timeout described in
   [postgres-wal-storage.md](../runbooks/postgres-wal-storage.md). Clean shutdowns (2026-10-04 and
   2026-10-05) skip crash recovery. On 2026-10-01 recovery took about 8 minutes.
-- Do not start a deploy within about 90 minutes of the reboot.
 
 ## Production Kubernetes boundary
 

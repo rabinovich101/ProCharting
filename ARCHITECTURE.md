@@ -36,8 +36,8 @@ builds nothing: CI pushes images to GHCR and `scripts/deploy-vm.sh` releases the
 The app is released blue-green on two slots (`:3001`, `:3002`) behind Caddy, health-gated, with
 `scripts/rollback-vm.sh` as the same path in reverse. `infra/kubernetes` is a delivery path for a
 future cluster. CI tests its manifests, but it has never been applied. VM 102 reboots itself every
-day at 08:00 Asia/Jerusalem from root's crontab: about 1.5 minutes of site outage and about
-40 minutes without scanner capacity follow.
+day at 08:00 Asia/Jerusalem from root's crontab. About 1.5 minutes of site outage follow, and on
+2026-10-06 about 40 minutes without scanner capacity.
 See [deploy-and-infra.md](docs/architecture/deploy-and-infra.md#vm-102-daily-reboot).
 
 ## Repository layout
