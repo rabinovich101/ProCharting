@@ -2335,3 +2335,103 @@ heartbeat was sent, and show the suite is stable.
 - Throwaway specs and `test-results/` deleted. docs/architecture/mobile.md ("Tests and open
   items") now says a spec that signs in must call `routeTelemetry`. ARCHITECTURE.md already indexes
   that file. No feature-map change: there is no user-facing behavior change.
+
+# S/R Vol draws nothing on IBM and every pre-1970 listing (2026-10-06)
+
+## Ask
+
+On IBM the S/R Vol indicator does not work. Find the cause and fix it so it cannot recur for other
+symbols, and make sure a recurrence shows up in the logs.
+
+## Checklist
+
+- [x] Reproduce against production: page IBM's daily history the way
+  `loadSupportResistanceHistory` does.
+- [x] Find the root cause and how many symbols it reaches.
+- [x] Lake `GET /candles`: accept any positive safe-integer `endTime`/`startTime`, the app's rule.
+- [x] Lake access log: register before routing so synchronous 400s are logged.
+- [x] App `fetchLakeCandlesResult`: log `lake_candles_failed` (symbol, endTime, lake status, lake
+  message), throttled per series and cause.
+- [x] Tests: lake 1970 page test in the CI-run suite, app logging test in `test:health`; A/B both
+  against the old code.
+- [x] Real-app check: IBM chart, S/R Vol added through the picker, old and new lake rule.
+- [x] Adversarial review; fix what it confirmed.
+- [x] Docs: ARCHITECTURE.md index, support-resistance.md, market-data-lake.md, observability.md,
+  chart-data-loading.md, verify-procharting feature map.
+- [ ] Commit, push, PR, merge, then check production.
+
+## Review
+
+- Root cause. Every listing older than 1970 is stored from 1970-01-02T14:30Z (Yahoo `period1` is
+  clamped to 0 and the table has `CHECK time > 0`). The S/R history loader pages back with
+  `endTime = firstBar - 1`, so IBM's last request is `endTime=138599999`, 9 digits. `/api/stocks`
+  accepts it (`/^\d{1,16}$/`, > 0). The lake required `/^\d{10,16}$/` and answered 400 "Invalid
+  endTime.", the app turned that into a 502, the loader threw, and the hook deleted the sources,
+  so the legend showed only `S/R Vol 300 10 0.5%`. It refetched about 15 pages every 60 s per tab
+  and failed every time. SNR shares the loader and broke the same way, as does the main chart's
+  older-history pager on its last page (1D `138599999`, 1W/1M `17999999`).
+- Reach: `endTime=1000000000` probes on 30 large caps found 19 with history before 1e9 ms (IBM, KO,
+  GE, PG, JNJ, XOM, MMM, CAT, DIS, BA, MRK, HPQ, MO, CVX, HON, MCD, ED, DTE). ^GSPC, ^TNX and ^IRX
+  are in it too.
+- Why nobody saw it. The app side (`stock-route.test.mts:626`) and the lake were each tested
+  against a mock of the other. The lake's access-log listener was added in a `finally`, after a
+  synchronous 400 had already finished, so the 400 never reached the lake log. `fetchLakeCandlesResult`
+  returned `null` without logging. The only trace was `api_response_failed {status:502,
+  route:'/api/stocks'}` once a minute with no symbol.
+- Fix (4 code files):
+  - `services/market-data/src/server.ts`: `parseTimeParam` takes any positive safe integer; the
+    batch and breadth validators are unchanged. The access-log listener moved before routing.
+  - `app/procharts/lib/market-data.ts`: a non-OK, non-array or failed lake candle read logs
+    `lake_candles_failed` with venue, symbol, interval, limit, endTime, startTime, refreshTail,
+    upstreamStatus and lakeError. A 4xx is `error`, everything else `warn`, and a caller's own abort
+    is not logged; the `null` contract is unchanged. One line per series and cause per 10 minutes,
+    up to 500 keys. Never `info`, because the stdio MCP bundle's stdout is JSON-RPC.
+- Tests:
+  - `services/market-data/tests/server.test.mts` (CI runs this suite): IBM's 1d, 1w and 1M
+    pre-inception pages answer 200 `[]` with Yahoo never asked for a time before 0. `0`, `-1`,
+    `abc`, `1.5`, empty and 2^53 still get 400, and all 10 requests reach the access log. Against
+    the old server it fails with `expected 200, actual 400`. With the fixed rule but the old
+    listener placement it fails with `expected 10, actual 3` log lines.
+  - `app/procharts/tests/lake-candles-failure-logging.test.mts`, added to `test:health` (CI runs
+    it): the line and its fields, the per-series throttle, timeouts per series, no line for a
+    cancelled read, and the fields surviving `formatProjectLog` redaction. Test 1 fails on the old
+    code.
+  - Lake `npm test` 552 tests, 0 failed, 8 skipped (need a database), plus `npm run build`. App:
+    `test:health` 37, `test:stock-route` 36, `test:stock-stream-route` 14, `test:mcp-candles` 9,
+    `test:snr` 46, `test:history-backfill` 14, `test:lake-candle-batch`, `test:api-error`, `tsc`,
+    and `packages/mcp` `node build.mjs`. All green.
+- Real app (Playwright, `next dev` on 3100, IBM signed in, S/R Vol added through the Indicators
+  picker). `MARKET_DATA_URL` pointed at a scratch stand-in that answered `GET /candles` from
+  production's `/api/stocks`, under either the old 10-digit rule or the fixed rule:
+  - Old rule: 17 history requests, the last `endTime=138599999` → 502. The legend shows `S/R Vol
+    300 10 0.5%` and no zones. The server wrote `{"level":"error","event":"lake_candles_failed",
+    "context":{"venue":"stocks","symbol":"IBM","interval":"1d","limit":1000,"endTime":138599999,
+    "refreshTail":false,"upstreamStatus":400,"lakeError":"Invalid endTime."}}`.
+  - Fixed rule: 16 requests, all 200, the last `[]`. 14,312 daily bars. The legend lists zones at
+    304.25, 290.52, 258.50, 234.43, 153.01, 141.31, 135.87 and 115.55. A screenshot shows the lines
+    labelled R8·D, R7·D, R6·DW and the four supports. These are the same zones the indicator code
+    produced offline from the same history.
+  - The 503/502/500 lines from `/api/indicators`, asset-details and finnhub in both runs are local
+    keys that are not configured.
+  - All 15 production history pages also pass the browser's `parseCandles`.
+- Review workflow (3 lenses, each finding verified adversarially):
+  - Confirmed: transport failures were throttled per venue, so a timeout on one symbol could hide
+    another symbol's timeout for 10 minutes. Fixed: the key is always per symbol, and the test
+    covers two timed-out symbols.
+  - Refuted or pre-existing:
+    - The 500-key eviction cliff: it needs more than 500 series failing within 10 minutes, and the
+      relay caches 200.
+    - MCP dates before 1970: rejected before and after the change, and now logged.
+    - Error level for bad MCP symbols: error-handling §1.2 allows it.
+    - Degraded first pages blanking S/R: intended, and retried every 60 s.
+  - Out of scope, flagged as its own task: S/R Vol and SNR never load on ratio charts with a Yahoo
+    leg (IBM/KO, AAPL/SPY). The empty historical ratio page throws "No overlapping candles"
+    instead of ending the walk.
+- Not changed: the app still answers a lake 4xx as 502 "temporarily unavailable". Client-only
+  causes (an unconfirmed latest page, pagination that does not move back, an invalid candle) still
+  blank S/R with no server line, because browser telemetry has no free-text field by design.
+- Deploy: `deploy-vm.yml` builds and releases the market-data image on every push to main, so the
+  fix ships with the merge. After deploy: `/api/stocks?symbol=IBM&interval=1d&limit=1000&endTime=138599999`
+  must answer 200 `[]`, and S/R Vol must draw on IBM.
+- Cleanup: the throwaway spec, config, stand-in lake, `test-results/` and `.next-e2e/` are deleted
+  and `tsconfig.json` is unchanged. The screenshots were inspected, then deleted.

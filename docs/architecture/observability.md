@@ -165,7 +165,14 @@ the app retains no Docker or host filesystem access. No environment file is rewr
 ## Application and client instrumentation
 
 The application logger captures startup, unhandled Next failures, handled API 5xx responses and
-explicit scanner/asset-detail fallback causes with safe error categories. Middleware generates
+explicit scanner/asset-detail fallback causes with safe error categories. A lake candle read that
+returns no candles (`lib/market-data.ts` `fetchLakeCandlesResult`) logs `lake_candles_failed` with
+`venue`, `symbol`, `interval`, `limit`, `endTime`, `startTime`, `refreshTail`, `upstreamStatus`
+and `lakeError`. A lake 4xx is `error` (the app sent something the lake does not accept), a 5xx,
+timeout or transport failure is `warn`, and a caller's own abort is not logged. It is throttled to
+one line per series and cause per 10 minutes because the SSE relay re-reads each series every 10 s.
+Find it with
+`service=app&query=lake_candles_failed`. Middleware generates
 request IDs and forwards them to downstream scanner calls. Log callers retain route templates,
 status and permitted diagnostic codes, never request bodies, headers, identities or query values.
 
