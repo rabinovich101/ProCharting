@@ -2442,3 +2442,81 @@ symbols, and make sure a recurrence shows up in the logs.
   must answer 200 `[]`, and S/R Vol must draw on IBM.
 - Cleanup: the throwaway spec, config, stand-in lake, `test-results/` and `.next-e2e/` are deleted
   and `tsconfig.json` is unchanged. The screenshots were inspected, then deleted.
+
+# S/R Vol and SNR draw nothing on a ratio with a stock leg (2026-10-06)
+
+## Ask
+
+S/R Vol (`sr-volume`) and SNR (`sr-multi-timeframe`) never load on a ratio expression with a
+stock, index or other Yahoo-venue leg (`IBM/KO`, `AAPL/SPY`), and nothing is logged. Found by the
+review on `claude/sr-volume-indicator-ibm-09e278` (PR #602). Reproduce with a unit test, fix it
+without weakening the live-tail confirmation rule, check the main chart's older-history pager,
+verify in the real app.
+
+## Checklist
+
+- [x] Trace the failure: `loadSupportResistanceHistory` ends on an empty `endTime` page;
+  `fetchMarketCandleBatch` threw on an empty, unconfirmed ratio; `/api/stocks` answers every
+  `endTime` page with `x-candle-confirmed: false`.
+- [x] Check the other `endTime` callers of `fetchMarketCandleBatch` for ratios.
+- [x] Unit tests that fail on the unchanged code.
+- [x] Fix in `features/chart/services/market-data.ts`.
+- [x] Put `test:candle-loading` and `test:snr` in CI.
+- [x] Real-app check, before and after.
+- [x] Docs: chart-data-loading.md, chart-controls.md, support-resistance.md, ARCHITECTURE.md row,
+  feature map `chart-sr-ratio`.
+- [ ] Commit, push, PR, merge.
+
+## Review
+
+- Cause: for an expression, `fetchMarketCandleBatch` returned an empty ratio only when both legs
+  were confirmed and threw `No overlapping candles were available for this ratio expression.`
+  otherwise. A stock history page is always `confirmed: false`, so the empty page that ends the S/R
+  walk threw. The hook's `catch` deleted the sources, and the legend showed only `S/R Vol 300 10
+  0.5%` and `SNR 34`.
+- Fix: an `endTime` page with no overlap now returns `{ candles: [], confirmed }` whatever its
+  authority. Both legs must still answer 200; a failed leg throws before the ratio is built. The
+  latest window keeps the old rule: unconfirmed no-overlap still throws (the existing test "an
+  unconfirmed expression with no derived overlap preserves the reconciliation error" is unchanged
+  and passes).
+- Other `endTime` callers:
+  - Main chart older-history pager (`loadOlderCandles`): returns early for `expression` panes, so
+    it never pages a ratio. Not affected.
+  - Session Volume Profile hourly source: it already caught the throw and kept the pages it had;
+    now the empty page ends its loop through the same `break`. No visible change.
+  - Replay sub-bars: already caught the throw; now they get `withinBar.length === 0` and return.
+    Same result.
+- Tests (all failed on the unchanged code with the error above, pass with the fix):
+  - `tests/candle-response-authority.test.mts`: "a historical expression page with no derived
+    overlap ends the history, confirmed or not".
+  - `tests/support-resistance-chart.test.mts`: "SNR history on a ratio with stock legs walks to the
+    empty page before inception". A fetch mock answers like `/api/stocks` (only the latest
+    `confirm=true` read is confirmed). Case 1: both legs from 1970-01-02T14:30Z, walk ends at
+    `endTime=138599999`, 2,500 ratio bars. Case 2: the denominator lists 1,234 days later, the
+    numerator still answers a full page when the ratio runs out.
+  - `test:snr` 47/47, `test:candle-loading` 87/87, `tsc --noEmit` clean.
+- CI: neither `test:snr` nor `test:candle-loading` ran in CI. Both now run in the admin-security
+  app step (about 1 s each locally). They sit after `test:multi-asset-venues` so the lines do not
+  collide with #602's `test:stock-route` line.
+- Real app (throwaway Playwright spec with `signInAsTestUser`, no market mocks; `next dev` on
+  3100; a stand-in lake on `MARKET_DATA_URL` answering `GET /candles` from production's
+  `/api/stocks`). Symbol search, type the ratio, Enter, then S/R Vol and SNR from the Indicators
+  picker:
+  - AAPL/SPY, unchanged code: 22 `/api/stocks` pages, all 200. The last pair is
+    `endTime=728317799999`: SPY 0 rows, AAPL 1000. Legends: `S/R Vol 300 10 0.5%`, `SNR 34`, no
+    values.
+  - AAPL/SPY, fixed: the same 22 pages. Legends: S/R Vol `3.76 0.46 0.43 0.39 0.37 0.35 0.32
+    0.29`, SNR `0.45 0.37 3.76 0.32 3.76 0.32`.
+  - IBM/KO, fixed: 34 pages, all 200, the walk ends with both legs empty at `endTime=138599999`.
+    S/R Vol `4.56 4.18 3.32 3.10 2.42 2.31 2.09 1.89`, SNR `2.83 2.45 4.56 2.45 4.56 1.89`.
+    Production's lake still answers that pre-1970 page with 400 until #602 deploys, so the
+    stand-in answered it `[]`, as the lake does with #602. IBM/KO in production needs both fixes.
+  - Console errors were the same 7 in every run (503 from `/api/indicators` with Supabase
+    unconfigured, one 401, one unresolved external host). None came from `/api/stocks`.
+- The 3.76 level on AAPL/SPY is SPY's 2026-02-02 bar in production (low 69.005; AAPL low 259.205 /
+  69.005 = 3.756). It is the SIP bad print already under Open items ("Dispute SIP daily ...") and
+  stretches the price scale. SPY alone has the same exposure. Not changed here.
+- Not done: the hook's bare `catch` still logs nothing. A client-only failure in the S/R loader
+  stays invisible; out of scope.
+- Cleanup: throwaway spec, `test-results/`, `.next-e2e/`, `.next-verification/` removed;
+  `tsconfig.json` restored; stand-in lake stopped; screenshots deleted after review.

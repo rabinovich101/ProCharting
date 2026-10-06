@@ -429,6 +429,8 @@ jobs:
         npm run test:chart-auto-trend-line-settings &&
         npm run test:auth-middleware &&
         npm run test:multi-asset-venues &&
+        npm run test:candle-loading &&
+        npm run test:snr &&
         npm run test:asset-details &&
         npm run test:widgetbar-performance-format &&
         npm run test:crypto-cjk-symbols &&

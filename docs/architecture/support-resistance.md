@@ -6,6 +6,11 @@ Paths starting `features/`, `lib/` or `tests/` are relative to `app/procharts/`.
 
 ## Shared daily source
 
+- Ratio panes (`AAPL/SPY`, `IBM/KO`) use the same source: each page fetches both legs with one
+  `endTime`, and the first page where the legs share no date comes back empty and ends the walk
+  ([chart-data-loading.md](chart-data-loading.md#series-authority)). Until 2026-10-06 that page
+  threw for any ratio with a Yahoo leg, because stock history pages are unconfirmed, so S/R Vol
+  and SNR drew nothing on those ratios.
 - `features/chart/lib/use-support-resistance-sources.ts` loads complete daily history once for every
   pane with a visible `sr-multi-timeframe` or `sr-volume` study.
 - `features/chart/services/support-resistance-history.ts` pages backward until an empty read (a

@@ -161,6 +161,10 @@ candle read is logged as `lake_candles_failed`; see
   "Park chart alerts while the lake tail is unproven".
 - Ratio panes take both legs' authority: a confirmed window replaces its suffix, confirmed
   no-overlap is an empty tombstone, degraded no-overlap keeps the old ratio display-only.
+  `fetchMarketCandleBatch` throws on unconfirmed no-overlap only for the latest window. An
+  `endTime` page with no overlap returns an empty batch whatever its authority, because stock
+  history pages always carry `x-candle-confirmed: false` and the empty page is how history
+  pagers detect a ratio's first shared date.
 
 ## Price contracts
 
@@ -211,6 +215,6 @@ candle read is logged as `lake_candles_failed`; see
   (225 TradingView rows), `tests/e2e/candle-long-idle.spec.ts` (reload waits for the network,
   duplicate panes share bootstrap, reconcile before live), `tests/e2e/stock-first-paint.spec.ts`
   (per-frame legend through load, switch, reload and a newer account layout).
-- CI: the `admin-security` job ([deploy-and-infra.md](deploy-and-infra.md)) runs `test:api-error`
-  and `test:stock-stream-route`; `test:candle-loading`, `test:bar-density`, `test:history-backfill`,
-  `test:stock-route` and `test:stock-stream` (EventSource helper) run in no CI job.
+- CI: the `admin-security` job ([deploy-and-infra.md](deploy-and-infra.md)) runs `test:api-error`,
+  `test:stock-stream-route`, `test:stock-route` and `test:candle-loading`; `test:bar-density`,
+  `test:history-backfill` and `test:stock-stream` (EventSource helper) run in no CI job.

@@ -58,6 +58,15 @@ must continue to describe the selected market as saved layouts and data arrive.
   breadth rows first), chart from `/api/breadth` on 1D, 1W and 1M, and never reach a quote,
   ticker, stream or asset-details request. Family-wide queries (`breadth`, `stocks`) hit the
   50-row search cap and list 50 of 78.
+- `chart-sr-ratio`: S/R Vol and SNR draw on a ratio with a stock or index leg (`AAPL/SPY`,
+  `IBM/KO`). Ratios do not deep-link, so type the ratio into Symbol search and press Enter, then
+  add the studies through `Indicators, N active` (signed in; `signInAsTestUser`). The daily walk
+  ends on the first `endTime` page where the legs share no date (AAPL/SPY: SPY's 1993-01-27
+  page is empty while AAPL's is full; IBM/KO: both empty at `endTime=138599999`). With no zone
+  prices, check that every `/api/stocks` page answered 200. Unit coverage: `test:snr` ("SNR
+  history on a ratio with stock legs …") and `test:candle-loading` ("a historical expression
+  page with no derived overlap …"); CI runs both. On AAPL/SPY the top level reads 3.76 from
+  SPY's 2026-02-02 bad print (low 69.005, an Open item in `todo.md`), which stretches the scale.
 
 ## How to get to it (user POV)
 
@@ -218,7 +227,7 @@ A failed page drops the whole history and the legend shows only the title and in
   - `rtk pnpm --dir app/procharts run test:health`: `tests/lake-candles-failure-logging.test.mts`
     (the `lake_candles_failed` line, its throttle, and that its fields survive redaction).
   - `rtk pnpm --dir app/procharts run test:stock-route` (the app accepts `endTime=138599999`; CI
-    runs it in `admin-security`) and `test:snr` (the loader, not in CI).
+    runs it in `admin-security`) and `test:snr` (the loader; also in `admin-security`).
 - **Drive:** `/?symbol=STOCK:IBM` → `Indicators, N active` → search `S/R Vol` → the
   `menuitemcheckbox` named `Support & Resistance (Volume) … S/R Vol`. The legend row is
   `.indicator-legend-row` with text `S/R Vol`.

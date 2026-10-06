@@ -277,7 +277,10 @@ numerator's timestamps. Crypto-only legs intersect timestamps; with a Yahoo leg,
 by UTC date and intraday bars take the latest denominator bar within one step at or before each
 numerator bar, so weekend gaps stay gaps. Panes use the internal `expression` venue, so quote,
 asset-details, WebSocket and backfill paths skip them; with no transport, they fetch a
-`requireConfirmation` batch when a stock leg was served cache-first.
+`requireConfirmation` batch when a stock leg was served cache-first. History readers that page
+with `endTime` (S/R Vol and SNR's daily source, the Session Volume Profile hourly source, replay
+sub-bars) get an empty batch when the legs share no bar before `endTime`, which ends the walk;
+only the latest window treats an unconfirmed no-overlap as an error.
 
 ## Chart alerts
 
