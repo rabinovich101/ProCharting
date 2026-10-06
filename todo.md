@@ -305,6 +305,10 @@ needs production access or a live session to confirm.
 
 ### Market data: lake and data-quality reliability
 
+- [ ] Find the source of the steady 200-270/h `api_response_failed` 502 UNAVAILABLE on
+  `/api/stocks/[resource]`. Plausible cause: a client polling a symbol that never resolves, since
+  app/procharts/app/api/stocks/snapshots/route.ts returns 502 when every symbol fails. The app log
+  keeps only the route label, and the Caddy access log needs sudo. Source: Finish Codex's health-watch investigation (2026-10-06).
 - [ ] Give data-quality's own `db.connect()` checkouts an `'error'` listener while they are held
   (`persistAuditedCandles` in `candle-audit.ts`, the advisory-lock session in `syncGitHubIssues`),
   as market-data's `logHeldClientErrors` does. A session terminated while one is held makes pg emit
@@ -362,6 +366,12 @@ needs production access or a live session to confirm.
 
 ### Scanner: performance and production checks
 
+- [ ] After a cold start, the scanner's two HTTP connections stayed checked out from about 05:06
+  to 05:38 UTC on 2026-10-06. In that window `/health`, `/coverage` and every scan failed with
+  pg-pool's 10 s acquisition timeout. Give HTTP queries a `statement_timeout`, abort `/coverage` when
+  its client disconnects, and keep `/health` off the scan connections. First sample
+  `pg_stat_activity` for the scanner API client between 05:03 and 05:40 UTC after a reboot, to name
+  the statements holding them. Source: Finish Codex's health-watch investigation (2026-10-06).
 - [ ] The stale-series sweep on the scanner's lock session runs 25-60 min and inserts nothing, and
   `stop()` cannot cancel worker activation, so a deploy can SIGKILL a leader mid-sweep. Source: same
   entry, old log L16975-16976.
@@ -558,6 +568,17 @@ needs production access or a live session to confirm.
   Docker drop-in, retained pg_wal directory, retention settings); fix the runbook where it differs.
   Source: PostgreSQL WAL storage runbook (2026-09-28), old log L14515. (unconfirmed: needs VM
   access)
+
+- [ ] User decision: keep, move or remove root's daily `/usr/sbin/reboot` cron on VM 102 (08:00
+  Asia/Jerusalem). Each reboot takes the site down for about 1.5 min and the scanner for about
+  40 min. Read the entry with `sudo crontab -l -u root`. See docs/architecture/deploy-and-infra.md
+  ("VM 102 daily reboot"). Source: Finish Codex's health-watch investigation (2026-10-06).
+- [ ] Give `supabase-db` a stop grace period of about 120 s, or stop the stack cleanly before any
+  scheduled reboot. Docker SIGKILLed Postgres after 10 s on the 2026-10-03 and 2026-10-06 reboots,
+  and on 2026-10-01 crash recovery took about 8 min. Source: Finish Codex's health-watch investigation (2026-10-06).
+- [ ] `scanner-availability.yml` (`3-58/5`) got 3 scheduled runs in 12 h (2026-10-05 19:00Z to
+  2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. Move the probe to a timer GitHub does not
+  drop, for example a systemd timer on VM 104, or document it as best-effort only. Source: Finish Codex's health-watch investigation (2026-10-06).
 
 ### Market breadth
 
@@ -1665,7 +1686,7 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - [x] Trace newer application loggers through collection and the public health API.
 - [x] Fix confirmed gaps and add focused regression coverage.
 - [x] Update architecture and the health verification map with coverage limits.
-- [ ] Review, commit, push, check conflicts and CI, wait for merge, and clean artifacts.
+- [x] Review, commit, push, check conflicts and CI, wait for merge, and clean artifacts. (#593 merged 2026-10-05 21:43Z; app `sha-5dd21e0e` deployed.)
 
 ## Checklist — audit_collectors agent
 
@@ -1712,6 +1733,58 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Coverage remains bounded: 300 lines / 256 KiB per source read, 24 hours and 1,000 entries /
   1 MiB per service, 500 returned rows. Raw client console output, local terminals, full CI logs,
   native Promise rejections and Kubernetes pod logs are not comprehensively captured.
+
+# Finish Codex's health-watch investigation: the 08:00 scanner outage (2026-10-06)
+
+## Ask
+
+"codex start to do some work can you check what and Finnish his work". Codex's heartbeat automation
+`watch-procharting-health-and-logs` (thread 01a10dc3, worktree `.codex/worktrees/d17f`) saw the
+scanner fail at 08:00 Asia/Jerusalem and was tracing a timed restart. At 05:07 UTC it hit its usage
+limit (`usage_limit_exceeded` until 2026-10-12) and stopped. No code had been changed.
+
+## Checklist
+
+- [x] Find Codex's open work: its sessions, the 16 Codex worktrees and the automation state files.
+- [x] Confirm production has recovered (`/api/ready`, `/api/scanner`, SPY/AAPL snapshots, the live chart in the Browser pane).
+- [x] Root cause, read-only over `ssh procharts`: root's crontab runs `/usr/sbin/reboot` daily at 08:00.
+- [x] Measure the impact window from the container logs, docker, `sar` and the journal.
+- [x] Independent read-only verification workflow: pool `'error'` listener, cold-start mechanism, other problems, completeness critic.
+- [x] Record it in docs/architecture/deploy-and-infra.md and scanner-engine.md, ARCHITECTURE.md, Open items and memory.
+- [ ] Commit, push, PR, CI, merge.
+
+## Review
+
+- Cause: root's crontab on VM 102 runs `/usr/sbin/reboot` at 08:00 local (05:00 UTC). It has run
+  every day since at least 2026-06-06 (wtmp), and it is not in the repo or `/etc/cron.d`.
+- Impact on 2026-10-06:
+  - The site was down about 1.5 min.
+  - Docker SIGKILLed Postgres after its 10 s stop timeout, so it ran crash recovery until 05:02:28.
+  - The scanner had no HTTP database capacity from about 05:06 to 05:38 and recovered at 05:39.
+  - Breadth tail passes and data-quality queries hit statement timeouts until 05:23 and 05:43.
+  - The data disk (`sdb`, rotational) ran at about 90% utilization with 62-67% iowait from 05:10
+    to 05:40.
+  - The only scans in the window were monitoring probes. The app logged three `/api/scanner`
+    errors.
+- Not caused by the reboot:
+  - The steady `/api/stocks/[resource]` 502 rate. It is the same before and after.
+  - `scanner-availability.yml` produced no alert because GitHub created no scheduled run in the
+    window.
+- Production now: all 17 containers are healthy. `/api/ready` and `/api/scanner` return 200. The
+  chart page loads with only analytics requests blocked.
+- Left for the user (Open items above):
+  - the reboot cron decision;
+  - the `supabase-db` stop timeout;
+  - the monitor cadence;
+  - the scanner HTTP pool starvation;
+  - the pool `'error'` listeners;
+  - the 502 source.
+- No production configuration, service or `.env` was changed. Codex's heartbeat automation is
+  still ACTIVE and fails every 5 min until 2026-10-12. Pausing it is the user's call.
+- Other Codex worktrees hold no unfinished work:
+  - `e1a9` has a finished PR #580 review note;
+  - in `stock-price-scanner-quality` (2026-09-21) everything landed except
+    `app/procharts/tests/e2e/scanner-live-quality.spec.ts`.
 
 # Pool 'error' listeners for the scanner and market-data (2026-10-06)
 
@@ -1766,9 +1839,9 @@ leader lock's `client.once('error')` leaves pg's second emit unhandled.
   - `tsc --noEmit` clean for all three.
 
   No browser check: only services changed, and the app renders nothing from them that changed.
-- PR #594 (open) adds the Open item "Add `pool.on('error')` to the scanner pools ..." and the
-  scanner-engine.md Known gaps line "Neither pool has an `'error'` listener". Neither is on main
-  yet, so this branch cannot remove them.
+- After #594 merged, main had the Open item "Add `pool.on('error')` to the scanner pools ..." and
+  the scanner-engine.md Known gaps line "Neither pool has an `'error'` listener". The merge of main
+  into this branch removes both.
 
 # Held market-data clients get an 'error' listener (2026-10-06)
 

@@ -57,7 +57,16 @@ No user request waits on a third party; TradingView is called only from leader-o
 - Kubernetes (`scripts/deploy-kubernetes.sh`) rolls out `deployment/scanner` before
   `scanner-worker`, so old API pods never meet rows stamped with a version they reject.
 
-Known gaps (todo.md, "Scanner: performance and production checks"): the activation sweep
+Known gaps (todo.md, "Scanner: performance and production checks"):
+
+- After a cold start, the two HTTP connections can stay checked out for about 30 minutes. This
+  happened after the daily VM reboot on 2026-10-06; see
+  [deploy-and-infra.md](deploy-and-infra.md#vm-102-daily-reboot).
+  - `/health`, `/coverage` and scans then all fail with pg-pool's 10 s acquisition timeout.
+  - HTTP queries have no `statement_timeout`.
+  - `/coverage` keeps reading after its client leaves.
+
+The activation sweep
 (`enqueueStaleSeries`, on the lock session) takes 25-60 minutes and inserts nothing, and `stop()`
 cannot interrupt it. The dead-client check protects a handover only when the outgoing leader's image
 runs it; until the todo.md item confirms that, check before a scanner deploy that the leader's lock
