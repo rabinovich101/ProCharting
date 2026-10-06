@@ -293,9 +293,49 @@ During the 05:03 to 05:40 window:
   - The only scans in the window were monitoring probes. The app logged three `/api/scanner`
     failures: 05:01:46 (503) and 05:05:41 and 05:06:56 (500).
   - An external probe at 05:06:52 saw `/api/ready` 503, with the scanner unreachable.
-  - Which statements held the two connections is not retained, because `log_connections` is off.
-    The candidates are the cold full base-row read and the four whole-venue `/coverage` reads.
-    `/coverage` does not stop when its client disconnects.
+  - The scanner log shows the shape. Every 75 s the observability probe sent `/api/ready`
+    (`/health`), a stock scan (abandoned after about 9.7 s) and `/coverage` (8 s client timeout).
+    Docker's healthcheck added a `/health` every 8 s. Both connections were busy from 05:03:02.
+    Failures paused from 05:05:13 to 05:05:41 and from 05:05:53 to 05:06:15, so a connection was
+    free then. From 05:06:05 to about 05:38:15 none came back: any release would have let a waiting
+    `/health` through, and the 8 s failure cadence has no gap. That is 317 pool timeouts in all.
+  - Which statements held them is not retained: `log_connections` is off and the Postgres log has
+    no durations. The candidates are the scan's shared watermark read and cold base-row read, which
+    run on after an abandoned scan, and the `/coverage` reads, which did too.
+  - The same shape reproduces locally against PostgreSQL 15. A lock on `scanner_metrics` stands
+    in for the disk. One abandoned probe scan and one abandoned `/coverage` hold both connections,
+    and every `/health` fails with the same error.
+  - Fixed since: `/health` has its own connection, and each `/coverage` read is bounded to 8 s and
+    stops after its client leaves ([scanner-engine.md](scanner-engine.md)). The scan's shared reads
+    stay unbounded by design.
+
+`pg_stat_statements` (Supabase installs it in `extensions`) can name the holders until its counters
+are next cleared. A crash restart starts them empty, and `stats_reset` shows when they began; it
+reads 05:02 on 2026-10-06 unless a later crash restart cleared them. Statements cancelled by a
+timeout are not recorded, and the scanner's were not cancelled. Read-only:
+
+```sql
+set default_transaction_read_only = on;
+select pg_postmaster_start_time(), stats_reset from extensions.pg_stat_statements_info;
+select round(max_exec_time / 1000) as max_s, calls,
+       left(regexp_replace(query, $$\s+$$, $$ $$, $$g$$), 100) as query
+  from extensions.pg_stat_statements
+ where max_exec_time > 600000 order by max_exec_time desc;
+```
+
+After a reboot, sample every 15 s from 05:03 to 05:40 UTC (06:03 to 06:40 in winter). Rows that
+stay for 30 minutes are the holders; after the fix, a `/coverage` read never lasts past 8 s:
+
+```sql
+set default_transaction_read_only = on;
+select now()::time(0), pid, client_addr, wait_event_type, wait_event,
+       (now() - query_start)::interval(0) as running,
+       left(regexp_replace(query, $$\s+$$, $$ $$, $$g$$), 90) as query
+  from pg_stat_activity
+ where datname = 'postgres' and backend_type = 'client backend' and state <> 'idle'
+   and now() - query_start > interval '10 seconds' and pid <> pg_backend_pid()
+ order by query_start;
+```
 
 What this means in practice:
 

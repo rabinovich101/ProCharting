@@ -456,14 +456,14 @@ Runtime and Network evidence. Also check confirmed AAPL daily and MNST five-minu
 candles through the active app, since those deployment gates share the database.
 See `docs/verification/scanner-recovery.md` for the September 21 measurements.
 
-The scanner service PostgreSQL API-pool regression uses `SCANNER_API_POOL_TEST_DATABASE_URL` pointing to an empty disposable `scanner_api_pool_test` database. It leases every background connection and confirms real HTTP health remains available through the reserved API pool. Leadership loss and missing required schema must still return HTTP 503. Set `SCANNER_API_BROWSER_TEST=1` with the web app’s Playwright installed for Chromium/CDP evidence. This complements the scanner UI fixtures; the mocked UI alone does not prove pool isolation.
+The scanner service PostgreSQL API-pool regression uses `SCANNER_API_POOL_TEST_DATABASE_URL` pointing to an empty disposable `scanner_api_pool_test` database. It leases every background connection and confirms real HTTP health remains available through its own health connection. Leadership loss and missing required schema must still return HTTP 503. A second case reproduces the 2026-10-06 reboot outage: a lock on `scanner_metrics` holds both API connections with a cold-read stand-in and an abandoned `/coverage`. `/health` must still answer 200, the coverage read must give its connection back after its statement timeout with no later read started, and the cold read must not be cancelled. Set `SCANNER_API_BROWSER_TEST=1` with the web app’s Playwright installed for Chromium/CDP evidence. This complements the scanner UI fixtures; the mocked UI alone does not prove pool isolation.
 
 
 ## Support snapshot recovery under write pressure
 
 For strategy rebuilds, check background query admission as well as HTTP isolation. With
-`DB_POOL_MAX=6`, HTTP owns two connections and background work owns four, including the leadership
-client. Slow history reads must queue in the background FIFO before pg-pool instead of failing its
+`DB_POOL_MAX=7`, `/health` owns one connection, HTTP requests two and background work four,
+including the leadership client. Slow history reads must queue in the background FIFO before pg-pool instead of failing its
 connection-acquisition timeout. Run the database-pool regressions against an empty disposable
 PostgreSQL database; verify permits recover after SQL failure and the leadership slot stays free.
 Snapshot-worker tests must keep a failed unit claimed until all sibling reads settle.

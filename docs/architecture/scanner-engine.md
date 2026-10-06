@@ -21,9 +21,14 @@ No user request waits on a third party; TradingView is called only from leader-o
 
 ## Database pools and worker leadership
 
-- `database-pools.ts`: `DB_POOL_MAX` (default 6) is the whole per-process budget: with workers on,
-  HTTP gets two and workers plus leadership four; API-only replicas give HTTP all of it. A worker
-  replica needs at least 3.
+- `database-pools.ts`: `DB_POOL_MAX` (default 7) is the whole per-process budget. `/health` always
+  gets one connection of its own. With workers on, HTTP requests get two and workers plus
+  leadership the rest (four at the default). API-only replicas give requests everything but the
+  health connection. A worker replica needs at least 4, an API-only one at least 2. Kubernetes still
+  sets 6, so there the worker replica runs two background queries at a time instead of three.
+- `/health` reads only on its own connection. On 2026-10-06 it shared the two request connections,
+  and after the daily reboot every docker healthcheck failed for 32 minutes while two long reads
+  held both.
 - Background queries enter a FIFO before reaching pg-pool. Its capacity is the background pool
   maximum minus the one connection reserved for leadership. Waiting for a query permit does not
   start pg-pool's ten-second acquisition timer; dispatched queries retain that connection timeout.
@@ -52,12 +57,12 @@ No user request waits on a third party; TradingView is called only from leader-o
 
 Known gaps (todo.md, "Scanner: performance and production checks"):
 
-- After a cold start, the two HTTP connections can stay checked out for about 30 minutes. This
-  happened after the daily VM reboot on 2026-10-06; see
-  [deploy-and-infra.md](deploy-and-infra.md#vm-102-daily-reboot).
-  - `/health`, `/coverage` and scans then all fail with pg-pool's 10 s acquisition timeout.
-  - HTTP queries have no `statement_timeout`.
-  - `/coverage` keeps reading after its client leaves.
+- After a cold start, the scan's own shared reads (the watermark read and the cold base-row read)
+  can still hold both request connections. Scans join those reads. `/coverage` and `/symbols` then
+  wait out the 10 s acquisition timeout. `/health` no longer does, and `/coverage` reads are bounded
+  (see "Admission and abandoned scans"). The statements that held both connections from 05:06 to
+  05:38 UTC on 2026-10-06 are not named yet; the `pg_stat_statements` query in
+  [deploy-and-infra.md](deploy-and-infra.md#vm-102-daily-reboot) names them.
 - Neither pool has an `'error'` listener (`db.ts` `createDb`). An idle client terminated by
   Postgres (57P01) is re-emitted on the Pool and crashes the process. Seen at 05:00:04 UTC on
   2026-10-06, during shutdown.
@@ -198,12 +203,22 @@ to a scan whose client is still connected:
   after <n>ms; slot released`. `services/scanner/tests/server.test.mts` reproduces the old failure
   (abandoned scans holding slots through a 254 s cold read) with real `fetch` aborts.
 
-There is no `statement_timeout` on the request path: one short enough to bound a slot would kill the
-shared cold base-row read on every attempt, so a cold engine would never warm; it would also kill
-refine's shared candle reads and, with the workers off, reach the snapshot worker. A per-scan
-timeout needs a dedicated client with `set local statement_timeout`, as the lake's breadth kernel
-does (open in todo.md). Waiting for a pool connection is bounded by `connectionTimeoutMillis`
-(10 s), a 500 the app reports as 502.
+There is no pool-wide `statement_timeout` on the request path: one short enough to bound a slot
+would kill the shared cold base-row read on every attempt, so a cold engine would never warm; it
+would also kill refine's shared candle reads and, with the workers off, reach the snapshot worker.
+A per-scan timeout needs a dedicated client with `set local statement_timeout`, as the lake's
+breadth kernel does (open in todo.md). Waiting for a pool connection is bounded by
+`connectionTimeoutMillis` (10 s), a 500 the app reports as 502.
+
+`/coverage` is bounded that way. Each of its four reads leases a client for one read-only
+transaction with `set local statement_timeout = 8000` (`COVERAGE_STATEMENT_TIMEOUT_MS`), so the
+connection goes back between reads and carries no timeout afterwards. 8 s is the observability
+probe's whole budget, and under the 10 s acquisition timeout, so a scan queued behind a coverage
+read still gets the connection. When the client leaves, no further read starts, and the server logs
+`coverage abandoned by its client after <n>ms`. A read already running ends at its timeout.
+`tests/database-pools.test.mts` reproduces 2026-10-06 against PostgreSQL with a lock on
+`scanner_metrics`: `/health` answers, the abandoned coverage read gives its connection back, and
+the cold read is not cancelled.
 
 ## Refresh queue and snapshot worker
 

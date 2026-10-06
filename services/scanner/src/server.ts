@@ -13,8 +13,9 @@ import {
   selectSymbolClassification,
   selectSymbolDirectoryFreshness,
   type Db,
+  type DbQueryExecutor,
 } from './db.ts';
-import { isVenue } from './intervals.ts';
+import { isVenue, type Venue } from './intervals.ts';
 import { RefineLimitError } from './refine.ts';
 import { selectProScriptSweepCoverage } from './proscript-signals.ts';
 import { selectTrendlineSweepCoverage } from './trendline-settings.ts';
@@ -45,6 +46,10 @@ export interface ServerOptions {
   refinePendingAfterMs?: number;
   symbolDirectoryMaxLimit: number;
   symbolClassificationMaxSymbols: number;
+  /** `/health` reads here, never on the request pool, so a long request read cannot starve it. */
+  healthDb: Db;
+  /** Defaults to `COVERAGE_STATEMENT_TIMEOUT_MS`; tests shorten it. */
+  coverageStatementTimeoutMs?: number;
   /** Worker pods stay unready until their PostgreSQL advisory leadership is active. */
   isReady?: () => boolean;
 }
@@ -54,6 +59,46 @@ const SYMBOL_QUERY_MAX_LENGTH = 64;
 const SYMBOL_DEFAULT_LIMIT = 30;
 /** The same shape the directory writer accepts, so a request can never ask about an unstorable key. */
 const SYMBOL_TOKEN = /^[A-Z0-9][A-Z0-9.^-]{0,29}$/;
+
+/**
+ * The longest one `/coverage` statement may hold an API connection. It is the observability
+ * probe's whole 8 s budget, and under the pool's 10 s acquisition timeout, so a scan queued behind
+ * a coverage read still gets the connection.
+ */
+const COVERAGE_STATEMENT_TIMEOUT_MS = 8_000;
+
+/**
+ * Runs one read in its own read-only transaction. `set local` bounds this read only and ends with
+ * the transaction, so the pooled connection goes back without a timeout. A pool-wide
+ * `statement_timeout` would also cancel the shared cold base-row read, which must finish for the
+ * cache to warm.
+ */
+const readWithStatementTimeout = async <T>(
+  db: Db,
+  timeoutMs: number,
+  signal: AbortSignal,
+  read: (client: DbQueryExecutor) => Promise<T>,
+): Promise<T> => {
+  signal.throwIfAborted();
+  const client = await db.connect();
+  let broken = false;
+  try {
+    // The caller can leave while this request waits for the connection.
+    signal.throwIfAborted();
+    await client.query('begin read only');
+    await client.query(`set local statement_timeout = ${timeoutMs}`);
+    const result = await read(client);
+    await client.query('commit');
+    return result;
+  } catch (error) {
+    await client.query('rollback').catch(() => {
+      broken = true;
+    });
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+};
 
 const json = (
   res: http.ServerResponse,
@@ -215,6 +260,56 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
     }
   };
 
+  const handleCoverage = async (venue: Venue, res: http.ServerResponse): Promise<void> => {
+    // The observability probe gives up after 8 s and asks again 75 s later. Its reads used to run
+    // on for nobody: after the 2026-10-06 reboot they helped hold both API connections for 32
+    // minutes. A read already running ends at its statement timeout; no later read starts.
+    const clientDisconnect = new AbortController();
+    const startedAt = Date.now();
+    const abortOnDisconnect = (): void => {
+      if (!res.writableFinished) clientDisconnect.abort();
+    };
+    res.on('close', abortOnDisconnect);
+    const timeoutMs = options.coverageStatementTimeoutMs ?? COVERAGE_STATEMENT_TIMEOUT_MS;
+    const read = <T>(run: (client: DbQueryExecutor) => Promise<T>): Promise<T> =>
+      readWithStatementTimeout(db, timeoutMs, clientDisconnect.signal, run);
+    try {
+      // Sequential, not `Promise.all`. These four each take their own pool connection, and the
+      // API pool is deliberately small -- `createScannerDatabasePools` leaves the background
+      // workers and the lifetime advisory-lock client their share. Running them together means
+      // one request needs four connections at once, so the last two wait out
+      // `connectionTimeoutMillis` and throw "timeout exceeded when trying to connect" while the
+      // first two are still reading. An endpoint must never need more concurrent connections
+      // than its own pool can hand it: that starves only itself, and it did -- it is what fails
+      // the deploy's readiness probe and then fails the rollback identically, because both
+      // images share the pool split.
+      const coverage = await read((client) =>
+        selectSnapshotCoverage(client, venue, SCANNER_ALGO_VERSION),
+      );
+      const trendlines = await read((client) => selectTrendlineSweepCoverage(client, venue));
+      const volumeZones = await read((client) => selectVolumeZoneSweepCoverage(client, venue));
+      const indicatorSignals = await read((client) => selectProScriptSweepCoverage(client, venue));
+      return json(res, 200, {
+        venue,
+        algoVersion: SCANNER_ALGO_VERSION,
+        coverage,
+        trendlines,
+        volumeZones,
+        indicatorSignals,
+      });
+    } catch (error) {
+      if (clientDisconnect.signal.aborted) {
+        console.warn(
+          `[scanner] coverage abandoned by its client after ${Date.now() - startedAt}ms`,
+        );
+        return;
+      }
+      throw error;
+    } finally {
+      res.off('close', abortOnDisconnect);
+    }
+  };
+
   return http.createServer((request, res) => {
     void (async (): Promise<void> => {
       try {
@@ -224,7 +319,7 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
           return json(res, 200, { status: 'ok' });
         }
         if (url.pathname === '/health' && request.method === 'GET') {
-          const databaseReady = await healthCheck(db);
+          const databaseReady = await healthCheck(options.healthDb);
           const leadershipReady = options.isReady?.() ?? true;
           const ready = databaseReady && leadershipReady;
           return json(res, ready ? 200 : 503, {
@@ -256,27 +351,7 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
           // selectProScriptSweepCoverage. Published ProScript studies carry one more of their own:
           // `readable: false` means the study was edited after registration, so the keys the
           // registry names are not the keys any filter is now asking for.
-          // Sequential, not `Promise.all`. These four each take their own pool connection, and the
-          // API pool is deliberately small -- `createScannerDatabasePools` leaves the background
-          // workers and the lifetime advisory-lock client their share. Running them together means
-          // one request needs four connections at once, so the last two wait out
-          // `connectionTimeoutMillis` and throw "timeout exceeded when trying to connect" while the
-          // first two are still reading. An endpoint must never need more concurrent connections
-          // than its own pool can hand it: that starves only itself, and it did -- it is what fails
-          // the deploy's readiness probe and then fails the rollback identically, because both
-          // images share the pool split.
-          const coverage = await selectSnapshotCoverage(db, venue, SCANNER_ALGO_VERSION);
-          const trendlines = await selectTrendlineSweepCoverage(db, venue);
-          const volumeZones = await selectVolumeZoneSweepCoverage(db, venue);
-          const indicatorSignals = await selectProScriptSweepCoverage(db, venue);
-          return json(res, 200, {
-            venue,
-            algoVersion: SCANNER_ALGO_VERSION,
-            coverage,
-            trendlines,
-            volumeZones,
-            indicatorSignals,
-          });
+          return await handleCoverage(venue, res);
         }
 
         // Symbol search. One indexed query answering a keystroke, so it stays outside `/scan`'s
