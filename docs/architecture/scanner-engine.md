@@ -55,7 +55,10 @@ No user request waits on a third party; TradingView is called only from leader-o
   and the process exits, as at 05:00:04 UTC on 2026-10-06 (57P01). The lock client's listener is
   `on`, not `once`: when Postgres terminates the idle lock session, pg emits the FATAL message and
   then "Connection terminated unexpectedly", and pg-pool removes its own listener at checkout. The
-  same test file terminates every scanner session in a real Postgres.
+  same test file terminates every scanner session in a real Postgres. Each `/coverage` read holds
+  its client for a whole transaction, so it attaches `logHeldClientErrors` (`db.ts`) from
+  `connect()` to `release()` and logs `[scanner] held database client failed: ...`; the same file
+  terminates a session mid-read.
 - `services/scanner/docker-compose.yml`: `start_period: 90s` must cover startup, because
   `docker compose up --wait` treats the first `unhealthy` as terminal (deploy and rollback fail
   alike). No `stop_grace_period`: Docker SIGKILLs after 10 s, before the 20 s shutdown budget.

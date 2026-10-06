@@ -35,6 +35,23 @@ export const createDb = (databaseUrl: string, max: number): Db => {
   return db;
 };
 
+/**
+ * pg-pool removes its own listener from a client it checks out. If PostgreSQL terminates the
+ * session mid-statement, pg rejects the statement and then emits "Connection terminated
+ * unexpectedly" on the client; without a listener Node throws it and the process exits. Call this
+ * right after `db.connect()` and the returned function right before `release()`, which restores the
+ * pool's listener. `on`, not `once`: with no statement running pg emits twice.
+ */
+export const logHeldClientErrors = (client: Pick<pg.PoolClient, 'on' | 'off'>): (() => void) => {
+  const onError = (error: Error & { code?: string }): void => {
+    console.error('[scanner] held database client failed:', error.code ?? error.name, error.message);
+  };
+  client.on('error', onError);
+  return () => {
+    client.off('error', onError);
+  };
+};
+
 export const healthCheck = async (db: Db): Promise<boolean> => {
   const result = await db.query(
     `select

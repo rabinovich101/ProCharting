@@ -319,6 +319,39 @@ test(
   },
 );
 
+/** The tables `/health` and `/coverage` read, with one daily snapshot row. */
+const createCoverageSchema = async (client: pg.Client): Promise<void> => {
+  await client.query(`
+    create table public.scanner_metrics (
+      venue text, symbol text, interval text, algo_version text, as_of bigint,
+      updated_at timestamptz default now(), values jsonb default '{}', source_revision bigint
+    );
+    create table public.scanner_fundamentals (symbol text);
+    create table public.scanner_refresh_queue (symbol text);
+    create table public.market_candles (symbol text);
+    create table public.market_series_revisions (symbol text);
+    create table public.scanner_trendline_settings (
+      venue text, interval text, signature text, options jsonb, swept_at timestamptz
+    );
+    create table public.scanner_volume_zone_settings (
+      venue text, signature text, options jsonb, swept_at timestamptz
+    );
+    create table public.proscript_indicators (id uuid, title text, source_hash text);
+    create table public.scanner_proscript_signals (
+      venue text, interval text, indicator_id uuid, source_hash text, swept_at timestamptz
+    );
+    insert into public.scanner_metrics (venue, symbol, interval, algo_version, as_of)
+      values ('stocks', 'AAPL', '1d', 'scanner-v13', 1);
+  `);
+};
+
+const dropCoverageSchema = async (client: pg.Client): Promise<void> => {
+  await client.query(`drop table public.scanner_metrics, public.scanner_fundamentals,
+    public.scanner_refresh_queue, public.market_candles, public.market_series_revisions,
+    public.scanner_trendline_settings, public.scanner_volume_zone_settings,
+    public.proscript_indicators, public.scanner_proscript_signals`);
+};
+
 /** Polls a condition the pools or the database reach asynchronously, failing instead of hanging. */
 const waitUntil = async (condition: () => Promise<boolean> | boolean, label: string) => {
   for (let attempt = 0; attempt < 200; attempt += 1) {
@@ -366,28 +399,7 @@ test(
       const existing = await fixture.query(`select count(*)::int as total
         from information_schema.tables where table_schema = 'public'`);
       assert.equal(existing.rows[0].total, 0, 'Use an empty, dedicated disposable database');
-      await fixture.query(`
-        create table public.scanner_metrics (
-          venue text, symbol text, interval text, algo_version text, as_of bigint,
-          updated_at timestamptz default now(), values jsonb default '{}', source_revision bigint
-        );
-        create table public.scanner_fundamentals (symbol text);
-        create table public.scanner_refresh_queue (symbol text);
-        create table public.market_candles (symbol text);
-        create table public.market_series_revisions (symbol text);
-        create table public.scanner_trendline_settings (
-          venue text, interval text, signature text, options jsonb, swept_at timestamptz
-        );
-        create table public.scanner_volume_zone_settings (
-          venue text, signature text, options jsonb, swept_at timestamptz
-        );
-        create table public.proscript_indicators (id uuid, title text, source_hash text);
-        create table public.scanner_proscript_signals (
-          venue text, interval text, indicator_id uuid, source_hash text, swept_at timestamptz
-        );
-        insert into public.scanner_metrics (venue, symbol, interval, algo_version, as_of)
-          values ('stocks', 'AAPL', '1d', 'scanner-v13', 1);
-      `);
+      await createCoverageSchema(fixture);
       schemaCreated = true;
 
       await fixture.query('begin');
@@ -426,11 +438,72 @@ test(
       await coldRead?.catch(() => {});
       await closeHttpServer(server);
       await pools.close();
-      if (schemaCreated)
-        await fixture.query(`drop table public.scanner_metrics, public.scanner_fundamentals,
-        public.scanner_refresh_queue, public.market_candles, public.market_series_revisions,
-        public.scanner_trendline_settings, public.scanner_volume_zone_settings,
-        public.proscript_indicators, public.scanner_proscript_signals`);
+      if (schemaCreated) await dropCoverageSchema(fixture);
+      await observer.end();
+      await fixture.end();
+    }
+  },
+);
+
+// pg-pool drops its own listener from a client it checks out, and a /coverage read holds its client
+// for a whole transaction. Without a listener of its own, a session Postgres terminates mid-read
+// (57P01 at every daily 05:00 shutdown) emits 'error' on that client and Node exits the scanner.
+test(
+  'PostgreSQL terminating a session mid-/coverage read leaves the process serving',
+  { skip: !databaseUrl, timeout: 30_000 },
+  async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const fixture = new pg.Client({ connectionString: databaseUrl });
+    const observer = new pg.Client({ connectionString: databaseUrl });
+    const pools = createScannerDatabasePools(databaseUrl!, 7, true);
+    const server = createServer(pools.api, { ...options(() => true), healthDb: pools.health });
+    let schemaCreated = false;
+    await fixture.connect();
+    await observer.connect();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const existing = await fixture.query(`select count(*)::int as total
+        from information_schema.tables where table_schema = 'public'`);
+      assert.equal(existing.rows[0].total, 0, 'Use an empty, dedicated disposable database');
+      await createCoverageSchema(fixture);
+      schemaCreated = true;
+      await fixture.query('begin');
+      await fixture.query('lock table public.scanner_metrics in access exclusive mode');
+
+      const coverage = fetch(`${base}/coverage?venue=stocks`);
+      let coveragePid: number | undefined;
+      await waitUntil(async () => {
+        const waiting = await observer.query(
+          `select pid from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'
+              and query like 'with current as%'`,
+        );
+        coveragePid = waiting.rows[0]?.pid;
+        return coveragePid !== undefined;
+      }, 'the coverage read to wait on the stalled table');
+      const terminated = await observer.query('select pg_terminate_backend($1) as done', [
+        coveragePid,
+      ]);
+      assert.equal(terminated.rows[0].done, true);
+
+      assert.equal((await coverage).status, 500, 'the terminated read fails its own request only');
+      await waitUntil(
+        () =>
+          logged.mock.calls.some(
+            (call) => call.arguments[0] === '[scanner] held database client failed:',
+          ),
+        'the held client to report its termination',
+      );
+      const health = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2_000) });
+      assert.equal(health.status, 200);
+      await fixture.query('rollback');
+      assert.equal((await fetch(`${base}/coverage?venue=stocks`)).status, 200);
+    } finally {
+      await fixture.query('rollback').catch(() => {});
+      await closeHttpServer(server);
+      await pools.close();
+      if (schemaCreated) await dropCoverageSchema(fixture);
       await observer.end();
       await fixture.end();
     }

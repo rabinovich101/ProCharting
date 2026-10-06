@@ -101,7 +101,7 @@ const CLASSIFICATION_ROWS = [
 /** A pool double whose leased clients run the same fake queries; `/coverage` leases per read. */
 const withClients = <T extends { query: unknown }>(fake: T) => ({
   ...fake,
-  connect: async () => ({ query: fake.query, release: () => {} }),
+  connect: async () => ({ query: fake.query, on: () => {}, off: () => {}, release: () => {} }),
 });
 
 const db = withClients({
@@ -802,6 +802,8 @@ test('coverage never needs more pool connections at once than the API pool has',
   let held = 0;
   let peak = 0;
   const leases: string[][] = [];
+  const listenersDuringReads: number[] = [];
+  const listenersAtRelease: number[] = [];
   const db = {
     connect: async () => {
       held += 1;
@@ -811,9 +813,17 @@ test('coverage never needs more pool connections at once than the API pool has',
       }
       const statements: string[] = [];
       leases.push(statements);
+      let errorListeners = 0;
       return {
+        on: (event: string) => {
+          if (event === 'error') errorListeners += 1;
+        },
+        off: (event: string) => {
+          if (event === 'error') errorListeners -= 1;
+        },
         query: async (sql: string) => {
           statements.push(sql);
+          listenersDuringReads.push(errorListeners);
           // Yield, so anything started in parallel overlaps this and trips the capacity check.
           await new Promise((resolve) => setImmediate(resolve));
           if (sql.includes('scanner_trendline_settings')) return { rows: [] };
@@ -822,6 +832,7 @@ test('coverage never needs more pool connections at once than the API pool has',
           return { rows: [{ venue: 'stocks', symbols: 0, fresh: 0, algo_version: null }] };
         },
         release: () => {
+          listenersAtRelease.push(errorListeners);
           held -= 1;
         },
       };
@@ -846,6 +857,10 @@ test('coverage never needs more pool connections at once than the API pool has',
       assert.equal(statements[1], 'set local statement_timeout = 1500');
       assert.equal(statements.at(-1), 'commit');
     }
+    // pg-pool drops its own listener at checkout, so a leased client needs one until release, or a
+    // session Postgres terminates mid-read crashes the process.
+    assert.ok(listenersDuringReads.every((count) => count === 1));
+    assert.deepEqual(listenersAtRelease, [0, 0, 0, 0]);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -866,6 +881,8 @@ test('coverage stops reading once its client leaves', async () => {
     connect: async () => {
       leased += 1;
       return {
+        on: () => {},
+        off: () => {},
         query: async (sql: string) => {
           if (sql.includes('scanner_metrics')) {
             reads.push('snapshot');

@@ -1958,3 +1958,13 @@ without a pool-wide `statement_timeout`. Add regression tests, update the Known 
 - Residual risk, recorded in Known gaps: after a cold start the scan's own shared reads can still
   hold both request connections, and then `/coverage` and `/symbols` wait out the 10 s
   acquisition timeout. Scans join those reads instead.
+- Merging main brought in #595 (pool `'error'` listeners) and #596 (held market-data clients):
+  - #595's two pool tests now use `DB_POOL_MAX=4` (the new worker minimum) and include
+    `pools.health`: 5 logged idle errors, 4 terminated sessions, 3 pool errors.
+  - A read-only review of the merge found that the `/coverage` client, leased for a whole
+    transaction, had no `'error'` listener. A session Postgres terminated mid-read would have
+    exited the process. `logHeldClientErrors` (`db.ts`, as in #596) now covers it.
+  - A real-Postgres test terminates the backend of an in-flight `/coverage` read; it fails with
+    `Connection terminated unexpectedly` without the listener.
+  - After the merge: `services/scanner` 485 tests, 475 pass, 10 skipped, 0 fail;
+    `database-pools.test.mts` 10/10 against PostgreSQL 15.

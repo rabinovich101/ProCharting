@@ -8,6 +8,7 @@ import {
 
 import {
   healthCheck,
+  logHeldClientErrors,
   searchSymbolDirectory,
   selectSnapshotCoverage,
   selectSymbolClassification,
@@ -81,6 +82,7 @@ const readWithStatementTimeout = async <T>(
 ): Promise<T> => {
   signal.throwIfAborted();
   const client = await db.connect();
+  const stopLoggingClientErrors = logHeldClientErrors(client);
   let broken = false;
   try {
     // The caller can leave while this request waits for the connection.
@@ -96,6 +98,7 @@ const readWithStatementTimeout = async <T>(
     });
     throw error;
   } finally {
+    stopLoggingClientErrors();
     client.release(broken);
   }
 };
