@@ -17,8 +17,8 @@ export type DbQueryExecutor = Pick<Db, 'query'>;
 pg.types.setTypeParser(pg.types.builtins.INT8, (value) => Number(value));
 pg.types.setTypeParser(pg.types.builtins.NUMERIC, (value) => Number(value));
 
-export const createDb = (databaseUrl: string, max: number): Db =>
-  new pg.Pool({
+export const createDb = (databaseUrl: string, max: number): Db => {
+  const db = new pg.Pool({
     connectionString: databaseUrl,
     max,
     idleTimeoutMillis: 30_000,
@@ -26,6 +26,14 @@ export const createDb = (databaseUrl: string, max: number): Db =>
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
   });
+  // pg-pool re-emits an idle client's error on the pool after discarding that client. Without a
+  // listener Node throws it and the process exits (57P01 at 05:00:04 UTC on 2026-10-06). The
+  // error carries the client, so log its fields rather than the object.
+  db.on('error', (error: Error & { code?: string }) => {
+    console.error('[scanner] idle database client failed:', error.code ?? error.name, error.message);
+  });
+  return db;
+};
 
 export const healthCheck = async (db: Db): Promise<boolean> => {
   const result = await db.query(

@@ -25,7 +25,7 @@ class ScannerLeaderHeartbeatTimeoutError extends Error {
   }
 }
 
-export type AdvisoryLockClient = Pick<PoolClient, 'query' | 'once' | 'off' | 'release'>;
+export type AdvisoryLockClient = Pick<PoolClient, 'query' | 'on' | 'off' | 'release'>;
 
 export interface ScannerWorkerLeaderOptions {
   connect(): Promise<AdvisoryLockClient>;
@@ -136,7 +136,10 @@ export class ScannerWorkerLeader {
         return;
       }
 
-      client.once('error', onClientError);
+      // `on`, not `once`: a server-side termination of the idle session emits twice (the FATAL
+      // message, then "Connection terminated unexpectedly" when the socket ends), and pg-pool
+      // detached its own listener at checkout. The `finally` below removes this one.
+      client.on('error', onClientError);
       try {
         await Promise.race([client.query(DEAD_CLIENT_CHECK_SQL), connectionLost]);
       } catch (error) {

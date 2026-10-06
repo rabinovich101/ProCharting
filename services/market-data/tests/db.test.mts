@@ -5,11 +5,13 @@ import {
   claimFetchWindow,
   clearSeriesUnavailable,
   completeFetchWindowClaim,
+  createDb,
   findRecentEmptyWindowCoveringEnd,
   getIngestionState,
   healthCheck,
   isFetchWindowClaimHeld,
   logFetchWindow,
+  logIdleClientErrors,
   releaseFetchWindowClaim,
   selectBestCoveredCandleTime,
   selectBounds,
@@ -63,6 +65,36 @@ const upsertSqlAllowsSourceReplacement = (
     sourceRankFromUpsertSql(sql, 'existing', stored)
   );
 };
+
+// pg-pool's idleListener discards a client that fails while idle, then calls
+// `pool.emit('error', error, client)`. With no listener Node throws and the process exits.
+test('an idle client error on the market-data pool is logged instead of thrown', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const db = createDb('postgresql://localhost/unused', 1);
+  logIdleClientErrors(db);
+  try {
+    const client = {};
+    const error = Object.assign(new Error('terminating connection due to administrator command'), {
+      code: '57P01',
+      client,
+    });
+    assert.doesNotThrow(() => db.emit('error', error, client));
+    assert.doesNotThrow(() => db.emit('error', new Error('Connection terminated unexpectedly'), client));
+  } finally {
+    await db.end();
+  }
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [
+      [
+        '[market-data] idle database client failed:',
+        '57P01',
+        'terminating connection due to administrator command',
+      ],
+      ['[market-data] idle database client failed:', 'Error', 'Connection terminated unexpectedly'],
+    ],
+  );
+});
 
 test('bounded range reads select the newest limit oldest-first without restricting durable reads', async () => {
   const stored = Array.from({ length: 5_001 }, (_, index) => ({
