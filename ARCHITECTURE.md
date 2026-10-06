@@ -35,8 +35,10 @@ builds nothing: CI pushes images to GHCR and `scripts/deploy-vm.sh` releases the
 
 The app is released blue-green on two slots (`:3001`, `:3002`) behind Caddy, health-gated, with
 `scripts/rollback-vm.sh` as the same path in reverse. `infra/kubernetes` is a delivery path for a
-future cluster. CI tests its manifests, but it has never been applied.
-See [deploy-and-infra.md](docs/architecture/deploy-and-infra.md).
+future cluster. CI tests its manifests, but it has never been applied. VM 102 reboots itself every
+day at 08:00 Asia/Jerusalem from root's crontab. About 1.5 minutes of site outage follow, and on
+2026-10-06 about 40 minutes without scanner capacity.
+See [deploy-and-infra.md](docs/architecture/deploy-and-infra.md#vm-102-daily-reboot).
 
 ## Repository layout
 
@@ -108,7 +110,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | File | Covers |
 | --- | --- |
 | [repository.md](docs/architecture/repository.md) | Layout, packages, app module boundaries, design system and bundled fonts, lint/typecheck, e2e harness, verification skills, knowledge graph |
-| [deploy-and-infra.md](docs/architecture/deploy-and-infra.md) | CI, runner isolation, VM release and rollback, VM storage, scanner availability alerts, Kubernetes boundary |
+| [deploy-and-infra.md](docs/architecture/deploy-and-infra.md) | CI, runner isolation, VM release and rollback, VM storage, the VM's daily 08:00 reboot, scanner availability alerts and their measured cadence, Kubernetes boundary |
 | [accounts-and-auth.md](docs/architecture/accounts-and-auth.md) | Supabase runtime and schema, auth flows, admin panel, access tiers, saved layouts |
 | [observability.md](docs/architecture/observability.md) | Admin health pages, token management, read-only health API/MCP, operational checks, incidents, durable logs and nested diagnostics, bounded newest-first journal reads, telemetry ingestion, logger coverage and retention limits |
 | [market-data-lake.md](docs/architecture/market-data-lake.md) | Lake schema and service, provider rules, daily/weekly/monthly keying, repair CLIs, data-quality service |
