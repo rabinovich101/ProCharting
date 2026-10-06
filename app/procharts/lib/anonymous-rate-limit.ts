@@ -47,7 +47,11 @@ export interface AnonymousRateLimitOptions {
 }
 
 export type AnonymousRateLimitOutcome =
-  | { readonly status: 'admitted'; readonly release: () => Promise<void> }
+  | {
+      readonly status: 'admitted';
+      readonly release: () => Promise<void>;
+      readonly renew: () => Promise<void>;
+    }
   | { readonly status: 'rejected'; readonly response: Response };
 
 /**
@@ -70,7 +74,8 @@ const rateLimitHeaders = (options: AnonymousRateLimitOptions): Record<string, st
 
 /**
  * Admit or reject an anonymous request. On `admitted` the caller MUST invoke `release()` once
- * the work finishes, otherwise the concurrency slot stays held until the lease expires.
+ * the work finishes, otherwise the concurrency slot stays held until the lease expires. A
+ * long-lived caller can hold a short lease and call `renew()` while it is still working.
  */
 export const admitAnonymousRequest = async (
   request: Request,
@@ -78,7 +83,7 @@ export const admitAnonymousRequest = async (
 ): Promise<AnonymousRateLimitOutcome> => {
   const ip = trustedClientAddress(request.headers);
   if (ip === 'unknown' && options.whenAddressUnknown === 'admit') {
-    return { status: 'admitted', release: async () => {} };
+    return { status: 'admitted', release: async () => {}, renew: async () => {} };
   }
 
   const admission = await distributedAdmission.acquire({
@@ -92,7 +97,7 @@ export const admitAnonymousRequest = async (
   });
 
   if (admission.status === 'acquired') {
-    return { status: 'admitted', release: admission.release };
+    return { status: 'admitted', release: admission.release, renew: admission.renew };
   }
 
   const headers = rateLimitHeaders(options);

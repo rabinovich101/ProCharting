@@ -116,7 +116,7 @@ function encodeCommand(parts) {
   return `*${parts.length}\r\n${parts.map((part) => `$${Buffer.byteLength(part)}\r\n${part}\r\n`).join('')}`;
 }
 
-/** A single authenticated PING checks the deployment-configured Redis without reading stored values. */
+/** A single PING, authenticated when the URL carries credentials, checks the deployment-configured Redis without reading stored values. */
 export function probeRedis(address, signal) {
   let url;
   try {

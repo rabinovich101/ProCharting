@@ -120,9 +120,16 @@ writes mark the earliest changed `stocks`/`1d` time in `market_series_revisions.
 - One token-owned PostgreSQL lease serializes each series/ten-second bucket, and
   one live operation timeout is clamped to at most eight seconds. A bounded
   process-local map shares only concurrent promises and deletes them on
-  settlement. Canonical candle arrays never enter Redis because a stale replica
-  snapshot could overwrite a fresher same-timestamp client revision; Redis is
-  reserved for ordinary non-OHLCV caches elsewhere. Zustand remains a
+  settlement. The lake itself has no Redis client. The app keeps a bounded
+  7-day envelope of parsed lake output in its Redis cache
+  (`app/procharts/lib/stock-candle-snapshot-cache.ts`). That cache is never response
+  authority: only a proven refresh re-dates its confirmation, and confirmed
+  latest-N results replace their suffix, so Redis cannot resurrect a quarantine or
+  deletion
+  ([chart-data-loading.md](../../docs/architecture/chart-data-loading.md)). App
+  instances sharing it write last-writer-wins, so one instance can briefly
+  replace a fresher envelope with an older one. The lake stays authoritative,
+  and the relay corrects the tail within one poll. Zustand remains a
   low-frequency control store, while chart pane state owns candle arrays.
 
 ## Durable advanced backtests
@@ -733,8 +740,8 @@ expected real-`flock` skip on this macOS host).
 App-side candle routing uses `MARKET_DATA_URL` to enable the mandatory lake
 boundary and `MARKET_DATA_TIMEOUT_MS` (default `14000`) for ordinary lake calls.
 The ten-second relay supplies its own shorter request bound, while the
-lake's live operation remains capped at eight seconds. `REDIS_URL` may enable other
-app caches but never stores canonical OHLCV arrays. The stream cadence itself is
+lake's live operation remains capped at eight seconds. `REDIS_URL` enables the app's
+shared caches, including the guarded 7-day candle envelope described above. The stream cadence itself is
 the fixed `STOCK_STREAM_POLL_MS = 10000` contract, not a deployment variable.
 
 ## VM deployment

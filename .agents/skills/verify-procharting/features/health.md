@@ -59,6 +59,13 @@ traces, downloads, and task-created Next output after inspection per the parent 
   then query each relevant service with `level=all`. Record source status, logical-source last
   event times, archive limits and truncation; a mixed 500-row result does not prove every source
   has entries. Check configuration separately for mobile/MCP; CI forwards outcomes, not job logs.
+- Redis on the VM is the `redis` Compose project (`infra/redis`). Through `PROCHARTS_HEALTH_URL`
+  with `service=redis`:
+  - Expect `healthy` and "Redis answered PING".
+  - Expect log entries from the `redis-redis-1` instance.
+  - "Host service readiness is not available from the container" means no Redis container
+    matched, as before Redis ran on the VM.
+  - `unavailable` means the collector's `REDIS_URL` did not answer.
 - `node --experimental-strip-types --test services/market-data/tests/backtest-health.test.mts services/market-data/tests/backtests.test.mts services/market-data/tests/server.test.mts`
 - `node --experimental-strip-types --test services/data-quality/tests/status-schema.test.mts`
 - Collector diagnostic tests exercise a real loopback HTTP server for streaming byte overflow,
