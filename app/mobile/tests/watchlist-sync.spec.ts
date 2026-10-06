@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { routeTelemetry, type TelemetryRequest } from './telemetry-route';
+
 const WEBSITE = 'https://procharts.thefiscalwire.com';
 const EMAIL = 'watchlist-sync@example.invalid';
 const PUBLIC_KEY = 'sb_publishable_native_e2e_key';
@@ -55,6 +57,7 @@ async function installMocks(page: Page): Promise<{
   database: DatabaseState;
   requests: DatabaseRequest[];
   quotes: { path: string; symbols: string[] }[];
+  telemetry: TelemetryRequest[];
 }> {
   const database: DatabaseState = {
     row: { lists: [savedList()], active_id: 'saved-primary' },
@@ -63,6 +66,7 @@ async function installMocks(page: Page): Promise<{
   };
   const requests: DatabaseRequest[] = [];
   const quotes: { path: string; symbols: string[] }[] = [];
+  const telemetry = await routeTelemetry(page);
   await page.route('**/api/auth/config', (route) =>
     route.fulfill({ json: { url: WEBSITE, publishableKey: PUBLIC_KEY } }),
   );
@@ -106,7 +110,7 @@ async function installMocks(page: Page): Promise<{
       });
     });
   }
-  return { database, requests, quotes };
+  return { database, requests, quotes, telemetry };
 }
 
 async function logIn(page: Page): Promise<void> {
@@ -129,7 +133,7 @@ async function expectNoSampleLists(page: Page): Promise<void> {
 test('an account with one saved watchlist shows only that list after login and reload', async ({
   page,
 }) => {
-  const { requests } = await installMocks(page);
+  const { requests, telemetry } = await installMocks(page);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
@@ -161,6 +165,16 @@ test('an account with one saved watchlist shows only that list after login and r
   await expect(page.getByTestId('quote-row')).toHaveCount(1);
   await expectNoSampleLists(page);
   expect(requests.length).toBeGreaterThanOrEqual(2);
+  await expect
+    .poll(() =>
+      telemetry.some(
+        (sent) =>
+          sent.source === 'mobile' &&
+          sent.event === 'heartbeat' &&
+          sent.authorization?.startsWith('Bearer '),
+      ),
+    )
+    .toBe(true);
   expect(errors).toEqual([]);
   await devtools.detach();
 });

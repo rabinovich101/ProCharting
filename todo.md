@@ -2196,3 +2196,65 @@ Redis on the VM.
   - M5, renew trips the breaker: both the mock and the real-OOM test fail.
   - The compose test rejects `allkeys-lru`, a root user and malformed YAML.
 - Not covered: a production deploy. The first one pulls the image anonymously from Docker Hub.
+
+# Keep mobile e2e telemetry heartbeats off production (2026-10-06)
+
+## Ask
+
+The `Mobile app` CI job failed intermittently in `tests/watchlist-sync.spec.ts:129` with a CORS
+error from `https://procharts.thefiscalwire.com/api/telemetry` in `expect(errors).toEqual([])`
+(run 37462961219, PR #599, attempt 1). A signed-in app sends a heartbeat on mount
+(`components/runtime-telemetry.tsx`), the specs did not route that URL, and production rejects a
+localhost preflight. Route it in the shared e2e setup for every spec that signs in, assert the
+heartbeat was sent, and show the suite is stable.
+
+## Checklist
+
+- [x] Read both CI logs. Only the PR #599 run is this bug (see Review).
+- [x] Reproduce locally: log when the heartbeat goes out and when the CORS error arrives.
+- [x] Add `app/mobile/tests/telemetry-route.ts`: routes `**/api/telemetry`, fulfils 204, records
+  each POST body and its `authorization` header.
+- [x] Install it from `installMocks` in `watchlist-sync.spec.ts` and `account-menu.spec.ts`, the two
+  specs that sign in. `watchlist.spec.ts` and `chart.spec.ts` never have a session, so `report()`
+  returns before `fetch`.
+- [x] In `watchlist-sync.spec.ts:129`, poll for a `{ source: 'mobile', event: 'heartbeat' }` POST
+  with a `Bearer` token before the error check.
+- [x] Show the old spec fails and the new one passes with the race removed.
+- [x] Full e2e suite repeated, typecheck, unit tests, lint.
+- [ ] Commit, push, PR, merge.
+
+## Review
+
+- Timing, from a throwaway probe on the old spec (local, port 8097):
+  - The heartbeat sent right after login is aborted by `page.reload()` and logs nothing.
+  - After the reload two heartbeats go out: the `telemetry:guest` mount, which already has the
+    stored session, then the remount under the user id.
+  - Each logs `Access to fetch ... blocked by CORS policy` and `Failed to load resource:
+    net::ERR_FAILED` about 180 ms after the request. Test 1 checks `errors` about 170 ms before
+    that, so it passes locally and fails when the runner is slower than the network.
+- Old vs new with the race removed: a throwaway copy of test 1 that waits 1.5 s before
+  `expect(errors).toEqual([])`. The copy from HEAD failed 3 of 3 with the CI error. The copy from
+  this change passed 3 of 3.
+- A throwaway catch-all route on the production host, registered below every mock, recorded what
+  the specs still sent there. Old `watchlist-sync.spec.ts`: all 6 tests sent `POST /api/telemetry`
+  and nothing else. New `watchlist-sync.spec.ts` and `account-menu.spec.ts`: 11 of 11 tests sent
+  nothing.
+- With the route, the app's `fetch` resolves `204 cors`. Playwright also emits `requestfailed
+  net::ERR_ABORTED` for a fulfilled bodyless 204. That is not a console message and the app does
+  not see it.
+- Run 37348800719 (2026-10-05, `codex/complete-health-observability`) was a different bug: both
+  `watchlist-sync.spec.ts:129` and `watchlist.spec.ts:54` logged React's duplicate-key warning for
+  `guest` and the user id, because the telemetry mount and `WatchlistScreen` shared a key. It was
+  fixed on that branch before merge. #589 (a41be6b4) landed the `telemetry:` key prefix, and the
+  "Complete health and logging coverage (2026-10-05)" review in this file records it. This change
+  does not touch it.
+- Local results, `node_modules/.bin/playwright test` in `app/mobile` on `EXPO_E2E_PORT=8097`:
+  - Full suite `--repeat-each 5`, run three times: 200 passed each time (600 of 600).
+  - The two sign-in specs `--repeat-each 10 --workers 6`: 110 passed.
+  - `pnpm typecheck` clean (it covers `tests/`), `pnpm test` 109 of 109, `pnpm lint` clean, and
+    Prettier clean on the three files.
+- I did not run it in `mcr.microsoft.com/playwright:v1.60.0-noble`. The local `node_modules` is a
+  macOS install. The fix does not depend on timing: with the route installed, no request reaches
+  production. CI on the PR runs the image.
+- Throwaway specs and `test-results/` deleted. No ARCHITECTURE.md or feature-map change: this is a
+  test-only fix with no user-facing behavior.
