@@ -15,8 +15,8 @@ Paths starting `features/`, `lib/` or `tests/` are relative to `app/procharts/`.
   its last request is `endTime=138599999`. `/api/stocks` and the lake's `GET /candles` both accept
   any positive time and answer that page with an empty array. Until 2026-10-06 the lake required
   10 digits, rejected the page with 400, and S/R Vol and SNR drew nothing on those symbols.
-  `services/market-data/tests/server.test.mts` pins the 1d, 1w and 1M values; the app side is
-  pinned in `tests/stock-route.test.mts`.
+  `services/market-data/tests/server.test.mts` pins the 1d, 1w and 1M values and the app side is
+  pinned in `tests/stock-route.test.mts`; CI runs both.
 - W (Monday-based) and M bars come from those dailies via `aggregateSupportResistanceCandles`,
   shared with the scanner. Native lake W/M rows are never used: they cover too few symbols.
 - Visible sources refresh every 60 s and on tab focus. A failed refresh deletes them, so the legend

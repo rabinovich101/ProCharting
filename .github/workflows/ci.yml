@@ -421,6 +421,7 @@ jobs:
         npm run test:api-error &&
         npm run test:backtester-service &&
         npm run test:stock-stream-route &&
+        npm run test:stock-route &&
         npm run test:design-token-parity &&
         npm run test:drawing-storage &&
         npm run test:session-volume-profile &&

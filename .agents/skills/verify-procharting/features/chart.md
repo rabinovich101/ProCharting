@@ -214,12 +214,11 @@ A failed page drops the whole history and the legend shows only the title and in
 - **Run:**
   - `rtk proxy npm --prefix services/market-data test`: `GET /candles answers the page before a
     1970 inception with an empty 200, and logs every rejection` pins IBM's last 1d, 1w and 1M
-    page (`endTime` 138599999 and 17999999). It is the only one of these suites CI runs for the
-    lake.
+    page (`endTime` 138599999 and 17999999). CI runs it in the `market-data` job.
   - `rtk pnpm --dir app/procharts run test:health`: `tests/lake-candles-failure-logging.test.mts`
     (the `lake_candles_failed` line, its throttle, and that its fields survive redaction).
-  - `rtk pnpm --dir app/procharts run test:snr` and `test:stock-route` (the app accepts
-    `endTime=138599999`).
+  - `rtk pnpm --dir app/procharts run test:stock-route` (the app accepts `endTime=138599999`; CI
+    runs it in `admin-security`) and `test:snr` (the loader, not in CI).
 - **Drive:** `/?symbol=STOCK:IBM` → `Indicators, N active` → search `S/R Vol` → the
   `menuitemcheckbox` named `Support & Resistance (Volume) … S/R Vol`. The legend row is
   `.indicator-legend-row` with text `S/R Vol`.

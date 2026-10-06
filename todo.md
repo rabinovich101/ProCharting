@@ -2396,6 +2396,9 @@ symbols, and make sure a recurrence shows up in the logs.
     it): the line and its fields, the per-series throttle, timeouts per series, no line for a
     cancelled read, and the fields surviving `formatProjectLog` redaction. Test 1 fails on the old
     code.
+  - `test:stock-route` pins the app side (`endTime=138599999` is forwarded). CI did not run it, so
+    a later tightening of `parseEndTime` would have broken S/R again with CI green. It is now in
+    the admin-security step of `.github/workflows/ci.yml`, next to `test:stock-stream-route`.
   - Lake `npm test` 552 tests, 0 failed, 8 skipped (need a database), plus `npm run build`. App:
     `test:health` 37, `test:stock-route` 36, `test:stock-stream-route` 14, `test:mcp-candles` 9,
     `test:snr` 46, `test:history-backfill` 14, `test:lake-candle-batch`, `test:api-error`, `tsc`,
