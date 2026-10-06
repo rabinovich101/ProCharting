@@ -188,9 +188,10 @@ venue routing: [market-data-lake.md](market-data-lake.md#app-integration).
   it (live, private or request-bound).
 - The connect handshake and each `GET`/`SET` have a 1 s deadline, like `distributed-admission.ts`
   and `admin-login-rate-limit.ts`. A failed or timed-out connect, or a timed-out command, destroys
-  the client and makes every call a miss for 30 s. A Redis that accepts TCP and never answers
-  costs one caller about 1 s per 30 s. A corrupt value or a caller's abort is a miss without the
-  backoff. Tests: `tests/redis-cache.test.mts` (`test:redis-cache`, in `npm test`).
+  the client and makes every call a miss for 30 s. When a Redis that accepts TCP stops answering,
+  the calls already waiting on it (sharing the connect, or queued behind the stalled command) miss
+  within about 1 s. Every call after that is an instant miss until the backoff ends. A corrupt
+  value or a caller's abort is a miss without the backoff. Tests: `tests/redis-cache.test.mts` (`test:redis-cache`, in `npm test`).
 - `docker-compose.yml` runs a private non-persistent `redis:7-alpine` and defaults `REDIS_URL` to
   `redis://redis:6379`; VMs opt in via `REDIS_URL`.
 - `lib/api-error.ts` shapes local failures (the backtester proxy's and admission limiter's too) as
