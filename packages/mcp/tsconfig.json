@@ -9,6 +9,9 @@
     "incremental": false,
     // This package bundles code owned by app/procharts, so it follows
     // that app's strictness (plain "strict") instead of the root extras.
+    // allowJs too: app/procharts/lib/project-logger.ts imports the
+    // collector's redaction.mjs, which has no declaration file.
+    "allowJs": true,
     "noUncheckedIndexedAccess": false,
     "noPropertyAccessFromIndexSignature": false,
     "noImplicitOverride": false,
