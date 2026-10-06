@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { routeTelemetry } from './telemetry-route';
+
 const WEBSITE = 'https://procharts.thefiscalwire.com';
 const EMAIL = 'native-account@example.invalid';
 const PASSWORD = 'old-password';
@@ -36,6 +38,7 @@ async function installMocks(
   options: { logoutFails?: boolean; loginFails?: boolean } = {},
 ): Promise<AuthRequest[]> {
   const requests: AuthRequest[] = [];
+  await routeTelemetry(page);
   await page.route('**/api/auth/config', (route) =>
     route.fulfill({ json: { url: WEBSITE, publishableKey: PUBLIC_KEY } }),
   );

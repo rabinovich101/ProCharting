@@ -149,7 +149,10 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
   suppression, nine drawing menus at six viewports, finger drawing.
 - `app/mobile`: `pnpm test` runs `tests/*.test.mts`; Playwright specs (`chart`, `watchlist`,
   `watchlist-sync`, `account-menu`) run on `expo start --web`. The ci.yml `Mobile app` job
-  (typecheck, lint, tests, e2e) also typechecks the shared `app/procharts` modules.
+  (typecheck, lint, tests, e2e) also typechecks the shared `app/procharts` modules. A spec that
+  signs in must call `routeTelemetry` (`tests/telemetry-route.ts`) from its mocks: the mocked
+  auth config points `websiteOrigin` at production, and an unrouted heartbeat logs a CORS console
+  error about 200 ms later, which races the specs' `errors` checks.
 - Open (todo.md): `production-main-page-repairs.spec.ts` QA-03 (palette-opened phone drawer) is red
   on main; the "Mobile app" section (Android, device OAuth/email, native gestures, history paging);
   the production mobile Menu sign-in check; `expo install --check` / `pnpm export` in CI.
