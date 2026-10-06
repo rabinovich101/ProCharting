@@ -126,7 +126,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [chart-workspace.md](docs/architecture/chart-workspace.md) | `/` page ownership, startup path, split panes, navigation, time zone, edit history, deep link |
 | [chart-canvas.md](docs/architecture/chart-canvas.md) | ChartWorkspace modules, render loop and dismiss contracts, drawings and their persistence |
 | [chart-widget-bar.md](docs/architecture/chart-widget-bar.md) | Widget bar, watchlist, asset details, performance block, live browser title |
-| [chart-controls.md](docs/architecture/chart-controls.md) | Command bar, dialogs, legends, painters, bar replay, price scale, time axis, alerts |
+| [chart-controls.md](docs/architecture/chart-controls.md) | Command bar, dialogs, legends, painters, bar replay, price scale, time axis, ratio expressions, alerts |
 | [mobile.md](docs/architecture/mobile.md) | Expo app, saved watchlists, native candle freshness, chart-state limits and runtime telemetry, mobile web chart shell, finger drawing |
 
 Related: [docs/mobile-architecture.md](docs/mobile-architecture.md) (native app plan),

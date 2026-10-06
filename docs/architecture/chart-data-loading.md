@@ -159,6 +159,10 @@ venue routing: [market-data-lake.md](market-data-lake.md#app-integration).
   "Park chart alerts while the lake tail is unproven".
 - Ratio panes take both legs' authority: a confirmed window replaces its suffix, confirmed
   no-overlap is an empty tombstone, degraded no-overlap keeps the old ratio display-only.
+  `fetchMarketCandleBatch` throws on unconfirmed no-overlap only for the latest window. An
+  `endTime` page with no overlap returns an empty batch whatever its authority, because stock
+  history pages always carry `x-candle-confirmed: false` and the empty page is how history
+  pagers detect a ratio's first shared date.
 
 ## Price contracts
 

@@ -173,7 +173,10 @@ export const fetchMarketCandleBatch = async (
   const ratioCandles = buildRatioCandles(leftBatch.candles, rightBatch.candles, ratioOptions);
   const confirmed = leftBatch.confirmed && rightBatch.confirmed;
   if (ratioCandles.length === 0) {
-    if (confirmed) return { candles: [], confirmed: true };
+    // Both legs answered 200 (a failed leg throws above). A history page is an authoritative
+    // lake read whose stock legs say confirmed:false only because no tail refresh was asked
+    // for, so no overlap before endTime is where the ratio's history starts, not a stale tail.
+    if (confirmed || request.endTime !== undefined) return { candles: [], confirmed };
     throw new Error('No overlapping candles were available for this ratio expression.');
   }
 

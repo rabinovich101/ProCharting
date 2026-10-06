@@ -64,6 +64,18 @@ test('an unconfirmed expression with no derived overlap preserves the reconcilia
   }
 });
 
+test('a historical expression page with no derived overlap ends the history, confirmed or not', async () => {
+  const restoreFetch = installNonOverlappingExpressionFetch(false);
+  try {
+    assert.deepEqual(
+      await fetchMarketCandleBatch('ETHUSDT/SOLUSDT', '1h', { limit: 100, endTime: 5_000 }),
+      { candles: [], confirmed: false },
+    );
+  } finally {
+    restoreFetch();
+  }
+});
+
 test('only a stock opening load opts into a partial current-window response', async () => {
   const originalFetch = globalThis.fetch;
   const requestedUrls: URL[] = [];
