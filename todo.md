@@ -2399,6 +2399,10 @@ symbols, and make sure a recurrence shows up in the logs.
   - `test:stock-route` pins the app side (`endTime=138599999` is forwarded). CI did not run it, so
     a later tightening of `parseEndTime` would have broken S/R again with CI green. It is now in
     the admin-security step of `.github/workflows/ci.yml`, next to `test:stock-stream-route`.
+  - PR #602's first CI run failed `Build packages`: `packages/mcp` type-checks
+    `lib/market-data.ts`, whose new `project-logger` import reaches the collector's
+    `redaction.mjs`, and the package had no `allowJs` (TS7016). The package tsconfig now sets
+    `allowJs`, as the app's does. Reproduced and fixed locally with the package's own `tsc`.
   - Lake `npm test` 552 tests, 0 failed, 8 skipped (need a database), plus `npm run build`. App:
     `test:health` 37, `test:stock-route` 36, `test:stock-stream-route` 14, `test:mcp-candles` 9,
     `test:snr` 46, `test:history-backfill` 14, `test:lake-candle-batch`, `test:api-error`, `tsc`,
