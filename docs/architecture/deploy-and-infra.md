@@ -142,6 +142,11 @@ consecutive healthy probes to close; recurrence reopens the same issue. Unchange
 failures do not add comments. A marker and direct paginated issue listing reconcile
 an uncertain create response without blindly retrying it.
 
+Measured cadence is far below five minutes. GitHub created 3 scheduled runs between
+2026-10-05 19:00Z and 2026-10-06 07:00Z: 19:11Z, 00:47Z and 06:53Z. It created none
+during the 05:00–05:39Z scanner outage, so no issue opened. Treat the issue as a
+best-effort signal. Its absence does not show the scanner was available.
+
 The job uses its own `issues: write` token and does not depend on the optional
 data-quality webhook or GitHub token in production. Outages and notification errors
 fail the workflow. The scan checks default stock availability, not every filter,
@@ -255,6 +260,52 @@ directories, and a WAL drop-in makes Docker require the WAL mount. Runbook:
 [postgres-wal-storage.md](../runbooks/postgres-wal-storage.md). Guest trim on `scsi2` returns blocks
 to the shared `local-lvm` thin pool: check its headroom before extending a guest LV.
 
+## VM 102 daily reboot
+
+Root's crontab on VM 102 runs `/usr/sbin/reboot` every day at 08:00 Asia/Jerusalem: 05:00 UTC
+in summer (IDT) and 06:00 UTC in winter (IST, from 2026-10-25). The entry is not in `/etc/crontab`,
+`/etc/cron.d` or this repo. `last -x reboot` shows an 08:00 boot every day since 2026-06-06, the
+first full day in wtmp. `journalctl -t CRON | grep /usr/sbin/reboot` confirms it without sudo, and
+`sudo crontab -l -u root` shows the entry. Every reboot is a full cold start.
+
+Measured on 2026-10-06 (UTC):
+
+| Time           | Event                                                                                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 05:00:01       | Every container receives its stop signal                                                                                                                          |
+| 05:00:11       | Docker SIGKILLs `supabase-db` after its 10 s stop timeout                                                                                                         |
+| 05:01:31       | Caddy is back                                                                                                                                                     |
+| 05:01:40       | The app is back                                                                                                                                                   |
+| 05:02:28       | Postgres finishes crash recovery and accepts connections                                                                                                          |
+| 05:02:41       | The scanner and data-quality hold their database connections, after 9 restarts each. Leadership and startup failures are fatal while Postgres refuses connections |
+| 05:03 to 05:40 | The `/dev/sdb1` data disk runs at about 90% utilization with 62-67% iowait (`sar`); see below                                                                     |
+| 05:38:22       | The scanner's last pool timeout                                                                                                                                   |
+| 05:39:28       | The first scan after that, slow (12 s); the next ones succeed                                                                                                     |
+
+During the 05:03 to 05:40 window:
+
+- Breadth tail passes in market-data hit their 60 s `statement_timeout` until 05:23.
+- Data-quality queries hit theirs until 05:43.
+- From about 05:06 to 05:38 both connections of the scanner's API pool stayed checked out:
+  `min(2, DB_POOL_MAX - 2)`, with no `statement_timeout`.
+  - Every `/health` probe failed with `timeout exceeded when trying to connect`, and so did
+    every `/coverage` probe and every scan.
+  - The only scans in the window were monitoring probes. The app logged three `/api/scanner`
+    failures: 05:01:46 (503) and 05:05:41 and 05:06:56 (500).
+  - An external probe at 05:06:52 saw `/api/ready` 503, with the scanner unreachable.
+  - Which statements held the two connections is not retained, because `log_connections` is off.
+    The candidates are the cold full base-row read and the four whole-venue `/coverage` reads.
+    `/coverage` does not stop when its client disconnects.
+
+What this means in practice:
+
+- The reboot takes the whole site down for about 1.5 minutes every morning and the scanner for
+  about 40 minutes.
+- The Postgres SIGKILL is the 10 s Compose stop timeout described in
+  [postgres-wal-storage.md](../runbooks/postgres-wal-storage.md). Clean shutdowns (2026-10-04 and
+  2026-10-05) skip crash recovery. On 2026-10-01 recovery took about 8 minutes.
+- Do not start a deploy within about 90 minutes of the reboot.
+
 ## Production Kubernetes boundary
 
 `infra/kubernetes` is a provider-neutral delivery path for a managed or multi-node cluster; it
@@ -312,4 +363,5 @@ lake and data-quality reliability"): enforcing `pnpm lint`; protecting `main`; a
 filter for `deploy-vm.yml`; deploys waiting up to 6 h behind the daily-tail job; splitting lake
 liveness from readiness; per-release scan latency and `indices`/`crypto` scanner gates; the VM 104
 image keeper and memory decision; a Proxmox thin-pool alert; the Kubernetes scanner HPA (each
-replica reloads all base rows; fix it before any cutover).
+replica reloads all base rows; fix it before any cutover); the daily-reboot decision and a
+`supabase-db` stop grace period; a scanner-availability probe on a timer GitHub does not drop.
