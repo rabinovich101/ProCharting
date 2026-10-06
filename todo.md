@@ -1968,3 +1968,51 @@ without a pool-wide `statement_timeout`. Add regression tests, update the Known 
     `Connection terminated unexpectedly` without the listener.
   - After the merge: `services/scanner` 485 tests, 475 pass, 10 skipped, 0 fail;
     `database-pools.test.mts` 10/10 against PostgreSQL 15.
+
+# Failed Redis connect owns its backoff in admission and admin login (2026-10-06)
+
+## Ask
+
+`connectRedis` in `lib/distributed-admission.ts` and `lib/admin-login-rate-limit.ts` called
+`nextClient?.destroy()` before setting `redisUnavailableUntil`. node-redis 5.11 `destroy()` throws
+`ClientClosedError` once the socket is closed: after a refused connect, a peer that drops the
+socket during the handshake, or `socket.connectTimeout`. The throw skipped the backoff, and
+`connectRedis` rejected instead of returning null. Set the backoff first and guard `destroy()`, as
+`lib/redis-cache.ts` does on branch `claude/dazzling-greider-81de35`. Add a dropped-handshake test
+to each module's test file and prove it fails on the old code.
+
+## Checklist
+
+- [x] Probe the old code against a `node:net` peer that destroys every socket it accepts.
+- [x] Add a dropped-handshake test to `tests/distributed-admission.test.mts` and
+  `tests/admin-login-rate-limit.test.mts`.
+- [x] Run both tests on the old code and record the failure.
+- [x] `connectRedis` (both modules): set `redisUnavailableUntil`, then `destroy()` inside its own
+  try/catch.
+- [x] Both test scripts, the full `npm test`, and `tsc -p app/procharts/tsconfig.json`.
+- [x] Docs: `accounts-and-auth.md` does not describe the connect backoff, so it needs no change.
+
+## Review
+
+- The ask's production impact did not happen. Each caller (`acquire`, `release`, `runRedis`)
+  catches the rejection and calls `onRedisError`. In every production caller that is the default
+  `markRedisUnavailable`, which sets the same 5 s backoff. A probe with default options and a
+  dropping peer counted 1 connection for two calls on the old code in both modules. Only an
+  overridden `onRedisError` gave one connection per call (2 connections, 2 handler calls).
+- What changes: `connectRedis` returns null on failure and sets its own backoff, whatever the
+  caller's error handler does. A failed connect no longer goes through the command-error handler.
+  The existing `destroyRedisClient()` was not reused because it destroys the module-global client
+  and resets `redisConnection` and `redisConnectionUrl`.
+- The tests import an isolated module instance (`?test=dropped-handshake`), because the existing
+  stalled-handshake test leaves the shared instance in its 5 s backoff. They pass a counting
+  `onRedisError`, because the default one would set the backoff itself and hide the defect. Each
+  makes two calls and asserts 1 accepted connection and 0 handler calls.
+- Old code: both new tests failed with `actual: 2, expected: 1` (distributed-admission 10 pass,
+  1 fail; admin-login-rate-limit 11 pass, 1 fail). New code: distributed-admission 11 pass,
+  1 skipped (`TEST_REDIS_URL` unset); admin-login-rate-limit 12 pass.
+- With `TEST_REDIS_URL` on a local `redis:7-alpine`, distributed-admission is 12/12, the Lua test
+  included. `npm test` in `app/procharts`: all 73 scripts exit 0, 959 TAP tests, 958 pass,
+  1 skipped, 0 fail. `tsc -p tsconfig.json --noEmit` is clean.
+- No browser check. With the default handler the routes return the same `unavailable` before and
+  after the change, so the browser cannot tell the two apart. The new tests drive the real
+  node-redis client against a TCP peer instead.

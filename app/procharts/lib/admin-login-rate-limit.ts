@@ -104,8 +104,12 @@ const connectRedis = async (url: string): Promise<RedisClientType | null> => {
     redisConnectionUrl = url;
     return nextClient;
   } catch {
-    nextClient?.destroy();
     redisUnavailableUntil = Date.now() + REDIS_RETRY_DELAY_MS;
+    try {
+      nextClient?.destroy();
+    } catch {
+      // A failed connect may already have closed the socket, and `destroy()` then throws.
+    }
     return null;
   }
 };

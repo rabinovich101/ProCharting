@@ -159,6 +159,46 @@ test('the default Redis client bounds a peer that stalls during its handshake', 
   }
 });
 
+test('a peer that drops the connection during the handshake backs off instead of reconnecting per call', async () => {
+  let acceptedConnections = 0;
+  const server = createServer((socket) => {
+    acceptedConnections += 1;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const originalRedisUrl = process.env.REDIS_URL;
+
+  try {
+    process.env.REDIS_URL = `redis://127.0.0.1:${address.port}`;
+    // A separate module instance: the stalled-handshake test leaves the shared one backing off.
+    const isolated = (await import(
+      `${new URL('../lib/distributed-admission.ts', import.meta.url).href}?test=dropped-handshake`
+    )) as typeof import('../lib/distributed-admission.ts');
+    let redisErrors = 0;
+    const admission = isolated.createDistributedAdmission({
+      // The default handler sets the backoff itself, which would hide whether the failed
+      // connect set it.
+      onRedisError: () => {
+        redisErrors += 1;
+      },
+    });
+
+    assert.equal((await admission.acquire(request())).status, 'unavailable');
+    assert.equal((await admission.acquire(request())).status, 'unavailable');
+    assert.equal(acceptedConnections, 1, 'the backoff must not reconnect');
+    assert.equal(redisErrors, 0, 'a failed connect is not a command error');
+  } finally {
+    if (originalRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = originalRedisUrl;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('stalled Redis acquire and release commands fail closed within their deadline', async () => {
   const never = new Promise<never>(() => {});
   const withinTestDeadline = async <Value,>(operation: Promise<Value>): Promise<Value> => {
