@@ -1969,6 +1969,94 @@ without a pool-wide `statement_timeout`. Add regression tests, update the Known 
   - After the merge: `services/scanner` 485 tests, 475 pass, 10 skipped, 0 fail;
     `database-pools.test.mts` 10/10 against PostgreSQL 15.
 
+# Bound the shared Redis cache's handshake and commands (2026-10-06)
+
+## Ask
+
+`app/procharts/lib/redis-cache.ts`, the shared JSON L2 read through `REDIS_URL`, had no deadline on
+its handshake or on `GET`/`SET`. A Redis that accepts TCP and never answers hangs every caller
+without its own abort. Bound it like `distributed-admission.ts` and `admin-login-rate-limit.ts`.
+Treat a timeout as a miss with the existing 30 s backoff. Add a stalled-peer test that `npm test`
+runs, prove it fails on the old code, and update the docs. Remove the matching Open item.
+
+## Checklist
+
+- [x] Write the test first and run it on the unchanged code.
+- [x] Put a 1 s deadline on `connect()` and on every `GET`/`SET`. A timed-out command destroys the
+  client and starts the 30 s backoff.
+- [x] Set the backoff before `destroy()`, and guard `destroy()`.
+- [x] Add `test:redis-cache` and chain it into `npm test`.
+- [x] Real-app check: `next dev` against a TCP peer that never answers.
+- [x] Update docs/architecture/chart-data-loading.md.
+- [ ] Remove the Open item. It is not on main (see Review).
+- [ ] Commit, push, PR, merge.
+
+## Review
+
+- Changes in `lib/redis-cache.ts`:
+  - `connect()` runs under a 1 s `withRedisOperationDeadline`, as in the sibling modules.
+    `socket.connectTimeout` covers only the TCP connect.
+  - `GET` and `SET` each have a 1 s deadline. `createRedisJsonCache` takes optional
+    `commandTimeoutMs` and `onCommandTimeout`, which default to 1 s and `markRedisUnavailable`. No
+    caller changed.
+  - `markRedisUnavailable` sets `unavailableUntil` to now + 30 s, destroys the client and clears it.
+  - Only the deadline error (`RedisOperationTimeoutError`) triggers it. A corrupt value or a
+    caller's abort, such as the 250 ms bound in `stock-candle-snapshot-cache.ts`, stays a miss
+    without the backoff.
+- A second bug, found while testing. node-redis 5.11 `destroy()` throws `ClientClosedError` once the
+  socket is closed. That is the state after a refused connect, a peer that drops the handshake, or
+  `connectTimeout`. The old catch called `destroy()` before setting `unavailableUntil`, so the
+  throw skipped the backoff and every call reconnected. The catch now sets the backoff first and
+  `destroyRedisClient()` swallows the throw. Without this, a blackholed host whose
+  `connectTimeout` fired before the outer deadline would also have skipped the backoff.
+  - `distributed-admission.ts` and `admin-login-rate-limit.ts` have the same ordering. That is
+    left out of scope and offered as a separate task.
+- `tests/redis-cache.test.mts` now uses `node:test` and has six tests. The three new peer tests use
+  the default `redisJsonCache`, each in a separate module instance (`?test=` import):
+  - a raw TCP peer that never answers the handshake;
+  - a peer that answers the handshake and then goes silent on the first `GET`;
+  - a peer that closes each socket as soon as it is accepted.
+
+  Each asserts the first call is a miss within 2 s, later calls take under 100 ms, and the peer
+  accepted exactly one connection. The post-handshake test also asserts the socket was closed.
+- On the old code, 4 of 6 fail:
+  - the stub, handshake and post-handshake stall tests fail with `operation exceeded its test
+    deadline`;
+  - the dropped-handshake test fails with `expected: 1, actual: 3` connections.
+
+  On the new code, 6 of 6 pass, and each stall takes about 1.02 s.
+- `test:redis-cache` (`node --experimental-strip-types --test`) runs after
+  `test:distributed-admission` in `npm test`. The admin-security CI job's fixed list does not run
+  it; that was not part of the ask.
+- Full `npm test` in `app/procharts`: 74 scripts, exit 0, `test:redis-cache` 6/6 inside the chain.
+  It needs the root `pnpm install` and `npm ci` in `services/scanner` too: without the latter,
+  `test:scanner-trendlines` fails on `Cannot find package 'pg'` and the chain stops before
+  `test:redis-cache`.
+- Also passed: `tsc --noEmit`, and `test:stock-route`, `test:stock-events`, `test:stock-snapshots`,
+  `test:distributed-admission`, `test:admin-login-rate-limit`, `test:asset-details`,
+  `test:symbol-search-route` and `test:market-breadth`. ESLint is clean on `lib/redis-cache.ts`
+  (the config cannot parse `.mts` tests). Prettier is clean on the changed files.
+- Real app. Ran `next dev` on 127.0.0.1:3100 (Browser pane) with
+  `REDIS_URL=redis://127.0.0.1:56379`. That port was a `node:net` server that accepts and never
+  replies. Requests went to `/api/binance/ticker24`, a new symbol list per request so each one
+  reaches Redis:
+  - New code after the backoff expired: ETH 1441 ms, SOL 294 ms, BNB 293 ms. The peer logged the
+    114-byte handshake and the client closing the socket 1.001 s later. SOL and BNB opened no
+    connection.
+  - Old code (file swapped in): XRP hung until curl gave up at 15 s, and that connection never
+    closed.
+  - New code restored: ADA 1426 ms, DOGE 295 ms, and one connection, closed after 1.000 s.
+  - The page's `/api/indicators` 503 and `/api/binance` 500 at startup are local-environment
+    failures (no indicator service or lake) on routes that do not use `redis-cache`.
+  - Cleanup: server and peer stopped, the temporary `.claude/launch.json` entry and Next's
+    `tsconfig.json` rewrite reverted, `.next-verification` deleted. No screenshots were taken.
+- The Open item "`app/procharts/lib/redis-cache.ts` has no command or handshake deadline" is not on
+  `origin/main`. It exists only in the unpushed local branch
+  `claude/compute-power-autoscaling-a26420` (todo.md, "Deploy, infrastructure and CI runners",
+  source "Run Redis on VM 102 (2026-10-06)"). Whichever of the two branches merges second should
+  drop it.
+- No user-facing UI changed, so the verify-procharting feature map needs no update.
+
 # Failed Redis connect owns its backoff in admission and admin login (2026-10-06)
 
 ## Ask
@@ -1978,8 +2066,8 @@ without a pool-wide `statement_timeout`. Add regression tests, update the Known 
 `ClientClosedError` once the socket is closed: after a refused connect, a peer that drops the
 socket during the handshake, or `socket.connectTimeout`. The throw skipped the backoff, and
 `connectRedis` rejected instead of returning null. Set the backoff first and guard `destroy()`, as
-`lib/redis-cache.ts` does on branch `claude/dazzling-greider-81de35`. Add a dropped-handshake test
-to each module's test file and prove it fails on the old code.
+`lib/redis-cache.ts` does since #598, whose review offered this as a separate task. Add a
+dropped-handshake test to each module's test file and prove it fails on the old code.
 
 ## Checklist
 
@@ -2011,8 +2099,8 @@ to each module's test file and prove it fails on the old code.
   1 fail; admin-login-rate-limit 11 pass, 1 fail). New code: distributed-admission 11 pass,
   1 skipped (`TEST_REDIS_URL` unset); admin-login-rate-limit 12 pass.
 - With `TEST_REDIS_URL` on a local `redis:7-alpine`, distributed-admission is 12/12, the Lua test
-  included. `npm test` in `app/procharts`: all 73 scripts exit 0, 959 TAP tests, 958 pass,
-  1 skipped, 0 fail. `tsc -p tsconfig.json --noEmit` is clean.
+  included. `npm test` in `app/procharts` after merging main (#598): all 74 scripts exit 0,
+  965 TAP tests, 964 pass, 1 skipped, 0 fail. `tsc -p tsconfig.json --noEmit` is clean.
 - No browser check. With the default handler the routes return the same `unavailable` before and
   after the change, so the browser cannot tell the two apart. The new tests drive the real
   node-redis client against a TCP peer instead.
