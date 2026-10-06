@@ -9,13 +9,14 @@ The fixed inventory covers the web app, market-data, scanner, data-quality, Pyth
 Redis, Supabase containers, Caddy, Cloudflare Tunnel, and this collector. Missing or stopped
 services remain visible. Docker readiness checks determine service health; running without a
 readiness check is degraded. App containers also receive a bounded `/api/health` request.
-Redis receives an authenticated PING. Caddy and cloudflared share an end-to-end public
+Redis receives a PING, authenticated when `REDIS_URL` carries credentials. Caddy and cloudflared share an end-to-end public
 `/api/health` probe: it proves the tunnel/proxy/app path, and cannot attribute a failure to one
 host process.
 
 Logs come from retained Docker stdout/stderr, Caddy's access file, and the host's persistent
-and runtime systemd journals for `caddy.service`, `cloudflared.service`, and
-`redis-server.service`. Supabase components have individual sources. Docker containers are
+and runtime systemd journals for `caddy.service` and `cloudflared.service`. Redis runs as the
+`redis` Compose project (`infra/redis`); its `redis-server.service` journal is read only when no
+Redis container exists. Supabase components have individual sources. Docker containers are
 selected by fixed production names or the allowlisted repository Compose projects and services.
 Unrelated containers, arbitrary files, arbitrary journal units, and arbitrary HTTP targets cannot
 be selected through the API.

@@ -31,7 +31,7 @@ builds nothing: CI pushes images to GHCR and `scripts/deploy-vm.sh` releases the
 | Observability | `services/observability` | Private operational checks, incidents, retained logs and bounded client telemetry for Admin Health |
 | Python runner | `services/python-runner` | Sandboxed compiler for the Python strategy beta |
 | Supabase | `infra/supabase` | Self-hosted Auth (GoTrue) and Postgres with RLS; the lake and scanner tables live here too |
-| Redis | `app/procharts/lib/redis-cache.ts` | Shared API cache, rate limits, distributed admission |
+| Redis | `infra/redis`, `app/procharts/lib/redis-cache.ts` | Shared API cache, rate limits, distributed admission; one non-persistent instance both app slots use |
 
 The app is released blue-green on two slots (`:3001`, `:3002`) behind Caddy, health-gated, with
 `scripts/rollback-vm.sh` as the same path in reverse. `infra/kubernetes` is a delivery path for a

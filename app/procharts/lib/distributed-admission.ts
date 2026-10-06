@@ -77,6 +77,21 @@ end
 return 1
 `;
 
+// Only a lease that is still a member is extended: once an acquire has pruned it as expired,
+// its slot may already belong to someone else and must not be taken back.
+const RENEW_SCRIPT = `
+local lease_ttl = tonumber(ARGV[2])
+local redis_time = redis.call('TIME')
+local now = redis_time[1] * 1000 + math.floor(redis_time[2] / 1000)
+for index, key in ipairs(KEYS) do
+  if redis.call('ZSCORE', key, ARGV[1]) then
+    redis.call('ZADD', key, now + lease_ttl, ARGV[1])
+    redis.call('PEXPIRE', key, lease_ttl)
+  end
+end
+return 1
+`;
+
 export interface DistributedAdmissionRedisClient {
   eval(script: string, options: { arguments: string[]; keys: string[] }): Promise<unknown>;
 }
@@ -101,8 +116,15 @@ export interface AdmissionRequest {
   rates: AdmissionRateLimit[];
 }
 
+/**
+ * `renew` extends the concurrency lease by another `leaseTtlMs` from now. A holder that keeps
+ * renewing can use a short TTL, so a lease whose process died without releasing (a deploy
+ * removing the old app slot, a crash) frees its slot within one TTL. A failed renewal neither
+ * throws nor marks Redis unavailable: the lease simply lapses, which admits one more caller
+ * rather than cutting this one or anyone else.
+ */
 export type AdmissionResult =
-  | { status: 'acquired'; release: () => Promise<void> }
+  | { status: 'acquired'; release: () => Promise<void>; renew: () => Promise<void> }
   | { status: 'denied' | 'unavailable' };
 
 interface DistributedAdmissionOptions {
@@ -336,6 +358,14 @@ export const createDistributedAdmission = (options: DistributedAdmissionOptions 
           if (leases?.size === 0) memoryConcurrency.delete(key);
         }
       },
+      renew: async () => {
+        if (released) return;
+        const renewedUntil = now() + request.leaseTtlMs;
+        for (const { key } of limits.concurrency) {
+          const leases = memoryConcurrency.get(key);
+          if (leases?.has(leaseId)) leases.set(leaseId, renewedUntil);
+        }
+      },
     };
   };
 
@@ -394,6 +424,25 @@ export const createDistributedAdmission = (options: DistributedAdmissionOptions 
             } catch {
               // The lease expires even if a crashed connection cannot release it eagerly.
               onRedisError();
+            }
+          },
+          renew: async () => {
+            if (released || concurrencyKeys.length === 0) return;
+            try {
+              const renewClient = await getRedisClient();
+              if (!renewClient) return;
+              await withRedisOperationDeadline(
+                renewClient.eval(RENEW_SCRIPT, {
+                  arguments: [leaseId, String(request.leaseTtlMs)],
+                  keys: concurrencyKeys,
+                }),
+                redisCommandTimeoutMs,
+              );
+            } catch {
+              // The lease lapses at its last expiry instead of being extended. This must not
+              // trip the process-wide breaker: renewals run every heartbeat whatever the
+              // traffic, so one stalled or out-of-memory reply would otherwise turn into 503s
+              // for every admission. A dead client is replaced on the next acquire.
             }
           },
         };

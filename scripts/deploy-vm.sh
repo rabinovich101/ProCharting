@@ -101,6 +101,11 @@ DATA_QUALITY_PORT="${PROCHARTS_DATA_QUALITY_PORT:-8095}"
 DATA_QUALITY_BUILD_ATTEMPTS="${PROCHARTS_DATA_QUALITY_BUILD_ATTEMPTS:-3}"
 DATA_QUALITY_BUILD_RETRY_DELAY_SECONDS="${PROCHARTS_DATA_QUALITY_BUILD_RETRY_DELAY_SECONDS:-5}"
 DATA_QUALITY_HEALTH_ATTEMPTS="${PROCHARTS_DATA_QUALITY_HEALTH_ATTEMPTS:-15}"
+# Redis is a stock image pinned by digest, not a release image: it is pulled once, and an
+# unchanged definition leaves the running container, and the state in it, alone.
+REDIS_COMPOSE="$ROOT_DIR/infra/redis/docker-compose.yml"
+REDIS_SERVICE_URL="redis://redis:6379"
+REDIS_WAIT_TIMEOUT_SECONDS="${PROCHARTS_REDIS_WAIT_TIMEOUT_SECONDS:-60}"
 SCANNER_COMPOSE="$ROOT_DIR/services/scanner/docker-compose.yml"
 # Same one-knob arrangement as the lake: compose publishes 127.0.0.1:$SCANNER_PORT and the app's
 # SCANNER_URL points at it.
@@ -257,11 +262,30 @@ configure_backtester_client_ip_header() {
 # image carries the same value so /api/ready probes the gateway the manifest
 # really uses. Overriding it on the container would only make that probe lie.
 
-# Redis runs on the VM itself rather than on the Supabase network, so a loopback
-# URL has to reach back out to the host instead of to a sibling container.
-configure_redis_url() {
-  [[ -n "${REDIS_URL:-}" ]] || return 0
-  export REDIS_URL="$(containerize_url "$REDIS_URL" "redis://host.docker.internal:6379")"
+redis_deploy_disabled() {
+  case "${PROCHARTS_REDIS_DEPLOY:-auto}" in
+    false|0|no|off) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Redis joins the Supabase network the lake joins, so its prerequisites are the lake's.
+redis_deploy_possible() {
+  market_data_deploy_possible
+}
+
+# Wire the app to Redis. The deploy runs Redis as a Compose service on the Supabase network
+# (infra/redis), so the default and any loopback value become its service name. Any other host
+# is an administrator's own Redis and passes through. With the Redis deploy off, a loopback
+# value still means a Redis on the VM host, which a container reaches as host.docker.internal.
+ensure_redis_url_env() {
+  if redis_deploy_disabled || ! redis_deploy_possible; then
+    [[ -n "${REDIS_URL:-}" ]] || return 0
+    export REDIS_URL="$(containerize_url "$REDIS_URL" "redis://host.docker.internal:6379")"
+    return 0
+  fi
+
+  export REDIS_URL="$(containerize_url "${REDIS_URL:-$REDIS_SERVICE_URL}" "$REDIS_SERVICE_URL")"
 }
 
 app_container_name() {
@@ -1079,6 +1103,57 @@ data_quality_compose_with_image() {
 
 data_quality_compose() {
   data_quality_compose_with_image "${DATA_QUALITY_IMAGE_REPO}:${IMAGE_TAG}" "$@"
+}
+
+redis_compose() {
+  docker compose -f "$REDIS_COMPOSE" "$@"
+}
+
+dump_redis_diagnostics() {
+  echo "--- redis compose ps ---" >&2
+  redis_compose ps --all >&2 || true
+  echo "--- redis logs ---" >&2
+  redis_compose logs --tail=120 redis >&2 || true
+}
+
+# Redis has to answer before the new app slot starts. With REDIS_URL set, the app's admission
+# and admin login fail closed without Redis, and /api/ready does not probe it, so no later gate
+# would notice. --wait returns once its `redis-cli ping` healthcheck passes.
+#
+# `up` leaves an unchanged container running, so its rate windows, leases and lockouts survive
+# deploys, rollbacks and recovery. A changed definition is recreated in place, under a live slot
+# that already uses it: Compose removes the old container before the new one is healthy, so the
+# state is lost and the live slot's admission fails closed until the new Redis answers. Nothing
+# can restore the previous definition automatically, because rollbacks run this checkout's
+# compose file too, so a failure then says what to do instead of claiming nothing changed.
+deploy_redis_service() {
+  if redis_deploy_disabled; then
+    echo "Redis deploy disabled by PROCHARTS_REDIS_DEPLOY; REDIS_URL stays as configured."
+    return 0
+  fi
+  if ! redis_deploy_possible; then
+    echo "Redis deploy skipped: Docker Compose or the Supabase runtime is unavailable."
+    return 0
+  fi
+
+  local running_container
+  running_container="$(running_compose_container redis redis_compose)"
+  if [[ -n "$running_container" &&
+    "$(container_compose_hash "$running_container")" != "$(compose_service_hash redis redis_compose)" ]]; then
+    echo "WARNING: the Redis definition changed. Recreating Redis empties its rate windows, leases and lockouts, and the live slot's admission answers 503 until the new Redis is healthy." >&2
+  fi
+
+  echo "Starting Redis..."
+  if ! redis_compose up -d --pull missing --wait --wait-timeout "$REDIS_WAIT_TIMEOUT_SECONDS"; then
+    if [[ -n "$running_container" ]]; then
+      echo "ERROR: Redis did not become healthy. The live slot uses this Redis, so its admission and admin login are failing closed now. Restore Redis by reverting infra/redis and redeploying, or by setting PROCHARTS_REDIS_DEPLOY=off with no REDIS_URL in $ENV_FILE and redeploying." >&2
+    else
+      echo "ERROR: Redis did not become healthy; the live release does not use it yet and is unchanged." >&2
+    fi
+    dump_redis_diagnostics
+    return 1
+  fi
+  echo "Redis healthy."
 }
 
 compose_service_hash() {
@@ -2004,7 +2079,7 @@ validate_scanner_probe_config || exit 1
 
 ensure_market_data_url_env
 ensure_scanner_url_env
-configure_redis_url
+ensure_redis_url_env
 configure_backtester_client_ip_header
 
 preflight_release_target || exit 1
@@ -2019,6 +2094,12 @@ if [[ -n "$previous_release_slot" ]]; then
     exit 1
   fi
 fi
+
+# Before migrations and the shared services: Redis needs no database, and a Redis that will not
+# start stops the deploy before anything else moves. See deploy_redis_service for what a changed
+# Redis definition does to the live slot.
+deploy_redis_service || exit 1
+
 run_supabase_migrations pre-market-data || exit 1
 
 SHARED_SERVICES_CHANGED=0

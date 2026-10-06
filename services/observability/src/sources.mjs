@@ -25,6 +25,7 @@ export function matchesService(container, definition) {
       'scanner',
       'data-quality',
       'observability',
+      'redis',
     ].includes(project)
   );
 }

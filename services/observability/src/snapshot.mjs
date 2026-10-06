@@ -374,7 +374,7 @@ export async function collectSnapshot(filters, dependencies = {}) {
       health = {
         status: ready ? 'healthy' : 'unavailable',
         detail: ready
-          ? 'Redis answered an authenticated PING.'
+          ? 'Redis answered PING.'
           : 'Redis did not answer PING within its deadline.',
       };
     }

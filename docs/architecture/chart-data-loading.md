@@ -120,9 +120,10 @@ venue routing: [market-data-lake.md](market-data-lake.md#app-integration).
   confirmation. Stream errors, degraded statuses and connection errors clear authority at once.
 - Admission (`lib/anonymous-rate-limit.ts`, Redis-backed, 503 when unavailable): 6 concurrent and 60
   opens per minute per trusted address (without `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` the stream
-  admits, so strangers do not share a cap); rejections send `Retry-After` and `X-RateLimit-Reset`. A
-  response closes after 14 min, inside its 15 min lease (released exactly once), and the client
-  reopens.
+  admits, so strangers do not share a cap); rejections send `Retry-After` and `X-RateLimit-Reset`.
+  The concurrency lease lasts 60 s and every 20 s heartbeat renews it, so the leases of a process
+  that died without releasing (the old slot a deploy removes) free within a minute. A response
+  closes after 14 min (its lease released exactly once), and the client reopens.
 - `features/chart/lib/stock-stream-connection.ts` owns only the connection (one EventSource per
   workspace); the workspace reconciles candles. Every error closes the source, cancelling native
   reconnect. EventSource hides the status, so any permanently closed source (e.g. 429) waits
@@ -193,7 +194,8 @@ venue routing: [market-data-lake.md](market-data-lake.md#app-integration).
   within about 1 s. Every call after that is an instant miss until the backoff ends. A corrupt
   value or a caller's abort is a miss without the backoff. Tests: `tests/redis-cache.test.mts` (`test:redis-cache`, in `npm test`).
 - `docker-compose.yml` runs a private non-persistent `redis:7-alpine` and defaults `REDIS_URL` to
-  `redis://redis:6379`; VMs opt in via `REDIS_URL`.
+  `redis://redis:6379`. The VM deploy runs `infra/redis` and points `REDIS_URL` at it
+  ([deploy-and-infra.md](deploy-and-infra.md)).
 - `lib/api-error.ts` shapes local failures (the backtester proxy's and admission limiter's too) as
   `{ error: { code, message } }`; upstream errors pass through with status and retry metadata, so
   readers accept structured, string and non-JSON errors.

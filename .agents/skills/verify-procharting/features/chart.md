@@ -307,6 +307,30 @@ from 09:30 New York and require every series' first `bars` event to end on the c
 week's anchor (for example `2026-09-28T04:00:00Z`). A `bars` event carries only changed
 rows (`lib/stock-stream.ts`), so read the tail after applying each batch by time.
 
+## Stock stream admission across a deploy
+
+With `REDIS_URL` set, both app slots count one address's live streams in Redis (6 concurrent).
+A stream renews its 60 s lease on every 20 s heartbeat, so the old slot that a deploy removes with
+`docker rm -f` leaves leases that lapse within a minute. Unit coverage:
+`tests/stock-stream-route.test.mts` (live streams keep their slots past one lease lifetime;
+unrenewed leases free within one) and `tests/distributed-admission.test.mts`. Run the latter with
+`TEST_REDIS_URL` against the pinned image from `infra/redis` to cover the real Lua.
+
+Live check:
+1. Start Next with `REDIS_URL` pointing at that Redis and
+   `BACKTESTER_TRUSTED_CLIENT_IP_HEADER=cf-connecting-ip`.
+2. In a Playwright context with `cf-connecting-ip` set, open six `EventSource`s to
+   `/api/stocks/stream?series=AAPL%7C1d`. Chromium allows six connections per host, so send the
+   over-limit request from a second context with the same address.
+3. Expect:
+   - a 429 for the seventh stream;
+   - `ZRANGE ... WITHSCORES` on `procharting:v1:admission:stocks-stream:concurrency:ip:*` moving
+     forward after a heartbeat;
+   - the 429 still in place 70 s in.
+4. Then `kill -9` the Next process with the streams open, restart it, and poll from a fresh
+   context. Expect 429 until about 60 s after the last renewal, then 200. Stopping Redis must turn
+   the request into a 503.
+
 ## Settled weekly and monthly stock bars match the daily bars
 
 For a US stock, a settled 1W/1M bar since 2020-07-27 is the aggregate of the 1D bars the same

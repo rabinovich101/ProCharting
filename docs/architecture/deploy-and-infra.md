@@ -110,20 +110,29 @@ with migrations in `auto`, because it also retries a release that stopped before
    not count; values are never printed).
 4. Capture the live app's `sha-` tag as the recovery target; a live slot without one stops the
    deploy before shared services change.
-5. Apply `pre-market-data` migrations.
-6. Market-data: pull the release-tag lake images (`PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS`, 3; a
+5. Redis (`infra/redis`): `compose up --wait` on its `redis-cli ping` healthcheck.
+   - An unchanged container keeps running, so rate windows, leases and lockouts survive deploys,
+     rollbacks and recovery.
+   - A changed definition is recreated in place, under a live slot that already uses it. The
+     state is lost, and live admission fails closed until the new Redis answers.
+   - A Redis that will not start stops the deploy. On the first deploy the live slot does not use
+     Redis yet and is unchanged. After that, its admission is failing closed, and the error says
+     how to restore it.
+   - `PROCHARTS_REDIS_DEPLOY=off` skips the step.
+6. Apply `pre-market-data` migrations.
+7. Market-data: pull the release-tag lake images (`PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS`, 3; a
    registry failure keeps the old containers), require the offline Yahoo canonicalization probe,
    then lake `/health` and the exact `/backtests/universe` snapshot, direct and through the app. A
    running service is reused only when config, image and behavior probe match, never for a rollback
    tag. Probes are bounded by `PROCHARTS_SHARED_HEALTH_TIMEOUT_SECONDS` (3 s, the app's
    `READINESS_TIMEOUT_MS`). `PROCHARTS_MARKET_DATA_DEPLOY=off` is the only bypass.
-7. Apply `*.post-market-data.sql`, the phase for repairs that need the new market-data writer. They
+8. Apply `*.post-market-data.sql`, the phase for repairs that need the new market-data writer. They
    must be replay-safe (an `image_tag` dispatch reruns them) and fail fast rather than wait on a
    draining scanner's lock.
-8. Scanner, then data-quality, each reused when unchanged and healthy. `PROCHARTS_FORCE_DEPLOY=1`
+9. Scanner, then data-quality, each reused when unchanged and healthy. `PROCHARTS_FORCE_DEPLOY=1`
    recreates services and disables every reuse fast path.
-9. Advisory wait (never fails) for consecutive market-data and scanner health passes.
-10. App blue-green release.
+10. Advisory wait (never fails) for consecutive market-data and scanner health passes.
+11. App blue-green release.
 
 ### Scanner availability monitoring
 
@@ -186,7 +195,7 @@ is `$HOME/.procharts/release` written, the old slot stopped and images pruned to
 
 Once Compose starts replacing a shared service, a failure or INT/TERM runs `rollback-vm.sh` for the
 captured tag, force-recreating the previous app, lake, scanner and data-quality (a data-quality
-worker this deploy introduced is stopped instead) without migrations; the child cannot recurse, and
+worker this deploy introduced is stopped instead; Redis is left running) without migrations; the child cannot recurse, and
 the run still exits failed. A hard kill or host failure cannot guarantee recovery, and a first
 deployment has no prior tag. `scripts/rollback-vm.sh [sha-<commit>]` releases `PREVIOUS_TAG` from
 `$HOME/.procharts/release`, or the given tag, through the same `deploy-vm.sh` path, so every deploy
@@ -225,11 +234,51 @@ never to market-data or scanner and never in its response.
 keeping that mode. The deploy forwards every key `app.env` defines (no allowlist) through a `0600`
 `--env-file` plus computed `--env` overrides, so no other runner variable reaches the container.
 Loopback market-data and scanner URLs, even admin-set ones, become `market-data:8080` and
-`scanner:8090` (other hosts are kept), and a loopback `REDIS_URL` becomes `host.docker.internal`.
+`scanner:8090` (other hosts are kept). `REDIS_URL` defaults to the deploy's own Redis,
+`redis://redis:6379`, and a loopback value is rewritten to it; with `PROCHARTS_REDIS_DEPLOY=off` a
+loopback value means a host Redis and becomes `host.docker.internal`.
 `NEXT_PUBLIC_*` in `app.env` serves server-side reads only; the browser bundle inlined it at build.
 `restart: unless-stopped` gives boot persistence. `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` (admin
 login, backtester admission, scanner export) defaults to `cf-connecting-ip`: cloudflared is Caddy's
 only client and the header is edge-sanitised, so Caddy must never set or rewrite it.
+
+**Redis is one instance for both slots, and it fails closed.**
+
+- **Definition.** `infra/redis/docker-compose.yml` mirrors the Kubernetes Redis (the same image
+  digest, no persistence, `noeviction`), but with a 512 MB ceiling instead of 192 MB.
+  `scripts/tests/redis-compose.test.sh` holds the two to the same image and eviction policy.
+- **Network.** It runs on `supabase_default` with no host port and no password. That is the same
+  trust boundary market-data and scanner have.
+- **Fail closed.** With `REDIS_URL` set, an unreachable Redis makes every distributed-admission
+  user answer 503:
+  - stock stream and stock events;
+  - backtester runs and ProScript screens;
+  - scanner export;
+  - MCP;
+  - browser and mobile telemetry;
+  - Python indicator compiles;
+  - health-token management.
+
+  Admin login is refused too. The cache only misses.
+- **No readiness probe.** `/api/ready` does not check Redis, which is why the deploy waits on
+  Redis itself.
+- **At the ceiling** (measured on the pinned image):
+  - cache writes are refused;
+  - acquire and release still work, because acquire's first write is not deny-oom, and the
+    real-Redis test pins this;
+  - lease renewals are refused and the leases lapse, which admits rather than blocks;
+  - a failed admin login can no longer be recorded.
+
+  Nothing bounds the 7-day candle snapshots, so the risk is an open item.
+- **State loss.** A reboot or a recreate starts Redis empty, which resets rate windows, leases and
+  lockouts.
+- **Stream leases.** They last 60 s and every heartbeat renews them. So the leases of a slot the
+  deploy removed with `docker rm -f` lapse within a minute
+  ([chart-data-loading.md](chart-data-loading.md)). A failed renewal never marks Redis
+  unavailable for the process.
+- **Rolling back past this release.** Older app images hold 15-minute stream leases. Rolling back
+  to one brings back up to 15 minutes of 429s after each deploy for an address with four or more
+  streams open.
 
 ### App image
 
@@ -406,4 +455,5 @@ filter for `deploy-vm.yml`; deploys waiting up to 6 h behind the daily-tail job;
 liveness from readiness; per-release scan latency and `indices`/`crypto` scanner gates; the VM 104
 image keeper and memory decision; a Proxmox thin-pool alert; the Kubernetes scanner HPA (each
 replica reloads all base rows; fix it before any cutover); the daily-reboot decision and a
-`supabase-db` stop grace period; a scanner-availability probe on a timer GitHub does not drop.
+`supabase-db` stop grace period; a scanner-availability probe on a timer GitHub does not drop; the
+one `noeviction` ceiling Redis's cache and admission share.

@@ -92,15 +92,19 @@ contact, while `data.sec.gov` and `efts.sec.gov` accept the default. On the VM i
 ### Redis Cache
 
 Docker Compose starts a private Redis cache automatically. It shares cached
-market catalogs, provider details, stock search results, and quote batches
-between app processes, while live candle and streaming requests remain fresh.
+market catalogs, provider details, stock search results, quote batches and the
+7-day stock candle envelope between app processes, plus rate limits and
+admission. The market-data lake stays the candle authority; the cached envelope
+only speeds up the opening load (`docs/architecture/chart-data-loading.md`).
 Cache data is intentionally non-persistent and Redis is not exposed on a host
 port.
 
-For a VM or managed Redis deployment, set the server-only `REDIS_URL` in the
-private runtime environment before starting the app. The app remains functional
-without it and falls back to its per-process caches. Never use a
-`NEXT_PUBLIC_` variable for the Redis URL or credentials.
+The VM deployment (`scripts/deploy-vm.sh`) runs its own Redis from
+`infra/redis` and sets `REDIS_URL` for the app. To use a managed Redis instead,
+set the server-only `REDIS_URL` in the private runtime environment and
+`PROCHARTS_REDIS_DEPLOY=off`. Without `REDIS_URL` the app falls back to its
+per-process caches and limits. Never use a `NEXT_PUBLIC_` variable for the
+Redis URL or credentials.
 
 ## Production Kubernetes
 

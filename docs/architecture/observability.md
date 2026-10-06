@@ -73,6 +73,9 @@ The saved app environment file is not modified by this feature.
 Health reports distinguish healthy, degraded, unavailable, and unconfigured. A running process
 without a readiness check is degraded. `service-registry.json` is the shared inventory for the
 collector and the app fallback: 22 VM services plus browser, mobile, client MCP and CI telemetry.
+Redis is the `redis` Compose project (`infra/redis`): its container supplies readiness and logs, and
+a PING to `REDIS_URL` decides its status. Its `redis-server.service` journal is read only when no
+Redis container exists, for a Redis on the host.
 Cards label time spent gathering status and logs as Collection. Operational probe latency is
 reported with each check. The collector refreshes logs every 15 seconds and operational checks
 every 60 seconds; concurrent readers share collection and filters read the retained archive.

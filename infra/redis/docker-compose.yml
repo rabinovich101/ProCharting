@@ -1,0 +1,64 @@
+# Redis for the VM release: the app's shared cache, rate limits, admission leases and admin
+# login lockout. With it, the blue and green app slots share one state instead of one per
+# process. scripts/deploy-vm.sh starts it before the new app slot and points REDIS_URL at
+# redis://redis:6379. Redis joins the Supabase network and answers to its service name, the same
+# way market-data and scanner do, and it publishes no host port.
+#
+# It mirrors infra/kubernetes/base/redis.yaml (same image digest, no persistence, noeviction)
+# except for the memory ceiling, 512 MB instead of 192 MB. Nothing bounds the number of 7-day
+# stock candle snapshots (up to about 260-330 KB each), so how close real use comes to that
+# ceiling is unmeasured; todo.md tracks the decision. At the ceiling, measured on this image:
+# - cache writes are refused;
+# - admission still acquires and releases, but lease renewals are refused, so leases lapse;
+# - recording a failed admin login is refused.
+#
+# Nothing is persisted: a reboot or a recreate starts Redis empty, which resets rate windows,
+# leases and lockouts. An unchanged definition is left running by `docker compose up`, so
+# deploys and rollbacks keep that state. A changed one is recreated under the live slot; see
+# deploy_redis_service in scripts/deploy-vm.sh.
+
+services:
+  redis:
+    image: redis@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    command:
+      - redis-server
+      - --save
+      - ''
+      - --appendonly
+      - 'no'
+      - --protected-mode
+      - 'no'
+      - --maxmemory
+      - 512mb
+      - --maxmemory-policy
+      - noeviction
+    restart: unless-stopped
+    user: '999:1000'
+    read_only: true
+    tmpfs:
+      - /data:size=64m
+      - /tmp:size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    cpus: 0.5
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    networks:
+      - supabase
+
+networks:
+  supabase:
+    external: true
+    name: supabase_default

@@ -578,6 +578,25 @@ needs production access or a live session to confirm.
 - [ ] `scanner-availability.yml` (`3-58/5`) got 3 scheduled runs in 12 h (2026-10-05 19:00Z to
   2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. Move the probe to a timer GitHub does not
   drop, for example a systemd timer on VM 104, or document it as best-effort only. Source: Finish Codex's health-watch investigation (2026-10-06).
+- [ ] User decision: Redis's cache and its admission/lockout keys share one `noeviction` ceiling
+  (512 MB on the VM, 192 MB in Kubernetes). Nothing bounds the 7-day stock candle snapshots (up to
+  about 260-330 KB each; `/api/stocks` has no admission), so about 1,600-2,000 distinct series
+  fill the VM's ceiling. Measured on the pinned image at the ceiling:
+  - cache writes are refused;
+  - acquire and release still work;
+  - lease renewals are refused, so stream concurrency stops being enforced until keys expire;
+  - failed admin logins cannot be recorded.
+
+  Nothing reports it: the healthcheck and the observability probe only PING. Options:
+  - alert on `used_memory` against `maxmemory` in the observability Redis probe;
+  - give the cache its own LRU Redis;
+  - switch both deployments to an LRU policy;
+  - accept the risk.
+
+  Source: Run Redis on VM 102 (2026-10-06).
+- [ ] Only stream leases are renewed. Scanner export (10 min), backtester run and indicator compile
+  leases held by an app slot a deploy removes stay counted until their TTL. Renew them the same
+  way if users hit it. Source: Run Redis on VM 102 (2026-10-06).
 
 ### Market breadth
 
@@ -2056,6 +2075,127 @@ runs, prove it fails on the old code, and update the docs. Remove the matching O
   source "Run Redis on VM 102 (2026-10-06)"). Whichever of the two branches merges second should
   drop it.
 - No user-facing UI changed, so the verify-procharting feature map needs no update.
+
+# Run Redis on VM 102 (2026-10-06)
+
+## Ask
+
+Production has no Redis: `REDIS_URL` is empty in the app and observability containers, and nothing
+on VM 102 runs or listens as Redis. Rate limits, admission leases, admin lockout and the shared API
+cache are per process, so the blue and green slots do not share them. Prepare the PR that runs
+Redis on the VM.
+
+## Checklist
+
+- [x] Read-only checks: the pinned digest is Redis 7.4.9 with linux/amd64; nothing on
+  `supabase_default` answers to `redis`; `/etc/procharts/app.env` defines no `REDIS_URL`.
+- [x] `infra/redis/docker-compose.yml`: the Kubernetes digest and flags, 512 MB `noeviction`, no
+  persistence, no host port, non-root, read-only, all capabilities dropped.
+- [x] `scripts/deploy-vm.sh`: `ensure_redis_url_env` (default `redis://redis:6379`) and
+  `deploy_redis_service` before migrations; `PROCHARTS_REDIS_DEPLOY=off` skips it.
+- [x] Lease renewal: stream leases drop from 15 min to 60 s and every heartbeat renews them, so a
+  slot removed by a deploy no longer blocks its streams' reconnects for 15 min.
+- [x] Observability allowlists the `redis` Compose project; CI runs the deploy tests for
+  `infra/redis/`.
+- [x] Tests, mutation checks, the real deploy step against local Docker, and Playwright against the
+  real app and Redis.
+- [x] Docs: ARCHITECTURE.md, deploy-and-infra.md, chart-data-loading.md, accounts-and-auth.md,
+  README, the chart feature map, open items.
+- [x] Adversarial review of the diff: four lenses, one refuting verifier per finding. 13 of 17
+  findings survived; all 13 are fixed or documented below.
+- [ ] Commit, push, PR, CI; the user merges (every merge deploys).
+
+## Review
+
+- Why the lease renewal is in this PR: `stop_app_slot` removes the old slot with `docker rm -f`,
+  so its streams never release their leases. With per-process memory that was harmless. With one
+  shared Redis, an address with four or more stream tabs would have been over the limit of 6 for up
+  to 15 min after every deploy.
+- `RENEW_SCRIPT` only extends a lease that is still a member. An acquire that already pruned it may
+  have handed the slot to someone else. A failed renewal does not stop the stream; the lease lapses,
+  which admits one more caller.
+- Redis is started before migrations and outside the recovery trap. A Redis that will not start
+  fails the deploy while the live slot still serves. `compose up` without force recreates it only
+  when its definition changes, so deploys, rollbacks and forced recovery keep its state.
+- Tests:
+  - `deploy-vm.test.sh` passes. Three mutations are each caught: a wrong service URL, no abort on
+    a Redis failure, Redis after migrations.
+  - Distributed admission: 15/15 with `TEST_REDIS_URL` against the pinned image. A renewal script
+    that does not extend the score fails the real-Redis case.
+  - Stream route: 14/14. Removing the heartbeat renewal fails the "keeps its slot" case.
+  - Health 34, admin login 11, scanner export 18, stock stream 10, ready 3, observability 64.
+  - App `tsc --noEmit` and `next lint` on the changed files are clean.
+- Real deploy step against local Docker on `supabase_default`:
+  - Healthy in about 5 s.
+  - `CONFIG GET` shows 512 MB, `noeviction`, no save and no AOF. It runs as uid 999 with a
+    read-only root and `CapDrop=[ALL]`.
+  - Another container on the network resolves `redis` and gets PONG; host port 6379 is closed.
+  - A second run, with `PROCHARTS_FORCE_DEPLOY=1`, kept the same container and a key written
+    before it.
+- Playwright against `next dev` on :3100, with `REDIS_URL` set to the pinned Redis and
+  `cf-connecting-ip: 203.0.113.5`:
+  - Six EventSources took six leases with about 60 s left, and a seventh request got 429.
+  - After one heartbeat every lease had been renewed, and 70 s in the seventh still got 429.
+  - Closing the streams removed the key. Stopping Redis turned the request into 503.
+  - With six streams open, `kill -9` of Next left six orphaned leases. After the restart a fresh
+    context got 429 until 48 s after the kill, then 200.
+  - The chart page wrote the exchange catalog keys to Redis (1.7 MB used).
+- Health API (`PROCHARTS_HEALTH_URL`, read-only), before the deploy: `service=redis` is
+  `degraded`, "Host service readiness is not available from the container", with no log entries.
+  No Redis container matches, so the collector falls back to the `redis-server.service` host unit.
+  - After the deploy, the `redis` project is allowlisted, so the container supplies readiness and
+    logs.
+  - The collector is recreated on every deploy, so it inherits `REDIS_URL` and its PING decides
+    the status.
+  - observability.md, the observability README and the health feature map now describe that path.
+- Adversarial review (4 lenses, 21 agents, a refuting verifier per finding): 13 of 17 findings
+  confirmed. What changed:
+  - **Renew no longer trips the breaker.** It called `onRedisError`, so one stalled or OOM
+    renewal (one every 20 s per stream) blacked out every admission in the process for 5 s. Now
+    the lease just lapses.
+  - **The 512 MB ceiling (high).** Nothing bounds the 7-day snapshots. At the ceiling, renewals
+    are refused while acquire still works, because its first write is not deny-oom. That was an
+    accident, so a real-Redis test now pins it. With the breaker fix, a full Redis degrades the
+    cache and weakens stream limits but does not 503 everyone. `noeviction` stays, and the open
+    item records the measured facts as a user decision.
+  - **Recreate under a live slot.** "The live release is unchanged" was false whenever
+    `infra/redis` changes. Compose removes the old Redis before the new one is healthy, and a
+    rollback reuses the same file. The step now warns when the running container's config hash
+    differs. A failure under a slot that already uses Redis says admission is failing closed and
+    how to restore it. Comments, deploy-and-infra step 5 and the test comment are fixed.
+    `scripts/tests/redis-compose.test.sh` parses the file with real Compose in CI.
+  - **Tests that passed for the wrong reason.**
+    - The stream renewal test fired every heartbeat at the end of one long mock tick. It now steps
+      one heartbeat at a time and probes inside each gap.
+    - The abandoned-lease test now also asserts the slot is still held at 59 s.
+    - The pruned-lease guard is now exercised with the successor still holding the slot, in
+      memory and against real Redis.
+    - `test:distributed-admission` was not in CI at all. It now runs in admin-security with a
+      service container on the pinned digest, so the real Lua runs on every app PR.
+  - **Docs.**
+    - The fail-closed list now names every admission user.
+    - The market-data README's "candles never enter Redis" now describes the guarded envelope,
+      resolving the contradiction docs/reviews/2026-09-16 asked to settle before enabling Redis.
+      Writes from the two slots are last-writer-wins; the lake stays authoritative and the relay
+      corrects within one poll.
+    - The compose header is now accurate.
+    - "Authenticated PING" became "answered PING".
+    - The missed-heartbeat comment was off by one.
+  - **Refuted:**
+    - the Kubernetes ingress-policy parity;
+    - a deploy gate for a full Redis;
+    - snapshots hanging (they have a 250 ms deadline);
+    - the ARCHITECTURE.md layout block.
+- Mutations after the fixes, all caught:
+  - M0, no renew: the stream renewal test fails.
+  - M3, TTL of half a heartbeat: both stream lease tests fail.
+  - TTL of 15 min: the abandoned-lease test fails.
+  - M4, renew only once: the renewal test fails at the fourth probe.
+  - M1, memory resurrects a pruned lease: fails.
+  - M2, Lua `or true`: fails against real Redis.
+  - M5, renew trips the breaker: both the mock and the real-OOM test fail.
+  - The compose test rejects `allkeys-lru`, a root user and malformed YAML.
+- Not covered: a production deploy. The first one pulls the image anonymously from Docker Hub.
 
 # Failed Redis connect owns its backoff in admission and admin login (2026-10-06)
 
