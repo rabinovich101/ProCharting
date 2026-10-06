@@ -87,6 +87,18 @@ export const createDb = (databaseUrl: string, max: number): Db =>
     idleTimeoutMillis: 30_000,
   });
 
+/**
+ * pg-pool re-emits an idle client's error on the pool after discarding that client. Without a
+ * listener Node throws it and the process exits (57P01 at 05:00:04 UTC on 2026-10-06). The error
+ * carries the client, so log its fields rather than the object. data-quality, which shares
+ * `createDb`, attaches its own listener.
+ */
+export const logIdleClientErrors = (db: Db): void => {
+  db.on('error', (error: Error & { code?: string }) => {
+    console.error('[market-data] idle database client failed:', error.code ?? error.name, error.message);
+  });
+};
+
 export const healthCheck = async (db: Db): Promise<boolean> => {
   try {
     // Validate the deployed schema, not only the TCP connection. A service

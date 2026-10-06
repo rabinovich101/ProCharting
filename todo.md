@@ -305,6 +305,12 @@ needs production access or a live session to confirm.
 
 ### Market data: lake and data-quality reliability
 
+- [ ] Give market-data clients checked out with `db.connect()` an `'error'` listener while they are
+  held (`upsertCandlesDetailed` 1w/1M, `runBreadthTransaction`, `createBacktestRun`,
+  `readBacktestHealth`, the repair CLIs), and give the repair CLIs' pools one. A session terminated
+  mid-statement makes pg emit "Connection terminated unexpectedly" on a client with no listener,
+  which exits the process. Reproduced with `pg_terminate_backend` on 2026-10-06. Source: Pool
+  'error' listeners for the scanner and market-data (2026-10-06).
 - [ ] Add pg-pool telemetry (waiting count, acquire time, lock snapshot on connect timeout) to the
   market-data, scanner and backtest pools, and give backtest/breadth workers their own capacity
   instead of the shared 4-connection pool (services/market-data/src/index.ts:26). Source: Recover
@@ -1707,3 +1713,60 @@ The `readPublicConfig` docblock in `app/procharts/features/auth/lib/supabaseBrow
 - Coverage remains bounded: 300 lines / 256 KiB per source read, 24 hours and 1,000 entries /
   1 MiB per service, 500 returned rows. Raw client console output, local terminals, full CI logs,
   native Promise rejections and Kubernetes pod logs are not comprehensively captured.
+
+# Pool 'error' listeners for the scanner and market-data (2026-10-06)
+
+## Ask
+
+At 05:00:04 UTC on 2026-10-06 `scanner-scanner-1` exited on `Unhandled 'error' event`: a 57P01
+re-emitted on the pool by pg-pool's idleListener. Attach an `'error'` listener to the scanner's api
+and background pools and to the market-data pool, add a regression test, and check whether the
+leader lock's `client.once('error')` leaves pg's second emit unhandled.
+
+## Checklist
+
+- [x] Reproduce each crash with `pg_terminate_backend` in a disposable Postgres 16 before the fix.
+- [x] Scanner: listener in `createDb`, which builds both pools.
+- [x] Market-data: `logIdleClientErrors(db)` called from `index.ts`.
+- [x] Leader lock: `client.on('error')` instead of `once`.
+- [x] Regression tests: an emit on each pool, a double emit on the lock client, and a real-Postgres
+  termination of every scanner session.
+- [x] Confirm the new tests fail without the fix.
+- [x] Docs: scanner-engine.md (pools section), market-data-lake.md (service section, Known gaps).
+
+## Review
+
+- Root cause: pg-pool 3.14.0 discards an idle client that fails and re-emits its error on the pool.
+  Neither pool had a listener, so Node threw.
+- Scanner: the listener is in `createDb`. With workers off, `api` and `background` are the same pool
+  and still get one listener.
+- Market-data: `index.ts` attaches the listener through `logIdleClientErrors`. It is not in
+  `createDb` because data-quality shares `createDb` and already logs `database_connection_failed`, so
+  a listener there would log every event twice. The repair CLIs still have none (Open item).
+- Both listeners log `code ?? name` and the message. They do not log the error object, because
+  pg-pool sets `error.client` and the object would print the whole Client.
+- Leader lock: confirmed, the second emit went unhandled. A terminated idle lock session emits
+  twice:
+  - the FATAL 57P01 message, which `_handleErrorMessage` emits because no query is active;
+  - "Connection terminated unexpectedly", when the socket ends.
+
+  `once` took the first emit. pg-pool removes its idleListener at checkout, and the `finally` that
+  releases the client runs only after `onLeadershipEnd`. The second emit therefore had no listener
+  and crashed (`Emitted 'error' event on Client instance`). With `on`, the existing `off` in
+  `finally` removes the listener, and `onClientError` is safe to call twice.
+- Before the fix all four new tests failed, and the reproduction crashed for the scanner idle pool,
+  the market-data idle pool and the lock session. After it, all three survive and a following
+  `select 1` succeeds.
+- Found outside the brief, not fixed: market-data's explicit `db.connect()` checkouts crash the same
+  way when the session is terminated mid-statement. Reproduced; Open item added.
+- Results:
+  - scanner 471 pass, 0 fail, 10 skipped (with `SCANNER_API_POOL_TEST_DATABASE_URL` on the
+    disposable Postgres);
+  - market-data 535 pass, 0 fail, 7 skipped;
+  - data-quality 65 pass, 0 fail;
+  - `tsc --noEmit` clean for all three.
+
+  No browser check: only services changed, and the app renders nothing from them that changed.
+- PR #594 (open) adds the Open item "Add `pool.on('error')` to the scanner pools ..." and the
+  scanner-engine.md Known gaps line "Neither pool has an `'error'` listener". Neither is on main
+  yet, so this branch cannot remove them.

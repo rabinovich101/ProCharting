@@ -6,7 +6,7 @@ import {
 import { config } from './config.ts';
 import { BacktestWorker, createBacktestApi } from './backtests.ts';
 import { BreadthWorker } from './breadth-worker.ts';
-import { createDb } from './db.ts';
+import { createDb, logIdleClientErrors } from './db.ts';
 import { createServer } from './server.ts';
 import { loadBacktestUniverse } from './universe.ts';
 import { PythonRunnerClient } from './python-runner.ts';
@@ -24,6 +24,7 @@ if (config.pythonRunnerSocketPath && config.pythonRunnerUrl) {
 }
 
 const db = createDb(config.databaseUrl, config.dbPoolMax);
+logIdleClientErrors(db);
 const universe = loadBacktestUniverse();
 const pythonRunnerEndpoint = config.pythonRunnerSocketPath
   ? { socketPath: config.pythonRunnerSocketPath }

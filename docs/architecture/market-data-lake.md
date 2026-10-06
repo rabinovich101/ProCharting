@@ -37,6 +37,11 @@ Node 22 + TypeScript on `node:http`, no framework (`pdfkit` for backtest PDF exp
 the image; local dev and tests use `node --experimental-strip-types`. `GET /live` is
 dependency-free; `GET /health` is database- and compiler-aware.
 
+`index.ts` calls `logIdleClientErrors(db)` (`db.ts`), which logs an idle client's error as
+`[market-data] idle database client failed: <SQLSTATE> <message>`. Without that listener pg-pool's
+re-emitted error exits the process. `createDb` attaches nothing itself: data-quality shares it and
+logs its own `database_connection_failed`, and the repair CLIs have no listener.
+
 - `GET /candles` (`venue`, `symbol`, `interval`, `limit`, `endTime`, `startTime`, `refreshTail`):
   oldest-first `[ms,o,h,l,c,v]` tuples (the `/api/stocks` shape) plus `X-Market-Data-Source`,
   `X-Market-Data-Refresh: not-requested|fresh|degraded` (a closed cross-deploy set, see Refresh
@@ -409,6 +414,13 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   file is replayable.
 
 ## Known gaps and open items
+
+- A client checked out with `db.connect()` has no `'error'` listener while it is held. These are
+  `upsertCandlesDetailed` (1w/1M), `runBreadthTransaction`, `createBacktestRun`,
+  `readBacktestHealth` and the repair CLIs. If Postgres terminates the session mid-statement, the
+  statement rejects, and pg then emits "Connection terminated unexpectedly" on the client. That
+  emit has no listener and exits the process. Reproduced with `pg_terminate_backend` on
+  2026-10-06. Open in todo.md.
 
 - History fills run in the request path: `prioritizeActiveSeries`
   (`services/data-quality/src/db.ts`) promotes only `mode = 'tail'` jobs, so a cold `/api/stocks`
