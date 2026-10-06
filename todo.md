@@ -2256,5 +2256,6 @@ heartbeat was sent, and show the suite is stable.
 - I did not run it in `mcr.microsoft.com/playwright:v1.60.0-noble`. The local `node_modules` is a
   macOS install. The fix does not depend on timing: with the route installed, no request reaches
   production. CI on the PR runs the image.
-- Throwaway specs and `test-results/` deleted. No ARCHITECTURE.md or feature-map change: this is a
-  test-only fix with no user-facing behavior.
+- Throwaway specs and `test-results/` deleted. docs/architecture/mobile.md ("Tests and open
+  items") now says a spec that signs in must call `routeTelemetry`. ARCHITECTURE.md already indexes
+  that file. No feature-map change: there is no user-facing behavior change.
