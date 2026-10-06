@@ -36,6 +36,8 @@ function fakeDatabase(fail = false) {
           ],
         };
       },
+      on: () => {},
+      off: () => {},
       release: () => {
         releases += 1;
       },

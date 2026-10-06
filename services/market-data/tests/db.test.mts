@@ -345,6 +345,8 @@ test('weekly key movement is serialized and committed as one transaction', async
       calls.push({ text, values });
       return { rowCount: text.includes('insert into public.market_candles') ? 1 : 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: (error?: Error | boolean) => {
       releasedWith = error;
     },
@@ -414,6 +416,8 @@ test('a rejected forming-period snapshot cannot delete or overwrite the stored p
         ? { rowCount: 1, rows: [{ ordinality: 1 }] }
         : { rowCount: 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: () => undefined,
   };
   const db = { connect: async () => client } as unknown as Db;
@@ -448,6 +452,8 @@ test('period snapshot rejection filters delete and insert arrays by ordinality',
       }
       return { rowCount: text.includes('insert into public.market_candles') ? 1 : 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: () => undefined,
   };
   const db = { connect: async () => client } as unknown as Db;
@@ -488,6 +494,8 @@ test('a failed weekly replacement rolls back instead of losing the prior period'
       if (text.includes('insert into public.market_candles')) throw new Error('unique violation');
       return { rowCount: 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: (error?: Error | boolean) => {
       releasedWith = error;
     },

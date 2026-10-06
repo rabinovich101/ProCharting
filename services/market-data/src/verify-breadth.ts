@@ -32,7 +32,7 @@ import {
   type StoredBreadthUniverse,
 } from './breadth-worker.ts';
 import { config } from './config.ts';
-import { createDb, type Db, type DbQueryExecutor } from './db.ts';
+import { createDb, logIdleClientErrors, type Db, type DbQueryExecutor } from './db.ts';
 
 const DEFAULT_SESSIONS = 300;
 /** The worker's build chunk: bounded sort memory however far back the range starts. */
@@ -283,6 +283,7 @@ const main = async (): Promise<void> => {
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required.');
 
   const db = createDb(config.databaseUrl, 1);
+  logIdleClientErrors(db);
   try {
     let mismatched = 0;
     for (const universe of options.universes) {

@@ -305,12 +305,11 @@ needs production access or a live session to confirm.
 
 ### Market data: lake and data-quality reliability
 
-- [ ] Give market-data clients checked out with `db.connect()` an `'error'` listener while they are
-  held (`upsertCandlesDetailed` 1w/1M, `runBreadthTransaction`, `createBacktestRun`,
-  `readBacktestHealth`, the repair CLIs), and give the repair CLIs' pools one. A session terminated
-  mid-statement makes pg emit "Connection terminated unexpectedly" on a client with no listener,
-  which exits the process. Reproduced with `pg_terminate_backend` on 2026-10-06. Source: Pool
-  'error' listeners for the scanner and market-data (2026-10-06).
+- [ ] Give data-quality's own `db.connect()` checkouts an `'error'` listener while they are held
+  (`persistAuditedCandles` in `candle-audit.ts`, the advisory-lock session in `syncGitHubIssues`),
+  as market-data's `logHeldClientErrors` does. A session terminated while one is held makes pg emit
+  on a client with no listener, which exits data-quality. Source: Held market-data clients get an
+  'error' listener (2026-10-06).
 - [ ] Add pg-pool telemetry (waiting count, acquire time, lock snapshot on connect timeout) to the
   market-data, scanner and backtest pools, and give backtest/breadth workers their own capacity
   instead of the shared 4-connection pool (services/market-data/src/index.ts:26). Source: Recover
@@ -1770,3 +1769,60 @@ leader lock's `client.once('error')` leaves pg's second emit unhandled.
 - PR #594 (open) adds the Open item "Add `pool.on('error')` to the scanner pools ..." and the
   scanner-engine.md Known gaps line "Neither pool has an `'error'` listener". Neither is on main
   yet, so this branch cannot remove them.
+
+# Held market-data clients get an 'error' listener (2026-10-06)
+
+## Ask
+
+Market-data clients checked out with `db.connect()` had no `'error'` listener while held. When
+Postgres terminated the session mid-statement, pg rejected the statement and then emitted
+"Connection terminated unexpectedly" on the client, which exited the process. Attach a listener for
+the time each client is held, give the CLIs' pools `logIdleClientErrors`, add a regression test and
+a real-Postgres repro, and prove the test fails before the fix. Stacked on PR #595, which adds
+`logIdleClientErrors`.
+
+## Checklist
+
+- [x] Reproduce the crash with `pg_terminate_backend` in a disposable Postgres 16 (1w upsert waiting
+  on its series lock, breadth transaction in `pg_sleep`).
+- [x] `logHeldClientErrors(client)` in `db.ts`: `on('error')` after `connect`, the returned function
+  calls `off` right before `release`.
+- [x] Use it in all eight checkouts: `upsertCandlesDetailed`, `runBreadthTransaction`,
+  `createBacktestRun`, `readBacktestHealth`, `restoreQuarantinedCandle`, `applyDailyRepair`,
+  `replaceEveningDailyRows`, `deleteWeekendDailyRows`.
+- [x] `logIdleClientErrors(db)` in every CLI `main` that calls `createDb` (nine).
+- [x] `tests/held-client-errors.test.mts`: one fake-client test per checkout, plus a real-Postgres
+  test gated on `BREADTH_TEST_DATABASE_URL`.
+- [x] Confirm all nine new tests fail without the fix.
+- [x] Docs: market-data-lake.md service section and Known gaps.
+
+## Review
+
+- Root cause: pg-pool removes its idle listener when it checks a client out and re-adds it on
+  `release`. The code under each checkout awaits `rollback` before `release`, and pg's socket
+  `'end'` handler fails that rollback and then emits on the client. Nothing was listening.
+- The listener logs `[market-data] held database client failed: <SQLSTATE or name> <message>`, the
+  same fields as the idle log. It is `on`, not `once`: with no statement running pg emits the FATAL
+  message and then the `'end'` error. The `off` runs before `release`, so the pool's listener takes
+  over without a gap.
+- CLI pools: all nine CLIs that call `createDb` now call `logIdleClientErrors`. Four were named in
+  the ask. The other five (backfill, repair-period, repair-terminal-quotes,
+  repair-candle-adjustments, verify-breadth) had the same idle-client crash, and three of them hold
+  clients through `upsertCandlesDetailed` or `runBreadthTransaction`.
+- `applyDailyRepair`, `replaceEveningDailyRows` and `deleteWeekendDailyRows` are now exported so the
+  test can drive them. Nothing else about them changed.
+- Ten existing fake clients gained no-op `on`/`off`. The `breadth-store-postgres` wrapper forwards
+  them to the real client.
+- Before the fix, all nine new tests failed: the eight fakes with "Got unwanted exception", and the
+  real-Postgres test with `failureType: 'uncaughtException'`, "Connection terminated unexpectedly"
+  from `pg/lib/client.js`. After it, the repro logs the held-client line, the call rejects with
+  57P01, and the next `select 1` on the same pool succeeds.
+- Results:
+  - market-data 559 tests, 557 pass, 0 fail, 2 skipped (with `BREADTH_TEST_DATABASE_URL` and
+    `BREADTH_STORE_TEST_DATABASE_URL` on a disposable Postgres 16);
+  - data-quality 105 tests, 98 pass, 0 fail, 7 skipped (the four CI database URLs);
+  - `tsc` clean for both.
+
+  No browser check: only services changed, and nothing the app renders changed.
+- Not fixed here: data-quality's own checkouts (`persistAuditedCandles`, `syncGitHubIssues`) have
+  the same gap. Recorded under Open items and Known gaps.

@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { config } from './config.ts';
-import { createDb, type Db } from './db.ts';
+import { createDb, logHeldClientErrors, logIdleClientErrors, type Db } from './db.ts';
 import { INTERVAL_MS } from './intervals.ts';
 import { isVenue, VENUES, type SourcedCandle, type Venue } from './types.ts';
 import { isWeekendKeyForNewYorkListing } from './upstream/stocks.ts';
@@ -250,11 +250,12 @@ const fetchYahooDaily = async (
 };
 
 /** Delete exactly the planned tuples, all or nothing. */
-const deleteWeekendDailyRows = async (
+export const deleteWeekendDailyRows = async (
   db: Db,
   rows: readonly WeekendDailyRow[],
 ): Promise<number> => {
   const client = await db.connect();
+  const stopLoggingClientErrors = logHeldClientErrors(client);
   let discardClient = false;
   try {
     await client.query('begin');
@@ -277,6 +278,7 @@ const deleteWeekendDailyRows = async (
     }
     throw error;
   } finally {
+    stopLoggingClientErrors();
     client.release(discardClient);
   }
 };
@@ -286,6 +288,7 @@ const main = async (): Promise<void> => {
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required.');
 
   const db = createDb(config.databaseUrl, 2);
+  logIdleClientErrors(db);
   try {
     const series: WeekendDailyRow[][] = [];
     let scanned = 0;

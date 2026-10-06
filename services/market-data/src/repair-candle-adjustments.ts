@@ -4,7 +4,7 @@ import { open } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.ts';
-import { createDb, type DbQueryExecutor } from './db.ts';
+import { createDb, logIdleClientErrors, type DbQueryExecutor } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import { validateCandle, venueAllowsNonPositivePrices, type SourcedCandle } from './types.ts';
 import { fetchStockCandlesForPersistence } from './upstream/stocks.ts';
@@ -245,6 +245,7 @@ const main = async (): Promise<void> => {
     console.log(line);
   };
   const db = createDb(config.databaseUrl, 2);
+  logIdleClientErrors(db);
   try {
     const selected = await db.query(
       `select distinct symbol, interval from public.market_candles

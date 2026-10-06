@@ -1,7 +1,13 @@
 import { fileURLToPath } from 'node:url';
 
 import { config } from './config.ts';
-import { createDb, upsertCandlesInTransactionDetailed, type Db } from './db.ts';
+import {
+  createDb,
+  logHeldClientErrors,
+  logIdleClientErrors,
+  upsertCandlesInTransactionDetailed,
+  type Db,
+} from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import {
   fetchStockCandlesWithProvider,
@@ -260,6 +266,7 @@ export const restoreQuarantinedCandle = async (
   }
 
   const client = await db.connect();
+  const stopLoggingClientErrors = logHeldClientErrors(client);
   let discardClient = false;
   try {
     await client.query('begin');
@@ -306,6 +313,7 @@ export const restoreQuarantinedCandle = async (
     }
     throw error;
   } finally {
+    stopLoggingClientErrors();
     client.release(discardClient);
   }
 };
@@ -314,6 +322,7 @@ const main = async (): Promise<void> => {
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required.');
   const options = parseRepairArgs(process.argv.slice(2));
   const db = createDb(config.databaseUrl, 2);
+  logIdleClientErrors(db);
 
   try {
     const keys = await listUnresolvedQuarantinedKeys(db, options.limit);

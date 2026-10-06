@@ -99,6 +99,23 @@ export const logIdleClientErrors = (db: Db): void => {
   });
 };
 
+/**
+ * pg-pool removes its own listener from a client it checks out. If PostgreSQL terminates the
+ * session mid-statement, pg rejects the statement and then emits "Connection terminated
+ * unexpectedly" on the client; without a listener Node throws it and the process exits. Call this
+ * right after `db.connect()` and the returned function right before `release()`, which restores the
+ * pool's listener. `on`, not `once`: with no statement running pg emits twice.
+ */
+export const logHeldClientErrors = (client: Pick<pg.PoolClient, 'on' | 'off'>): (() => void) => {
+  const onError = (error: Error & { code?: string }): void => {
+    console.error('[market-data] held database client failed:', error.code ?? error.name, error.message);
+  };
+  client.on('error', onError);
+  return () => {
+    client.off('error', onError);
+  };
+};
+
 export const healthCheck = async (db: Db): Promise<boolean> => {
   try {
     // Validate the deployed schema, not only the TCP connection. A service
@@ -637,6 +654,7 @@ export const upsertCandlesDetailed = async (
   // period, while the per-series advisory lock serializes concurrent key moves
   // before the calendar-period unique index checks the replacement.
   const client = await db.connect();
+  const stopLoggingClientErrors = logHeldClientErrors(client);
   let discardClient = false;
   try {
     await client.query('begin');
@@ -653,6 +671,7 @@ export const upsertCandlesDetailed = async (
     }
     throw error;
   } finally {
+    stopLoggingClientErrors();
     client.release(discardClient);
   }
 };

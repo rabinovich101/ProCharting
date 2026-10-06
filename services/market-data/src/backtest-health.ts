@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { Db } from './db.ts';
+import { logHeldClientErrors, type Db } from './db.ts';
 
 export interface BacktestWorkerHealth {
   enabled: boolean;
@@ -23,6 +23,7 @@ export function acceptsOperationsToken(
 /** A read-only transaction and statement deadline bound work independently of a disconnected caller. */
 export async function readBacktestHealth(db: Db, worker: BacktestWorkerHealth | undefined) {
   const client = await db.connect();
+  const stopLoggingClientErrors = logHeldClientErrors(client);
   try {
     await client.query('begin read only');
     await client.query("set local statement_timeout = '1500ms'");
@@ -56,6 +57,7 @@ export async function readBacktestHealth(db: Db, worker: BacktestWorkerHealth | 
     await client.query('rollback').catch(() => {});
     throw error;
   } finally {
+    stopLoggingClientErrors();
     client.release();
   }
 }
