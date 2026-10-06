@@ -502,6 +502,8 @@ test('Python admission atomically persists the exact accepted lowered ProScript'
       }
       return { rowCount: 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: () => {},
   };
   const db = {
@@ -2140,6 +2142,8 @@ test('selected-run admission is transactional and preserves retries at capacity'
       }
       return { rowCount: 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: () => {
       released = true;
     },
@@ -2160,6 +2164,8 @@ test('selected-run admission is transactional and preserves retries at capacity'
       if (/count\(\*\)/.test(text)) return { rowCount: 1, rows: [{ count: 1 }] };
       return { rowCount: 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: () => {},
   };
   const capacityDb = { connect: async () => capacityClient } as unknown as Db;

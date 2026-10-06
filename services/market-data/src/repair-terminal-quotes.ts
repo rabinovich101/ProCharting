@@ -4,7 +4,7 @@ import { open } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.ts';
-import { createDb, type DbQueryExecutor } from './db.ts';
+import { createDb, logIdleClientErrors, type DbQueryExecutor } from './db.ts';
 import { type Interval } from './intervals.ts';
 import { validateCandle, type SourcedCandle } from './types.ts';
 import { fetchAlpacaCalendar, type AlpacaTradingSession } from './upstream/stocks.ts';
@@ -268,6 +268,7 @@ const main = async (): Promise<void> => {
       return Promise.resolve();
     });
   const db = createDb(config.databaseUrl, 1);
+  logIdleClientErrors(db);
   try {
     const rows = await selectTerminalQuoteRows(db, options.symbols);
     const sessions =

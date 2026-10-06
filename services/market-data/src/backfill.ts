@@ -16,6 +16,7 @@ import {
   findRecentEmptyWindowCoveringEnd,
   getIngestionState,
   logFetchWindow,
+  logIdleClientErrors,
   markSeriesUnavailable,
   updateIngestionState,
   updateTailCursor,
@@ -505,6 +506,7 @@ const main = async (): Promise<void> => {
 
   const args = parseArgs(process.argv.slice(2));
   const db = createDb(config.databaseUrl, 2);
+  logIdleClientErrors(db);
 
   const symbolSummary =
     args.symbols.length > 20

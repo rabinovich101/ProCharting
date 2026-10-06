@@ -24,7 +24,7 @@ import {
   type BacktestExportFormat,
   type BacktestExportResource,
 } from './backtest-export.ts';
-import { selectLatestCandles, selectRangeCandles, type Db } from './db.ts';
+import { logHeldClientErrors, selectLatestCandles, selectRangeCandles, type Db } from './db.ts';
 import { canonicalPeriodOpen, INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import {
   PYTHON_BACKTEST_ENGINE_VERSION,
@@ -864,6 +864,7 @@ export const createBacktestRun = async (
     }
 
     const client = await db.connect();
+    const stopLoggingClientErrors = logHeldClientErrors(client);
     let transactionStarted = false;
     try {
       await client.query('begin');
@@ -912,6 +913,7 @@ export const createBacktestRun = async (
       if (transactionStarted) await client.query('rollback').catch(() => {});
       throw error;
     } finally {
+      stopLoggingClientErrors();
       client.release();
     }
   } catch (error) {

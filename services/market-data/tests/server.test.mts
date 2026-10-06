@@ -1665,6 +1665,8 @@ const withBreadthClients = (db: Db, statements: string[] = []): Db =>
           ? { rowCount: 0, rows: [] }
           : db.query(text, values);
       },
+      on: () => {},
+      off: () => {},
       release: () => {},
     }),
   }) as unknown as Db;

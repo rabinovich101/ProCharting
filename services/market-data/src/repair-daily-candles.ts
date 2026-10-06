@@ -45,6 +45,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { config } from './config.ts';
 import {
   createDb,
+  logHeldClientErrors,
+  logIdleClientErrors,
   upsertCandlesInTransactionDetailed,
   type Db,
   type DbQueryExecutor,
@@ -545,8 +547,9 @@ const loadDailySeries = async (
  * Write the moved rows and drop the originals together. Split across two statements, a
  * failure between them would delete the only record of a session.
  */
-const applyDailyRepair = async (db: Db, key: DailySeriesKey): Promise<DailyRepairPlan> => {
+export const applyDailyRepair = async (db: Db, key: DailySeriesKey): Promise<DailyRepairPlan> => {
   const client = await db.connect();
+  const stopLoggingClientErrors = logHeldClientErrors(client);
   let discardClient = false;
   try {
     await client.query('begin');
@@ -583,6 +586,7 @@ const applyDailyRepair = async (db: Db, key: DailySeriesKey): Promise<DailyRepai
     }
     throw error;
   } finally {
+    stopLoggingClientErrors();
     client.release(discardClient);
   }
 };
@@ -592,6 +596,7 @@ const main = async (): Promise<void> => {
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required.');
 
   const db = createDb(config.databaseUrl, 2);
+  logIdleClientErrors(db);
   try {
     const keys = await selectDailyRepairKeys(db, options.limit, options.venue);
     console.log(`[repair-daily] ${keys.length} series queued.`);

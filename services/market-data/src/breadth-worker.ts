@@ -13,7 +13,7 @@ import {
   type BreadthPeriodSession,
   type BreadthUniverseId,
 } from './breadth.ts';
-import type { Db, DbQueryExecutor } from './db.ts';
+import { logHeldClientErrors, type Db, type DbQueryExecutor } from './db.ts';
 
 /**
  * The market-breadth worker keeps `market_breadth_sessions` equal to the breadth kernel over each
@@ -185,6 +185,7 @@ export const runBreadthTransaction = async <T>(
   beginStatement = 'begin',
 ): Promise<T> => {
   const client = await db.connect();
+  const stopLoggingClientErrors = logHeldClientErrors(client);
   let discardClient = false;
   try {
     await client.query(beginStatement);
@@ -199,6 +200,7 @@ export const runBreadthTransaction = async <T>(
     }
     throw error;
   } finally {
+    stopLoggingClientErrors();
     client.release(discardClient);
   }
 };
