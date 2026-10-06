@@ -289,6 +289,68 @@ test('a peer that drops the connection during the handshake backs off instead of
   }
 });
 
+test('renewals after Redis drops the connection back off instead of reconnecting per heartbeat', async () => {
+  // The first connection answers the handshake and the acquire until the test drops it. Every
+  // later connection is dropped as soon as it is accepted.
+  let acceptedConnections = 0;
+  const heldSockets: import('node:net').Socket[] = [];
+  const server = createServer((socket) => {
+    acceptedConnections += 1;
+    if (acceptedConnections > 1) {
+      socket.destroy();
+      return;
+    }
+    heldSockets.push(socket);
+    socket.on('data', (chunk) => {
+      const lines = chunk.toString('latin1').split('\r\n');
+      const reply = lines.includes('EVAL') ? ':1\r\n' : '+OK\r\n';
+      for (const line of lines) {
+        // Every RESP command starts with one array header line.
+        if (line.startsWith('*')) socket.write(reply);
+      }
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const originalRedisUrl = process.env.REDIS_URL;
+
+  try {
+    process.env.REDIS_URL = `redis://127.0.0.1:${address.port}`;
+    const isolated = (await import(
+      `${new URL('../lib/distributed-admission.ts', import.meta.url).href}?test=dropped-renewal`
+    )) as typeof import('../lib/distributed-admission.ts');
+    // Default options, as in production. A renewal's failure skips `onRedisError`, so only
+    // the failed connect itself can set the backoff.
+    const admission = isolated.createDistributedAdmission();
+    const held = await admission.acquire(request());
+    assert.equal(held.status, 'acquired');
+    if (held.status !== 'acquired') return;
+
+    for (const socket of heldSockets) socket.destroy();
+    // The client notices the closed socket asynchronously. Until it does, a renewal fails on
+    // the stale client without reconnecting.
+    const reconnectDeadline = Date.now() + 2_000;
+    while (acceptedConnections < 2 && Date.now() < reconnectDeadline) {
+      await held.renew();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(acceptedConnections, 2, 'a renewal must reconnect once the connection is gone');
+
+    await held.renew();
+    await held.renew();
+    assert.equal(acceptedConnections, 2, 'the backoff must not reconnect');
+  } finally {
+    if (originalRedisUrl === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = originalRedisUrl;
+    for (const socket of heldSockets) socket.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('stalled Redis acquire and release commands fail closed within their deadline', async () => {
   const never = new Promise<never>(() => {});
   const withinTestDeadline = async <Value,>(operation: Promise<Value>): Promise<Value> => {
