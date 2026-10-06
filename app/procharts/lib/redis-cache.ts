@@ -1,6 +1,8 @@
 import { createClient, type RedisClientType } from 'redis';
 
 const CACHE_KEY_PREFIX = 'procharting:v1:';
+const REDIS_CONNECT_TIMEOUT_MS = 1_000;
+const REDIS_COMMAND_TIMEOUT_MS = 1_000;
 const RETRY_AFTER_FAILURE_MS = 30_000;
 
 export interface RedisJsonClient {
@@ -13,11 +15,47 @@ export interface RedisJsonClient {
   withAbortSignal?(abortSignal: AbortSignal): RedisJsonClient;
 }
 
+interface RedisJsonCacheOptions {
+  commandTimeoutMs?: number;
+  onCommandTimeout?: () => void;
+}
+
+class RedisOperationTimeoutError extends Error {
+  constructor() {
+    super('Redis operation timed out.');
+  }
+}
+
 let client: RedisClientType | null = null;
 let connection: Promise<RedisClientType | null> | null = null;
 let unavailableUntil = 0;
 
 const getRedisUrl = () => process.env.REDIS_URL?.trim() ?? '';
+
+const withRedisOperationDeadline = async <Value>(
+  operation: Promise<Value>,
+  timeoutMs: number,
+): Promise<Value> => {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(() => reject(new RedisOperationTimeoutError()), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+};
+
+const destroyRedisClient = (staleClient: RedisClientType | null) => {
+  try {
+    staleClient?.destroy();
+  } catch {
+    // A client whose connect already failed is closed, and `destroy()` throws on it.
+  }
+};
 
 const connectRedis = async (url: string): Promise<RedisClientType | null> => {
   let nextClient: RedisClientType | null = null;
@@ -25,20 +63,32 @@ const connectRedis = async (url: string): Promise<RedisClientType | null> => {
   try {
     nextClient = createClient({
       socket: {
-        connectTimeout: 1_000,
+        connectTimeout: REDIS_CONNECT_TIMEOUT_MS,
         reconnectStrategy: false,
       },
       url,
     });
     nextClient.on('error', () => {});
-    await nextClient.connect();
+    // `socket.connectTimeout` covers the TCP connection. This outer deadline also
+    // bounds RESP/TLS/authentication handshakes after a peer accepts the socket.
+    await withRedisOperationDeadline(nextClient.connect(), REDIS_CONNECT_TIMEOUT_MS);
     client = nextClient;
     return nextClient;
   } catch {
-    nextClient?.destroy();
     unavailableUntil = Date.now() + RETRY_AFTER_FAILURE_MS;
+    destroyRedisClient(nextClient);
     return null;
   }
+};
+
+/**
+ * A command outlived its deadline: drop the stalled client and serve misses until the
+ * backoff ends.
+ */
+const markRedisUnavailable = () => {
+  unavailableUntil = Date.now() + RETRY_AFTER_FAILURE_MS;
+  destroyRedisClient(client);
+  client = null;
 };
 
 const getRedisClient = async (): Promise<RedisJsonClient | null> => {
@@ -60,39 +110,68 @@ const getRedisClient = async (): Promise<RedisJsonClient | null> => {
   return connection;
 };
 
-export const createRedisJsonCache = (resolveClient: () => Promise<RedisJsonClient | null>) => ({
-  get: async <Value>(key: string, signal?: AbortSignal): Promise<Value | null> => {
-    try {
-      const cached = await resolveClient();
-      const commandClient = signal ? (cached?.withAbortSignal?.(signal) ?? cached) : cached;
-      const serialized = await commandClient?.get(`${CACHE_KEY_PREFIX}${key}`);
-      return serialized === null || serialized === undefined
-        ? null
-        : (JSON.parse(serialized) as Value);
-    } catch {
-      return null;
-    }
-  },
-  set: async (key: string, value: unknown, ttlMs: number, signal?: AbortSignal): Promise<void> => {
-    if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
-      return;
-    }
+export const createRedisJsonCache = (
+  resolveClient: () => Promise<RedisJsonClient | null>,
+  {
+    commandTimeoutMs = REDIS_COMMAND_TIMEOUT_MS,
+    onCommandTimeout = markRedisUnavailable,
+  }: RedisJsonCacheOptions = {},
+) => {
+  // Only a stalled command backs off. A corrupt value or a caller's abort says
+  // nothing about whether Redis is up.
+  const reportTimeout = (error: unknown) => {
+    if (error instanceof RedisOperationTimeoutError) onCommandTimeout();
+  };
 
-    try {
-      const cached = await resolveClient();
-      if (!cached) {
+  return {
+    get: async <Value>(key: string, signal?: AbortSignal): Promise<Value | null> => {
+      try {
+        const cached = await resolveClient();
+        const commandClient = signal ? (cached?.withAbortSignal?.(signal) ?? cached) : cached;
+        if (!commandClient) {
+          return null;
+        }
+
+        const serialized = await withRedisOperationDeadline(
+          commandClient.get(`${CACHE_KEY_PREFIX}${key}`),
+          commandTimeoutMs,
+        );
+        return serialized === null ? null : (JSON.parse(serialized) as Value);
+      } catch (error) {
+        reportTimeout(error);
+        return null;
+      }
+    },
+    set: async (
+      key: string,
+      value: unknown,
+      ttlMs: number,
+      signal?: AbortSignal,
+    ): Promise<void> => {
+      if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
         return;
       }
 
-      const commandClient = signal ? (cached.withAbortSignal?.(signal) ?? cached) : cached;
-      await commandClient.set(`${CACHE_KEY_PREFIX}${key}`, JSON.stringify(value), {
-        expiration: { type: 'PX', value: Math.ceil(ttlMs) },
-      });
-    } catch {
-      // Redis is optional. Upstream API responses remain available without it.
-    }
-  },
-});
+      try {
+        const cached = await resolveClient();
+        if (!cached) {
+          return;
+        }
+
+        const commandClient = signal ? (cached.withAbortSignal?.(signal) ?? cached) : cached;
+        await withRedisOperationDeadline(
+          commandClient.set(`${CACHE_KEY_PREFIX}${key}`, JSON.stringify(value), {
+            expiration: { type: 'PX', value: Math.ceil(ttlMs) },
+          }),
+          commandTimeoutMs,
+        );
+      } catch (error) {
+        // Redis is optional. Upstream API responses remain available without it.
+        reportTimeout(error);
+      }
+    },
+  };
+};
 
 export const redisJsonCache = createRedisJsonCache(getRedisClient);
 
