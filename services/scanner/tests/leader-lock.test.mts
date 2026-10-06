@@ -227,6 +227,39 @@ test('loss of the lock session stops workers and fails leadership nonzero upstre
   assert.deepEqual(client.releases, [true]);
 });
 
+// pg emits 'error' twice when PostgreSQL terminates an idle session: the FATAL 57P01 message, then
+// "Connection terminated unexpectedly" when the socket ends. pg-pool detached its own listener at
+// checkout, so an emit with no listener throws and exits the process.
+test('a terminated idle lock session may emit twice while leadership cleanup runs', async () => {
+  const events: string[] = [];
+  const cleanup = deferred<void>();
+  const client = new FakeClient(async () => ({ rows: [] }));
+  const leader = new ScannerWorkerLeader({
+    connect: async () => asAdvisoryClient(client),
+    onLeadershipStart: () => {
+      events.push('start');
+    },
+    onLeadershipEnd: async () => {
+      events.push('stop');
+      await cleanup.promise;
+    },
+  });
+
+  const running = leader.start();
+  await waitFor(() => events.includes('start'));
+  const terminated = Object.assign(
+    new Error('terminating connection due to administrator command'),
+    { code: '57P01' },
+  );
+  assert.doesNotThrow(() => client.emit('error', terminated));
+  await waitFor(() => events.includes('stop'));
+  assert.doesNotThrow(() => client.emit('error', new Error('Connection terminated unexpectedly')));
+  cleanup.resolve();
+  await assert.rejects(running, /terminating connection due to administrator command/);
+  assert.deepEqual(client.releases, [true]);
+  assert.equal(client.listenerCount('error'), 0);
+});
+
 test('a failed same-session heartbeat stops workers and fails leadership', async () => {
   const events: string[] = [];
   const client = new FakeClient(

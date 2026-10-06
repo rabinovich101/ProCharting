@@ -309,6 +309,11 @@ needs production access or a live session to confirm.
   `/api/stocks/[resource]`. Plausible cause: a client polling a symbol that never resolves, since
   app/procharts/app/api/stocks/snapshots/route.ts returns 502 when every symbol fails. The app log
   keeps only the route label, and the Caddy access log needs sudo. Source: Finish Codex's health-watch investigation (2026-10-06).
+- [ ] Give data-quality's own `db.connect()` checkouts an `'error'` listener while they are held
+  (`persistAuditedCandles` in `candle-audit.ts`, the advisory-lock session in `syncGitHubIssues`),
+  as market-data's `logHeldClientErrors` does. A session terminated while one is held makes pg emit
+  on a client with no listener, which exits data-quality. Source: Held market-data clients get an
+  'error' listener (2026-10-06).
 - [ ] Add pg-pool telemetry (waiting count, acquire time, lock snapshot on connect timeout) to the
   market-data, scanner and backtest pools, and give backtest/breadth workers their own capacity
   instead of the shared 4-connection pool (services/market-data/src/index.ts:26). Source: Recover
@@ -366,10 +371,6 @@ needs production access or a live session to confirm.
   ("VM 102 daily reboot") before a crash restart clears it. If they were the scan's shared
   watermark and base-row reads, `/coverage` and `/symbols` can still be starved after a cold start
   (scanner-engine.md, Known gaps). Source: scanner API pool starvation fix (2026-10-06).
-- [ ] Add `pool.on('error')` to the scanner pools (services/scanner/src/db.ts `createDb`) and the
-  market-data pool (services/market-data/src/db.ts `createDb`). Today an idle client terminated by
-  Postgres crashes the process, as at 05:00:04 UTC on 2026-10-06.
-  services/data-quality/src/index.ts:21 is the template. Source: Finish Codex's health-watch investigation (2026-10-06).
 - [ ] The stale-series sweep on the scanner's lock session runs 25-60 min and inserts nothing, and
   `stop()` cannot cancel worker activation, so a deploy can SIGKILL a leader mid-sweep. Source: same
   entry, old log L16975-16976.
@@ -1783,6 +1784,120 @@ limit (`usage_limit_exceeded` until 2026-10-12) and stopped. No code had been ch
   - `e1a9` has a finished PR #580 review note;
   - in `stock-price-scanner-quality` (2026-09-21) everything landed except
     `app/procharts/tests/e2e/scanner-live-quality.spec.ts`.
+
+# Pool 'error' listeners for the scanner and market-data (2026-10-06)
+
+## Ask
+
+At 05:00:04 UTC on 2026-10-06 `scanner-scanner-1` exited on `Unhandled 'error' event`: a 57P01
+re-emitted on the pool by pg-pool's idleListener. Attach an `'error'` listener to the scanner's api
+and background pools and to the market-data pool, add a regression test, and check whether the
+leader lock's `client.once('error')` leaves pg's second emit unhandled.
+
+## Checklist
+
+- [x] Reproduce each crash with `pg_terminate_backend` in a disposable Postgres 16 before the fix.
+- [x] Scanner: listener in `createDb`, which builds both pools.
+- [x] Market-data: `logIdleClientErrors(db)` called from `index.ts`.
+- [x] Leader lock: `client.on('error')` instead of `once`.
+- [x] Regression tests: an emit on each pool, a double emit on the lock client, and a real-Postgres
+  termination of every scanner session.
+- [x] Confirm the new tests fail without the fix.
+- [x] Docs: scanner-engine.md (pools section), market-data-lake.md (service section, Known gaps).
+
+## Review
+
+- Root cause: pg-pool 3.14.0 discards an idle client that fails and re-emits its error on the pool.
+  Neither pool had a listener, so Node threw.
+- Scanner: the listener is in `createDb`. With workers off, `api` and `background` are the same pool
+  and still get one listener.
+- Market-data: `index.ts` attaches the listener through `logIdleClientErrors`. It is not in
+  `createDb` because data-quality shares `createDb` and already logs `database_connection_failed`, so
+  a listener there would log every event twice. The repair CLIs still have none (Open item).
+- Both listeners log `code ?? name` and the message. They do not log the error object, because
+  pg-pool sets `error.client` and the object would print the whole Client.
+- Leader lock: confirmed, the second emit went unhandled. A terminated idle lock session emits
+  twice:
+  - the FATAL 57P01 message, which `_handleErrorMessage` emits because no query is active;
+  - "Connection terminated unexpectedly", when the socket ends.
+
+  `once` took the first emit. pg-pool removes its idleListener at checkout, and the `finally` that
+  releases the client runs only after `onLeadershipEnd`. The second emit therefore had no listener
+  and crashed (`Emitted 'error' event on Client instance`). With `on`, the existing `off` in
+  `finally` removes the listener, and `onClientError` is safe to call twice.
+- Before the fix all four new tests failed, and the reproduction crashed for the scanner idle pool,
+  the market-data idle pool and the lock session. After it, all three survive and a following
+  `select 1` succeeds.
+- Found outside the brief, not fixed: market-data's explicit `db.connect()` checkouts crash the same
+  way when the session is terminated mid-statement. Reproduced; Open item added.
+- Results:
+  - scanner 471 pass, 0 fail, 10 skipped (with `SCANNER_API_POOL_TEST_DATABASE_URL` on the
+    disposable Postgres);
+  - market-data 535 pass, 0 fail, 7 skipped;
+  - data-quality 65 pass, 0 fail;
+  - `tsc --noEmit` clean for all three.
+
+  No browser check: only services changed, and the app renders nothing from them that changed.
+- After #594 merged, main had the Open item "Add `pool.on('error')` to the scanner pools ..." and
+  the scanner-engine.md Known gaps line "Neither pool has an `'error'` listener". The merge of main
+  into this branch removes both.
+
+# Held market-data clients get an 'error' listener (2026-10-06)
+
+## Ask
+
+Market-data clients checked out with `db.connect()` had no `'error'` listener while held. When
+Postgres terminated the session mid-statement, pg rejected the statement and then emitted
+"Connection terminated unexpectedly" on the client, which exited the process. Attach a listener for
+the time each client is held, give the CLIs' pools `logIdleClientErrors`, add a regression test and
+a real-Postgres repro, and prove the test fails before the fix. Stacked on PR #595, which adds
+`logIdleClientErrors`.
+
+## Checklist
+
+- [x] Reproduce the crash with `pg_terminate_backend` in a disposable Postgres 16 (1w upsert waiting
+  on its series lock, breadth transaction in `pg_sleep`).
+- [x] `logHeldClientErrors(client)` in `db.ts`: `on('error')` after `connect`, the returned function
+  calls `off` right before `release`.
+- [x] Use it in all eight checkouts: `upsertCandlesDetailed`, `runBreadthTransaction`,
+  `createBacktestRun`, `readBacktestHealth`, `restoreQuarantinedCandle`, `applyDailyRepair`,
+  `replaceEveningDailyRows`, `deleteWeekendDailyRows`.
+- [x] `logIdleClientErrors(db)` in every CLI `main` that calls `createDb` (nine).
+- [x] `tests/held-client-errors.test.mts`: one fake-client test per checkout, plus a real-Postgres
+  test gated on `BREADTH_TEST_DATABASE_URL`.
+- [x] Confirm all nine new tests fail without the fix.
+- [x] Docs: market-data-lake.md service section and Known gaps.
+
+## Review
+
+- Root cause: pg-pool removes its idle listener when it checks a client out and re-adds it on
+  `release`. The code under each checkout awaits `rollback` before `release`, and pg's socket
+  `'end'` handler fails that rollback and then emits on the client. Nothing was listening.
+- The listener logs `[market-data] held database client failed: <SQLSTATE or name> <message>`, the
+  same fields as the idle log. It is `on`, not `once`: with no statement running pg emits the FATAL
+  message and then the `'end'` error. The `off` runs before `release`, so the pool's listener takes
+  over without a gap.
+- CLI pools: all nine CLIs that call `createDb` now call `logIdleClientErrors`. Four were named in
+  the ask. The other five (backfill, repair-period, repair-terminal-quotes,
+  repair-candle-adjustments, verify-breadth) had the same idle-client crash, and three of them hold
+  clients through `upsertCandlesDetailed` or `runBreadthTransaction`.
+- `applyDailyRepair`, `replaceEveningDailyRows` and `deleteWeekendDailyRows` are now exported so the
+  test can drive them. Nothing else about them changed.
+- Ten existing fake clients gained no-op `on`/`off`. The `breadth-store-postgres` wrapper forwards
+  them to the real client.
+- Before the fix, all nine new tests failed: the eight fakes with "Got unwanted exception", and the
+  real-Postgres test with `failureType: 'uncaughtException'`, "Connection terminated unexpectedly"
+  from `pg/lib/client.js`. After it, the repro logs the held-client line, the call rejects with
+  57P01, and the next `select 1` on the same pool succeeds.
+- Results:
+  - market-data 559 tests, 557 pass, 0 fail, 2 skipped (with `BREADTH_TEST_DATABASE_URL` and
+    `BREADTH_STORE_TEST_DATABASE_URL` on a disposable Postgres 16);
+  - data-quality 105 tests, 98 pass, 0 fail, 7 skipped (the four CI database URLs);
+  - `tsc` clean for both.
+
+  No browser check: only services changed, and nothing the app renders changed.
+- Not fixed here: data-quality's own checkouts (`persistAuditedCandles`, `syncGitHubIssues`) have
+  the same gap. Recorded under Open items and Known gaps.
 
 # Scanner API pool starvation after the daily reboot (2026-10-06)
 

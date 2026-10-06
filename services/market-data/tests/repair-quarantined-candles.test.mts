@@ -155,6 +155,8 @@ test('database restoration commits the candle and quarantine marker in one trans
       }
       return { rowCount: 1, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: (discard: boolean) => releases.push(discard),
   };
   const db = { connect: async () => client };
@@ -180,6 +182,8 @@ test('database restoration discards a client whose rollback fails', async () => 
       if (query === 'rollback') throw new Error('connection lost');
       throw new Error('insert failed');
     },
+    on: () => {},
+    off: () => {},
     release: (discard: boolean) => releases.push(discard),
   };
   const db = { connect: async () => client };

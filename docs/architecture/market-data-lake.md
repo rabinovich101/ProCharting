@@ -37,6 +37,22 @@ Node 22 + TypeScript on `node:http`, no framework (`pdfkit` for backtest PDF exp
 the image; local dev and tests use `node --experimental-strip-types`. `GET /live` is
 dependency-free; `GET /health` is database- and compiler-aware.
 
+`index.ts` and every CLI `main` that calls `createDb` call `logIdleClientErrors(db)` (`db.ts`),
+which logs an idle client's error as `[market-data] idle database client failed: <SQLSTATE>
+<message>`. Without that listener pg-pool's re-emitted error exits the process. `createDb` attaches
+nothing itself: data-quality shares it and logs its own `database_connection_failed`.
+
+pg-pool also removes its listener from a client it checks out. Every `db.connect()` checkout
+(`upsertCandlesDetailed` 1w/1M, `runBreadthTransaction`, `createBacktestRun`, `readBacktestHealth`
+and the repair-quarantined/daily/evening-daily/weekend-daily transactions) calls
+`logHeldClientErrors(client)` right after `connect` and the function it returns right before
+`release`, which restores the pool's listener. It logs `[market-data] held database client failed:
+<SQLSTATE> <message>`. When Postgres terminates a session mid-statement, pg rejects the statement
+and then emits "Connection terminated unexpectedly" on the client; with no listener that emit exited
+the process (reproduced with `pg_terminate_backend` on 2026-10-06). The listener is `on`, not
+`once`, because pg emits twice when no statement is running. `tests/held-client-errors.test.mts`
+drives every checkout and terminates real sessions mid-statement (with `BREADTH_TEST_DATABASE_URL`).
+
 - `GET /candles` (`venue`, `symbol`, `interval`, `limit`, `endTime`, `startTime`, `refreshTail`):
   oldest-first `[ms,o,h,l,c,v]` tuples (the `/api/stocks` shape) plus `X-Market-Data-Source`,
   `X-Market-Data-Refresh: not-requested|fresh|degraded` (a closed cross-deploy set, see Refresh
@@ -409,6 +425,12 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   file is replayable.
 
 ## Known gaps and open items
+
+- data-quality's own `db.connect()` checkouts have no `'error'` listener while they are held:
+  the `persistAuditedCandles` transaction (`candle-audit.ts`) and the advisory-lock session in
+  `syncGitHubIssues` (`github-issues.ts`). A session terminated while one is held exits data-quality the way market-data
+  exited before `logHeldClientErrors`. Its writes through `upsertCandlesDetailed` are covered. Open
+  in todo.md.
 
 - History fills run in the request path: `prioritizeActiveSeries`
   (`services/data-quality/src/db.ts`) promotes only `mode = 'tail'` jobs, so a cold `/api/stocks`

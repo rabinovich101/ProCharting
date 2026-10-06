@@ -1694,6 +1694,8 @@ test(
                     }
                     return result;
                   },
+                  on: client.on.bind(client),
+                  off: client.off.bind(client),
                   release: (discard?: boolean) => client.release(discard),
                 };
               },

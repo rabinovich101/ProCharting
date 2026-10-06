@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { config } from './config.ts';
-import { createDb, type Db } from './db.ts';
+import { createDb, logHeldClientErrors, logIdleClientErrors, type Db } from './db.ts';
 import { INTERVAL_MS } from './intervals.ts';
 import {
   isVenue,
@@ -356,11 +356,12 @@ const selectWeekdayMidnightRows = async (
 };
 
 /** Replace exactly the planned rows, each only while it still holds the proven stored tuple. */
-const replaceEveningDailyRows = async (
+export const replaceEveningDailyRows = async (
   db: Db,
   verdicts: readonly Extract<EveningDailyVerdict, { action: 'replace' }>[],
 ): Promise<number> => {
   const client = await db.connect();
+  const stopLoggingClientErrors = logHeldClientErrors(client);
   let discardClient = false;
   try {
     await client.query('begin');
@@ -404,6 +405,7 @@ const replaceEveningDailyRows = async (
     }
     throw error;
   } finally {
+    stopLoggingClientErrors();
     client.release(discardClient);
   }
 };
@@ -413,6 +415,7 @@ const main = async (): Promise<void> => {
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required.');
 
   const db = createDb(config.databaseUrl, 2);
+  logIdleClientErrors(db);
   try {
     const planned: Extract<EveningDailyVerdict, { action: 'replace' }>[] = [];
     let scanned = 0;

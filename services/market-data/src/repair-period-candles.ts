@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { config } from './config.ts';
-import { createDb, upsertCandlesDetailed, type Db } from './db.ts';
+import { createDb, logIdleClientErrors, upsertCandlesDetailed, type Db } from './db.ts';
 import { canonicalPeriodOpen, INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import { fetchStockCandlesForPersistence } from './upstream/stocks.ts';
 import { isVenue, venueAllowsNonPositivePrices, type Venue } from './types.ts';
@@ -205,6 +205,7 @@ const main = async (): Promise<void> => {
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required.');
 
   const db = createDb(config.databaseUrl, 2);
+  logIdleClientErrors(db);
   try {
     const keys = await selectPeriodRepairKeys(db, options.limit);
     console.log(`[repair-period] ${keys.length} pending period(s) queued.`);

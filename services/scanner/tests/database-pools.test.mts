@@ -75,6 +75,94 @@ test('API-only replicas give requests the whole budget except the health connect
   await pools.close();
 });
 
+// pg-pool's idleListener discards a client that fails while idle, then calls
+// `pool.emit('error', error, client)`. With no listener Node throws, as at 05:00:04 UTC on 2026-10-06.
+test('an idle client error on any scanner pool is logged instead of thrown', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  for (const workersEnabled of [true, false]) {
+    const pools = createScannerDatabasePools('postgresql://localhost/unused', 4, workersEnabled);
+    try {
+      for (const pool of new Set([pools.health, pools.api, pools.background])) {
+        assert.equal(pool.listenerCount('error'), 1);
+        const client = new pg.Client();
+        const error = Object.assign(
+          new Error('terminating connection due to administrator command'),
+          { code: '57P01', client },
+        );
+        assert.doesNotThrow(() => pool.emit('error', error, client));
+      }
+    } finally {
+      await pools.close();
+    }
+  }
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    Array(5).fill([
+      '[scanner] idle database client failed:',
+      '57P01',
+      'terminating connection due to administrator command',
+    ]),
+  );
+});
+
+test(
+  'PostgreSQL terminating every scanner session leaves the process serving',
+  { skip: !databaseUrl, timeout: 30_000 },
+  async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const sessionUrl = new URL(databaseUrl!);
+    sessionUrl.searchParams.set('application_name', 'scanner-pool-error-test');
+    const observer = new pg.Client({ connectionString: databaseUrl });
+    const pools = createScannerDatabasePools(sessionUrl.toString(), 4, true);
+    let leading!: () => void;
+    const leadershipStarted = new Promise<void>((resolve) => (leading = resolve));
+    const leader = new ScannerWorkerLeader({
+      connect: () => pools.background.connect(),
+      lockKeys: [0x54455354, 0x4b494c4c],
+      // Keep the lock session idle: the case where pg emits 'error' twice on the checked-out client.
+      heartbeatIntervalMs: 60_000,
+      onLeadershipStart: () => leading(),
+      onLeadershipEnd: () => {},
+    });
+    await observer.connect();
+    const running = leader.start();
+    try {
+      await leadershipStarted;
+      await pools.health.query('select 1');
+      await pools.api.query('select 1');
+      await pools.background.query('select 1');
+      const killed = await observer.query(
+        `select count(*) filter (where pg_terminate_backend(pid))::int as total
+           from pg_stat_activity where application_name = 'scanner-pool-error-test'`,
+      );
+      assert.equal(
+        killed.rows[0].total,
+        4,
+        'one idle health, one idle API, one idle background, one lock session',
+      );
+
+      await assert.rejects(running, /terminating connection due to administrator command/);
+      const poolErrors = () =>
+        logged.mock.calls.filter(
+          (call) => call.arguments[0] === '[scanner] idle database client failed:',
+        );
+      for (let attempt = 0; poolErrors().length < 3; attempt += 1) {
+        assert.ok(attempt < 100, 'every idle pool client should report its termination');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.ok(poolErrors().some((call) => call.arguments[1] === '57P01'));
+      assert.equal((await pools.health.query('select 1 as value')).rows[0].value, 1);
+      assert.equal((await pools.api.query('select 1 as value')).rows[0].value, 1);
+      assert.equal((await pools.background.query('select 1 as value')).rows[0].value, 1);
+    } finally {
+      await leader.stop().catch(() => {});
+      await running.catch(() => {});
+      await pools.close();
+      await observer.end();
+    }
+  },
+);
+
 test('worker configurations reject a budget that cannot serve leadership, work, and requests', () => {
   for (const maximum of [1, 2, 3]) {
     assert.throws(

@@ -5,11 +5,13 @@ import {
   claimFetchWindow,
   clearSeriesUnavailable,
   completeFetchWindowClaim,
+  createDb,
   findRecentEmptyWindowCoveringEnd,
   getIngestionState,
   healthCheck,
   isFetchWindowClaimHeld,
   logFetchWindow,
+  logIdleClientErrors,
   releaseFetchWindowClaim,
   selectBestCoveredCandleTime,
   selectBounds,
@@ -63,6 +65,36 @@ const upsertSqlAllowsSourceReplacement = (
     sourceRankFromUpsertSql(sql, 'existing', stored)
   );
 };
+
+// pg-pool's idleListener discards a client that fails while idle, then calls
+// `pool.emit('error', error, client)`. With no listener Node throws and the process exits.
+test('an idle client error on the market-data pool is logged instead of thrown', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const db = createDb('postgresql://localhost/unused', 1);
+  logIdleClientErrors(db);
+  try {
+    const client = {};
+    const error = Object.assign(new Error('terminating connection due to administrator command'), {
+      code: '57P01',
+      client,
+    });
+    assert.doesNotThrow(() => db.emit('error', error, client));
+    assert.doesNotThrow(() => db.emit('error', new Error('Connection terminated unexpectedly'), client));
+  } finally {
+    await db.end();
+  }
+  assert.deepEqual(
+    logged.mock.calls.map((call) => call.arguments),
+    [
+      [
+        '[market-data] idle database client failed:',
+        '57P01',
+        'terminating connection due to administrator command',
+      ],
+      ['[market-data] idle database client failed:', 'Error', 'Connection terminated unexpectedly'],
+    ],
+  );
+});
 
 test('bounded range reads select the newest limit oldest-first without restricting durable reads', async () => {
   const stored = Array.from({ length: 5_001 }, (_, index) => ({
@@ -313,6 +345,8 @@ test('weekly key movement is serialized and committed as one transaction', async
       calls.push({ text, values });
       return { rowCount: text.includes('insert into public.market_candles') ? 1 : 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: (error?: Error | boolean) => {
       releasedWith = error;
     },
@@ -382,6 +416,8 @@ test('a rejected forming-period snapshot cannot delete or overwrite the stored p
         ? { rowCount: 1, rows: [{ ordinality: 1 }] }
         : { rowCount: 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: () => undefined,
   };
   const db = { connect: async () => client } as unknown as Db;
@@ -416,6 +452,8 @@ test('period snapshot rejection filters delete and insert arrays by ordinality',
       }
       return { rowCount: text.includes('insert into public.market_candles') ? 1 : 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: () => undefined,
   };
   const db = { connect: async () => client } as unknown as Db;
@@ -456,6 +494,8 @@ test('a failed weekly replacement rolls back instead of losing the prior period'
       if (text.includes('insert into public.market_candles')) throw new Error('unique violation');
       return { rowCount: 0, rows: [] };
     },
+    on: () => {},
+    off: () => {},
     release: (error?: Error | boolean) => {
       releasedWith = error;
     },

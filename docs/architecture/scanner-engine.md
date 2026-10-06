@@ -49,6 +49,13 @@ No user request waits on a third party; TradingView is called only from leader-o
   killed leader's backend exits about 2 s after its socket dies, even mid-statement, and a killed
   waiter leaves the queue; a refused setting logs a warning and keeps leadership
   (`tests/database-pools.test.mts`, which needs `SCANNER_API_POOL_TEST_DATABASE_URL`).
+- Every pool (`health`, `api`, `background`) has an `'error'` listener (`db.ts` `createDb`) that
+  logs `[scanner] idle database client failed: <SQLSTATE> <message>`. pg-pool has already discarded
+  the client, and the next query opens a new one. Without the listener Node throws the re-emitted error
+  and the process exits, as at 05:00:04 UTC on 2026-10-06 (57P01). The lock client's listener is
+  `on`, not `once`: when Postgres terminates the idle lock session, pg emits the FATAL message and
+  then "Connection terminated unexpectedly", and pg-pool removes its own listener at checkout. The
+  same test file terminates every scanner session in a real Postgres.
 - `services/scanner/docker-compose.yml`: `start_period: 90s` must cover startup, because
   `docker compose up --wait` treats the first `unhealthy` as terminal (deploy and rollback fail
   alike). No `stop_grace_period`: Docker SIGKILLs after 10 s, before the 20 s shutdown budget.
@@ -63,9 +70,6 @@ Known gaps (todo.md, "Scanner: performance and production checks"):
   (see "Admission and abandoned scans"). The statements that held both connections from 05:06 to
   05:38 UTC on 2026-10-06 are not named yet; the `pg_stat_statements` query in
   [deploy-and-infra.md](deploy-and-infra.md#vm-102-daily-reboot) names them.
-- Neither pool has an `'error'` listener (`db.ts` `createDb`). An idle client terminated by
-  Postgres (57P01) is re-emitted on the Pool and crashes the process. Seen at 05:00:04 UTC on
-  2026-10-06, during shutdown.
 
 The activation sweep
 (`enqueueStaleSeries`, on the lock session) takes 25-60 minutes and inserts nothing, and `stop()`
