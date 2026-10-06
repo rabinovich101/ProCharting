@@ -45,6 +45,8 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-style-session-volume-profile`: paint one volume-by-price histogram per session in
   place of the price series, borrow an hourly source series when the pane is coarser than
   `1h`, and degrade to candles above `1D` without losing the selection.
+- `chart-sr-sources`: S/R Vol and SNR load the full daily history, including the empty page before
+  a 1970 inception, and draw their levels. See [S/R Vol and SNR](#sr-vol-and-snr).
 - `chart-vwap`: TradingView's VWAP study: anchor periods including Earnings, Dividends and
   Splits from `/api/stocks/events`, source, offset, three bands, calculation timeframe, Hide on
   1D or Above, persisted Style rows, and several VWAPs per chart. See [VWAP](#vwap).
@@ -200,6 +202,37 @@ frames are in `design/qa/2026-09-26-vwap/`.
   - The VWAP entry in the `signed-out-auth.spec.ts` settings audit runs after "adds every
     built-in indicator", which was failing before it reached VWAP when this map was written.
     Check that test's state before reading its result as VWAP evidence.
+
+## S/R Vol and SNR
+
+`chart-sr-sources`: S/R Vol (`sr-volume`) and SNR (`sr-multi-timeframe`) draw from one daily
+history that `features/chart/services/support-resistance-history.ts` pages back to inception
+through `/api/stocks?interval=1d&endTime=…` (detail:
+[support-resistance.md](../../../../docs/architecture/support-resistance.md#shared-daily-source)).
+A failed page drops the whole history and the legend shows only the title and inputs.
+
+- **Run:**
+  - `rtk proxy npm --prefix services/market-data test`: `GET /candles answers the page before a
+    1970 inception with an empty 200, and logs every rejection` pins IBM's last 1d, 1w and 1M
+    page (`endTime` 138599999 and 17999999). CI runs it in the `market-data` job.
+  - `rtk pnpm --dir app/procharts run test:health`: `tests/lake-candles-failure-logging.test.mts`
+    (the `lake_candles_failed` line, its throttle, and that its fields survive redaction).
+  - `rtk pnpm --dir app/procharts run test:stock-route` (the app accepts `endTime=138599999`; CI
+    runs it in `admin-security`) and `test:snr` (the loader, not in CI).
+- **Drive:** `/?symbol=STOCK:IBM` → `Indicators, N active` → search `S/R Vol` → the
+  `menuitemcheckbox` named `Support & Resistance (Volume) … S/R Vol`. The legend row is
+  `.indicator-legend-row` with text `S/R Vol`.
+- **States to require:** on IBM 1D the legend reads `S/R Vol 300 10 0.5%` followed by zone prices,
+  and the last history request is `endTime=138599999` answered 200 `[]`. With no zone prices,
+  check that request first.
+- **Mocks and limits:** `snr-multi-timeframe.spec.ts` mocks `/api/binance` with 2026 bars, so no
+  spec reaches a pre-1970 page, and a mocked `/api/stocks` cannot show the app and lake disagreeing.
+  For a real stock chart, point `MARKET_DATA_URL` at a stand-in that answers `GET /candles` from
+  production's `/api/stocks` (see Gotchas). The 2026-10-06 run used a stand-in that applied either
+  the old 10-digit rule or the fixed rule, so one spec showed the before and after.
+- **Logs:** a lake rejection is in the health API as `service=app&query=lake_candles_failed`, with
+  `symbol`, `endTime`, `upstreamStatus` and `lakeError`. The lake's own line (`→ 400`) has its query
+  redacted in the archive; `docker logs market-data-market-data-1` over `ssh procharts` keeps it.
 
 ## Market breadth
 

@@ -66,7 +66,9 @@ cannot abort another's call. Failures are never cached (Bybit errors arrive in H
 `app/api/stocks/route.ts` with `lib/stock-candle-snapshot-cache.ts`. The lake client
 (`lib/market-data.ts`), enabled only when `MARKET_DATA_URL` is set, returns `null` on any error or
 timeout (`MARKET_DATA_TIMEOUT_MS`, default 14 s) and reads a missing refresh header as degraded;
-venue routing: [market-data-lake.md](market-data-lake.md#app-integration).
+venue routing: [market-data-lake.md](market-data-lake.md#app-integration). Every `null` from a
+candle read is logged as `lake_candles_failed`; see
+[observability.md](observability.md#application-and-client-instrumentation).
 
 - Only parsed lake output enters the bounded L1/Redis envelope (7 days); stock-route tails reach
   Redis only through it, and the lake service has no Redis client. Redis calls have a 250 ms

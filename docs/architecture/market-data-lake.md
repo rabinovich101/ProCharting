@@ -56,7 +56,14 @@ drives every checkout and terminates real sessions mid-statement (with `BREADTH_
 - `GET /candles` (`venue`, `symbol`, `interval`, `limit`, `endTime`, `startTime`, `refreshTail`):
   oldest-first `[ms,o,h,l,c,v]` tuples (the `/api/stocks` shape) plus `X-Market-Data-Source`,
   `X-Market-Data-Refresh: not-requested|fresh|degraded` (a closed cross-deploy set, see Refresh
-  verdicts), `x-market-data-tail-state`, `x-market-data-bars`.
+  verdicts), `x-market-data-tail-state`, `x-market-data-bars`. `endTime` and `startTime` take any
+  positive safe integer, the same rule as the app's `/api/stocks`. A time before the stored history
+  answers 200 `[]`, which ends the app's history pagers. `POST /candles/batch` and `/breadth` keep
+  their 10-16 digit rule; their callers send times near now.
+- Every request gets one access-log line, `[market-data] GET /candles?... → 400 (1ms)`. The
+  listener is registered before routing; in a `finally` it missed every response that finished
+  without awaiting, which was every validation 400. The collector redacts the query string, so the
+  full URL is only in `docker logs`.
 - `POST /ingest` for external producers: an invalid batch gets 400, a nonempty ingest clears a
   stale unsupported marker, and ingested extrema never move the certified resumable anchor.
 - `POST /candles/batch/v2` (at most 200 symbols, 500 bars, 50,000 symbol x bar rows; a settlement
