@@ -2028,6 +2028,10 @@ runs, prove it fails on the old code, and update the docs. Remove the matching O
 - `test:redis-cache` (`node --experimental-strip-types --test`) runs after
   `test:distributed-admission` in `npm test`. The admin-security CI job's fixed list does not run
   it; that was not part of the ask.
+- Full `npm test` in `app/procharts`: 74 scripts, exit 0, `test:redis-cache` 6/6 inside the chain.
+  It needs the root `pnpm install` and `npm ci` in `services/scanner` too: without the latter,
+  `test:scanner-trendlines` fails on `Cannot find package 'pg'` and the chain stops before
+  `test:redis-cache`.
 - Also passed: `tsc --noEmit`, and `test:stock-route`, `test:stock-events`, `test:stock-snapshots`,
   `test:distributed-admission`, `test:admin-login-rate-limit`, `test:asset-details`,
   `test:symbol-search-route` and `test:market-breadth`. ESLint is clean on `lib/redis-cache.ts`
