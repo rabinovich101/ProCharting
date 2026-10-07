@@ -168,10 +168,13 @@ test('frozen COST weekly draws the support the 2026-09-21 low turned on beside b
   const supports = calculateAutomaticTrendLines(candles, reportedOptions).filter(
     (line) => line.kind === 'support',
   );
-  const current = supports.map((line) => Number(line.values.at(-1)!.toFixed(2)));
+  const currentValue = (line: AutomaticTrendLine) =>
+    Number((line.values.at(-1) ?? Number.NaN).toFixed(2));
+  const current = supports.map(currentValue);
   for (const expected of [939.84, 914.31, 874.26])
     assert.ok(current.includes(expected), `support ${expected}: ${current.join(', ')}`);
-  const reported = supports.find((line) => Number(line.values.at(-1)!.toFixed(2)) === 874.26)!;
+  const reported = supports.find((line) => currentValue(line) === 874.26);
+  assert.ok(reported, current.join(', '));
   assert.deepEqual(
     reported.anchorIndices.map((index) => isoDate(candles, index)),
     ['2024-08-05', '2025-12-15'],
