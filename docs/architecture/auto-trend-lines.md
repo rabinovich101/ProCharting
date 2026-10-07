@@ -84,6 +84,17 @@ The `auto-trend-lines` chart study, its shared detector, and the scanner's Auto 
   keep confirmed clusters only. A live member represents its family only with at least the seed's
   touches (the preference never crosses families), so a currently touched minor fit cannot displace
   a longer structure.
+- Forming contact: a contact needs `contactBars = max(2, ceil(pivotBars / 2))` candles after it,
+  so a swing that price has already turned on is otherwise invisible for that long. The extreme of
+  those candles counts as one more touch for strict pairs once 2 candles follow it (the last may
+  still be forming, as for every pivot) without reaching past it, it is within the contact
+  tolerance, and the last close is clear of the line by more than that tolerance. It yields to a
+  live visit and stays out of `touchIndices`. At pivot strength 2-4 it never applies. Lines
+  typically appear `contactBars - 2` candles before their swing confirms. When a later candle takes
+  the swing out, or the last close falls back inside the tolerance, the line loses the touch and
+  disappears instead of turning broken; a line already broken before the swing is rejected a couple
+  of candles sooner. Measured in `docs/benchmarks/auto-trend-forming-contact-2026-10-07/`. A
+  one-candle version failed three ON consensus tests.
 - Broken lines: a break after the last touch keeps the line, flagged `broken` with `breakIndex`, for
   `4 * pivotBars` bars past the break in force; recovery clears it. A break at or before the last
   touch rejects the fit. A broken line must pass the recovered-break share over its life before the
@@ -99,10 +110,21 @@ The `auto-trend-lines` chart study, its shared detector, and the scanner's Auto 
 - Ranking: candle-edge contacts, then quality, then deterministic geometry; one representative per
   family, and established full-strength families get display slots first. Consolidation may let the
   extreme move-origin fit replace a comparable nearby one; merging frees slots, never refills.
+  The cap is applied before that merge, so a merged member uses up a slot and `maxLinesPerSide` 3
+  can draw 2 while a valid fourth line waits (COST weekly: one more slot shows it).
+- Known gap, family merging: `duplicate()`'s geometry vote (7 of 9 samples within each sample's
+  ATR) passes for two lines that share an anchor and cross there, because the samples straddle the
+  crossing, and `eligible` chaining extends the family. Projected on COST weekly by appending flat
+  synthetic weeks: the 874.26 line (slope 0.72 per bar) is absorbed about three weeks out by a
+  steeper live member (1.65) through the same 2025-12-15 low. A plain rotation guard changed the
+  line set on about 40% of corpus charts and failed two ON consensus tests, so it needs its own
+  design.
 - Tests on frozen fixtures (`docs/benchmarks/auto-trend-generalization-2026-09-12/fixtures/`):
   `tests/automatic-trend-consensus.test.mts`, `tests/automatic-trend-origin.test.mts` (the recovered
   weekly case aggregates daily bars; the weekly fixture ends before the recovery),
-  `tests/automatic-trend-channel-rails.test.mts`. `tests/e2e/auto-trend-lines.spec.ts` matches the
+  `tests/automatic-trend-channel-rails.test.mts`, `tests/automatic-trend-forming-contact.test.mts`
+  (its own fixture folder), all in `test:indicators`, which CI runs since 2026-10-07.
+  `tests/e2e/auto-trend-lines.spec.ts` matches the
   line start to the Pivot Points High Low label on daily and weekly charts and switches ON between
   them. `docs/benchmarks/auto-trend-consensus-2026-09-12/` and the generalization folder are
   regressions and diagnostics, not claims of discretionary-line parity or point-in-time backtests.

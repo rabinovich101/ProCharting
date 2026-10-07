@@ -751,6 +751,15 @@ needs production access or a live session to confirm.
 - [ ] Optionally re-run scripts/benchmarks/auto-trend-generalization.mts to review the 12-ATR
   detachment rule (scanner-core indicators.ts:1763) that drops sparse supports. Source: Auto TL
   generalization — WDC daily and weekly (2026-09-12), old log L8034.
+- [ ] Auto TL family merging swallows crossing lines: `duplicate()`'s geometry vote passes for two
+  lines that share an anchor and cross there, and `eligible` chaining extends the family. Projected
+  with flat synthetic weeks, the COST weekly 874.26 line is absorbed about three weeks out by a
+  steeper live member through the same low. A plain rotation guard changed about 40% of corpus
+  charts and failed two ON consensus tests; needs its own design and visual review. Source: Auto TL: count a swing price already turned on (2026-10-07), below.
+- [ ] Auto TL with a long lookback: a line extended decades back can take a coincidental old contact
+  (COST weekly, about $40 in 2004) as its first touch and be rejected as broken there; trim contacts
+  before the last break ahead of the first anchor. Seen at pivot 4 or tolerance 1.0 on COST.
+  Source: Auto TL: count a swing price already turned on (2026-10-07), below.
 - [ ] Add the Session Volume Profile pre/post-market sub-session modes; only "All" exists. Source:
   2026-09-22 — Session volume profile chart type, old log L12351.
 - [ ] Store pane viewport state as (rightOffset, barSpacing) so resizes and saved layouts keep
@@ -2520,3 +2529,57 @@ verify in the real app.
   stays invisible; out of scope.
 - Cleanup: throwaway spec, `test-results/`, `.next-e2e/`, `.next-verification/` removed;
   `tsconfig.json` restored; stand-in lake stopped; screenshots deleted after review.
+
+# Auto TL: count a swing price already turned on (2026-10-07)
+
+Reported: COST 1W at 8 / 15000 / 3 / 3 / 0 / 15000 / 0.4 drew 939.84 and 914.31 but not the
+hand-drawn support through the lows of 2024-08-05, 2025-12-15 and 2026-09-21. The owner chose the
+forming-contact change (A) and sets Lines per side to 4 on the chart; refilling merged slots (B),
+the family-merge guard (D) and the old-history trim (C) were not taken.
+
+## Plan
+
+- [x] Reproduce from the paged history the pane holds (2,101 weekly bars); match the legend 1.02K /
+  939.84 / 914.31 exactly.
+- [x] Trace the rejection: the pair is built and fails `minTouches` with 2 clusters; with 3 touches it
+  still loses the third slot to a merged near-copy of the 939.84 line.
+- [x] Prototype and sweep variants on 122 frozen fixtures x 27 cutoffs x 2 settings; read-only
+  reviews of the prototype and of the final diff.
+- [x] Implement the forming contact in `calculateAutomaticTrendLines`.
+- [x] Unit tests (synthetic + frozen COST fixture), e2e case, `test:indicators` in CI.
+- [x] Architecture doc, benchmark README, verification feature map, open items.
+- [x] Verify: all suites, real chart via Playwright with DevTools errors.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: a contact needs `max(2, ceil(pivotBars / 2))` = 4 candles after it; the 2026-09-21 low had
+  2 (the second still in progress). The live-visit rule only counts a last candle still on the line
+  (last low was 40.49 above it, band 7.89). So a swing price has already bounced from is invisible
+  for `contactBars - 1` candles: 3 at pivot strength 8, 2 at the default 5.
+- Change (`packages/scanner-core/src/indicators.ts`): the extreme of those last candles counts as
+  one more touch for strict pairs when 2 candles follow it (the last may still be forming) without
+  reaching past it, it is within the contact tolerance, the last close is clear of the line by more
+  than that tolerance, and no live visit was added. It is left out of `touchIndices`. New constant
+  `AUTO_TRENDLINE_FORMING_CONTACT_BARS = 2`.
+- COST result: Lines per side 4 draws 939.84, 874.26 (the reported line, anchored 2024-08-05 and
+  2025-12-15, third touch 2026-09-21) and 914.31. At 3 per side it draws 939.84 and 874.26, because
+  a fit consolidation merges into 939.84 still uses a slot (the no-refill rule the ON tests pin).
+- Corpus (reported settings / defaults): 67 / 96 lines shown before baseline, mean lead 2.3 / 1.5
+  bars; 15 / 11 short-lived lines baseline never shows; 108 / 97 baseline lines missing at a
+  cutoff, none still missing 2 cutoffs later while baseline keeps them; 7 / 6 of 122 final line
+  sets change (definitions in the benchmark README). The repo code matches the reviewed prototype on 6,587 of
+  6,588 snapshots (MCD 1W at defaults differs: the live visit takes precedence). A one-candle
+  version failed three ON consensus tests.
+- Tests: `test:indicators` 117,969 checks + 53 node tests. 9 are new: 4 fail on the old code; 5
+  guard cases pass on both, and each of 7 rule removals (later candle, close clearance, strict left
+  side, live precedence, residual, strict pairs only, one candle) fails at least one of them; `test:scanner-trendlines` 19/19, `test:scanner-levels`, `test:scanner` 57/57,
+  services/scanner 469 pass / 16 skipped (Postgres); app `tsc --noEmit` and scanner build clean.
+- CI did not run `test:indicators`; it now runs in the admin-security app step (about 2 s).
+- E2E `auto-trend-lines.spec.ts`: 8/9. The new COST case passes (legend `1.02K 939.84 874.26
+  914.31`, strokes 1 red + 3 green, no console/CDP/HTTP errors; screenshot checked, then removed).
+  "ON keeps one rising support" fails as on main since 2026-09-26 (Open item); the detector output
+  on both ON fixtures is identical before and after this change.
+- Scanner: the same detector feeds its trend-line columns, which refresh as candles arrive; no
+  version bump, as with the five detector fixes of 2026-09-12..14.
+- Not done: B, C, D (C and D added to Open items).

@@ -389,6 +389,74 @@ test('AAOI daily keeps its consensus support, the short resistance, and the chan
   expect(errors).toEqual([]);
 });
 
+test('COST weekly draws the support the 2026-09-21 low turned on beside both existing supports', async ({
+  page,
+}, testInfo) => {
+  const devtools = await page.context().newCDPSession(page);
+  const exceptions: string[] = [];
+  devtools.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
+    exceptions.push(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  });
+  await devtools.send('Runtime.enable');
+  const { errors } = await installMocks(page);
+  const fixture = await installStockFixture(
+    page,
+    'auto-trend-forming-contact-2026-10-07/fixtures/COST-1w.json',
+  );
+  await page.goto('/?symbol=STOCK%3ACOST');
+  await page.getByRole('button', { name: 'Watchlist, details, and news', exact: true }).click();
+  await page.getByRole('button', { name: 'Timeframe', exact: true }).click();
+  await page.locator('#timeframe-menu [data-menu-value="1w"]').click();
+  const canvas = page.locator('canvas.chart-canvas');
+  await expect(canvas).toHaveAttribute('aria-label', 'COST 1w chart pane 1');
+  await page.getByRole('button', { name: 'Indicators, 2 active', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Indicators, metrics, and strategies' });
+  await picker.getByRole('searchbox', { name: 'Search indicators' }).fill('Auto Trend Lines');
+  await picker.getByRole('menuitemcheckbox', { name: /^Auto Trend Lines/ }).click();
+  await picker.getByRole('button', { name: 'Close indicators' }).click();
+
+  // The reported settings, with the one extra slot a merged duplicate of the 939.84 support uses.
+  const settings = await openSettings(page);
+  await settings.getByLabel('Pivot strength', { exact: true }).fill('8');
+  await settings.getByLabel('Lookback bars', { exact: true }).fill('15000');
+  await settings.getByLabel('Lines per side', { exact: true }).fill('4');
+  await settings.getByLabel('Maximum line length', { exact: true }).fill('15000');
+  await settings.getByLabel('ATR tolerance', { exact: true }).fill('0.4');
+  await settings.getByRole('button', { name: 'Ok', exact: true }).click();
+  await page.mouse.move(0, 0);
+  await expect
+    .poll(async () =>
+      Number(
+        await page
+          .locator('.instrument-legend-field')
+          .filter({ has: page.getByText('C', { exact: true }) })
+          .locator('em')
+          .textContent(),
+      ),
+    )
+    .toBeCloseTo(fixture.bars.at(-1)?.[4] ?? Number.NaN, 2);
+
+  // 874.26 runs through the 2024-08-05 and 2025-12-15 lows and counts the low two weeks before
+  // the last bar, which a confirmed contact would not reach for two more weeks.
+  await expect(legendRow(page).locator('.indicator-legend-value')).toHaveText([
+    '1.02K',
+    '939.84',
+    '874.26',
+    '914.31',
+  ]);
+  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#f23645":1,"#089981":3}');
+  const supports = (await paintedTrendPaths(page)).filter((path) => path.color === '#089981');
+  for (const support of supports) expect(support.endY).toBeLessThan(support.startY);
+  await page.screenshot({ path: 'test-results/auto-trend-lines/cost-weekly-forming-contact.png' });
+  await testInfo.attach('cost-trend-devtools', {
+    body: JSON.stringify({ exceptions, errors }),
+    contentType: 'application/json',
+  });
+  await devtools.detach();
+  expect(exceptions).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 type PaintedTrendPath = {
   color: string;
   /** No trend line is dashed; the recorder keys a dashed stroke apart so one cannot pass unseen. */

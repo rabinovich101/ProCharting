@@ -41,7 +41,7 @@
     "test:health": "node --experimental-strip-types --test tests/health-snapshot.test.mts tests/health-tokens.test.mts tests/health-mcp.test.mts tests/telemetry.test.mts tests/telemetry-ingress.test.mts tests/scanner-failure-logging.test.mts tests/lake-candles-failure-logging.test.mts tests/server-error-diagnostics.test.mts tests/health-api-access.test.mts",
     "test:ready": "npx -y tsx --test tests/ready-route.test.mts",
     "test:release-contract": "npx -y tsx --test tests/release-contract.test.mts",
-    "test:indicators": "npx -y tsx tests/indicators.test.mts && node --experimental-strip-types --test tests/automatic-trend-consensus.test.mts tests/automatic-trend-origin.test.mts tests/automatic-trend-channel-rails.test.mts",
+    "test:indicators": "npx -y tsx tests/indicators.test.mts && node --experimental-strip-types --test tests/automatic-trend-consensus.test.mts tests/automatic-trend-origin.test.mts tests/automatic-trend-channel-rails.test.mts tests/automatic-trend-forming-contact.test.mts",
     "test:vwap": "node --experimental-strip-types --test tests/vwap-tradingview.test.mts && npx -y tsx --test tests/chart-vwap-event-dates.test.mts",
     "test:stock-events": "node --experimental-strip-types --test tests/stock-events.test.mts",
     "test:scanner-vwap": "npx -y tsx --test tests/scanner-vwap.test.mts",
