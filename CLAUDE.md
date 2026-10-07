@@ -1,6 +1,6 @@
 plan, architecture structure base on this repo: https://github.com/alan2207/bulletproof-react
 Create a Checklist: The plan must contain a list of todo items that can be checked off as they are completed for each agent new todo list.
-write the code base om this skill: vercel-react-best-practices(for Next js)
+write the code base om this skill: vercel-react-best-practices(for Next js) also folw the roles docs/ai-dev-os.
 use this skill for naming class, types, interfaces, functions, veribles softaworks/agent-toolkit@naming-analyzer
 use .agents/skills/verify-procharting/SKILL.md to verify changes affecting app behavior.
 coding rules: docs/guidelines.md it lists which files under docs/ai-dev-os are in force and which sections do not apply. Do not apply anything else from that submodule.
