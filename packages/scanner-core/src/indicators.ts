@@ -1821,6 +1821,13 @@ const AUTO_TRENDLINE_BROKEN_AGE_PIVOTS = 4;
  * anything. Requiring it well inside keeps the rule to price that is genuinely on the line.
  */
 const AUTO_TRENDLINE_LIVE_VISIT_BAND = 0.5;
+/**
+ * Candles that must follow a swing still forming at the right edge before it counts as a contact;
+ * the last of them may itself still be forming, as it is for every pivot. The next candle takes
+ * out a one-candle turn often enough that counting it drew lines which vanished a bar later; two
+ * is the shortest turn that mostly holds.
+ */
+const AUTO_TRENDLINE_FORMING_CONTACT_BARS = 2;
 
 const medianNumber = (values: number[]): number => {
   if (values.length === 0) return 0;
@@ -2012,6 +2019,38 @@ export const calculateAutomaticTrendLines = (
     resistance: contacts.highs.filter((contact) => contact.index >= lookbackStart),
     support: contacts.lows.filter((contact) => contact.index >= lookbackStart),
   };
+  // A contact needs `contactBars` candles after it, so the newest swing stays invisible for that
+  // long even once price has visibly turned on the line -- a gap the live visit below does not
+  // cover, because price has already left. The swing counts when it is a contact on its left side
+  // (the same strict comparison as the pivots) and nothing since has reached past it.
+  const findFormingContact = (
+    kind: AutomaticTrendLineKind,
+  ): { index: number; price: number } | null => {
+    const candleEdge = (candle: Candle): number => (kind === 'support' ? candle.low : candle.high);
+    const beyond = (price: number, reference: number): boolean =>
+      kind === 'support' ? price < reference : price > reference;
+    for (
+      let index = lastIndex - AUTO_TRENDLINE_FORMING_CONTACT_BARS;
+      index > lastIndex - contactBars && index >= Math.max(contactBars, lookbackStart);
+      index -= 1
+    ) {
+      const price = candleEdge(candles[index]);
+      let forming = true;
+      for (let offset = 1; offset <= contactBars && forming; offset += 1)
+        if (!beyond(price, candleEdge(candles[index - offset]))) forming = false;
+      for (let later = index + 1; later <= lastIndex && forming; later += 1)
+        if (beyond(candleEdge(candles[later]), price)) forming = false;
+      if (forming) return { index, price };
+    }
+    return null;
+  };
+  const formingContactByKind: Record<
+    AutomaticTrendLineKind,
+    { index: number; price: number } | null
+  > = {
+    resistance: findFormingContact('resistance'),
+    support: findFormingContact('support'),
+  };
 
   const shallowBars = Math.max(2, Math.floor(pivotBars / 2));
   const shallow = calculatePivotPointsHighLow(candles, shallowBars, shallowBars);
@@ -2155,6 +2194,37 @@ export const calculateAutomaticTrendLines = (
                 index: lastIndex,
                 residual: Math.abs(lastPenetration) / lastTolerance,
               },
+            });
+          }
+        }
+
+        // ...and the swing that price has already turned on, which a reader counts as a touch while
+        // its pivot is still a few candles from confirming. Strict pairs only: the shallow pass
+        // keeps the full confirmation delay on purpose. It yields to a live visit, and like one it
+        // is left out of `touchIndices`, so duplicate detection still compares confirmed swings.
+        const formingContact = formingContactByKind[kind];
+        if (
+          formingContact &&
+          !shallowPair &&
+          lastCluster &&
+          touchClusters.length === confirmedTouches &&
+          formingContact.index - lastCluster.endIndex > pivotBars + 1
+        ) {
+          const projected = intercept + slope * formingContact.index;
+          const residual =
+            Math.abs(formingContact.price - projected) /
+            toleranceAt(formingContact.index, projected);
+          // The last close (still moving while its candle forms) must be clear of the line, or
+          // nothing has turned on it yet.
+          const lastClearance =
+            kind === 'support'
+              ? candles[lastIndex].close - lastProjected
+              : lastProjected - candles[lastIndex].close;
+          if (residual <= 1 && lastClearance > lastTolerance) {
+            touchClusters.push({
+              endIndex: formingContact.index,
+              startIndex: formingContact.index,
+              representative: { index: formingContact.index, residual },
             });
           }
         }

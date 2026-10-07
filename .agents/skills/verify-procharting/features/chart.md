@@ -50,6 +50,9 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-vwap`: TradingView's VWAP study: anchor periods including Earnings, Dividends and
   Splits from `/api/stocks/events`, source, offset, three bands, calculation timeframe, Hide on
   1D or Above, persisted Style rows, and several VWAPs per chart. See [VWAP](#vwap).
+- `chart-auto-trend-lines`: the Auto Trend Lines study draws up to `Lines per side` support and
+  resistance lines; a swing two candles old that price has left already counts as a touch. See
+  [Auto Trend Lines](#auto-trend-lines).
 
 - `chart-market-breadth`: `INDEX:S5FI` and its 77 siblings (S&P 500/400/600/100, Nasdaq 100, Dow,
   Russell 1000/2000/3000 and all-US-stocks share above a 5-200 day SMA) are listed under Indices
@@ -242,6 +245,39 @@ A failed page drops the whole history and the legend shows only the title and in
 - **Logs:** a lake rejection is in the health API as `service=app&query=lake_candles_failed`, with
   `symbol`, `endTime`, `upstreamStatus` and `lakeError`. The lake's own line (`→ 400`) has its query
   redacted in the archive; `docker logs market-data-market-data-1` over `ssh procharts` keeps it.
+
+## Auto Trend Lines
+
+`chart-auto-trend-lines`: the detector is `calculateAutomaticTrendLines` in
+`packages/scanner-core/src/indicators.ts`, shared with the scanner; rules and known gaps are in
+`docs/architecture/auto-trend-lines.md`.
+
+- **Run:**
+  - `rtk pnpm --dir app/procharts run test:indicators`: indicator references plus the four
+    `tests/automatic-trend-*.test.mts` files on frozen fixtures under `docs/benchmarks/`. CI runs it.
+  - `rtk pnpm --dir app/procharts exec playwright test tests/e2e/auto-trend-lines.spec.ts --trace on`.
+    "ON keeps one rising support" was already failing on main when recorded on 2026-09-26 (legend
+    shows 2 values; Open item in `todo.md`). The detector output on the ON fixtures did not change
+    with the forming contact, so a red ON case alone is not a regression.
+- **Drive:** `Indicators, N active` → search `Auto Trend Lines` → the `menuitemcheckbox` whose
+  name starts `Auto Trend Lines`. Hover the legend row and click `Settings for Auto Trend Lines`;
+  the dialog is `Auto TL` with Pivot strength, Lookback bars, Minimum touches, Lines per side,
+  Minimum/Maximum line length and ATR tolerance.
+- **States to require:**
+  - COST weekly (`auto-trend-forming-contact-2026-10-07/fixtures/COST-1w.json`) at 8 / 15000 / 3
+    / 4 / 0 / 15000 / 0.4: legend `1.02K 939.84 874.26 914.31`, one red and three green strokes.
+    874.26 is the line through the 2024-08-05 and 2025-12-15 lows whose third touch is the
+    2026-09-21 low, two candles before the last bar.
+  - With Lines per side 3 the same chart draws only 939.84 and 874.26: a fit that consolidation
+    merges into the 939.84 line still uses a slot (`docs/architecture/auto-trend-lines.md`,
+    Ranking).
+- **Proof:** the spec records multi-vertex canvas strokes per colour in `data-e2e-trend-strokes`
+  and `data-e2e-trend-paths`, reads the legend values, and fails on console, CDP Runtime or HTTP
+  errors.
+- **Gotchas:**
+  - Indicators need a signed-in chart (`signInAsTestUser`).
+  - A headless repro must use the paged history the pane holds, not one `/api/stocks` page:
+    the lookback and several thresholds scale with the bar count.
 
 ## Market breadth
 

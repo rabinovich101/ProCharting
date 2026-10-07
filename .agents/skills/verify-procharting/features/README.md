@@ -22,6 +22,7 @@ not a claim that every ProCharting feature is covered.
 | [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control, symbol details widget | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, `stock-symbols.spec.ts`, account-sync suites |
 | [Details performance tiles](watchlists.md#details-performance-tiles) | Chart right panel details, `/?symbol=STOCK:...`, Price / Total switch | `symbol-performance.spec.ts`, `test:widgetbar-performance-format`, `test:asset-details` |
 | [Chart VWAP indicator](chart.md#vwap) | Indicators picker → VWAP, legend `Settings for VWAP`, `/?symbol=STOCK:...` for event anchors | `chart-vwap-settings.spec.ts`, `test:vwap`, `test:stock-events`, `test:snr` |
+| [Chart Auto Trend Lines](chart.md#auto-trend-lines) | Indicators picker → Auto Trend Lines, legend `Settings for Auto Trend Lines`, `/?symbol=STOCK:COST` on 1W | `auto-trend-lines.spec.ts`, `test:indicators` |
 | [Chart S/R Vol and SNR](chart.md#sr-vol-and-snr) | Indicators picker → S/R Vol or SNR, `/?symbol=STOCK:IBM` (history from 1970) | `services/market-data` `npm test`, `test:health`, `test:snr`, `test:stock-route` |
 | [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets, Strategies control | `scanner.spec.ts`, `scanner-proscript-signals.spec.ts` |
 | [Scanner Extended hours](scanner.md#extended-hours) | `/scanner` → Add filter → Extended hours · Stocks, or the Extended hours tab | `scanner-extended-hours.spec.ts`, `test:scanner`, `test:scanner-export`, `services/scanner/tests/rows.test.mts` |
@@ -35,7 +36,7 @@ not a claim that every ProCharting feature is covered.
 | [Chart drawings: parallel channel, regression trend, info line](drawings.md) | Chart left rail, line-tools menu | `drawing-tv-parity.spec.ts`, `test:drawing-tv-parity` |
 | [GitHub Actions runner cleanup, restart policy and placement](github-actions.md) | Actions job logs, Runners settings, Actions variables, **CI runner** workflow, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, `scripts/tests/ci-runner-budget.test.mjs`, live job logs and disk measurements, `systemctl show` restart settings, container `oom_score_adj`, the stale-chip step's `memory-report.sh` summary |
 
-Native mobile, the other chart drawings, indicators other than VWAP, S/R Vol and SNR, alerts, replay, custom strategies,
+Native mobile, the other chart drawings, indicators other than VWAP, S/R Vol, SNR and Auto Trend Lines, alerts, replay, custom strategies,
 backtesting, admin, and other MCP/service operations have additional tests elsewhere in the repo.
 Add a feature file when a task needs their reusable user-flow verification.
 
