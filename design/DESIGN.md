@@ -774,8 +774,9 @@ components:
     errorTextColor: "{colors.negative}"
     message: "<Value | From | To | From % | To %> must be a number."
     apply: disabled
+    universePicker: "gallery/components/dialogs.html#universe-cap-validation; red holds over the focus tint; no Apply, so the screen is held: no request, empty list, Add all hidden, no empty state, scope line 'Market cap not applied. Nothing is screened until it is a number.'"
   scanner-filter-value-compact:
-    appliesTo: "fields carrying the K/M/B/T hint"
+    appliesTo: "fields carrying the K/M/B/T hint, and the universe picker's market cap Value, From and To"
     rewrite: "plain number >= 1000 to its exact K/M/B/T form on blur and on Apply; 1000000000 reads 1B"
   scanner-filter-stepper:
     size: "20px x 26px, two half-height buttons"
@@ -2412,7 +2413,9 @@ Dialog shell for pickers, settings, auth.
   stacked, `{spacing.s5}` apart, each `{typography.micro-cap}` label in a shared
   `max-content` column so every group's controls align on one left edge at any
   type density (the workbench runs micro-cap two rungs up). Seam below is
-  `{colors.border-subtle}`, same as the search band above it.
+  `{colors.border-subtle}`, same as the search band above it. Below 680px the
+  label column goes: each label stacks over its group, and the error and hint
+  lines join that one column.
 - **Axis whose answer is a choice** — plain `chip` / `chip-selected` toggles:
   single-select inside a group, composing across groups, and clicking the
   selected chip clears the axis, so there is no separate "All" chip; cleared
@@ -2427,8 +2430,26 @@ Dialog shell for pickers, settings, auth.
   relabels it **From** and reveals a **To** sibling. Focus tints the field
   border to 55% `{colors.accent}` rather than drawing a ring, because the parts
   sit shoulder to shoulder. A muted `{typography.label-dense}` hint under the
-  row states the K/M/B/T grammar, and a `chip` clears the axis once it holds a
-  value.
+  row states the K/M/B/T grammar, and a `chip` clears the axis once either
+  visible bound holds text.
+- **A typed number must parse** (`scanner-filter-value-invalid`,
+  `gallery/components/dialogs.html#universe-cap-validation`). Value, From and To
+  are read with the screener's grammar. Text it cannot read (`1C`, `5%`, `$100`)
+  stays as typed, and the field border turns `{colors.negative}`. It stays red
+  while focused, so the rule comes after the focus tint. One alert line in the
+  hint's column, above the hint, names the bound: "Value must be a number.",
+  "From must be a number." or "To must be a number.". The picker has no Apply,
+  so the screen is held instead. No request is sent, the list is empty, Add all
+  is hidden, the "No matches" empty state is not shown, and the scope line reads
+  "Market cap not applied. Nothing is screened until it is a number." The cap is
+  never dropped while the other axes are screened, and a valid From is never
+  screened alone when To cannot be read. An empty bound is only incomplete: the
+  axis is not applied and nothing turns red. A To left over from Between is
+  ignored by every other condition.
+- **Quantities write themselves compactly** (`scanner-filter-value-compact`). On
+  blur, a plain number of a thousand or more becomes its exact K/M/B/T form:
+  `1000000000` reads `1B`. The number is unchanged, so the rewrite does not
+  re-screen, clear the list or drop an Add all notice.
 
 ### Account menu and mobile sign-in (`account-surface`)
 

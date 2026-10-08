@@ -804,11 +804,32 @@ html, body {
 .pc-editor-field.is-focus {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
+/* `scanner-filter-value-invalid` on a filter row. Declared after focus so the red holds while
+   the field is still being typed in. */
+.pc-editor-field.is-invalid {
+  border-color: var(--negative);
+}
+.pc-filter-error {
+  color: var(--negative);
+  font-size: var(--type-label-dense-size);
+  grid-column: 2;
+  margin: 0;
+}
 .pc-filter-hint {
   color: var(--text-muted);
   font-size: var(--type-label-dense-size);
   grid-column: 2;
   margin: 0;
+}
+/* The picker's scope line under the filter row: what is screened, or why nothing is. */
+.pc-filter-status {
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  margin: 0;
+  min-height: 22px;
+  padding: 10px 12px;
 }
 .pc-check-row {
   align-items: center;
