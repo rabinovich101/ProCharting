@@ -42,6 +42,16 @@ responses. Read its fixtures and selected cases before running a focused subset.
 - **Filter:** click `Add filter`, then `Change %` in the dialog `Filters`. In the dialog
   `Change % filter`, choose `Manual setup`, enter `2`, and click `Apply`. Verify the
   sent filter and resulting visible rows using the existing suite's assertions.
+- **Typed values:** in `Market capitalization filter` → `Manual setup`, type `1C`. Require
+  `aria-invalid="true"` on `Value`, the alert `Value must be a number.`, a disabled `Apply`,
+  and the typed text kept. Typing `1000000000` and pressing Tab must read `1B`;
+  `4000000000000` must read `4T`. Between with To `5C` must show `To must be a number.`. Filling
+  To with `5000000000000` and dispatching Apply's click with no blur (a real click blurs first)
+  must still give the chip `Mkt cap 4T–5T`. On a moving-average `Above %` band, `5%` in From %
+  and `1O` in To % are refused, and an empty To % stays valid. A Price value of `1000` stays
+  `1000` after blur. Cases:
+  `scanner.spec.ts -g "refuses"`. A strategy-signal editor disables Apply for day count `0` or
+  `Choose a strategy`; see `scanner-proscript-signals.spec.ts`, first test.
 - **Save:** fill `Preset name`, click `Save`, and require `Preset saved locally`.
   Reload and select the saved name from `Saved scanner presets`; require the restored
   filters, asset group, and result-table choices, not only the success message.

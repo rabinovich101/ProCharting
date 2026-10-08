@@ -83,6 +83,7 @@ import {
   SCANNER_VOLUME_LEVEL_STRENGTHS,
   scannerVolumeLevelStrengthFloor,
   normalizeScannerSort,
+  compactScannerNumber,
   parseScannerNumber,
   parseScannerMultiTimeframePeriod,
   parseScannerPivotBars,
@@ -185,6 +186,7 @@ import {
   filterInputPlaceholder,
   filterInputType,
   filterInputUnit,
+  isCompactQuantityField,
   matchingPresetId,
   levelParametersSummary,
   volumeLevelStrengthSummary,
@@ -209,6 +211,7 @@ import {
 import { migrateScannerFilters, SCANNER_PAGE_SIZE } from '../lib/scanner-client';
 import { dropUnreadableScannerFilters } from '../lib/scanner-unreadable-filters';
 import { isScannerStrategySource } from '../lib/scanner-strategies';
+import { scannerValueError } from '../lib/scanner-value-error';
 import {
   VWAP_ANCHOR_LABELS,
   VWAP_ANCHOR_NOTE,
@@ -266,6 +269,9 @@ const TARGET_GROUPING_THRESHOLD = 5;
 
 /** The filter panel's opener when the Strategies control opened it on the strategy list alone. */
 const STRATEGIES_OPENER = 'strategies';
+
+/** The manual editor's one correction line, named by whichever typed bound it is about. */
+const VALUE_ERROR_ID = 'scanner-value-error';
 
 const SUPERTREND_DIRECTION_LABELS = {
   up: 'Up trend',
@@ -1279,8 +1285,11 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     const target = overrides?.target ?? editingTarget;
     const comparableIndicator = isScannerComparableIndicatorField(editingField);
     const comparesSeries = comparableIndicator && target !== 'value';
-    const value = (overrides?.value ?? editingValue).trim();
-    const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
+    // A quantity is stored compactly, so the chip reads "1B" even when Apply beats the blur.
+    const writeValue = (text: string) =>
+      isCompactQuantityField(editingField) ? compactScannerNumber(text) : text;
+    const value = writeValue((overrides?.value ?? editingValue).trim());
+    const valueTo = writeValue((overrides?.valueTo ?? editingValueTo).trim());
     // Trend-line touch and cross events carry no typed number.
     const trendlineCross =
       isScannerTrendlineLevelField(editingField) &&
@@ -1292,6 +1301,13 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     const slope = editingSlope(editingField);
     // A slope can carry the chip on its own, so the main condition may stay empty.
     if (needsValue && !value && !slope) return;
+    // The same check that disables Apply: unreadable text would be applied and then ignored.
+    if (
+      needsValue &&
+      !isScannerMultiTimeframeLevelField(editingField) &&
+      scannerValueError(editingField, operator, value, valueTo) !== null
+    )
+      return;
     if (isScannerCrossField(editingField) && editingLength === editingLength2) return;
     // A preset names its own plot, so the band check reads the line being applied.
     const vwapLine = overrides?.line || editingLine || scannerIndicatorDefaultLine('vwap');
@@ -1493,7 +1509,13 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     setEditingTargetTimeframe(preset.filter.targetTimeframe ?? '');
     setEditingValue(preset.filter.value ?? '');
     setEditingValueTo(preset.filter.valueTo ?? '');
-    applyFieldFilter(preset.filter);
+    // The bounds are passed too: an open-ended preset must not inherit a To left in the manual
+    // editor, which this render's state still holds.
+    applyFieldFilter({
+      ...preset.filter,
+      value: preset.filter.value ?? '',
+      valueTo: preset.filter.valueTo ?? '',
+    });
   };
 
   const handleFilterCustomize = () => {
@@ -1989,6 +2011,17 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
       ? editingField
       : null;
   const editingSlopeFilter = editingField ? editingSlope(editingField) : null;
+  /**
+   * A typed bound the scan could not read, which disables Apply. SNR keeps its own stricter
+   * check, which also requires both bounds, so it is left out rather than worded twice.
+   */
+  const editingValueError =
+    editingField && editingNeedsValue && !isScannerMultiTimeframeLevelField(editingField)
+      ? scannerValueError(editingField, editingOperator, editingValue, editingValueTo)
+      : null;
+  const editingValueInvalid = editingValueError?.bound === 'value';
+  const editingValueToInvalid = editingValueError?.bound === 'valueTo';
+  const editingCompactsQuantity = editingField !== null && isCompactQuantityField(editingField);
 
   /**
    * One numeric value: the field it is typed into, the unit it carries, and the stepper. Only a
@@ -1999,6 +2032,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     label: string,
     value: string,
     setValue: Dispatch<SetStateAction<string>>,
+    invalid: boolean,
     autoFocus = false,
   ) => {
     // Reads the field's own latest value rather than the one this render closed over, so two
@@ -2017,9 +2051,17 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
           // Named explicitly: the stepper's buttons share this well, and a <label> wrapping more
           // than one control no longer names the field the way the caption reads.
           aria-label={label}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? VALUE_ERROR_ID : undefined}
           type={filterInputType(editingField!)}
           value={value}
           onChange={(event) => setValue(event.target.value)}
+          // 1000000000 reads 1B once the field is left; the rewrite is exact or it does not happen.
+          onBlur={
+            editingCompactsQuantity
+              ? () => setValue((current) => compactScannerNumber(current))
+              : undefined
+          }
           placeholder={filterInputPlaceholder(editingField!)}
           autoFocus={autoFocus}
         />
@@ -2071,6 +2113,14 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
       isScannerMultiTimeframeLevelField(editingField) &&
       (parseScannerNumber(editingValue) === null ||
         (isScannerRangeOperator(editingOperator) && parseScannerNumber(editingValueTo) === null)),
+  );
+  /** A strategy signal is missing its strategy or a usable day count, so Apply would not fire. */
+  const editingProScriptIncomplete = Boolean(
+    editingField &&
+      isScannerProScriptSignalField(editingField) &&
+      (!SCANNER_PROSCRIPT_SIGNALS.includes(editingValue as 'buy' | 'sell') ||
+        !signalIndicators?.some((entry) => entry.id === editingIndicatorId) ||
+        parseScannerProScriptWithinDays(editingWithinDays.trim()) === null),
   );
   return (
     <main className={`chart-terminal ${styles.shell}`} data-theme={theme}>
@@ -2988,10 +3038,17 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                               {isScannerPercentOperator(editingOperator) && (
                                 <>
                                   <div className={styles.valueFields}>
-                                    <label className={styles.editorField}>
+                                    <label
+                                      className={styles.editorField}
+                                      data-invalid={editingValueInvalid || undefined}
+                                    >
                                       <span>From %</span>
                                       <input
                                         aria-label="From percent"
+                                        aria-invalid={editingValueInvalid || undefined}
+                                        aria-describedby={
+                                          editingValueInvalid ? VALUE_ERROR_ID : undefined
+                                        }
                                         type="text"
                                         inputMode="decimal"
                                         value={editingValue}
@@ -3000,10 +3057,17 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                         autoFocus
                                       />
                                     </label>
-                                    <label className={styles.editorField}>
+                                    <label
+                                      className={styles.editorField}
+                                      data-invalid={editingValueToInvalid || undefined}
+                                    >
                                       <span>To %</span>
                                       <input
                                         aria-label="To percent"
+                                        aria-invalid={editingValueToInvalid || undefined}
+                                        aria-describedby={
+                                          editingValueToInvalid ? VALUE_ERROR_ID : undefined
+                                        }
                                         type="text"
                                         inputMode="decimal"
                                         value={editingValueTo}
@@ -3012,6 +3076,15 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                       />
                                     </label>
                                   </div>
+                                  {editingValueError && (
+                                    <p
+                                      className={`${styles.numericHint} ${styles.valueError}`}
+                                      id={VALUE_ERROR_ID}
+                                      role="alert"
+                                    >
+                                      {editingValueError.message}
+                                    </p>
+                                  )}
                                   <p className={styles.numericHint}>
                                     How far{' '}
                                     {comparableIndicatorField
@@ -3120,27 +3193,50 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                 </div>
                               )}
                               {editingNeedsValue && !isScannerPercentOperator(editingOperator) && (
-                                <div className={styles.valueFields}>
-                                  {/* A div, not a label: the well holds the stepper's buttons
-                                      too, and a label may only name one control. */}
-                                  <div className={styles.editorField}>
-                                    <span>
-                                      {isScannerRangeOperator(editingOperator) ? 'From' : 'Value'}
-                                    </span>
-                                    {renderValueField(
-                                      isScannerRangeOperator(editingOperator) ? 'From' : 'Value',
-                                      editingValue,
-                                      setEditingValue,
-                                      true,
+                                <>
+                                  <div className={styles.valueFields}>
+                                    {/* A div, not a label: the well holds the stepper's buttons
+                                        too, and a label may only name one control. */}
+                                    <div
+                                      className={styles.editorField}
+                                      data-invalid={editingValueInvalid || undefined}
+                                    >
+                                      <span>
+                                        {isScannerRangeOperator(editingOperator) ? 'From' : 'Value'}
+                                      </span>
+                                      {renderValueField(
+                                        isScannerRangeOperator(editingOperator) ? 'From' : 'Value',
+                                        editingValue,
+                                        setEditingValue,
+                                        editingValueInvalid,
+                                        true,
+                                      )}
+                                    </div>
+                                    {isScannerRangeOperator(editingOperator) && (
+                                      <div
+                                        className={styles.editorField}
+                                        data-invalid={editingValueToInvalid || undefined}
+                                      >
+                                        <span>To</span>
+                                        {renderValueField(
+                                          'To',
+                                          editingValueTo,
+                                          setEditingValueTo,
+                                          editingValueToInvalid,
+                                        )}
+                                      </div>
                                     )}
                                   </div>
-                                  {isScannerRangeOperator(editingOperator) && (
-                                    <div className={styles.editorField}>
-                                      <span>To</span>
-                                      {renderValueField('To', editingValueTo, setEditingValueTo)}
-                                    </div>
+                                  {editingValueError && (
+                                    <p
+                                      className={`${styles.numericHint} ${styles.valueError}`}
+                                      id={VALUE_ERROR_ID}
+                                      role="alert"
+                                    >
+                                      {editingValueError.message}
+                                    </p>
                                   )}
-                                </div>
+                                </>
                               )}
                             </>
                           )}
@@ -3545,6 +3641,8 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                 editingSupertrendAgeIncomplete ||
                                 editingVolumeZoneIncomplete ||
                                 editingVwapError !== null ||
+                                editingValueError !== null ||
+                                editingProScriptIncomplete ||
                                 (isScannerCrossField(editingField) &&
                                   editingLength === editingLength2) ||
                                 (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())

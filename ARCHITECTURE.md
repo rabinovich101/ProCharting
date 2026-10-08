@@ -117,7 +117,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
 | [quotes-and-symbols.md](docs/architecture/quotes-and-symbols.md) | Instruments, sessions and extended hours, snapshots, price flash, symbol search, market breadth |
 | [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md) | Scanner service, pools and leadership, shared snapshot reads, support diagnostics, refresh queue, sweeps, fundamentals, symbol directory |
-| [scanner-fields.md](docs/architecture/scanner-fields.md) | `/scanner` request path, paging, export, filter builder, field families, table views, presets |
+| [scanner-fields.md](docs/architecture/scanner-fields.md) | `/scanner` request path, paging, export, filter builder and its typed-value checks, field families, table views, presets |
 | [indicators.md](docs/architecture/indicators.md) | VWAP, MACD divergence, Supertrend, slope, Custom ProScript indicators, community signals, volume studies |
 | [support-resistance.md](docs/architecture/support-resistance.md) | Multi-timeframe SNR, S/R Vol zones, S/R Breaks, and their scanner filters |
 | [auto-trend-lines.md](docs/architecture/auto-trend-lines.md) | Trend line detector, chart study, scanner fields, settings and coverage |

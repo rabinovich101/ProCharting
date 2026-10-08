@@ -4502,8 +4502,14 @@ html, body {
 .pc-scanner-extreme-period > select:focus {
   outline: 0;
 }
-.pc-scanner-extreme-field.is-invalid {
+.pc-scanner-extreme-field.is-invalid,
+.pc-scanner-extreme-field.is-invalid .pc-scanner-filter-value {
   border-color: var(--negative);
+}
+/* The Manual setup editor shares this geometry, but its typed value keeps the UI face; only the
+   Custom extreme editor's percentages are mono. */
+[data-manual-editor] .pc-scanner-filter-value input {
+  font-family: inherit;
 }
 .pc-scanner-extreme-error {
   color: var(--negative);

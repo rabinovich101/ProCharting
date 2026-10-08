@@ -237,6 +237,13 @@ needs production access or a live session to confirm.
   claimed, results complete) and set `SCANNER_VOLUME_ZONE_TEST_DATABASE_URL` in CI. Source: Scanner:
   S/R Vol distance filters open on the chart's own zone geometry (2026-09-17), old log L10866.
   (unconfirmed: needs a live scanner)
+- [ ] Backtester universe picker (`features/backtester/components/UniverseSelectorDialog.tsx:574-595`):
+  a market cap of `1C`, or Between with an unparsable To, sets `capFilter` to null and silently
+  lists the unfiltered universe with no error. It needs the scanner editor's inline error and
+  compact rewrite. Source: Scanner typed-value validation (2026-10-08).
+- [ ] A percent band with From above To (`Above % 10` to `5`) and a slope band likewise return no
+  rows with no warning, while Between swaps reversed bounds. Pick one rule. Source: Scanner
+  typed-value validation (2026-10-08).
 
 ### Chart, watchlist and indicators: correctness
 
@@ -2584,6 +2591,74 @@ the family-merge guard (D) and the old-history trim (C) were not taken.
   version bump, as with the five detector fixes of 2026-09-12..14.
 - Not done: B, C, D (C and D added to Open items).
 
+# Scanner: refuse unreadable filter values, write quantities compactly (2026-10-08)
+
+Reported: the scanner's Market capitalization filter accepts any text, such as `1C`, and Apply
+then does nothing. Asked for: block Apply on values the scanner cannot read, turn `1000000000` into
+`1B` automatically with `T` for trillions, and check whether other filters need the same treatment.
+
+## Plan
+
+- [x] Read-only audit (5-agent workflow) of every typed input in the scanner editors, the
+  backtester picker, the server path, tests and docs.
+- [x] Parser: make the K/M/B/T suffix shift the decimal exponent (exact), and add
+  `compactScannerNumber`, its inverse.
+- [x] Design: `scanner-filter-value-invalid` / `-compact` in the gallery and DESIGN.md.
+- [x] Editor: one value check (`scanner-value-error.ts`) used by both the Apply gate and
+  `applyFieldFilter`; red field, alert line, aria-invalid; compact rewrite on blur and on Apply
+  for quantity fields; ProScript Apply gate.
+- [x] Unit and e2e tests; architecture doc, feature map, open items.
+- [x] Verify: all scanner suites, real `/scanner` page in both themes, gallery parity.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: Manual setup's Apply checked only that Value/To were non-empty. The scan reads values
+  with `parseScannerNumber`, and `isScannerFieldFilterActive` treats an unparsable value as
+  inactive, so `1C` became a chip ("Mkt cap " with nothing after it) that matched every row.
+  Between with an unparsable To matched no rows, Outside matched all, and an unparsable To % was
+  read as an open band. `T` was already in the grammar and the hint.
+- Same gap found in other filters: every numeric field in the generic editor (all fundamentals,
+  price, volume, performance, analyst rating), comparable indicators (Value, constant-cross level,
+  From %/To %), S/R Breaks, S/R Vol, VWAP's Value target, a slope-plus-value SMA/EMA whose bad
+  value was dropped, and a strategy signal whose Apply was enabled but ignored the click with no
+  strategy or a bad day count. Already validated, so left alone: Custom extreme, Auto Trend Lines,
+  S/R Vol settings, VWAP multiplier, SNR, pivot bars, Supertrend age, slope bounds. Text and date
+  fields stay as they were.
+- Change: `scannerValueError` (`features/scanner/lib/scanner-value-error.ts`) drives both the Apply
+  gate and `applyFieldFilter`. The field and well turn `--negative`, an alert line names the bound
+  ("Value must be a number."), and aria-invalid/aria-describedby are set. An empty bound only
+  disables Apply, as before. Quantity fields (`isCompactQuantityField`, the K/M/B/T-hint list)
+  rewrite plain numbers on blur and on Apply via `compactScannerNumber` (`1000000000` becomes
+  `1B`, `4000000000000` becomes `4T`). The rewrite happens only when it parses back to the same
+  number; prices, percentages and ratios are never rewritten.
+- Parser: the suffix now shifts the decimal exponent, so `32.093K` is exactly 32093 (it was
+  32093.000000000004, which dropped a row sitting on that bound). Old and new parsers agree on
+  every plain number and edge input tested. Only exponents of 21+ digits change: 0 before, refused
+  now.
+- Review (4 read-only reviewers, 2 skeptics per finding) found five issues, all fixed:
+  - `61390.8` was written as `61.390800000000006K`. It now rounds to 15 significant digits and
+    never writes exponent form; a 300k-input fuzz found no change of value.
+  - A preset tapped after Back inherited the manual editor's To. This bug predates the change: a
+    stale To of 20 would turn "10% or more" into 10-20%. `applyFilterPreset` now passes its own
+    bounds.
+  - Two e2e steps did not test what they claimed. They now dispatch Apply's click without a blur,
+    which a mutation run proves guards the Apply-side rewrite, and check a Price value stays
+    `1000`.
+- Tests: `test:scanner` (new parser, `compactScannerNumber` and `scannerValueError` cases),
+  `test:design-token-parity`, `test:mcp-scanner`, `test:mcp-backtester`, `test:scanner-vwap(-mcp)`,
+  `test:scanner-export`, `test:scanner-trendlines`, `-volume-zones`, `-supertrend` and
+  `-proscript-signals` all pass. services/scanner: 469 pass, 16 skipped (Postgres). App
+  `tsc --noEmit` is clean.
+- E2E: all 7 scanner specs, 142/142, including 3 new cases plus the strategy-signal Apply gate.
+- Real page: the Market cap editor with `1C` and with `1000000000` then Tab gives `1B`, checked in
+  dark and light themes. Its computed field and well border, error colour and size, Apply opacity
+  and input font match the gallery specimen. That probe caught `.numericHint` overriding the error
+  colour and the specimen's mono input, and both are fixed. Selenium renders the specimen the same.
+  Console shows only the gtag DNS failure and the 500 from the stand-in Supabase `scanner_presets`.
+- Not changed (Open items): server-side rejection of these values, the backtester universe picker,
+  and reversed percent and slope bands.
+
 # Scanner: refuse unreadable filter values at the HTTP boundary (2026-10-08)
 
 `/api/scanner` kept a numeric filter whose value does not parse: `marketCap gt "1C"` returned
@@ -2591,7 +2666,7 @@ every stock (the evaluator treats it as inactive), `between 1B..1C` returned non
 a bad To every row, malformed `filters` JSON or an unknown operator the whole market, and
 `minPrice=5C` was ignored. The scanner service and the export route shared the same guard. MCP
 `scan_market` already refused these (`lib/mcp/scanner-input.ts`); the manual editor refuses them
-in PR #605 (open).
+since PR #605.
 
 ## Plan
 
@@ -2659,5 +2734,21 @@ in PR #605 (open).
   cap "1C".`
 - Follow-up chip: the export route's `filterSearchParams` drops `indexIds`, so an index-restricted
   export covers the whole universe. Not changed here.
-- Merge order: PR #605 touches query.ts, scanner.test.mts, todo.md, scanner-fields.md and the
-  feature map; expect append conflicts only.
+- Merged with main after #605 landed (editor gate `scannerValueError`, exact K/M/B/T parser,
+  `compactScannerNumber`). Conflicts in scanner.test.mts (both imports), scanner-fields.md (#605's
+  editor bullets, then the request-boundary bullet) and todo.md (#605's entry first). #605's Open
+  item asking for this server-side refusal is removed. A read-only review (4 lenses, 3 refuters per
+  finding) found the parser, ScannerClient merge and tests intact, and one editor path the server
+  now refuses: Between/Outside on an average kept its To after Target was switched to a series,
+  committing a filter `isScannerFieldFilter` rejects (before #607 it was dropped silently; now
+  every scan answered 400). Fixed at the source: a range condition offers only the Value target
+  (`editingTargets`), mirroring the reset `changeEditingOperator` already does the other way;
+  e2e `a Between moving-average condition offers only a typed Value target`. The SNR spec's mock
+  now runs the same request guard. Also fixed #605's feature-map selector (`-g "refuses"` missed
+  the Price case). Not changed here, chip raised: a Manual-setup target leaks into one-tap presets
+  with no target (wrong condition, not a 400; present before both PRs).
+- After the merge: test:scanner, test:scanner-export (18 + 2), test:scanner-filter-presets,
+  test:mcp-scanner 12/12, test:scanner-vwap 13/13, test:scanner-vwap-mcp, failure-logging, snr
+  47/47 and the other scanner unit suites pass; services/scanner 470 pass / 16 skipped; app,
+  service and scanner-core `tsc` clean. E2E, run alone: the seven scanner specs plus
+  snr-multi-timeframe, 160/160 in 6.1 min (includes #605's new cases behind the request guard).

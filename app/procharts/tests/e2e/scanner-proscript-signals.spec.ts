@@ -260,7 +260,19 @@ test('lists Community strategies in Add filter and opens the editor on the chose
   await expect(timeframe.getByRole('option')).toHaveText(['1 day', '1 week']);
   await expect(timeframe).toHaveValue('1D');
 
-  await expect(editor.getByRole('textbox', { name: 'Days since the signal' })).toHaveValue('30');
+  const days = editor.getByRole('textbox', { name: 'Days since the signal' });
+  await expect(days).toHaveValue('30');
+
+  // Apply waits for a usable day count and a chosen strategy rather than ignoring the click.
+  const apply = editor.getByRole('button', { name: 'Apply' });
+  await expect(apply).toBeEnabled();
+  await days.fill('0');
+  await expect(apply).toBeDisabled();
+  await days.fill('30');
+  await picker.selectOption('');
+  await expect(apply).toBeDisabled();
+  await picker.selectOption(OTHER_STUDY_ID);
+  await expect(apply).toBeEnabled();
 
   await editor.getByRole('button', { name: 'Back to filter list' }).click();
   await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();

@@ -869,8 +869,11 @@ const COMPACT_NUMBER_HINT_FIELDS = new Set<ScannerFilterField>([
   'capitalExpenditures',
 ]);
 
+/** A large total: it takes K/M/B/T, and a plain number typed into it is rewritten that way. */
+const isCompactQuantityField = (field: ScannerFilterField) => COMPACT_NUMBER_HINT_FIELDS.has(field);
+
 const filterInputHint = (field: ScannerFilterField) =>
-  COMPACT_NUMBER_HINT_FIELDS.has(field) ? COMPACT_NUMBER_INPUT_HINT : undefined;
+  isCompactQuantityField(field) ? COMPACT_NUMBER_INPUT_HINT : undefined;
 
 const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
   near: 'Near line',
@@ -2152,6 +2155,7 @@ export {
   filterInputHint,
   filterInputType,
   filterInputUnit,
+  isCompactQuantityField,
   matchingPresetId,
   bollingerBandsPresets,
   movingAveragePresets,

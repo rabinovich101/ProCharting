@@ -103,12 +103,20 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   only, one chip per filter identity. `normalizeScannerFieldFilters` validates up to 100 filters.
   A row missing a selected optional metric is excluded; missing fundamentals are never zero.
 - `parseScannerNumber` is the one numeric boundary (decimal, scientific, `K`/`M`/`B`/`T`, comma
-  grouping); date and text filters keep their own parsing. Editors use text inputs. The unit map in
-  `scanner-config.ts` is exhaustive over `ScannerIndicatorField`, so a new indicator needs a unit.
-- The evaluator reads a condition it cannot parse as inactive and passes every row; a Between with
-  an unreadable To passes none, an Outside every row, and a percentage band's To reads as
-  open-ended. So each request boundary refuses those with a reason instead:
-  `scannerFieldFilterError` per filter and `scannerFilterStateError` for a state (legacy min/max
+  grouping); date and text filters keep their own parsing. A suffix shifts the decimal exponent
+  rather than multiplying a float, so `32.093K` is exactly 32093. Editors use text inputs. The unit
+  map in `scanner-config.ts` is exhaustive over `ScannerIndicatorField`, so a new indicator needs a
+  unit.
+- The manual editor checks its typed bounds with that parser before Apply
+  (`features/scanner/lib/scanner-value-error.ts`, run by both the Apply gate and
+  `applyFieldFilter`). Without this, the engine treats an unparsable Value as an inactive filter
+  that matches every row, and a Between with an unparsable To matches none. Empty bounds keep their
+  older required checks; SNR keeps its own stricter gate. A strategy-signal filter disables Apply
+  until a strategy and a valid day count are set.
+- Every request boundary refuses the same conditions with a reason, since a hand-made URL, an MCP
+  call or a preset saved before the editor gate can still carry them. An Outside with an
+  unreadable To would pass every row, and a percentage band's unreadable To reads as open-ended.
+  `scannerFieldFilterError` checks one filter and `scannerFilterStateError` a state (legacy min/max
   strings, then each filter), both in `packages/scanner-core/src/query.ts`. `/api/scanner`
   (`parseScannerSearchParams` throws `ScannerQueryError`, the route answers 400), the export route
   and the scanner service's `POST /scan` answer 400; `scan_market` throws the same message. The URL
@@ -116,6 +124,10 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   (unknown field or operator, a parameter the panel never offers) rather than dropping it. It still
   drops, silently, duplicates and filters past the dynamic-column budget; only `scan_market`
   refuses those.
+- `compactScannerNumber` is the parser's exact inverse for totals. On `isCompactQuantityField`
+  fields, the ones carrying the K/M/B/T hint, the editor rewrites a plain number of at least 1,000
+  on blur and again on Apply (`1000000000` becomes `1B`). It leaves the text unchanged unless the
+  compact form parses back to the same number.
 - The builder is a fixed overlay whose content scrolls inside it, never the document. Geometry
   lives in refs, so repositioning never re-renders the table. `positionFilterDialog` skips a
   detached trigger (`isConnected`) instead of reading a zero rect. Escape returns focus to the
