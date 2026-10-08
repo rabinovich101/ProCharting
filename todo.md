@@ -2903,6 +2903,47 @@ This is the follow-up offered in the #606 review.
 - Cleanup: probe specs, screenshots, `test-results/` and `.next-e2e/` removed; `tsconfig.json`
   unchanged.
 
+# Scanner export ignored the index selection (2026-10-08)
+
+- [x] Confirm in code: `filterSearchParams` in `app/api/scanner/export/[format]/route.ts` never set
+  `indexes`, the only key `parseScannerSearchParams` reads index ids from; the JSON route's
+  `createScannerSearchParams` does set it.
+- [x] Test first: drive the real export `POST` with an S&P 500 screen; watch it fail on the old code.
+- [x] Fix: add `indexes` to `filterSearchParams`.
+- [x] Docs: `docs/architecture/scanner-fields.md` (CSV and PDF export), verification feature map
+  `features/scanner.md` (scanner-export).
+- [x] Verify: `tests/scanner.test.mts`, `test:scanner`, `test:scanner-export`, app `tsc --noEmit`.
+- [x] Verify: scanner e2e export case.
+- [x] CI: run `test:scanner-export` in the admin-security app step.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: the export route rebuilt the search params from the posted `ScannerFilterState` with its
+  own copy of the serializer, which had no `indexes` key. `parseScannerSearchParams` therefore gave
+  `indexIds: []`, `executeScannerQuery` did not narrow the scan, and an S&P 500 screen was exported
+  from the whole stock universe: rows outside the index, or the 413 row limit.
+- Change: one line in `filterSearchParams`, `indexes: (filters.indexIds ?? []).join(',')`, the same
+  value `createScannerSearchParams` sends to `GET /api/scanner`. `isScannerFilterState` already
+  validated `indexIds` in the posted body.
+- Test (`tests/scanner-export.test.mts`, "evaluates an index-restricted export against that index
+  only"): calls the route's `POST` with a stubbed Supabase user and a stubbed scanner `/scan` that
+  returns one `SP:SPX` member and one non-member. It requires `/scan` to receive
+  `indexIds: ['SP:SPX']` and the CSV to hold the member only. On the old code it failed with
+  `indexIds: []` sent to the service.
+- Results: `test:scanner-export` 19/19, `tests/scanner.test.mts` and `test:scanner` exit 0, app
+  `tsc --noEmit` clean.
+- E2E `scanner.spec.ts -g "downloads the current scanner result set"`: 1 passed, run before the
+  rebase onto #605 (which changed `ScannerClient.tsx`, not the export route). It mocks
+  `/api/scanner/export/**`, so it checks the browser payload and download, not this server path.
+  Trace: both export POSTs 200; the one console error is the spec's unmocked
+  `rest/v1/scanner_presets` call (500, dummy Supabase at 127.0.0.1:8000 refused), unrelated.
+  Trace, `test-results` and `.next-e2e` removed after reading.
+- CI never ran `test:scanner-export`: the app's `npm test` is not called by any job and the root
+  `pnpm -r test` covers the workspace packages only. It now runs after `test:scanner` in the
+  admin-security app step. That job sets only `TEST_REDIS_URL`, so admission stays in memory as it
+  does for `test:backtester-service`.
+
 # Scanner: a one-tap preset drops the target left in Manual setup (2026-10-08)
 
 Reported: `applyFilterPreset` passes only the preset's own keys plus its bounds, and

@@ -71,6 +71,7 @@ const normalizeTitle = (value: unknown) => {
 const filterSearchParams = (filters: ScannerFilterState) => {
   const params = new URLSearchParams({
     assets: filters.assetGroups.join(','),
+    indexes: (filters.indexIds ?? []).join(','),
     query: filters.query,
     minPrice: filters.minPrice,
     maxPrice: filters.maxPrice,

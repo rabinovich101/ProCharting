@@ -436,6 +436,7 @@ jobs:
         npm run test:widgetbar-performance-format &&
         npm run test:crypto-cjk-symbols &&
         npm run test:scanner &&
+        npm run test:scanner-export &&
         npx tsc -p tsconfig.json --noEmit --pretty false
 
     # The app's first e2e spec in CI. It runs inside Playwright's image for the reason the
