@@ -1479,6 +1479,19 @@
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
+/* `scanner-filter-value-invalid`: a market cap the screen cannot read keeps its text and turns
+   red. After :focus-within, so the red holds while the field is still being typed in. */
+.selectorSurface .editorField[data-invalid] {
+  border-color: var(--negative);
+}
+
+.capError {
+  color: var(--negative);
+  font-size: var(--type-label-dense-size);
+  grid-column: 2;
+  margin: 0;
+}
+
 .capHint {
   color: var(--text-muted);
   font-size: var(--type-label-dense-size);
@@ -1877,6 +1890,13 @@
     align-items: start;
     gap: var(--space-2);
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Out of column 2 as well, which would otherwise return as an implicit track and squeeze the
+     stacked labels to nothing. */
+  .capError,
+  .capHint {
+    grid-column: 1;
   }
 
   .selectorStatusRow {
