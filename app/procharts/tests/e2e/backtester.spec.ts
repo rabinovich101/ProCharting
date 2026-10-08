@@ -176,6 +176,8 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
     url: string;
   }> = [];
   const resultRequests: Array<{ offset: number; limit: number }> = [];
+  // Every picker list request, universe or screen, as `pathname?search`.
+  const listRequests: string[] = [];
   const tradeRequests: Array<{
     offset: number;
     limit: number;
@@ -354,6 +356,10 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
   await page.route('**/api/backtester/**', async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
+
+    if (url.pathname === '/api/backtester/universe' || url.pathname === '/api/backtester/screen') {
+      listRequests.push(`${url.pathname}${url.search}`);
+    }
 
     if (url.pathname === '/api/backtester/universe') {
       const query = (url.searchParams.get('q') ?? '').trim().toUpperCase();
@@ -615,6 +621,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
     createAuthorizations,
     createBodies,
     exportRequests,
+    listRequests,
     resultRequests,
     tradeRequests,
     getCancelCalls: () => cancelCalls,
@@ -1146,6 +1153,110 @@ test.describe('advanced backtester', () => {
     const symbols = mocks.createBodies[0].symbols as string[];
     expect(symbols).toHaveLength(500);
     expect(symbols.slice(0, 3)).toEqual(['AAPL', 'S000', 'S001']);
+  });
+
+  test('holds the screen on an unreadable market cap and writes typed caps compactly', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (message) => {
+      if (
+        message.type() === 'error' &&
+        !message.location().url.includes('www.googletagmanager.com')
+      ) {
+        consoleErrors.push(message.text());
+      }
+    });
+    // No collector runs here, and this test outlives the mount heartbeat's 503; the telemetry
+    // suite verifies reporting.
+    await page.route('**/api/telemetry', (route) => route.fulfill({ status: 204, body: '' }));
+    const mocks = await installBacktesterMocks(page);
+    await page.goto('/backtester?symbol=AAPL');
+
+    await page.getByRole('button', { name: 'Choose symbols' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Choose US-listed symbols' });
+    const status = dialog.getByRole('status');
+    const capAlert = dialog.getByRole('alert');
+    const heldStatus = 'Market cap not applied. Nothing is screened until it is a number.';
+    // Past the picker's 250ms debounce, so a request that was going to fire has fired.
+    const settle = () => page.waitForTimeout(750);
+
+    await dialog.getByRole('button', { name: 'S&P 500' }).click();
+    await expect(status).toContainText('620 matches in S&P 500');
+
+    // Unreadable text holds the screen. It is not dropped in favour of the index alone, which
+    // would offer to add 620 symbols the user did not ask for.
+    const value = dialog.getByLabel('Value', { exact: true });
+    let requestCount = mocks.listRequests.length;
+    await value.fill('1C');
+    await expect(capAlert).toHaveText('Value must be a number.');
+    await expect(value).toHaveAttribute('aria-invalid', 'true');
+    await expect(value).toHaveAccessibleDescription('Value must be a number.');
+    // `scanner-filter-value-invalid`: the light theme's --negative, held over the focus tint.
+    await expect(value).toBeFocused();
+    await expect(value.locator('xpath=..')).toHaveCSS('border-top-color', 'rgb(200, 66, 116)');
+    await expect(status).toHaveText(heldStatus);
+    await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: /^Add all/ })).toHaveCount(0);
+    await expect(dialog.getByText('No matches')).toHaveCount(0);
+    await settle();
+    expect(mocks.listRequests.slice(requestCount)).toEqual([]);
+
+    // Between relabels the bound, and the error follows it.
+    await dialog.getByLabel('Condition').selectOption('between');
+    const from = dialog.getByLabel('From', { exact: true });
+    const to = dialog.getByLabel('To', { exact: true });
+    await expect(capAlert).toHaveText('From must be a number.');
+    await from.fill('100B');
+    await expect(capAlert).toHaveCount(0);
+    await expect(status).toContainText('620 matches in S&P 500');
+
+    // A valid From is not screened alone when To cannot be read.
+    requestCount = mocks.listRequests.length;
+    await to.fill('1C');
+    await expect(capAlert).toHaveText('To must be a number.');
+    await expect(to).toHaveAttribute('aria-invalid', 'true');
+    await expect(from).not.toHaveAttribute('aria-invalid');
+    await expect(status).toHaveText(heldStatus);
+    await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+    await settle();
+    expect(mocks.listRequests.slice(requestCount)).toEqual([]);
+
+    // A To left over from Between does not count against another condition.
+    await dialog.getByLabel('Condition').selectOption('gt');
+    await expect(capAlert).toHaveCount(0);
+    await expect(status).toContainText('520 matches in S&P 500 · cap greater than $100B');
+
+    await dialog.getByLabel('Condition').selectOption('between');
+    await expect(capAlert).toHaveText('To must be a number.');
+    await to.fill('300000000000');
+    await expect(status).toContainText('201 matches in S&P 500 · cap $100B–$300B');
+    await expect(to).toHaveValue('300000000000');
+
+    // Leaving the field compacts it. The number is unchanged, so the list is neither re-screened
+    // nor cleared: Add all, which takes the blur, still finds its button and its notice stays.
+    requestCount = mocks.listRequests.length;
+    await dialog.getByRole('button', { name: 'Add all 201' }).click();
+    await expect(to).toHaveValue('300B');
+    await expect(status).toHaveText('Added 201 symbols.');
+    await settle();
+    await expect(status).toHaveText('Added 201 symbols.');
+    expect(mocks.listRequests.slice(requestCount)).toEqual([]);
+
+    await from.fill('1000000000');
+    await from.press('Tab');
+    await expect(from).toHaveValue('1B');
+    await expect(status).toContainText('300 matches in S&P 500 · cap $1B–$300B');
+
+    // Clear cap is offered for text in To alone, too.
+    await dialog.getByRole('button', { name: 'Clear cap' }).click();
+    await to.fill('1C');
+    await expect(capAlert).toHaveText('To must be a number.');
+    await dialog.getByRole('button', { name: 'Clear cap' }).click();
+    await expect(capAlert).toHaveCount(0);
+    await expect(to).toHaveValue('');
+    await expect(status).toContainText('620 matches in S&P 500');
+    expect(consoleErrors).toEqual([]);
   });
 
   test('searches a capped universe, runs 15,000 dated bars, and polls to completion', async ({

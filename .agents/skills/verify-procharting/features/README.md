@@ -29,6 +29,7 @@ not a claim that every ProCharting feature is covered.
 | [Scanner Sector checklist](scanner.md#sector-checklist) | `/scanner` → Add filter → Sector, or a Sector chip | `scanner-sector.spec.ts`, `test:scanner`, `services/scanner/tests/scan.test.mts` |
 | [Scanner VWAP filter](scanner.md#vwap) | `/scanner` → Add filter → Volume-Weighted Average Price (VWAP) | `scanner.spec.ts -g "VWAP"`, `test:scanner-vwap`, `test:scanner-vwap-mcp`, `services/scanner/tests/vwap-snapshot.test.mts` |
 | [Scanner MCP capabilities](scanner.md#mcp) | Hosted `/api/mcp` and local stdio: `get_scanner_capabilities` → `scan_market` | `test:mcp-scanner`, `test:scanner-vwap-mcp`; `docs-smoke.mjs` proves guide rendering only |
+| [Backtester universe picker](backtester.md) | `/backtester` → Choose symbols: search, Index chips, Market cap row, Import scanner CSV | `backtester.spec.ts` |
 | [Account sign-in](auth.md) | Chart `Log in` / `Sign up`, the `/scanner` and `/backtester` account gate, a failed-OAuth URL `/?error=...` | `email-auth.spec.ts`, `signed-out-auth.spec.ts`, `test:auth-middleware` |
 | [Documentation](documentation.md) | Backtester documentation link, `/docs`, desktop sidebar, mobile Menu | `docs.spec.ts`, `docs-smoke.mjs` |
 | [Admin service health and logs](health.md) | Admin sections -> Health, `/admin/health`, service pages, API tokens, `/api/observability` and private MCP | `admin-health.spec.ts`, `admin-health-tokens.spec.ts` (dedicated config), `test:health`, collector tests |
@@ -37,7 +38,7 @@ not a claim that every ProCharting feature is covered.
 | [GitHub Actions runner cleanup, restart policy and placement](github-actions.md) | Actions job logs, Runners settings, Actions variables, **CI runner** workflow, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, `scripts/tests/ci-runner-budget.test.mjs`, live job logs and disk measurements, `systemctl show` restart settings, container `oom_score_adj`, the stale-chip step's `memory-report.sh` summary |
 
 Native mobile, the other chart drawings, indicators other than VWAP, S/R Vol, SNR and Auto Trend Lines, alerts, replay, custom strategies,
-backtesting, admin, and other MCP/service operations have additional tests elsewhere in the repo.
+backtest runs and results (beyond the universe picker), admin, and other MCP/service operations have additional tests elsewhere in the repo.
 Add a feature file when a task needs their reusable user-flow verification.
 
 

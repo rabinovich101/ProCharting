@@ -9,13 +9,14 @@ import {
   type ChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { parseScannerNumber } from '@/lib/scanner';
+import { compactScannerNumber, parseScannerNumber } from '@/lib/scanner';
 import {
   formatMarketCap,
   isMarketCapRangeOperator,
   MARKET_CAP_CONDITIONS,
   MARKET_CAP_VALUE_HINT,
   MARKET_CAP_VALUE_PLACEHOLDER,
+  marketCapValueError,
   UNIVERSE_INDEX_FILTERS,
   type MarketCapFilter,
   type MarketCapOperator,
@@ -40,6 +41,8 @@ interface UniverseSelectorDialogProps {
 const SEARCH_LIMIT = 50;
 const MAX_SELECTED_SYMBOLS = 500;
 const RESULT_PAGE_SIZE = 100;
+/** The scope line while an unreadable market cap holds the screen. */
+const CAP_HELD_STATUS = 'Market cap not applied. Nothing is screened until it is a number.';
 
 interface CsvImportReceipt {
   dataRows: number;
@@ -59,21 +62,19 @@ const indexLabel = (id: UniverseIndexId) =>
 const conditionLabel = (id: MarketCapOperator) =>
   MARKET_CAP_CONDITIONS.find((entry) => entry.id === id)?.label ?? id;
 
-/** The typed condition, or null while it is still incomplete. */
+/** The typed condition, or null while a bound it needs is empty or unreadable. */
 const readCapFilter = (
   operator: MarketCapOperator,
-  value: string,
-  valueTo: string,
+  value: number | null,
+  valueTo: number | null,
 ): MarketCapFilter | null => {
-  const parsed = parseScannerNumber(value);
-  if (parsed === null) return null;
-  if (!isMarketCapRangeOperator(operator)) return { operator, value: parsed };
-  const parsedTo = parseScannerNumber(valueTo);
-  if (parsedTo === null) return null;
+  if (value === null) return null;
+  if (!isMarketCapRangeOperator(operator)) return { operator, value };
+  if (valueTo === null) return null;
   return {
     operator,
-    value: Math.min(parsed, parsedTo),
-    valueTo: Math.max(parsed, parsedTo),
+    value: Math.min(value, valueTo),
+    valueTo: Math.max(value, valueTo),
   };
 };
 
@@ -98,6 +99,7 @@ export function UniverseSelectorDialog({
   const csvImportHintId = useId();
   const indexGroupId = useId();
   const capGroupId = useId();
+  const capErrorId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
@@ -120,12 +122,19 @@ export function UniverseSelectorDialog({
   const [csvImportError, setCsvImportError] = useState('');
   const [csvImportReceipt, setCsvImportReceipt] = useState<CsvImportReceipt | null>(null);
 
-  // Memoized so a re-render with the same typed condition does not refetch.
+  const capError = marketCapValueError(capOperator, capValue, capValueTo);
+  const capInvalid = capError !== null;
+  const capNumber = parseScannerNumber(capValue);
+  const capNumberTo = parseScannerNumber(capValueTo);
+  // Keyed on the numbers, not the text, so compacting 1000000000 to 1B on blur does not refetch.
   const capFilter = useMemo(
-    () => readCapFilter(capOperator, capValue, capValueTo),
-    [capOperator, capValue, capValueTo],
+    () => readCapFilter(capOperator, capNumber, capNumberTo),
+    [capOperator, capNumber, capNumberTo],
   );
+  const capTyped = Boolean(capValue.trim() || capValueTo.trim());
   const screening = indexFilter !== null || capFilter !== null;
+  // Show selected lists the draft, which no cap applies to.
+  const holdingCap = capInvalid && !showSelected;
 
   useEffect(() => {
     onCancelRef.current = onCancel;
@@ -167,7 +176,9 @@ export function UniverseSelectorDialog({
   }, [open, selected]);
 
   useEffect(() => {
-    if (!open || showSelected) {
+    // An unreadable cap holds the screen. Dropping it would list, and offer to add, a universe
+    // nobody asked for.
+    if (!open || showSelected || capInvalid) {
       setLoading(false);
       return;
     }
@@ -196,26 +207,26 @@ export function UniverseSelectorDialog({
           });
       },
       // Anything typed debounces; picking a chip or a condition fires at once.
-      normalizedQuery || capValue.trim() || capValueTo.trim() ? 250 : 0,
+      normalizedQuery || capTyped ? 250 : 0,
     );
 
     return () => {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [capFilter, capValue, capValueTo, indexFilter, open, query, screening, showSelected]);
+  }, [capFilter, capInvalid, capTyped, indexFilter, open, query, screening, showSelected]);
 
   useEffect(() => {
     setVisibleCount(RESULT_PAGE_SIZE);
     setBulkNotice('');
-  }, [capFilter, indexFilter, query, showSelected]);
+  }, [capFilter, capInvalid, indexFilter, query, showSelected]);
 
   // A filter change swaps the whole result set. Typing keeps the old rows while
   // the query debounces, but leaving one index's rows under another's label
-  // would misreport what "Add all" is about to do.
+  // would misreport what "Add all" is about to do. An unreadable cap empties it.
   useEffect(() => {
     setResults([]);
-  }, [capFilter, indexFilter]);
+  }, [capFilter, capInvalid, indexFilter]);
 
   useEffect(() => {
     if (!open) return;
@@ -362,7 +373,7 @@ export function UniverseSelectorDialog({
   ]
     .filter(Boolean)
     .join(' · ');
-  const searchStatus = loading
+  const listStatus = loading
     ? screening
       ? `Screening ${scopeLabel}.`
       : hasQuery
@@ -387,6 +398,7 @@ export function UniverseSelectorDialog({
               : results.length === SEARCH_LIMIT
                 ? `Showing the first ${SEARCH_LIMIT} matches. Refine the search for more.`
                 : `${results.length} ${results.length === 1 ? 'match' : 'matches'}.`;
+  const searchStatus = holdingCap ? CAP_HELD_STATUS : listStatus;
   const csvImportSkippedSummary = csvImportReceipt
     ? [
         csvImportReceipt.duplicateRows > 0
@@ -569,12 +581,19 @@ export function UniverseSelectorDialog({
                   ))}
                 </select>
               </label>
-              <label className={styles.editorField}>
+              <label
+                className={styles.editorField}
+                data-invalid={capError?.bound === 'value' || undefined}
+              >
                 <span>{isMarketCapRangeOperator(capOperator) ? 'From' : 'Value'}</span>
                 <input
+                  aria-describedby={capError?.bound === 'value' ? capErrorId : undefined}
+                  aria-invalid={capError?.bound === 'value' || undefined}
                   autoComplete="off"
                   disabled={showSelected}
                   inputMode="decimal"
+                  // 1000000000 reads 1B once the field is left; the rewrite is exact or skipped.
+                  onBlur={() => setCapValue((current) => compactScannerNumber(current))}
                   onChange={(event) => setCapValue(event.target.value)}
                   placeholder={MARKET_CAP_VALUE_PLACEHOLDER}
                   type="text"
@@ -582,12 +601,18 @@ export function UniverseSelectorDialog({
                 />
               </label>
               {isMarketCapRangeOperator(capOperator) ? (
-                <label className={styles.editorField}>
+                <label
+                  className={styles.editorField}
+                  data-invalid={capError?.bound === 'valueTo' || undefined}
+                >
                   <span>To</span>
                   <input
+                    aria-describedby={capError?.bound === 'valueTo' ? capErrorId : undefined}
+                    aria-invalid={capError?.bound === 'valueTo' || undefined}
                     autoComplete="off"
                     disabled={showSelected}
                     inputMode="decimal"
+                    onBlur={() => setCapValueTo((current) => compactScannerNumber(current))}
                     onChange={(event) => setCapValueTo(event.target.value)}
                     placeholder={MARKET_CAP_VALUE_PLACEHOLDER}
                     type="text"
@@ -595,7 +620,7 @@ export function UniverseSelectorDialog({
                   />
                 </label>
               ) : null}
-              {capValue.trim() ? (
+              {capValue.trim() || (isMarketCapRangeOperator(capOperator) && capValueTo.trim()) ? (
                 <button
                   className={styles.filterChip}
                   disabled={showSelected}
@@ -610,6 +635,11 @@ export function UniverseSelectorDialog({
               ) : null}
             </div>
           </div>
+          {capError ? (
+            <p className={styles.capError} id={capErrorId} role="alert">
+              {capError.message}
+            </p>
+          ) : null}
           <p className={styles.capHint}>{MARKET_CAP_VALUE_HINT}</p>
         </div>
 
@@ -667,7 +697,7 @@ export function UniverseSelectorDialog({
             </button>
           ) : null}
 
-          {!loading && !error && visibleStocks.length === 0 ? (
+          {!holdingCap && !loading && !error && visibleStocks.length === 0 ? (
             <div className={styles.selectorEmpty}>
               <strong>
                 {showSelected
