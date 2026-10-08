@@ -250,6 +250,15 @@ needs production access or a live session to confirm.
 - [ ] A percent band with From above To (`Above % 10` to `5`) and a slope band likewise return no
   rows with no warning, while Between swaps reversed bounds. Pick one rule. Source: Scanner
   typed-value validation (2026-10-08).
+- [ ] The Stochastic `%K crosses up/down %D` presets (`stochasticPresets` in
+  `features/scanner/lib/scanner-config.ts`) carry no `targetLength`, while
+  `SCANNER_TARGET_LENGTHS.stochastic` holds five parameter sets. With Length `5,3,3` the preset
+  compares Stoch 5,3,3 %K against Stoch 14,1,3 %D. Bollinger's presets pass `targetLength: length`
+  for this reason. Predates the preset-target fix; found by code reading, not yet seen on a chip.
+  Source: Scanner preset target leak (2026-10-08).
+- [ ] A slope set in Manual setup on SMA/EMA (`editingSlope*`) rides into a one-tap preset tapped
+  after Back, as the target did before the preset-target fix. Decide whether a preset should clear
+  it. Source: Scanner preset target leak (2026-10-08).
 
 ### Chart, watchlist and indicators: correctness
 
@@ -2717,7 +2726,8 @@ became level above signal the same way, and a Target timeframe set in Manual set
   not checked against real data. The mocked specs run the route parser and cover acceptance.
   Screenshot checked, then removed; tsconfig restored; `.next-*`, `test-results` and
   `next-env.d.ts` removed.
-- Not changed: a slope set in Manual setup (`editingSlope*`) also rides into a preset tapped
-  after it; whether that is wanted is not decided here. Trend-line and VWAP geometry carry over
-  too, which is intentional (test "a one-tap preset carries the chart geometry too").
+- Not changed (Open items): a slope set in Manual setup (`editingSlope*`) also rides into a
+  preset tapped after it, and the Stochastic `%K crosses %D` presets compare against the default
+  14,1,3 %D whatever Length is chosen (predates this change). Trend-line and VWAP geometry carry
+  over too, which is intentional (test "a one-tap preset carries the chart geometry too").
 
