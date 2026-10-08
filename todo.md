@@ -500,13 +500,24 @@ needs production access or a live session to confirm.
 - [ ] Make `expectVisibleCompanies` (tests/e2e/scanner-per-share-cash-flow.spec.ts) assert the
   expected rows before the absent ones, so an empty table mid-refetch cannot pass. Source: Scanner
   extended-hours prices (2026-10-01), old log L16838.
-- [ ] Run all app/procharts node test scripts in CI; the admin-security job in ci.yml runs 18 of ~75
-  (missing e.g. test:scanner-levels, test:mcp-candles), so red suites sit on main. Source:
+- [ ] Run the last app/procharts node test scripts in CI. Since 2026-10-08 the admin-security app
+  step runs 74 of the 75 `npm test` scripts; `test:scanner-trendlines` is the next item.
+  `test:scanner-levels` and `test:scanner-slope` are in neither `npm test` nor CI; both pass on
+  Node 22 Linux (2026-10-08). Add them to both. Source:
   2026-09-15 — app/mobile had no CI, and its e2e suite could not have run there (2026-09-15), old
   log L9615; scanner-levels: the Auto Trend Line parity test never learned the break rule
   (2026-09-16), old log L10180; Two red tests on main: ratio-expression stale chip, scanner queue
   venue guard (2026-09-26), old log L13025; Binance spot: lower the klines floor to the shortest
-  listing (2026-09-27), old log L14404.
+  listing (2026-09-27), old log L14404; CI: run the app's npm test suites in admin-security
+  (2026-10-08).
+- [ ] Make `test:scanner-trendlines` pass in the admin-security job, which installs only the app's
+  npm dependencies. There `tests/scanner-trendline-options.test.mts` fails with
+  `ERR_MODULE_NOT_FOUND: Cannot find package 'pg' imported from services/scanner/src/db.ts`: the
+  test imports services/scanner/src/refine.ts (line 35), refine.ts:22 imports db.ts, db.ts:1
+  imports `pg`. It passes 19/19 once services/scanner has run `npm ci`. Install those dependencies
+  in the job or drop the test's runtime import of refine.ts, then add the script to ci.yml and
+  remove the comment above the step. Source: CI: run the app's npm test suites in admin-security
+  (2026-10-08).
 - [ ] Add `pnpm exec expo install --check` and `pnpm export` to the ci.yml `mobile` job, then drop
   the 'not in CI yet' note at app/mobile/README.md:113-115. Source: 2026-09-15 — app/mobile had no
   CI, and its e2e suite could not have run there (2026-09-15), old log L9616.
@@ -2934,3 +2945,58 @@ This is the follow-up offered in the #606 review.
   `pnpm -r test` covers the workspace packages only. It now runs after `test:scanner` in the
   admin-security app step. That job sets only `TEST_REDIS_URL`, so admission stays in memory as it
   does for `test:backtester-service`.
+
+# CI: run the app's npm test suites in admin-security (2026-10-08)
+
+## Ask
+
+The admin-security step in ci.yml ran 24 of the 74 scripts in app/procharts `npm test`. No CI job
+ran the rest, and the root `pnpm test` covers only the pnpm workspace. Run each missing script alone
+after the three installs, add the passing ones to the step, and list the failing ones as open items
+without fixing them.
+
+## Checklist
+
+- [x] Fresh worktree at 4743ddb7: app `npm ci`, root `pnpm install --frozen-lockfile`,
+  services/scanner `npm ci`.
+- [x] Run each of the 50 missing scripts alone on macOS in a clean environment, then again with
+  outbound network denied. That is the 49 in the ask plus `test:scanner-export`, which only open
+  PR #609 adds to ci.yml.
+- [x] Run them again in `node:22-bookworm` (UTC, case-sensitive) after only the app's `npm ci`, the
+  way the CI job installs.
+- [x] Add the 48 that pass there to the admin-security step, then run the step's exact command in
+  that container against the job's Redis image.
+- [x] Open items, architecture docs.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- macOS: all 50 pass with no Redis, Postgres, Python or network: 33 s in total, or 26 s with
+  outbound network denied, with the same pass counts. None reads `REDIS_URL`, a database URL or
+  `KUBERNETES_SERVICE_HOST`. `test:redis-cache` uses a local fake TCP peer.
+- CI install shape (Linux, Node 22.23, UTC, only the app's `npm ci`): 49 pass and
+  `test:scanner-trendlines` fails. `tests/scanner-trendline-options.test.mts` reaches `pg` through
+  services/scanner/src/refine.ts and db.ts, and `pg` is installed only by the services/scanner
+  `npm ci`. With that install it passes 19/19. It is listed in Open items, not fixed, and a comment
+  above the ci.yml step says why it is left out.
+- `test:scanner-export` passes but is left to #609, which adds the same line. The new block sits
+  after `test:crypto-cjk-symbols`, one unchanged line away from #609's insertion.
+- Change: 48 `npm run test:X &&` lines in the existing step, in `npm test` order. They add about
+  27 s against the job's 15-minute limit, so no new step. The step then ran 72 of the 74 `npm test`
+  scripts. Its exact command, run in node:22-bookworm against the job's pinned Redis image on
+  `TEST_REDIS_URL`: exit 0 in 70 s including `tsc`, 72 scripts started, 950 node tests passed,
+  none failed.
+- Merging main: #609 landed first with `test:scanner-export`, and #607 had added
+  `test:scanner-filter-presets` to `npm test` but not to CI. It is added after
+  `test:scanner-export` (1 test, passes). The step runs 74 of the 75 `npm test` scripts; the merged
+  tree's step command in the same container: exit 0 in 71 s, 74 scripts, 974 node tests passed,
+  none failed.
+- No silent passes: every `--test` log reports a non-zero test count with 0 skipped, todo or
+  cancelled. The top-level scripts print no counts; each holds 10 to 102 `assert` calls and exits
+  non-zero on a failed one.
+- `test:scanner-levels` and `test:scanner-slope` are in neither `npm test` nor CI, and both pass on
+  Linux. They are recorded in the open item, not added, since they were outside the ask.
+- Docs: repository.md ("Typecheck, lint and CI"), deploy-and-infra.md, and chart-data-loading.md,
+  which said `test:bar-density`, `test:history-backfill` and `test:stock-stream` ran in no CI job.
+- No app code changed, so there is no browser check. The proof is the PR's admin-security run; a
+  workflow change runs every area.

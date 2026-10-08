@@ -216,5 +216,5 @@ candle read is logged as `lake_candles_failed`; see
   duplicate panes share bootstrap, reconcile before live), `tests/e2e/stock-first-paint.spec.ts`
   (per-frame legend through load, switch, reload and a newer account layout).
 - CI: the `admin-security` job ([deploy-and-infra.md](deploy-and-infra.md)) runs `test:api-error`,
-  `test:stock-stream-route`, `test:stock-route` and `test:candle-loading`; `test:bar-density`,
-  `test:history-backfill` and `test:stock-stream` (EventSource helper) run in no CI job.
+  `test:stock-stream-route`, `test:stock-route`, `test:candle-loading`, `test:bar-density`,
+  `test:history-backfill` and `test:stock-stream` (EventSource helper).
