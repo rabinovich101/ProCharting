@@ -12,6 +12,7 @@ import {
   type ScannerFieldFilter,
   type ScannerRow,
 } from '../../lib/scanner';
+import { refuseInvalidScannerRequest } from './support/scanner-request-validation';
 import { signInAsTestUser } from './support/session';
 
 /**
@@ -97,6 +98,7 @@ const FILTER_DIALOG = `${FILTER_NAME} filter`;
 const fulfillApi = async (route: Route) => {
   const url = new URL(route.request().url());
   if (url.pathname === '/api/scanner') {
+    if (await refuseInvalidScannerRequest(route, url)) return;
     // The rows are beside the point here: every case is about what the app asks for and what it
     // shows for a chip, not about which symbols come back.
     await route.fulfill({

@@ -3,6 +3,7 @@ import http from 'node:http';
 import {
   SCANNER_ALGO_VERSION,
   isScannerFilterState,
+  scannerFilterStateError,
   type ScannerQuery,
 } from '../../../packages/scanner-core/src/index.ts';
 
@@ -201,6 +202,9 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
       if (!isScannerFilterState(body.query)) {
         throw new ScanValidationError('query is not a valid scanner query.');
       }
+      // A filter the scan cannot read would otherwise pass every row, or none.
+      const queryError = scannerFilterStateError(body.query);
+      if (queryError) throw new ScanValidationError(queryError);
       const query: ScannerQuery = {
         ...body.query,
         offset: Number(body.offset ?? 0),

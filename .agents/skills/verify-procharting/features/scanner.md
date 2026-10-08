@@ -16,7 +16,10 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-vwap`: screen price against an anchored VWAP or its bands with the chart study's
   Anchor Period, Bands Calculation Mode and multiplier.
 - `scanner-performance`: the Performance view's 1W/1M/3M/6M/YTD/1Y columns and their filters.
-- `scanner-presets`: save and reopen a named screen.
+- `scanner-presets`: save and reopen a named screen; a saved condition the scanner cannot read
+  is dropped on load and named in the preset status.
+- `scanner-request-validation`: `/api/scanner`, its export and the scanner service answer 400
+  with a reason for a value the scan cannot read, instead of widening or emptying the scan.
 - `scanner-export`: download results as CSV or PDF and inspect the content.
 - `scanner-mcp`: discover fields and submit the same scanner filter settings through MCP.
 
@@ -47,7 +50,8 @@ responses. Read its fixtures and selected cases before running a focused subset.
   must still give the chip `Mkt cap 4T–5T`. On a moving-average `Above %` band, `5%` in From %
   and `1O` in To % are refused, and an empty To % stays valid. A Price value of `1000` stays
   `1000` after blur. Cases:
-  `scanner.spec.ts -g "refuses"`. A strategy-signal editor disables Apply for day count `0` or
+  `scanner.spec.ts -g "refuses a value|refuses an unreadable|keeps a price as typed"`. A
+  strategy-signal editor disables Apply for day count `0` or
   `Choose a strategy`; see `scanner-proscript-signals.spec.ts`, first test.
 - **Preset after Manual setup:** in `Relative Strength Index (RSI) filter` → `Manual setup`, set
   `Target` to `rsi`, click `Back to preset conditions`, and tap `Above 70`. The sent filter must
@@ -58,11 +62,42 @@ responses. Read its fixtures and selected cases before running a focused subset.
 - **Save:** fill `Preset name`, click `Save`, and require `Preset saved locally`.
   Reload and select the saved name from `Saved scanner presets`; require the restored
   filters, asset group, and result-table choices, not only the success message.
+- **Range target:** with Between or Outside, an average's Target offers only Value (a series
+  target with a range is a filter the route refuses). Case: `-g "offers only a typed Value
+  target"`.
+- **Unreadable saved condition:** the case `loads a saved screen without a condition the scanner
+  cannot read, and names it` seeds a local preset holding `Mkt cap > "1C"` beside `Price >= 5`.
+  Selecting it must send only the Price filter and show
+  `Removed a condition the scanner cannot read: Mkt cap "1C".` in the preset status.
 - **Export:** use the CSV or PDF export control while waiting for the browser download.
   Read the selected case's exact current label and inspect the downloaded rows/content.
   Remove only the download created by this run after recording proof.
 - **Proof:** capture entry point, filter action, rows or explicit empty/error state,
   reopened preset, and export content. Inspect browser Console and Network responses.
+
+## Request validation
+
+`scanner-request-validation`. Every browser suite mocks `/api/scanner`, so none of them reaches
+the route. Each scanner spec's mock first runs the route's parser
+(`tests/e2e/support/scanner-request-validation.ts`) and answers its 400, so a UI flow that sends
+a refused condition fails the suite. Prove the route itself with:
+
+- `node --experimental-strip-types tests/scanner.test.mts` (from `app/procharts`): each refused
+  case and its message (an unreadable value, a Between or Outside with an unreadable or missing
+  To, an unreadable percentage To, a bad date, malformed `filters` JSON, an unknown operator,
+  `minPrice=5C`), the accepted shapes beside them, and the preset repair.
+- `node --experimental-strip-types --test tests/scanner-failure-logging.test.mts`: the route
+  answers 400 `private, no-store` without calling the engine or logging a failure.
+- `npx -y tsx --test tests/scanner-filter-presets.test.mts`: every built-in filter preset passes.
+- `node --experimental-strip-types --test tests/scanner-export-route.test.mts` (in
+  `test:scanner-export`): the export route answers 400 before the export quota and the scan; curl
+  cannot reach it without an account.
+- `services/scanner/tests/server.test.mts`: `POST /scan` answers 400 with the same messages.
+- `test:mcp-scanner`: `scan_market` throws the same messages before any scan.
+- Against `next dev`, `curl -G /api/scanner --data-urlencode
+  'filters=[{"field":"marketCap","operator":"gt","value":"1C"}]'` returns 400 `INVALID_INPUT`
+  with `filters[0] has no active condition: value "1C" is not a number.` A readable query passes
+  validation and reaches the engine (503 locally when `SCANNER_URL` is unset).
 
 ## Candlestick pattern checklist
 
@@ -400,7 +435,8 @@ the scanner browser fixtures and rendered guide do not prove MCP behavior.
   `values` list, and published indicator identity/signal-window metadata. The executor must
   receive those settings intact. The sector field's capabilities list the names under
   `sectors`, never `values`, and a `values` entry outside `sectors` is rejected.
-  An invalid or inactive filter must return an error instead of widening the scan.
+  An invalid or inactive filter must return an error instead of widening the scan; the messages
+  are the HTTP scanner's (`scannerFieldFilterError`).
   Require the 20-filter/100-row limits and index-membership union's effective stocks universe.
 - **Results:** require normalized `appliedQuery`, `nextOffset` on a non-final page, and
   `localSeries` when the executor supplies it. Preserve warnings. Exercise dynamic filter
