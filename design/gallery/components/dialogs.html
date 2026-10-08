@@ -136,6 +136,123 @@
     <p class="spec-note">One labelled chip group per filter axis, stacked, 8px apart; the 74px micro-cap label column keeps both groups' chips on a shared left edge. Chips are single-select toggles within a group and compose across groups. Selected = the standard chip-selected fill; there is no separate "all" chip — cleared is the rest state of every chip in the group.</p>
   </section>
 
+  <section class="spec-section" id="universe-cap-validation">
+    <h2>filter row — a typed market cap must parse (universe pickers)</h2>
+    <div class="pc-modal" style="width: min(560px, 100%);" role="dialog" aria-label="Choose US-listed symbols, unreadable To">
+      <div class="pc-modal-header"><h3>Choose US-listed symbols</h3><button class="pc-icon-btn" type="button" aria-label="Close">✕</button></div>
+      <div class="pc-search-band"><input class="pc-input" placeholder="Ticker or company" /></div>
+      <div class="pc-filter-row">
+        <div class="pc-filter-group">
+          <span>Index</span>
+          <div class="pc-filter-chips">
+            <button class="pc-chip is-selected" type="button">S&amp;P 500</button>
+            <button class="pc-chip" type="button">Nasdaq 100</button>
+            <button class="pc-chip" type="button">Nasdaq</button>
+            <button class="pc-chip" type="button">Russell 2000</button>
+            <button class="pc-chip" type="button">Russell 3000</button>
+          </div>
+        </div>
+        <div class="pc-filter-group">
+          <span>Market cap</span>
+          <div class="pc-filter-fields">
+            <label class="pc-editor-field">
+              <span>Condition</span>
+              <select>
+                <option>Greater than</option>
+                <option>Greater than or equal</option>
+                <option>Less than</option>
+                <option>Less than or equal</option>
+                <option>Equal to</option>
+                <option selected>Between</option>
+              </select>
+            </label>
+            <label class="pc-editor-field">
+              <span>From</span>
+              <input placeholder="0, 1M, 1B…" value="100B" />
+            </label>
+            <label class="pc-editor-field is-focus is-invalid">
+              <span>To</span>
+              <input placeholder="0, 1M, 1B…" value="1C" aria-invalid="true" aria-describedby="universe-cap-error-to" />
+            </label>
+            <button class="pc-chip" type="button">Clear cap</button>
+          </div>
+        </div>
+        <p class="pc-filter-error" id="universe-cap-error-to" role="alert">To must be a number.</p>
+        <p class="pc-filter-hint">Use K, M, B, or T for thousands, millions, billions, or trillions.</p>
+      </div>
+      <p class="pc-filter-status" role="status">Market cap not applied. Nothing is screened until it is a number.</p>
+      <div style="min-height: 72px;"></div>
+    </div>
+    <div class="spec-row" style="align-items: flex-start; margin-top: 16px;">
+      <div class="spec-item" style="justify-items: stretch; width: min(560px, 100%);">
+        <div class="pc-modal" style="width: 100%;">
+          <div class="pc-filter-row">
+            <div class="pc-filter-group">
+              <span>Market cap</span>
+              <div class="pc-filter-fields">
+                <label class="pc-editor-field">
+                  <span>Condition</span>
+                  <select><option>Greater than</option><option selected>Greater than or equal</option><option>Less than</option><option>Less than or equal</option><option>Equal to</option><option>Between</option></select>
+                </label>
+                <label class="pc-editor-field is-invalid">
+                  <span>Value</span>
+                  <input placeholder="0, 1M, 1B…" value="1C" aria-invalid="true" aria-describedby="universe-cap-error-value" />
+                </label>
+                <button class="pc-chip" type="button">Clear cap</button>
+              </div>
+            </div>
+            <p class="pc-filter-error" id="universe-cap-error-value" role="alert">Value must be a number.</p>
+            <p class="pc-filter-hint">Use K, M, B, or T for thousands, millions, billions, or trillions.</p>
+          </div>
+          <p class="pc-filter-status">Market cap not applied. Nothing is screened until it is a number.</p>
+        </div>
+        <span class="spec-tag">unreadable Value at rest · no request, no rows, no Add all</span>
+      </div>
+      <div class="spec-item" style="justify-items: stretch; width: min(560px, 100%);">
+        <div class="pc-modal" style="width: 100%;">
+          <div class="pc-filter-row">
+            <div class="pc-filter-group">
+              <span>Market cap</span>
+              <div class="pc-filter-fields">
+                <label class="pc-editor-field">
+                  <span>Condition</span>
+                  <select><option>Greater than</option><option>Greater than or equal</option><option>Less than</option><option>Less than or equal</option><option>Equal to</option><option selected>Between</option></select>
+                </label>
+                <label class="pc-editor-field">
+                  <span>From</span>
+                  <input placeholder="0, 1M, 1B…" value="1B" />
+                </label>
+                <label class="pc-editor-field">
+                  <span>To</span>
+                  <input placeholder="0, 1M, 1B…" value="2.5T" />
+                </label>
+                <button class="pc-chip" type="button">Clear cap</button>
+              </div>
+            </div>
+            <p class="pc-filter-hint">Use K, M, B, or T for thousands, millions, billions, or trillions.</p>
+          </div>
+          <p class="pc-filter-status">620 matches in the US market · cap $1B–$2.5T. Showing the first 100.</p>
+        </div>
+        <span class="spec-tag">after blur · 1000000000 reads 1B, 2500000000000 reads 2.5T</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      The picker reads Value, From and To with the screener's number grammar and the same
+      <code>scanner-filter-value-invalid</code> treatment. Text it cannot read (<code>1C</code>,
+      <code>5%</code>, <code>$100</code>) stays as typed. Its field border turns
+      <code>--negative</code>, including while focused, and one alert line under the fields names
+      the bound: "Value must be a number.", "From must be a number." or "To must be a number.".
+      The picker has no Apply button, so the screen is held instead. No request is sent, the result
+      list is empty, Add all is hidden, the "No matches" empty state is not shown, and the scope
+      line states that the cap is not applied. A valid From is never screened alone when To cannot
+      be read. An empty bound is still only incomplete. Its axis is not applied and nothing turns
+      red. A To left over from Between is ignored by every other condition. Per
+      <code>scanner-filter-value-compact</code>, a plain number of a thousand or more becomes its
+      exact K/M/B/T form when the field loses focus. Compacting does not change the number, so it
+      does not re-screen or clear the list. Clear cap appears once either visible bound holds text.
+    </p>
+  </section>
+
   <section class="spec-section" id="auto-trend-line-length">
     <h2>Auto Trend Lines — confirmed-touch length</h2>
     <div class="pc-modal" style="width: min(380px, 100%);">

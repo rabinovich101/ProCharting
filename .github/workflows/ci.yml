@@ -487,6 +487,7 @@ jobs:
         npm run test:redis-cache &&
         npm run test:watchlist-persistence &&
         npm run test:scanner &&
+        npm run test:scanner-export &&
         npx tsc -p tsconfig.json --noEmit --pretty false
 
     # The app's first e2e spec in CI. It runs inside Playwright's image for the reason the

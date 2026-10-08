@@ -345,6 +345,46 @@ test('a sector list is screened in the checklist shape and refused in any other'
   );
 });
 
+test('a condition the scan cannot read is refused with its reason, not widened or emptied', async () => {
+  const withQuery = (query: Record<string, unknown>) =>
+    scan({ query: { ...validQuery, ...query }, offset: 0, limit: 10 });
+  const number = 'Use digits with an optional K, M, B or T suffix, such as 2.5B.';
+  for (const [query, error] of [
+    // Read as inactive, this would pass every row.
+    [
+      { fieldFilters: [{ field: 'marketCap', operator: 'gt', value: '1C' }] },
+      `filters[0] has no active condition: value "1C" is not a number. ${number}`,
+    ],
+    // This one would pass none.
+    [
+      { fieldFilters: [{ field: 'marketCap', operator: 'between', value: '1B', valueTo: '1C' }] },
+      'filters[0].valueTo is required for between and must be a valid bound.',
+    ],
+    // And this one every row again.
+    [
+      {
+        fieldFilters: [
+          { field: 'sma', operator: 'outside', value: '100', valueTo: '1C', length: '50' },
+        ],
+      },
+      'filters[0].valueTo is required for outside and must be a valid bound.',
+    ],
+    [{ minPrice: '5C' }, `minPrice "5C" is not a number. ${number}`],
+  ] as const) {
+    const response = await withQuery(query);
+    assert.equal(response.status, 400, JSON.stringify(query));
+    assert.deepEqual(await response.json(), { error });
+  }
+  const readable = await withQuery({
+    minPrice: '5',
+    fieldFilters: [
+      { field: 'marketCap', operator: 'between', value: '1B', valueTo: '10T' },
+      { field: 'sma', operator: 'gt', value: '', length: '50', slopeLookback: '5', slopeOperator: 'gt' },
+    ],
+  });
+  assert.equal(readable.status, 200);
+});
+
 test('custom SNR returns 202 while computing and polling consumes the same completed universe', async () => {
   clearScannerRowCache();
   clearScannerRefineCache();

@@ -5,6 +5,7 @@ import {
   isScannerFilterState,
   isScannerTableView,
   parseScannerSearchParams,
+  scannerFilterStateError,
   type ScannerFilterState,
   type ScannerTableView,
 } from '@/lib/scanner';
@@ -70,6 +71,7 @@ const normalizeTitle = (value: unknown) => {
 const filterSearchParams = (filters: ScannerFilterState) => {
   const params = new URLSearchParams({
     assets: filters.assetGroups.join(','),
+    indexes: (filters.indexIds ?? []).join(','),
     query: filters.query,
     minPrice: filters.minPrice,
     maxPrice: filters.maxPrice,
@@ -161,6 +163,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (!isRecord(body) || !isScannerFilterState(body.filters) || !isScannerTableView(body.view)) {
     return errorResponse('Invalid scanner export request.', 400);
   }
+  const filtersError = scannerFilterStateError(body.filters);
+  if (filtersError) return errorResponse(filtersError, 400);
 
   const parsedQuery = parseScannerSearchParams(filterSearchParams(body.filters));
   const columns = parseScannerExportColumns(body.columns, parsedQuery.fieldFilters ?? []);

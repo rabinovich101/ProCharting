@@ -6,7 +6,7 @@ const state = { failure: null as unknown, diagnostics: [] as unknown[] };
 Object.assign(globalThis, { __scannerFailureTest: state });
 const mocks: Record<string, string> = {
   'next/server': 'export const NextResponse = Response;',
-  '@/lib/scanner': 'export const parseScannerSearchParams = () => ({});',
+  '@/lib/scanner': `export class ScannerQueryError extends Error {} export const parseScannerSearchParams = (params) => { if (params.has('filters')) throw new ScannerQueryError('filters[0] has no active condition.'); return {}; };`,
   '@/lib/scannerServer': `export class ScannerDataError extends Error { constructor(message,warnings,status=502){super(message);this.warnings=warnings;this.status=status;} } export async function executeScannerQuery(){throw globalThis.__scannerFailureTest.failure;}`,
   '@/lib/project-logger':
     'export function logHandledProjectFailure(route,error,options){globalThis.__scannerFailureTest.diagnostics.push({route,status:options.status});}',
@@ -45,4 +45,17 @@ test('scanner keeps expected pending/throttled/cancelled requests out of failure
   state.failure = new ScannerDataError('Dependency failed', [], 503);
   assert.equal((await GET(request)).status, 503);
   assert.deepEqual(state.diagnostics, [{ route: '/api/scanner', status: 503 }]);
+});
+
+test('a refused scanner query is a 400 that reaches neither the engine nor the failure log', async () => {
+  state.diagnostics.length = 0;
+  // The mocked engine throws this, so reaching it would answer 502 and log a failure.
+  state.failure = new Error('The engine must not be asked.');
+  const response = await GET(new Request('https://app.test/api/scanner?filters=%5B%5D'));
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await response.json(), {
+    error: { code: 'INVALID_INPUT', message: 'filters[0] has no active condition.' },
+  });
+  assert.deepEqual(state.diagnostics, []);
 });

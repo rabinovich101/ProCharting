@@ -7,6 +7,7 @@ import {
   type ScannerRow,
 } from '../../lib/scanner';
 import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
+import { refuseInvalidScannerRequest } from './support/scanner-request-validation';
 import {
   E2E_SUPABASE_PUBLISHABLE_KEY,
   E2E_SUPABASE_URL,
@@ -118,6 +119,7 @@ const installMocks = async (page: Page) => {
         json: { url: E2E_SUPABASE_URL, publishableKey: E2E_SUPABASE_PUBLISHABLE_KEY },
       });
     } else if (url.pathname === '/api/scanner') {
+      if (await refuseInvalidScannerRequest(route, url)) return;
       const filters = JSON.parse(url.searchParams.get('filters') ?? '[]') as ScannerFieldFilter[];
       submitted.push(filters);
       // The production matcher owns signed-distance semantics; these values are fixed fixtures.

@@ -237,16 +237,11 @@ needs production access or a live session to confirm.
   claimed, results complete) and set `SCANNER_VOLUME_ZONE_TEST_DATABASE_URL` in CI. Source: Scanner:
   S/R Vol distance filters open on the chart's own zone geometry (2026-09-17), old log L10866.
   (unconfirmed: needs a live scanner)
-- [ ] `/api/scanner`, the scanner service, the export route and saved presets keep a numeric filter
-  whose value does not parse (`{marketCap gt "1C"}` matches every row; Between with To `1C` matches
-  none; `minPrice=5C` is ignored), and malformed `filters` JSON returns the whole market with 200.
-  The UI now refuses such input; the server should reject it as `lib/mcp/scanner-input.ts:100-114`
-  already does for `scan_market`. Entry: `parseScannerSearchParams` / `normalizeScannerFieldFilters`
-  in `packages/scanner-core/src/query.ts`. Source: Scanner typed-value validation (2026-10-08).
-- [ ] Backtester universe picker (`features/backtester/components/UniverseSelectorDialog.tsx:574-595`):
+- [x] Backtester universe picker (`features/backtester/components/UniverseSelectorDialog.tsx:574-595`):
   a market cap of `1C`, or Between with an unparsable To, sets `capFilter` to null and silently
   lists the unfiltered universe with no error. It needs the scanner editor's inline error and
-  compact rewrite. Source: Scanner typed-value validation (2026-10-08).
+  compact rewrite. Source: Scanner typed-value validation (2026-10-08). Closed by "Universe picker:
+  hold the screen on an unreadable market cap" (2026-10-08).
 - [ ] A percent band with From above To (`Above % 10` to `5`) and a slope band likewise return no
   rows with no warning, while Between swaps reversed bounds. Pick one rule. Source: Scanner
   typed-value validation (2026-10-08).
@@ -2675,6 +2670,281 @@ then does nothing. Asked for: block Apply on values the scanner cannot read, tur
   Console shows only the gtag DNS failure and the 500 from the stand-in Supabase `scanner_presets`.
 - Not changed (Open items): server-side rejection of these values, the backtester universe picker,
   and reversed percent and slope bands.
+
+# Universe picker: hold the screen on an unreadable market cap (2026-10-08)
+
+Reported: in the Backtester's "Choose US-listed symbols" dialog, a market cap the screen cannot
+read (`1C`, or Between with To `1C`, which also discards a valid From) silently falls back to the
+unfiltered universe. `capFilter` becomes null, screening turns off, and the status line omits the
+cap with no error. Asked for: the scanner Manual setup's behaviour from #605 (inline error,
+aria-invalid, red field; compact K/M/B/T on blur), design-first, with e2e coverage, verified in
+both themes.
+
+## Plan
+
+- [x] Gallery specimen `dialogs.html#universe-cap-validation`: unreadable To while focused,
+  unreadable Value at rest, and the compacted range after blur. Each shows its scope line.
+  Rendered in both themes.
+- [x] Promote: `scanner-filter-value-invalid` gains a `universePicker` note,
+  `scanner-filter-value-compact` adds the picker's fields, and the Filter row prose gets two
+  bullets plus the one-column rule below 680px.
+- [x] `marketCapValueError` in `lib/universeFilters.ts`, with the scanner's wording.
+  `features/scanner` is not imported across features.
+- [x] Dialog: hold the screen on an unreadable cap; alert line with aria-invalid and
+  aria-describedby; compact on blur; memo keyed on the parsed numbers; Clear cap for To-only
+  text.
+- [x] CSS: red border after `:focus-within`, `.capError` in the hint's column, and the 390px
+  column fix.
+- [x] E2E test, architecture doc, verify-skill feature map, Open item closed.
+- [x] Verify: e2e, mutation runs, app vs gallery probe in both themes, 390px.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: `readCapFilter` returned null for "incomplete" and for "unreadable" alike, and null
+  meant "no cap". An unreadable Value therefore screened the index alone, or listed the plain
+  universe, and Add all would bulk-add symbols the user had capped out.
+- Change: `marketCapValueError` returns the bound and "Value / From / To must be a number.".
+  While it is set (and Show selected is off), the dialog sends no request, clears the results,
+  hides Add all, suppresses the "No matches" empty state, and the status reads "Market cap not
+  applied. Nothing is screened until it is a number." The field turns `--negative`, red over the
+  focus tint, and the alert sits above the K/M/B/T hint. An empty bound is still only
+  incomplete. A To left from Between is ignored by the other conditions. Both inputs run
+  `compactScannerNumber` on blur.
+- Regression avoided: `capFilter` was memoized on the typed strings. Compacting `300000000000`
+  to `300B` on blur would have created a new filter object. That would have cleared the list,
+  dropped an "Added N symbols." notice and refetched. The memo now keys on the parsed numbers,
+  and the fetch effect depends on a `capTyped` boolean instead of the raw text.
+- Found and fixed while verifying: at 390px (`max-width: 680px`) the filter grid is one column,
+  but `.capHint { grid-column: 2 }` brought back an implicit second track (`0px 336px`). That
+  clipped "INDEX" to a sliver and laid "MARKET CAP" over the fields. The bug predates this
+  change; the probe confirmed it on unmodified code. The new alert line shares that placement,
+  so both now take column 1 there.
+- Not changed (follow-up offered): `.selectorDialog input:focus-visible` also draws
+  `--glow-accent` inside the chrome-less cap inputs. DESIGN.md says these fields only tint their
+  border.
+- Tests: new e2e "holds the screen on an unreadable market cap and writes typed caps compactly".
+  It fails on the old dialog (no alert). It also fails when the memo is put back on strings: the
+  blur refetches. The mock now records list requests, and the test asserts none fire while the
+  cap is unreadable or on blur. The heartbeat `/api/telemetry` is routed to 204 because it
+  answers 503 locally after a delay. Full `backtester.spec.ts`: 33 passed and 3 failed. All
+  three ("Python beta through the sandbox", "imports scanner CSV symbols" and "does not relabel
+  stale trade rows") fail the same way on the unmodified app files. They are pre-existing, and
+  the CSV one is the same heartbeat 503. `test:mcp-backtester` 22/22 and `test:design-token-parity`
+  pass. App `tsc --noEmit` and eslint on the changed files are clean. No new hex or rgba in app
+  or gallery CSS.
+- Real app vs gallery, one Playwright run (temporary probe, removed): light as shipped, plus dark
+  forced on `main.chart-terminal` (the backtester is light-only). The invalid border, error
+  colour, field radius and padding, and status font match the specimen exactly. The app's 13px
+  against the gallery's 11px is the workbench density rung, which the hint shares. Light
+  `--negative` on the white `--surface-1` measures 4.68:1. At 390px both labels are full width,
+  the alert and hint share the column, and the page does not scroll sideways. Selenium
+  (headless Chrome) renders the specimen in both themes the same as the Playwright capture.
+- Stacked on #605 (`claude/scanner-market-cap-filter-a5eb43`), which adds `compactScannerNumber`
+  and the two tokens. It needs a rebase onto main once #605 merges.
+
+# Scanner: refuse unreadable filter values at the HTTP boundary (2026-10-08)
+
+`/api/scanner` kept a numeric filter whose value does not parse: `marketCap gt "1C"` returned
+every stock (the evaluator treats it as inactive), `between 1B..1C` returned none, `outside` with
+a bad To every row, malformed `filters` JSON or an unknown operator the whole market, and
+`minPrice=5C` was ignored. The scanner service and the export route shared the same guard. MCP
+`scan_market` already refused these (`lib/mcp/scanner-input.ts`); the manual editor refuses them
+since PR #605.
+
+## Plan
+
+- [x] Move the MCP checks into scanner-core (`scannerFieldFilterError`, `scannerFilterStateError`,
+  `scannerLegacyBoundError`, `ScannerQueryError`); MCP calls the shared function.
+- [x] `parseScannerSearchParams` throws `ScannerQueryError` for malformed JSON, a filter failing
+  `isScannerFieldFilter`, an unreadable value or bound; `/api/scanner` answers 400.
+- [x] Export route and scanner service `POST /scan` answer 400 with the same message.
+- [x] Saved presets: drop the unreadable chip on load and name it in the preset status.
+- [x] Unit tests (scanner.test.mts, scanner-failure-logging, mcp-scanner, built-in presets),
+  service test, e2e case.
+- [x] docs/architecture/scanner-fields.md, verify-procharting feature map.
+- [x] Verify: unit suites, typecheck, real route via curl on `next dev`, scanner e2e suites.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Shared check (`packages/scanner-core/src/query.ts`): `scannerFieldFilterError(filter, label)`
+  keeps the MCP rules (no active condition; a Between/Outside To that must parse) and adds three:
+  a percentage band's To that is present but unreadable (it read as open-ended); a slope chip whose
+  main value is present but unreadable (only the slope was screened); and a specific sentence for
+  an unreadable number or date (`filters[0] has no active condition: value "1C" is not a number.
+  Use digits with an optional K, M, B or T suffix, such as 2.5B.`). `scannerFilterStateError` adds
+  the legacy min/max strings. MCP messages keep the `filters[i]` label and `no active condition`.
+- `/api/scanner`: 400 `INVALID_INPUT`, `private, no-store`, before the engine. Also refused now:
+  malformed or non-array `filters`, and any filter failing `isScannerFieldFilter` (unknown field
+  or operator, a parameter the panel never offers), which used to be dropped. Not changed:
+  duplicates and filters past the dynamic-column budget are still dropped silently on this path,
+  since the UI does not enforce the budget and a 400 there could break the page; only MCP refuses
+  them. An unknown `sort` still falls back to `quoteVolume`.
+- Saved presets: drop with a notice, not keep inactive. An inactive chip would either fail every
+  scan of the screen with a 400 or have to be stripped client-side, which brings the silent wider
+  scan back while the chip bar still shows the condition. `dropUnreadableScannerFilters` uses the
+  same check the server applies, so exactly what the server would refuse is dropped; the status
+  reads `Loaded X. Removed a condition the scanner cannot read: Mkt cap "1C".` Storage stays as
+  saved until the next Save. `isScannerFilterState` stays shape-only, since refusing there deletes
+  the whole preset on the next sync. Same precedent as `repairProScriptSignalFilters`.
+- Tests that pinned the old silent drop were changed to assert the 400: unsupported indicator
+  parameters, a `4H` Change % timeframe, `notAField`/`market gt`, and the VWAP `dividends` anchor.
+  One test had passed for the wrong reason: its `atrPercent gte` filter (ATR % offers gt/lt/
+  between/outside/eq since d9270d05) was dropped and the result came from the SMA filter alone; it
+  now uses `gt` and both conditions apply.
+- All 271 built-in filter presets pass the new check (`tests/scanner-filter-presets.test.mts`,
+  new script `test:scanner-filter-presets` in `npm test`).
+- Export route: `tests/scanner-export-route.test.mts` (added to `test:scanner-export`) drives the
+  POST handler with mocked auth, quota and executor: an unreadable filter is a 400 before the quota
+  and the scan; a readable one reaches the quota. It fails with the route check removed.
+- E2E mocks: every scanner spec's `/api/scanner` mock now runs the route's parser first and
+  answers its 400 (`tests/e2e/support/scanner-request-validation.ts`), so a UI flow that sends a
+  refused condition fails the suite instead of passing on the mock. The strategy-signal editor on
+  main already ignores Apply without a strategy or a valid day count (`applyFieldFilter`), so it
+  cannot commit an inactive chip.
+- Results: `test:scanner` (scanner.test.mts + extreme-options/candlestick/sector), scanner-vwap
+  13/13, scanner-vwap-mcp 3/3, mcp-scanner 12/12, scanner-failure-logging 2/2, snr suites 47/47,
+  supertrend, proscript-signals, export 18/18, trendlines 19/19, volume-zones 6/6, macd-pivot,
+  levels, slope all pass; services/scanner 470 pass / 16 skipped (Postgres). App, service and
+  scanner-core `tsc --noEmit` clean.
+- Real route (`next dev`, curl): the six reported cases return 400 with their messages; a readable
+  query passes validation and reaches the engine (503 locally, `SCANNER_URL` unset).
+- E2E (scanner, candlestick, extended-hours, peg, per-share-cash-flow, proscript-signals,
+  sector): 140/140 with the guarded mocks, 5.1 min, matching the all-green baseline. One earlier
+  guarded run had 3 failures while unit suites ran beside it (a page stuck at "Checking account
+  confirmation", a 5 s first-row wait); the three passed alone and in the clean full rerun. The new
+  preset case sends only `Price >= 5` and shows `Removed a condition the scanner cannot read: Mkt
+  cap "1C".`
+- Follow-up chip: the export route's `filterSearchParams` drops `indexIds`, so an index-restricted
+  export covers the whole universe. Not changed here.
+- Merged with main after #605 landed (editor gate `scannerValueError`, exact K/M/B/T parser,
+  `compactScannerNumber`). Conflicts in scanner.test.mts (both imports), scanner-fields.md (#605's
+  editor bullets, then the request-boundary bullet) and todo.md (#605's entry first). #605's Open
+  item asking for this server-side refusal is removed. A read-only review (4 lenses, 3 refuters per
+  finding) found the parser, ScannerClient merge and tests intact, and one editor path the server
+  now refuses: Between/Outside on an average kept its To after Target was switched to a series,
+  committing a filter `isScannerFieldFilter` rejects (before #607 it was dropped silently; now
+  every scan answered 400). Fixed at the source: a range condition offers only the Value target
+  (`editingTargets`), mirroring the reset `changeEditingOperator` already does the other way;
+  e2e `a Between moving-average condition offers only a typed Value target`. The SNR spec's mock
+  now runs the same request guard. Also fixed #605's feature-map selector (`-g "refuses"` missed
+  the Price case). Not changed here, chip raised: a Manual-setup target leaks into one-tap presets
+  with no target (wrong condition, not a 400; present before both PRs).
+- After the merge: test:scanner, test:scanner-export (18 + 2), test:scanner-filter-presets,
+  test:mcp-scanner 12/12, test:scanner-vwap 13/13, test:scanner-vwap-mcp, failure-logging, snr
+  47/47 and the other scanner unit suites pass; services/scanner 470 pass / 16 skipped; app,
+  service and scanner-core `tsc` clean. E2E, run alone: the seven scanner specs plus
+  snr-multi-timeframe, 160/160 in 6.1 min (includes #605's new cases behind the request guard).
+
+# Backtester market cap inputs draw a second focus rectangle (2026-10-08)
+
+## Ask
+
+In the universe picker ("Choose US-listed symbols"), a focused Value, From or To input draws the
+3px `--glow-accent` inside its `editor-field`, whose border is already tinted 55% accent. The
+generic `.selectorDialog input:focus-visible` rule matches these chrome-less inputs. DESIGN.md
+(Modal, Filter row, "Axis whose answer is a number") and the gallery `.pc-editor-field:focus-within`
+recipe give these fields the border tint and no ring. Only the inputs inside `.editorField` should
+change. The search input keeps its glow, and the invalid red border (PR #606) stays over the tint.
+This is the follow-up offered in the #606 review.
+
+## Checklist
+
+- [x] Read design/WORKFLOW.md, the DESIGN.md Filter row spec, the gallery recipe and the verify skill.
+- [x] Reproduce in Playwright before the change (light 1280 and 390, dark forced on `main.chart-terminal`).
+- [x] CSS: `.selectorSurface .editorField input:focus-visible { box-shadow: none; }` in the Focus block.
+- [x] E2E assertions in "screens the universe by index and market cap, then bulk-adds the matches".
+- [x] Check the #606 invalid-border test against this change on a local branch.
+- [x] Compare the app with the gallery specimen in both themes.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: `.selectorDialog input:focus-visible` (0,2,1) sets `box-shadow: var(--glow-accent)` on
+  every input in the dialog, including the chrome-less cap inputs.
+- Change: one rule after it, `.selectorSurface .editorField input:focus-visible { box-shadow: none; }`
+  (0,3,1), so it wins regardless of order. Only `box-shadow` is reset; the generic rule's
+  `border-color` paints nothing on a `border: 0` input. The search input, the result checkboxes
+  and the workbench fields are untouched. The Condition select never had the glow (the generic
+  rule lists no dialog select). DESIGN.md and the gallery already state this; no change there.
+- Placed in the Focus block rather than beside `.editorField:focus-within`, because #606 inserts
+  its `[data-invalid]` rule at that spot. The two rules set different properties (input
+  `box-shadow`, field `border-color`), so they compose in either merge order.
+- Proof on main + this change (Playwright, mocked backtester APIs, temporary probe spec removed):
+  - Before: focused Value/From/To had `box-shadow: rgba(66, 32, 130, 0.1) 0px 0px 0px 3px` in
+    light at 1280 and 390, and `rgba(194, 239, 78, 0.14) 0px 0px 0px 3px` with dark forced. The
+    screenshots show the inner rectangle inside the tinted field.
+  - After: `none` in all of those cases. The field border is unchanged at 55% accent
+    (`color(srgb 0.258824 0.12549 0.509804 / 0.55)` light, lime equivalent dark). The search
+    input still glows.
+  - The new e2e assertions (search glow; cap input `box-shadow: none`; field tint) pass with the
+    change and fail without it (`Received: "rgba(66, 32, 130, 0.1) 0px 0px 0px 3px"`).
+  - Full `backtester.spec.ts`: 32 passed, 3 failed. The same three ("Python beta through the
+    sandbox", "imports scanner CSV symbols", "does not relabel stale trade rows") fail on
+    unmodified main, so they are pre-existing.
+- Proof on #606 + this change (local throwaway branch from `origin/claude/brave-antonelli-823dcc`,
+  never pushed, deleted): "holds the screen on an unreadable market cap and writes typed caps
+  compactly" and the screens test both pass. A focused invalid Value has `box-shadow: none` and
+  a `--negative` field border (`rgb(200, 66, 116)` light, `rgb(250, 127, 170)` dark forced).
+  The screenshot shows a red border with no inner rectangle.
+- Proof on main + this change + #606's own commit `ccb6baf9` (local throwaway branch, never pushed,
+  deleted): the cherry-pick conflicts only in todo.md; the CSS and spec merge cleanly. The new
+  assertions in the screens test and "holds the screen on an unreadable market cap and writes
+  typed caps compactly" both pass, so red still wins over the tint in the code main will hold
+  once both land.
+- App vs gallery (WORKFLOW.md stage 6), one Playwright run: the app's focused Value field next to
+  `dialogs.html` `.pc-editor-field.is-focus` (static class and live focus), light and dark. Field
+  border (55% accent), 1px width, 6px radius, `3px 8px 4px` padding, field and input
+  `box-shadow: none`, input border 0 and outline none are identical in all four. The screenshots
+  show the same tinted border with no inner rectangle. The app's larger type is the workbench
+  density step noted in the #606 review.
+- Seen, not changed: at 390px the "MARKET CAP" group label overlaps the Condition field on main.
+  `.capHint { grid-column: 2 }` brings back an implicit second track in the one-column layout.
+  #606 fixes it (`.capError, .capHint { grid-column: 1 }`).
+- Cleanup: probe specs, screenshots, `test-results/` and `.next-e2e/` removed; `tsconfig.json`
+  unchanged.
+
+# Scanner export ignored the index selection (2026-10-08)
+
+- [x] Confirm in code: `filterSearchParams` in `app/api/scanner/export/[format]/route.ts` never set
+  `indexes`, the only key `parseScannerSearchParams` reads index ids from; the JSON route's
+  `createScannerSearchParams` does set it.
+- [x] Test first: drive the real export `POST` with an S&P 500 screen; watch it fail on the old code.
+- [x] Fix: add `indexes` to `filterSearchParams`.
+- [x] Docs: `docs/architecture/scanner-fields.md` (CSV and PDF export), verification feature map
+  `features/scanner.md` (scanner-export).
+- [x] Verify: `tests/scanner.test.mts`, `test:scanner`, `test:scanner-export`, app `tsc --noEmit`.
+- [x] Verify: scanner e2e export case.
+- [x] CI: run `test:scanner-export` in the admin-security app step.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: the export route rebuilt the search params from the posted `ScannerFilterState` with its
+  own copy of the serializer, which had no `indexes` key. `parseScannerSearchParams` therefore gave
+  `indexIds: []`, `executeScannerQuery` did not narrow the scan, and an S&P 500 screen was exported
+  from the whole stock universe: rows outside the index, or the 413 row limit.
+- Change: one line in `filterSearchParams`, `indexes: (filters.indexIds ?? []).join(',')`, the same
+  value `createScannerSearchParams` sends to `GET /api/scanner`. `isScannerFilterState` already
+  validated `indexIds` in the posted body.
+- Test (`tests/scanner-export.test.mts`, "evaluates an index-restricted export against that index
+  only"): calls the route's `POST` with a stubbed Supabase user and a stubbed scanner `/scan` that
+  returns one `SP:SPX` member and one non-member. It requires `/scan` to receive
+  `indexIds: ['SP:SPX']` and the CSV to hold the member only. On the old code it failed with
+  `indexIds: []` sent to the service.
+- Results: `test:scanner-export` 19/19, `tests/scanner.test.mts` and `test:scanner` exit 0, app
+  `tsc --noEmit` clean.
+- E2E `scanner.spec.ts -g "downloads the current scanner result set"`: 1 passed, run before the
+  rebase onto #605 (which changed `ScannerClient.tsx`, not the export route). It mocks
+  `/api/scanner/export/**`, so it checks the browser payload and download, not this server path.
+  Trace: both export POSTs 200; the one console error is the spec's unmocked
+  `rest/v1/scanner_presets` call (500, dummy Supabase at 127.0.0.1:8000 refused), unrelated.
+  Trace, `test-results` and `.next-e2e` removed after reading.
+- CI never ran `test:scanner-export`: the app's `npm test` is not called by any job and the root
+  `pnpm -r test` covers the workspace packages only. It now runs after `test:scanner` in the
+  admin-security app step. That job sets only `TEST_REDIS_URL`, so admission stays in memory as it
+  does for `test:backtester-service`.
 
 # CI: run the app's npm test suites in admin-security (2026-10-08)
 
