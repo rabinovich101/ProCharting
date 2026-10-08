@@ -50,11 +50,15 @@ responses. Read its fixtures and selected cases before running a focused subset.
   must still give the chip `Mkt cap 4T–5T`. On a moving-average `Above %` band, `5%` in From %
   and `1O` in To % are refused, and an empty To % stays valid. A Price value of `1000` stays
   `1000` after blur. Cases:
-  `scanner.spec.ts -g "refuses"`. A strategy-signal editor disables Apply for day count `0` or
+  `scanner.spec.ts -g "refuses a value|refuses an unreadable|keeps a price as typed"`. A
+  strategy-signal editor disables Apply for day count `0` or
   `Choose a strategy`; see `scanner-proscript-signals.spec.ts`, first test.
 - **Save:** fill `Preset name`, click `Save`, and require `Preset saved locally`.
   Reload and select the saved name from `Saved scanner presets`; require the restored
   filters, asset group, and result-table choices, not only the success message.
+- **Range target:** with Between or Outside, an average's Target offers only Value (a series
+  target with a range is a filter the route refuses). Case: `-g "offers only a typed Value
+  target"`.
 - **Unreadable saved condition:** the case `loads a saved screen without a condition the scanner
   cannot read, and names it` seeds a local preset holding `Mkt cap > "1C"` beside `Price >= 5`.
   Selecting it must send only the Price filter and show

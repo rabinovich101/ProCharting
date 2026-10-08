@@ -1971,12 +1971,14 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
    */
   const editingTargets = (editingField ? scannerFilterTargetsFor(editingField) : []).filter(
     // A percentage band needs a series on the other side, never a typed number. A crossover does
-    // too -- except for an oscillator, which may cross a level, and a level is a number.
+    // too -- except for an oscillator, which may cross a level, and a level is a number. A range
+    // is the reverse: two typed bounds, never a series, which the scan refuses outright.
     (target) =>
-      target !== 'value' ||
-      (!isScannerPercentOperator(editingOperator) &&
-        (!isScannerCrossOperator(editingOperator) ||
-          (editingField !== null && isScannerConstantCrossField(editingField)))),
+      target !== 'value'
+        ? !isScannerRangeOperator(editingOperator)
+        : !isScannerPercentOperator(editingOperator) &&
+          (!isScannerCrossOperator(editingOperator) ||
+            (editingField !== null && isScannerConstantCrossField(editingField))),
   );
   // Two groups only when the field offers the whole catalog. A narrowed list is two entries,
   // and splitting those across headings would be chrome with nothing to organise.

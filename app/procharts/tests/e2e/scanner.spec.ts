@@ -2057,6 +2057,46 @@ test('compares a moving average against another series in manual setup', async (
   await expect(restored.getByRole('button', { name: 'Manual setup' })).toBeVisible();
 });
 
+test('a Between moving-average condition offers only a typed Value target', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await page
+    .getByRole('dialog', { name: 'Filters' })
+    .getByRole('button', { name: 'Simple Moving Average (SMA)', exact: true })
+    .click();
+  const editor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  const target = editor.getByRole('combobox', { name: 'Target' });
+  const targetValues = () =>
+    target.locator('option').evaluateAll((options) =>
+      options.map((option) => (option as HTMLOptionElement).value),
+    );
+  await expect.poll(targetValues).toContain('price');
+
+  // A range is two typed bounds. Offering Price here used to commit a Between that keeps its To
+  // and compares a series, a filter `/api/scanner` refuses on every scan until it is removed.
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await expect.poll(targetValues).toEqual(['value']);
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('10');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('20');
+
+  const appliedRequest = page.waitForResponse((response) => {
+    const requestUrl = new URL(response.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      (requestUrl.searchParams.get('filters') ?? '').includes('"between"')
+    );
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const applied = await appliedRequest;
+  expect(applied.status()).toBe(200);
+  expect(JSON.parse(new URL(applied.url()).searchParams.get('filters') ?? '[]')).toEqual([
+    { field: 'sma', operator: 'between', value: '10', length: '20', timeframe: '1D', valueTo: '20' },
+  ]);
+});
+
 test('types the percentage bounds of a Below % moving-average filter', async ({ page }) => {
   await installMocks(page);
   await page.goto('/scanner');
