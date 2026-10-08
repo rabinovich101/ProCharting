@@ -6,6 +6,7 @@ import {
   type ScannerFieldFilter,
   type ScannerRow,
 } from '../../lib/scanner';
+import { refuseInvalidScannerRequest } from './support/scanner-request-validation';
 import { signInAsTestUser } from './support/session';
 
 /** TradingView's US sectors, in its order: the checklist must offer exactly these rows. */
@@ -74,6 +75,7 @@ async function installScannerFixtures(page: Page) {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
       return;
     }
+    if (await refuseInvalidScannerRequest(route, url)) return;
     const filters = JSON.parse(url.searchParams.get('filters') ?? '[]') as ScannerFieldFilter[];
     const filtered = rows.filter((row) =>
       filters.every((filter) => matchesScannerFieldFilter(row, filter)),

@@ -301,14 +301,18 @@ test('a new key waits on the ready marker; the bare key never does', () => {
 test('the settings ride the URL the scanner route parses', () => {
   const filter = yearUpper(2.5, { timeframe: '60' });
   const parsed = parseScannerSearchParams(
-    new URLSearchParams({
-      filters: JSON.stringify([filter, { ...LEGACY_CHIP, vwapOptions: { anchor: 'dividends' } }]),
-    }),
+    new URLSearchParams({ filters: JSON.stringify([filter]) }),
   );
-  assert.deepEqual(
-    parsed.fieldFilters,
-    [filter],
-    'an unreadable chip is dropped, a valid one kept whole',
+  assert.deepEqual(parsed.fieldFilters, [filter], 'a valid chip is kept whole');
+  assert.throws(
+    () =>
+      parseScannerSearchParams(
+        new URLSearchParams({
+          filters: JSON.stringify([filter, { ...LEGACY_CHIP, vwapOptions: { anchor: 'dividends' } }]),
+        }),
+      ),
+    /filters\[1\] is not a valid scanner filter/,
+    'an unreadable chip is refused, not dropped: dropping it would widen the scan',
   );
 });
 

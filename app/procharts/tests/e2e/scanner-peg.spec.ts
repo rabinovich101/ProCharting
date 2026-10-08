@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 import { matchesScannerFieldFilter, type ScannerFieldFilter, type ScannerRow } from '../../lib/scanner';
+import { refuseInvalidScannerRequest } from './support/scanner-request-validation';
 import { signInAsTestUser } from './support/session';
 
 /**
@@ -34,6 +35,7 @@ const fulfillApi = async (route: Route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     return;
   }
+  if (await refuseInvalidScannerRequest(route, url)) return;
   const fieldFilters = JSON.parse(url.searchParams.get('filters') ?? '[]') as ScannerFieldFilter[];
   const sort = url.searchParams.get('sort') ?? 'quoteVolume';
   const direction = url.searchParams.get('direction') === 'asc' ? 1 : -1;
