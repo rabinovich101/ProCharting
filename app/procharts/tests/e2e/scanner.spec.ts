@@ -1396,6 +1396,110 @@ test('accepts compact suffixes in numeric filters', async ({ page }) => {
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 });
 
+test('refuses a value the scan cannot read and writes quantities compactly', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Market capitalization');
+  const editor = page.getByRole('dialog', { name: 'Market capitalization filter' });
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  const value = editor.getByRole('textbox', { name: 'Value' });
+  const apply = editor.getByRole('button', { name: 'Apply' });
+
+  // Unreadable text keeps what was typed, says which bound is wrong, and cannot be applied.
+  await value.fill('1C');
+  await expect(value).toHaveAttribute('aria-invalid', 'true');
+  await expect(editor.getByRole('alert')).toHaveText('Value must be a number.');
+  await expect(apply).toBeDisabled();
+  await expect(value).toHaveValue('1C');
+
+  // A plain number reads compactly once the field is left, trillions included.
+  await value.fill('1000000000');
+  await expect(value).not.toHaveAttribute('aria-invalid');
+  await expect(editor.getByRole('alert')).toHaveCount(0);
+  await expect(apply).toBeEnabled();
+  await value.press('Tab');
+  await expect(value).toHaveValue('1B');
+  await value.fill('4000000000000');
+  await value.blur();
+  await expect(value).toHaveValue('4T');
+
+  // A Between whose To is unreadable is refused rather than matching nothing.
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  const from = editor.getByRole('textbox', { name: 'From', exact: true });
+  const to = editor.getByRole('textbox', { name: 'To', exact: true });
+  await expect(from).toHaveValue('4T');
+  await to.fill('5C');
+  await expect(to).toHaveAttribute('aria-invalid', 'true');
+  await expect(from).not.toHaveAttribute('aria-invalid');
+  await expect(editor.getByRole('alert')).toHaveText('To must be a number.');
+  await expect(apply).toBeDisabled();
+
+  // Apply writes the compact form itself: a click event with no pointer-down never blurs the field.
+  await to.fill('5000000000000');
+  await apply.dispatchEvent('click');
+  await expect(page.getByRole('button', { name: 'Mkt cap 4T–5T' })).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('refuses an unreadable percentage band bound', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await page
+    .getByRole('dialog', { name: 'Filters' })
+    .getByRole('button', { name: 'Simple Moving Average (SMA)', exact: true })
+    .click();
+  const editor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('abovePercent');
+  const from = editor.getByRole('textbox', { name: 'From percent' });
+  const to = editor.getByRole('textbox', { name: 'To percent' });
+  const apply = editor.getByRole('button', { name: 'Apply' });
+
+  // A typed percent sign is not part of the number; the field already carries it.
+  await from.fill('5%');
+  await expect(from).toHaveAttribute('aria-invalid', 'true');
+  await expect(editor.getByRole('alert')).toHaveText('From % must be a number.');
+  await expect(apply).toBeDisabled();
+
+  // An open band is still valid, but an unreadable upper bound is not silently dropped.
+  await from.fill('5');
+  await expect(apply).toBeEnabled();
+  await to.fill('1O');
+  await expect(to).toHaveAttribute('aria-invalid', 'true');
+  await expect(editor.getByRole('alert')).toHaveText('To % must be a number.');
+  await expect(apply).toBeDisabled();
+  await to.fill('10');
+  await expect(apply).toBeEnabled();
+
+  // An open-ended preset tapped next does not inherit the To left in the manual editor.
+  await to.fill('20%');
+  await editor.getByRole('button', { name: 'Back to preset conditions' }).click();
+  await editor
+    .getByLabel('Preset conditions')
+    .getByRole('button', { name: /^Above Price by 10% or more / })
+    .click();
+  await expect(
+    page.getByLabel('Applied filters').getByRole('button', { name: /by 10% or more$/ }),
+  ).toBeVisible();
+});
+
+test('keeps a price as typed rather than writing it compactly', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Price');
+  const editor = page.getByRole('dialog', { name: 'Price filter' });
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  const value = editor.getByRole('textbox', { name: 'Value' });
+  await value.fill('1000');
+  await value.blur();
+  await expect(value).toHaveValue('1000');
+});
+
 test('discovers canonical indicator names and restores indicator parameters', async ({ page }) => {
   await installMocks(page);
   await page.goto('/scanner');
