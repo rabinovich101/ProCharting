@@ -53,6 +53,12 @@ responses. Read its fixtures and selected cases before running a focused subset.
   `scanner.spec.ts -g "refuses a value|refuses an unreadable|keeps a price as typed"`. A
   strategy-signal editor disables Apply for day count `0` or
   `Choose a strategy`; see `scanner-proscript-signals.spec.ts`, first test.
+- **Preset after Manual setup:** in `Relative Strength Index (RSI) filter` → `Manual setup`, set
+  `Target` to `rsi`, click `Back to preset conditions`, and tap `Above 70`. The sent filter must
+  be `{field:'rsi', operator:'gt', value:'70', length:'14', timeframe:'1D'}` with no `target`, and
+  the chip must read `RSI 14 1D above 70`. On SMA, a `Target timeframe` of `1W` left in Manual
+  setup must not reach `Crosses up SMA, 200`, which keeps its own `target:'sma'` and
+  `targetLength:'200'`. Case: `scanner.spec.ts -g "a one-tap preset drops the target"`.
 - **Save:** fill `Preset name`, click `Save`, and require `Preset saved locally`.
   Reload and select the saved name from `Saved scanner presets`; require the restored
   filters, asset group, and result-table choices, not only the success message.

@@ -245,6 +245,15 @@ needs production access or a live session to confirm.
 - [ ] A percent band with From above To (`Above % 10` to `5`) and a slope band likewise return no
   rows with no warning, while Between swaps reversed bounds. Pick one rule. Source: Scanner
   typed-value validation (2026-10-08).
+- [ ] The Stochastic `%K crosses up/down %D` presets (`stochasticPresets` in
+  `features/scanner/lib/scanner-config.ts`) carry no `targetLength`, while
+  `SCANNER_TARGET_LENGTHS.stochastic` holds five parameter sets. With Length `5,3,3` the preset
+  compares Stoch 5,3,3 %K against Stoch 14,1,3 %D. Bollinger's presets pass `targetLength: length`
+  for this reason. Predates the preset-target fix; found by code reading, not yet seen on a chip.
+  Source: Scanner preset target leak (2026-10-08).
+- [ ] A slope set in Manual setup on SMA/EMA (`editingSlope*`) rides into a one-tap preset tapped
+  after Back, as the target did before the preset-target fix. Decide whether a preset should clear
+  it. Source: Scanner preset target leak (2026-10-08).
 
 ### Chart, watchlist and indicators: correctness
 
@@ -3000,3 +3009,67 @@ without fixing them.
   which said `test:bar-density`, `test:history-backfill` and `test:stock-stream` ran in no CI job.
 - No app code changed, so there is no browser check. The proof is the PR's admin-security run; a
   workflow change runs every area.
+
+# Scanner: a one-tap preset drops the target left in Manual setup (2026-10-08)
+
+Reported: `applyFilterPreset` passes only the preset's own keys plus its bounds, and
+`applyFieldFilter` falls back to the editor's state for `target`, `targetLength`, `targetLine` and
+`targetTimeframe`. RSI → Manual setup → Target RSI → Back → `Above 70` committed RSI 14 above
+RSI 14 with an empty value. The server accepts that and it matches no row. MACD `Level above 0`
+became level above signal the same way, and a Target timeframe set in Manual setup reached
+`Crosses up SMA, 200`.
+
+## Plan
+
+- [x] Read `applyFilterPreset`, `applyFieldFilter` and the preset lists; confirm a preset that
+  names its own target (`Crosses up SMA, 200`, MACD signal crossovers) keeps it.
+- [x] E2E case first, run on the unfixed code: it fails with `target:'rsi', targetLength:'14',
+  value:''`.
+- [x] Fix: compute the preset's target, length, plot and timeframe once in `applyFilterPreset`,
+  feed them to the setters, and pass them in the override object.
+- [x] Docs: `docs/architecture/scanner-fields.md` (Filter builder), feature map
+  `.agents/skills/verify-procharting/features/scanner.md`.
+- [x] Verify: `npm run test:scanner`, `tsc --noEmit`, the seven scanner specs alone, real page.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: `applyFieldFilter` reads `overrides?.target ?? editingTarget` and the same fallback for
+  the target length, plot and timeframe. Most one-tap presets carry no `target` (every level
+  preset for RSI, MACD, CCI, MFI, ATR %, Stochastic and Stochastic RSI), and none carries
+  `targetTimeframe`. `handleFilterBack` keeps the editor's target, so a target picked in Manual
+  setup reached the next preset tapped. PR #605 fixed the same leak for `value`/`valueTo`.
+- Change: `applyFilterPreset` computes `target`, `targetLength`, `targetLine` and
+  `targetTimeframe` once (preset value, else the target's default, else empty), feeds them to the
+  setters as before, and passes them in the override object. `targetLength` and `targetLine` are
+  read with `||` in `applyFieldFilter`, so an empty override would still fall back to the stale
+  state. That cannot happen: `scannerTargetDefaultLength`/`-Line` return a non-empty value for
+  every target where the key is written.
+- A preset that names its own target keeps it: `Crosses up SMA, 200` still sends `target:'sma',
+  targetLength:'200'` and now drops a Target timeframe of 1W left in Manual setup. The MACD
+  signal-crossover test, whose expected JSON is exact, passes unchanged.
+- E2E: `a one-tap preset drops the target picked in Manual setup` (scanner.spec.ts). On the
+  unfixed code it failed with `target:'rsi', targetLength:'14', value:''`. A mutation run that
+  drops only the `targetTimeframe` override fails at the SMA step, so both halves are guarded.
+- Tests: `npm run test:scanner` passes (57/57 plus `scanner.test.mts`), app `tsc --noEmit` is
+  clean, and the seven scanner specs run alone pass 143/143 (142 before plus the new case).
+- Real page: `next dev` on 3100 with the stand-in Supabase session, driven by a scratch Playwright
+  script with a CDP session. RSI → Manual setup → Target RSI → Back → `Above 70` sent
+  `[{field:'rsi', operator:'gt', value:'70', length:'14', timeframe:'1D'}]`, and the chip reads
+  `RSI 14 1D above 70`. There were no console errors and no runtime exceptions. `/api/scanner`
+  answered 503 `SCANNER_NOT_CONFIGURED` because no local scanner service was running, so rows were
+  not checked against real data. The mocked specs run the route parser and cover acceptance.
+  Screenshot checked, then removed; tsconfig restored; `.next-*`, `test-results` and
+  `next-env.d.ts` removed.
+- Not changed (Open items): a slope set in Manual setup (`editingSlope*`) also rides into a
+  preset tapped after it, and the Stochastic `%K crosses %D` presets compare against the default
+  14,1,3 %D whatever Length is chosen (predates this change). Trend-line and VWAP geometry carry
+  over too, which is intentional (test "a one-tap preset carries the chart geometry too").
+- Merged with main twice, after #606 and after #607 (unreadable filter values answer 400; every
+  scanner e2e mock now runs the route parser). Only todo.md conflicted; both entries kept whole,
+  main's first. #607's review names this leak as a raised chip. After the second merge: app
+  `tsc --noEmit` clean, `test:scanner` and `test:scanner-filter-presets` pass, and the seven
+  scanner specs plus `snr-multi-timeframe`, run alone, pass 161/161 (#607's 160 plus this case).
+  Three more merges brought #608 (backtester CSS), #609 (export index selection) and #611 (CI
+  runs the app's npm suites); todo.md only, main's text unchanged and this entry appended. After
+  #611: all 74 admin-security CI suites and `tsc --noEmit` pass locally.

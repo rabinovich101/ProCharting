@@ -133,6 +133,11 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   fields, the ones carrying the K/M/B/T hint, the editor rewrites a plain number of at least 1,000
   on blur and again on Apply (`1000000000` becomes `1B`). It leaves the text unchanged unless the
   compact form parses back to the same number.
+- A one-tap preset (`applyFilterPreset`) passes its own bounds and its own target, target length,
+  target plot and target timeframe to `applyFieldFilter`, which otherwise falls back to the
+  editor's state. Without that, a To or a target left in Manual setup carries onto the next
+  preset: Target RSI turns RSI `Above 70` into RSI 14 above RSI 14, which the server accepts and
+  which matches no row.
 - The builder is a fixed overlay whose content scrolls inside it, never the document. Geometry
   lives in refs, so repositioning never re-renders the table. `positionFilterDialog` skips a
   detached trigger (`isConnected`) instead of reading a zero rect. Escape returns focus to the

@@ -2491,6 +2491,65 @@ test('the RSI panel offers the reference presets, conditions and self-comparison
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
 });
 
+test('a one-tap preset drops the target picked in Manual setup', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+  const sentFilters = (field: string) =>
+    page
+      .waitForRequest((candidate) => {
+        const requestUrl = new URL(candidate.url());
+        if (requestUrl.pathname !== '/api/scanner') return false;
+        const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+          field?: string;
+        }>;
+        return filters.some((filter) => filter.field === field);
+      })
+      .then((request) => JSON.parse(new URL(request.url()).searchParams.get('filters') ?? '[]'));
+
+  // A target left in Manual setup would turn "Above 70" into RSI above its own RSI.
+  await addScannerFilter(page, 'Relative Strength Index (RSI)');
+  const rsiEditor = page.getByRole('dialog', { name: 'Relative Strength Index (RSI) filter' });
+  await rsiEditor.getByRole('button', { name: 'Manual setup', exact: true }).click();
+  await rsiEditor.getByRole('combobox', { name: 'Target', exact: true }).selectOption('rsi');
+  await rsiEditor.getByRole('button', { name: 'Back to preset conditions' }).click();
+  const rsiRequest = sentFilters('rsi');
+  await rsiEditor
+    .getByLabel('Preset conditions')
+    .getByRole('button')
+    .filter({ hasText: 'Above 70' })
+    .click();
+  const rsiFilter = { field: 'rsi', operator: 'gt', value: '70', length: '14', timeframe: '1D' };
+  expect(await rsiRequest).toEqual([rsiFilter]);
+  await expect(page.getByRole('button', { name: 'RSI 14 1D above 70' })).toBeVisible();
+
+  // A preset that names its own target keeps it, on the filter's own interval rather than the
+  // target timeframe left in Manual setup.
+  await addScannerFilter(page, 'Simple Moving Average (SMA)');
+  const smaEditor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await smaEditor.getByRole('button', { name: 'Manual setup', exact: true }).click();
+  await smaEditor.getByRole('combobox', { name: 'Target', exact: true }).selectOption('sma');
+  await smaEditor.getByRole('combobox', { name: 'Target timeframe' }).selectOption('1W');
+  await smaEditor.getByRole('button', { name: 'Back to preset conditions' }).click();
+  const smaRequest = sentFilters('sma');
+  await smaEditor
+    .getByLabel('Preset conditions')
+    .getByRole('button', { name: /^Crosses up SMA, 200 Golden cross$/ })
+    .click();
+  expect(await smaRequest).toEqual([
+    rsiFilter,
+    {
+      field: 'sma',
+      operator: 'crossesUp',
+      value: '',
+      length: '20',
+      timeframe: '1D',
+      target: 'sma',
+      targetLength: '200',
+    },
+  ]);
+  await expect(page.getByRole('button', { name: 'SMA 20 1D crosses up SMA 200' })).toBeVisible();
+});
+
 test('the MACD panel offers both plots, its crossover presets and fixed parameters', async ({
   page,
 }) => {
