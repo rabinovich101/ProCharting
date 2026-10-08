@@ -2676,6 +2676,7 @@ then does nothing. Asked for: block Apply on values the scanner cannot read, tur
   `features/scanner.md` (scanner-export).
 - [x] Verify: `tests/scanner.test.mts`, `test:scanner`, `test:scanner-export`, app `tsc --noEmit`.
 - [x] Verify: scanner e2e export case.
+- [x] CI: run `test:scanner-export` in the admin-security app step.
 - [ ] Commit, PR, merge, clean.
 
 ## Review
@@ -2694,8 +2695,13 @@ then does nothing. Asked for: block Apply on values the scanner cannot read, tur
   `indexIds: []` sent to the service.
 - Results: `test:scanner-export` 19/19, `tests/scanner.test.mts` and `test:scanner` exit 0, app
   `tsc --noEmit` clean.
-- E2E `scanner.spec.ts -g "downloads the current scanner result set"`: 1 passed. It mocks
+- E2E `scanner.spec.ts -g "downloads the current scanner result set"`: 1 passed, run before the
+  rebase onto #605 (which changed `ScannerClient.tsx`, not the export route). It mocks
   `/api/scanner/export/**`, so it checks the browser payload and download, not this server path.
   Trace: both export POSTs 200; the one console error is the spec's unmocked
   `rest/v1/scanner_presets` call (500, dummy Supabase at 127.0.0.1:8000 refused), unrelated.
   Trace, `test-results` and `.next-e2e` removed after reading.
+- CI never ran `test:scanner-export`: the app's `npm test` is not called by any job and the root
+  `pnpm -r test` covers the workspace packages only. It now runs after `test:scanner` in the
+  admin-security app step. That job sets only `TEST_REDIS_URL`, so admission stays in memory as it
+  does for `test:backtester-service`.
