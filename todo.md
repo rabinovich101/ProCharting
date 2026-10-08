@@ -2890,3 +2890,8 @@ became level above signal the same way, and a Target timeframe set in Manual set
   preset tapped after it, and the Stochastic `%K crosses %D` presets compare against the default
   14,1,3 %D whatever Length is chosen (predates this change). Trend-line and VWAP geometry carry
   over too, which is intentional (test "a one-tap preset carries the chart geometry too").
+- Merged with main twice, after #606 and after #607 (unreadable filter values answer 400; every
+  scanner e2e mock now runs the route parser). Only todo.md conflicted; both entries kept whole,
+  main's first. #607's review names this leak as a raised chip. After the second merge: app
+  `tsc --noEmit` clean, `test:scanner` and `test:scanner-filter-presets` pass, and the seven
+  scanner specs plus `snr-multi-timeframe`, run alone, pass 161/161 (#607's 160 plus this case).
