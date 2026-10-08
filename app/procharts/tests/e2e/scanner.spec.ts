@@ -10,6 +10,7 @@ import {
   type ScannerFieldFilter,
   type ScannerRow,
 } from '../../lib/scanner';
+import { refuseInvalidScannerRequest } from './support/scanner-request-validation';
 import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 import { signInAsTestUser } from './support/session';
 
@@ -335,6 +336,7 @@ const fulfillApi = async (route: Route) => {
     return;
   }
   if (url.pathname === '/api/scanner') {
+    if (await refuseInvalidScannerRequest(route, url)) return;
     const groups = (url.searchParams.get('assets') ?? 'stocks').split(',');
     const indexIds = (url.searchParams.get('indexes') ?? '').split(',').filter(Boolean);
     const query = (url.searchParams.get('query') ?? '').toUpperCase();
@@ -596,6 +598,53 @@ test('loads a legacy local saved screen without a table view', async ({ page }) 
     'aria-selected',
     'true',
   );
+});
+
+test('loads a saved screen without a condition the scanner cannot read, and names it', async ({
+  page,
+}) => {
+  await installMocks(page);
+  // `/api/scanner` refuses an unreadable value with a 400, so a screen saved before the editor
+  // refused one would otherwise fail every scan it starts.
+  const readable = { field: 'price', operator: 'gte', value: '5' };
+  await page.addInitScript(
+    ({ filters }) => {
+      window.localStorage.setItem(
+        'procharting.scannerPresets',
+        JSON.stringify([
+          { id: 'unreadable-cap', name: 'Unreadable cap', filters, createdAt: 1, updatedAt: 2 },
+        ]),
+      );
+    },
+    {
+      filters: {
+        ...DEFAULT_SCANNER_FILTERS,
+        assetGroups: [...DEFAULT_SCANNER_FILTERS.assetGroups],
+        fieldFilters: [{ field: 'marketCap', operator: 'gt', value: '1C' }, readable],
+      },
+    },
+  );
+
+  await page.goto('/scanner');
+  const presetRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('filters') === JSON.stringify([readable])
+    );
+  });
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Unreadable cap' });
+  await presetRequest;
+  await expect(page.getByRole('status')).toHaveText(
+    'Loaded Unreadable cap. Removed a condition the scanner cannot read: Mkt cap "1C".',
+  );
+  const appliedFilters = page.getByRole('group', { name: 'Applied filters' });
+  await expect(
+    appliedFilters.getByRole('button', { name: 'Price greater than or equal 5' }),
+  ).toBeVisible();
+  await expect(appliedFilters.getByRole('button', { name: /Mkt cap/ })).toHaveCount(0);
 });
 
 test('preserves legacy moving averages and migrates Relative Volume', async ({ page }) => {
@@ -2006,6 +2055,46 @@ test('compares a moving average against another series in manual setup', async (
   await expect(restored.getByRole('combobox', { name: 'Condition' })).toHaveValue('crossesUp');
   await restored.getByRole('button', { name: 'Back to preset conditions' }).click();
   await expect(restored.getByRole('button', { name: 'Manual setup' })).toBeVisible();
+});
+
+test('a Between moving-average condition offers only a typed Value target', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await page
+    .getByRole('dialog', { name: 'Filters' })
+    .getByRole('button', { name: 'Simple Moving Average (SMA)', exact: true })
+    .click();
+  const editor = page.getByRole('dialog', { name: 'Simple Moving Average (SMA) filter' });
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  const target = editor.getByRole('combobox', { name: 'Target' });
+  const targetValues = () =>
+    target.locator('option').evaluateAll((options) =>
+      options.map((option) => (option as HTMLOptionElement).value),
+    );
+  await expect.poll(targetValues).toContain('price');
+
+  // A range is two typed bounds. Offering Price here used to commit a Between that keeps its To
+  // and compares a series, a filter `/api/scanner` refuses on every scan until it is removed.
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await expect.poll(targetValues).toEqual(['value']);
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('10');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('20');
+
+  const appliedRequest = page.waitForResponse((response) => {
+    const requestUrl = new URL(response.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      (requestUrl.searchParams.get('filters') ?? '').includes('"between"')
+    );
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const applied = await appliedRequest;
+  expect(applied.status()).toBe(200);
+  expect(JSON.parse(new URL(applied.url()).searchParams.get('filters') ?? '[]')).toEqual([
+    { field: 'sma', operator: 'between', value: '10', length: '20', timeframe: '1D', valueTo: '20' },
+  ]);
 });
 
 test('types the percentage bounds of a Below % moving-average filter', async ({ page }) => {

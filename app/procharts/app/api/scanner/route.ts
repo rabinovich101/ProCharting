@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { parseScannerSearchParams } from '@/lib/scanner';
+import { parseScannerSearchParams, ScannerQueryError, type ScannerQuery } from '@/lib/scanner';
 import { executeScannerQuery, ScannerDataError } from '@/lib/scannerServer';
 import { logHandledProjectFailure } from '@/lib/project-logger';
 import { apiErrorResponse } from '@/lib/api-error';
@@ -9,7 +9,15 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const query = parseScannerSearchParams(new URL(request.url).searchParams);
+  let query: ScannerQuery;
+  try {
+    query = parseScannerSearchParams(new URL(request.url).searchParams);
+  } catch (error) {
+    if (!(error instanceof ScannerQueryError)) throw error;
+    return apiErrorResponse(error.message, 400, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
+  }
   try {
     // A client that leaves before the engine answers closes the engine connection with it, so the
     // engine releases the scan's admission slot instead of finishing it for nobody.
