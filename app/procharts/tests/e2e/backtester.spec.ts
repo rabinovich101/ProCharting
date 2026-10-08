@@ -1093,6 +1093,11 @@ test.describe('advanced backtester', () => {
     // Default path is unchanged: plain ticker search over the service universe.
     await expect(status).toContainText('Showing the first 50 of 12,690 symbols');
 
+    // The search box draws the accent glow on focus (the light theme's --glow-accent).
+    const search = dialog.getByLabel('Search universe');
+    await search.focus();
+    await expect(search).toHaveCSS('box-shadow', 'rgba(66, 32, 130, 0.1) 0px 0px 0px 3px');
+
     await dialog.getByRole('button', { name: 'S&P 500' }).click();
     await expect(status).toContainText('620 matches in S&P 500');
     await expect(status).toContainText('Showing the first 100');
@@ -1107,6 +1112,13 @@ test.describe('advanced backtester', () => {
     // narrows it. Fixture caps run 620B down to 1B, so >= 500B keeps 121.
     const capValue = dialog.getByLabel('Value', { exact: true });
     await capValue.fill('500B');
+    // A cap input's focus is its field's 55% accent border alone; the glow would draw a second
+    // rectangle inside the field.
+    await expect(capValue).toHaveCSS('box-shadow', 'none');
+    await expect(capValue.locator('xpath=..')).toHaveCSS(
+      'border-top-color',
+      'color(srgb 0.258824 0.12549 0.509804 / 0.55)',
+    );
     await expect(dialog.getByRole('button', { name: 'S&P 500' })).toHaveAttribute(
       'aria-pressed',
       'true',

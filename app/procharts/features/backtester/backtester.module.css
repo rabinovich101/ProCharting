@@ -1707,6 +1707,12 @@
   box-shadow: var(--glow-accent);
 }
 
+/* A market cap input is chrome-less inside its field, and the field's :focus-within tint is
+   its focus; the glow would draw a second rectangle inside it. */
+.selectorSurface .editorField input:focus-visible {
+  box-shadow: none;
+}
+
 /* ---------------------------------------------------------------------------
  * Responsive — drop elements, never shrink type below the floor.
  * ------------------------------------------------------------------------- */
