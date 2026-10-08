@@ -2963,3 +2963,5 @@ became level above signal the same way, and a Target timeframe set in Manual set
   main's first. #607's review names this leak as a raised chip. After the second merge: app
   `tsc --noEmit` clean, `test:scanner` and `test:scanner-filter-presets` pass, and the seven
   scanner specs plus `snr-multi-timeframe`, run alone, pass 161/161 (#607's 160 plus this case).
+  A third merge brought #608 (backtester CSS and its e2e only); todo.md again, same resolution.
+  `tsc --noEmit` and `test:scanner` pass after it.
