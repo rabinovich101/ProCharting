@@ -26,7 +26,8 @@ Every `uses:` is pinned to a full commit SHA.
   the server).
 - `build` runs the enforcing `pnpm typecheck:packages`; its `pnpm lint` (Lint audit step) is
   warning-only, while `mobile`'s lint fails the job. `app/procharts` is a separate npm project
-  outside `pnpm-workspace.yaml`, typechecked in `admin-security`.
+  outside `pnpm-workspace.yaml`, typechecked in `admin-security`, which also runs its `npm test`
+  scripts as an explicit list ([repository.md](repository.md), "Typecheck, lint and CI").
 - Playwright runs inside `mcr.microsoft.com/playwright`, pinned by digest, because
   `playwright install --with-deps` needs sudo and `gha` has none; bump the image with
   `@playwright/test` in `app/mobile/package.json` and `app/procharts/package-lock.json`. The only

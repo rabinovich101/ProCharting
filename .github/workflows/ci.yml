@@ -409,6 +409,9 @@ jobs:
     - name: Test read-only observability collector
       run: node --test services/observability/tests/*.test.mjs
 
+    # test:scanner-trendlines is left out: tests/scanner-trendline-options.test.mts imports
+    # services/scanner/src/refine.ts, whose db.ts imports `pg`, and this job installs only the
+    # app's dependencies (todo.md, "Tests, lint and CI coverage").
     - name: Test admin security, app contracts, and typecheck the app
       working-directory: app/procharts
       run: >-
@@ -435,6 +438,54 @@ jobs:
         npm run test:asset-details &&
         npm run test:widgetbar-performance-format &&
         npm run test:crypto-cjk-symbols &&
+        npm run test:password-security &&
+        npm run test:strategy &&
+        npm run test:strategy-batch &&
+        npm run test:strategy-expressions &&
+        npm run test:shared-indicators &&
+        npm run test:indicator-name &&
+        npm run test:indicator-python-service &&
+        npm run test:vwap &&
+        npm run test:stock-events &&
+        npm run test:scanner-vwap &&
+        npm run test:scanner-vwap-mcp &&
+        npm run test:timezones &&
+        npm run test:replay &&
+        npm run test:symbol-expressions &&
+        npm run test:document-title &&
+        npm run test:symbol-search-ranking &&
+        npm run test:symbol-search-recents &&
+        npm run test:symbol-search-request &&
+        npm run test:symbol-search-route &&
+        npm run test:chart-workspace-store &&
+        npm run test:workspace-ui-state &&
+        npm run test:chart-layout-sync &&
+        npm run test:chart-sr-volume-settings &&
+        npm run test:chart-history &&
+        npm run test:history-backfill &&
+        npm run test:line-probe &&
+        npm run test:drawing-tv-parity &&
+        npm run test:bar-density &&
+        npm run test:axis-time-label &&
+        npm run test:chart-alerts &&
+        npm run test:watchlist-columns &&
+        npm run test:watchlist-symbols &&
+        npm run test:scanner-volume-zones &&
+        npm run test:scanner-supertrend &&
+        npm run test:scanner-proscript-signals &&
+        npm run test:scanner-macd-pivot-divergence &&
+        npm run test:lake-candle-batch &&
+        npm run test:market-breadth &&
+        npm run test:stock-provider &&
+        npm run test:stock-snapshots &&
+        npm run test:stock-stream &&
+        npm run test:backtester-csv &&
+        npm run test:mcp-candles &&
+        npm run test:mcp-backtester &&
+        npm run test:mcp-scanner &&
+        npm run test:admin-studio &&
+        npm run test:redis-cache &&
+        npm run test:watchlist-persistence &&
         npm run test:scanner &&
         npx tsc -p tsconfig.json --noEmit --pretty false
 
