@@ -129,6 +129,7 @@ export {
   matchesScannerFieldFilter,
   normalizeScannerFieldFilters,
   normalizeScannerSort,
+  compactScannerNumber,
   parseScannerNumber,
   parseScannerExtremePeriod,
   parseScannerPivotBars,

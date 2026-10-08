@@ -224,6 +224,66 @@
       </p>
     </section>
 
+    <section class="spec-section" id="value-validation">
+      <h2>A typed number must parse — unreadable value, compact quantity</h2>
+      <div class="pc-scanner-extreme-gallery">
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Market capitalization filter, unreadable value" data-extreme-editor data-manual-editor style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <button type="button" aria-label="Back to preset conditions">←</button>
+            <strong>Market capitalization</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <div class="pc-scanner-extreme-body">
+            <label class="pc-scanner-extreme-field">
+              <span>Condition</span>
+              <select aria-label="Condition"><option>Greater than</option><option selected>Greater than or equal</option><option>Less than</option><option>Less than or equal</option><option>Equal to</option><option>Between</option></select>
+            </label>
+            <div class="pc-scanner-extreme-field is-invalid">
+              <span>Value</span>
+              <div class="pc-scanner-filter-value">
+                <input aria-label="Value" aria-invalid="true" aria-describedby="value-validation-error" value="1C" />
+                <span aria-hidden="true">USD</span>
+              </div>
+            </div>
+            <p class="pc-scanner-extreme-error" id="value-validation-error" role="alert">Value must be a number.</p>
+            <p class="pc-scanner-extreme-hint">Use K, M, B, or T for thousands, millions, billions, or trillions.</p>
+            <div class="pc-scanner-extreme-actions"><button type="button" disabled>Apply</button></div>
+          </div>
+        </div>
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Market capitalization filter, compact range" data-extreme-editor data-manual-editor style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <button type="button" aria-label="Back to preset conditions">←</button>
+            <strong>Market capitalization</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <div class="pc-scanner-extreme-body">
+            <label class="pc-scanner-extreme-field">
+              <span>Condition</span>
+              <select aria-label="Condition"><option>Greater than</option><option>Greater than or equal</option><option>Less than</option><option>Less than or equal</option><option>Equal to</option><option selected>Between</option></select>
+            </label>
+            <div class="pc-scanner-extreme-range">
+              <div class="pc-scanner-extreme-field"><span>From</span><div class="pc-scanner-filter-value"><input aria-label="From" value="1B" /><span aria-hidden="true">USD</span></div></div>
+              <div class="pc-scanner-extreme-field is-focus"><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" value="2.5T" /><span aria-hidden="true">USD</span></div></div>
+            </div>
+            <p class="pc-scanner-extreme-hint">Use K, M, B, or T for thousands, millions, billions, or trillions.</p>
+            <div class="pc-scanner-extreme-actions"><button type="button">Apply</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="pc-scanner-filter-applied" aria-label="Compact market cap filter example">
+        <div class="pc-scanner-filter-chip"><button type="button">Mkt cap 1B–2.5T</button><button type="button" aria-label="Remove market cap filter">×</button></div>
+      </div>
+      <p class="spec-note">
+        Value, From, To, From % and To % are read with the scan's own number grammar. Text it
+        cannot read (<code>1C</code>, <code>5%</code>, <code>$100</code>) stays as typed, turns its
+        field and well <code>--negative</code>, names the bound in one line under the fields, and
+        disables Apply. Without this the chip was applied and then ignored, or a Between with an
+        unreadable To matched nothing. An empty bound only disables Apply. On the quantity fields
+        that carry the K/M/B/T hint, a plain number of a thousand or more is rewritten to its exact
+        compact form when the field loses focus and when Apply commits it: typing
+        <code>1000000000</code> reads <code>1B</code>, and <code>2500000000000</code> reads
+        <code>2.5T</code>. Prices, percentages and ratios are never rewritten.
+      </p>
+    </section>
+
     <section class="spec-section">
       <h2>A window is a condition — New high, New low</h2>
       <div class="pc-scanner-filter-applied" aria-label="Applied filters">

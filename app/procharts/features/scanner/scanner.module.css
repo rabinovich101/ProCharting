@@ -737,6 +737,15 @@
 .valueFields .editorField {
   flex: 1;
 }
+/* `scanner-filter-value-invalid`: a bound the scan cannot read keeps its text and turns red. */
+.valueFields .editorField[data-invalid],
+.valueFields .editorField[data-invalid] .valueInput {
+  border-color: var(--negative);
+}
+/* Compound, because `.numericHint` is declared later and would otherwise mute it. */
+.numericHint.valueError {
+  color: var(--negative);
+}
 .targetFields {
   display: flex;
   flex-wrap: wrap;

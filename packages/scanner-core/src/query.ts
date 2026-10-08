@@ -2658,14 +2658,20 @@ export const DEFAULT_SCANNER_FILTERS: ScannerFilterState = {
   direction: 'desc',
 };
 
-const SCANNER_NUMBER_MULTIPLIERS: Record<string, number> = {
-  K: 1_000,
-  M: 1_000_000,
-  B: 1_000_000_000,
-  T: 1_000_000_000_000,
-};
+/** Largest first, so the compact formatter picks the biggest unit a value reaches. */
+const SCANNER_NUMBER_SUFFIXES = [
+  { suffix: 'T', exponent: 12 },
+  { suffix: 'B', exponent: 9 },
+  { suffix: 'M', exponent: 6 },
+  { suffix: 'K', exponent: 3 },
+] as const;
 
-const SCANNER_NUMBER_PATTERN = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*([KMBT])?$/i;
+const SCANNER_NUMBER_SUFFIX_EXPONENTS: Record<string, number> = Object.fromEntries(
+  SCANNER_NUMBER_SUFFIXES.map(({ suffix, exponent }) => [suffix, exponent]),
+);
+
+/** Mantissa, optional exponent, optional K/M/B/T suffix. */
+const SCANNER_NUMBER_PATTERN = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:e([+-]?\d+))?\s*([KMBT])?$/i;
 
 /**
  * Parsed filter values, memoized by input string.
@@ -2694,9 +2700,35 @@ const parseScannerNumberUncached = (value: string): number | null => {
   if (!normalized) return null;
   const match = normalized.match(SCANNER_NUMBER_PATTERN);
   if (!match) return null;
-  const multiplier = match[2] ? SCANNER_NUMBER_MULTIPLIERS[match[2].toLocaleUpperCase()] : 1;
-  const parsed = Number(match[1]) * multiplier;
+  // The suffix moves the decimal point rather than multiplying a float, so "32.093K" is exactly
+  // 32093: `32.093 * 1000` is 32093.000000000004 and would drop a row sitting on that bound.
+  const exponent =
+    Number(match[2] ?? 0) +
+    (match[3] ? SCANNER_NUMBER_SUFFIX_EXPONENTS[match[3].toLocaleUpperCase()] : 0);
+  const parsed = Number(`${match[1]}e${exponent}`);
   return Number.isFinite(parsed) ? parsed : null;
+};
+
+/**
+ * The inverse of `parseScannerNumber` for large totals: "1000000000" becomes "1B" and
+ * "2500000000000" becomes "2.5T". Text that is not a plain number of at least one thousand comes
+ * back unchanged, as does any value whose compact form would not parse back to exactly the same
+ * number, so rewriting a condition never changes what it matches.
+ */
+export const compactScannerNumber = (value: string): string => {
+  const match = value.trim().replaceAll(',', '').match(SCANNER_NUMBER_PATTERN);
+  // Already written with a suffix: the user's own notation stays.
+  if (!match || match[3]) return value;
+  const parsed = parseScannerNumber(value);
+  if (parsed === null) return value;
+  const unit = SCANNER_NUMBER_SUFFIXES.find(({ exponent }) => Math.abs(parsed) >= 10 ** exponent);
+  if (!unit) return value;
+  // 15 significant digits drop the division's float noise (61390.8 / 1000 is
+  // 61.390800000000006); a value that needs more fails the round trip below and stays as typed.
+  const mantissa = String(Number((parsed / 10 ** unit.exponent).toPrecision(15)));
+  if (mantissa.includes('e')) return value;
+  const compact = `${mantissa}${unit.suffix}`;
+  return parseScannerNumber(compact) === parsed ? compact : value;
 };
 
 export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean {

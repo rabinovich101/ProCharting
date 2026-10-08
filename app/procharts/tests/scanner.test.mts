@@ -15,6 +15,7 @@ import {
   collectScannerSlopeRequests,
   collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
+  compactScannerNumber,
   createScannerSortValueResolver,
   formatScannerVolumeLevelStrength,
   hasActiveScannerIndicatorFilters,
@@ -79,6 +80,7 @@ import {
   extremeFilterFromDraft,
   extremeFilterSummary,
 } from '../features/scanner/lib/scanner-extreme-editor.ts';
+import { scannerValueError } from '../features/scanner/lib/scanner-value-error.ts';
 
 
 assert.equal(isUsdEquivalentQuote('USDT'), true);
@@ -95,6 +97,65 @@ assert.equal(parseScannerNumber('1,000'), 1_000);
 assert.equal(parseScannerNumber('1e6'), 1_000_000);
 assert.equal(parseScannerNumber('1MM'), null);
 assert.equal(parseScannerNumber('hello'), null);
+// The suffix shifts the decimal point, so a compact bound is exactly the number it names.
+assert.equal(parseScannerNumber('32.093K'), 32_093);
+assert.equal(parseScannerNumber('1.23456789B'), 1_234_567_890);
+assert.equal(parseScannerNumber('1.5e3K'), 1_500_000);
+assert.equal(parseScannerNumber('1C'), null);
+assert.equal(parseScannerNumber('1e400'), null);
+assert.equal(compactScannerNumber('1000000000'), '1B');
+assert.equal(compactScannerNumber('1,500,000,000'), '1.5B');
+assert.equal(compactScannerNumber('2000000000000'), '2T');
+assert.equal(compactScannerNumber('1234567890'), '1.23456789B');
+assert.equal(compactScannerNumber('-5000000000'), '-5B');
+assert.equal(compactScannerNumber('32093'), '32.093K');
+assert.equal(compactScannerNumber('1e9'), '1B');
+// The division's float noise never reaches the field, and no exponent form is written.
+assert.equal(compactScannerNumber('61390.8'), '61.3908K');
+assert.equal(compactScannerNumber('1e33'), '1e33');
+// Below a thousand, already compact, or not a number: left as typed.
+assert.equal(compactScannerNumber('999'), '999');
+assert.equal(compactScannerNumber('1500M'), '1500M');
+assert.equal(compactScannerNumber('1C'), '1C');
+assert.equal(compactScannerNumber(''), '');
+for (const digits of ['1000', '65863768', '527410013632073', '2039758829681', '67304740474899']) {
+  assert.equal(parseScannerNumber(compactScannerNumber(digits)), Number(digits), digits);
+}
+// The manual editor refuses text the scan would ignore, naming the bound it is about.
+assert.deepEqual(scannerValueError('marketCap', 'gte', '1C', ''), {
+  bound: 'value',
+  message: 'Value must be a number.',
+});
+assert.deepEqual(scannerValueError('marketCap', 'between', '1B', '1C'), {
+  bound: 'valueTo',
+  message: 'To must be a number.',
+});
+assert.deepEqual(scannerValueError('marketCap', 'between', 'x', '5B'), {
+  bound: 'value',
+  message: 'From must be a number.',
+});
+assert.deepEqual(scannerValueError('sma', 'abovePercent', '5%', ''), {
+  bound: 'value',
+  message: 'From % must be a number.',
+});
+assert.deepEqual(scannerValueError('sma', 'belowPercent', '5', '1O'), {
+  bound: 'valueTo',
+  message: 'To % must be a number.',
+});
+assert.deepEqual(scannerValueError('atrPercent', 'outside', '1', 'x'), {
+  bound: 'valueTo',
+  message: 'To must be a number.',
+});
+assert.equal(scannerValueError('marketCap', 'gte', '1.5T', ''), null);
+assert.equal(scannerValueError('marketCap', 'between', '1,000,000', '2e9'), null);
+// An empty bound is the editor's required check, and an open-ended band is valid.
+assert.equal(scannerValueError('marketCap', 'gte', '', ''), null);
+assert.equal(scannerValueError('sma', 'abovePercent', '5', ''), null);
+// A second bound only matters to a range or a band.
+assert.equal(scannerValueError('marketCap', 'gte', '1B', 'stale'), null);
+// Words and dates are not typed numbers.
+assert.equal(scannerValueError('industry', 'contains', 'Software', ''), null);
+assert.equal(scannerValueError('earningsDate', 'gte', '2026-10-08', ''), null);
 assert.equal(getAssetIconUrl('BTC'), 'https://assets.coincap.io/assets/icons/btc@2x.png');
 assert.equal(getAssetIconUrl('1000PEPE'), 'https://assets.coincap.io/assets/icons/pepe@2x.png');
 assert.equal(getAssetIconUrl(''), undefined);

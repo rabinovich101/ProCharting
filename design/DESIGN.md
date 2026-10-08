@@ -768,6 +768,15 @@ components:
     minHeight: 34px
     padding: "0 {spacing.s3} 0 {spacing.s4}"
     unitColor: "{colors.text-muted}"
+  scanner-filter-value-invalid:
+    reference: "gallery/components/scanner-filter-builder.html#value-validation"
+    border: "1px solid {colors.negative} on the field and its well"
+    errorTextColor: "{colors.negative}"
+    message: "<Value | From | To | From % | To %> must be a number."
+    apply: disabled
+  scanner-filter-value-compact:
+    appliesTo: "fields carrying the K/M/B/T hint"
+    rewrite: "plain number >= 1000 to its exact K/M/B/T form on blur and on Apply; 1000000000 reads 1B"
   scanner-filter-stepper:
     size: "20px x 26px, two half-height buttons"
     icon: "11px chevron, {colors.text-muted}"
@@ -3614,6 +3623,23 @@ oscillator's reading does not, and a bounded range like "0–100" is not a unit 
 not be dressed as one. The `scanner-filter-stepper` is two half-height buttons in a single 20px
 slot; each is 13px tall, which is below a comfortable target on its own, so it is only ever a
 convenience beside a field that can still be typed into.
+
+**A typed number must parse, or Apply stays off** (`scanner-filter-value-invalid`). The editor
+reads Value, From, To, From % and To % with the scan's own grammar: an optional sign, digits
+with an optional decimal point and exponent, commas ignored, and one optional K, M, B or T
+suffix. Text it cannot read, such as `1C`, `5%` or `$100`, stays as typed. The field and its
+well turn `{colors.negative}`, one line under the fields names the bound ("Value must be a
+number."), and Apply is disabled. Before this, such a chip was applied and then ignored by
+the scan, and a Between with an unreadable To matched nothing. An empty bound only disables
+Apply; it is not an error until something is typed. A strategy-signal filter likewise keeps
+Apply disabled until a strategy is chosen and its day count is valid.
+
+**Quantity fields write themselves compactly** (`scanner-filter-value-compact`). On the fields
+that carry the K/M/B/T hint (volumes, market cap, enterprise value, share counts, employees,
+revenue and the other dollar totals), a plain number of a thousand or more becomes its exact
+compact form when the field loses focus and when Apply commits it: `1000000000` reads `1B`, and
+`2500000000000` reads `2.5T`. The rewrite happens only when it is exact, so the condition never
+changes meaning. Prices, percentages and ratios are never rewritten.
 
 Inside the editor, the indicator parameter row mixes controls with facts. A parameter the
 scanner serves only one way — MACD's fast/slow pair, which the snapshot precomputes at the
