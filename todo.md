@@ -2684,6 +2684,7 @@ This is the follow-up offered in the #606 review.
 - [x] CSS: `.selectorSurface .editorField input:focus-visible { box-shadow: none; }` in the Focus block.
 - [x] E2E assertions in "screens the universe by index and market cap, then bulk-adds the matches".
 - [x] Check the #606 invalid-border test against this change on a local branch.
+- [x] Compare the app with the gallery specimen in both themes.
 - [ ] Commit, PR, merge, clean.
 
 ## Review
@@ -2715,6 +2716,17 @@ This is the follow-up offered in the #606 review.
   compactly" and the screens test both pass. A focused invalid Value has `box-shadow: none` and
   a `--negative` field border (`rgb(200, 66, 116)` light, `rgb(250, 127, 170)` dark forced).
   The screenshot shows a red border with no inner rectangle.
+- Proof on main + this change + #606's own commit `ccb6baf9` (local throwaway branch, never pushed,
+  deleted): the cherry-pick conflicts only in todo.md; the CSS and spec merge cleanly. The new
+  assertions in the screens test and "holds the screen on an unreadable market cap and writes
+  typed caps compactly" both pass, so red still wins over the tint in the code main will hold
+  once both land.
+- App vs gallery (WORKFLOW.md stage 6), one Playwright run: the app's focused Value field next to
+  `dialogs.html` `.pc-editor-field.is-focus` (static class and live focus), light and dark. Field
+  border (55% accent), 1px width, 6px radius, `3px 8px 4px` padding, field and input
+  `box-shadow: none`, input border 0 and outline none are identical in all four. The screenshots
+  show the same tinted border with no inner rectangle. The app's larger type is the workbench
+  density step noted in the #606 review.
 - Seen, not changed: at 390px the "MARKET CAP" group label overlaps the Condition field on main.
   `.capHint { grid-column: 2 }` brings back an implicit second track in the one-column layout.
   #606 fixes it (`.capError, .capHint { grid-column: 1 }`).
