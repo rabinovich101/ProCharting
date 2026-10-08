@@ -2636,6 +2636,14 @@ in PR #605 (open).
   now uses `gt` and both conditions apply.
 - All 271 built-in filter presets pass the new check (`tests/scanner-filter-presets.test.mts`,
   new script `test:scanner-filter-presets` in `npm test`).
+- Export route: `tests/scanner-export-route.test.mts` (added to `test:scanner-export`) drives the
+  POST handler with mocked auth, quota and executor: an unreadable filter is a 400 before the quota
+  and the scan; a readable one reaches the quota. It fails with the route check removed.
+- E2E mocks: every scanner spec's `/api/scanner` mock now runs the route's parser first and
+  answers its 400 (`tests/e2e/support/scanner-request-validation.ts`), so a UI flow that sends a
+  refused condition fails the suite instead of passing on the mock. The strategy-signal editor on
+  main already ignores Apply without a strategy or a valid day count (`applyFieldFilter`), so it
+  cannot commit an inactive chip.
 - Results: `test:scanner` (scanner.test.mts + extreme-options/candlestick/sector), scanner-vwap
   13/13, scanner-vwap-mcp 3/3, mcp-scanner 12/12, scanner-failure-logging 2/2, snr suites 47/47,
   supertrend, proscript-signals, export 18/18, trendlines 19/19, volume-zones 6/6, macd-pivot,
@@ -2643,7 +2651,12 @@ in PR #605 (open).
   scanner-core `tsc --noEmit` clean.
 - Real route (`next dev`, curl): the six reported cases return 400 with their messages; a readable
   query passes validation and reaches the engine (503 locally, `SCANNER_URL` unset).
-- E2E: E2E_RESULT
+- E2E (scanner, candlestick, extended-hours, peg, per-share-cash-flow, proscript-signals,
+  sector): 140/140 with the guarded mocks, 5.1 min, matching the all-green baseline. One earlier
+  guarded run had 3 failures while unit suites ran beside it (a page stuck at "Checking account
+  confirmation", a 5 s first-row wait); the three passed alone and in the clean full rerun. The new
+  preset case sends only `Price >= 5` and shows `Removed a condition the scanner cannot read: Mkt
+  cap "1C".`
 - Follow-up chip: the export route's `filterSearchParams` drops `indexIds`, so an index-restricted
   export covers the whole universe. Not changed here.
 - Merge order: PR #605 touches query.ts, scanner.test.mts, todo.md, scanner-fields.md and the

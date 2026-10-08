@@ -58,7 +58,9 @@ responses. Read its fixtures and selected cases before running a focused subset.
 ## Request validation
 
 `scanner-request-validation`. Every browser suite mocks `/api/scanner`, so none of them reaches
-the route's 400. Prove it with:
+the route. Each scanner spec's mock first runs the route's parser
+(`tests/e2e/support/scanner-request-validation.ts`) and answers its 400, so a UI flow that sends
+a refused condition fails the suite. Prove the route itself with:
 
 - `node --experimental-strip-types tests/scanner.test.mts` (from `app/procharts`): each refused
   case and its message (an unreadable value, a Between or Outside with an unreadable or missing
@@ -67,6 +69,9 @@ the route's 400. Prove it with:
 - `node --experimental-strip-types --test tests/scanner-failure-logging.test.mts`: the route
   answers 400 `private, no-store` without calling the engine or logging a failure.
 - `npx -y tsx --test tests/scanner-filter-presets.test.mts`: every built-in filter preset passes.
+- `node --experimental-strip-types --test tests/scanner-export-route.test.mts` (in
+  `test:scanner-export`): the export route answers 400 before the export quota and the scan; curl
+  cannot reach it without an account.
 - `services/scanner/tests/server.test.mts`: `POST /scan` answers 400 with the same messages.
 - `test:mcp-scanner`: `scan_market` throws the same messages before any scan.
 - Against `next dev`, `curl -G /api/scanner --data-urlencode

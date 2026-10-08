@@ -52,7 +52,7 @@
     "test:scanner": "node --experimental-strip-types tests/scanner.test.mts && node --experimental-strip-types --test tests/scanner-extreme-options.test.mts tests/scanner-candlestick.test.mts tests/scanner-sector.test.mts",
     "test:scanner-supertrend": "npx -y tsx tests/scanner-supertrend.test.mts",
     "test:scanner-proscript-signals": "npx -y tsx tests/scanner-proscript-signals.test.mts",
-    "test:scanner-export": "npx -y tsx --test tests/scanner-export.test.mts",
+    "test:scanner-export": "npx -y tsx --test tests/scanner-export.test.mts && node --experimental-strip-types --test tests/scanner-export-route.test.mts",
     "test:scanner-filter-presets": "npx -y tsx --test tests/scanner-filter-presets.test.mts",
     "test:scanner-trendlines": "npx -y tsx --test tests/scanner-trendline-options.test.mts tests/scanner-trendline-editor.test.mts",
     "test:scanner-volume-zones": "npx -y tsx --test tests/scanner-volume-zone-editor.test.mts",

@@ -10,6 +10,7 @@ import {
   type ScannerFieldFilter,
   type ScannerRow,
 } from '../../lib/scanner';
+import { refuseInvalidScannerRequest } from './support/scanner-request-validation';
 import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 import { signInAsTestUser } from './support/session';
 
@@ -335,6 +336,7 @@ const fulfillApi = async (route: Route) => {
     return;
   }
   if (url.pathname === '/api/scanner') {
+    if (await refuseInvalidScannerRequest(route, url)) return;
     const groups = (url.searchParams.get('assets') ?? 'stocks').split(',');
     const indexIds = (url.searchParams.get('indexes') ?? '').split(',').filter(Boolean);
     const query = (url.searchParams.get('query') ?? '').toUpperCase();
