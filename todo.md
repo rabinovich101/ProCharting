@@ -2665,3 +2665,58 @@ then does nothing. Asked for: block Apply on values the scanner cannot read, tur
 - Not changed (Open items): server-side rejection of these values, the backtester universe picker,
   and reversed percent and slope bands.
 
+# Backtester market cap inputs draw a second focus rectangle (2026-10-08)
+
+## Ask
+
+In the universe picker ("Choose US-listed symbols"), a focused Value, From or To input draws the
+3px `--glow-accent` inside its `editor-field`, whose border is already tinted 55% accent. The
+generic `.selectorDialog input:focus-visible` rule matches these chrome-less inputs. DESIGN.md
+(Modal, Filter row, "Axis whose answer is a number") and the gallery `.pc-editor-field:focus-within`
+recipe give these fields the border tint and no ring. Only the inputs inside `.editorField` should
+change. The search input keeps its glow, and the invalid red border (PR #606) stays over the tint.
+This is the follow-up offered in the #606 review.
+
+## Checklist
+
+- [x] Read design/WORKFLOW.md, the DESIGN.md Filter row spec, the gallery recipe and the verify skill.
+- [x] Reproduce in Playwright before the change (light 1280 and 390, dark forced on `main.chart-terminal`).
+- [x] CSS: `.selectorSurface .editorField input:focus-visible { box-shadow: none; }` in the Focus block.
+- [x] E2E assertions in "screens the universe by index and market cap, then bulk-adds the matches".
+- [x] Check the #606 invalid-border test against this change on a local branch.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: `.selectorDialog input:focus-visible` (0,2,1) sets `box-shadow: var(--glow-accent)` on
+  every input in the dialog, including the chrome-less cap inputs.
+- Change: one rule after it, `.selectorSurface .editorField input:focus-visible { box-shadow: none; }`
+  (0,3,1), so it wins regardless of order. Only `box-shadow` is reset; the generic rule's
+  `border-color` paints nothing on a `border: 0` input. The search input, the result checkboxes
+  and the workbench fields are untouched. The Condition select never had the glow (the generic
+  rule lists no dialog select). DESIGN.md and the gallery already state this; no change there.
+- Placed in the Focus block rather than beside `.editorField:focus-within`, because #606 inserts
+  its `[data-invalid]` rule at that spot. The two rules set different properties (input
+  `box-shadow`, field `border-color`), so they compose in either merge order.
+- Proof on main + this change (Playwright, mocked backtester APIs, temporary probe spec removed):
+  - Before: focused Value/From/To had `box-shadow: rgba(66, 32, 130, 0.1) 0px 0px 0px 3px` in
+    light at 1280 and 390, and `rgba(194, 239, 78, 0.14) 0px 0px 0px 3px` with dark forced. The
+    screenshots show the inner rectangle inside the tinted field.
+  - After: `none` in all of those cases. The field border is unchanged at 55% accent
+    (`color(srgb 0.258824 0.12549 0.509804 / 0.55)` light, lime equivalent dark). The search
+    input still glows.
+  - The new e2e assertions (search glow; cap input `box-shadow: none`; field tint) pass with the
+    change and fail without it (`Received: "rgba(66, 32, 130, 0.1) 0px 0px 0px 3px"`).
+  - Full `backtester.spec.ts`: 32 passed, 3 failed. The same three ("Python beta through the
+    sandbox", "imports scanner CSV symbols", "does not relabel stale trade rows") fail on
+    unmodified main, so they are pre-existing.
+- Proof on #606 + this change (local throwaway branch from `origin/claude/brave-antonelli-823dcc`,
+  never pushed, deleted): "holds the screen on an unreadable market cap and writes typed caps
+  compactly" and the screens test both pass. A focused invalid Value has `box-shadow: none` and
+  a `--negative` field border (`rgb(200, 66, 116)` light, `rgb(250, 127, 170)` dark forced).
+  The screenshot shows a red border with no inner rectangle.
+- Seen, not changed: at 390px the "MARKET CAP" group label overlaps the Condition field on main.
+  `.capHint { grid-column: 2 }` brings back an implicit second track in the one-column layout.
+  #606 fixes it (`.capError, .capHint { grid-column: 1 }`).
+- Cleanup: probe specs, screenshots, `test-results/` and `.next-e2e/` removed; `tsconfig.json`
+  unchanged.
