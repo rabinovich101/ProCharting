@@ -75,6 +75,11 @@ service and its result contracts, the sandboxed Python beta, and the `/docs` sit
   calls `scanner.tradingview.com/america/scan` directly because the service catalog is
   symbols-only (`/scanner` uses `services/scanner`). `lib/universeFilters.ts` holds the filter
   grammar, shared with the `screen_us_stocks` MCP tool but not with `/scanner`.
+- An unreadable market cap (`marketCapValueError`, worded like the screener's Manual setup) holds
+  the screen. No request is sent, the list and Add all are cleared, and the scope line says the
+  cap is not applied. The cap is never dropped while the index is screened, because Add all would
+  then add an unfiltered set. `capFilter` is memoized on the parsed numbers, so the on-blur
+  K/M/B/T rewrite (`compactScannerNumber`) neither refetches nor clears an Add all notice.
 - Screens are cached 10 minutes, capped at 4,000 rows by market cap descending, and returned whole
   so "Add all" covers every match up to the 500-symbol run cap. Membership is present-day.
 - CSV import (`features/backtester/csvSymbols.ts`) shares its 128-column and 50,000-row bounds with

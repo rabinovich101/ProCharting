@@ -62,6 +62,32 @@ export const isMarketCapOperator = (value: string): value is MarketCapOperator =
 
 export const isMarketCapRangeOperator = (operator: MarketCapOperator) => operator === 'between';
 
+/** Which typed bound the universe picker could not read, and the line that says so. */
+export interface MarketCapValueError {
+  bound: 'value' | 'valueTo';
+  message: string;
+}
+
+/**
+ * Reads the picker's typed bounds with the screen's grammar, worded like the screener's Manual
+ * setup (`features/scanner/lib/scanner-value-error.ts`). An empty bound is incomplete, not wrong.
+ * To is read only for Between, so one left over from an earlier Between does not count.
+ */
+export const marketCapValueError = (
+  operator: MarketCapOperator,
+  value: string,
+  valueTo: string,
+): MarketCapValueError | null => {
+  const range = isMarketCapRangeOperator(operator);
+  if (value.trim() && parseScannerNumber(value) === null) {
+    return { bound: 'value', message: `${range ? 'From' : 'Value'} must be a number.` };
+  }
+  if (range && valueTo.trim() && parseScannerNumber(valueTo) === null) {
+    return { bound: 'valueTo', message: 'To must be a number.' };
+  }
+  return null;
+};
+
 /**
  * The one place a typed market-cap condition becomes a filter, shared by the
  * `/api/backtester/screen` route and the `screen_us_stocks` MCP tool so both
