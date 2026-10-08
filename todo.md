@@ -243,10 +243,11 @@ needs production access or a live session to confirm.
   The UI now refuses such input; the server should reject it as `lib/mcp/scanner-input.ts:100-114`
   already does for `scan_market`. Entry: `parseScannerSearchParams` / `normalizeScannerFieldFilters`
   in `packages/scanner-core/src/query.ts`. Source: Scanner typed-value validation (2026-10-08).
-- [ ] Backtester universe picker (`features/backtester/components/UniverseSelectorDialog.tsx:574-595`):
+- [x] Backtester universe picker (`features/backtester/components/UniverseSelectorDialog.tsx:574-595`):
   a market cap of `1C`, or Between with an unparsable To, sets `capFilter` to null and silently
   lists the unfiltered universe with no error. It needs the scanner editor's inline error and
-  compact rewrite. Source: Scanner typed-value validation (2026-10-08).
+  compact rewrite. Source: Scanner typed-value validation (2026-10-08). Closed by "Universe picker:
+  hold the screen on an unreadable market cap" (2026-10-08).
 - [ ] A percent band with From above To (`Above % 10` to `5`) and a slope band likewise return no
   rows with no warning, while Between swaps reversed bounds. Pick one rule. Source: Scanner
   typed-value validation (2026-10-08).
@@ -2674,6 +2675,77 @@ then does nothing. Asked for: block Apply on values the scanner cannot read, tur
 - Not changed (Open items): server-side rejection of these values, the backtester universe picker,
   and reversed percent and slope bands.
 
+# Universe picker: hold the screen on an unreadable market cap (2026-10-08)
+
+Reported: in the Backtester's "Choose US-listed symbols" dialog, a market cap the screen cannot
+read (`1C`, or Between with To `1C`, which also discards a valid From) silently falls back to the
+unfiltered universe. `capFilter` becomes null, screening turns off, and the status line omits the
+cap with no error. Asked for: the scanner Manual setup's behaviour from #605 (inline error,
+aria-invalid, red field; compact K/M/B/T on blur), design-first, with e2e coverage, verified in
+both themes.
+
+## Plan
+
+- [x] Gallery specimen `dialogs.html#universe-cap-validation`: unreadable To while focused,
+  unreadable Value at rest, and the compacted range after blur. Each shows its scope line.
+  Rendered in both themes.
+- [x] Promote: `scanner-filter-value-invalid` gains a `universePicker` note,
+  `scanner-filter-value-compact` adds the picker's fields, and the Filter row prose gets two
+  bullets plus the one-column rule below 680px.
+- [x] `marketCapValueError` in `lib/universeFilters.ts`, with the scanner's wording.
+  `features/scanner` is not imported across features.
+- [x] Dialog: hold the screen on an unreadable cap; alert line with aria-invalid and
+  aria-describedby; compact on blur; memo keyed on the parsed numbers; Clear cap for To-only
+  text.
+- [x] CSS: red border after `:focus-within`, `.capError` in the hint's column, and the 390px
+  column fix.
+- [x] E2E test, architecture doc, verify-skill feature map, Open item closed.
+- [x] Verify: e2e, mutation runs, app vs gallery probe in both themes, 390px.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: `readCapFilter` returned null for "incomplete" and for "unreadable" alike, and null
+  meant "no cap". An unreadable Value therefore screened the index alone, or listed the plain
+  universe, and Add all would bulk-add symbols the user had capped out.
+- Change: `marketCapValueError` returns the bound and "Value / From / To must be a number.".
+  While it is set (and Show selected is off), the dialog sends no request, clears the results,
+  hides Add all, suppresses the "No matches" empty state, and the status reads "Market cap not
+  applied. Nothing is screened until it is a number." The field turns `--negative`, red over the
+  focus tint, and the alert sits above the K/M/B/T hint. An empty bound is still only
+  incomplete. A To left from Between is ignored by the other conditions. Both inputs run
+  `compactScannerNumber` on blur.
+- Regression avoided: `capFilter` was memoized on the typed strings. Compacting `300000000000`
+  to `300B` on blur would have created a new filter object. That would have cleared the list,
+  dropped an "Added N symbols." notice and refetched. The memo now keys on the parsed numbers,
+  and the fetch effect depends on a `capTyped` boolean instead of the raw text.
+- Found and fixed while verifying: at 390px (`max-width: 680px`) the filter grid is one column,
+  but `.capHint { grid-column: 2 }` brought back an implicit second track (`0px 336px`). That
+  clipped "INDEX" to a sliver and laid "MARKET CAP" over the fields. The bug predates this
+  change; the probe confirmed it on unmodified code. The new alert line shares that placement,
+  so both now take column 1 there.
+- Not changed (follow-up offered): `.selectorDialog input:focus-visible` also draws
+  `--glow-accent` inside the chrome-less cap inputs. DESIGN.md says these fields only tint their
+  border.
+- Tests: new e2e "holds the screen on an unreadable market cap and writes typed caps compactly".
+  It fails on the old dialog (no alert). It also fails when the memo is put back on strings: the
+  blur refetches. The mock now records list requests, and the test asserts none fire while the
+  cap is unreadable or on blur. The heartbeat `/api/telemetry` is routed to 204 because it
+  answers 503 locally after a delay. Full `backtester.spec.ts`: 33 passed and 3 failed. All
+  three ("Python beta through the sandbox", "imports scanner CSV symbols" and "does not relabel
+  stale trade rows") fail the same way on the unmodified app files. They are pre-existing, and
+  the CSV one is the same heartbeat 503. `test:mcp-backtester` 22/22 and `test:design-token-parity`
+  pass. App `tsc --noEmit` and eslint on the changed files are clean. No new hex or rgba in app
+  or gallery CSS.
+- Real app vs gallery, one Playwright run (temporary probe, removed): light as shipped, plus dark
+  forced on `main.chart-terminal` (the backtester is light-only). The invalid border, error
+  colour, field radius and padding, and status font match the specimen exactly. The app's 13px
+  against the gallery's 11px is the workbench density rung, which the hint shares. Light
+  `--negative` on the white `--surface-1` measures 4.68:1. At 390px both labels are full width,
+  the alert and hint share the column, and the page does not scroll sideways. Selenium
+  (headless Chrome) renders the specimen in both themes the same as the Playwright capture.
+- Stacked on #605 (`claude/scanner-market-cap-filter-a5eb43`), which adds `compactScannerNumber`
+  and the two tokens. It needs a rebase onto main once #605 merges.
 
 # Scanner: a one-tap preset drops the target left in Manual setup (2026-10-08)
 
@@ -2730,4 +2802,3 @@ became level above signal the same way, and a Target timeframe set in Manual set
   preset tapped after it, and the Stochastic `%K crosses %D` presets compare against the default
   14,1,3 %D whatever Length is chosen (predates this change). Trend-line and VWAP geometry carry
   over too, which is intentional (test "a one-tap preset carries the chart geometry too").
-
