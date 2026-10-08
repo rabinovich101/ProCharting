@@ -2583,3 +2583,68 @@ the family-merge guard (D) and the old-history trim (C) were not taken.
 - Scanner: the same detector feeds its trend-line columns, which refresh as candles arrive; no
   version bump, as with the five detector fixes of 2026-09-12..14.
 - Not done: B, C, D (C and D added to Open items).
+
+# Scanner: refuse unreadable filter values at the HTTP boundary (2026-10-08)
+
+`/api/scanner` kept a numeric filter whose value does not parse: `marketCap gt "1C"` returned
+every stock (the evaluator treats it as inactive), `between 1B..1C` returned none, `outside` with
+a bad To every row, malformed `filters` JSON or an unknown operator the whole market, and
+`minPrice=5C` was ignored. The scanner service and the export route shared the same guard. MCP
+`scan_market` already refused these (`lib/mcp/scanner-input.ts`); the manual editor refuses them
+in PR #605 (open).
+
+## Plan
+
+- [x] Move the MCP checks into scanner-core (`scannerFieldFilterError`, `scannerFilterStateError`,
+  `scannerLegacyBoundError`, `ScannerQueryError`); MCP calls the shared function.
+- [x] `parseScannerSearchParams` throws `ScannerQueryError` for malformed JSON, a filter failing
+  `isScannerFieldFilter`, an unreadable value or bound; `/api/scanner` answers 400.
+- [x] Export route and scanner service `POST /scan` answer 400 with the same message.
+- [x] Saved presets: drop the unreadable chip on load and name it in the preset status.
+- [x] Unit tests (scanner.test.mts, scanner-failure-logging, mcp-scanner, built-in presets),
+  service test, e2e case.
+- [x] docs/architecture/scanner-fields.md, verify-procharting feature map.
+- [x] Verify: unit suites, typecheck, real route via curl on `next dev`, scanner e2e suites.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Shared check (`packages/scanner-core/src/query.ts`): `scannerFieldFilterError(filter, label)`
+  keeps the MCP rules (no active condition; a Between/Outside To that must parse) and adds three:
+  a percentage band's To that is present but unreadable (it read as open-ended); a slope chip whose
+  main value is present but unreadable (only the slope was screened); and a specific sentence for
+  an unreadable number or date (`filters[0] has no active condition: value "1C" is not a number.
+  Use digits with an optional K, M, B or T suffix, such as 2.5B.`). `scannerFilterStateError` adds
+  the legacy min/max strings. MCP messages keep the `filters[i]` label and `no active condition`.
+- `/api/scanner`: 400 `INVALID_INPUT`, `private, no-store`, before the engine. Also refused now:
+  malformed or non-array `filters`, and any filter failing `isScannerFieldFilter` (unknown field
+  or operator, a parameter the panel never offers), which used to be dropped. Not changed:
+  duplicates and filters past the dynamic-column budget are still dropped silently on this path,
+  since the UI does not enforce the budget and a 400 there could break the page; only MCP refuses
+  them. An unknown `sort` still falls back to `quoteVolume`.
+- Saved presets: drop with a notice, not keep inactive. An inactive chip would either fail every
+  scan of the screen with a 400 or have to be stripped client-side, which brings the silent wider
+  scan back while the chip bar still shows the condition. `dropUnreadableScannerFilters` uses the
+  same check the server applies, so exactly what the server would refuse is dropped; the status
+  reads `Loaded X. Removed a condition the scanner cannot read: Mkt cap "1C".` Storage stays as
+  saved until the next Save. `isScannerFilterState` stays shape-only, since refusing there deletes
+  the whole preset on the next sync. Same precedent as `repairProScriptSignalFilters`.
+- Tests that pinned the old silent drop were changed to assert the 400: unsupported indicator
+  parameters, a `4H` Change % timeframe, `notAField`/`market gt`, and the VWAP `dividends` anchor.
+  One test had passed for the wrong reason: its `atrPercent gte` filter (ATR % offers gt/lt/
+  between/outside/eq since d9270d05) was dropped and the result came from the SMA filter alone; it
+  now uses `gt` and both conditions apply.
+- All 271 built-in filter presets pass the new check (`tests/scanner-filter-presets.test.mts`,
+  new script `test:scanner-filter-presets` in `npm test`).
+- Results: `test:scanner` (scanner.test.mts + extreme-options/candlestick/sector), scanner-vwap
+  13/13, scanner-vwap-mcp 3/3, mcp-scanner 12/12, scanner-failure-logging 2/2, snr suites 47/47,
+  supertrend, proscript-signals, export 18/18, trendlines 19/19, volume-zones 6/6, macd-pivot,
+  levels, slope all pass; services/scanner 470 pass / 16 skipped (Postgres). App, service and
+  scanner-core `tsc --noEmit` clean.
+- Real route (`next dev`, curl): the six reported cases return 400 with their messages; a readable
+  query passes validation and reaches the engine (503 locally, `SCANNER_URL` unset).
+- E2E: E2E_RESULT
+- Follow-up chip: the export route's `filterSearchParams` drops `indexIds`, so an index-restricted
+  export covers the whole universe. Not changed here.
+- Merge order: PR #605 touches query.ts, scanner.test.mts, todo.md, scanner-fields.md and the
+  feature map; expect append conflicts only.

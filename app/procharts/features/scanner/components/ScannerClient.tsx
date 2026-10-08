@@ -207,6 +207,7 @@ import {
   type ScannerPresetRow,
 } from '../lib/scanner-preset-storage';
 import { migrateScannerFilters, SCANNER_PAGE_SIZE } from '../lib/scanner-client';
+import { dropUnreadableScannerFilters } from '../lib/scanner-unreadable-filters';
 import { isScannerStrategySource } from '../lib/scanner-strategies';
 import {
   VWAP_ANCHOR_LABELS,
@@ -882,11 +883,26 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     setPresetName(preset.name);
     setTableView(preset.tableView);
     // A saved screen can name a study that has been deleted or edited since it was saved, so it is
-    // reconciled against the library on the way in rather than seated stale.
-    const migrated = repairProScriptSignalFilters(
-      migrateScannerFilters(preset.filters),
-      signalIndicatorsRef.current,
+    // reconciled against the library on the way in rather than seated stale. A condition the scan
+    // refuses (a value it cannot read) is dropped and named below, or every scan would fail.
+    const {
+      filters: migrated,
+      droppedFilters,
+      clearedBounds,
+    } = dropUnreadableScannerFilters(
+      repairProScriptSignalFilters(migrateScannerFilters(preset.filters), signalIndicatorsRef.current),
     );
+    // A legacy bound is migrated into a chip, so it is named on its own only when no chip went.
+    const removed = [
+      ...droppedFilters.map((filter) => {
+        const summary = filterSummary(filter).trim();
+        // An inactive chip words no condition, so the text that could not be read is quoted.
+        return isScannerFieldFilterActive(filter) || !filter.value.trim()
+          ? summary
+          : `${summary} "${filter.value}"`;
+      }),
+      ...(droppedFilters.length === 0 ? clearedBounds : []),
+    ];
     setFilters({
       ...migrated,
       assetGroups: [...migrated.assetGroups],
@@ -901,7 +917,11 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     setWarnings([]);
     setLocalSeries(undefined);
     setLoadMoreError('');
-    setPresetStatus(`Loaded ${preset.name}.`);
+    setPresetStatus(
+      removed.length === 0
+        ? `Loaded ${preset.name}.`
+        : `Loaded ${preset.name}. Removed ${removed.length === 1 ? 'a condition' : `${removed.length} conditions`} the scanner cannot read: ${removed.join('; ')}.`,
+    );
   };
 
   const deletePreset = async () => {

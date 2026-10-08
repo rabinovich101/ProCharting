@@ -2,15 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 
 import {
   isScannerFieldFilter,
-  isScannerFieldFilterActive,
-  isScannerRangeOperator,
-  isScannerSlopeFilterActive,
   isScannerSort,
   normalizeScannerFieldFilters,
-  parseScannerNumber,
   SCANNER_ASSET_GROUPS,
-  SCANNER_DATE_FILTER_FIELDS,
   SCANNER_SECTORS,
+  scannerFieldFilterError,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
   type ScannerQuery,
@@ -97,21 +93,8 @@ const parseMcpScannerFilters = (value: unknown): ScannerFieldFilter[] => {
     ) {
       throw new Error(`${label}.values must list sector names from get_scanner_capabilities.`);
     }
-    if (!isScannerFieldFilterActive(candidate) && !isScannerSlopeFilterActive(candidate)) {
-      throw new Error(
-        `${label} has no active condition. Provide a valid value or slope condition.`,
-      );
-    }
-    if (isScannerFieldFilterActive(candidate) && isScannerRangeOperator(candidate.operator)) {
-      const upper = SCANNER_DATE_FILTER_FIELDS.includes(candidate.field)
-        ? Date.parse(candidate.valueTo ?? '')
-        : parseScannerNumber(candidate.valueTo ?? '');
-      if (upper === null || !Number.isFinite(upper)) {
-        throw new Error(
-          `${label}.valueTo is required for ${candidate.operator} and must be a valid bound.`,
-        );
-      }
-    }
+    const conditionError = scannerFieldFilterError(candidate, label);
+    if (conditionError) throw new Error(conditionError);
     return candidate;
   });
   const normalized = normalizeScannerFieldFilters(filters, MCP_SCANNER_MAX_FILTERS);

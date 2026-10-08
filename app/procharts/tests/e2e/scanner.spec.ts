@@ -598,6 +598,53 @@ test('loads a legacy local saved screen without a table view', async ({ page }) 
   );
 });
 
+test('loads a saved screen without a condition the scanner cannot read, and names it', async ({
+  page,
+}) => {
+  await installMocks(page);
+  // `/api/scanner` refuses an unreadable value with a 400, so a screen saved before the editor
+  // refused one would otherwise fail every scan it starts.
+  const readable = { field: 'price', operator: 'gte', value: '5' };
+  await page.addInitScript(
+    ({ filters }) => {
+      window.localStorage.setItem(
+        'procharting.scannerPresets',
+        JSON.stringify([
+          { id: 'unreadable-cap', name: 'Unreadable cap', filters, createdAt: 1, updatedAt: 2 },
+        ]),
+      );
+    },
+    {
+      filters: {
+        ...DEFAULT_SCANNER_FILTERS,
+        assetGroups: [...DEFAULT_SCANNER_FILTERS.assetGroups],
+        fieldFilters: [{ field: 'marketCap', operator: 'gt', value: '1C' }, readable],
+      },
+    },
+  );
+
+  await page.goto('/scanner');
+  const presetRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('filters') === JSON.stringify([readable])
+    );
+  });
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Unreadable cap' });
+  await presetRequest;
+  await expect(page.getByRole('status')).toHaveText(
+    'Loaded Unreadable cap. Removed a condition the scanner cannot read: Mkt cap "1C".',
+  );
+  const appliedFilters = page.getByRole('group', { name: 'Applied filters' });
+  await expect(
+    appliedFilters.getByRole('button', { name: 'Price greater than or equal 5' }),
+  ).toBeVisible();
+  await expect(appliedFilters.getByRole('button', { name: /Mkt cap/ })).toHaveCount(0);
+});
+
 test('preserves legacy moving averages and migrates Relative Volume', async ({ page }) => {
   await installMocks(page);
   await page.addInitScript(

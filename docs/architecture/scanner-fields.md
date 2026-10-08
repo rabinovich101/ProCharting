@@ -26,7 +26,7 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   `applyScannerQuery` and the e2e route mocks both call it.
 - `lib/scannerServer.ts` (`executeScannerQuery`) is the one executor for the JSON route
   (`app/api/scanner/route.ts`, `private, no-store`, still accepting legacy price, change and
-  traded-value ranges), the export route and `scan_market`. Stocks and indices go to the engine via
+  traded-value ranges, refused with a 400 when not a number), the export route and `scan_market`. Stocks and indices go to the engine via
   `lib/scanner-service.ts` (needs `SCANNER_URL`, else 503) with `limit: 0` (every match). Crypto
   comes from Binance and Bybit in `lib/scannerProviders.ts`, never TradingView or the lake, cached
   5 s in memory and Redis; a failed provider falls back to a stale in-process copy when one exists.
@@ -66,6 +66,13 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   filters and table-view id; pagination and dialogs stay transient.
 - The older filters-only shape still loads (no table view means Custom), so the format needs no
   migration; presets without `fieldFilters` migrate on load (`migrateScannerFilters`).
+- A saved condition the request boundary refuses (see Filter builder) is dropped on load by
+  `dropUnreadableScannerFilters` (`features/scanner/lib/scanner-unreadable-filters.ts`), and the
+  preset status names it (`Removed a condition the scanner cannot read: Mkt cap "1C".`). Kept as an
+  inactive chip, it would fail every scan of the screen with a 400. Unreadable legacy min/max
+  strings are blanked the same way. Storage is untouched until the next Save. The storage guards
+  (`isScannerFilterState`, `isScannerFieldFilter`) stay shape-only: refusing there would delete
+  the whole preset.
 
 ## CSV and PDF export
 
@@ -98,6 +105,17 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
 - `parseScannerNumber` is the one numeric boundary (decimal, scientific, `K`/`M`/`B`/`T`, comma
   grouping); date and text filters keep their own parsing. Editors use text inputs. The unit map in
   `scanner-config.ts` is exhaustive over `ScannerIndicatorField`, so a new indicator needs a unit.
+- The evaluator reads a condition it cannot parse as inactive and passes every row; a Between with
+  an unreadable To passes none, an Outside every row, and a percentage band's To reads as
+  open-ended. So each request boundary refuses those with a reason instead:
+  `scannerFieldFilterError` per filter and `scannerFilterStateError` for a state (legacy min/max
+  strings, then each filter), both in `packages/scanner-core/src/query.ts`. `/api/scanner`
+  (`parseScannerSearchParams` throws `ScannerQueryError`, the route answers 400), the export route
+  and the scanner service's `POST /scan` answer 400; `scan_market` throws the same message. The URL
+  parser also refuses malformed `filters` JSON and any filter failing `isScannerFieldFilter`
+  (unknown field or operator, a parameter the panel never offers) rather than dropping it. It still
+  drops, silently, duplicates and filters past the dynamic-column budget; only `scan_market`
+  refuses those.
 - The builder is a fixed overlay whose content scrolls inside it, never the document. Geometry
   lives in refs, so repositioning never re-renders the table. `positionFilterDialog` skips a
   detached trigger (`isConnected`) instead of reading a zero rect. Escape returns focus to the

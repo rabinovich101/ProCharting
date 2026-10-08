@@ -4071,16 +4071,110 @@ export const normalizeScannerFieldFilters = (
   return filters;
 };
 
-const parseFieldFilters = (value: string | null): ScannerFieldFilter[] => {
-  if (!value) return [];
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? normalizeScannerFieldFilters(parsed) : [];
-  } catch {
-    return [];
+/** A scan request that cannot be applied as written. `/api/scanner` answers it with a 400. */
+export class ScannerQueryError extends Error {}
+
+/** The price, change and volume bounds that predate field filters. Empty means no bound. */
+export const SCANNER_LEGACY_BOUND_KEYS = [
+  'minPrice',
+  'maxPrice',
+  'minChange',
+  'maxChange',
+  'minVolume',
+  'maxVolume',
+] as const;
+
+export type ScannerLegacyBoundKey = (typeof SCANNER_LEGACY_BOUND_KEYS)[number];
+
+const SCANNER_NUMBER_GRAMMAR = 'Use digits with an optional K, M, B or T suffix, such as 2.5B.';
+
+/** Why a legacy bound cannot be read, or null. The scan skips a bound it cannot parse. */
+export const scannerLegacyBoundError = (key: ScannerLegacyBoundKey, value: string): string | null =>
+  value.trim() && parseScannerNumber(value) === null
+    ? `${key} ${JSON.stringify(value)} is not a number. ${SCANNER_NUMBER_GRAMMAR}`
+    : null;
+
+/**
+ * Why a filter that passed `isScannerFieldFilter` would not screen what it says, or null when it
+ * would. The scan treats a condition it cannot read as inactive, which passes every row; a
+ * Between whose To does not parse matches no row and an Outside every row; and a percentage
+ * band whose To does not parse is open-ended. Every boundary that accepts a scan refuses these
+ * instead: MCP `scan_market`, `/api/scanner`, its export and the scanner service. `label` names
+ * the filter in the message, such as `filters[2]`.
+ */
+export const scannerFieldFilterError = (filter: ScannerFieldFilter, label: string): string | null => {
+  if (!isScannerFieldFilterActive(filter)) {
+    // A slope can stand alone, with no main value. A main value that is present but unreadable
+    // is still refused, or the chip would screen the slope alone.
+    if (isScannerSlopeFilterActive(filter) && !filter.value.trim()) return null;
+    const readsNumber =
+      isScannerPercentOperator(filter.operator) ||
+      ((filter.target ?? 'value') === 'value' && SCANNER_NUMERIC_FILTER_FIELD_SET.has(filter.field));
+    if (readsNumber && filter.value.trim() && parseScannerNumber(filter.value) === null) {
+      return `${label} has no active condition: value ${JSON.stringify(filter.value)} is not a number. ${SCANNER_NUMBER_GRAMMAR}`;
+    }
+    if (SCANNER_DATE_FILTER_FIELD_SET.has(filter.field) && filter.value.trim()) {
+      return `${label} has no active condition: value ${JSON.stringify(filter.value)} is not a date.`;
+    }
+    return `${label} has no active condition. Provide a valid value or slope condition.`;
   }
+  if (isScannerRangeOperator(filter.operator)) {
+    const upper = SCANNER_DATE_FILTER_FIELD_SET.has(filter.field)
+      ? Date.parse(filter.valueTo ?? '')
+      : parseScannerNumber(filter.valueTo ?? '');
+    if (upper === null || !Number.isFinite(upper)) {
+      return `${label}.valueTo is required for ${filter.operator} and must be a valid bound.`;
+    }
+  }
+  if (
+    isScannerPercentOperator(filter.operator) &&
+    filter.valueTo?.trim() &&
+    parseScannerNumber(filter.valueTo) === null
+  ) {
+    return `${label}.valueTo ${JSON.stringify(filter.valueTo)} is not a number. Leave it empty for an open-ended band.`;
+  }
+  return null;
 };
 
+/**
+ * The first legacy bound or filter of a state the scan could not apply as written, or null.
+ * Expects a state whose filters already passed `isScannerFieldFilter`.
+ */
+export const scannerFilterStateError = (
+  state: Pick<ScannerFilterState, ScannerLegacyBoundKey | 'fieldFilters'>,
+): string | null => {
+  for (const key of SCANNER_LEGACY_BOUND_KEYS) {
+    const error = scannerLegacyBoundError(key, state[key]);
+    if (error) return error;
+  }
+  for (const [index, filter] of (state.fieldFilters ?? []).entries()) {
+    const error = scannerFieldFilterError(filter, `filters[${index}]`);
+    if (error) return error;
+  }
+  return null;
+};
+
+const parseFieldFilters = (value: string | null): ScannerFieldFilter[] => {
+  if (!value) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    parsed = undefined;
+  }
+  if (!Array.isArray(parsed)) {
+    throw new ScannerQueryError('filters must be a JSON array of filter objects.');
+  }
+  const invalid = parsed.findIndex((filter) => !isScannerFieldFilter(filter));
+  if (invalid !== -1) {
+    throw new ScannerQueryError(
+      `filters[${invalid}] is not a valid scanner filter. Check its field, operator and settings.`,
+    );
+  }
+  return parsed;
+};
+
+/** Throws `ScannerQueryError` for a filter or bound the scan would otherwise widen or empty on. */
 export const parseScannerSearchParams = (searchParams: URLSearchParams): ScannerQuery => {
   const requestedGroups = (searchParams.get('assets') ?? '')
     .split(',')
@@ -4092,18 +4186,20 @@ export const parseScannerSearchParams = (searchParams: URLSearchParams): Scanner
   const requestedIndexIds = (searchParams.get('indexes') ?? '')
     .split(',')
     .filter(isScannerIndexId);
-  const fieldFilters = parseFieldFilters(searchParams.get('filters'));
+  const requestedFilters = parseFieldFilters(searchParams.get('filters'));
+  const bounds = Object.fromEntries(
+    SCANNER_LEGACY_BOUND_KEYS.map((key) => [key, searchParams.get(key) ?? '']),
+  ) as Record<ScannerLegacyBoundKey, string>;
+  // Before normalizing, so a message's `filters[i]` is the position the caller sent.
+  const error = scannerFilterStateError({ ...bounds, fieldFilters: requestedFilters });
+  if (error) throw new ScannerQueryError(error);
+  const fieldFilters = normalizeScannerFieldFilters(requestedFilters);
 
   return {
     assetGroups: requestedGroups.length > 0 ? Array.from(new Set(requestedGroups)) : ['stocks'],
     indexIds: Array.from(new Set(requestedIndexIds)),
     query: (searchParams.get('query') ?? '').trim().slice(0, 80),
-    minPrice: searchParams.get('minPrice') ?? '',
-    maxPrice: searchParams.get('maxPrice') ?? '',
-    minChange: searchParams.get('minChange') ?? '',
-    maxChange: searchParams.get('maxChange') ?? '',
-    minVolume: searchParams.get('minVolume') ?? '',
-    maxVolume: searchParams.get('maxVolume') ?? '',
+    ...bounds,
     fieldFilters,
     sort: isScannerSort(requestedSort, fieldFilters) ? requestedSort : 'quoteVolume',
     direction: requestedDirection === 'asc' ? 'asc' : 'desc',

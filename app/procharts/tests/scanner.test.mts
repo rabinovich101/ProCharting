@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {
+  DEFAULT_SCANNER_FILTERS,
   SCANNER_ATR_PERCENT_OPERATORS,
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
@@ -65,6 +66,9 @@ import {
   scannerSlopeColumn,
   stripScannerLocalFilters,
   stripScannerSlopes,
+  ScannerQueryError,
+  scannerFieldFilterError,
+  scannerFilterStateError,
   type ScannerFieldFilter,
   type ScannerRow,
 } from '../lib/scanner.ts';
@@ -79,6 +83,7 @@ import {
   extremeFilterFromDraft,
   extremeFilterSummary,
 } from '../features/scanner/lib/scanner-extreme-editor.ts';
+import { dropUnreadableScannerFilters } from '../features/scanner/lib/scanner-unreadable-filters.ts';
 
 
 assert.equal(isUsdEquivalentQuote('USDT'), true);
@@ -556,10 +561,6 @@ const indicatorParameterFilters = parseScannerSearchParams(
       { field: 'atrPercent', operator: 'lt', value: '5', length: '14', timeframe: '1W' },
       { field: 'macd', operator: 'gt', value: '0', timeframe: '5' },
       { field: 'rsi', operator: 'gt', value: '20', length: '20', timeframe: '1W' },
-      { field: 'rsi', operator: 'lt', value: '70', length: '6', timeframe: '1D' },
-      { field: 'ema', operator: 'gt', value: '100', length: '20', timeframe: '4H' },
-      { field: 'macd', operator: 'gt', value: '0', length: '12', timeframe: '1D' },
-      { field: 'price', operator: 'gt', value: '100', timeframe: '60' },
     ]),
   }),
 );
@@ -570,6 +571,27 @@ assert.deepEqual(indicatorParameterFilters.fieldFilters, [
   { field: 'macd', operator: 'gt', value: '0', timeframe: '5' },
   { field: 'rsi', operator: 'gt', value: '20', length: '20', timeframe: '1W' },
 ]);
+// Parameters the panel never offers are refused, not dropped: a dropped filter widens the scan.
+for (const unsupported of [
+  { field: 'rsi', operator: 'lt', value: '70', length: '6', timeframe: '1D' },
+  { field: 'ema', operator: 'gt', value: '100', length: '20', timeframe: '4H' },
+  { field: 'macd', operator: 'gt', value: '0', length: '12', timeframe: '1D' },
+  { field: 'price', operator: 'gt', value: '100', timeframe: '60' },
+]) {
+  assert.throws(
+    () =>
+      parseScannerSearchParams(
+        new URLSearchParams({
+          filters: JSON.stringify([{ field: 'rsi', operator: 'gt', value: '20' }, unsupported]),
+        }),
+      ),
+    (error: unknown) =>
+      error instanceof ScannerQueryError &&
+      error.message ===
+        'filters[1] is not a valid scanner filter. Check its field, operator and settings.',
+    JSON.stringify(unsupported),
+  );
+}
 
 const emaCrossFilters = parseScannerSearchParams(
   new URLSearchParams({
@@ -667,13 +689,26 @@ const changeTimeframeFilters = parseScannerSearchParams(
   new URLSearchParams({
     filters: JSON.stringify([
       { field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' },
-      { field: 'changePercent', operator: 'lte', value: '-3', timeframe: '4H' },
     ]),
   }),
 );
 assert.deepEqual(changeTimeframeFilters.fieldFilters, [
   { field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' },
 ]);
+assert.throws(
+  () =>
+    parseScannerSearchParams(
+      new URLSearchParams({
+        filters: JSON.stringify([
+          { field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' },
+          { field: 'changePercent', operator: 'lte', value: '-3', timeframe: '4H' },
+        ]),
+      }),
+    ),
+  (error: unknown) =>
+    error instanceof ScannerQueryError &&
+    error.message.startsWith('filters[1] is not a valid scanner filter.'),
+);
 const changeTimeframeRows: ScannerRow[] = [
   { ...rows[0]!, technicals: { 'change|1W': 4.2 } },
   { ...rows[1]!, technicals: { 'change|1W': -6.5 } },
@@ -932,7 +967,7 @@ const parameterizedIndicatorFilters = parseScannerSearchParams(
       { field: 'sma', operator: 'gt', value: '200', length: '34', timeframe: '60' },
       {
         field: 'atrPercent',
-        operator: 'gte',
+        operator: 'gt',
         value: '4.5',
         length: '14',
         timeframe: '60',
@@ -2622,15 +2657,21 @@ assert.deepEqual(
   ['AAPL'],
 );
 
-const invalidDynamicFilters = parseScannerSearchParams(
-  new URLSearchParams({
-    filters: JSON.stringify([
-      { field: 'notAField', operator: 'gt', value: '1' },
-      { field: 'market', operator: 'gt', value: 'NASDAQ' },
-    ]),
-  }),
-);
-assert.deepEqual(invalidDynamicFilters.fieldFilters, []);
+for (const invalidFilter of [
+  { field: 'notAField', operator: 'gt', value: '1' },
+  { field: 'market', operator: 'gt', value: 'NASDAQ' },
+]) {
+  assert.throws(
+    () =>
+      parseScannerSearchParams(
+        new URLSearchParams({ filters: JSON.stringify([invalidFilter]) }),
+      ),
+    (error: unknown) =>
+      error instanceof ScannerQueryError &&
+      error.message ===
+        'filters[0] is not a valid scanner filter. Check its field, operator and settings.',
+  );
+}
 
 const fundamentalFilters = parseScannerSearchParams(
   new URLSearchParams({
@@ -3504,3 +3545,145 @@ assert.equal(scannerIndicatorColumn('adx', '14'), 'ADX');
 }
 
 console.log('Commodity Channel Index, Directional Movement Index and ADX-target filters passed');
+
+{
+  // The scan reads a condition it cannot parse as inactive, and an inactive filter passes every
+  // row. A Between whose To does not parse passes none, and a percentage band's is open-ended.
+  const unreadableMarketCap: ScannerFieldFilter = { field: 'marketCap', operator: 'gt', value: '1C' };
+  assert.equal(rows.every((row) => matchesScannerFieldFilter(row, unreadableMarketCap)), true);
+
+  const NUMBER = 'Use digits with an optional K, M, B or T suffix, such as 2.5B.';
+  const refusal = (params: Record<string, string>): string | null => {
+    try {
+      parseScannerSearchParams(new URLSearchParams(params));
+      return null;
+    } catch (error) {
+      assert.ok(error instanceof ScannerQueryError, String(error));
+      return error.message;
+    }
+  };
+  const withFilters = (...filters: unknown[]) => ({ filters: JSON.stringify(filters) });
+  const percentBand = {
+    field: 'sma',
+    operator: 'abovePercent',
+    value: '10',
+    target: 'price',
+    length: '50',
+  };
+  const slopeOnly = {
+    field: 'sma',
+    operator: 'gt',
+    value: '',
+    length: '50',
+    slopeLookback: '5',
+    slopeOperator: 'gt',
+  };
+
+  for (const [params, message] of [
+    [
+      withFilters(unreadableMarketCap),
+      `filters[0] has no active condition: value "1C" is not a number. ${NUMBER}`,
+    ],
+    [
+      withFilters({ field: 'marketCap', operator: 'between', value: '1B', valueTo: '1C' }),
+      'filters[0].valueTo is required for between and must be a valid bound.',
+    ],
+    [
+      withFilters({ field: 'marketCap', operator: 'between', value: '1B' }),
+      'filters[0].valueTo is required for between and must be a valid bound.',
+    ],
+    [
+      withFilters({ field: 'sma', operator: 'outside', value: '100', valueTo: '1C', length: '50' }),
+      'filters[0].valueTo is required for outside and must be a valid bound.',
+    ],
+    [
+      withFilters({ ...percentBand, valueTo: '20C' }),
+      'filters[0].valueTo "20C" is not a number. Leave it empty for an open-ended band.',
+    ],
+    [
+      withFilters({ field: 'earningsNextDate', operator: 'gte', value: '2026-13-45' }),
+      'filters[0] has no active condition: value "2026-13-45" is not a date.',
+    ],
+    [
+      withFilters({ field: 'rsi', operator: 'gte', value: '' }),
+      'filters[0] has no active condition. Provide a valid value or slope condition.',
+    ],
+    // The slope alone would be screened, and the typed value silently ignored.
+    [
+      withFilters({ ...slopeOnly, value: '1C' }),
+      `filters[0] has no active condition: value "1C" is not a number. ${NUMBER}`,
+    ],
+    // The position is the one the caller sent.
+    [
+      withFilters({ field: 'price', operator: 'gte', value: '5' }, unreadableMarketCap),
+      `filters[1] has no active condition: value "1C" is not a number. ${NUMBER}`,
+    ],
+    [{ filters: '[{"field":' }, 'filters must be a JSON array of filter objects.'],
+    [{ filters: '{"field":"price"}' }, 'filters must be a JSON array of filter objects.'],
+    [
+      withFilters({ field: 'price', operator: 'greaterThan', value: '5' }),
+      'filters[0] is not a valid scanner filter. Check its field, operator and settings.',
+    ],
+    [{ minPrice: '5C' }, `minPrice "5C" is not a number. ${NUMBER}`],
+    [{ maxVolume: 'lots' }, `maxVolume "lots" is not a number. ${NUMBER}`],
+  ] as const) {
+    assert.equal(refusal(params), message, JSON.stringify(params));
+  }
+
+  for (const params of [
+    {},
+    { filters: '' },
+    { minPrice: '', maxPrice: ' ', minChange: '2', minVolume: '1.5M' },
+    withFilters({ field: 'marketCap', operator: 'between', value: '1B', valueTo: '10B' }),
+    withFilters({ field: 'earningsNextDate', operator: 'between', value: '2026-01-01', valueTo: '2026-02-01' }),
+    // An empty upper bound is the documented open-ended band.
+    withFilters({ ...percentBand, valueTo: '' }),
+    withFilters({ ...percentBand, valueTo: '20' }),
+    withFilters(slopeOnly),
+    withFilters({ field: 'analystRating', operator: 'missing', value: '' }),
+    withFilters({ field: 'sector', operator: 'is', value: '', values: ['Finance'] }),
+  ]) {
+    assert.equal(refusal(params), null, JSON.stringify(params));
+  }
+
+  // The scanner service and the export route check a saved filter state with the same rules.
+  assert.equal(scannerFilterStateError(DEFAULT_SCANNER_FILTERS), null);
+  assert.equal(
+    scannerFilterStateError({ ...DEFAULT_SCANNER_FILTERS, fieldFilters: [unreadableMarketCap] }),
+    `filters[0] has no active condition: value "1C" is not a number. ${NUMBER}`,
+  );
+  assert.equal(
+    scannerFilterStateError({ ...DEFAULT_SCANNER_FILTERS, minChange: '2%' }),
+    `minChange "2%" is not a number. ${NUMBER}`,
+  );
+  assert.equal(scannerFieldFilterError({ field: 'price', operator: 'gte', value: '5' }, 'x'), null);
+
+  // A saved screen loads without what the scan would refuse, and names what was taken out.
+  const readablePrice: ScannerFieldFilter = { field: 'price', operator: 'gte', value: '5' };
+  const weeklyChange: ScannerFieldFilter = {
+    field: 'changePercent',
+    operator: 'between',
+    value: '1',
+    valueTo: '1C',
+    timeframe: '1W',
+  };
+  const saved = {
+    ...DEFAULT_SCANNER_FILTERS,
+    minPrice: '5C',
+    fieldFilters: [unreadableMarketCap, readablePrice, weeklyChange],
+    // Valid as saved, since the weekly chip is active; it goes with the chip.
+    sort: 'change|1W',
+  };
+  assert.equal(isScannerFilterState(saved), true, 'such a screen still loads from storage');
+  const repaired = dropUnreadableScannerFilters(saved);
+  assert.deepEqual(repaired.droppedFilters, [unreadableMarketCap, weeklyChange]);
+  assert.deepEqual(repaired.clearedBounds, ['minPrice']);
+  assert.deepEqual(repaired.filters.fieldFilters, [readablePrice]);
+  assert.equal(repaired.filters.minPrice, '');
+  assert.equal(repaired.filters.sort, 'quoteVolume');
+  assert.equal(scannerFilterStateError(repaired.filters), null);
+  const untouched = { ...DEFAULT_SCANNER_FILTERS, fieldFilters: [readablePrice] };
+  assert.equal(dropUnreadableScannerFilters(untouched).filters, untouched);
+}
+
+console.log('Unreadable scanner conditions are refused at the request boundary');
