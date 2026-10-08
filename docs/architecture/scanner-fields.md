@@ -26,7 +26,7 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   `applyScannerQuery` and the e2e route mocks both call it.
 - `lib/scannerServer.ts` (`executeScannerQuery`) is the one executor for the JSON route
   (`app/api/scanner/route.ts`, `private, no-store`, still accepting legacy price, change and
-  traded-value ranges), the export route and `scan_market`. Stocks and indices go to the engine via
+  traded-value ranges, refused with a 400 when not a number), the export route and `scan_market`. Stocks and indices go to the engine via
   `lib/scanner-service.ts` (needs `SCANNER_URL`, else 503) with `limit: 0` (every match). Crypto
   comes from Binance and Bybit in `lib/scannerProviders.ts`, never TradingView or the lake, cached
   5 s in memory and Redis; a failed provider falls back to a stale in-process copy when one exists.
@@ -66,6 +66,13 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   filters and table-view id; pagination and dialogs stay transient.
 - The older filters-only shape still loads (no table view means Custom), so the format needs no
   migration; presets without `fieldFilters` migrate on load (`migrateScannerFilters`).
+- A saved condition the request boundary refuses (see Filter builder) is dropped on load by
+  `dropUnreadableScannerFilters` (`features/scanner/lib/scanner-unreadable-filters.ts`), and the
+  preset status names it (`Removed a condition the scanner cannot read: Mkt cap "1C".`). Kept as an
+  inactive chip, it would fail every scan of the screen with a 400. Unreadable legacy min/max
+  strings are blanked the same way. Storage is untouched until the next Save. The storage guards
+  (`isScannerFilterState`, `isScannerFieldFilter`) stay shape-only: refusing there would delete
+  the whole preset.
 
 ## CSV and PDF export
 
@@ -111,6 +118,17 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   that matches every row, and a Between with an unparsable To matches none. Empty bounds keep their
   older required checks; SNR keeps its own stricter gate. A strategy-signal filter disables Apply
   until a strategy and a valid day count are set.
+- Every request boundary refuses the same conditions with a reason, since a hand-made URL, an MCP
+  call or a preset saved before the editor gate can still carry them. An Outside with an
+  unreadable To would pass every row, and a percentage band's unreadable To reads as open-ended.
+  `scannerFieldFilterError` checks one filter and `scannerFilterStateError` a state (legacy min/max
+  strings, then each filter), both in `packages/scanner-core/src/query.ts`. `/api/scanner`
+  (`parseScannerSearchParams` throws `ScannerQueryError`, the route answers 400), the export route
+  and the scanner service's `POST /scan` answer 400; `scan_market` throws the same message. The URL
+  parser also refuses malformed `filters` JSON and any filter failing `isScannerFieldFilter`
+  (unknown field or operator, a parameter the panel never offers) rather than dropping it. It still
+  drops, silently, duplicates and filters past the dynamic-column budget; only `scan_market`
+  refuses those.
 - `compactScannerNumber` is the parser's exact inverse for totals. On `isCompactQuantityField`
   fields, the ones carrying the K/M/B/T hint, the editor rewrites a plain number of at least 1,000
   on blur and again on Apply (`1000000000` becomes `1B`). It leaves the text unchanged unless the

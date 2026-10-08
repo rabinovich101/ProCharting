@@ -237,12 +237,6 @@ needs production access or a live session to confirm.
   claimed, results complete) and set `SCANNER_VOLUME_ZONE_TEST_DATABASE_URL` in CI. Source: Scanner:
   S/R Vol distance filters open on the chart's own zone geometry (2026-09-17), old log L10866.
   (unconfirmed: needs a live scanner)
-- [ ] `/api/scanner`, the scanner service, the export route and saved presets keep a numeric filter
-  whose value does not parse (`{marketCap gt "1C"}` matches every row; Between with To `1C` matches
-  none; `minPrice=5C` is ignored), and malformed `filters` JSON returns the whole market with 200.
-  The UI now refuses such input; the server should reject it as `lib/mcp/scanner-input.ts:100-114`
-  already does for `scan_market`. Entry: `parseScannerSearchParams` / `normalizeScannerFieldFilters`
-  in `packages/scanner-core/src/query.ts`. Source: Scanner typed-value validation (2026-10-08).
 - [x] Backtester universe picker (`features/backtester/components/UniverseSelectorDialog.tsx:574-595`):
   a market cap of `1C`, or Between with an unparsable To, sets `capFilter` to null and silently
   lists the unfiltered universe with no error. It needs the scanner editor's inline error and
@@ -2737,6 +2731,100 @@ both themes.
   (headless Chrome) renders the specimen in both themes the same as the Playwright capture.
 - Stacked on #605 (`claude/scanner-market-cap-filter-a5eb43`), which adds `compactScannerNumber`
   and the two tokens. It needs a rebase onto main once #605 merges.
+
+# Scanner: refuse unreadable filter values at the HTTP boundary (2026-10-08)
+
+`/api/scanner` kept a numeric filter whose value does not parse: `marketCap gt "1C"` returned
+every stock (the evaluator treats it as inactive), `between 1B..1C` returned none, `outside` with
+a bad To every row, malformed `filters` JSON or an unknown operator the whole market, and
+`minPrice=5C` was ignored. The scanner service and the export route shared the same guard. MCP
+`scan_market` already refused these (`lib/mcp/scanner-input.ts`); the manual editor refuses them
+since PR #605.
+
+## Plan
+
+- [x] Move the MCP checks into scanner-core (`scannerFieldFilterError`, `scannerFilterStateError`,
+  `scannerLegacyBoundError`, `ScannerQueryError`); MCP calls the shared function.
+- [x] `parseScannerSearchParams` throws `ScannerQueryError` for malformed JSON, a filter failing
+  `isScannerFieldFilter`, an unreadable value or bound; `/api/scanner` answers 400.
+- [x] Export route and scanner service `POST /scan` answer 400 with the same message.
+- [x] Saved presets: drop the unreadable chip on load and name it in the preset status.
+- [x] Unit tests (scanner.test.mts, scanner-failure-logging, mcp-scanner, built-in presets),
+  service test, e2e case.
+- [x] docs/architecture/scanner-fields.md, verify-procharting feature map.
+- [x] Verify: unit suites, typecheck, real route via curl on `next dev`, scanner e2e suites.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Shared check (`packages/scanner-core/src/query.ts`): `scannerFieldFilterError(filter, label)`
+  keeps the MCP rules (no active condition; a Between/Outside To that must parse) and adds three:
+  a percentage band's To that is present but unreadable (it read as open-ended); a slope chip whose
+  main value is present but unreadable (only the slope was screened); and a specific sentence for
+  an unreadable number or date (`filters[0] has no active condition: value "1C" is not a number.
+  Use digits with an optional K, M, B or T suffix, such as 2.5B.`). `scannerFilterStateError` adds
+  the legacy min/max strings. MCP messages keep the `filters[i]` label and `no active condition`.
+- `/api/scanner`: 400 `INVALID_INPUT`, `private, no-store`, before the engine. Also refused now:
+  malformed or non-array `filters`, and any filter failing `isScannerFieldFilter` (unknown field
+  or operator, a parameter the panel never offers), which used to be dropped. Not changed:
+  duplicates and filters past the dynamic-column budget are still dropped silently on this path,
+  since the UI does not enforce the budget and a 400 there could break the page; only MCP refuses
+  them. An unknown `sort` still falls back to `quoteVolume`.
+- Saved presets: drop with a notice, not keep inactive. An inactive chip would either fail every
+  scan of the screen with a 400 or have to be stripped client-side, which brings the silent wider
+  scan back while the chip bar still shows the condition. `dropUnreadableScannerFilters` uses the
+  same check the server applies, so exactly what the server would refuse is dropped; the status
+  reads `Loaded X. Removed a condition the scanner cannot read: Mkt cap "1C".` Storage stays as
+  saved until the next Save. `isScannerFilterState` stays shape-only, since refusing there deletes
+  the whole preset on the next sync. Same precedent as `repairProScriptSignalFilters`.
+- Tests that pinned the old silent drop were changed to assert the 400: unsupported indicator
+  parameters, a `4H` Change % timeframe, `notAField`/`market gt`, and the VWAP `dividends` anchor.
+  One test had passed for the wrong reason: its `atrPercent gte` filter (ATR % offers gt/lt/
+  between/outside/eq since d9270d05) was dropped and the result came from the SMA filter alone; it
+  now uses `gt` and both conditions apply.
+- All 271 built-in filter presets pass the new check (`tests/scanner-filter-presets.test.mts`,
+  new script `test:scanner-filter-presets` in `npm test`).
+- Export route: `tests/scanner-export-route.test.mts` (added to `test:scanner-export`) drives the
+  POST handler with mocked auth, quota and executor: an unreadable filter is a 400 before the quota
+  and the scan; a readable one reaches the quota. It fails with the route check removed.
+- E2E mocks: every scanner spec's `/api/scanner` mock now runs the route's parser first and
+  answers its 400 (`tests/e2e/support/scanner-request-validation.ts`), so a UI flow that sends a
+  refused condition fails the suite instead of passing on the mock. The strategy-signal editor on
+  main already ignores Apply without a strategy or a valid day count (`applyFieldFilter`), so it
+  cannot commit an inactive chip.
+- Results: `test:scanner` (scanner.test.mts + extreme-options/candlestick/sector), scanner-vwap
+  13/13, scanner-vwap-mcp 3/3, mcp-scanner 12/12, scanner-failure-logging 2/2, snr suites 47/47,
+  supertrend, proscript-signals, export 18/18, trendlines 19/19, volume-zones 6/6, macd-pivot,
+  levels, slope all pass; services/scanner 470 pass / 16 skipped (Postgres). App, service and
+  scanner-core `tsc --noEmit` clean.
+- Real route (`next dev`, curl): the six reported cases return 400 with their messages; a readable
+  query passes validation and reaches the engine (503 locally, `SCANNER_URL` unset).
+- E2E (scanner, candlestick, extended-hours, peg, per-share-cash-flow, proscript-signals,
+  sector): 140/140 with the guarded mocks, 5.1 min, matching the all-green baseline. One earlier
+  guarded run had 3 failures while unit suites ran beside it (a page stuck at "Checking account
+  confirmation", a 5 s first-row wait); the three passed alone and in the clean full rerun. The new
+  preset case sends only `Price >= 5` and shows `Removed a condition the scanner cannot read: Mkt
+  cap "1C".`
+- Follow-up chip: the export route's `filterSearchParams` drops `indexIds`, so an index-restricted
+  export covers the whole universe. Not changed here.
+- Merged with main after #605 landed (editor gate `scannerValueError`, exact K/M/B/T parser,
+  `compactScannerNumber`). Conflicts in scanner.test.mts (both imports), scanner-fields.md (#605's
+  editor bullets, then the request-boundary bullet) and todo.md (#605's entry first). #605's Open
+  item asking for this server-side refusal is removed. A read-only review (4 lenses, 3 refuters per
+  finding) found the parser, ScannerClient merge and tests intact, and one editor path the server
+  now refuses: Between/Outside on an average kept its To after Target was switched to a series,
+  committing a filter `isScannerFieldFilter` rejects (before #607 it was dropped silently; now
+  every scan answered 400). Fixed at the source: a range condition offers only the Value target
+  (`editingTargets`), mirroring the reset `changeEditingOperator` already does the other way;
+  e2e `a Between moving-average condition offers only a typed Value target`. The SNR spec's mock
+  now runs the same request guard. Also fixed #605's feature-map selector (`-g "refuses"` missed
+  the Price case). Not changed here, chip raised: a Manual-setup target leaks into one-tap presets
+  with no target (wrong condition, not a 400; present before both PRs).
+- After the merge: test:scanner, test:scanner-export (18 + 2), test:scanner-filter-presets,
+  test:mcp-scanner 12/12, test:scanner-vwap 13/13, test:scanner-vwap-mcp, failure-logging, snr
+  47/47 and the other scanner unit suites pass; services/scanner 470 pass / 16 skipped; app,
+  service and scanner-core `tsc` clean. E2E, run alone: the seven scanner specs plus
+  snr-multi-timeframe, 160/160 in 6.1 min (includes #605's new cases behind the request guard).
 
 # Scanner export ignored the index selection (2026-10-08)
 

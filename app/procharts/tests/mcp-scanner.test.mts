@@ -291,6 +291,31 @@ test('sector lists outside the checklist contract fail validation before fetchin
   assert.equal(scanRequests.length, 0);
 });
 
+test('unreadable values fail with the HTTP scanner messages before fetching', async () => {
+  scanRequests.length = 0;
+  for (const [filter, message] of [
+    [
+      { field: 'marketCap', operator: 'gt', value: '1C' },
+      'filters[0] has no active condition: value "1C" is not a number.',
+    ],
+    [
+      { field: 'marketCap', operator: 'between', value: '1B', valueTo: '1C' },
+      'filters[0].valueTo is required for between and must be a valid bound.',
+    ],
+    // An unreadable percentage To would otherwise read as an open-ended band.
+    [
+      { field: 'sma', operator: 'abovePercent', value: '10', valueTo: '20C', target: 'price', length: '50' },
+      'filters[0].valueTo "20C" is not a number.',
+    ],
+  ] as const) {
+    await assert.rejects(
+      callMcpTool('scan_market', { assetGroups: ['stocks'], filters: [filter] }),
+      (error: unknown) => error instanceof Error && error.message.includes(message),
+    );
+  }
+  assert.equal(scanRequests.length, 0);
+});
+
 test('custom geometry and strength sorts match both runtime and advertised schema', () => {
   const filters = [
     {
