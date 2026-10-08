@@ -66,6 +66,12 @@ responses. Read its fixtures and selected cases before running a focused subset.
 - **Export:** use the CSV or PDF export control while waiting for the browser download.
   Read the selected case's exact current label and inspect the downloaded rows/content.
   Remove only the download created by this run after recording proof.
+  `scanner.spec.ts -g "downloads the current scanner result set"` mocks
+  `/api/scanner/export/**`, so it proves the posted payload and download only. The server's
+  query building is proven by `test:scanner-export` ("evaluates an index-restricted export
+  against that index only"): it calls the real export `POST` with a stubbed Supabase user and
+  scanner service and requires an S&P 500 (`SP:SPX`) screen to send `indexIds` to `/scan` and
+  leave a non-member row out of the CSV.
 - **Proof:** capture entry point, filter action, rows or explicit empty/error state,
   reopened preset, and export content. Inspect browser Console and Network responses.
 

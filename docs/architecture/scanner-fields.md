@@ -79,6 +79,11 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
 - `POST /api/scanner/export/:format` is account-authenticated. The browser sends filters, sort,
   table view and a bounded column list, never rows. Limits: 6 exports per user and 30 per IP per
   5 minutes; concurrency one per user, three per IP, six globally, one PDF at a time.
+- The route's `filterSearchParams` turns the posted `ScannerFilterState` into the same search
+  params `createScannerSearchParams` sends to `GET /api/scanner`, `indexes` included, and parses
+  them with `parseScannerSearchParams`. The two serializers must carry the same keys: without
+  `indexes`, an S&P 500 screen exports from the whole stock universe (extra rows, or the 413 row
+  limit).
 - Exports run with `strictProviders` and `completeLocalSeries`: a failed group or incomplete local
   series (budgets belong to the engine) fails the export, never a partial file.
 - `lib/scannerTable.ts` owns the column allowlist, formatting and caps: CSV 50,000 rows / 2,000,000

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 import {
+  DEFAULT_SCANNER_FILTERS,
   scannerFilterIdentity,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
@@ -506,4 +512,90 @@ test('stops PDF generation when its request is cancelled', async () => {
     ),
     { name: 'AbortError' },
   );
+});
+
+test('evaluates an index-restricted export against that index only', async () => {
+  // Next resolves this build-time marker; the Node test runner needs the same empty module.
+  const markerDirectory = mkdtempSync(join(tmpdir(), 'scanner-export-marker-'));
+  const markerPath = join(markerDirectory, 'empty.cjs');
+  writeFileSync(markerPath, 'module.exports = {};');
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === 'server-only') {
+        return { url: pathToFileURL(markerPath).href, shortCircuit: true };
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  const originalFetch = globalThis.fetch;
+  const originalEnv = {
+    SCANNER_URL: process.env.SCANNER_URL,
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY,
+  };
+  process.env.SCANNER_URL = 'https://scanner.example.test';
+  process.env.SUPABASE_URL = 'https://supabase.example.test';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'publishable-test-key';
+  const scannedIndexIds: unknown[] = [];
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.startsWith('https://supabase.example.test/auth/v1/user')) {
+      return Response.json({
+        id: '00000000-0000-4000-8000-0000000000e2',
+        aud: 'authenticated',
+        role: 'authenticated',
+      });
+    }
+    if (url === 'https://scanner.example.test/scan') {
+      const { query } = JSON.parse(String(init?.body)) as { query: { indexIds?: unknown } };
+      scannedIndexIds.push(query.indexIds);
+      // The app's final query pass drops rows outside the requested index, so a dropped index
+      // shows up as the non-member being exported.
+      return Response.json({
+        rows: [
+          { ...row, indexIds: ['SP:SPX'] },
+          { ...row, id: 'STOCK:OUTSIDE', symbol: 'OUTSIDE', indexIds: [] },
+        ],
+        total: 2,
+        warnings: [],
+      });
+    }
+    throw new Error(`Unexpected request to ${url}`);
+  }) as typeof fetch;
+
+  try {
+    const { POST } = (await import('../app/api/scanner/export/[format]/route.ts')) as {
+      POST: (
+        request: Request,
+        context: { params: Promise<{ format: string }> },
+      ) => Promise<Response>;
+    };
+    const response = await POST(
+      new Request('https://app.example.test/api/scanner/export/csv', {
+        method: 'POST',
+        headers: { authorization: 'Bearer valid-session', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          columns: serializeScannerExportColumns(visibleColumns),
+          filters: { ...DEFAULT_SCANNER_FILTERS, indexIds: ['SP:SPX'] },
+          title: 'S&P 500',
+          view: 'custom',
+        }),
+      }),
+      { params: Promise.resolve({ format: 'csv' }) },
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(scannedIndexIds, [['SP:SPX']]);
+    const csv = await response.text();
+    assert.match(csv, /"TEST",/);
+    assert.doesNotMatch(csv, /OUTSIDE/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [name, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    hooks.deregister();
+    rmSync(markerDirectory, { recursive: true, force: true });
+  }
 });
