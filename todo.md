@@ -501,9 +501,9 @@ needs production access or a live session to confirm.
   expected rows before the absent ones, so an empty table mid-refetch cannot pass. Source: Scanner
   extended-hours prices (2026-10-01), old log L16838.
 - [ ] Run the last app/procharts node test scripts in CI. Since 2026-10-08 the admin-security app
-  step runs 72 of the 74 `npm test` scripts (`test:scanner-export` comes with #609;
-  `test:scanner-trendlines` is the next item). `test:scanner-levels` and `test:scanner-slope` are
-  in neither `npm test` nor CI; both pass on Node 22 Linux (2026-10-08). Add them to both. Source:
+  step runs 74 of the 75 `npm test` scripts; `test:scanner-trendlines` is the next item.
+  `test:scanner-levels` and `test:scanner-slope` are in neither `npm test` nor CI; both pass on
+  Node 22 Linux (2026-10-08). Add them to both. Source:
   2026-09-15 — app/mobile had no CI, and its e2e suite could not have run there (2026-09-15), old
   log L9615; scanner-levels: the Auto Trend Line parity test never learned the break rule
   (2026-09-16), old log L10180; Two red tests on main: ratio-expression stale chip, scanner queue
@@ -2982,9 +2982,14 @@ without fixing them.
 - `test:scanner-export` passes but is left to #609, which adds the same line. The new block sits
   after `test:crypto-cjk-symbols`, one unchanged line away from #609's insertion.
 - Change: 48 `npm run test:X &&` lines in the existing step, in `npm test` order. They add about
-  27 s against the job's 15-minute limit, so no new step. The step now runs 72 of the 74 `npm test`
+  27 s against the job's 15-minute limit, so no new step. The step then ran 72 of the 74 `npm test`
   scripts. Its exact command, run in node:22-bookworm against the job's pinned Redis image on
   `TEST_REDIS_URL`: exit 0 in 70 s including `tsc`, 72 scripts started, 950 node tests passed,
+  none failed.
+- Merging main: #609 landed first with `test:scanner-export`, and #607 had added
+  `test:scanner-filter-presets` to `npm test` but not to CI. It is added after
+  `test:scanner-export` (1 test, passes). The step runs 74 of the 75 `npm test` scripts; the merged
+  tree's step command in the same container: exit 0 in 71 s, 74 scripts, 974 node tests passed,
   none failed.
 - No silent passes: every `--test` log reports a non-zero test count with 0 skipped, todo or
   cancelled. The top-level scripts print no counts; each holds 10 to 102 `assert` calls and exits

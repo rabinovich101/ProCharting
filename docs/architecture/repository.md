@@ -177,8 +177,8 @@ code. The process and definition of done are in `design/WORKFLOW.md`.
 - `app/procharts` is not in the pnpm workspace, so the root `pnpm test` skips it. Its `npm test`
   scripts run as an explicit `npm run test:X &&` list in the `admin-security` app step, which
   installs only the app's dependencies. That list holds every `npm test` script except
-  `test:scanner-trendlines` (it imports `pg` through services/scanner) and `test:scanner-export`
-  (added by #609). A new `npm test` script has to be added to that list too.
+  `test:scanner-trendlines`, which imports `pg` through services/scanner. A new `npm test` script
+  has to be added to that list too.
 - `pnpm lint` runs typed ESLint over `packages/*/src`, `services/*/src` and
   `app/procharts/{app,components,features,lib,middleware.ts}`. CI runs it as a warning-only
   "Lint audit"; making it blocking is tracked in `todo.md` under "Tests, lint and CI coverage".
