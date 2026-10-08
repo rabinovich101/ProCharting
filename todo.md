@@ -2665,3 +2665,59 @@ then does nothing. Asked for: block Apply on values the scanner cannot read, tur
 - Not changed (Open items): server-side rejection of these values, the backtester universe picker,
   and reversed percent and slope bands.
 
+
+# Scanner: a one-tap preset drops the target left in Manual setup (2026-10-08)
+
+Reported: `applyFilterPreset` passes only the preset's own keys plus its bounds, and
+`applyFieldFilter` falls back to the editor's state for `target`, `targetLength`, `targetLine` and
+`targetTimeframe`. RSI → Manual setup → Target RSI → Back → `Above 70` committed RSI 14 above
+RSI 14 with an empty value. The server accepts that and it matches no row. MACD `Level above 0`
+became level above signal the same way, and a Target timeframe set in Manual setup reached
+`Crosses up SMA, 200`.
+
+## Plan
+
+- [x] Read `applyFilterPreset`, `applyFieldFilter` and the preset lists; confirm a preset that
+  names its own target (`Crosses up SMA, 200`, MACD signal crossovers) keeps it.
+- [x] E2E case first, run on the unfixed code: it fails with `target:'rsi', targetLength:'14',
+  value:''`.
+- [x] Fix: compute the preset's target, length, plot and timeframe once in `applyFilterPreset`,
+  feed them to the setters, and pass them in the override object.
+- [x] Docs: `docs/architecture/scanner-fields.md` (Filter builder), feature map
+  `.agents/skills/verify-procharting/features/scanner.md`.
+- [x] Verify: `npm run test:scanner`, `tsc --noEmit`, the seven scanner specs alone, real page.
+- [ ] Commit, PR, merge, clean.
+
+## Review
+
+- Cause: `applyFieldFilter` reads `overrides?.target ?? editingTarget` and the same fallback for
+  the target length, plot and timeframe. Most one-tap presets carry no `target` (every level
+  preset for RSI, MACD, CCI, MFI, ATR %, Stochastic and Stochastic RSI), and none carries
+  `targetTimeframe`. `handleFilterBack` keeps the editor's target, so a target picked in Manual
+  setup reached the next preset tapped. PR #605 fixed the same leak for `value`/`valueTo`.
+- Change: `applyFilterPreset` computes `target`, `targetLength`, `targetLine` and
+  `targetTimeframe` once (preset value, else the target's default, else empty), feeds them to the
+  setters as before, and passes them in the override object. `targetLength` and `targetLine` are
+  read with `||` in `applyFieldFilter`, so an empty override would still fall back to the stale
+  state. That cannot happen: `scannerTargetDefaultLength`/`-Line` return a non-empty value for
+  every target where the key is written.
+- A preset that names its own target keeps it: `Crosses up SMA, 200` still sends `target:'sma',
+  targetLength:'200'` and now drops a Target timeframe of 1W left in Manual setup. The MACD
+  signal-crossover test, whose expected JSON is exact, passes unchanged.
+- E2E: `a one-tap preset drops the target picked in Manual setup` (scanner.spec.ts). On the
+  unfixed code it failed with `target:'rsi', targetLength:'14', value:''`. A mutation run that
+  drops only the `targetTimeframe` override fails at the SMA step, so both halves are guarded.
+- Tests: `npm run test:scanner` passes (57/57 plus `scanner.test.mts`), app `tsc --noEmit` is
+  clean, and the seven scanner specs run alone pass 143/143 (142 before plus the new case).
+- Real page: `next dev` on 3100 with the stand-in Supabase session, driven by a scratch Playwright
+  script with a CDP session. RSI → Manual setup → Target RSI → Back → `Above 70` sent
+  `[{field:'rsi', operator:'gt', value:'70', length:'14', timeframe:'1D'}]`, and the chip reads
+  `RSI 14 1D above 70`. There were no console errors and no runtime exceptions. `/api/scanner`
+  answered 503 `SCANNER_NOT_CONFIGURED` because no local scanner service was running, so rows were
+  not checked against real data. The mocked specs run the route parser and cover acceptance.
+  Screenshot checked, then removed; tsconfig restored; `.next-*`, `test-results` and
+  `next-env.d.ts` removed.
+- Not changed: a slope set in Manual setup (`editingSlope*`) also rides into a preset tapped
+  after it; whether that is wanted is not decided here. Trend-line and VWAP geometry carry over
+  too, which is intentional (test "a one-tap preset carries the chart geometry too").
+

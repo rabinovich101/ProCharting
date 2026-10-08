@@ -1483,18 +1483,25 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     setEditingOperator(preset.filter.operator);
     setEditingLine(preset.filter.line ?? editingLine);
     const target = preset.filter.target ?? 'value';
+    const targetLength = preset.filter.targetLength ?? scannerTargetDefaultLength(target) ?? '';
+    const targetLine = preset.filter.targetLine ?? scannerTargetDefaultLine(target) ?? '';
+    const targetTimeframe = preset.filter.targetTimeframe ?? '';
     setEditingTarget(target);
-    setEditingTargetLength(preset.filter.targetLength ?? scannerTargetDefaultLength(target) ?? '');
-    setEditingTargetLine(preset.filter.targetLine ?? scannerTargetDefaultLine(target) ?? '');
-    setEditingTargetTimeframe(preset.filter.targetTimeframe ?? '');
+    setEditingTargetLength(targetLength);
+    setEditingTargetLine(targetLine);
+    setEditingTargetTimeframe(targetTimeframe);
     setEditingValue(preset.filter.value ?? '');
     setEditingValueTo(preset.filter.valueTo ?? '');
-    // The bounds are passed too: an open-ended preset must not inherit a To left in the manual
-    // editor, which this render's state still holds.
+    // The bounds and the target are passed too: a preset must not inherit a To or a target left
+    // in the manual editor, which this render's state still holds.
     applyFieldFilter({
       ...preset.filter,
       value: preset.filter.value ?? '',
       valueTo: preset.filter.valueTo ?? '',
+      target,
+      targetLength,
+      targetLine,
+      targetTimeframe,
     });
   };
 
