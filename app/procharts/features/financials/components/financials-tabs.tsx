@@ -15,8 +15,17 @@ import { cn } from '@/lib/utils';
 /** Pills that move into the overflow menu when the analysis area is 750px or narrower. */
 const OVERFLOW_TAB_IDS: ReadonlySet<FinancialsTabId> = new Set<FinancialsTabId>(['segments']);
 
-/** The `.fin-view` container width at which those pills hide (globals.css, the same query). */
-const OVERFLOW_MAX_WIDTH = 750;
+/**
+ * The pills the tab bar cannot show: hidden by the 750px rule (`display: none`), or wrapped onto
+ * the clipped second line of `.fin-pills` because they no longer fit. Ids in tab order.
+ */
+const measureHiddenTabIds = (pillRow: HTMLElement): FinancialsTabId[] => {
+  const pills = Array.from(pillRow.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const firstLineTop = pills.find((pill) => pill.offsetParent !== null)?.offsetTop ?? 0;
+  return pills
+    .filter((pill) => pill.offsetParent === null || pill.offsetTop > firstLineTop)
+    .map((pill) => pill.dataset.tabId as FinancialsTabId);
+};
 
 const MENU_KEYS: ReadonlySet<string> = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 
@@ -51,38 +60,40 @@ export function FinancialsTabs({
   onOpenSymbolSearch,
 }: FinancialsTabsProps) {
   const isFinancials = kind === 'financials';
-  const overflowTabs = tabs.filter((tab) => OVERFLOW_TAB_IDS.has(tab.id));
   const panelId = getFinancialsPanelElementId(idBase);
   const navRef = useRef<HTMLElement>(null);
-  const [isCompact, setIsCompact] = useState(false);
+  const pillRowRef = useRef<HTMLDivElement>(null);
+  const [hiddenTabKey, setHiddenTabKey] = useState('');
+  const hiddenTabIds = new Set(hiddenTabKey === '' ? [] : hiddenTabKey.split(' '));
+  const overflowTabs = tabs.filter((tab) => hiddenTabIds.has(tab.id));
 
-  // The nav spans the view, so its width is the container query's. Only tracked when some pill
-  // can overflow: it decides which pill is the tablist's tab stop.
+  // Which pills do not fit. The pill row wraps and clips its second line, so a pill is either
+  // shown whole or moved into the overflow menu, never cut; showing the overflow pill narrows the
+  // row, which the observer measures again.
   useEffect(() => {
     const nav = navRef.current;
-    if (!nav || overflowTabs.length === 0) return undefined;
-    const observer = new ResizeObserver(() => {
-      setIsCompact(nav.getBoundingClientRect().width <= OVERFLOW_MAX_WIDTH);
-    });
+    const pillRow = pillRowRef.current;
+    if (!nav || !pillRow) return undefined;
+    const observer = new ResizeObserver(() => setHiddenTabKey(measureHiddenTabIds(pillRow).join(' ')));
     observer.observe(nav);
+    observer.observe(pillRow);
     return () => observer.disconnect();
-  }, [overflowTabs.length]);
+  }, [tabs]);
 
   // The tablist keeps one tab stop: when the open tab's pill is hidden in the overflow menu, the
   // first visible pill takes it, or the keyboard could not reach the tablist at all.
-  const tabStopId =
-    isCompact && OVERFLOW_TAB_IDS.has(activeTab)
-      ? (tabs.find((tab) => !OVERFLOW_TAB_IDS.has(tab.id))?.id ?? activeTab)
-      : activeTab;
+  const tabStopId = hiddenTabIds.has(activeTab)
+    ? (tabs.find((tab) => !hiddenTabIds.has(tab.id))?.id ?? activeTab)
+    : activeTab;
 
   const sectionsLabel = isFinancials ? 'Financials sections' : 'Profile sections';
 
   const handlePillKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (!ROVING_KEYS.has(event.key)) return;
-    // A pill the narrow layout moved into the overflow menu is display:none and is skipped.
+    // A pill in the overflow menu (display: none, or wrapped and hidden) is skipped.
     const pills = Array.from(
       event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [],
-    ).filter((pill) => pill.offsetParent !== null);
+    ).filter((pill) => !hiddenTabIds.has(pill.dataset.tabId as FinancialsTabId));
     const index = pills.indexOf(event.currentTarget);
     if (index < 0) return;
     event.preventDefault();
@@ -115,7 +126,7 @@ export function FinancialsTabs({
           <span className="fin-tabbar-divider" aria-hidden="true" />
         </>
       ) : null}
-      <div className="fin-pills" role="tablist" aria-label={sectionsLabel}>
+      <div ref={pillRowRef} className="fin-pills" role="tablist" aria-label={sectionsLabel}>
         {tabs.map((tab) => {
           const isSelected = tab.id === activeTab;
           return (
@@ -131,6 +142,7 @@ export function FinancialsTabs({
               tabIndex={tab.id === tabStopId ? 0 : -1}
               data-tab-id={tab.id}
               data-overflow={OVERFLOW_TAB_IDS.has(tab.id) ? 'true' : undefined}
+              data-clipped={hiddenTabIds.has(tab.id) ? 'true' : undefined}
               onClick={() => onTabSelect(tab.id)}
               onKeyDown={handlePillKeyDown}
             >
@@ -169,8 +181,8 @@ interface TabOverflowMenuProps {
 
 /**
  * The overflow pill and its menu: the product `menu` recipe (financials-view.html, narrow area),
- * the open tab committed. Shown only at 750px of analysis area or less, where the pills it lists
- * are hidden. It sits beside the tablist, not in it: a tablist
+ * the open tab committed. Rendered only while some pill is hidden (Segments at 750px of analysis
+ * area or less, and any pill that no longer fits). It sits beside the tablist, not in it: a tablist
  * owns tabs only, and `.fin-pills` clips its overflow.
  */
 function TabOverflowMenu({ tabs, activeTab, onTabSelect }: TabOverflowMenuProps) {

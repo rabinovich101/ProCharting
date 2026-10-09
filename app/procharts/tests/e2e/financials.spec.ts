@@ -146,6 +146,64 @@ test.describe('signed in', () => {
     await expect(financialsView(page)).toContainText('Overview is not available yet.');
   });
 
+  test('the statements scroll inside the view under a pinned header row', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    await expect(rowByLabel(page, 'Total revenue')).toBeVisible();
+
+    // The view never grows the page: the stage keeps the window's height and the scroller scrolls.
+    const layout = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('.fin-scroll')!;
+      scroller.scrollTop = scroller.scrollHeight;
+      return {
+        stageBottom: document.querySelector('.chart-stage')!.getBoundingClientRect().bottom,
+        windowHeight: window.innerHeight,
+        scrollable: scroller.scrollHeight > scroller.clientHeight,
+        scrollTop: scroller.scrollTop,
+      };
+    });
+    expect(layout.stageBottom).toBeLessThanOrEqual(layout.windowHeight);
+    expect(layout.scrollable).toBe(true);
+    expect(layout.scrollTop).toBeGreaterThan(0);
+    // Scrolled to the end, the table's header row sits at the top of the scroller.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.querySelector('.fin-table-head')!.getBoundingClientRect().top -
+            document.querySelector('.fin-scroll')!.getBoundingClientRect().top,
+        ),
+      )
+      .toBe(0);
+  });
+
+  test('Back repaints a chart resized while the view covered it', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    await page.setViewportSize({ width: 1400, height: 820 });
+    await page.getByRole('button', { name: 'Back to chart' }).click();
+
+    // The backing store follows the new box, and the first frame after Back painted it.
+    await expect
+      .poll(() =>
+        page.locator('.chart-stage canvas').first().evaluate((canvas: HTMLCanvasElement) => {
+          const box = canvas.getBoundingClientRect();
+          const context = canvas.getContext('2d')!;
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          const colours = new Set<number>();
+          // A prime stride, so the samples do not land on one column of a canvas its multiple wide.
+          for (let index = 0; index < pixels.length && colours.size < 3; index += 4 * 89) {
+            colours.add((pixels[index]! << 16) | (pixels[index + 1]! << 8) | pixels[index + 2]!);
+          }
+          return {
+            sized: canvas.width === Math.ceil(box.width * devicePixelRatio),
+            painted: colours.size > 1,
+          };
+        }),
+      )
+      .toEqual({ sized: true, painted: true });
+  });
+
   test("a multi-class issuer's per-share rows come from TradingView, badged", async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:BRK-B');

@@ -14085,6 +14085,17 @@ button.watchlist-advanced-row:hover {
   overflow: hidden;
   padding: 2px;
 }
+
+/* In the tab bar a pill that does not fit wraps onto a second line, which the fixed height clips:
+   it is shown whole or moved into the overflow menu, never cut (financials-tabs.tsx measures it). */
+.fin-tabbar > .fin-pills {
+  flex-wrap: wrap;
+  height: 38px;
+}
+
+.fin-pill[data-clipped='true'] {
+  visibility: hidden;
+}
 .fin-pill {
   align-items: center;
   background: var(--fin-fill);
@@ -14123,7 +14134,7 @@ button.watchlist-advanced-row:hover {
 }
 /* The ••• pill and its menu (.wb-wlmenu) sit beside the tablist; shown at ≤750 only. */
 .fin-overflow {
-  display: none;
+  display: flex;
   flex: none;
   margin-left: 8px;
   position: relative;
@@ -14181,9 +14192,6 @@ button.watchlist-advanced-row:hover {
 @container fin-view (max-width: 750px) {
   .fin-pill[data-overflow='true'] {
     display: none;
-  }
-  .fin-overflow {
-    display: flex;
   }
 }
 
@@ -14279,6 +14287,7 @@ button.watchlist-advanced-row:hover {
   font-size: var(--type-micro-cap-size);
   font-weight: var(--type-micro-cap-weight);
   letter-spacing: var(--type-micro-cap-tracking);
+  line-height: normal;
   text-transform: uppercase;
 }
 .fin-error-card {
@@ -14533,6 +14542,9 @@ button.watchlist-advanced-row:hover {
 .fin-subtabs {
   align-items: center;
   display: flex;
+  /* A narrow analysis area keeps 16px between the pills and the segment, then wraps it. */
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin-top: 32px;
   padding: 4px 20px;
 }
@@ -15037,6 +15049,21 @@ button.watchlist-advanced-row:hover {
   font-size: var(--type-body-dense-size);
 }
 
+/* The menu renders inside the widget bar, whose `.wb-container :where(button)` reset has the
+   recipe's specificity and comes later: restore the menu recipe's row padding, eyebrow leading
+   and separator inset (financials-view.html, the `menu` recipe). */
+.metrics-menu .metrics-menu-item {
+  padding: 6px 8px;
+}
+
+.metrics-menu .replay-menu-eyebrow {
+  line-height: normal;
+}
+
+.metrics-menu .toolbar-menu-divider {
+  margin: 4px 2px;
+}
+
 .metrics-menu-item:focus-visible {
   box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
@@ -15065,6 +15092,9 @@ button.watchlist-advanced-row:hover {
    (42) and the widget bar (40), below the topbar (90). The panes stay mounted under it and are
    hidden with visibility, never display, so their canvases keep their size. */
 .chart-stage > .fin-view {
+  /* Size containment: the terminal only has a min-height, so the view's content would otherwise
+     grow the stage past the window and its scroller would never scroll. It takes the grid area. */
+  contain: size;
   grid-column: 1 / 3;
   grid-row: 1;
   min-height: 0;

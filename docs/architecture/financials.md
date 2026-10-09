@@ -506,8 +506,10 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - `FinancialsView` is the lazy chunk ChartStage mounts over the analysis area. It holds the tab
     bar (`FinancialsTabs`) and the vertical scroller `.fin-scroll`.
   - The tab bar has the search button (opens the chart's symbol search), the six pills, a
-    `•••` overflow pill at ≤750px of analysis area, and Share, disabled because the URL holds no
-    view state.
+    `•••` overflow pill, and Share, disabled because the URL holds no view state.
+    - The overflow pill holds Segments at ≤750px of analysis area, plus any pill that no longer
+      fits. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
+      which pills wrapped, so a pill is shown whole or listed in the menu.
   - A fund's Profile has two tabs and no search or Share.
   - Only Statements is built. The other tabs show "<Tab> is not available yet."
   - The breakpoints follow the analysis-area width through container queries on `.fin-view` and

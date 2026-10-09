@@ -3516,9 +3516,41 @@ Production check of Phase 1 before starting (read-only psql, 2026-10-09 21:13 UT
     `test:asset-details`, `test:chart-workspace-store`, `test:design-token-parity`,
     `test:widgetbar-performance-format` and `test:financials-route`. `tsc` is clean; ESLint has
     0 errors on the new code.
-  - **E2E.** `financials.spec.ts` passes 12/12. 16 related specs were rerun; their failures are
+  - **E2E.** `financials.spec.ts` passes 14/14. 16 related specs were rerun; their failures are
     also on origin/main (`account-menu` :236, `production-main-page-repairs` QA-03,
     `strategy-lab` :152 and :240, run on a detached origin/main worktree).
+- **All-specimen parity (second pass).** The first parity run probed only the income/annual
+  default view. A second Playwright run probed 14 cases in both themes:
+  - from `financials-statements.html`: scrolled down, Cost of goods sold expanded, Quarterly,
+    Balance sheet, Cash flow, oldest columns, the BRK.B badge and the TSM note;
+  - from `financials-view.html`: Profile, the 950px narrow layout, a 995px window, Preparing,
+    Failed, and the Metrics menu.
+
+  It found and fixed four real defects:
+  - **The view could not scroll.** `.chart-terminal` has only a `min-height`, so the view's
+    content grew the stage to 1305px in a 1038px window. The scroller never scrolled, and the
+    widget bar ran off the window. `contain: size` on the view fixed it; the sticky header row now
+    pins at the gallery's 43px under the tab bar.
+  - **Metrics menu rows had no padding.** The widget bar's `.wb-container :where(button)` reset
+    zeroed the menu recipe's 6px 8px. Rows were 38px against the gallery's 40px.
+  - **Leading.** The eyebrow and failed-label line heights and the separator inset differed from
+    the gallery.
+  - **Clipped pills.** At a 644px analysis area (a 995px window) a pill was cut mid-pill. Pills
+    now overflow whole, by measurement, and the statement pills and the segment wrap with a gap.
+
+  Not drift:
+  - the 950px specimen draws Back icon-only and the overflow pill. That is DESIGN's state for a
+    1000px window with the widget bar collapsed; the implementation follows the prose thresholds
+    (window under 1000px for Back, analysis area ≤750px for the overflow);
+  - the spinner's 21px box is a rotated 16px square.
+
+  Also checked:
+  - `next build` (production) passes, with the scanner-core `identity.ts` import in the client
+    bundle;
+  - e2e now covers scrolling under the pinned header and repainting after a resize while the view
+    is open.
+- **Not verified:** phone width (390px), where the Metrics button lives in the widget drawer. That
+  is Phase 7 (mobile).
 - **Open, for later phases:**
   - Overview, Statistics, Dividends, Earnings and Segments (Phases 3-5); the fund Profile body
     (Phase 6); the metric search in the table header.

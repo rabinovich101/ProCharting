@@ -44,7 +44,7 @@ normalizers built (`build-financials-fixtures.mts`). `/api/asset-details` carrie
 for the Metrics gating.
 
 - **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
-  (9 tests).
+  (14 tests).
 - **Entry and gates:** in `.wb-details`, click `Metrics`, then the `Financials` menuitem. Require:
   - the topbar `.fin-header` heading "Applied Optoelectronics, Inc.• Financials";
   - focus on `Back to chart`;

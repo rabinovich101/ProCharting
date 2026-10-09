@@ -100,6 +100,9 @@ analysis area ([chart-widget-bar.md](chart-widget-bar.md#metrics-menu); the view
     which carry the `inert`.
   - It never uses `display: none`, which would resize the canvases to 0.
   - `FinancialsView` is `next/dynamic` with a tab-bar skeleton fallback styled in `globals.css`.
+  - It is size-contained (`contain: size`). `.chart-terminal` has only a `min-height`, so without
+    containment the view's content grew the stage past the window, and its scroller never
+    scrolled.
     It covers grid columns 1-2 at z-index 43: above the rail (42) and the widget bar (40, raised
     to 44 while the view is open so the Metrics menu can overlap it), below the topbar (90).
   - It is keyed by account and kind, so a new account or a Financials ↔ Profile switch starts
