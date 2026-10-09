@@ -140,6 +140,87 @@ colors-light:
   chart-drawing-stats-bg: "rgba(242, 242, 242, 0.9)"
   chart-drawing-stats-ink: "#0f0f0f"
 
+# Financials view surface aliases (§ Financials view). Dark resolves to the brand ladder;
+# light carries TradingView's measured neutrals, the --wb-* construction.
+colors-financials:
+  fin-bg: "{colors.surface-0}"
+  fin-ink: "{colors.text-strong}"
+  fin-ink-soft: "color-mix(in srgb, {colors.text-strong} 74%, {colors.text-muted})"
+  fin-ink-muted: "{colors.text-muted}"
+  fin-ink-faint: "color-mix(in srgb, {colors.text-muted} 45%, {colors.surface-0})"
+  fin-rule: "{colors.border-subtle}"
+  fin-rule-strong: "{colors.border-strong}"
+  fin-fill: "{colors.surface-2}"
+  fin-fill-hover: "{colors.surface-3}"
+  fin-pill-active-bg: "{colors.text-strong}"
+  fin-pill-active-ink: "{colors.surface-0}"
+  fin-segment-thumb: "color-mix(in srgb, {colors.surface-3} 82%, {colors.text-strong})"
+  fin-segment-shadow: none
+  fin-row-hover: "{colors.surface-1}"
+  fin-seam: "color-mix(in srgb, #000000 70%, transparent)"
+  fin-row-highlight: "color-mix(in srgb, {colors-viz.viz-series-1} 16%, {colors.surface-0})"
+  fin-card-quiet: "{colors.surface-1}"
+  fin-hover-band: "color-mix(in srgb, {colors.text-strong} 4%, {colors.surface-0})"
+  fin-tooltip-bg: "{colors.surface-3}"
+  fin-tooltip-ink: "{colors.text-strong}"
+  fin-up: "{colors.positive-dense}"
+  fin-down: "{colors.negative-dense}"
+  fin-link: "{colors.accent}"
+  fin-scroll-thumb: "{colors.surface-3}"
+colors-financials-light:
+  fin-bg: "#ffffff"
+  fin-ink: "#0f0f0f"
+  fin-ink-soft: "#4a4a4a"
+  fin-ink-muted: "#707070"
+  fin-ink-faint: "#b8b8b8"
+  fin-rule: "#f2f2f2"
+  fin-rule-strong: "#ebebeb"
+  fin-fill: "#f2f2f2"
+  fin-fill-hover: "#ebebeb"
+  fin-pill-active-bg: "#2e2e2e"
+  fin-pill-active-ink: "#ffffff"
+  fin-segment-thumb: "#ffffff"
+  fin-segment-shadow: "0 0 6px #ebebeb"
+  fin-row-hover: "#f2f2f2"
+  fin-seam: "#ebebeb"
+  fin-row-highlight: "#e3effd"
+  fin-card-quiet: "#f9f9f9"
+  fin-hover-band: "#f8f8f8"
+  fin-tooltip-bg: "#3d3d3d"
+  fin-tooltip-ink: "#ffffff"
+  fin-up: "#089981"
+  fin-down: "#f23645"
+  fin-link: "#2962ff"
+  fin-scroll-thumb: "#dbdbdb"
+# Financials data marks: TradingView's series palette, identical in both themes except the
+# two estimate neutrals (light: #ebebeb / #a8a8a8).
+colors-viz:
+  viz-series-1: "#448aff"
+  viz-series-2: "#4dd0e1"
+  viz-series-3: "#f57f17"
+  viz-series-4: "#b388ff"
+  viz-series-5: "#fbc02d"
+  viz-series-6: "#5b9cf6"
+  viz-series-7: "#ea80fc"
+  viz-series-8: "#3179f5"
+  viz-series-9: "#42bda8"
+  viz-series-10: "#f06292"
+  viz-series-11: "#82b1ff"
+  viz-series-12: "#ffab40"
+  viz-series-13: "#66bb6a"
+  viz-start: "#24b29b"
+  viz-add: "#ffa726"
+  viz-subtract: "#ff4081"
+  viz-total: "#3179f5"
+  viz-beat: "#24b29b"
+  viz-miss: "#f7525f"
+  viz-reported-eps: "#3179f5"
+  viz-reported-revenue: "#ff9800"
+  viz-free-cash-flow: "#00bcd4"
+  viz-liabilities: "#26c6da"
+  viz-estimate: "{colors.surface-3}"
+  viz-estimate-mark: "{colors.text-muted}"
+
 typography:
   display-hero:
     fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
@@ -176,6 +257,12 @@ typography:
     fontSize: 20px
     fontWeight: 600
     lineHeight: 1.25
+    letterSpacing: 0
+  title-sm:
+    fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
+    fontSize: 18px
+    fontWeight: 600
+    lineHeight: 1.33
     letterSpacing: 0
   body-lg:
     fontFamily: "Rubik, -apple-system, system-ui, sans-serif"
@@ -1928,6 +2015,128 @@ components-admin:
     backgroundColor: "{colors-admin.admin-panel-muted}"
     textColor: "{colors-admin.admin-muted}"
     align: center
+  # Financials view (§ Financials view). Geometry measured on TradingView 2026-10-09.
+  financials-frame:
+    backgroundColor: "{colors-financials.fin-bg}"
+    textColor: "{colors-financials.fin-ink}"
+    headerPadding: "15px 40px 7px"
+    headerMinHeight: 56px
+    tabbarHeight: 34px
+    tabbarMargin: "9px 0"
+    contentInset: 40px
+    sectionGap: 80px
+    cardGap: 64px
+  financials-title:
+    typography: "{typography.body-strong}"
+    kindTextColor: "{colors-financials.fin-ink-muted}"
+    logo: "20px circle, 8px gap"
+  financials-back:
+    height: 34px
+    rounded: "{rounded.md}"
+    padding: "0 11px 0 7px"
+    icon: 28px
+    typography: "{typography.body-lg} at leading 1.5"
+  financials-back-hover:
+    backgroundColor: "{colors-financials.fin-fill}"
+  financials-pill:
+    height: 34px
+    rounded: "{rounded.pill}"
+    padding: "0 15px"
+    gap: 8px
+    typography: "{typography.body-lg} at leading 1.5"
+    backgroundColor: "{colors-financials.fin-fill}"
+  financials-pill-hover:
+    backgroundColor: "{colors-financials.fin-fill-hover}"
+  financials-pill-active:
+    backgroundColor: "{colors-financials.fin-pill-active-bg}"
+    textColor: "{colors-financials.fin-pill-active-ink}"
+  financials-section-title:
+    typography: "{typography.heading-sm} at leading 1.2"
+    subtitle: "{typography.body-lg} at leading 1.5, 4px below"
+    marginBottom: 16px
+  financials-card-head:
+    typography: "{typography.body-strong}"
+    minHeight: 24px
+    marginBottom: 8px
+    help: "18px glyph, {colors-financials.fin-ink-faint}"
+  financials-fact:
+    labelTypography: "{typography.body-strong}"
+    valueTypography: "{typography.heading-sm} at weight 400, leading 1.5"
+    unit: "{typography.label-dense} caps, 4px after the value"
+    grid: "4 columns, gap 16px × 48px"
+  financials-legend-chip:
+    dot: "8px circle, 4px gap"
+    typography: "{typography.control-light} at weight 400"
+    textColor: "{colors-financials.fin-ink-muted}"
+  financials-toggle:
+    height: 28px
+    rounded: "{rounded.sm}"
+    padding: "0 8px"
+    typography: "{typography.caption}"
+  financials-toggle-active:
+    backgroundColor: "{colors-financials.fin-fill}"
+    fontWeight: 600
+  financials-segment:
+    backgroundColor: "{colors-financials.fin-fill}"
+    rounded: "{rounded.md}"
+    padding: 3px
+    button: "88 × 28, radius {rounded.md} − 3px, {typography.button-cap-light} without tracking"
+    textColor: "{colors-financials.fin-ink-soft}"
+  financials-segment-active:
+    backgroundColor: "{colors-financials.fin-segment-thumb}"
+    shadow: "{colors-financials.fin-segment-shadow}"
+    textColor: "{colors-financials.fin-ink}"
+  financials-chart:
+    axisTypography: "{typography.label-dense} at weight 400 (card); {typography.control-light} at weight 400 (large)"
+    grid: "1px {colors-financials.fin-rule}, 5 bands, rows 7/40/72/105/137 on a 130px plot"
+    baseline: "1px {colors-financials.fin-ink-muted} (card only)"
+    hoverBand: "{colors-financials.fin-hover-band}"
+  financials-tooltip:
+    backgroundColor: "{colors-financials.fin-tooltip-bg}"
+    textColor: "{colors-financials.fin-tooltip-ink}"
+    rounded: "{rounded.xs}"
+    padding: "6px 8px"
+    typography: "{typography.body-dense} at 17–18px rows"
+    notch: "12 × 4 under the box"
+  financials-table-header:
+    height: 50px
+    rule: "1px {colors-financials.fin-rule} top and bottom"
+    period: "18px doc glyph + 4px + {typography.caption}, over {typography.control-light} date, {colors-financials.fin-ink-muted}"
+  financials-table-row:
+    height: "40px; 56px with a YoY line"
+    labelColumn: "370px frozen, text at 20px"
+    valueColumn: "80px on a 96px pitch, right-aligned"
+    typography: "{typography.caption} at leading 18px"
+    rule: "1px {colors-financials.fin-rule}"
+  financials-table-row-hover:
+    backgroundColor: "{colors-financials.fin-row-hover}"
+  financials-table-row-charted:
+    backgroundColor: "{colors-financials.fin-row-highlight}"
+    accent: "inset 4px series colour on the label cell"
+    rule: "1px {colors-financials.fin-bg}"
+  financials-yoy:
+    typography: "{typography.body-dense} at leading 18px"
+    up: "{colors-financials.fin-up}"
+    down: "{colors-financials.fin-down}"
+  financials-seam:
+    shadow: "6px 0 6px -6px {colors-financials.fin-seam}, once scrolled"
+  financials-source-badge:
+    typography: "{typography.micro-cap}"
+    border: "1px {colors-financials.fin-rule-strong}"
+    rounded: "{rounded.xs}"
+  financials-fact-empty:
+    maxWidth: 680px
+    illustration: 120px
+    title: "{typography.title-sm}"
+    body: "{typography.body-lg} at leading 1.5"
+  financials-quiet-card:
+    backgroundColor: "{colors-financials.fin-card-quiet}"
+    rounded: "{rounded.md}"
+    padding: "12px 16px"
+    minHeight: 68px
+  financials-forecast:
+    hatch: "-45°, 1px every 7px, {colors-financials.fin-fill}"
+    chip: "20px, {typography.micro-cap} caps on {colors-financials.fin-bg}"
 ---
 
 # ProCharting Design System
@@ -2110,6 +2319,7 @@ provides. See § Two densities for when they apply.
 | Token | Size | Weight | Leading | Tracking | Use |
 |---|---|---|---|---|---|
 | `{typography.cell-label}` | 14px | 600 | 1.29 | 0 | Metric tile label (the 14px slot had 400/500/700, no 600) |
+| `{typography.title-sm}` | 18px | 600 | 1.33 | 0 | Financials read surface: fund stat value, settled-fact title, fund About (at 400) |
 | `{typography.mono-cell}` | 13px | 500 | 1.23 | 0 | Workbench numeric cell (mono) |
 | `{typography.eyebrow-cap}` | 12px | 600 | 1.33 | 0.25px caps | Section eyebrow at workbench density |
 
@@ -3393,6 +3603,176 @@ segment does not cross. It is not clamped to the plot. Pointing at the card grab
 **The regression trend's Pearson's R** is printed unrounded (`0.7389899566819221`) in the
 drawing's colour at 12px/400, centred on the start bar with its baseline 21px below the lower
 band's start. No background: it sits on the plot like an axis number.
+
+## Financials view
+
+> Drawn in `gallery/components/financials-view.html` (shell, entry menu, states),
+> `financials-overview.html`, `financials-statements.html`, `financials-statistics.html`,
+> `financials-earnings-dividends.html`, `financials-segments.html`, `financials-profile.html`
+> (ETF and fund Profile) and `financials-charts.html` (the chart primitives). The TradingView
+> reference frames are in `design/qa/2026-10-09-financials/`.
+
+TradingView's in-chart Financials view. It is a page that is read, opened over the chart and
+not on a route of its own.
+
+**Entry and mount**
+
+- The symbol-details header's grid button is **Metrics**, as on TradingView. It opens a `menu`
+  with three eyebrows:
+  - FUNDAMENTALS: Financials and Documents, or Profile for a fund.
+  - ANALYSIS: Technicals, Seasonals, News, Forecast and Community. Funds have no Forecast.
+  - ASSETS: Options, Bonds and ETFs. Funds have Options only.
+- Only Financials and Profile are live. Every other row uses the `menu-item-unavailable`
+  grammar. While the view is open, its row is committed.
+- Crypto, forex and indices get no live entry. Their Metrics button is disabled with
+  TradingView's tooltip, "There are currently no metrics for this symbol". A menu of
+  unavailable rows only is never drawn.
+- Advanced view stays on the watchlist's own header.
+- The view covers the chart canvas and the left drawing rail, and hides the command bar's
+  controls. The right widget bar stays. The URL is unchanged apart from the deep-link
+  parameters the chart already writes.
+
+**Palette: an alias layer plus a data palette.**
+
+- `colors-financials` is the `--wb-*` construction applied to a page:
+  - dark resolves to the brand ladder, so the page is the canvas it replaces;
+  - light carries TradingView's measured neutrals, so the page and the widget bar beside it
+    read as one surface.
+- `colors-viz` is TradingView's series palette and is identical in both themes. This is the
+  chart-canvas exception (§ Overview) extended to this page's marks. A series is the same colour
+  in its table accent, its bar and its legend dot, or the table and the chart stop explaining
+  each other.
+- Only the two estimate neutrals re-declare in light.
+- There are two Financial-health cyans (`viz-free-cash-flow`, `viz-liabilities`) and the waterfall
+  roles (`viz-start`, `viz-add`, `viz-subtract`, `viz-total`).
+
+**The inverted pill is the second sanctioned tab deviation.** The tab row and the
+Income/Balance/Cash flow switch are filled pills at rest. `accent-soft` on one of them would be
+the weakest mark in the row, so the committed pill inverts:
+- light: a dark fill with light ink;
+- dark: a light fill with dark ink.
+
+Hover never changes it. Segmented controls keep their own grammar: a raised thumb on a track for
+tables, and a filled quiet button for cards. In dark the thumb sits one rung above the hover
+fill: track < hover < thumb.
+
+**Type.**
+
+- This is a workbench read surface at TradingView's sizes:
+  - section 20/600;
+  - card title and key-fact label 16/600;
+  - key-fact value 20/400;
+  - table 14/400 with YoY 13;
+  - legends 12–13;
+  - axes 11 on cards and 12 on the large charts;
+  - `{typography.title-sm}` (18/600) for fund stat values and settled-fact titles.
+- Figures are Rubik with `tabular-nums` **on the value only**, never on a label. Rubik's `tnum` set
+  widens parentheses ("Dividend yield (indicated)"). Rule 5 binds numbers that tick; reported
+  financials never tick, and `symbol-details` beside the view already uses Rubik figures.
+- The recipes state TradingView's leadings in px (17, 18, 22, 24, 28). These are pixel-matched
+  rows and tooltips. This is the one sanctioned exception to "leading is a token", scoped to the
+  `financials` module.
+
+**Layout** (the 1566px analysis area of a 1916px window).
+
+- Header: 56px, padding `15 40 7`.
+- Tab bar: 34px with 9px above and below.
+- Content: starts at x40, with sections 80 apart.
+- Cards: two fluid columns with a 64 gap.
+- Key facts: four columns, gap 16 × 48.
+- Breakpoints by analysis-area width:
+  - ≤1150: header padding 20 and content padding 0.
+  - ≤950: one card column and two facts per row.
+  - ≤750: Segments goes into a `•••` overflow pill.
+  - ≤450: one fact per row.
+  - Below about 1000px of window: Back to chart becomes icon-only.
+
+**Charts are hand-built SVG.**
+
+- Card charts: plot about 130px, five grid rules at rows 7/40/72/105/137, an ink baseline and a
+  bold `0.00`.
+- Large charts (Statements, Statistics, Segments, Dividends): every rule in the grid tone and a
+  regular `0.00`, with ‹ › pagers centred on the plot.
+- Waterfalls join bars with a dashed 3/2 connector. A negative subtotal is hatched −45°.
+- Earnings dots are 16px: `viz-beat` or `viz-miss` filled. Estimates are 1px hollow rings in
+  `fin-ink-muted`.
+- Forecast columns sit under a −45° hatch with a `FORECAST` chip.
+- Hover paints a column band plus the tooltip, which has a 12 × 4 notch:
+  - the series tooltip is two columns with dots;
+  - the earnings tooltip is one list of Date / Actual / Estimate / Surprise.
+
+**Statement table**
+
+- Header: sticky, 48px plus two rules.
+- Period cell: an 18px document glyph, the year, then the period-end date under it. The period
+  name links to that period's SEC filing when the table's source is SEC. When the source is
+  TradingView it is static, with no glyph.
+- Label column: 370px, frozen. Once the table scrolls horizontally, a `fin-seam` shade separates
+  it; the seam is a light rule in light and a dark shade in dark.
+- Rows are 40px; a row with a YoY line is 56px. Negative values are signed with U+2212 and never
+  coloured. YoY is coloured.
+- A charted row takes the highlight fill and a 4px inset accent in its series colour, and hover
+  does not change it. In Quarterly it adds an italic "YoY growth" label.
+- Chevrons expand children, indented 22px per level. An expanded parent is 700.
+- The default horizontal position is the newest columns. Switching period resets it.
+- The scrollbar is drawn as a 4px thumb, so it takes no layout width.
+- The app splits header and body into horizontally synced containers. One scroller would trap
+  the sticky header inside its horizontal scroll.
+
+**Row sources.** Each table or chart has one source. A row from any other source carries the
+"TV" `financials-source-badge` on its label. Phase 1's document schema is built from this list.
+
+| Surface | Source | Rows that differ, and their treatment |
+| --- | --- | --- |
+| Statements (10-K/10-Q filers) | SEC companyfacts | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged |
+| Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
+| Statistics, the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows need per-year consensus estimates, so they depend on the websocket decision and are dropped without it |
+| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | The Earnings cards' Annual toggle needs annual estimates (websocket); without it the toggle is disabled and the cards stay Quarterly |
+| Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | — |
+| Overview and tab: Segment revenue | SEC 10-K segment XBRL | — |
+| Earnings tab | TradingView (`earnings_fq_h`, `revenues_fq_h`) | Annual estimates and 2027–2028: websocket. EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
+| Dividends tab: top stats | TradingView scalars | — |
+| Dividends tab: FY chart and Metrics table | SEC dividends declared per share, SEC EPS, lake closes | — |
+| Dividends tab: payout history | Websocket, or Yahoo events (ex-date and amount only) | Pending decision; omitted without either |
+| Fund Profile | TradingView scanner scalars | Holdings, exposure, region, dividend history, AUM and flow history: websocket |
+
+**States**
+
+- Loading: the page skeleton, content-shaped, re-pointing `skeleton-base`/`-sheen` to the
+  `fin-fill` pair.
+- Preparing: the worker has queued the symbol. The header and tabs are real; the body is
+  skeleton plus one status line. After 60 s the line becomes "Still preparing" with Retry.
+- Partial: one section stays skeleton while the others render.
+- Unavailable for one section: a plain muted line under its head. It is not dashed, because
+  nothing will fill it.
+- Failed: `route-error` grammar inside the view, with Retry and Back to chart.
+- "No dividends" is a **settled fact**, not an empty state:
+  - the tab shows TradingView's frameless centred illustration and copy;
+  - Overview shows a quiet card.
+
+**Fund Profile**
+
+- Header "• Profile". There is no search and no share.
+- Two tabs, Overview and Holdings:
+  - Key stats: 16/400 labels over `title-sm` values.
+  - Fund info, Classification, Returns, What's in the fund (exposure list plus a two-ring
+    sunburst), Breakdown by region, Top 10 holdings, Dividends, AUM (an area chart with a square
+    last-value badge, like the price-axis badges) and Fund flows.
+- Holdings, exposure, region, dividend history and AUM/flow history need TradingView's quote
+  websocket. That adapter is still a pending decision (`todo.md`).
+
+**Deviations from TradingView, by rule.**
+
+- Font: Rubik, not the system stack. Text widths differ by a few px; boxes and positions match.
+- Radii stay on the scale:
+  - the quiet card is `rounded.md` (TradingView: 12);
+  - the segment thumb is `rounded.md` − 3 (concentric);
+  - the 34px pills are `rounded.pill`.
+- Dark is the brand ladder, not TradingView's black.
+- The Summary donut's net income uses `viz-miss` (TradingView `#f23645`). The Market Cap dot
+  uses `viz-estimate-mark` (TradingView `#9c9c9c`).
+- Values replace TradingView's logged-out lock cells, because this product has no tier lock on
+  this data.
 
 ## Workbench — full-page surfaces
 

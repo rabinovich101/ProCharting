@@ -3073,3 +3073,149 @@ became level above signal the same way, and a Target timeframe set in Manual set
   Three more merges brought #608 (backtester CSS), #609 (export index selection) and #611 (CI
   runs the app's npm suites); todo.md only, main's text unchanged and this entry appended. After
   #611: all 74 admin-security CI suites and `tsc --noEmit` pass locally.
+
+# Financials view: architecture and Phase 0 design (2026-10-09)
+
+Goal: TradingView's in-chart "Financials" view. The symbol-details grid button ("Metrics") →
+Financials replaces the canvas, the top toolbar and the left rail, and the widget bar stays. It has six tabs: Overview,
+Statements, Statistics, Dividends, Earnings and Segments. The reference is a screen recording of
+AAOI; its frames are in `design/qa/2026-10-09-financials/`.
+
+Decisions the user made on 2026-10-09:
+- Sources: SEC EDGAR XBRL for statements and ratio history. TradingView's scanner for estimates,
+  forecasts, surprises, the Overview key facts, fund data and headline history of ADR/OTC
+  listings. Each table or chart uses one labelled source.
+- Scope: all tabs, including Segments and the profile text (CEO, Founded, About).
+- Symbols: all stocks plus a fund view. Never crypto, forex, futures or indices.
+- Access: signed-in only, checked on the server.
+
+Architecture (target; the docs change in the phase that ships each part):
+- A leader-only `FinancialsWorker` in `services/scanner`, behind the opt-in
+  `SCANNER_FINANCIALS_WORKER_ENABLED=1`.
+- Migration 044 adds `financials_symbols` (queue and view stamp), `financials_filers`,
+  `financials_documents` (rewritten only when the content hash changes) and `financials_runs`.
+- Scanner `GET /financials?symbol=` serves the stored document, or a 202 while it is pending.
+  App `GET /api/financials` takes a Bearer session, applies per-user admission, caches in Redis
+  (stale copies kept 7 days) and sends `Cache-Control: private, no-store`.
+- The UI is an in-workspace view in `ChartStage` columns 1-2, with `workspaceView` in
+  `chart-workspace-store`. Panes stay mounted and inert, and paint and hotkeys are gated while it
+  is open. Charts are hand-built SVG.
+- Shared pure code lives in `packages/scanner-core/src/financials/`.
+
+User-owned prerequisites:
+- A contact-style `SEC_EDGAR_USER_AGENT` in `/etc/procharts/app.env` before Phase 1 ships.
+- Phase 4: whether per-payment dividend amounts come from Yahoo.
+- Multi-class issuers (BRK.A/B, GOOG/L) get per-share rows from TradingView, with a source badge
+  on the row.
+
+## Checklist — Research agent (Phase 0)
+
+- [x] Reference frames from the recording saved to `design/qa/2026-10-09-financials/`
+  (`tv-01`..`tv-23`, 1400px-scaled; the source video has since left the Desktop).
+- [x] TradingView captures with measured CSS px: AAOI (all tabs), SPY/QQQ (fund view), AAPL
+  (dividends, segments, profile), non-eligible symbols, dark theme.
+- [x] Probes: BRK/GOOG per-share units, annual estimate fields, fund columns via `tickers`, TSM
+  currency, EPS basis (adjusted vs GAAP), lake 1d depth, and the size of a sample document.
+  `scanner_fundamentals.values` size is still open: `ssh procharts` asked for a password.
+
+## Checklist — Design agent (Phase 0)
+
+- [x] `design/proposals/financials-view.md` (deleted after promotion, as WORKFLOW requires).
+- [x] Gallery pages, both themes, tokens only:
+  - `financials-view.html` (shell, entry menu, states);
+  - one page per tab: `-overview`, `-statements`, `-statistics`, `-earnings-dividends`,
+    `-segments`;
+  - `-profile` (fund view);
+  - `-charts` (chart primitives).
+
+  The `.pc-fin-*` recipes are in `preview.css`, with eight cards in `index.html`.
+- [x] `symbol-details.html`: the grid button is relabelled Metrics. The menu itself is drawn in
+  `financials-view.html`, and `⋯` stays disabled.
+- [x] Data-viz categorical tokens, dark and light (`--viz-*`), plus the `--fin-*` alias layer and
+  `--type-title-sm-*`.
+- [x] Gallery reviewed against the reference frames with Playwright and Selenium.
+- [x] Promoted to `DESIGN.md` (frontmatter `colors-financials`, `colors-financials-light`,
+  `colors-viz`, `typography.title-sm`, `financials-*` components, § Financials view) and to
+  `tokens.css`. The `globals.css` mirror moves to Phase 2, where the app first reads these tokens.
+
+## Checklist — later phases (one PR each)
+
+- [ ] Phase 1, data: migration 044 plus its test; `packages/scanner-core/src/financials/*`;
+  scanner `sec-edgar.ts`, `financials-db.ts`, `financials-refresh.ts`, `financials-worker.ts`,
+  `quiet-window.ts`; the TradingView history batch; `/financials`; compose and k8s flags; the
+  data-quality audit; `lib/account-bearer-auth.ts`, `lib/financials-service.ts`,
+  `app/api/financials/route.ts`, `types/financials.ts`; `docs/architecture/financials.md` and the
+  `ARCHITECTURE.md` rows.
+- [ ] Phase 2, UI shell and Statements: the store view, workspace gates, `ChartStage` mount, the
+  Metrics menu on the details-header grid button (it replaces that button's Advanced view
+  action; Advanced view stays on the watchlist header), `AssetDetails.instrument`, `features/financials/` (header, tabs, statement table,
+  grouped bars, data hook), `financials.spec.ts`, the feature map.
+- [ ] Phase 3, Overview and Statistics: ratio history and the Current column, both computed from
+  SEC and the lake; line, donut, waterfall and stacked charts.
+- [ ] Phase 4, Earnings and Dividends: forecast columns (≈ sums of quarterly estimates), the
+  dividends empty state.
+- [ ] Phase 5, Segments and profile: 10-K XBRL instance segments, Item 1 About, Wikidata.
+- [ ] Phase 6, fund view.
+- [ ] Phase 7, later: mobile and MCP.
+- [ ] Phase 0 commit, PR. The merge is yours.
+
+## Review (Phase 0)
+
+- **Recording.** The `.mov` left the Desktop mid-session, so the 23 references in
+  `design/qa/2026-10-09-financials/` come from frames already extracted at 1400px. Exact
+  geometry comes from new Playwright captures at 1916×1038, measured in both themes.
+- **Entry point (correction to the plan).** On TradingView the details header's grid button,
+  "Metrics", opens the FUNDAMENTALS / ANALYSIS / ASSETS menu; `⋯` is a section checklist. Our
+  grid button opened the watchlist Advanced view, which already sits on the watchlist header, so
+  it becomes Metrics.
+- **ETFs.** TradingView shows "• Profile" (Overview / Holdings) for funds instead of
+  Financials. Crypto, FX and indices have no FUNDAMENTALS group at all.
+- **Data probes.** These change later phases:
+  - TradingView's annual estimates (2026–2028) do not come from summing quarters: AAOI 2027 EPS
+    sums to 4.60 against 5.55 shown. They live only on TradingView's quote websocket, as do
+    dividend payment history (amounts and dates) and ETF holdings, exposures and regions. **This
+    is your decision before Phase 4:** add a leader-only websocket adapter in the scanner (full
+    parity, an unofficial protocol), or ship without those parts.
+  - BRK files EPS in a custom namespace that companyfacts omits, and TradingView gives each share
+    class its own EPS. Per-share rows of multi-class issuers come from TradingView, with a row
+    badge.
+  - TSM: TradingView is USD per ADR and current through FY2025; SEC's 20-F lags a year. ADR
+    statements come from TradingView.
+  - The Earnings tab's EPS is adjusted and Statements' is GAAP (AAOI 2025: −0.26 vs −0.64). Both
+    are labelled.
+  - Lake 1d history reaches each IPO (AAPL 1980), so ratio history is computable.
+  - A statements document is about 30 KB stored (local Postgres 17, pglz).
+- **Design decisions** (in `DESIGN.md` § Financials view):
+  - `--fin-*` alias layer, the `--wb-*` construction: dark is the brand ladder, light is
+    TradingView's neutrals.
+  - `--viz-*` is TradingView's series palette in both themes.
+  - The inverted pill is a sanctioned tab deviation.
+  - Rubik `tnum` on values only.
+  - TradingView px leadings are allowed inside the financials module.
+  - "No dividends" is a settled fact, not a dashed empty state.
+  - One source per table, with the multi-class row badge.
+  - The period name links to its SEC filing when the source is SEC, and is static otherwise.
+  - Radii are normalised to the scale; the quiet card is 8 against TradingView's 12.
+  - The fund AUM badge is square, like the axis badges.
+- **Verification.**
+  - Every gallery page renders in both themes with 0 console errors and Rubik loaded.
+  - Geometry was probed against TradingView: section tops, rows, columns and controls match to
+    ≤1px. Text widths differ by a few px (Rubik against the system font).
+  - Selenium headless Chrome spot-checks matched the Playwright renders.
+  - Token purity: no raw colours on any page, and none in the Financials recipes outside
+    `tokens.css`.
+  - `test:design-token-parity` passes.
+- **Row sources.** A pass over every drawn row against the plan's sources, recorded in
+  `DESIGN.md` § Financials view, Row sources:
+  - Statistics' Free float, Number of employees and Number of shareholders have no SEC history.
+    They show a Current-only TradingView value with the "TV" badge.
+  - Statistics' six forward rows, the Overview Earnings Annual toggle, the stock Dividend payout
+    history, and the fund Holdings/exposure/region/history all depend on the websocket decision
+    (payout history can also use Yahoo, with the ex-date and amount only).
+- **Open, not blocking Phase 1:**
+  - the websocket decision above;
+  - the fund classification code labels (`asset_class`, `focus` and others are opaque codes);
+  - a licensed world-map shape for Breakdown by region;
+  - the hover grammar of the fund AUM chart (column band in `-charts`, crosshair in `-profile`;
+    no TradingView capture);
+  - `scanner_fundamentals.values` size on production.

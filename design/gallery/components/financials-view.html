@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Financials view — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  /* Specimen layout only — the recipes are .pc-fin-* in preview.css. */
+  .fv-frame { border: 1px solid var(--border-subtle); width: 1566px; }
+  .fv-frame.is-narrow { width: 950px; }
+  .fv-states { display: flex; flex-wrap: wrap; gap: 16px 24px; }
+  .fv-state { display: grid; gap: 6px; justify-items: start; }
+  .fv-state > .tone { color: var(--text-muted); font-size: var(--type-label-dense-size); }
+  .fv-pad { background: var(--fin-bg); border: 1px solid var(--border-subtle); padding: 16px; }
+  .fv-entry { align-items: start; display: flex; flex-wrap: wrap; gap: 24px; }
+  /* The details header the entry lives in (symbol-details.html recipe, abridged). */
+  .fv-dt-head { align-items: center; background: var(--surface-1); display: flex; gap: 0; height: 46px; padding: 0 4px 0 12px; width: 301px; }
+  .fv-dt-head .sym { font-size: var(--type-body-strong-size); font-weight: var(--type-body-strong-weight); }
+  .fv-dt-btn { align-items: center; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-strong); display: grid; height: 38px; place-items: center; width: 38px; }
+  .fv-dt-btn svg { height: 28px; width: 28px; }
+  .fv-dt-btn.is-hover { background: var(--surface-2); }
+  .fv-dt-btn.is-open { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+  .fv-dt-btn.is-disabled { opacity: 0.45; }
+  .fv-tip { background: var(--fin-tooltip-bg); border-radius: var(--radius-xs); color: var(--fin-tooltip-ink); font-size: var(--type-body-dense-size); line-height: 18px; margin-top: 6px; padding: 6px 8px; width: max-content; }
+  .fv-menu .pc-menu-item svg { flex: none; height: 28px; width: 28px; }
+  .fv-error { align-items: center; display: grid; gap: 10px; justify-items: center; margin: 72px auto 0; max-width: 420px; text-align: center; }
+  .fv-error .cap { color: var(--negative-dense); font-size: var(--type-micro-cap-size); font-weight: var(--type-micro-cap-weight); letter-spacing: var(--type-micro-cap-tracking); text-transform: uppercase; }
+  .fv-error-card { background: color-mix(in srgb, var(--negative) 6%, transparent); border: 1px solid color-mix(in srgb, var(--negative) 45%, transparent); border-radius: var(--radius-md); display: grid; gap: 12px; justify-items: center; padding: 24px; width: 100%; }
+  .fv-error-card p { font-size: var(--type-caption-size); line-height: var(--type-caption-leading); margin: 0; }
+  .fv-error-card .actions { display: flex; gap: 8px; }
+  .fv-skel-row { display: flex; gap: 8px; }
+  .is-frozen .pc-skeleton::after { animation-play-state: paused; animation-delay: -350ms; }
+  .fv-spinner { border: 2px solid var(--fin-fill); border-radius: 50%; border-top-color: var(--fin-ink-muted); display: inline-block; flex: none; height: 16px; width: 16px; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components · Financials</span><h1>Financials view — shell, entry, states</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <!-- Icon sprite. Every financials-*.html page carries this same block verbatim. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-back" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M14 4.5 6.5 7.6v6.2c0 4.5 3.2 8.2 7.5 9.7 4.3-1.5 7.5-5.2 7.5-9.7V7.6L14 4.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M11 10.5v7M17 9v7"/><rect x="9.5" y="12" width="3" height="4" rx=".5" fill="none" stroke="currentColor"/><rect x="15.5" y="11" width="3" height="3.5" rx=".5" fill="none" stroke="currentColor"/></symbol>
+    <symbol id="i-search" viewBox="0 0 28 28"><circle cx="12.5" cy="12.5" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="m17 17 4.5 4.5"/></symbol>
+    <symbol id="i-share" viewBox="0 0 28 28"><circle cx="18.5" cy="8.5" r="2.5" fill="none" stroke="currentColor"/><circle cx="9.5" cy="14" r="2.5" fill="none" stroke="currentColor"/><circle cx="18.5" cy="19.5" r="2.5" fill="none" stroke="currentColor"/><path stroke="currentColor" d="m11.7 12.7 4.6-2.9M11.7 15.3l4.6 2.9"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M7.5 4.5 12 9l-4.5 4.5"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="m8 5 3.5 3.5L8 12"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M10.5 5 6.5 9l4 4"/></symbol>
+    <symbol id="i-next" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="m7.5 5 4 4-4 4"/></symbol>
+    <symbol id="i-help" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="currentColor"/><path fill="none" style="stroke: var(--fin-bg)" stroke-linecap="round" stroke-width="1.5" d="M7.2 7.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"/><circle cx="9" cy="12.6" r=".85" style="fill: var(--fin-bg)"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M5 3.5h5.5L13 6v8.5H5z"/><path fill="none" stroke="currentColor" d="M10.5 3.5V6H13M7 9h4M7 11.5h4"/></symbol>
+    <symbol id="i-external" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M10.5 3.5h4v4M14.5 3.5 8.5 9.5M12.5 10.5v4h-9v-9h4"/></symbol>
+    <symbol id="i-metrics" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z"/></symbol>
+    <symbol id="i-financials" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linecap="round" d="M6.5 21.5h15M8.5 18.5v-4M12.5 18.5v-8M16.5 18.5v-6M20.5 18.5v-10"/></symbol>
+    <symbol id="i-documents" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linejoin="round" d="M8.5 5.5h7.5l3.5 3.5v13.5h-11z"/><path fill="none" stroke="currentColor" d="M16 5.5V9h3.5M11 13h6M11 16h6M11 19h4"/></symbol>
+    <symbol id="i-technicals" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linecap="round" d="M6.5 18.5a7.5 7.5 0 0 1 15 0"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="m14 18.5 4-4.5"/><circle cx="14" cy="18.5" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-seasonals" viewBox="0 0 28 28"><rect x="6.5" y="7.5" width="15" height="14" rx="2" fill="none" stroke="currentColor"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M6.5 11.5h15M10.5 5.5v3M17.5 5.5v3M9 17c1.5-2 3-2 4.5 0s3 2 4.5 0"/></symbol>
+    <symbol id="i-news" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linejoin="round" d="M7.5 7.5h11v13h-11zM18.5 10.5h2v8.5a1.5 1.5 0 0 1-3 0"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M10 11h6M10 14h6M10 17h4"/></symbol>
+    <symbol id="i-forecast" viewBox="0 0 28 28"><circle cx="14" cy="14" r="7.5" fill="none" stroke="currentColor"/><circle cx="14" cy="14" r="4" fill="none" stroke="currentColor"/><circle cx="14" cy="14" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-community" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linejoin="round" d="M6.5 8.5h15v9h-8l-4 3.5v-3.5h-3z"/></symbol>
+    <symbol id="i-options" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linejoin="round" d="m14 6.5 7.5 4-7.5 4-7.5-4zM6.5 14l7.5 4 7.5-4M6.5 17.5l7.5 4 7.5-4"/></symbol>
+    <symbol id="i-bonds" viewBox="0 0 28 28"><rect x="6.5" y="8.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor"/><circle cx="14" cy="14" r="2.5" fill="none" stroke="currentColor"/></symbol>
+    <symbol id="i-etfs" viewBox="0 0 28 28"><circle cx="14" cy="14" r="7.5" fill="none" stroke="currentColor"/><path fill="none" stroke="currentColor" d="M14 6.5V14l6.5 3.8"/></symbol>
+    <symbol id="i-profile" viewBox="0 0 28 28"><rect x="6.5" y="7.5" width="15" height="13" rx="2" fill="none" stroke="currentColor"/><circle cx="11.5" cy="12.5" r="2" fill="none" stroke="currentColor"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M8.8 17.5c.6-1.4 1.6-2 2.7-2s2.1.6 2.7 2M16 12h3M16 15h3"/></symbol>
+    <symbol id="i-no-dividends" viewBox="0 0 120 120"><circle cx="70" cy="66" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M70 54v24M76 59c-1-2-3.2-3-6-3-3.6 0-6 1.8-6 4.5 0 6 12 3 12 9 0 2.8-2.6 4.5-6 4.5-3 0-5.4-1.2-6.4-3.4"/><path fill="none" stroke="currentColor" stroke-width="2" d="M30 38h40v8M30 38v44h18M38 48h18M38 58h12M38 68h10"/><path stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M24 96 96 24"/></symbol>
+  </svg>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>the view — 1566px analysis area (viewport 1916 with the widget bar), Overview at scroll 0</h2>
+    <div class="pc-fin-frame fv-frame" style="height: 560px">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">AO</span>
+        <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar" aria-label="Financials sections">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+          <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+          <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+          <button class="pc-fin-pill" role="tab" type="button">Segments</button>
+        </div>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+      </nav>
+      <div class="pc-fin-scroll">
+        <section class="pc-fin-section">
+          <div class="pc-fin-section-head"><h2 class="pc-fin-h2">Key facts</h2></div>
+          <div class="pc-fin-facts">
+            <div><div class="pc-fin-fact-label">Market capitalization</div><div class="pc-fin-fact-value">8.99B<span class="pc-fin-unit">USD</span></div></div>
+            <div><a class="pc-fin-fact-label">Dividend yield (indicated)<svg class="pc-fin-chev" width="18" height="18"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
+            <div><a class="pc-fin-fact-label">Price to earnings Ratio (TTM)<svg class="pc-fin-chev" width="18" height="18"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
+            <div><a class="pc-fin-fact-label">Basic EPS (TTM)<svg class="pc-fin-chev" width="18" height="18"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">−0.78<span class="pc-fin-unit">USD</span></div></div>
+            <div><div class="pc-fin-fact-label">Founded</div><div class="pc-fin-fact-value">1997</div></div>
+            <div><a class="pc-fin-fact-label">Employees (FY)<svg class="pc-fin-chev" width="18" height="18"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">4.69K</div></div>
+            <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value">Chih-Hsiang Lin</div></div>
+            <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value"><a class="pc-fin-link">ao-inc.com</a><svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></div></div>
+          </div>
+          <div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p>Applied Optoelectronics, Inc. designs and manufactures fiber-optic networking products — lasers, transceivers and broadband equipment — for internet data centers, cable television operators, telecom networks and fiber-to-the-home deployments, from vertically integrated plants in Texas, Taiwan and China.</p>
+            <a class="pc-fin-link pc-fin-more">Show more</a>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="spec-note">Header 56 · tab bar 34 + 9/9 · content x40 · key facts 4 × (gap 16 × 48) · About clamps to 3 lines in 664px. Fluid: no max-width at any ancestor.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>header and tab bar controls — every state</h2>
+    <div class="fv-pad pc-fin-frame">
+      <div class="fv-states">
+        <div class="fv-state"><span class="tone">back · rest</span><button class="pc-fin-back" type="button" style="margin:0"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
+        <div class="fv-state"><span class="tone">back · hover</span><button class="pc-fin-back is-hover" type="button" style="margin:0"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
+        <div class="fv-state"><span class="tone">back · focus</span><button class="pc-fin-back is-focus" type="button" style="margin:0"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
+        <div class="fv-state"><span class="tone">back · compact (narrow)</span><button class="pc-fin-back is-compact" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
+        <div class="fv-state"><span class="tone">search · rest</span><button class="pc-fin-round-btn" type="button"><svg><use href="#i-search"/></svg></button></div>
+        <div class="fv-state"><span class="tone">search · hover</span><button class="pc-fin-round-btn is-hover" type="button"><svg><use href="#i-search"/></svg></button></div>
+        <div class="fv-state"><span class="tone">search · focus</span><button class="pc-fin-round-btn is-focus" type="button"><svg><use href="#i-search"/></svg></button></div>
+        <div class="fv-state"><span class="tone">share · rest</span><button class="pc-fin-icon-btn" type="button"><svg><use href="#i-share"/></svg></button></div>
+        <div class="fv-state"><span class="tone">share · hover</span><button class="pc-fin-icon-btn is-hover" type="button"><svg><use href="#i-share"/></svg></button></div>
+        <div class="fv-state"><span class="tone">share · disabled (no URL state)</span><button class="pc-fin-icon-btn is-disabled" type="button"><svg><use href="#i-share"/></svg></button></div>
+      </div>
+      <div class="fv-states" style="margin-top: 20px">
+        <div class="fv-state"><span class="tone">pill · rest</span><button class="pc-fin-pill" type="button">Statements</button></div>
+        <div class="fv-state"><span class="tone">pill · hover</span><button class="pc-fin-pill is-hover" type="button">Statements</button></div>
+        <div class="fv-state"><span class="tone">pill · committed</span><button class="pc-fin-pill is-active" type="button">Statements</button></div>
+        <div class="fv-state"><span class="tone">pill · committed + hover (unchanged)</span><button class="pc-fin-pill is-active is-hover" type="button">Statements</button></div>
+        <div class="fv-state"><span class="tone">pill · focus</span><button class="pc-fin-pill is-focus" type="button">Statements</button></div>
+        <div class="fv-state"><span class="tone">pill · overflow</span><button class="pc-fin-pill is-overflow" type="button" aria-label="More sections">•••</button></div>
+      </div>
+      <div class="fv-states" style="margin-top: 20px">
+        <div class="fv-state"><span class="tone">card toggle · rest / hover / committed / focus</span>
+          <div class="pc-fin-toggle" style="margin:0">
+            <button class="pc-fin-toggle-btn is-active" type="button" aria-pressed="true">Annual</button>
+            <button class="pc-fin-toggle-btn" type="button">Quarterly</button>
+            <button class="pc-fin-toggle-btn is-hover" type="button">Quarterly</button>
+            <button class="pc-fin-toggle-btn is-focus" type="button">Quarterly</button>
+          </div>
+        </div>
+        <div class="fv-state"><span class="tone">table segment · committed Annual</span>
+          <div class="pc-fin-segment"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button">Quarterly</button></div>
+        </div>
+        <div class="fv-state"><span class="tone">table segment · Quarterly hover</span>
+          <div class="pc-fin-segment"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn is-hover" type="button">Quarterly</button></div>
+        </div>
+        <div class="fv-state"><span class="tone">table segment · focus</span>
+          <div class="pc-fin-segment"><button class="pc-fin-segment-btn" type="button">Annual</button><button class="pc-fin-segment-btn is-active is-focus" type="button" aria-pressed="true">Quarterly</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>fund Profile header — no search, no share, two tabs</h2>
+    <div class="pc-fin-frame fv-frame">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">SP</span>
+        <h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar" aria-label="Profile sections">
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button>
+          <button class="pc-fin-pill" role="tab" type="button">Holdings</button>
+        </div>
+      </nav>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>narrow analysis area — 950px: icon-only Back, Segments in the overflow pill, header padding 20</h2>
+    <div class="pc-fin-frame fv-frame is-narrow">
+      <header class="pc-fin-header" style="padding: 15px 20px 7px">
+        <span class="pc-fin-logo">AO</span>
+        <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back is-compact" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Financials sections">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Statements</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+          <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+          <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+          <button class="pc-fin-pill is-overflow" type="button" aria-label="More sections">•••</button>
+        </div>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+      </nav>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section is-frozen">
+    <h2>data states — loading · preparing (202) · still preparing · unavailable · failed</h2>
+    <p class="spec-note" style="margin-bottom: 10px">Loading is the page skeleton (the fetch is in flight). Preparing keeps the skeleton and adds one line: the worker is fetching this symbol for the first time. After 60 s it becomes Still preparing with Retry. Unavailable is a settled answer, so it carries no skeleton and no dashed frame. Failed is route-error grammar inside the view.</p>
+
+    <div class="pc-fin-frame fv-frame" style="height: 420px" aria-busy="true">
+      <header class="pc-fin-header">
+        <span class="pc-skeleton pc-skeleton-circle" style="height:20px;width:20px;margin-right:8px"></span>
+        <span class="pc-skeleton pc-skeleton-text" style="height:16px;width:280px"></span>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar">
+        <span class="pc-skeleton pc-skeleton-circle" style="height:34px;width:34px"></span>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="fv-skel-row">
+          <span class="pc-skeleton" style="border-radius:var(--radius-pill);height:34px;width:100px"></span>
+          <span class="pc-skeleton" style="border-radius:var(--radius-pill);height:34px;width:115px"></span>
+          <span class="pc-skeleton" style="border-radius:var(--radius-pill);height:34px;width:99px"></span>
+          <span class="pc-skeleton" style="border-radius:var(--radius-pill);height:34px;width:104px"></span>
+          <span class="pc-skeleton" style="border-radius:var(--radius-pill);height:34px;width:95px"></span>
+          <span class="pc-skeleton" style="border-radius:var(--radius-pill);height:34px;width:105px"></span>
+        </div>
+      </nav>
+      <div class="pc-fin-scroll">
+        <section class="pc-fin-section">
+          <span class="pc-skeleton" style="height:28px;width:180px;margin-bottom:16px"></span>
+          <div class="pc-fin-facts">
+            <div><span class="pc-skeleton" style="height:16px;width:200px"></span><span class="pc-skeleton" style="height:20px;width:120px;margin-top:10px"></span></div>
+            <div><span class="pc-skeleton" style="height:16px;width:170px"></span><span class="pc-skeleton" style="height:20px;width:90px;margin-top:10px"></span></div>
+            <div><span class="pc-skeleton" style="height:16px;width:210px"></span><span class="pc-skeleton" style="height:20px;width:60px;margin-top:10px"></span></div>
+            <div><span class="pc-skeleton" style="height:16px;width:140px"></span><span class="pc-skeleton" style="height:20px;width:110px;margin-top:10px"></span></div>
+          </div>
+          <div style="display:grid;gap:9px;margin-top:32px">
+            <span class="pc-skeleton" style="height:22px;width:743px"></span>
+            <span class="pc-skeleton" style="height:22px;width:700px"></span>
+            <span class="pc-skeleton" style="height:22px;width:520px"></span>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="spec-note">loading — the skeleton re-points --skeleton-base/-sheen to --fin-fill/--fin-fill-hover; 140 ms appear delay from the recipe.</p>
+
+    <div class="pc-fin-frame fv-frame" style="height: 236px; margin-top: 16px" aria-busy="true">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">AO</span>
+        <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill is-active" type="button">Overview</button><button class="pc-fin-pill" type="button">Statements</button><button class="pc-fin-pill" type="button">Statistics</button><button class="pc-fin-pill" type="button">Dividends</button><button class="pc-fin-pill" type="button">Earnings</button><button class="pc-fin-pill" type="button">Segments</button>
+        </div>
+      </nav>
+      <div class="pc-fin-scroll">
+        <section class="pc-fin-section" style="margin-top: 24px">
+          <div class="pc-fin-preparing" role="status"><span class="fv-spinner" aria-hidden="true"></span>Preparing financial data for AAOI. The first open of a symbol takes a few seconds.</div>
+          <div class="pc-fin-facts" style="margin-top: 20px">
+            <div><span class="pc-skeleton" style="height:16px;width:200px"></span><span class="pc-skeleton" style="height:20px;width:120px;margin-top:10px"></span></div>
+            <div><span class="pc-skeleton" style="height:16px;width:170px"></span><span class="pc-skeleton" style="height:20px;width:90px;margin-top:10px"></span></div>
+            <div><span class="pc-skeleton" style="height:16px;width:210px"></span><span class="pc-skeleton" style="height:20px;width:60px;margin-top:10px"></span></div>
+            <div><span class="pc-skeleton" style="height:16px;width:140px"></span><span class="pc-skeleton" style="height:20px;width:110px;margin-top:10px"></span></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="spec-note">preparing — the identity is known (from the widget bar), so the header and tabs are real; the body is skeleton plus one status line.</p>
+
+    <div class="fv-states" style="margin-top: 16px">
+      <div class="fv-state"><span class="tone">still preparing — after 60 s</span>
+        <div class="pc-fin-frame fv-pad" style="width: 740px">
+          <div class="pc-fin-preparing" role="status"><span class="fv-spinner" aria-hidden="true"></span>Still preparing AAOI. Statements arrive first; you can keep this open or come back later.<button class="pc-btn-ghost" type="button" style="margin-left:auto">Retry</button></div>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">section unavailable — one source missing for this symbol</span>
+        <div class="pc-fin-frame fv-pad" style="width: 740px">
+          <div class="pc-fin-section-head" style="margin:0 0 8px"><h2 class="pc-fin-h2">Segment revenue</h2><p class="pc-fin-sub">Revenue streams and regions a business earns money from</p></div>
+          <p class="pc-fin-unavailable" style="margin:0">Segment data isn't reported for this company.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="pc-fin-frame fv-frame" style="height: 330px; margin-top: 16px">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">BT</span>
+        <h1 class="pc-fin-title">Bitcoin / TetherUS<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <div class="pc-fin-scroll">
+        <div class="pc-fin-fact-empty" style="margin-top: 40px">
+          <svg><use href="#i-financials"/></svg>
+          <strong>No financials for this symbol</strong>
+          <p>Financial statements exist for listed companies. Search for a stock or an ETF to see its financials or fund profile.</p>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">unavailable — reached only when the chart retargets the open view to a symbol without financials (search, watchlist click); the menu never offers it.</p>
+
+    <div class="pc-fin-frame fv-frame" style="height: 330px; margin-top: 16px">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">AO</span>
+        <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <div class="pc-fin-scroll">
+        <div class="fv-error" role="alert">
+          <span class="cap">Financials unavailable</span>
+          <div class="fv-error-card">
+            <p>Couldn't load financial data for AAOI. The data service didn't answer.</p>
+            <div class="actions"><button class="pc-btn-primary" type="button">Retry</button><button class="pc-btn-ghost" type="button">Back to chart</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">failed — route-error grammar (solid 45% negative hairline, 6% wash, micro-cap label) inside the view; the widget bar and chart survive.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>entry — the details header's Metrics button and its menu</h2>
+    <div class="fv-entry">
+      <div class="fv-state"><span class="tone">details header · Metrics rest</span>
+        <div class="fv-dt-head"><span class="sym">AAOI</span><span class="pc-fin-spacer"></span>
+          <button class="fv-dt-btn" type="button" title="Metrics" aria-haspopup="menu"><svg><use href="#i-metrics"/></svg></button>
+          <button class="fv-dt-btn is-disabled" type="button" aria-label="Customize (coming soon)"><svg viewBox="0 0 28 28"><path fill="currentColor" d="M15 6H7.5C6.67 6 6 6.67 6 7.5v13c0 .83.67 1.5 1.5 1.5h13c.83 0 1.5-.67 1.5-1.5V16h1v4.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 5 20.5v-13A2.5 2.5 0 0 1 7.5 5H15v1Z"/><path fill="currentColor" d="M22.41 5.7a2 2 0 0 0-2.82 0L11 14.3V18h3.7l8.6-8.59a2 2 0 0 0 0-2.82l-.89-.88Zm-2.12.71a1 1 0 0 1 1.42 0l.88.88a1 1 0 0 1 0 1.42l-.59.58L19.7 7l.6-.59Zm1 3.59-7 7H12v-2.3l7-7 2.3 2.3Z"/></svg></button>
+          <button class="fv-dt-btn is-disabled" type="button" aria-label="More options (coming soon)"><svg viewBox="0 0 28 28"><path fill="currentColor" d="M7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM19 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0z"/></svg></button>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">Metrics · hover</span>
+        <div class="fv-dt-head"><span class="sym">AAOI</span><span class="pc-fin-spacer"></span><button class="fv-dt-btn is-hover" type="button" title="Metrics"><svg><use href="#i-metrics"/></svg></button></div>
+      </div>
+      <div class="fv-state"><span class="tone">Metrics · menu open</span>
+        <div class="fv-dt-head"><span class="sym">AAOI</span><span class="pc-fin-spacer"></span><button class="fv-dt-btn is-open" type="button" title="Metrics" aria-expanded="true"><svg><use href="#i-metrics"/></svg></button></div>
+      </div>
+      <div class="fv-state"><span class="tone">Metrics · disabled (crypto, forex, indices)</span>
+        <div class="fv-dt-head"><span class="sym">BTCUSDT</span><span class="pc-fin-spacer"></span><button class="fv-dt-btn is-disabled" type="button" aria-disabled="true"><svg><use href="#i-metrics"/></svg></button></div>
+        <div class="fv-tip">There are currently no metrics for this symbol</div>
+      </div>
+    </div>
+
+    <div class="fv-entry" style="margin-top: 20px">
+      <div class="fv-state"><span class="tone">stock / DR · chart open</span>
+        <div class="pc-menu fv-menu" role="menu" style="min-width: 0">
+          <div class="pc-menu-eyebrow">Fundamentals</div>
+          <button class="pc-menu-item" role="menuitem" type="button"><svg><use href="#i-financials"/></svg><span class="pc-menu-label">Financials</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-documents"/></svg><span class="pc-menu-label">Documents</span></button>
+          <hr class="pc-menu-sep" />
+          <div class="pc-menu-eyebrow">Analysis</div>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-technicals"/></svg><span class="pc-menu-label">Technicals</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-seasonals"/></svg><span class="pc-menu-label">Seasonals</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-news"/></svg><span class="pc-menu-label">News</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-forecast"/></svg><span class="pc-menu-label">Forecast</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-community"/></svg><span class="pc-menu-label">Community</span></button>
+          <hr class="pc-menu-sep" />
+          <div class="pc-menu-eyebrow">Assets</div>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-options"/></svg><span class="pc-menu-label">Options</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-bonds"/></svg><span class="pc-menu-label">Bonds</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-etfs"/></svg><span class="pc-menu-label">ETFs</span></button>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">stock · Financials hovered</span>
+        <div class="pc-menu fv-menu" role="menu" style="min-width: 0">
+          <div class="pc-menu-eyebrow">Fundamentals</div>
+          <button class="pc-menu-item is-hover" role="menuitem" type="button"><svg><use href="#i-financials"/></svg><span class="pc-menu-label">Financials</span></button>
+          <button class="pc-menu-item is-unavailable is-hover" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-documents"/></svg><span class="pc-menu-label">Documents</span></button>
+        </div>
+        <span class="tone">an unavailable row never takes the hover fill</span>
+      </div>
+      <div class="fv-state"><span class="tone">stock · while Financials is open</span>
+        <div class="pc-menu fv-menu" role="menu" style="min-width: 0">
+          <div class="pc-menu-eyebrow">Fundamentals</div>
+          <button class="pc-menu-item is-active" role="menuitem" aria-current="page" type="button"><svg><use href="#i-financials"/></svg><span class="pc-menu-label">Financials</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-documents"/></svg><span class="pc-menu-label">Documents</span></button>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">ETF / fund</span>
+        <div class="pc-menu fv-menu" role="menu" style="min-width: 0">
+          <div class="pc-menu-eyebrow">Fundamentals</div>
+          <button class="pc-menu-item" role="menuitem" type="button"><svg><use href="#i-profile"/></svg><span class="pc-menu-label">Profile</span></button>
+          <hr class="pc-menu-sep" />
+          <div class="pc-menu-eyebrow">Analysis</div>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-technicals"/></svg><span class="pc-menu-label">Technicals</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-seasonals"/></svg><span class="pc-menu-label">Seasonals</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-news"/></svg><span class="pc-menu-label">News</span></button>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-community"/></svg><span class="pc-menu-label">Community</span></button>
+          <hr class="pc-menu-sep" />
+          <div class="pc-menu-eyebrow">Assets</div>
+          <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-options"/></svg><span class="pc-menu-label">Options</span></button>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">The menu is the product's own `menu` recipe (38px rows, eyebrows, unavailable grammar), anchored 6px below the Metrics button. Live rows lead with an ink glyph; unavailable rows dim label and glyph to 45% and never take hover.</p>
+  </section>
+
+  <script src="../preview.js"></script>
+</body>
+</html>

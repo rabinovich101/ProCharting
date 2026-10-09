@@ -236,6 +236,10 @@
   --type-cell-label-weight: 600;
   --type-cell-label-leading: 1.29;
   --type-cell-label-tracking: 0;
+  --type-title-sm-size: 18px;    /* read-surface title: fund stat value, settled-fact title */
+  --type-title-sm-weight: 600;
+  --type-title-sm-leading: 1.33;
+  --type-title-sm-tracking: 0;
 
   --type-mono-cell-size: 13px;   /* workbench numeric cell (mono runs ~8% wider) */
   --type-mono-cell-weight: 500;
@@ -352,6 +356,113 @@
     0 0 0 1px color-mix(in srgb, var(--accent) 9%, transparent);
 
   color-scheme: light;
+}
+
+/* ============================================================================
+ * Financials view — the in-workspace page that replaces the chart canvas
+ * ----------------------------------------------------------------------------
+ * design/DESIGN.md § Financials view. Two layers:
+ *
+ * 1. --fin-* is a surface alias layer, the same construction as the widget bar's
+ *    --wb-* aliases beside it: dark resolves to the brand ladder, light carries
+ *    TradingView's measured neutrals (2026-10-09 captures), so the page and the
+ *    widget bar next to it read as one surface in both themes.
+ * 2. --viz-* is the data-mark palette. Like the chart canvas (§ The chart canvas
+ *    is the one exception) it is TradingView's own and identical in both themes:
+ *    a series is the same colour in the table accent, the bar and the legend dot.
+ *    Only the estimate neutrals re-declare in light.
+ * ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  --fin-bg: var(--surface-0);                                          /* page = the canvas it replaces  */
+  --fin-ink: var(--text-strong);
+  --fin-ink-soft: color-mix(in srgb, var(--text-strong) 74%, var(--text-muted)); /* resting segment ink */
+  --fin-ink-muted: var(--text-muted);                                  /* periods, "Metrics", legends    */
+  --fin-ink-faint: color-mix(in srgb, var(--text-muted) 45%, var(--surface-0)); /* help glyph, locked */
+  --fin-rule: var(--border-subtle);                                    /* row rules, grid lines          */
+  --fin-rule-strong: var(--border-strong);                             /* header rules, search ring      */
+  --fin-fill: var(--surface-2);                                        /* pill rest, segment track, skeleton */
+  --fin-fill-hover: var(--surface-3);
+  --fin-pill-active-bg: var(--text-strong);                            /* inverted pill (TradingView grammar) */
+  --fin-pill-active-ink: var(--surface-0);
+  /* One rung above the hover fill: track < hover < thumb, as TradingView steps them. */
+  --fin-segment-thumb: color-mix(in srgb, var(--surface-3) 82%, var(--text-strong));
+  --fin-segment-shadow: none;
+  --fin-row-hover: var(--surface-1);
+  /* Frozen-column seam: a shade, so on dark it darkens (TradingView: black 6px shade). */
+  --fin-seam: color-mix(in srgb, #000000 70%, transparent);
+  --fin-row-highlight: color-mix(in srgb, var(--viz-series-1) 16%, var(--surface-0)); /* charted row */
+  --fin-card-quiet: var(--surface-1);                                  /* "No dividends" inline card     */
+  --fin-hover-band: color-mix(in srgb, var(--text-strong) 4%, var(--surface-0)); /* chart column hover */
+  --fin-tooltip-bg: var(--surface-3);
+  --fin-tooltip-ink: var(--text-strong);
+  --fin-up: var(--positive-dense);                                     /* YoY / surprise / returns up    */
+  --fin-down: var(--negative-dense);
+  --fin-link: var(--accent);                                           /* Show more, link labels         */
+  --fin-scroll-thumb: var(--surface-3);
+
+  /* Data marks — TradingView's series order, both themes. */
+  --viz-series-1: #448aff;
+  --viz-series-2: #4dd0e1;
+  --viz-series-3: #f57f17;
+  --viz-series-4: #b388ff;
+  --viz-series-5: #fbc02d;
+  --viz-series-6: #5b9cf6;
+  --viz-series-7: #ea80fc;
+  --viz-series-8: #3179f5;
+  --viz-series-9: #42bda8;
+  --viz-series-10: #f06292;
+  --viz-series-11: #82b1ff;
+  --viz-series-12: #ffab40;
+  --viz-series-13: #66bb6a;
+  /* Waterfall roles: the opening bar, an addition, a subtraction, a (sub)total. */
+  --viz-start: #24b29b;
+  --viz-add: #ffa726;
+  --viz-subtract: #ff4081;
+  --viz-total: #3179f5;
+  /* Earnings: a reported figure that beat or missed its estimate, and the two
+   * reported series of the Earnings tab. */
+  --viz-beat: #24b29b;
+  --viz-miss: #f7525f;
+  --viz-reported-eps: #3179f5;
+  --viz-reported-revenue: #ff9800;
+  /* Financial health: free cash flow and liabilities, TradingView's two cyans. */
+  --viz-free-cash-flow: #00bcd4;
+  --viz-liabilities: #26c6da;
+  /* Estimate bars, forecast hatch and hollow estimate rings re-declare in light. */
+  --viz-estimate: var(--surface-3);
+  --viz-estimate-mark: var(--text-muted);
+}
+
+[data-theme="light"] {
+  --fin-bg: #ffffff;
+  --fin-ink: #0f0f0f;
+  --fin-ink-soft: #4a4a4a;
+  --fin-ink-muted: #707070;
+  --fin-ink-faint: #b8b8b8;
+  --fin-rule: #f2f2f2;
+  --fin-rule-strong: #ebebeb;
+  --fin-fill: #f2f2f2;
+  --fin-fill-hover: #ebebeb;
+  --fin-pill-active-bg: #2e2e2e;
+  --fin-pill-active-ink: #ffffff;
+  --fin-segment-thumb: #ffffff;
+  --fin-segment-shadow: 0 0 6px #ebebeb;
+  --fin-row-hover: #f2f2f2;
+  --fin-seam: #ebebeb;
+  --fin-row-highlight: #e3effd;
+  --fin-card-quiet: #f9f9f9;
+  --fin-hover-band: #f8f8f8;
+  --fin-tooltip-bg: #3d3d3d;
+  --fin-tooltip-ink: #ffffff;
+  --fin-up: #089981;
+  --fin-down: #f23645;
+  --fin-link: #2962ff;
+  --fin-scroll-thumb: #dbdbdb;
+
+  --viz-estimate: #ebebeb;
+  --viz-estimate-mark: #a8a8a8;
 }
 
 /* ============================================================================
