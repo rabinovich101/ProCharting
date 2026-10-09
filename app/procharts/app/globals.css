@@ -131,6 +131,10 @@
   --type-cell-label-weight: 600;
   --type-cell-label-leading: 1.29;
   --type-cell-label-tracking: 0;
+  --type-title-sm-size: 18px;
+  --type-title-sm-weight: 600;
+  --type-title-sm-leading: 1.33;
+  --type-title-sm-tracking: 0;
   --type-mono-cell-size: 13px;
   --type-mono-cell-weight: 500;
   --type-mono-cell-leading: 1.23;
@@ -10133,6 +10137,99 @@ button.watchlist-advanced-row:hover {
   --wb-perf-toggle-line: #2962ff;
 }
 
+/* Financials view palette: the --fin-* surface aliases and the --viz-* data marks, mirrored from
+   design/tokens.css (design/DESIGN.md § Financials view). Dark resolves to the brand ladder;
+   light carries TradingView's measured neutrals, like the --wb-* aliases above. */
+.chart-terminal {
+  --fin-bg: var(--surface-0);
+  --fin-ink: var(--text-strong);
+  --fin-ink-soft: color-mix(in srgb, var(--text-strong) 74%, var(--text-muted));
+  --fin-ink-muted: var(--text-muted);
+  --fin-ink-faint: color-mix(in srgb, var(--text-muted) 45%, var(--surface-0));
+  --fin-rule: var(--border-subtle);
+  --fin-rule-strong: var(--border-strong);
+  --fin-fill: var(--surface-2);
+  --fin-fill-hover: var(--surface-3);
+  --fin-pill-active-bg: var(--text-strong);
+  --fin-pill-active-ink: var(--surface-0);
+
+  --fin-segment-thumb: color-mix(in srgb, var(--surface-3) 82%, var(--text-strong));
+  --fin-segment-shadow: none;
+  --fin-row-hover: var(--surface-1);
+
+  --fin-seam: color-mix(in srgb, #000000 70%, transparent);
+  --fin-row-highlight: color-mix(in srgb, var(--viz-series-1) 16%, var(--surface-0));
+  --fin-card-quiet: var(--surface-1);
+  --fin-hover-band: color-mix(in srgb, var(--text-strong) 4%, var(--surface-0));
+  --fin-tooltip-bg: var(--surface-3);
+  --fin-tooltip-ink: var(--text-strong);
+  --fin-up: var(--positive-dense);
+  --fin-down: var(--negative-dense);
+  --fin-link: var(--accent);
+  --fin-scroll-thumb: var(--surface-3);
+
+  --viz-series-1: #448aff;
+  --viz-series-2: #4dd0e1;
+  --viz-series-3: #f57f17;
+  --viz-series-4: #b388ff;
+  --viz-series-5: #fbc02d;
+  --viz-series-6: #5b9cf6;
+  --viz-series-7: #ea80fc;
+  --viz-series-8: #3179f5;
+  --viz-series-9: #42bda8;
+  --viz-series-10: #f06292;
+  --viz-series-11: #82b1ff;
+  --viz-series-12: #ffab40;
+  --viz-series-13: #66bb6a;
+
+  --viz-start: #24b29b;
+  --viz-add: #ffa726;
+  --viz-subtract: #ff4081;
+  --viz-total: #3179f5;
+  /* Earnings: a reported figure that beat or missed its estimate, and the two
+   * reported series of the Earnings tab. */
+  --viz-beat: #24b29b;
+  --viz-miss: #f7525f;
+  --viz-reported-eps: #3179f5;
+  --viz-reported-revenue: #ff9800;
+
+  --viz-free-cash-flow: #00bcd4;
+  --viz-liabilities: #26c6da;
+
+  --viz-estimate: var(--surface-3);
+  --viz-estimate-mark: var(--text-muted);
+}
+
+.chart-terminal[data-theme='light'] {
+  --fin-bg: #ffffff;
+  --fin-ink: #0f0f0f;
+  --fin-ink-soft: #4a4a4a;
+  --fin-ink-muted: #707070;
+  --fin-ink-faint: #b8b8b8;
+  --fin-rule: #f2f2f2;
+  --fin-rule-strong: #ebebeb;
+  --fin-fill: #f2f2f2;
+  --fin-fill-hover: #ebebeb;
+  --fin-pill-active-bg: #2e2e2e;
+  --fin-pill-active-ink: #ffffff;
+  --fin-segment-thumb: #ffffff;
+  --fin-segment-shadow: 0 0 6px #ebebeb;
+  --fin-row-hover: #f2f2f2;
+  --fin-seam: #ebebeb;
+  --fin-row-highlight: #e3effd;
+  --fin-card-quiet: #f9f9f9;
+  --fin-hover-band: #f8f8f8;
+  --fin-tooltip-bg: #3d3d3d;
+  --fin-tooltip-ink: #ffffff;
+  --fin-up: #089981;
+  --fin-down: #f23645;
+  --fin-link: #2962ff;
+  --fin-scroll-thumb: #dbdbdb;
+
+  --viz-estimate: #ebebeb;
+  --viz-estimate-mark: #a8a8a8;
+}
+
 .wb-container {
   display: block;
   font-family: var(--wb-font);
@@ -13786,3 +13883,17 @@ button.watchlist-advanced-row:hover {
     width: 100%;
   }
 }
+
+/* ============================================================================
+ * Financials view (design/DESIGN.md § Financials view). The app's port of the .pc-fin-*
+ * recipes in design/gallery/preview.css, renamed .fin-*. Three sections, one per part.
+ * ========================================================================== */
+
+/* ---------- Financials: frame, header, tab bar, states, skeleton ---------- */
+/* @financials-shell-end */
+
+/* ---------- Financials: statements tab, statement table, charts ---------- */
+/* @financials-statements-end */
+
+/* ---------- Financials: Metrics menu and workspace gating ---------- */
+/* @financials-workspace-end */

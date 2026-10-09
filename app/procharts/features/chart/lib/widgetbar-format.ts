@@ -6,12 +6,12 @@
  * precision rather than a magnitude guess, changes borrow the precision of the price they
  * sit next to, percents are always two decimals, and volumes go compact with a narrow
  * no-break space ("88.33 M"). Pure functions over their arguments, no component state.
- * `WB_NARROW_SPACE`, `WB_MINUS` and `wbPriceDecimals` have no callers outside this module
- * and stay private.
+ * `WB_MINUS` and `wbPriceDecimals` have no callers outside this module and stay private.
  */
 import { getPriceDecimals } from '@/features/chart/lib/price-format';
 import { DEFAULT_CHART_TIMEZONE, getZonedParts } from '@/features/chart/lib/timezones';
 import type { AssetDetailFieldDefinition, AssetDetails } from '@/lib/assetDetails';
+import { formatCompactFigure } from '@/lib/financial-number-format';
 
 const WB_MONTH_NAMES = [
   'Jan',
@@ -28,7 +28,6 @@ const WB_MONTH_NAMES = [
   'Dec',
 ] as const;
 
-const WB_NARROW_SPACE = ' ';
 const WB_MINUS = '−';
 
 /**
@@ -72,17 +71,9 @@ export const formatWbPercent = (value: number, plus = false) => {
   return value < 0 ? `${WB_MINUS}${text}` : `${plus ? '+' : ''}${text}`;
 };
 
-// Compact volume like TV's data window: "88.33 M" with a narrow no-break space.
-export const formatWbCompact = (value: number | null | undefined) => {
-  if (value === null || value === undefined || !Number.isFinite(value)) return WB_NO_VALUE;
-  const abs = Math.abs(value);
-  const sign = value < 0 ? WB_MINUS : '';
-  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}${WB_NARROW_SPACE}T`;
-  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)}${WB_NARROW_SPACE}B`;
-  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}${WB_NARROW_SPACE}M`;
-  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(2)}${WB_NARROW_SPACE}K`;
-  return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
-};
+// Compact volume like TV's data window: "88.33 M" with a narrow no-break space. The core is
+// shared with the Financials view (lib/financial-number-format.ts).
+export const formatWbCompact = (value: number | null | undefined) => formatCompactFigure(value);
 
 export const formatAssetDetailValue = (
   field: AssetDetailFieldDefinition,

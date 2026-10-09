@@ -439,6 +439,7 @@ jobs:
         npm run test:indicators &&
         npm run test:asset-details &&
         npm run test:financials-route &&
+        npm run test:financials-view &&
         npm run test:widgetbar-performance-format &&
         npm run test:crypto-cjk-symbols &&
         npm run test:password-security &&

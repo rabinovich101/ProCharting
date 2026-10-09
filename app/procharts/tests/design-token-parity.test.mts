@@ -116,6 +116,31 @@ assert.deepEqual(
   `app/globals.css references custom properties it never declares: ${undeclaredReferences.join(', ')}`
 );
 
+// ---- Financials palette mirror ----------------------------------------------------
+/**
+ * The Financials view reads `--fin-*` and `--viz-*` from `.chart-terminal`, and the gallery
+ * draws it from `design/tokens.css`. Both declare a dark block, then a light block that
+ * re-declares only what changes, so the n-th declaration of a token is the same theme on
+ * both sides. A value that differs means one side moved without the other.
+ */
+const readDeclarations = (css: string, name: string) =>
+  [...css.matchAll(new RegExp(`^\\s*--${name}\\s*:\\s*([^;]+);`, 'gm'))].map((match) =>
+    match[1]!.trim().toLowerCase(),
+  );
+const financialsTokenNames = [
+  ...new Set(
+    [...tokensCss.matchAll(/^\s*--((?:fin|viz)-[a-z0-9-]+)\s*:/gm)].map((match) => match[1]!),
+  ),
+];
+assert.ok(financialsTokenNames.length >= 45, 'design/tokens.css lost its --fin-*/--viz-* tokens');
+for (const name of [...financialsTokenNames, 'type-title-sm-size', 'type-title-sm-weight']) {
+  assert.deepEqual(
+    readDeclarations(globalsCss, name),
+    readDeclarations(tokensCss, name),
+    `--${name} differs between design/tokens.css and app/globals.css`,
+  );
+}
+
 // ---- the gate on the gate ---------------------------------------------------------
 // Every assertion above passes vacuously if the file failed to load, so prove it did.
 assert.ok(tokensCss.length > 1_000, 'design/tokens.css did not load');

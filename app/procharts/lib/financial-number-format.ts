@@ -1,0 +1,85 @@
+/**
+ * TradingView's figure conventions, shared by the widget bar (watchlist rows, asset details,
+ * data window) and the Financials view: compact magnitudes with a narrow no-break space
+ * ("88.33 M"), U+2212 for minus, and an em dash for a missing value.
+ *
+ * The two surfaces differ only in how a figure under 1,000 prints. The widget bar trims it
+ * ("12.5", "0"); a statement cell keeps two decimals ("0.00", "990.00 K", "0.69"), because a
+ * column of reported figures reads as one precision. Pure functions, no locale beyond en-US.
+ */
+
+/** U+202F, the gap between a figure and its magnitude suffix. */
+export const NARROW_NO_BREAK_SPACE = ' ';
+
+/** U+2212. A hyphen-minus is narrower than a digit and misaligns a tabular column. */
+export const MINUS_SIGN = '−';
+
+/** What a cell prints when it has no value. Zero is a reported figure and prints as one. */
+export const NO_VALUE = '—';
+
+const COMPACT_SCALES: ReadonlyArray<readonly [number, string]> = [
+  [1e12, 'T'],
+  [1e9, 'B'],
+  [1e6, 'M'],
+  [1e3, 'K'],
+];
+
+const isFiniteNumber = (value: number | null | undefined): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+const formatFixed = (value: number, fractionDigits: number) =>
+  value.toLocaleString('en-US', {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+
+export interface CompactFigureOptions {
+  /**
+   * Print a figure under 1,000 with exactly two decimals ("0.00", "12.50") instead of trimming
+   * it to at most two ("0", "12.5"). Statement tables set it; the widget bar does not.
+   */
+  fixedSmallFigures?: boolean;
+}
+
+/**
+ * A compact figure: "189.90 M", "−375.00 K", "1.25 T". Missing or non-finite values print
+ * {@link NO_VALUE}.
+ */
+export const formatCompactFigure = (
+  value: number | null | undefined,
+  options: CompactFigureOptions = {},
+): string => {
+  if (!isFiniteNumber(value)) return NO_VALUE;
+  const magnitude = Math.abs(value);
+  const sign = value < 0 ? MINUS_SIGN : '';
+  for (const [threshold, suffix] of COMPACT_SCALES) {
+    if (magnitude >= threshold) {
+      return `${sign}${(magnitude / threshold).toFixed(2)}${NARROW_NO_BREAK_SPACE}${suffix}`;
+    }
+  }
+  if (!options.fixedSmallFigures) {
+    return `${sign}${magnitude.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  }
+  const small = formatFixed(magnitude, 2);
+  // A statement figure that rounds to zero carries no sign: "−0.00" claims a direction the
+  // printed digits cannot show.
+  return small === '0.00' ? small : `${sign}${small}`;
+};
+
+/** A per-share figure: two decimals with thousands separators ("0.69", "−4.50", "1,250.36"). */
+export const formatPerShareFigure = (value: number | null | undefined): string => {
+  if (!isFiniteNumber(value)) return NO_VALUE;
+  const digits = formatFixed(Math.abs(value), 2);
+  return value < 0 && digits !== '0.00' ? `${MINUS_SIGN}${digits}` : digits;
+};
+
+/**
+ * A signed change in percent, two decimals with thousands separators: "+45.58%", "−2,977.77%".
+ * A change that rounds to 0.00% prints unsigned, as TradingView prints it.
+ */
+export const formatSignedPercent = (value: number | null | undefined): string => {
+  if (!isFiniteNumber(value)) return NO_VALUE;
+  const digits = formatFixed(Math.abs(value), 2);
+  if (digits === '0.00') return '0.00%';
+  return `${value < 0 ? MINUS_SIGN : '+'}${digits}%`;
+};
