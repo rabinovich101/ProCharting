@@ -109,6 +109,34 @@ allow-list above, `/token` rate limiting on `CF-Connecting-IP` (trusted only beh
 Caddy, app proxy and Kong, so Kong/Auth must have no public bypass). CAPTCHA needs real provider
 keys before launch.
 
+## Bearer-token routes
+
+The session lives in `localStorage`, so a route that needs an account takes
+`Authorization: Bearer <access token>`, not a cookie. `lib/account-bearer-auth.ts` holds the shared
+check:
+
+- `readBearerToken` reads the header.
+- `verifyAccountBearerToken` asks GoTrue (`supabase.auth.getUser`) and sends the route's name as
+  `X-Client-Info`. It gives up after 5 s, or when the caller disconnects.
+- It answers with one of four outcomes:
+  - `authenticated`, with the user id;
+  - `unauthenticated`: GoTrue rejected the token;
+  - `unconfigured`: no Supabase URL or publishable key;
+  - `unavailable`: GoTrue did not answer, or answered with a server error.
+- It builds no response, so each route words its own 401 and 503.
+- It has no `server-only` or `@/` imports, because the backtester tests load it under plain Node.
+
+Its users:
+
+- `/api/backtester/runs`, through `lib/backtester-auth.ts`, which keeps the backtester's messages
+  and headers;
+- mobile telemetry in `/api/telemetry`, also through `verifyBacktesterToken`;
+- `/api/financials` (`lib/financials-service.ts`). It answers 401 for a missing or rejected token
+  and 503 when auth is unconfigured or down. Financials are for signed-in accounts only
+  ([financials.md](financials.md#app-route)).
+
+`/api/user-tracking` keeps its own header parsing.
+
 ## Owner admin panel (`/admin`)
 
 Separate from Supabase accounts: `/admin/login` sets a signed HTTP-only cookie scoped to `/admin`.

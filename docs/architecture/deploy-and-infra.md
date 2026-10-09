@@ -243,6 +243,31 @@ loopback value means a host Redis and becomes `host.docker.internal`.
 login, backtester admission, scanner export) defaults to `cf-connecting-ip`: cloudflared is Caddy's
 only client and the header is edge-sanitised, so Caddy must never set or rewrite it.
 
+**Scanner env.** The scanner gets only the variables `services/scanner/docker-compose.yml` names.
+The deploy sources `app.env` with `set -a` before it runs compose. Compose interpolates each
+`${NAME:-default}` from that shell, and a shell value wins over the Supabase runtime `--env-file`.
+So a scanner setting in `app.env` reaches the scanner, while the rest of `app.env` does not.
+
+- **`SCANNER_FINANCIALS_WORKER_ENABLED`** defaults to `1` in the compose file, although the
+  service's own default is off. A deploy with this compose file therefore starts the financials
+  worker. It prewarms the 500 largest stocks at one batch of 10 a minute
+  ([financials.md](financials.md#worker)); `SCANNER_FINANCIALS_PREWARM_COUNT=0` in `app.env` turns
+  prewarming off.
+- **`SEC_EDGAR_USER_AGENT`** must be in `app.env` (a contact, for example
+  `ProCharting ops@example.com`) before such a deploy. Without it:
+  - the worker refreshes TradingView financials only;
+  - its heartbeat reads `sec-disabled`;
+  - filers' statements fall back to TradingView history.
+
+  Adding it later needs no cleanup: the CIKs of companies refreshed meanwhile were never looked
+  up, so after the next deploy the views and the worker's triggers look them up and fetch the SEC
+  statements.
+
+  The app reads the same variable for `/api/stocks/events`.
+- **A changed scanner value in `app.env`** takes effect at the next deploy, even one that keeps the
+  same image (an `image_tag` dispatch). The value changes the compose config hash, so the deploy
+  recreates the scanner instead of reusing it. Until then the running scanner keeps the old value.
+
 **Redis is one instance for both slots, and it fails closed.**
 
 - **Definition.** `infra/redis/docker-compose.yml` mirrors the Kubernetes Redis (the same image
@@ -253,6 +278,7 @@ only client and the header is edge-sanitised, so Caddy must never set or rewrite
 - **Fail closed.** With `REDIS_URL` set, an unreachable Redis makes every distributed-admission
   user answer 503:
   - stock stream and stock events;
+  - financials;
   - backtester runs and ProScript screens;
   - scanner export;
   - MCP;
@@ -395,6 +421,13 @@ What this means in practice:
   2026-10-01, 10-03 and 10-05 reboots, and older scanner logs are not retained.
 - `deploy-vm.yml` has no docs-only filter, so any merge to `main` deploys. Do not merge or deploy
   between 08:00 and about 09:30 local.
+- The scanner's financials worker keeps a quiet window from 07:55 to 08:50 local
+  (`services/scanner/src/quiet-window.ts`, computed in Asia/Jerusalem so it follows daylight saving
+  time).
+  - It makes no SEC or TradingView call in that window, so no pass is killed mid-write at 08:00 or
+    competes with the disk recovery.
+  - Its heartbeat keeps beating once a minute, so neither `/financials` nor the data-quality audit
+    reads the window as a dead worker ([financials.md](financials.md#quiet-window)).
 - The Postgres SIGKILL is the 10 s Compose stop timeout described in
   [postgres-wal-storage.md](../runbooks/postgres-wal-storage.md). Clean shutdowns (2026-10-04 and
   2026-10-05) skip crash recovery. On 2026-10-01 recovery took about 8 minutes.
@@ -419,6 +452,12 @@ Tests: `scripts/tests/kubernetes-manifests.test.sh`, `scripts/validate-kubernete
   fails closed, backtester and scanner-export admission uses shared Redis leases (never
   replica-local), and scanner export aborts at nine minutes, inside its ten-minute lease. Use
   managed HA Redis, not a PVC, to survive a Redis restart.
+- Scanner worker flags: the API ConfigMap sets every one to `0`, the classification and financials
+  flags included; the worker ConfigMap sets them to `1`.
+  - Nothing in the manifests supplies `SEC_EDGAR_USER_AGENT`, so the cluster's financials worker
+    would refresh TradingView history only. Its heartbeat would read `sec-disabled`, and SEC
+    filers' statements would come from TradingView.
+  - A cutover needs a contact User-Agent in the worker's environment first.
 - APIs may use the transaction pooler; the scanner worker's database URL must be direct or
   session-mode, since its advisory lock, heartbeat and unlock share one backend session.
   data-quality also holds a session advisory lock but reads the shared `procharting-database`

@@ -149,6 +149,20 @@ and configured scanner cadence. Backtest progress honors poll/lease cadence; que
 least ten minutes. Host memory/disk usage degrades at 90%; five-minute load degrades above 1.5 per
 CPU. Disk coverage is the archive volume filesystem, not every mounted disk.
 
+The scanner's financials worker reaches these checks only through data-quality:
+
+- **The audit.** `financials_worker_stale` (`services/data-quality/src/scanner-audit.ts`) reads
+  `financials_worker_heartbeat`. It opens an issue when the last beat is more than 10 minutes old.
+  The open issue degrades the `quality-issues` check like any other.
+- **Silent cases.** The audit is silent when the heartbeat row is missing (the worker was never
+  enabled) or the table is missing (migration 044 not applied).
+- **A missing migration.** Neither the collector nor the scanner's `/health` reads the financials
+  tables. A missing migration shows only as `financials worker iteration failed` in the scanner
+  log.
+- **No automatic repair.** The issue's `repair` detail, `financials_worker_restart`, names the
+  operator's action. Data-quality does not restart the worker
+  ([financials.md](financials.md#operations)).
+
 Three distinct bad observations open an incident; two healthy observations resolve it.
 Unconfigured checks cannot recover an open incident. Recurrence creates a new episode; up to
 200 episodes persist for 30 days. Viewer refreshes do not advance incident counters. The page

@@ -40,6 +40,8 @@ const fixture = (rows: Array<Record<string, unknown>>) => {
     queued: new Set<string>(),
     fundamentals: { total: 2, stale: 0, newest: '2026-01-01T00:00:00Z' },
     queueStatements: [] as string[],
+    /** `null`: migration 044 not applied. An empty array: the worker never beat. */
+    financialsHeartbeat: null as Array<Record<string, unknown>> | null,
   };
   const db: ScannerAuditDb = {
     async query(sql, params = []) {
@@ -70,6 +72,12 @@ const fixture = (rows: Array<Record<string, unknown>>) => {
         return { rows: [], rowCount: added };
       }
       if (sql.includes('from public.scanner_fundamentals')) return { rows: [state.fundamentals] };
+      if (sql.includes("to_regclass('public.financials_worker_heartbeat')")) {
+        return { rows: [{ present: state.financialsHeartbeat !== null }] };
+      }
+      if (sql.includes('from public.financials_worker_heartbeat')) {
+        return { rows: state.financialsHeartbeat ?? [] };
+      }
       throw new Error(`Unexpected query: ${sql}`);
     },
   };
@@ -155,6 +163,33 @@ test('unreadable registry geometry and stale fundamentals remain explicit issues
   );
   assert.ok(result.issues.some((issue) => issue.kind === 'scanner_fundamentals_stale'));
   assert.equal(result.queued, 0, 'unreadable geometry cannot be repaired by recomputing it');
+});
+
+test('a financials heartbeat older than 10 minutes is an issue; no heartbeat is silent', async () => {
+  const { db, state } = fixture([snapshot('AAPL')]);
+  const financialsIssues = async () =>
+    (await auditScannerReadiness(db, { intervals: ['1d'] })).issues.filter(
+      (issue) => issue.kind === 'financials_worker_stale',
+    );
+  assert.deepEqual(await financialsIssues(), [], 'migration 044 not applied');
+  state.financialsHeartbeat = [];
+  assert.deepEqual(await financialsIssues(), [], 'the worker was never enabled');
+  // A healthy worker with nothing due beats every 15 s and writes no runs.
+  state.financialsHeartbeat = [{ beat_at: '2026-10-09T08:50:00Z', state: 'idle', age_ms: 15_000 }];
+  assert.deepEqual(await financialsIssues(), []);
+  state.financialsHeartbeat = [
+    { beat_at: '2026-10-09T08:30:00Z', state: 'working', age_ms: 1_200_000 },
+  ];
+  const [stale] = await financialsIssues();
+  assert.equal(stale?.key, 'scanner:financials-worker');
+  assert.equal(stale?.venue, 'stocks');
+  assert.deepEqual(stale?.details, {
+    beatAt: '2026-10-09T08:30:00Z',
+    state: 'working',
+    ageMs: 1_200_000,
+    repair: 'financials_worker_restart',
+    count: 1,
+  });
 });
 
 test('known-empty candle series do not create an impossible snapshot repair loop', async () => {

@@ -306,5 +306,39 @@ export const auditScannerReadiness = async (
       },
     });
   }
+  const financialsWorker = await readFinancialsWorkerStaleness(db);
+  if (financialsWorker !== null) {
+    recordIssue({
+      key: 'scanner:financials-worker',
+      kind: 'financials_worker_stale',
+      venue: 'stocks',
+      details: { ...financialsWorker, repair: 'financials_worker_restart' },
+    });
+  }
   return { checked, queued, issues: [...issues.values()], complete: recentOnlySecs === null };
+};
+
+/** The financials worker beats every loop, idle or not, and at least once a minute while asleep. */
+const FINANCIALS_HEARTBEAT_STALE_MS = 10 * 60_000;
+
+/**
+ * The financials worker's last heartbeat when it is older than 10 minutes, else `null`. Liveness
+ * is read from the heartbeat, not from `financials_runs`: a healthy worker with nothing due
+ * writes no runs. No table (migration 044 not applied) or no row (the worker was never enabled)
+ * is silent.
+ */
+const readFinancialsWorkerStaleness = async (
+  db: ScannerAuditDb,
+): Promise<{ beatAt: unknown; state: unknown; ageMs: number } | null> => {
+  const table = await db.query(
+    "select to_regclass('public.financials_worker_heartbeat') is not null as present",
+  );
+  if (table.rows[0]?.present !== true) return null;
+  const heartbeat = await db.query(
+    `select beat_at, state, extract(epoch from (clock_timestamp() - beat_at)) * 1000 as age_ms
+       from public.financials_worker_heartbeat where id = 1`,
+  );
+  const row = heartbeat.rows[0];
+  if (!row || Number(row.age_ms) <= FINANCIALS_HEARTBEAT_STALE_MS) return null;
+  return { beatAt: row.beat_at, state: row.state, ageMs: Math.round(Number(row.age_ms)) };
 };

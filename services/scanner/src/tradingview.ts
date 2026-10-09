@@ -1,3 +1,4 @@
+import { FINANCIALS_HISTORY_COLUMNS } from '../../../packages/scanner-core/src/financials/tradingview-fields.ts';
 import { isScannerIndexId } from '../../../packages/scanner-core/src/index.ts';
 
 import {
@@ -10,10 +11,13 @@ import {
 /**
  * The one place in the codebase that talks to TradingView.
  *
- * It runs in a background worker on a fixed cadence, never on a user request. Everything it fetches
- * is a fundamental, classification or fund NAV field -- figures that cannot be derived from OHLC,
- * which is why they still have an external source while every price, volume and technical value
- * now comes from the local candle lake.
+ * It is called only from leader-only background workers, never on a user request. The fundamentals,
+ * directory and classification workers run on a fixed cadence. The financials worker is demand
+ * driven: it fetches statement history for the symbols users open (plus a prewarm list), batched
+ * and paced, and a page view only reads what that worker stored. Everything fetched here is a
+ * fundamental, classification, fund NAV or statement field -- figures that cannot be derived from
+ * OHLC, which is why they still have an external source while every price, volume and technical
+ * value now comes from the local candle lake.
  */
 const SCAN_URL = 'https://scanner.tradingview.com/america/scan';
 
@@ -493,6 +497,95 @@ export const fetchSymbolClassification = async (
       throw new Error(`The symbol classification provider returned HTTP ${response.status}.`);
     }
     return normalizeSymbolClassificationPayload((await response.json()));
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+/** Tickers per financials POST. The worker claims small batches; this caps a caller's mistake. */
+export const FINANCIALS_HISTORY_TICKER_LIMIT = 50;
+
+export interface FinancialsHistoryFetchOptions {
+  timeoutMs: number;
+  /** Aborts the request with the caller, e.g. when the worker loses leadership. */
+  signal?: AbortSignal;
+  /** Injected in tests. */
+  fetch?: typeof fetch;
+}
+
+/** TradingView refused or failed a financials request with an HTTP error. */
+export class TradingViewRequestError extends Error {
+  readonly status: number;
+  /** The raw `Retry-After` header, or `null` when the answer had none. */
+  readonly retryAfter: string | null;
+
+  constructor(message: string, status: number, retryAfter: string | null) {
+    super(message);
+    this.name = 'TradingViewRequestError';
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+const readFinancialsHistoryRows = (payload: unknown): Map<string, unknown[]> => {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw new Error('The financials history provider returned an unexpected payload.');
+  }
+  const rows = new Map<string, unknown[]>();
+  for (const entry of payload.data) {
+    if (!isRecord(entry) || typeof entry.s !== 'string' || !Array.isArray(entry.d)) continue;
+    // A row of another length would put every value under the wrong column.
+    if (entry.d.length !== FINANCIALS_HISTORY_COLUMNS.length) continue;
+    rows.set(entry.s, entry.d);
+  }
+  return rows;
+};
+
+/**
+ * One POST for up to 50 `EXCHANGE:SYMBOL` tickers. Rows come back keyed by the ticker TradingView
+ * returns, values in `FINANCIALS_HISTORY_COLUMNS` order. A ticker the scanner does not know is left
+ * out of its answer, so it is absent here too: that means "no data", not a failure, and an answer
+ * with no rows at all is valid.
+ *
+ * @throws on more than 50 tickers, a non-200 answer (`TradingViewRequestError`), a payload
+ * without a `data` array, a timeout or the caller's abort.
+ */
+export const fetchFinancialsHistory = async (
+  tickers: string[],
+  options: FinancialsHistoryFetchOptions,
+): Promise<Map<string, unknown[]>> => {
+  if (tickers.length > FINANCIALS_HISTORY_TICKER_LIMIT) {
+    throw new Error(
+      `At most ${FINANCIALS_HISTORY_TICKER_LIMIT} tickers per financials request, got ${tickers.length}.`,
+    );
+  }
+  // The scanner reads an empty ticker list as "every symbol", which is how fetchFundamentals pulls
+  // the whole market. Here it would be a 13,000-row download nobody asked for.
+  if (tickers.length === 0) return new Map();
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs);
+  const signal = options.signal
+    ? AbortSignal.any([controller.signal, options.signal])
+    : controller.signal;
+  try {
+    const response = await (options.fetch ?? fetch)(SCAN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        symbols: { tickers, query: { types: [] } },
+        columns: FINANCIALS_HISTORY_COLUMNS,
+      }),
+      signal,
+    });
+    if (!response.ok) {
+      throw new TradingViewRequestError(
+        `The financials history provider returned HTTP ${response.status}.`,
+        response.status,
+        response.headers.get('retry-after'),
+      );
+    }
+    return readFinancialsHistoryRows(await response.json());
   } finally {
     clearTimeout(timeout);
   }

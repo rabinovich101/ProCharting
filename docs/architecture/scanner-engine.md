@@ -1,23 +1,26 @@
 # Scanner engine (services/scanner)
 
 How the scanner service stores its snapshot, answers scans, refreshes fundamentals and hands over
-worker leadership. Per-field filter semantics live in [scanner-fields.md](scanner-fields.md).
+worker leadership. Per-field filter semantics live in [scanner-fields.md](scanner-fields.md); the
+financials worker and `/financials` live in [financials.md](financials.md).
 
 ## Service and schema
 
 A Dockerized Node 22 service (`node:http` and `pg` only; `tsc` for Docker,
 `node --experimental-strip-types` for dev and tests) on the Supabase Postgres the lake writes to.
-No user request waits on a third party; TradingView is called only from leader-only workers
-(fundamentals every 60 s, symbol directory every 6 h, classification every 48 h).
+No user request waits on a third party. TradingView is called only from leader-only workers:
+fundamentals every 60 s, symbol directory every 6 h, classification every 48 h, and the financials
+worker on demand. The financials worker is also the only caller of SEC.
 
 - Migrations (`infra/supabase/migrations/`, RLS on, `service_role` only): `019` `scanner_metrics`
   (one row per `(venue, symbol, interval)` at the latest settled candle); `020`/`039`
   `scanner_fundamentals` and its runs; `021` `scanner_refresh_queue` (triggers on `market_candles`);
   registries `scanner_trendline_settings` (031/032), `scanner_proscript_signals` (035),
-  `scanner_volume_zone_settings` (036).
+  `scanner_volume_zone_settings` (036); `044` the `financials_*` tables.
 - Endpoints (`server.ts`): dependency-free `/live`, `/health` (schema and leadership),
-  `/coverage?venue=`, `POST /scan`, `/symbols`, `/symbols/classification`. The browser service keeps
-  cancelled or malformed responses out of React row updates; malformed ones show a retryable error.
+  `/coverage?venue=`, `POST /scan`, `/symbols`, `/symbols/classification`, `/financials?symbol=`.
+  The browser service keeps cancelled or malformed responses out of React row updates; malformed
+  ones show a retryable error.
 
 ## Database pools and worker leadership
 
@@ -32,8 +35,8 @@ No user request waits on a third party; TradingView is called only from leader-o
 - Background queries enter a FIFO before reaching pg-pool. Its capacity is the background pool
   maximum minus the one connection reserved for leadership. Waiting for a query permit does not
   start pg-pool's ten-second acquisition timer; dispatched queries retain that connection timeout.
-  Snapshot, fundamentals, directory and classification queries share this admission path. HTTP
-  keeps its separate pool and the advisory-lock client keeps its reserved connection.
+  Snapshot, fundamentals, directory, classification and financials queries share this admission
+  path. HTTP keeps its separate pool and the advisory-lock client keeps its reserved connection.
 - Slow history reads previously occupied the three available background slots while four snapshot
   units each submitted several queries. Pending queries hit the acquisition timeout, even though
   the database was connected. The FIFO bounds dispatch instead of increasing connection counts
@@ -383,6 +386,27 @@ Performance / Returns kind ([chart-widget-bar.md](chart-widget-bar.md#asset-deta
 - `GET /symbols?q=&limit=` (relevance tiers in SQL, by market cap) and
   `GET /symbols/classification?symbols=` (primary-key probes; every listed symbol returned,
   classified or not) sit outside `/scan` admission.
+
+## Financials
+
+The full design is in [financials.md](financials.md). What it means for this service:
+
+- **Worker.** `FinancialsWorker` is leader-only and opt-in: `SCANNER_FINANCIALS_WORKER_ENABLED=1`.
+  This is the only worker flag that defaults off. `index.ts` counts it in `workersEnabled`, so a
+  process with only this flag on still takes the worker pool split and competes for leadership.
+- **Background pool.** Its queries run one at a time on the background pool, through the FIFO
+  above; it leases no client, so none of its writes can bypass that admission. It parses one SEC
+  companyfacts body at a time and yields between symbols, so the leadership heartbeat keeps
+  running.
+- **`GET /financials`.**
+  - It sits outside `/scan` admission, like `/symbols`.
+  - It holds one API-pool connection for the whole request: a transaction of a few primary-key
+    reads, plus at most one registry write, with `set local statement_timeout = 5000`. On a worker
+    replica that is one of the two request connections.
+  - When the client leaves, its reads stop.
+  - `jsonText` sends the stored documents spliced in as text.
+- **Health.** `/health` does not read the financials tables. The worker's liveness is
+  `financials_worker_heartbeat`, which the data-quality audit `financials_worker_stale` reads.
 
 ## Freshness and storage
 

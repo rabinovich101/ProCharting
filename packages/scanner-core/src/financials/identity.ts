@@ -1,7 +1,7 @@
 /**
- * One stock, four spellings. The chart key (`STOCK:BRK-B` or a bare `BRK.B`), the symbol directory's
- * dot form (`BRK.B`, the key every financials table uses), SEC's dash form (`BRK-B`) and
- * TradingView's `EXCHANGE:SYMBOL`. Pure functions, shared by the scanner and the app.
+ * One stock, four spellings. The chart key (`STOCK:BRK-B`), the symbol directory's dot form
+ * (`BRK.B`, the key every financials table uses), SEC's dash form (`BRK-B`) and TradingView's
+ * `EXCHANGE:SYMBOL`. Pure functions, shared by the scanner and the app.
  */
 
 const STOCK_PREFIX = 'STOCK:';
@@ -9,8 +9,10 @@ const DASH_CLASS_SHARE = /^([A-Z]{1,5})-([A-Z])$/;
 const DIRECTORY_SYMBOL = /^[A-Z0-9]{1,6}(?:\.[A-Z0-9]{1,3})?$/;
 
 /**
- * The directory key for a chart key, or `null` when it cannot be a listed stock. A dash class share
- * (`BRK-B`, Yahoo's spelling) becomes the directory's dot form; a bare dash elsewhere is rejected.
+ * The directory key for a chart key or a directory key, or `null` when it cannot be a listed stock.
+ * A dash class share (`BRK-B`, Yahoo's spelling) becomes the directory's dot form; a bare dash
+ * elsewhere is rejected. It does not decide the venue: the app accepts only `STOCK:` chart keys,
+ * because a bare key is another venue's (`AAPL` reads as Binance spot).
  */
 export const toFinancialsSymbol = (chartKey: string): string | null => {
   const trimmed = chartKey.trim().toUpperCase();
@@ -32,7 +34,7 @@ export const toTradingViewTicker = (exchange: string, symbol: string): string =>
  * which mirrors TradingView's own `isEtf(type, typespecs)`.
  */
 export const isFundListing = (type: string, typespecs: readonly string[]): boolean => {
-  const has = (spec: string) => typespecs.includes(spec);
+  const has = (spec: string): boolean => typespecs.includes(spec);
   return (
     (type === 'fund' && (has('etf') || has('mutual'))) ||
     (type === 'stock' && has('fund') && has('etf')) ||

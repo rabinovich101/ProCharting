@@ -51,6 +51,8 @@ configMapGenerator:
       - SCANNER_SNAPSHOT_WORKER_ENABLED=0
       - SCANNER_FUNDAMENTALS_WORKER_ENABLED=0
       - SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED=0
+      - SCANNER_SYMBOL_CLASSIFICATION_WORKER_ENABLED=0
+      - SCANNER_FINANCIALS_WORKER_ENABLED=0
   - name: procharting-scanner-worker-config
     literals:
       - SCANNER_SNAPSHOT_WORKER_ENABLED=1
@@ -59,6 +61,10 @@ configMapGenerator:
       - SCANNER_SNAPSHOT_CPU_WORKERS=1
       - SCANNER_FUNDAMENTALS_WORKER_ENABLED=1
       - SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED=1
+      - SCANNER_SYMBOL_CLASSIFICATION_WORKER_ENABLED=1
+      # SEC statements also need SEC_EDGAR_USER_AGENT (a contact email or URL); without it
+      # the worker refreshes TradingView financials only.
+      - SCANNER_FINANCIALS_WORKER_ENABLED=1
       - SCANNER_LEADER_HEARTBEAT_INTERVAL_MS=5000
       - SCANNER_LEADER_HEARTBEAT_TIMEOUT_MS=3000
       # Keep active provider calls inside the graceful-shutdown deadline so
