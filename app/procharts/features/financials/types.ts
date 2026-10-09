@@ -20,7 +20,8 @@ export type FinancialsTabId =
   | 'statistics'
   | 'dividends'
   | 'earnings'
-  | 'segments';
+  | 'segments'
+  | 'holdings';
 
 export interface FinancialsTabDefinition {
   id: FinancialsTabId;
@@ -40,6 +41,17 @@ export const FINANCIALS_TABS: readonly FinancialsTabDefinition[] = [
 ];
 
 export const DEFAULT_FINANCIALS_TAB: FinancialsTabId = 'statements';
+
+/**
+ * The fund Profile view's tabs (financials-profile.html). Neither is built before Phase 6; the
+ * header and tabs are real and each body is the muted unavailable line.
+ */
+export const PROFILE_TABS: readonly FinancialsTabDefinition[] = [
+  { id: 'overview', label: 'Overview', built: false },
+  { id: 'holdings', label: 'Holdings', built: false },
+];
+
+export const DEFAULT_PROFILE_TAB: FinancialsTabId = 'overview';
 
 /**
  * What the details header's Metrics menu offers for a symbol: Financials for stocks and
@@ -173,7 +185,11 @@ export interface StatementViewModelInput {
 // Component props
 // ---------------------------------------------------------------------------------------------
 
-/** `components/statements-tab.tsx`. */
+/**
+ * `components/statements-tab.tsx`. Rendered only when `response.statementSource` is set; the
+ * view shows `StatementsSkeleton` (`components/statements-skeleton.tsx`, no props) while the
+ * statements are pending.
+ */
 export interface StatementsTabProps {
   response: FinancialsReady;
   isDepositaryReceipt: boolean;
@@ -193,6 +209,8 @@ export interface FinancialsHeaderProps {
 
 /** `components/financials-view.tsx`, mounted by ChartStage over grid columns 1-2. */
 export interface FinancialsViewProps {
+  /** Financials for a company, Profile for a fund: the tabs, and whether the body loads data. */
+  kind: MetricsEntry;
   /** The active pane's chart key. A change retargets the view (search, watchlist click). */
   chartSymbol: string;
   /** Ticker as the widget bar prints it, for the status lines ("Preparing … for AAOI"). */
