@@ -3219,3 +3219,94 @@ User-owned prerequisites:
   - the hover grammar of the fund AUM chart (column band in `-charts`, crosshair in `-profile`;
     no TradingView capture);
   - `scanner_fundamentals.values` size on production.
+
+# Financials Phase 1: data foundation (2026-10-09)
+
+The data path, with no UI yet. SEC companyfacts and TradingView history feed a leader-only scanner
+worker, which writes migration 044's tables. Scanner `GET /financials` serves them, and the app's
+`GET /api/financials` puts a Bearer session, per-user admission and a Redis cache in front.
+
+Decisions the user made on 2026-10-09, after Phase 0 (#613):
+- TradingView quote websocket: **yes**, in the leader-only worker. It is built in Phase 4 and
+  Phase 6, which use it.
+- Dividend payout history falls back to **Yahoo** events (ex-date and amount) when the websocket is
+  unavailable.
+- Entry point: the details-header grid button becomes **Metrics**, as on TradingView, replacing
+  that button's Advanced view action.
+- `SEC_EDGAR_USER_AGENT` is set in `/etc/procharts/app.env` on the VM, with a contact address. The
+  backup is `app.env.bak-20261009`.
+
+Shared contracts, written first by the orchestrator:
+- `packages/scanner-core/src/financials/document.ts`;
+- `packages/scanner-core/src/financials/identity.ts`;
+- `app/procharts/types/financials.ts`.
+
+## Checklist — sec-normalizer agent (Stage A)
+
+- [ ] `concept-map.ts`, `period-derivation.ts` and `normalize-company-facts.ts` in
+  `packages/scanner-core/src/financials/`:
+  - forms 10-K/10-Q only;
+  - periods keyed by (start, end), with the latest filing winning;
+  - fiscal calendars, including 52/53-week years;
+  - Q4 = FY − 9M, cash flow by YTD differencing, EPS never derived;
+  - TTM;
+  - the TradingView row set for income, balance and cash flow.
+- [ ] Trimmed real fixtures and tests: AAOI, AAPL, MSFT, JPM, BRK, an amendment, TSM returning
+  null.
+
+## Checklist — tradingview-history agent (Stage B)
+
+- [ ] `tradingview-fields.ts`, `normalize-tradingview-history.ts`, and `fetchFinancialsHistory` in
+  `services/scanner/src/tradingview.ts` (one POST, at most 50 tickers).
+- [ ] Fixtures and tests: AAOI, AAPL, BRK.B, TSM, SPY; quarter labels; ordering; the stub-fetch
+  cases.
+
+## Checklist — scanner-store agent (Stage C1)
+
+- [ ] Migration 044 and its `.test.sql`: symbols, filers, documents, runs and a heartbeat table.
+- [ ] `financials-db.ts` with its Postgres suite (claims, generation-matched completion, hash
+  writes, the view stamp, prune).
+- [ ] `sec-edgar.ts`: rate gate, circuit, User-Agent check, ticker map, multi-class detection.
+- [ ] `quiet-window.ts`, tested across both DST changes.
+- [ ] `sec-identity.ts`, extracted from `stock-events.ts` and re-exported there.
+
+## Checklist — app-route agent (Stage D)
+
+- [ ] `lib/account-bearer-auth.ts`, with `backtester-auth.ts` delegating to it.
+- [ ] `lib/financials-service.ts` and `app/api/financials/route.ts`:
+  - Bearer check;
+  - per-user admission;
+  - L1 then Redis, with stale copies kept 7 days;
+  - ETag;
+  - `Cache-Control: private, no-store`.
+- [ ] `FINANCIALS_ENDPOINT`, `tests/financials-route.test.mts` and `test:financials-route`.
+
+## Checklist — scanner-worker agent (Stage C2)
+
+- [ ] `financials-refresh.ts` and `financials-worker.ts`:
+  - claims, identity, the TradingView batch and SEC per CIK;
+  - hash writes and backoff;
+  - the heartbeat, the quiet window and paced prewarm;
+  - the enqueue triggers and the CIK-aware prune.
+- [ ] `server.ts` `GET /financials`: ready, pending, unavailable, and 503 on a stale heartbeat.
+- [ ] Config and `index.ts` wiring for the opt-in flag. Compose and both k8s configmaps carry the
+  financials and classification flags and the UA, and the deploy env reaches the scanner.
+- [ ] data-quality `financials_worker_stale`, read from the heartbeat.
+
+## Checklist — integration agent (Stage E)
+
+- [ ] `ci.yml`: the scanner financials database, `test:financials-route` in admin-security, and the
+  path filters.
+- [ ] All suites, both `tsc` runs, the scanner build and the Docker image.
+- [ ] Live end-to-end run on a throwaway Postgres: AAOI, AAPL, BRK.A/B, GOOGL/GOOG, TSM, SPY.
+- [ ] Cross-sector check of about 20 tickers against TradingView's `*_fy_h`.
+
+## Checklist — docs agent (Stage F)
+
+- [ ] `docs/architecture/financials.md`, the `ARCHITECTURE.md` rows, `scanner-engine.md`,
+  `deploy-and-infra.md`, `accounts-and-auth.md`, `observability.md` and both READMEs.
+
+## Checklist — orchestrator
+
+- [ ] An adversarial review across correctness, database and concurrency, and security, then fixes.
+- [ ] Commit, PR. The merge is the user's; merging turns ingestion on in production.
