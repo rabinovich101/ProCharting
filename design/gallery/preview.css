@@ -5895,3 +5895,1154 @@ a.pc-health-control {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ============================================================================
+ * Financials view (design/DESIGN.md § Financials view)
+ * ----------------------------------------------------------------------------
+ * The page the symbol-details Metrics menu opens over the chart canvas. Geometry
+ * is TradingView's, measured at 1916×1038 on 2026-10-09; colour comes from the
+ * --fin-* alias layer and the --viz-* data palette in tokens.css only.
+ * A data mark takes its series colour through a local custom property:
+ *   style="--s: var(--viz-series-3)"  →  .pc-fin-mark { fill: var(--s) }
+ * so one class serves every series and no hex ever reaches the markup.
+ * ========================================================================== */
+
+/* ---------- frame ---------- */
+.pc-fin-frame {
+  /* A surface with its own palette re-points the skeleton pair locally (§ States). */
+  --skeleton-base: var(--fin-fill);
+  --skeleton-sheen: var(--fin-fill-hover);
+  background: var(--fin-bg);
+  color: var(--fin-ink);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-ui);
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+/* Figures are tabular on the VALUE only: Rubik's tnum set also swaps in tabular
+   parentheses, which on a label like "Dividend yield (indicated)" read as
+   full-width brackets (the symbol-details rule, § Symbol details widget). */
+.pc-fin-fact-value, .pc-fin-table .num, .pc-fin-yoy, .pc-fin-side-row > .value,
+.pc-fin-tooltip > .value, .pc-fin-chart text, .pc-fin-period .name, .pc-fin-period .date {
+  font-variant-numeric: tabular-nums;
+}
+.pc-fin-spacer { flex: 1 1 auto; }
+
+/* ---------- header: logo · title • kind ······ Back to chart ---------- */
+.pc-fin-header {
+  align-items: center;
+  display: flex;
+  flex: none;
+  min-height: 56px;
+  padding: 15px 40px 7px;
+}
+.pc-fin-logo {
+  align-items: center;
+  background: var(--fin-fill);
+  border-radius: var(--radius-circle);
+  color: var(--fin-ink-muted);
+  display: inline-flex;
+  flex: none;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  height: 20px;
+  justify-content: center;
+  margin-right: 8px;
+  overflow: hidden;
+  width: 20px;
+}
+.pc-fin-title {
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-fin-title-kind { color: var(--fin-ink-muted); margin-left: 4px; }
+.pc-fin-back {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: inherit;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  gap: 4px;
+  height: 34px;
+  line-height: var(--type-body-strong-leading);
+  margin-right: -8px;
+  padding: 0 11px 0 7px;
+}
+.pc-fin-back svg { display: block; height: 28px; width: 28px; }
+.pc-fin-back:hover, .pc-fin-back.is-hover { background: var(--fin-fill); }
+.pc-fin-back:focus-visible, .pc-fin-back.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+/* Narrow analysis area (< ~1000px viewport): the label goes, the icon stays. */
+.pc-fin-back.is-compact { padding: 0 3px; }
+.pc-fin-back.is-compact .pc-fin-back-label { display: none; }
+
+/* ---------- tab bar: search │ pills ······ share ---------- */
+.pc-fin-tabbar {
+  align-items: center;
+  display: flex;
+  flex: none;
+  height: 34px;
+  margin: 9px 0;
+  padding: 0 40px;
+}
+.pc-fin-round-btn,
+.pc-fin-icon-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  height: 34px;
+  justify-content: center;
+  padding: 0;
+  width: 34px;
+}
+.pc-fin-round-btn { background: var(--fin-bg); border-color: var(--fin-rule-strong); border-radius: var(--radius-circle); }
+.pc-fin-icon-btn { border-radius: var(--radius-md); }
+.pc-fin-round-btn svg, .pc-fin-icon-btn svg { display: block; height: 28px; width: 28px; }
+.pc-fin-round-btn:hover, .pc-fin-round-btn.is-hover,
+.pc-fin-icon-btn:hover, .pc-fin-icon-btn.is-hover { background: var(--fin-fill); }
+.pc-fin-round-btn:focus-visible, .pc-fin-round-btn.is-focus,
+.pc-fin-icon-btn:focus-visible, .pc-fin-icon-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+.pc-fin-icon-btn.is-disabled, .pc-fin-icon-btn:disabled { cursor: default; opacity: 0.45; }
+.pc-fin-icon-btn.is-disabled:hover, .pc-fin-icon-btn:disabled:hover { background: transparent; }
+.pc-fin-tabbar-divider {
+  background: var(--fin-rule-strong);
+  flex: none;
+  height: 18px;
+  margin: 0 10px;
+  width: 1px;
+}
+.pc-fin-pills { display: flex; flex: 0 1 auto; gap: 8px; min-width: 0; overflow: hidden; }
+.pc-fin-pill {
+  align-items: center;
+  background: var(--fin-fill);
+  border: 1px solid var(--fin-fill);
+  border-radius: var(--radius-pill);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: inherit;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  height: 34px;
+  line-height: var(--type-body-strong-leading);
+  padding: 0 15px;
+  white-space: nowrap;
+}
+.pc-fin-pill:hover, .pc-fin-pill.is-hover { background: var(--fin-fill-hover); border-color: var(--fin-fill-hover); }
+/* Committed: the inverted pill. Hover never changes it. */
+.pc-fin-pill.is-active,
+.pc-fin-pill[aria-selected="true"] {
+  background: var(--fin-pill-active-bg);
+  border-color: var(--fin-pill-active-bg);
+  color: var(--fin-pill-active-ink);
+}
+.pc-fin-pill:focus-visible, .pc-fin-pill.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+.pc-fin-pill.is-overflow { padding: 0 11px; }
+
+/* ---------- scroller and sections ---------- */
+.pc-fin-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
+.pc-fin-scroll::-webkit-scrollbar { display: none; }
+.pc-fin-section { padding: 0 20px; }
+.pc-fin-section + .pc-fin-section { margin-top: 80px; }
+.pc-fin-scroll > .pc-fin-section:first-child { margin-top: 24px; }
+.pc-fin-section-head { margin-bottom: 16px; }
+.pc-fin-h2 {
+  align-items: center;
+  display: inline-flex;
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  line-height: 1.2;
+  margin: 0;
+}
+.pc-fin-h2 .pc-fin-chev { height: 18px; margin-left: 4px; width: 18px; }
+.pc-fin-sub {
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 4px 0 0;
+}
+
+/* Two-card row: TradingView's 711 + 711 with a 64px gutter, fluid. */
+.pc-fin-cards { display: grid; gap: 64px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pc-fin-cards.is-single { gap: 32px; grid-template-columns: minmax(0, 1fr); }
+.pc-fin-card { min-width: 0; }
+/* Title row 24 (28 when it holds the Annual | Quarterly toggle) with 8 under it, so a chart
+   starts 32/36px below the card top. */
+.pc-fin-card-head { align-items: center; display: flex; gap: 8px; margin-bottom: 8px; min-height: 24px; }
+.pc-fin-h3 {
+  align-items: center;
+  display: inline-flex;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+}
+.pc-fin-help { color: var(--fin-ink-faint); display: inline-block; height: 18px; margin-left: 4px; width: 18px; }
+.pc-fin-meta {
+  color: var(--fin-ink-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
+}
+
+/* ---------- key facts (stocks) ---------- */
+.pc-fin-facts { display: grid; gap: 16px 48px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pc-fin-facts.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pc-fin-fact-label {
+  align-items: center;
+  display: flex;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  min-height: 24px;
+}
+a.pc-fin-fact-label, .pc-fin-fact-label.is-link { color: inherit; cursor: pointer; text-decoration: none; }
+a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fin-link); }
+.pc-fin-fact-value {
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-body-lg-weight);
+  line-height: var(--type-body-strong-leading);
+  margin-top: 0; /* the 30px line box starts at the label's bottom: an item is 24 + 30 */
+  white-space: nowrap;
+}
+.pc-fin-unit {
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-body-lg-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  margin-left: 4px;
+  text-transform: uppercase;
+}
+.pc-fin-link { color: var(--fin-link); cursor: pointer; text-decoration: none; }
+.pc-fin-about { max-width: 664px; position: relative; }
+.pc-fin-about p {
+  display: -webkit-box;
+  font-size: var(--type-body-lg-size);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.pc-fin-about.is-expanded p { display: block; }
+/* "Show more" sits on the clamped third line's end, over a 50px fade in the page tone. */
+.pc-fin-more {
+  background: var(--fin-bg);
+  bottom: 0;
+  box-shadow: -50px 0 20px -20px var(--fin-bg);
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  padding-left: 4px;
+  position: absolute;
+  right: 0;
+}
+.pc-fin-about.is-expanded .pc-fin-more { position: static; box-shadow: none; padding: 0; }
+
+/* ---------- legends ---------- */
+.pc-fin-legend { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+.pc-fin-chip {
+  align-items: center;
+  color: var(--fin-ink-muted);
+  display: inline-flex;
+  font-size: var(--type-control-light-size);
+  font-weight: var(--type-caption-weight);
+  line-height: var(--type-control-light-leading);
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.pc-fin-dot { background: var(--s, var(--fin-ink-muted)); border-radius: var(--radius-circle); display: inline-block; flex: none; height: 8px; margin-right: 4px; width: 8px; }
+.pc-fin-dot.is-ring { background: transparent; box-shadow: inset 0 0 0 1px var(--fin-ink-muted); }
+/* Side legend: dot · label ········ value, 24px rows. */
+.pc-fin-side-legend { display: grid; min-width: 0; }
+.pc-fin-side-row {
+  align-items: start;
+  display: grid;
+  font-size: var(--type-body-dense-size);
+  gap: 0 8px;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  line-height: 18px;
+  padding: 3px 0;
+}
+.pc-fin-side-row .pc-fin-dot { margin: 5px 0 0; }
+.pc-fin-side-row > .value { font-weight: var(--type-body-dense-strong-weight); text-align: right; white-space: nowrap; }
+.pc-fin-side-row.is-total { border-top: 1px solid var(--fin-rule-strong); font-weight: var(--type-body-dense-strong-weight); }
+
+/* ---------- segmented controls ---------- */
+/* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. */
+.pc-fin-toggle { display: inline-flex; gap: 4px; margin-left: auto; }
+.pc-fin-toggle-btn {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--fin-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
+  height: 28px;
+  line-height: var(--type-input-leading);
+  padding: 0 8px;
+}
+.pc-fin-toggle-btn:hover, .pc-fin-toggle-btn.is-hover { background: var(--fin-fill); }
+.pc-fin-toggle-btn.is-active, .pc-fin-toggle-btn[aria-pressed="true"] { background: var(--fin-fill); font-weight: var(--type-body-strong-weight); }
+.pc-fin-toggle-btn:focus-visible, .pc-fin-toggle-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+.pc-fin-toggle-btn:disabled, .pc-fin-toggle-btn.is-disabled { cursor: default; opacity: 0.45; }
+/* Table-level Annual | Quarterly: a track with a raised thumb. */
+.pc-fin-segment {
+  background: var(--fin-fill);
+  border-radius: var(--radius-md);
+  display: inline-grid;
+  gap: 3px;
+  grid-auto-columns: 88px;
+  grid-auto-flow: column;
+  padding: 3px;
+}
+.pc-fin-segment-btn {
+  background: transparent;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 3px); /* concentric inside the 3px track padding */
+  color: var(--fin-ink-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-button-cap-light-weight);
+  height: 28px;
+  line-height: var(--type-input-leading);
+}
+.pc-fin-segment-btn:hover, .pc-fin-segment-btn.is-hover { background: var(--fin-fill-hover); }
+.pc-fin-segment-btn.is-active, .pc-fin-segment-btn[aria-pressed="true"] {
+  background: var(--fin-segment-thumb);
+  box-shadow: var(--fin-segment-shadow);
+  color: var(--fin-ink);
+}
+.pc-fin-segment-btn:focus-visible, .pc-fin-segment-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+
+/* ---------- charts (inline SVG; axis text is HTML-sized via the SVG font) ---------- */
+.pc-fin-chart { display: block; overflow: visible; width: 100%; }
+.pc-fin-chart text {
+  fill: var(--fin-ink);
+  font-family: var(--font-ui);
+  font-size: var(--type-label-dense-size);
+  letter-spacing: var(--type-micro-cap-tracking);
+}
+.pc-fin-chart text.is-zero { font-weight: var(--type-code-strong-weight); } /* 700, measured */
+.pc-fin-chart.is-large text { font-size: var(--type-control-light-size); letter-spacing: 0; }
+/* The large Statements / Statistics / Segments / Dividends charts draw every rule in the
+   grid tone and a regular 0.00 (measured); the bold zero and ink baseline are card-size only. */
+.pc-fin-chart.is-large text.is-zero { font-weight: var(--type-caption-weight); }
+.pc-fin-grid { stroke: var(--fin-rule); stroke-width: 1; shape-rendering: crispEdges; }
+.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; shape-rendering: crispEdges; }
+/* Waterfall connector: TradingView's 1px dashed border paints 3 on, 2 off. */
+.pc-fin-connector { stroke: var(--fin-ink-muted); stroke-dasharray: 3 2; stroke-width: 1; shape-rendering: crispEdges; }
+.pc-fin-mark { fill: var(--s); }
+.pc-fin-line { fill: none; stroke: var(--s); stroke-linejoin: round; stroke-width: 2; }
+.pc-fin-point { fill: var(--fin-bg); stroke: var(--s); stroke-width: 1.5; }
+.pc-fin-estimate { fill: var(--viz-estimate); }
+/* Hollow estimate ring (16 outer: r 7.5): a 1px muted-ink stroke with nothing inside, so grid
+   lines show through (pixel-measured 112 light, 140 dark). */
+.pc-fin-ring { fill: none; stroke: var(--fin-ink-muted); stroke-width: 1; }
+.pc-fin-band { fill: var(--fin-hover-band); }
+.pc-fin-donut-track { fill: none; stroke: var(--fin-fill); }
+.pc-fin-donut-seg { fill: none; stroke: var(--s); }
+.pc-fin-donut-center {
+  fill: var(--fin-ink);
+  font-size: var(--type-body-lg-size) !important;
+  letter-spacing: 0 !important;
+}
+/* Forecast zone: TradingView's -45° hairline hatch in the fill tone. */
+.pc-fin-forecast {
+  background: repeating-linear-gradient(-45deg, transparent 0 6px, var(--fin-fill) 6px 7px);
+}
+/* FORECAST chip: 8px a side (TradingView pads the chip 6 and its label 2 more), label
+   tracked 0.55px. */
+.pc-fin-forecast-chip {
+  background: var(--fin-bg);
+  border-radius: var(--radius-xs);
+  box-shadow: 0 4px 16px var(--fin-rule-strong), 0 0 2px var(--fin-rule-strong);
+  color: var(--fin-ink);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-heading-sm-weight);
+  height: 20px;
+  letter-spacing: 0.55px;
+  line-height: 20px;
+  padding: 0 8px;
+  text-transform: uppercase;
+}
+/* Chart pager (‹ ›) beside the large statement charts. */
+.pc-fin-pager {
+  align-items: center;
+  background: var(--fin-bg);
+  border: 1px solid var(--fin-rule-strong);
+  border-radius: var(--radius-md);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+.pc-fin-pager svg { display: block; height: 18px; width: 18px; }
+.pc-fin-pager:hover, .pc-fin-pager.is-hover { background: var(--fin-fill); }
+.pc-fin-pager:disabled, .pc-fin-pager.is-disabled { color: var(--fin-ink-faint); cursor: default; }
+.pc-fin-pager:disabled:hover, .pc-fin-pager.is-disabled:hover { background: var(--fin-bg); }
+
+/* Tooltip: the one floating layer on this page. */
+.pc-fin-tooltip {
+  background: var(--fin-tooltip-bg);
+  border-radius: var(--radius-xs);
+  color: var(--fin-tooltip-ink);
+  display: inline-grid;
+  font-size: var(--type-body-dense-size);
+  gap: 0 8px;
+  grid-template-columns: auto auto;
+  line-height: 18px;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+.pc-fin-tooltip > .label { align-items: center; display: inline-flex; gap: 4px; }
+.pc-fin-tooltip > .label > .pc-fin-dot { margin-right: 0; } /* the label gap is the whole dot-to-label gap */
+.pc-fin-tooltip > .value { text-align: right; }
+.pc-fin-tooltip .up { color: var(--viz-beat); }
+.pc-fin-tooltip .down { color: var(--viz-miss); }
+/* Notch: 12 × 4 under the box, pointing at the hovered mark (measured on TradingView's
+   capture: 11, 7.5, 4.5, 2px rows). A positioned tooltip (fixed in the app, absolute in a
+   specimen) anchors it as well. */
+.pc-fin-tooltip.has-arrow { position: relative; }
+.pc-fin-tooltip.has-arrow::after {
+  background: var(--fin-tooltip-bg);
+  bottom: -4px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  content: "";
+  height: 4px;
+  left: 50%;
+  margin-left: -6px;
+  position: absolute;
+  width: 12px;
+}
+/* Earnings tooltip: one column of "Key value" lines, 17px apart, in a dimmer ink than the
+   series tooltip (TradingView: 219 on 61 in both themes); Surprise keeps its own colour. */
+.pc-fin-tooltip.is-list { color: color-mix(in srgb, var(--fin-tooltip-ink) 81%, var(--fin-tooltip-bg)); grid-template-columns: auto; line-height: 17px; }
+.pc-fin-tooltip.is-list .num { font-variant-numeric: tabular-nums; }
+/* Unit inside a tooltip: 3px off the figure; line-height 1 so it never grows a 17/18px row. */
+.pc-fin-tooltip .pc-fin-unit { line-height: 1; margin-left: 3px; }
+
+/* ---------- statement table ---------- */
+.pc-fin-table-wrap { overflow-x: auto; position: relative; scrollbar-width: none; }
+.pc-fin-table-wrap::-webkit-scrollbar { display: none; }
+/* table-layout: fixed needs a definite width. At 100% the 370px label column holds (a long label
+   ends in an ellipsis) and the table still widens past the wrap when its columns need it, so the
+   wrap scrolls. max-content would let the longest label widen the column. */
+.pc-fin-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; }
+.pc-fin-table th, .pc-fin-table td { padding: 0; }
+/* Label column: 370px, frozen, 20px lead (16 + the 4px accent when charted). */
+.pc-fin-table .lead {
+  background: var(--fin-bg);
+  left: 0;
+  padding: 9px 0 9px 20px;
+  position: sticky;
+  text-align: left;
+  width: 370px;
+  z-index: 1;
+}
+/* The frozen column's seam: a 6px shade that appears once the table scrolls. */
+.pc-fin-table-wrap.is-scrolled .lead { box-shadow: 6px 0 6px -6px var(--fin-seam); }
+.pc-fin-table .num {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-input-leading);
+  padding: 9px 0 9px 16px;
+  text-align: right;
+  white-space: nowrap;
+  width: 96px;
+}
+.pc-fin-table .num:last-child { padding-right: 20px; width: 116px; }
+/* Header row: sticky, 48 between two 1px rules (cells are border-box, so 50). A period
+   stack hangs from the top: 7px over a doc-glyph name (its pill sits at 2–22), 9px over a
+   bare name; anything else in a header cell (a loading skeleton) stays centred. */
+.pc-fin-table thead th {
+  background: var(--fin-bg);
+  border-bottom: 1px solid var(--fin-rule);
+  border-top: 1px solid var(--fin-rule);
+  height: 50px;
+  position: sticky;
+  top: 0;
+  vertical-align: middle;
+  z-index: 2;
+}
+.pc-fin-table thead th.lead { z-index: 3; }
+/* The two-line Metrics cell (2 × 17) centres unpadded in the 48px row. */
+.pc-fin-table thead .lead { padding-bottom: 0; padding-top: 0; }
+.pc-fin-table thead th.num:has(> .pc-fin-period) { padding-bottom: 0; padding-top: 7px; vertical-align: top; }
+/* Search button 40–74, "Metrics" at x86; two 17px lines, so the 34px stack centres in the row. */
+.pc-fin-metrics-head { align-items: center; display: flex; gap: 12px; }
+.pc-fin-metrics-head .copy { display: grid; font-size: var(--type-caption-size); font-weight: var(--type-caption-weight); line-height: 17px; }
+.pc-fin-metrics-head .copy > :first-child { color: var(--fin-ink-muted); }
+.pc-fin-period {
+  align-items: flex-end;
+  color: var(--fin-ink-muted);
+  display: inline-grid;
+  font-weight: var(--type-caption-weight);
+  justify-items: end;
+}
+/* A name with the document glyph is a 16px button whose 20px pill overhangs it: the text ends
+   at the column edge, the pill runs 3px past it, and the date starts 2px higher than under a
+   bare name (TradingView: date 468 under "2015", 470 under "2011"). */
+.pc-fin-period .name {
+  align-items: center;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  font-size: var(--type-caption-size);
+  gap: 4px;
+  line-height: var(--type-input-leading);
+  margin: 0 -3px -2px 0;
+  padding: 1px 3px 1px 2px;
+}
+.pc-fin-period .name svg { height: 18px; width: 18px; }
+.pc-fin-period .name:hover, .pc-fin-period .name.is-hover { background: var(--fin-fill); color: var(--fin-ink); }
+.pc-fin-period .date { font-size: var(--type-control-light-size); line-height: var(--type-control-light-leading); }
+/* Body rows. A long metric label stays on one line and ends in an ellipsis. */
+.pc-fin-table tbody th, .pc-fin-table tbody td { border-bottom: 1px solid var(--fin-rule); vertical-align: top; }
+.pc-fin-table tbody .lead {
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
+  line-height: var(--type-input-leading);
+  overflow: hidden;
+  padding-right: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-fin-row { height: 40px; }
+.pc-fin-row.has-yoy { height: 56px; }
+.pc-fin-row:hover > *, .pc-fin-row.is-hover > * { background: var(--fin-row-hover); }
+/* Charted row: highlight fill, the series accent on the label cell, page-coloured
+   rules so stacked highlights stay separate. Hover does not change it. */
+.pc-fin-row.is-charted > *,
+.pc-fin-row.is-charted:hover > * { background: var(--fin-row-highlight); border-bottom-color: var(--fin-bg); }
+.pc-fin-row.is-charted > .lead { box-shadow: inset 4px 0 0 var(--s); }
+.pc-fin-row.before-charted > * { border-bottom-color: var(--fin-bg); }
+.pc-fin-yoy { display: block; font-size: var(--type-body-dense-size); line-height: 18px; }
+.pc-fin-yoy.up { color: var(--fin-up); }
+.pc-fin-yoy.down { color: var(--fin-down); }
+.pc-fin-yoy-label { display: block; font-size: var(--type-body-dense-size); font-style: italic; line-height: 18px; }
+.pc-fin-locked { color: var(--fin-ink-faint); }
+/* Expand chevron: a 22px hit box hung 8px into the lead padding, its box 1px above the
+   label's line box (TradingView: row top + 8 when the label starts at row top + 9). */
+.pc-fin-expand {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  height: 22px;
+  justify-content: center;
+  margin: -1px 2px -3px -8px;
+  padding: 0;
+  vertical-align: top;
+  width: 22px;
+}
+.pc-fin-expand svg { height: 18px; transition: transform var(--motion-fast); width: 18px; }
+.pc-fin-expand:hover, .pc-fin-expand.is-hover { background: var(--fin-fill-hover); }
+.pc-fin-row.is-expanded > .lead { font-weight: var(--type-code-strong-weight); }
+.pc-fin-row.is-expanded .pc-fin-expand svg { transform: rotate(90deg); }
+.pc-fin-row[data-depth="1"] > .lead { padding-left: 42px; }
+.pc-fin-row[data-depth="2"] > .lead { padding-left: 64px; }
+/* Statistics group header ("Key stats", "Valuation ratios"): a frozen 40px caption
+   (9 + 22 + 9), 48px above every group after the first. */
+.pc-fin-table tbody > .pc-fin-group > th {
+  border-bottom: 0;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-code-strong-weight);
+  height: 40px;
+  line-height: 22px;
+  padding: 9px 0 9px 20px;
+}
+.pc-fin-table.is-grouped tbody + tbody > .pc-fin-group > th { padding-top: 57px; }
+/* Source badge: names the provider of a row that is not the table's own. */
+.pc-fin-source {
+  border: 1px solid var(--fin-rule-strong);
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink-muted);
+  display: inline-block;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 14px;
+  margin-left: 6px;
+  padding: 0 4px;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+.pc-fin-note { color: var(--fin-ink-muted); font-size: var(--type-body-dense-size); line-height: var(--type-body-dense-leading); }
+/* Overlay scrollbar, drawn (the native one is hidden so it takes no width). The track spans the
+   table (x20–1546) and overlays its last 8px; it takes no layout height, stays above the frozen
+   column, and holds to the bottom of the scroller while the table runs past it. */
+.pc-fin-hscroll { bottom: 0; height: 8px; margin-top: -8px; position: sticky; z-index: 4; }
+.pc-fin-hscroll > i { background: var(--fin-scroll-thumb); border-radius: var(--radius-pill); display: block; height: 4px; position: absolute; top: 2px; }
+
+/* ---------- states ---------- */
+/* A settled fact ("No dividends"): no frame — the answer is complete, not pending. */
+.pc-fin-fact-empty { display: grid; justify-items: center; margin: 48px auto 0; max-width: 680px; text-align: center; }
+/* The title box starts 15px under the illustration (12 plus 3 of TradingView's inline line box). */
+.pc-fin-fact-empty svg { color: var(--fin-ink); height: 120px; margin-bottom: 15px; width: 120px; }
+.pc-fin-fact-empty strong { font-size: var(--type-title-sm-size); font-weight: var(--type-heading-sm-weight); line-height: 24px; margin-bottom: 12px; }
+.pc-fin-fact-empty p { font-size: var(--type-body-lg-size); line-height: var(--type-body-strong-leading); margin: 0; }
+/* The same fact inline in Overview: one quiet card, radius 12 and a 44px illustration (measured). */
+.pc-fin-quiet-card {
+  align-items: center;
+  background: var(--fin-card-quiet);
+  border-radius: var(--radius-md);
+  display: flex;
+  gap: 12px;
+  min-height: 68px;
+  padding: 12px 16px;
+}
+.pc-fin-quiet-card svg { flex: none; height: 44px; width: 44px; }
+.pc-fin-quiet-card strong { display: block; font-size: var(--type-caption-size); font-weight: var(--type-body-strong-weight); line-height: var(--type-input-leading); }
+.pc-fin-quiet-card span { color: var(--fin-ink-muted); display: block; font-size: var(--type-caption-size); line-height: var(--type-input-leading); margin-top: 4px; }
+/* Section that has no source for this symbol: a dashed "fills in later" frame is
+   wrong here too, so it is a plain muted line under the section head. */
+.pc-fin-unavailable { color: var(--fin-ink-muted); font-size: var(--type-caption-size); line-height: var(--type-input-leading); }
+/* Pending: the worker is still preparing the symbol (202). The skeleton keeps the
+   page's shape; this line says why it is taking longer than a fetch. */
+.pc-fin-preparing {
+  align-items: center;
+  color: var(--fin-ink-muted);
+  display: flex;
+  font-size: var(--type-caption-size);
+  gap: 12px;
+  line-height: var(--type-input-leading);
+}
+
+/* ============================================================================
+ * Financials view — recipes drawn on the financials-*.html gallery pages.
+ * Where two pages drew the same thing, one recipe is kept and both pages use it.
+ * ========================================================================== */
+
+/* ---------- key facts and card additions ---------- */
+/* Key facts block: facts, About 24 below, the card row 24 below that. */
+.pc-fin-facts + .pc-fin-about, .pc-fin-about + .pc-fin-cards { margin-top: 24px; }
+/* Card meta ("Period: 2025", "Next: Nov 5, 2026"): the key is muted, the value is ink.
+   Last in the head it sits at the right edge, 4px down; before a toggle it follows the title. */
+.pc-fin-meta > .value { color: var(--fin-ink); font-variant-numeric: tabular-nums; }
+.pc-fin-card-head > .pc-fin-meta:last-child { align-self: flex-start; margin-left: auto; margin-top: 4px; }
+/* External-link glyph (Website fact, fund Home page): 18px in the muted ink. In a key-fact
+   value the link keeps the value ink and the glyph follows it 4px later. */
+.pc-fin-ext { color: var(--fin-ink-muted); flex: none; height: 18px; width: 18px; }
+.pc-fin-fact-value > .pc-fin-link { color: inherit; }
+.pc-fin-fact-value > .pc-fin-ext { margin-left: 4px; vertical-align: -3px; }
+/* Side list without swatches (Valuation summary, Dividend summary). */
+.pc-fin-side-row.is-plain { grid-template-columns: minmax(0, 1fr) auto; }
+/* Rubik's tnum set widens ( and ): a bracket inside a tabular value opts out. */
+.pc-fin-paren { font-variant-numeric: normal; }
+
+/* ---------- donuts ---------- */
+/* Donut box (160 × 160 by default; ring width is the stroke-width on its circles). */
+.pc-fin-donut { display: block; flex: none; overflow: visible; }
+.pc-fin-donut text { font-family: var(--font-ui); font-variant-numeric: tabular-nums; }
+/* A centre figure in its series colour (Dividend summary payout ratio): 600. */
+.pc-fin-donut-center.is-series { fill: var(--s); font-weight: var(--type-heading-sm-weight); }
+/* Donut + side list (Ownership, Summary, Dividend summary): donut inset 20, list 280
+   wide, centred on the donut 6px high. */
+.pc-fin-donut-row { align-items: center; display: flex; gap: 20px; }
+.pc-fin-donut-row > .pc-fin-donut { margin: 0 20px; }
+.pc-fin-donut-row > .pc-fin-side-legend { margin-bottom: 12px; width: 280px; }
+/* A chip legend right after the row sits under the donut column (Summary). */
+.pc-fin-donut-row + .pc-fin-legend { justify-content: center; width: 200px; }
+/* Stacked variant (Dividend summary): a 120 donut with its legend stacked under it in a
+   200px column; the list beside it is centred on the donut, not on the column. */
+.pc-fin-donut-row.is-stacked { align-items: flex-start; }
+.pc-fin-donut-col { align-items: center; display: flex; flex: none; flex-direction: column; padding-top: 33px; width: 200px; }
+.pc-fin-donut-col > .pc-fin-legend { align-items: center; flex-direction: column; margin-top: 16px; }
+.pc-fin-donut-row.is-stacked > .pc-fin-side-legend { margin: 45px 0 0; }
+/* Donut centred in its card with the chip legend 8px under it (Segment revenue). */
+.pc-fin-donut-stack { align-items: center; display: flex; flex-direction: column; margin-top: 26px; }
+/* Chart + side legend in two equal columns, the legend centred on the plot (Capital structure). */
+.pc-fin-chart-split { align-items: center; display: flex; gap: 12px 20px; }
+.pc-fin-chart-split > * { flex: 1 1 0; min-width: 0; }
+
+/* ---------- chart marks ---------- */
+/* A category axis label ("COGS", "Short term") is a label, not a figure: proportional. */
+.pc-fin-chart text.is-category { font-variant-numeric: normal; }
+/* Negative subtotal in a waterfall: the series fill crossed by -45° hairlines,
+   an SVG <pattern> (12px period) of a .pc-fin-mark rect and this line. */
+.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); stroke-width: 1; }
+/* Large charts: 3px line, 4.5 points with a 3px ring. */
+.pc-fin-chart.is-large .pc-fin-line { stroke-width: 3; }
+.pc-fin-chart.is-large .pc-fin-point { stroke-width: 3; }
+
+/* ---------- paged chart (Statements, Statistics, Earnings, Dividends, Segments) ---------- */
+/* The block: padding 24 20 0. On Statistics it sits 16px under the tab head, and the
+   table's header rule is 24px under its legend. */
+.pc-fin-paged-chart { padding: 24px 20px 0; }
+.pc-fin-tab-head + .pc-fin-paged-chart { margin-top: 16px; }
+.pc-fin-paged-chart + .pc-fin-table-wrap { margin-top: 24px; }
+/* ‹ plot ›: the 28px pagers centre on the 145px band (8 + 129 plot + 8) above the
+   17px x labels, 58.5 from the top. The plot box holds the SVG plus the forecast hatch
+   and chip, which are HTML because the hatch is a CSS background; the SVG paints its
+   grid and bars over the hatch, the chip sits on top of both. */
+.pc-fin-paged { align-items: flex-start; display: flex; gap: 8px; }
+.pc-fin-paged > .pc-fin-pager { flex: none; margin-top: 58.5px; }
+.pc-fin-paged-plot { flex: 1 1 auto; min-width: 0; position: relative; }
+.pc-fin-paged-plot > .pc-fin-chart { position: relative; }
+.pc-fin-paged-plot > .pc-fin-forecast { height: 129px; position: absolute; top: 8px; }
+.pc-fin-paged-plot > .pc-fin-forecast-chip { position: absolute; top: 109px; transform: translateX(-50%); white-space: nowrap; z-index: 1; }
+/* Pager focus; a disabled pager takes no hover, forced state included. */
+.pc-fin-pager:focus-visible, .pc-fin-pager.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+.pc-fin-pager.is-disabled.is-hover, .pc-fin-pager:disabled.is-hover { background: var(--fin-bg); }
+
+/* ---------- tooltip anchor ---------- */
+/* left = hovered column centre, top = top rule − 4 (donut, sunburst: the pointer and
+   pointer − 4); the box hangs above it. */
+.pc-fin-tip { pointer-events: none; position: absolute; transform: translate(-50%, -100%); z-index: 3; }
+
+/* ---------- tab heads ---------- */
+/* Tab head ("Statistics", "EPS (adjusted)"): 16/24 600 with the table segment on the right. */
+.pc-fin-tab-head { align-items: center; display: flex; padding: 0 20px 9px; }
+.pc-fin-tab-head > .pc-fin-h3 { margin-bottom: 3px; }
+.pc-fin-tab-head > .pc-fin-segment { margin-left: auto; }
+.pc-fin-scroll > .pc-fin-tab-head:first-child { margin-top: 24px; }
+/* Statement pills with the table segment on the right: 32px under the legend, the table 8px under it. */
+.pc-fin-subtabs { align-items: center; display: flex; margin-top: 32px; padding: 4px 20px; }
+.pc-fin-subtabs .pc-fin-segment { margin-left: auto; }
+.pc-fin-subtabs + .pc-fin-table-wrap { margin-top: 8px; }
+/* Segments block: title · paged stacked chart · table. Title and chart are padded 20 like a
+   section; the table runs flush in the scroller so its frozen label column starts at x20. */
+.pc-fin-scroll > .pc-fin-seg-block:first-child { margin-top: 24px; }
+.pc-fin-seg-block + .pc-fin-seg-block { margin-top: 48px; }
+.pc-fin-seg-title { display: flex; padding: 0 20px; }
+.pc-fin-seg-chart { padding: 5px 20px 48px; }
+
+/* ---------- statement table additions ---------- */
+/* A charted row keeps the frozen column's seam beside its accent (both are box-shadows on .lead). */
+.pc-fin-table-wrap.is-scrolled .pc-fin-row.is-charted > .lead {
+  box-shadow: inset 4px 0 0 var(--s), 6px 0 6px -6px var(--fin-seam);
+}
+/* Unit note under the header row (ADR tables: "USD · per ADR"), held in the frozen column. */
+.pc-fin-table tbody .pc-fin-note-row > * { height: 32px; line-height: 18px; padding-bottom: 7px; padding-top: 7px; }
+.pc-fin-table .pc-fin-note-row .pc-fin-note { line-height: 18px; }
+/* Period head without a filing link (TTM, Current, a year with no filing, and every period on
+   Statistics, Segments and Earnings): plain text, no hover pill. Name and date hang 9px from
+   the top of the cell. */
+.pc-fin-table thead .num:has(> .pc-fin-period.is-static) { padding-top: 9px; }
+.pc-fin-period.is-static .name { margin: 0; padding: 0; }
+.pc-fin-period.is-static .name:hover { background: none; color: inherit; }
+/* Focus for the period name and the expand chevron. */
+.pc-fin-period .name:focus-visible, .pc-fin-period .name.is-focus,
+.pc-fin-expand:focus-visible, .pc-fin-expand.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+/* Grouped table (Statistics): one <tbody> per group, caption row first. No rule under a
+   caption or under a group's last row; the seam skips captions. A single-body table with
+   no rule under its last row (Earnings) takes .is-open-end. */
+.pc-fin-table.is-grouped .pc-fin-group > td { border-bottom: 0; }
+.pc-fin-table.is-grouped tbody > .pc-fin-row:last-child > *,
+.pc-fin-table.is-open-end tbody > .pc-fin-row:last-child > * { border-bottom-color: transparent; }
+.pc-fin-table-wrap.is-scrolled .pc-fin-table.is-grouped .pc-fin-group > .lead { box-shadow: none; }
+/* Show definition: every Statistics label carries one. Row hover underlines the label and
+   reveals a 22px button 2px after it (help "?" glyph). It stays in the layout at opacity 0
+   so keyboard focus can reach it. */
+.pc-fin-term { align-items: center; display: inline-flex; max-width: 100%; vertical-align: top; }
+.pc-fin-define {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink-faint);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  height: 22px;
+  justify-content: center;
+  margin: -2px 0 -2px 2px;
+  opacity: 0;
+  padding: 0;
+  width: 22px;
+}
+.pc-fin-define svg { display: block; height: 18px; width: 18px; }
+.pc-fin-row:hover .pc-fin-term > span,
+.pc-fin-row.is-hover .pc-fin-term > span { text-decoration: underline; text-underline-offset: 3px; }
+.pc-fin-row:hover .pc-fin-define,
+.pc-fin-row.is-hover .pc-fin-define,
+.pc-fin-define:focus-visible, .pc-fin-define.is-focus { opacity: 1; }
+.pc-fin-define:hover, .pc-fin-define.is-hover { background: var(--fin-fill-hover); color: var(--fin-ink-muted); }
+/* Inset ring: the button sits 2px after the label, so an outset ring would cover its last glyph. */
+.pc-fin-define:focus-visible, .pc-fin-define.is-focus { box-shadow: inset 0 0 0 2px var(--focus-ring); outline: 0; }
+
+/* ---------- dividend payout history (stock Dividends tab, fund Profile) ---------- */
+/* A record list on the statement-table grammar (50px header between two rules, 40px rows,
+   20px lead inset, 16px cell inset, no rule under the last row). Column edges are
+   TradingView's: 20% / 20% / 20% / 13% (Amount, right-aligned to 73%), then Frequency from
+   82%. Amount always takes track 4 and Frequency track 6, so a list without Record date
+   (the fund's latest distribution) keeps the same edges. */
+.pc-fin-history-title {
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+  padding: 9px 0 9px 20px;
+}
+.pc-fin-history { font-size: var(--type-caption-size); line-height: var(--type-input-leading); }
+/* Inside a padded section the list still runs to the scroller edge (x20–1546). */
+.pc-fin-history.is-bleed { margin: 0 -20px; }
+.pc-fin-history-row {
+  align-items: center;
+  border-bottom: 1px solid var(--fin-rule);
+  display: grid;
+  grid-template-columns: 20% 20% 20% 13% 9.125% minmax(0, 1fr);
+  height: 40px;
+  padding-right: 20px;
+}
+.pc-fin-history-row > * { min-width: 0; overflow: hidden; padding-left: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.pc-fin-history-row > :first-child { padding-left: 20px; }
+.pc-fin-history-row > :last-child { grid-column: 6; padding-left: 0; }
+.pc-fin-history-row > .num { grid-column: 4; text-align: right; }
+/* Figures only: the dates and the amount. Frequency, the last cell, is a label. */
+.pc-fin-history-row:not(.is-head) > :not(:last-child) { font-variant-numeric: tabular-nums; }
+.pc-fin-history-row.is-head { align-items: start; border-top: 1px solid var(--fin-rule); color: var(--fin-ink-muted); height: 50px; padding-top: 9px; }
+.pc-fin-history-row:not(.is-head):hover, .pc-fin-history-row.is-hover { background: var(--fin-row-hover); }
+.pc-fin-history-row:last-child { border-bottom-color: transparent; }
+
+/* ---------- fund Profile (ETF / fund) ---------- */
+/* Key stats, Fund info, Classification: TradingView's fund stat grammar, lighter
+   than the stock key facts. Label 16/24 400, value 18/24 600, unit 12/16 600 in
+   sentence case. 4 per row, 347.5 items at a 32px column gap, 74px row pitch. */
+.pc-fin-stats { display: grid; gap: 24px 32px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pc-fin-stats.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pc-fin-stats.is-one { grid-template-columns: minmax(0, 1fr); }
+.pc-fin-stat { min-width: 0; }
+.pc-fin-stat-label {
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  line-height: var(--type-body-strong-leading);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-fin-stat-value {
+  font-size: var(--type-title-sm-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-strong-weight);
+  line-height: 24px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A value with a trailing control (copy, tag, external glyph) lays out as a row. */
+.pc-fin-stat-value.is-row { align-items: center; display: flex; gap: 8px; overflow: visible; }
+.pc-fin-stat-unit {
+  font-size: var(--type-control-light-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: 16px;
+  margin-left: 1px;
+}
+/* Linked value (Issuer ›): ink at rest, the link tone on hover, 2px hit padding. */
+.pc-fin-value-link {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  margin: -2px;
+  padding: 2px;
+  text-decoration: none;
+}
+.pc-fin-value-link svg { flex: none; height: 18px; width: 18px; }
+.pc-fin-value-link:hover, .pc-fin-value-link.is-hover { color: var(--fin-link); }
+.pc-fin-value-link:focus-visible, .pc-fin-value-link.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+/* A code with a tooltip (CFI): dotted underline in the muted tone. */
+.pc-fin-dotted { text-decoration: underline dotted var(--fin-ink-muted); text-underline-offset: 3px; }
+/* Copy-to-clipboard glyph button. */
+.pc-fin-copy {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink-soft);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  height: 22px;
+  justify-content: center;
+  margin: -2px;
+  padding: 0;
+  width: 22px;
+}
+.pc-fin-copy svg { display: block; height: 18px; width: 18px; }
+.pc-fin-copy:hover, .pc-fin-copy.is-hover { background: var(--fin-fill); color: var(--fin-ink); }
+.pc-fin-copy:focus-visible, .pc-fin-copy.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+.pc-fin-copy.is-done { color: var(--fin-up); }
+/* "+2 more" tag: opens the remaining identifiers. */
+.pc-fin-tag {
+  align-items: center;
+  background: var(--fin-fill);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: inherit;
+  font-size: var(--type-control-light-size);
+  font-weight: var(--type-caption-weight);
+  height: 16px;
+  line-height: 14px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.pc-fin-tag:hover, .pc-fin-tag.is-hover { background: var(--fin-fill-hover); }
+.pc-fin-tag:focus-visible, .pc-fin-tag.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+/* Fund description: 18/28 clamped to 3 lines in 664px; Show more 18px 600 in a 32px hit box. */
+.pc-fin-about.is-fund { padding-bottom: 3px; }
+.pc-fin-about.is-fund p { font-size: var(--type-title-sm-size); line-height: 28px; }
+/* The 32px Show more hit box overhangs line 3 by 3px; the block reserves it. */
+.pc-fin-about.is-fund .pc-fin-more { bottom: 1px; font-size: var(--type-title-sm-size); line-height: 28px; padding: 2px 12px; }
+.pc-fin-about.is-fund.is-expanded .pc-fin-more { display: inline-block; margin-top: 4px; padding: 0; }
+/* "As of <date>" under a section title. */
+.pc-fin-asof {
+  font-size: var(--type-title-sm-size);
+  font-weight: var(--type-body-lg-weight);
+  line-height: 28px;
+  margin: 4px 0 0;
+}
+/* Sub-block title inside a section (Breakdown by region, Top 10 holdings). */
+.pc-fin-subhead { margin: 32px 0 12px; }
+
+/* ---------- data table (Returns, holdings) ---------- */
+/* Rows are grids; each table sets its tracks with --cols. Tables that run to
+   the scroller edge (.is-bleed) hang 20px past the content box, like TradingView. */
+.pc-fin-dtable {
+  --cell-pad: 12px;
+  --edge-pad: 20px;
+  --head-h: 50px;
+  --row-h: 40px;
+  font-size: var(--type-caption-size);
+  line-height: 18px;
+  min-width: 0;
+}
+.pc-fin-dtable.is-bleed { margin: 0 -20px; }
+.pc-fin-dtable.is-compact { --cell-pad: 8px; --edge-pad: 8px; --head-h: 36px; --row-h: 49px; }
+.pc-fin-drow {
+  align-items: center;
+  border-bottom: 1px solid var(--fin-rule);
+  display: grid;
+  grid-template-columns: var(--cols, minmax(0, 1fr));
+  min-height: var(--row-h);
+}
+.pc-fin-drow > * { min-width: 0; padding: 0 var(--cell-pad); }
+.pc-fin-drow > :first-child { padding-left: var(--edge-pad); }
+.pc-fin-drow > :last-child { padding-right: var(--edge-pad); }
+.pc-fin-dtable > .pc-fin-drow:last-child { border-bottom-color: transparent; }
+.pc-fin-dhead { color: var(--fin-ink-muted); min-height: var(--head-h); }
+.pc-fin-dhead > * { align-items: center; display: flex; }
+.pc-fin-dhead > .num { justify-content: flex-end; }
+.pc-fin-dtable.is-boxed > .pc-fin-dhead { border-top: 1px solid var(--fin-rule); }
+.pc-fin-dtable.is-strong > .pc-fin-dhead { border-color: var(--fin-rule-strong); }
+.pc-fin-drow .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pc-fin-dhead .num { font-variant-numeric: normal; } /* header labels are not figures */
+.pc-fin-drow .up { color: var(--fin-up); }
+.pc-fin-drow .down { color: var(--fin-down); }
+.pc-fin-dtable.is-hoverable > .pc-fin-drow:not(.pc-fin-dhead):hover,
+.pc-fin-drow.is-hover { background: var(--fin-row-hover); }
+.pc-fin-dunit {
+  font-size: var(--type-micro-cap-size);
+  letter-spacing: 0.4px;
+  margin-left: 4px;
+  text-transform: uppercase;
+}
+/* Sortable header: muted at rest, ink on hover, ink 500 with an arrow once sorted. */
+.pc-fin-sort {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: 4px;
+  margin: -2px; /* 2px hit padding keeps the focus ring off the glyphs */
+  padding: 2px;
+}
+.pc-fin-sort svg { flex: none; height: 18px; width: 18px; }
+.pc-fin-sort:hover, .pc-fin-sort.is-hover { color: var(--fin-ink); }
+.pc-fin-sort.is-active { color: var(--fin-ink); font-weight: var(--type-button-cap-light-weight); }
+.pc-fin-sort:focus-visible, .pc-fin-sort.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+/* Holding identity: logo · ticker · name (Holdings tab) or logo · name · ticker (Top 10). */
+.pc-fin-symbol { align-items: center; display: flex; gap: 8px; min-width: 0; }
+.pc-fin-symbol > .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-fin-symbol > .pc-fin-ticker + .name { margin-left: 4px; }
+.pc-fin-symbol > .pc-fin-logo { margin-right: 0; }
+.pc-fin-ticker {
+  background: var(--fin-fill);
+  border-radius: var(--radius-sm);
+  color: var(--fin-ink);
+  flex: none;
+  font-size: var(--type-control-light-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: 16px;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+/* Logo circle sizes beyond the 20px header logo. */
+.pc-fin-logo.is-sm { font-size: 9px; height: 18px; margin-right: 4px; width: 18px; }
+.pc-fin-logo.is-md { font-size: var(--type-micro-cap-size); height: 24px; width: 24px; }
+
+/* ---------- breakdown lists (exposure, region) ---------- */
+.pc-fin-list { display: grid; min-width: 0; }
+.pc-fin-list + .pc-fin-list { margin-top: 24px; }
+.pc-fin-list-row {
+  align-items: center;
+  border-bottom: 1px solid var(--fin-rule);
+  display: grid;
+  font-size: var(--type-caption-size);
+  gap: 0 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  height: 40px;
+  line-height: 18px;
+  padding-left: 16px;
+}
+.pc-fin-list-row:last-child { border-bottom-color: transparent; }
+.pc-fin-list-row.has-dot { grid-template-columns: 8px minmax(0, 1fr) auto; padding-left: 0; }
+.pc-fin-list-row.has-dot > .pc-fin-dot { margin: 0; }
+.pc-fin-list-row.is-group { font-weight: var(--type-body-strong-weight); }
+.pc-fin-list-row > .value { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+/* ---------- Top 10 holdings ---------- */
+/* Two compact tables, 6 + 4 rows, 8px cell gutters hung outside the content box. */
+.pc-fin-top10 { display: grid; gap: 0 64px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 -8px; }
+.pc-fin-top10.is-single { gap: 32px; grid-template-columns: minmax(0, 1fr); }
+/* Weight bar: track in the fill tone, the share in its series colour. */
+.pc-fin-progress { background: var(--fin-fill); border-radius: var(--radius-md); height: 16px; overflow: hidden; }
+.pc-fin-progress > i { background: var(--s); display: block; height: 100%; width: var(--v); }
+.pc-fin-progress-caption {
+  align-items: center;
+  display: flex;
+  font-size: var(--type-caption-size);
+  gap: 8px;
+  justify-content: space-between;
+  line-height: 18px;
+  margin-top: 10px;
+}
+/* The share is written in the bar's colour (set --s on the caption), as on TradingView. */
+.pc-fin-progress-caption .value { color: var(--s, inherit); font-variant-numeric: tabular-nums; }
+/* Trailing link line: "See all holdings ›". */
+.pc-fin-link-line {
+  align-items: center;
+  border-radius: var(--radius-xs);
+  color: var(--fin-link);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  text-decoration: none;
+}
+.pc-fin-link-line svg { height: 18px; margin-left: 2px; width: 18px; }
+.pc-fin-link-line:hover, .pc-fin-link-line.is-hover { text-decoration: underline; text-underline-offset: 3px; }
+.pc-fin-link-line:focus-visible, .pc-fin-link-line.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+
+/* ---------- range buttons (1M · 3M · 6M · YTD · 1Y) ---------- */
+.pc-fin-range { display: flex; flex-wrap: wrap; gap: 12px; }
+.pc-fin-range-btn {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--fin-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  height: 40px;
+  line-height: 24px;
+  padding: 0 16px;
+}
+.pc-fin-range-btn:hover, .pc-fin-range-btn.is-hover { background: var(--fin-fill); }
+.pc-fin-range-btn.is-active, .pc-fin-range-btn[aria-pressed="true"] { background: var(--fin-fill); }
+.pc-fin-range-btn.is-active:hover, .pc-fin-range-btn.is-active.is-hover { background: var(--fin-fill-hover); }
+.pc-fin-range-btn:focus-visible, .pc-fin-range-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+.pc-fin-range-btn:disabled, .pc-fin-range-btn.is-disabled { cursor: default; opacity: 0.45; }
+.pc-fin-range-btn.is-disabled:hover, .pc-fin-range-btn:disabled:hover { background: transparent; }
+
+/* ---------- full-width Show more under a table ---------- */
+.pc-fin-more-btn {
+  background: var(--fin-bg);
+  border: 1px solid var(--fin-rule-strong);
+  border-radius: var(--radius-md);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: block;
+  font: inherit;
+  font-size: var(--type-body-md-size);
+  font-weight: var(--type-body-md-weight);
+  height: 40px;
+  line-height: 24px;
+  width: 100%;
+}
+.pc-fin-more-btn:hover, .pc-fin-more-btn.is-hover { background: var(--fin-fill); }
+.pc-fin-more-btn:focus-visible, .pc-fin-more-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+
+/* ---------- chart additions (fund charts) ---------- */
+/* A period boundary tick ("Oct", a year) is bold, like the zero label. */
+.pc-fin-chart text.is-period { font-weight: var(--type-heading-sm-weight); }
+/* Area under a line: a vertical fade of the series colour. The fill path takes .pc-fin-area,
+   each gradient stop .pc-fin-area-stop plus its own stop-opacity. */
+.pc-fin-area { stroke: none; }
+.pc-fin-area-stop { stop-color: var(--s); }
+/* Last-value badge on the y-axis: series fill, chart badge ink, 16px tall, sized to its
+   figure. It sits on the axis column of a positioned chart box (left/top where drawn). */
+.pc-fin-value-badge {
+  background: var(--s);
+  border-radius: 0; /* square, as every price-axis badge (§ Price-axis badges) */
+  color: var(--chart-badge-ink);
+  font-size: var(--type-label-dense-size);
+  font-variant-numeric: tabular-nums;
+  height: 16px;
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 16px;
+  padding: 0 6px;
+  position: absolute;
+  white-space: nowrap;
+}
+.pc-fin-crosshair { stroke: var(--fin-ink-muted); stroke-dasharray: 3 3; stroke-width: 1; shape-rendering: crispEdges; }
+/* Sunburst: inner ring = group in a tint of its colour, outer ring = members in
+   the full colour. Gaps between arcs show the page tone. */
+.pc-fin-donut-seg.is-tint { stroke: color-mix(in srgb, var(--s) 32%, var(--fin-bg)); }
+.pc-fin-donut-seg.is-hover { stroke: color-mix(in srgb, var(--s) 80%, var(--fin-ink)); }
+.pc-fin-chart text.is-label { font-size: var(--type-caption-size); letter-spacing: 0; }
+.pc-fin-chart text.is-arc { font-size: var(--type-body-dense-size); letter-spacing: 1px; }
+.pc-fin-donut-center.is-strong { font-weight: var(--type-body-strong-weight); }
+/* Category names and the centre title are labels: .pc-fin-chart text sets tnum for
+   axis figures, and labels never take it. */
+.pc-fin-chart text.is-label, .pc-fin-chart text.is-arc, .pc-fin-donut-center.is-strong { font-variant-numeric: normal; }
+/* Region map: land in the hover fill, a region in its series tint; labels carry
+   a page-tone halo so they read on any tint. */
+.pc-fin-map-land { fill: var(--fin-fill-hover); }
+.pc-fin-map-water { fill: var(--fin-bg); }
+.pc-fin-map-region { fill: var(--s); }
+.pc-fin-chart text.pc-fin-map-label {
+  font-size: var(--type-control-light-size);
+  font-weight: var(--type-body-strong-weight);
+  letter-spacing: 0;
+  paint-order: stroke;
+  stroke: var(--fin-bg);
+  stroke-linejoin: round;
+  stroke-width: 3px;
+}

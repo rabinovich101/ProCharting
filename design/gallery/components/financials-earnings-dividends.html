@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Financials earnings and dividends — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  /* ---------- specimen layout only ---------- */
+  .fed-frame { outline: 1px solid var(--border-subtle); width: 1566px; }
+  .fed-tab { padding-top: 24px; }                         /* the tab body's top inset */
+  .fed-facts { padding: 0 20px 24px; }
+  .fed-chart { padding: 7px 20px 24px; }
+  .fed-gap { height: 40px; }
+  .fed-div-chart { padding: 24px 20px 0; }
+  .fed-metrics { margin-top: 24px; }
+  .fed-history { margin-top: 48px; }
+  .fed-states { display: flex; flex-wrap: wrap; gap: 16px 24px; }
+  .fed-state { display: grid; gap: 6px; justify-items: start; }
+  .fed-state > .tone { color: var(--text-muted); font-size: var(--type-label-dense-size); }
+  .fed-pad { background: var(--fin-bg); border: 1px solid var(--border-subtle); padding: 16px; }
+  .fed-tip-anchor { position: absolute; z-index: 2; }
+  .fed-tip-anchor.is-above { transform: translate(-50%, calc(-100% - 4px)); } /* the notch tip lands on the anchor */
+  .fed-tip-anchor.is-left { transform: translateX(-100%); }
+  .is-frozen .pc-skeleton::after { animation-play-state: paused; animation-delay: -350ms; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components · Financials</span><h1>Financials view — Earnings and Dividends tabs</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <!-- Icon sprite. Every financials-*.html page carries this same block verbatim. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-back" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M14 4.5 6.5 7.6v6.2c0 4.5 3.2 8.2 7.5 9.7 4.3-1.5 7.5-5.2 7.5-9.7V7.6L14 4.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M11 10.5v7M17 9v7"/><rect x="9.5" y="12" width="3" height="4" rx=".5" fill="none" stroke="currentColor"/><rect x="15.5" y="11" width="3" height="3.5" rx=".5" fill="none" stroke="currentColor"/></symbol>
+    <symbol id="i-search" viewBox="0 0 28 28"><circle cx="12.5" cy="12.5" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="m17 17 4.5 4.5"/></symbol>
+    <symbol id="i-share" viewBox="0 0 28 28"><circle cx="18.5" cy="8.5" r="2.5" fill="none" stroke="currentColor"/><circle cx="9.5" cy="14" r="2.5" fill="none" stroke="currentColor"/><circle cx="18.5" cy="19.5" r="2.5" fill="none" stroke="currentColor"/><path stroke="currentColor" d="m11.7 12.7 4.6-2.9M11.7 15.3l4.6 2.9"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M7.5 4.5 12 9l-4.5 4.5"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="m8 5 3.5 3.5L8 12"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M10.5 5 6.5 9l4 4"/></symbol>
+    <symbol id="i-next" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="m7.5 5 4 4-4 4"/></symbol>
+    <symbol id="i-help" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="currentColor"/><path fill="none" style="stroke: var(--fin-bg)" stroke-linecap="round" stroke-width="1.5" d="M7.2 7.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"/><circle cx="9" cy="12.6" r=".85" style="fill: var(--fin-bg)"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M5 3.5h5.5L13 6v8.5H5z"/><path fill="none" stroke="currentColor" d="M10.5 3.5V6H13M7 9h4M7 11.5h4"/></symbol>
+    <symbol id="i-external" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M10.5 3.5h4v4M14.5 3.5 8.5 9.5M12.5 10.5v4h-9v-9h4"/></symbol>
+    <symbol id="i-metrics" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z"/></symbol>
+    <symbol id="i-financials" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linecap="round" d="M6.5 21.5h15M8.5 18.5v-4M12.5 18.5v-8M16.5 18.5v-6M20.5 18.5v-10"/></symbol>
+    <symbol id="i-documents" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linejoin="round" d="M8.5 5.5h7.5l3.5 3.5v13.5h-11z"/><path fill="none" stroke="currentColor" d="M16 5.5V9h3.5M11 13h6M11 16h6M11 19h4"/></symbol>
+    <symbol id="i-technicals" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linecap="round" d="M6.5 18.5a7.5 7.5 0 0 1 15 0"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="m14 18.5 4-4.5"/><circle cx="14" cy="18.5" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-seasonals" viewBox="0 0 28 28"><rect x="6.5" y="7.5" width="15" height="14" rx="2" fill="none" stroke="currentColor"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M6.5 11.5h15M10.5 5.5v3M17.5 5.5v3M9 17c1.5-2 3-2 4.5 0s3 2 4.5 0"/></symbol>
+    <symbol id="i-news" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linejoin="round" d="M7.5 7.5h11v13h-11zM18.5 10.5h2v8.5a1.5 1.5 0 0 1-3 0"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M10 11h6M10 14h6M10 17h4"/></symbol>
+    <symbol id="i-forecast" viewBox="0 0 28 28"><circle cx="14" cy="14" r="7.5" fill="none" stroke="currentColor"/><circle cx="14" cy="14" r="4" fill="none" stroke="currentColor"/><circle cx="14" cy="14" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-community" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linejoin="round" d="M6.5 8.5h15v9h-8l-4 3.5v-3.5h-3z"/></symbol>
+    <symbol id="i-options" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linejoin="round" d="m14 6.5 7.5 4-7.5 4-7.5-4zM6.5 14l7.5 4 7.5-4M6.5 17.5l7.5 4 7.5-4"/></symbol>
+    <symbol id="i-bonds" viewBox="0 0 28 28"><rect x="6.5" y="8.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor"/><circle cx="14" cy="14" r="2.5" fill="none" stroke="currentColor"/></symbol>
+    <symbol id="i-etfs" viewBox="0 0 28 28"><circle cx="14" cy="14" r="7.5" fill="none" stroke="currentColor"/><path fill="none" stroke="currentColor" d="M14 6.5V14l6.5 3.8"/></symbol>
+    <symbol id="i-profile" viewBox="0 0 28 28"><rect x="6.5" y="7.5" width="15" height="13" rx="2" fill="none" stroke="currentColor"/><circle cx="11.5" cy="12.5" r="2" fill="none" stroke="currentColor"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M8.8 17.5c.6-1.4 1.6-2 2.7-2s2.1.6 2.7 2M16 12h3M16 15h3"/></symbol>
+    <symbol id="i-no-dividends" viewBox="0 0 120 120"><circle cx="70" cy="66" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M70 54v24M76 59c-1-2-3.2-3-6-3-3.6 0-6 1.8-6 4.5 0 6 12 3 12 9 0 2.8-2.6 4.5-6 4.5-3 0-5.4-1.2-6.4-3.4"/><path fill="none" stroke="currentColor" stroke-width="2" d="M30 38h40v8M30 38v44h18M38 48h18M38 58h12M38 68h10"/><path stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M24 96 96 24"/></symbol>
+  </svg>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>Earnings · Annual — AAOI, 1566px analysis area, scroll 0</h2>
+    <div class="pc-fin-frame fed-frame">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">AO</span>
+        <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar" aria-label="Financials sections">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+          <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Earnings</button>
+          <button class="pc-fin-pill" role="tab" type="button">Segments</button>
+        </div>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+      </nav>
+      <div class="pc-fin-scroll">
+        <div class="fed-tab">
+        <div class="pc-fin-facts fed-facts">
+          <div><div class="pc-fin-fact-label">Next report date</div><div class="pc-fin-fact-value">≈ Nov 5, 2026</div></div>
+          <div><div class="pc-fin-fact-label">Report period</div><div class="pc-fin-fact-value">Q3 2026</div></div>
+          <div><div class="pc-fin-fact-label">EPS estimate</div><div class="pc-fin-fact-value">0.14<span class="pc-fin-unit">USD</span></div></div>
+          <div><div class="pc-fin-fact-label">Revenue estimate</div><div class="pc-fin-fact-value">268.11&#8239;M<span class="pc-fin-unit">USD</span></div></div>
+        </div>
+        <div class="pc-fin-tab-head"><h3 class="pc-fin-h3">EPS (adjusted)</h3><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Quarterly</button></div></div>
+        <div class="fed-chart">
+          <div class="pc-fin-paged">
+            <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
+            <div class="pc-fin-paged-plot">
+              <div class="pc-fin-forecast" style="left: 779.54px; width: 584.66px"></div>
+              <svg class="pc-fin-chart is-large" width="1414" height="162" role="img" aria-label="EPS (adjusted), reported and estimate, 2022 to 2028">
+                <g><line class="pc-fin-grid" x1="0" x2="1364.2" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="137.5" y2="137.5"/></g>
+                <g><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M27.3 104.75V110.89A2 2 0 0 0 29.3 112.89H92.14A2 2 0 0 0 94.14 110.89V104.75Z"/><path class="pc-fin-estimate" d="M100.74 104.75V111.78A2 2 0 0 0 102.74 113.78H165.59A2 2 0 0 0 167.59 111.78V104.75Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M222.19 104.75V106.14A2 2 0 0 0 224.19 108.14H287.03A2 2 0 0 0 289.03 106.14V104.75Z"/><path class="pc-fin-estimate" d="M295.63 104.75V106.7A2 2 0 0 0 297.63 108.7H360.47A2 2 0 0 0 362.47 106.7V104.75Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M417.07 104.75V109.12A2 2 0 0 0 419.07 111.12H481.91A2 2 0 0 0 483.91 109.12V104.75Z"/><path class="pc-fin-estimate" d="M490.51 104.75V109.28A2 2 0 0 0 492.51 111.28H555.36A2 2 0 0 0 557.36 109.28V104.75Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M611.96 104.75V104.85A2 2 0 0 0 613.96 106.85H676.8A2 2 0 0 0 678.8 104.85V104.75Z"/><path class="pc-fin-estimate" d="M685.4 104.75V105.41A2 2 0 0 0 687.4 107.41H750.24A2 2 0 0 0 752.24 105.41V104.75Z"/><path class="pc-fin-estimate" d="M880.29 104.75V100.78A2 2 0 0 1 882.29 98.78H945.13A2 2 0 0 1 947.13 100.78V104.75Z"/><path class="pc-fin-estimate" d="M1075.17 104.75V62A2 2 0 0 1 1077.17 60H1140.01A2 2 0 0 1 1142.01 62V104.75Z"/><path class="pc-fin-estimate" d="M1270.06 104.75V20.72A2 2 0 0 1 1272.06 18.72H1334.9A2 2 0 0 1 1336.9 20.72V104.75Z"/></g>
+                <g text-anchor="middle"><text x="97.44" y="157.5">2022</text><text x="292.33" y="157.5">2023</text><text x="487.21" y="157.5">2024</text><text x="682.1" y="157.5">2025</text><text x="876.99" y="157.5">2026</text><text x="1071.87" y="157.5">2027</text><text x="1266.76" y="157.5">2028</text></g>
+                <g text-anchor="end"><text x="1414" y="11.5">12.00</text><text x="1414" y="44.5">8.00</text><text x="1414" y="76.5">4.00</text><text x="1414" y="109.5">0.00</text><text x="1414" y="141.5">−4.00</text></g>
+              </svg>
+              <span class="pc-fin-forecast-chip" style="left: 1071.87px">Forecast</span>
+            </div>
+            <button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later periods"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-reported-eps)"></i>Reported</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-estimate-mark)"></i>Estimate</span></div>
+        </div>
+          <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+            <table class="pc-fin-table is-open-end">
+              <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span>Currency: USD</span></div></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2026</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2027</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2028</span></span></th></tr></thead>
+              <tbody>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-reported-eps)"><th class="lead" scope="row">Reported</th><td class="num">4.62</td><td class="num">1.04</td><td class="num">−0.86</td><td class="num">−0.92</td><td class="num">−0.76</td><td class="num">−1.01</td><td class="num">−0.42</td><td class="num">−0.79</td><td class="num">−0.26</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-estimate-mark)"><th class="lead" scope="row">Estimate</th><td class="num">4.53</td><td class="num">1.03</td><td class="num">−0.89</td><td class="num">−0.95</td><td class="num">−0.77</td><td class="num">−1.12</td><td class="num">−0.49</td><td class="num">−0.81</td><td class="num">−0.33</td><td class="num">0.74</td><td class="num">5.55</td><td class="num">10.67</td></tr>
+                <tr class="pc-fin-row"><th class="lead" scope="row">Surprise</th><td class="num"><span class="pc-fin-yoy up">+2.05%</span></td><td class="num"><span class="pc-fin-yoy up">+1.07%</span></td><td class="num"><span class="pc-fin-yoy up">+3.86%</span></td><td class="num"><span class="pc-fin-yoy up">+3.50%</span></td><td class="num"><span class="pc-fin-yoy up">+1.66%</span></td><td class="num"><span class="pc-fin-yoy up">+9.52%</span></td><td class="num"><span class="pc-fin-yoy up">+13.52%</span></td><td class="num"><span class="pc-fin-yoy up">+2.45%</span></td><td class="num"><span class="pc-fin-yoy up">+20.15%</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        <div class="fed-gap"></div>
+        <div class="pc-fin-tab-head"><h3 class="pc-fin-h3">Revenue</h3><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Quarterly</button></div></div>
+        <div class="fed-chart">
+          <div class="pc-fin-paged">
+            <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
+            <div class="pc-fin-paged-plot">
+              <div class="pc-fin-forecast" style="left: 778.4px; width: 583.8px"></div>
+              <svg class="pc-fin-chart is-large" width="1414" height="162" role="img" aria-label="Revenue, reported and estimate, 2022 to 2028">
+                <g><line class="pc-fin-grid" x1="0" x2="1362.2" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="1362.2" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="0" x2="1362.2" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="1362.2" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="0" x2="1362.2" y1="137.5" y2="137.5"/></g>
+                <g><path class="pc-fin-mark" style="--s: var(--viz-reported-revenue)" d="M27.3 137V134.21A2 2 0 0 1 29.3 132.21H92A2 2 0 0 1 94 134.21V137Z"/><path class="pc-fin-estimate" d="M100.6 137V134.22A2 2 0 0 1 102.6 132.22H165.3A2 2 0 0 1 167.3 134.22V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-revenue)" d="M221.9 137V134.32A2 2 0 0 1 223.9 132.32H286.6A2 2 0 0 1 288.6 134.32V137Z"/><path class="pc-fin-estimate" d="M295.2 137V134.11A2 2 0 0 1 297.2 132.11H359.9A2 2 0 0 1 361.9 134.11V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-revenue)" d="M416.5 137V133.64A2 2 0 0 1 418.5 131.64H481.2A2 2 0 0 1 483.2 133.64V137Z"/><path class="pc-fin-estimate" d="M489.8 137V133.64A2 2 0 0 1 491.8 131.64H554.5A2 2 0 0 1 556.5 133.64V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-revenue)" d="M611.1 137V129.2A2 2 0 0 1 613.1 127.2H675.8A2 2 0 0 1 677.8 129.2V137Z"/><path class="pc-fin-estimate" d="M684.4 137V129.27A2 2 0 0 1 686.4 127.27H749.1A2 2 0 0 1 751.1 129.27V137Z"/><path class="pc-fin-estimate" d="M879 137V116.43A2 2 0 0 1 881 114.43H943.7A2 2 0 0 1 945.7 116.43V137Z"/><path class="pc-fin-estimate" d="M1073.6 137V75.36A2 2 0 0 1 1075.6 73.36H1138.3A2 2 0 0 1 1140.3 75.36V137Z"/><path class="pc-fin-estimate" d="M1268.2 137V29.14A2 2 0 0 1 1270.2 27.14H1332.9A2 2 0 0 1 1334.9 29.14V137Z"/></g>
+                <g text-anchor="middle"><text x="97.3" y="157.5">2022</text><text x="291.9" y="157.5">2023</text><text x="486.5" y="157.5">2024</text><text x="681.1" y="157.5">2025</text><text x="875.7" y="157.5">2026</text><text x="1070.3" y="157.5">2027</text><text x="1264.9" y="157.5">2028</text></g>
+                <g text-anchor="end"><text x="1414" y="11.5">6.00&#8239;B</text><text x="1414" y="44.5">4.50&#8239;B</text><text x="1414" y="76.5">3.00&#8239;B</text><text x="1414" y="109.5">1.50&#8239;B</text><text x="1414" y="141.5">0.00</text></g>
+              </svg>
+              <span class="pc-fin-forecast-chip" style="left: 1070.3px">Forecast</span>
+            </div>
+            <button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later periods"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-reported-revenue)"></i>Reported</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-estimate-mark)"></i>Estimate</span></div>
+        </div>
+          <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+            <table class="pc-fin-table is-open-end">
+              <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span>Currency: USD</span></div></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2026</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2027</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2028</span></span></th></tr></thead>
+              <tbody>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-reported-revenue)"><th class="lead" scope="row">Reported</th><td class="num">382.33&#8239;M</td><td class="num">267.46&#8239;M</td><td class="num">190.87&#8239;M</td><td class="num">234.62&#8239;M</td><td class="num">211.56&#8239;M</td><td class="num">222.82&#8239;M</td><td class="num">217.65&#8239;M</td><td class="num">249.37&#8239;M</td><td class="num">455.71&#8239;M</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-estimate-mark)"><th class="lead" scope="row">Estimate</th><td class="num">388.69&#8239;M</td><td class="num">269.67&#8239;M</td><td class="num">190.00&#8239;M</td><td class="num">234.57&#8239;M</td><td class="num">211.36&#8239;M</td><td class="num">222.51&#8239;M</td><td class="num">227.34&#8239;M</td><td class="num">249.24&#8239;M</td><td class="num">452.67&#8239;M</td><td class="num">1.05&#8239;B</td><td class="num">2.96&#8239;B</td><td class="num">5.11&#8239;B</td></tr>
+                <tr class="pc-fin-row"><th class="lead" scope="row">Surprise</th><td class="num"><span class="pc-fin-yoy down">−1.64%</span></td><td class="num"><span class="pc-fin-yoy down">−0.82%</span></td><td class="num"><span class="pc-fin-yoy up">+0.46%</span></td><td class="num"><span class="pc-fin-yoy up">+0.02%</span></td><td class="num"><span class="pc-fin-yoy up">+0.10%</span></td><td class="num"><span class="pc-fin-yoy up">+0.14%</span></td><td class="num"><span class="pc-fin-yoy down">−4.27%</span></td><td class="num"><span class="pc-fin-yoy up">+0.05%</span></td><td class="num"><span class="pc-fin-yoy up">+0.67%</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">Key facts 4 × (gap 16 × 48) · card head 34 + 9 · chart block padding 7 20 24: pager 28 + 8 each side, plot 129 in five 32.5px bands, x labels 12/17, y labels right 16px off the plot · 7 columns visible, each padding 0 24 with two 66.7px bars (reported left, estimate right) · hatch over the forecast years with the chip 8px above the bottom rule · table full-bleed from x20: 370 label column + 12 periods on a 96 pitch, scrolled to the newest period (16px), so the frozen seam shows · 40px between the two cards.</p>
+    <p class="spec-note">EPS here is adjusted (the consensus basis analysts estimate against), so it is labelled "EPS (adjusted)". Statements shows GAAP diluted EPS. The two differ by design (AAOI 2025: −0.26 here, −0.64 there). Surprise is computed by the source from unrounded figures, so it does not always equal the rounded cells. Quarterly estimates and the next-FY estimate come from the scanner; the 2027 and 2028 annual estimates come only from TradingView's quote websocket (eps_estimates_fy_h, revenue_estimates_fy_h). Without that adapter see "data states" below. 2017–2020 Surprise is from the logged-in recording tv-22 (the capture locked those years).</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>Earnings · Quarterly — both cards switched (each card keeps its own control)</h2>
+    <div class="pc-fin-frame fed-frame">
+      <div class="pc-fin-scroll">
+        <div class="fed-tab">
+        <div class="pc-fin-tab-head"><h3 class="pc-fin-h3">EPS (adjusted)</h3><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Annual</button><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Quarterly</button></div></div>
+        <div class="fed-chart">
+          <div class="pc-fin-paged">
+            <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
+            <div class="pc-fin-paged-plot">
+              <div class="pc-fin-forecast" style="left: 584.66px; width: 779.54px"></div>
+              <svg class="pc-fin-chart is-large" width="1414" height="162" role="img" aria-label="EPS (adjusted), reported and estimate, Q4 '25 to Q2 '27">
+                <g><line class="pc-fin-grid" x1="0" x2="1364.2" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="137.5" y2="137.5"/></g>
+                <g><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M27.3 104.75V104.75A0.92 0.92 0 0 0 28.22 105.67H93.22A0.92 0.92 0 0 0 94.14 104.75V104.75Z"/><path class="pc-fin-estimate" d="M100.74 104.75V112.89A2 2 0 0 0 102.74 114.89H165.59A2 2 0 0 0 167.59 112.89V104.75Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M222.19 104.75V109.2A2 2 0 0 0 224.19 111.2H287.03A2 2 0 0 0 289.03 109.2V104.75Z"/><path class="pc-fin-estimate" d="M295.63 104.75V107.36A2 2 0 0 0 297.63 109.36H360.47A2 2 0 0 0 362.47 107.36V104.75Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M417.07 104.75V101.22A2 2 0 0 1 419.07 99.22H481.91A2 2 0 0 1 483.91 101.22V104.75Z"/><path class="pc-fin-estimate" d="M490.51 104.75V104.75A1.84 1.84 0 0 1 492.36 102.91H555.51A1.84 1.84 0 0 1 557.36 104.75V104.75Z"/><path class="pc-fin-estimate" d="M685.4 104.75V93.85A2 2 0 0 1 687.4 91.85H750.24A2 2 0 0 1 752.24 93.85V104.75Z"/><path class="pc-fin-estimate" d="M880.29 104.75V55.15A2 2 0 0 1 882.29 53.15H945.13A2 2 0 0 1 947.13 55.15V104.75Z"/><path class="pc-fin-estimate" d="M1075.17 104.75V35.8A2 2 0 0 1 1077.17 33.8H1140.01A2 2 0 0 1 1142.01 35.8V104.75Z"/><path class="pc-fin-estimate" d="M1270.06 104.75V14.61A2 2 0 0 1 1272.06 12.61H1334.9A2 2 0 0 1 1336.9 14.61V104.75Z"/></g>
+                <g text-anchor="middle"><text x="97.44" y="157.5">Q4 '25</text><text x="292.33" y="157.5">Q1 '26</text><text x="487.21" y="157.5">Q2 '26</text><text x="682.1" y="157.5">Q3 '26</text><text x="876.99" y="157.5">Q4 '26</text><text x="1071.87" y="157.5">Q1 '27</text><text x="1266.76" y="157.5">Q2 '27</text></g>
+                <g text-anchor="end"><text x="1414" y="11.5">1.05</text><text x="1414" y="44.5">0.70</text><text x="1414" y="76.5">0.35</text><text x="1414" y="109.5">0.00</text><text x="1414" y="141.5">−0.35</text></g>
+              </svg>
+              <span class="pc-fin-forecast-chip" style="left: 974.43px">Forecast</span>
+            </div>
+            <button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later periods"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-reported-eps)"></i>Reported</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-estimate-mark)"></i>Estimate</span></div>
+        </div>
+          <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+            <table class="pc-fin-table is-open-end">
+              <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span>Currency: USD</span></div></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q3 '24</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q4 '24</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q1 '25</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q2 '25</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q3 '25</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q4 '25</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q1 '26</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q2 '26</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q3 '26</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q4 '26</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q1 '27</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q2 '27</span></span></th></tr></thead>
+              <tbody>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-reported-eps)"><th class="lead" scope="row">Reported</th><td class="num">−0.21</td><td class="num">−0.02</td><td class="num">−0.02</td><td class="num">−0.16</td><td class="num">−0.09</td><td class="num">−0.01</td><td class="num">−0.07</td><td class="num">0.06</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-estimate-mark)"><th class="lead" scope="row">Estimate</th><td class="num">−0.17</td><td class="num">−0.02</td><td class="num">−0.04</td><td class="num">−0.07</td><td class="num">−0.09</td><td class="num">−0.11</td><td class="num">−0.05</td><td class="num">0.02</td><td class="num">0.14</td><td class="num">0.56</td><td class="num">0.77</td><td class="num">1.00</td></tr>
+                <tr class="pc-fin-row"><th class="lead" scope="row">Surprise</th><td class="num"><span class="pc-fin-yoy down">−24.91%</span></td><td class="num"><span class="pc-fin-yoy down">−10.50%</span></td><td class="num"><span class="pc-fin-yoy up">+49.20%</span></td><td class="num"><span class="pc-fin-yoy down">−123.99%</span></td><td class="num"><span class="pc-fin-yoy up">+2.16%</span></td><td class="num"><span class="pc-fin-yoy up">+90.83%</span></td><td class="num"><span class="pc-fin-yoy down">−42.85%</span></td><td class="num"><span class="pc-fin-yoy up">+296.48%</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        <div class="fed-gap"></div>
+        <div class="pc-fin-tab-head"><h3 class="pc-fin-h3">Revenue</h3><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Annual</button><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Quarterly</button></div></div>
+        <div class="fed-chart">
+          <div class="pc-fin-paged">
+            <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
+            <div class="pc-fin-paged-plot">
+              <div class="pc-fin-forecast" style="left: 576.21px; width: 768.29px"></div>
+              <svg class="pc-fin-chart is-large" width="1414" height="162" role="img" aria-label="Revenue, reported and estimate, Q4 '25 to Q2 '27">
+                <g><line class="pc-fin-grid" x1="0" x2="1344.5" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="1344.5" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="0" x2="1344.5" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="1344.5" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="0" x2="1344.5" y1="137.5" y2="137.5"/></g>
+                <g><path class="pc-fin-mark" style="--s: var(--viz-reported-revenue)" d="M27.3 137V111.94A2 2 0 0 1 29.3 109.94H90.74A2 2 0 0 1 92.74 111.94V137Z"/><path class="pc-fin-estimate" d="M99.34 137V112.34A2 2 0 0 1 101.34 110.34H162.77A2 2 0 0 1 164.77 112.34V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-revenue)" d="M219.37 137V108.54A2 2 0 0 1 221.37 106.54H282.81A2 2 0 0 1 284.81 108.54V137Z"/><path class="pc-fin-estimate" d="M291.41 137V107.36A2 2 0 0 1 293.41 105.36H354.84A2 2 0 0 1 356.84 107.36V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-revenue)" d="M411.44 137V100.32A2 2 0 0 1 413.44 98.32H474.88A2 2 0 0 1 476.88 100.32V137Z"/><path class="pc-fin-estimate" d="M483.48 137V100.61A2 2 0 0 1 485.48 98.61H546.91A2 2 0 0 1 548.91 100.61V137Z"/><path class="pc-fin-estimate" d="M675.55 137V84.96A2 2 0 0 1 677.55 82.96H738.99A2 2 0 0 1 740.99 84.96V137Z"/><path class="pc-fin-estimate" d="M867.62 137V52.88A2 2 0 0 1 869.62 50.88H931.06A2 2 0 0 1 933.06 52.88V137Z"/><path class="pc-fin-estimate" d="M1059.69 137V34.16A2 2 0 0 1 1061.69 32.16H1123.13A2 2 0 0 1 1125.13 34.16V137Z"/><path class="pc-fin-estimate" d="M1251.76 137V15.13A2 2 0 0 1 1253.76 13.13H1315.2A2 2 0 0 1 1317.2 15.13V137Z"/></g>
+                <g text-anchor="middle"><text x="96.04" y="157.5">Q4 '25</text><text x="288.11" y="157.5">Q1 '26</text><text x="480.18" y="157.5">Q2 '26</text><text x="672.25" y="157.5">Q3 '26</text><text x="864.32" y="157.5">Q4 '26</text><text x="1056.39" y="157.5">Q1 '27</text><text x="1248.46" y="157.5">Q2 '27</text></g>
+                <g text-anchor="end"><text x="1414" y="11.5">640.00&#8239;M</text><text x="1414" y="44.5">480.00&#8239;M</text><text x="1414" y="76.5">320.00&#8239;M</text><text x="1414" y="109.5">160.00&#8239;M</text><text x="1414" y="141.5">0.00</text></g>
+              </svg>
+              <span class="pc-fin-forecast-chip" style="left: 960.36px">Forecast</span>
+            </div>
+            <button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later periods"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-reported-revenue)"></i>Reported</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-estimate-mark)"></i>Estimate</span></div>
+        </div>
+          <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+            <table class="pc-fin-table is-open-end">
+              <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span>Currency: USD</span></div></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q3 '24</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q4 '24</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q1 '25</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q2 '25</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q3 '25</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q4 '25</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q1 '26</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q2 '26</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q3 '26</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q4 '26</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q1 '27</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">Q2 '27</span></span></th></tr></thead>
+              <tbody>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-reported-revenue)"><th class="lead" scope="row">Reported</th><td class="num">65.15&#8239;M</td><td class="num">100.27&#8239;M</td><td class="num">99.86&#8239;M</td><td class="num">102.95&#8239;M</td><td class="num">118.63&#8239;M</td><td class="num">134.27&#8239;M</td><td class="num">151.14&#8239;M</td><td class="num">191.92&#8239;M</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-estimate-mark)"><th class="lead" scope="row">Estimate</th><td class="num">62.60&#8239;M</td><td class="num">99.98&#8239;M</td><td class="num">99.36&#8239;M</td><td class="num">105.87&#8239;M</td><td class="num">119.77&#8239;M</td><td class="num">132.28&#8239;M</td><td class="num">156.98&#8239;M</td><td class="num">190.48&#8239;M</td><td class="num">268.11&#8239;M</td><td class="num">427.26&#8239;M</td><td class="num">520.15&#8239;M</td><td class="num">614.57&#8239;M</td></tr>
+                <tr class="pc-fin-row"><th class="lead" scope="row">Surprise</th><td class="num"><span class="pc-fin-yoy up">+4.08%</span></td><td class="num"><span class="pc-fin-yoy up">+0.29%</span></td><td class="num"><span class="pc-fin-yoy up">+0.50%</span></td><td class="num"><span class="pc-fin-yoy down">−2.76%</span></td><td class="num"><span class="pc-fin-yoy down">−0.95%</span></td><td class="num"><span class="pc-fin-yoy up">+1.50%</span></td><td class="num"><span class="pc-fin-yoy down">−3.72%</span></td><td class="num"><span class="pc-fin-yoy up">+0.76%</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">Quarterly: the forecast zone starts at the first unreported quarter (Q3 '26) and covers four columns. The y-axis column widens with its labels ("640.00 M"), so the plot narrows to keep the right pager at x1498. The table defaults to the newest twelve quarters.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>Earnings · interaction states</h2>
+    <div class="fed-pad pc-fin-frame">
+      <div class="fed-states">
+        <div class="fed-state"><span class="tone">segment · Annual committed</span><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Quarterly</button></div></div>
+        <div class="fed-state"><span class="tone">segment · Quarterly hover</span><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn is-hover" type="button" aria-pressed="false">Quarterly</button></div></div>
+        <div class="fed-state"><span class="tone">segment · Quarterly committed</span><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Annual</button><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Quarterly</button></div></div>
+        <div class="fed-state"><span class="tone">segment · focus</span><div class="pc-fin-segment"><button class="pc-fin-segment-btn is-active is-focus" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button">Quarterly</button></div></div>
+        <div class="fed-state"><span class="tone">pager · rest</span><button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button></div>
+        <div class="fed-state"><span class="tone">pager · hover</span><button class="pc-fin-pager is-hover" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button></div>
+        <div class="fed-state"><span class="tone">pager · focus</span><button class="pc-fin-pager is-focus" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button></div>
+        <div class="fed-state"><span class="tone">pager · disabled (newest page)</span><button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later periods"><svg><use href="#i-next"/></svg></button></div>
+      </div>
+    </div>
+    <p class="spec-note">The › pager is disabled on the newest page, which is the default. Rows: a hovered plain row takes --fin-row-hover; a charted row does not change under the pointer.</p>
+
+    <div class="pc-fin-frame fed-frame" style="margin-top: 16px">
+      <div class="pc-fin-scroll" style="padding-bottom: 24px">
+        <div class="fed-tab">
+        <div class="pc-fin-tab-head"><h3 class="pc-fin-h3">EPS (adjusted)</h3><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Quarterly</button></div></div>
+        <div class="fed-chart" style="position: relative">
+          <div class="pc-fin-paged">
+            <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
+            <div class="pc-fin-paged-plot">
+              <div class="pc-fin-forecast" style="left: 779.54px; width: 584.66px"></div>
+              <svg class="pc-fin-chart is-large" width="1414" height="162" role="img" aria-label="EPS (adjusted), reported and estimate, 2022 to 2028">
+                <rect class="pc-fin-band" x="584.66" y="8" width="194.89" height="129"/>
+                <g><line class="pc-fin-grid" x1="0" x2="1364.2" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="137.5" y2="137.5"/></g>
+                <g><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M27.3 104.75V110.89A2 2 0 0 0 29.3 112.89H92.14A2 2 0 0 0 94.14 110.89V104.75Z"/><path class="pc-fin-estimate" d="M100.74 104.75V111.78A2 2 0 0 0 102.74 113.78H165.59A2 2 0 0 0 167.59 111.78V104.75Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M222.19 104.75V106.14A2 2 0 0 0 224.19 108.14H287.03A2 2 0 0 0 289.03 106.14V104.75Z"/><path class="pc-fin-estimate" d="M295.63 104.75V106.7A2 2 0 0 0 297.63 108.7H360.47A2 2 0 0 0 362.47 106.7V104.75Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M417.07 104.75V109.12A2 2 0 0 0 419.07 111.12H481.91A2 2 0 0 0 483.91 109.12V104.75Z"/><path class="pc-fin-estimate" d="M490.51 104.75V109.28A2 2 0 0 0 492.51 111.28H555.36A2 2 0 0 0 557.36 109.28V104.75Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M611.96 104.75V104.85A2 2 0 0 0 613.96 106.85H676.8A2 2 0 0 0 678.8 104.85V104.75Z"/><path class="pc-fin-estimate" d="M685.4 104.75V105.41A2 2 0 0 0 687.4 107.41H750.24A2 2 0 0 0 752.24 105.41V104.75Z"/><path class="pc-fin-estimate" d="M880.29 104.75V100.78A2 2 0 0 1 882.29 98.78H945.13A2 2 0 0 1 947.13 100.78V104.75Z"/><path class="pc-fin-estimate" d="M1075.17 104.75V62A2 2 0 0 1 1077.17 60H1140.01A2 2 0 0 1 1142.01 62V104.75Z"/><path class="pc-fin-estimate" d="M1270.06 104.75V20.72A2 2 0 0 1 1272.06 18.72H1334.9A2 2 0 0 1 1336.9 20.72V104.75Z"/></g>
+                <g text-anchor="middle"><text x="97.44" y="157.5">2022</text><text x="292.33" y="157.5">2023</text><text x="487.21" y="157.5">2024</text><text x="682.1" y="157.5">2025</text><text x="876.99" y="157.5">2026</text><text x="1071.87" y="157.5">2027</text><text x="1266.76" y="157.5">2028</text></g>
+                <g text-anchor="end"><text x="1414" y="11.5">12.00</text><text x="1414" y="44.5">8.00</text><text x="1414" y="76.5">4.00</text><text x="1414" y="109.5">0.00</text><text x="1414" y="141.5">−4.00</text></g>
+              </svg>
+              <span class="pc-fin-forecast-chip" style="left: 1071.87px">Forecast</span>
+            </div>
+            <button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later periods"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-reported-eps)"></i>Reported</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-estimate-mark)"></i>Estimate</span></div>
+          <div class="fed-tip-anchor is-above" style="left: 738.1px; top: 104px">
+            <div class="pc-fin-tooltip has-arrow">
+              <span class="label">Date</span><span class="value">Feb 26, 2026</span>
+              <span class="label"><i class="pc-fin-dot" style="--s: var(--viz-reported-eps)"></i>Reported</span><span class="value">−0.26<span class="pc-fin-unit">USD</span></span>
+              <span class="label"><i class="pc-fin-dot" style="--s: var(--viz-estimate-mark)"></i>Estimate</span><span class="value">−0.33<span class="pc-fin-unit">USD</span></span>
+              <span class="label up">Surprise</span><span class="value up">0.07<span class="pc-fin-unit">USD</span> <span class="pc-fin-paren">(</span>20.15%<span class="pc-fin-paren">)</span></span>
+            </div>
+          </div>
+        </div>
+          <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+            <table class="pc-fin-table is-open-end">
+              <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span>Currency: USD</span></div></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2026</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2027</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2028</span></span></th></tr></thead>
+              <tbody>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-reported-eps)"><th class="lead" scope="row">Reported</th><td class="num">4.62</td><td class="num">1.04</td><td class="num">−0.86</td><td class="num">−0.92</td><td class="num">−0.76</td><td class="num">−1.01</td><td class="num">−0.42</td><td class="num">−0.79</td><td class="num">−0.26</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-estimate-mark)"><th class="lead" scope="row">Estimate</th><td class="num">4.53</td><td class="num">1.03</td><td class="num">−0.89</td><td class="num">−0.95</td><td class="num">−0.77</td><td class="num">−1.12</td><td class="num">−0.49</td><td class="num">−0.81</td><td class="num">−0.33</td><td class="num">0.74</td><td class="num">5.55</td><td class="num">10.67</td></tr>
+                <tr class="pc-fin-row is-hover"><th class="lead" scope="row">Surprise</th><td class="num"><span class="pc-fin-yoy up">+2.05%</span></td><td class="num"><span class="pc-fin-yoy up">+1.07%</span></td><td class="num"><span class="pc-fin-yoy up">+3.86%</span></td><td class="num"><span class="pc-fin-yoy up">+3.50%</span></td><td class="num"><span class="pc-fin-yoy up">+1.66%</span></td><td class="num"><span class="pc-fin-yoy up">+9.52%</span></td><td class="num"><span class="pc-fin-yoy up">+13.52%</span></td><td class="num"><span class="pc-fin-yoy up">+2.45%</span></td><td class="num"><span class="pc-fin-yoy up">+20.15%</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">Chart hover: the column band (--fin-hover-band) behind the 2025 bars and the tooltip above them. TradingView's Earnings-tab tooltip was not captured. Its content follows the Overview earnings tooltip (date, reported, estimate, surprise amount and %, a positive surprise unsigned, parentheses outside tnum). Its layout is the two-column series tooltip with dots, as on the Statements bar chart, because this chart is the same paged two-series bar chart; the Overview dot plot uses the one-column list. Table: the Surprise row is hovered; the two charted rows above it are unchanged.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section is-frozen">
+    <h2>Earnings · loading — the frame is real, the figures are skeleton</h2>
+    <div class="pc-fin-frame fed-frame" aria-busy="true">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">AO</span>
+        <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar" aria-label="Financials sections">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+          <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Earnings</button>
+          <button class="pc-fin-pill" role="tab" type="button">Segments</button>
+        </div>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+      </nav>
+      <div class="pc-fin-scroll">
+        <div class="fed-tab">
+        <div class="pc-fin-facts fed-facts">
+          <div><div class="pc-fin-fact-label">Next report date</div><span class="pc-skeleton" style="height:20px;width:120px;margin:5px 0"></span></div>
+          <div><div class="pc-fin-fact-label">Report period</div><span class="pc-skeleton" style="height:20px;width:120px;margin:5px 0"></span></div>
+          <div><div class="pc-fin-fact-label">EPS estimate</div><span class="pc-skeleton" style="height:20px;width:120px;margin:5px 0"></span></div>
+          <div><div class="pc-fin-fact-label">Revenue estimate</div><span class="pc-skeleton" style="height:20px;width:120px;margin:5px 0"></span></div>
+        </div>
+        <div class="pc-fin-tab-head"><h3 class="pc-fin-h3">EPS (adjusted)</h3><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Quarterly</button></div></div>
+        <div class="fed-chart">
+          <svg class="pc-fin-chart is-large" height="162" aria-hidden="true"><g><line class="pc-fin-grid" x1="0" x2="100%" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="137.5" y2="137.5"/></g></svg>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-reported-eps)"></i>Reported</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-estimate-mark)"></i>Estimate</span></div>
+        </div>
+        <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+          <table class="pc-fin-table is-open-end">
+            <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span class="pc-skeleton" style="height:12px;width:96px;margin-top:4px"></span></div></div></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th></tr></thead>
+            <tbody>
+              <tr class="pc-fin-row is-charted" style="--s: var(--viz-reported-eps)"><th class="lead" scope="row">Reported</th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+              <tr class="pc-fin-row is-charted" style="--s: var(--viz-estimate-mark)"><th class="lead" scope="row">Estimate</th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+              <tr class="pc-fin-row"><th class="lead" scope="row">Surprise</th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="fed-gap"></div>
+        <div class="pc-fin-tab-head"><h3 class="pc-fin-h3">Revenue</h3><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Quarterly</button></div></div>
+        <div class="fed-chart">
+          <svg class="pc-fin-chart is-large" height="162" aria-hidden="true"><g><line class="pc-fin-grid" x1="0" x2="100%" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="137.5" y2="137.5"/></g></svg>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-reported-revenue)"></i>Reported</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-estimate-mark)"></i>Estimate</span></div>
+        </div>
+        <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+          <table class="pc-fin-table is-open-end">
+            <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span class="pc-skeleton" style="height:12px;width:96px;margin-top:4px"></span></div></div></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th><th class="num"><span class="pc-skeleton" style="height:12px;width:40px;margin-left:auto"></span></th></tr></thead>
+            <tbody>
+              <tr class="pc-fin-row is-charted" style="--s: var(--viz-reported-revenue)"><th class="lead" scope="row">Reported</th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+              <tr class="pc-fin-row is-charted" style="--s: var(--viz-estimate-mark)"><th class="lead" scope="row">Estimate</th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+              <tr class="pc-fin-row"><th class="lead" scope="row">Surprise</th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+            </tbody>
+          </table>
+        </div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">TradingView (recording frame tv-21) paints the tab frame first: labels, card heads, the five grid lines across the full content width (x40–1526, no pager or axis columns), the legend and the charted rows with their accents. Its figures read — there; here the figure slots are skeleton blocks (--fin-fill), because — means "no value" on this page. Pagers, axes and bars appear with the series. The segment stays live, so a period switch can be queued (TradingView mutes it). Partial: a card whose source has not arrived keeps this shape while the other card renders.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>Dividends · non-payer — AAOI, a settled fact (no frame, no dashes)</h2>
+    <div class="pc-fin-frame fed-frame" style="height: 460px">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">AO</span>
+        <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar" aria-label="Financials sections">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Dividends</button>
+          <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+          <button class="pc-fin-pill" role="tab" type="button">Segments</button>
+        </div>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+      </nav>
+      <div class="pc-fin-scroll">
+        <div class="pc-fin-fact-empty" style="margin-top: 67px">
+          <svg aria-hidden="true"><use href="#i-no-dividends"/></svg>
+          <strong>No dividends</strong>
+          <p>AAOI has never paid dividends and has no current plans to do so.</p>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">The fact block: 120px illustration 67px below the scroller top, 15 · 18/24 600 title, 12 · 16/24 body, max-width 680, centred. It is the answer for this symbol, so it uses neither the dashed empty-state frame nor skeleton.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>Dividends · payer — AAPL: stats, paged FY chart, metrics table, payout history</h2>
+    <div class="pc-fin-frame fed-frame">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">AP</span>
+        <h1 class="pc-fin-title">Apple Inc<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar" aria-label="Financials sections">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Dividends</button>
+          <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+          <button class="pc-fin-pill" role="tab" type="button">Segments</button>
+        </div>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+      </nav>
+      <div class="pc-fin-scroll">
+        <div class="fed-tab">
+        <div class="pc-fin-facts fed-facts">
+          <div><div class="pc-fin-fact-label">Last ex-dividend date</div><div class="pc-fin-fact-value">Aug 10, 2026</div></div>
+          <div><div class="pc-fin-fact-label">Last payment date</div><div class="pc-fin-fact-value">Aug 13, 2026</div></div>
+          <div><div class="pc-fin-fact-label">Dividend amount</div><div class="pc-fin-fact-value">0.27<span class="pc-fin-unit">USD</span></div></div>
+          <div><div class="pc-fin-fact-label">Dividend yield TTM</div><div class="pc-fin-fact-value">0.31%</div></div>
+        </div>
+        <div class="fed-div-chart">
+          <div class="pc-fin-paged">
+            <button class="pc-fin-pager" type="button" aria-label="Earlier years"><svg><use href="#i-prev"/></svg></button>
+            <div class="pc-fin-paged-plot">
+              <svg class="pc-fin-chart is-large" width="1414" height="162" role="img" aria-label="Dividends per share and dividend yield by fiscal year, 2019 to 2025">
+                <g><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="137.5" y2="137.5"/></g>
+                <g><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M483.55 137V33.57A2 2 0 0 1 485.55 31.57H561.55A2 2 0 0 1 563.55 33.57V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M671.85 137V27.37A2 2 0 0 1 673.85 25.37H749.85A2 2 0 0 1 751.85 27.37V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M860.15 137V22.4A2 2 0 0 1 862.15 20.4H938.15A2 2 0 0 1 940.15 22.4V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M1048.45 137V17.44A2 2 0 0 1 1050.45 15.44H1126.45A2 2 0 0 1 1128.45 17.44V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M1236.75 137V12.48A2 2 0 0 1 1238.75 10.48H1314.75A2 2 0 0 1 1316.75 12.48V137Z"/></g>
+                <path class="pc-fin-line" style="--s: var(--viz-series-2)" d="M523.55 31.04L711.85 21.82L900.15 44.86L1088.45 100.14L1276.75 113.96"/>
+                <g><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="523.55" cy="31.04" r="4.5"/><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="711.85" cy="21.82" r="4.5"/><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="900.15" cy="44.86" r="4.5"/><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="1088.45" cy="100.14" r="4.5"/><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="1276.75" cy="113.96" r="4.5"/></g>
+                <g text-anchor="middle"><text x="146.95" y="157.5">2019</text><text x="335.25" y="157.5">2020</text><text x="523.55" y="157.5">2021</text><text x="711.85" y="157.5">2022</text><text x="900.15" y="157.5">2023</text><text x="1088.45" y="157.5">2024</text><text x="1276.75" y="157.5">2025</text></g>
+                <g><text x="0" y="11.5">0.63%</text><text x="0" y="44.5">0.56%</text><text x="0" y="76.5">0.49%</text><text x="0" y="109.5">0.42%</text><text x="0" y="141.5">0.35%</text></g>
+                <g text-anchor="end"><text x="1414" y="11.5">1.04</text><text x="1414" y="44.5">0.78</text><text x="1414" y="76.5">0.52</text><text x="1414" y="109.5">0.26</text><text x="1414" y="141.5">0.00</text></g>
+              </svg>
+            </div>
+            <button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later years"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Dividends per share (FY)</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Dividend yield (FY) %</span></div>
+        </div>
+          <div class="pc-fin-table-wrap is-scrolled fed-metrics" data-scroll-end>
+            <table class="pc-fin-table is-open-end">
+              <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span>Currency: USD</span></div></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2006</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2007</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2008</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2009</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2010</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2011</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2012</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2013</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2014</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2015</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2016</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
+              <tbody>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">Dividends per share (FY)</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">0.85</td><td class="num">0.90</td><td class="num">0.94</td><td class="num">0.98</td><td class="num">1.02</td></tr>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Dividend yield (FY) %</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">0.58</td><td class="num">0.60</td><td class="num">0.55</td><td class="num">0.43</td><td class="num">0.40</td></tr>
+                <tr class="pc-fin-row"><th class="lead" scope="row">Payout ratio (FY) %</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">15.14</td><td class="num">14.72</td><td class="num">15.32</td><td class="num">16.11</td><td class="num">13.66</td></tr>
+              </tbody>
+            </table>
+          </div>
+        <div class="fed-history">
+          <h3 class="pc-fin-history-title">Dividend payout history</h3>
+          <div class="pc-fin-history" role="table" aria-label="Dividend payout history">
+            <div class="pc-fin-history-row is-head" role="row"><span role="columnheader">Ex-dividend date</span><span role="columnheader">Record date</span><span role="columnheader">Payment date</span><span class="num" role="columnheader">Amount</span><span role="columnheader">Frequency</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Aug 10, 2026</span><span role="cell">Aug 10, 2026</span><span role="cell">Aug 13, 2026</span><span class="num" role="cell">0.270</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">May 11, 2026</span><span role="cell">May 11, 2026</span><span role="cell">May 14, 2026</span><span class="num" role="cell">0.270</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Feb 9, 2026</span><span role="cell">Feb 9, 2026</span><span role="cell">Feb 12, 2026</span><span class="num" role="cell">0.260</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Nov 10, 2025</span><span role="cell">Nov 10, 2025</span><span role="cell">Nov 13, 2025</span><span class="num" role="cell">0.260</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Aug 11, 2025</span><span role="cell">Aug 11, 2025</span><span role="cell">Aug 14, 2025</span><span class="num" role="cell">0.260</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">May 12, 2025</span><span role="cell">May 12, 2025</span><span role="cell">May 15, 2025</span><span class="num" role="cell">0.260</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Feb 10, 2025</span><span role="cell">Feb 10, 2025</span><span role="cell">Feb 13, 2025</span><span class="num" role="cell">0.250</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Nov 8, 2024</span><span role="cell">Nov 11, 2024</span><span role="cell">Nov 14, 2024</span><span class="num" role="cell">0.250</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Aug 12, 2024</span><span role="cell">Aug 12, 2024</span><span role="cell">Aug 15, 2024</span><span class="num" role="cell">0.250</span><span role="cell">Quarterly</span></div>
+          </div>
+        </div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">Chart: DPS bars (--viz-series-1, 80px, right axis) and the FY yield line (--viz-series-2, hollow points, left axis), 7 fiscal years per page. Metrics: DPS and yield are charted rows in the same series colours; Payout ratio is a plain row; 20 fiscal years, scrolled to the newest. Payout history: the 9 newest distributions, amount to 3 decimals, newest first.</p>
+    <p class="spec-note">Row sources (Dividends tab, a payer). The top stats (last ex-dividend date, last payment date, dividend amount, yield TTM) are TradingView scalars, labelled as such. The FY chart and the Metrics table are computed from SEC dividends declared per share, SEC EPS and lake closes (yield = DPS ÷ fiscal-year-end close, payout = DPS ÷ EPS). The Dividend payout history (ex-dividend, record and payment dates, amount, frequency) has no SEC source. It needs TradingView's quote websocket, or Yahoo chart events, which carry the ex-date and amount but no record or payment date. Both are pending decisions; without either, the app omits this table.</p>
+    <p class="spec-note">Data in this specimen: AAPL 2006–2020 were locked in the logged-out capture, so they show — here. The app draws every year with a value; AAPL paid no dividend before FY2012, so 2006–2011 stay — there.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>Dividends · interaction states</h2>
+    <div class="pc-fin-frame fed-frame">
+      <div class="pc-fin-scroll" style="padding-bottom: 24px">
+        <div class="fed-div-chart" style="position: relative">
+          <div class="pc-fin-paged">
+            <button class="pc-fin-pager" type="button" aria-label="Earlier years"><svg><use href="#i-prev"/></svg></button>
+            <div class="pc-fin-paged-plot">
+              <svg class="pc-fin-chart is-large" width="1414" height="162" role="img" aria-label="Dividends per share and dividend yield by fiscal year, 2019 to 2025">
+                <rect class="pc-fin-band" x="429.4" y="8" width="188.3" height="129"/>
+                <g><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="52.8" x2="1370.9" y1="137.5" y2="137.5"/></g>
+                <g><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M483.55 137V33.57A2 2 0 0 1 485.55 31.57H561.55A2 2 0 0 1 563.55 33.57V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M671.85 137V27.37A2 2 0 0 1 673.85 25.37H749.85A2 2 0 0 1 751.85 27.37V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M860.15 137V22.4A2 2 0 0 1 862.15 20.4H938.15A2 2 0 0 1 940.15 22.4V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M1048.45 137V17.44A2 2 0 0 1 1050.45 15.44H1126.45A2 2 0 0 1 1128.45 17.44V137Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M1236.75 137V12.48A2 2 0 0 1 1238.75 10.48H1314.75A2 2 0 0 1 1316.75 12.48V137Z"/></g>
+                <path class="pc-fin-line" style="--s: var(--viz-series-2)" d="M523.55 31.04L711.85 21.82L900.15 44.86L1088.45 100.14L1276.75 113.96"/>
+                <g><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="523.55" cy="31.04" r="4.5"/><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="711.85" cy="21.82" r="4.5"/><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="900.15" cy="44.86" r="4.5"/><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="1088.45" cy="100.14" r="4.5"/><circle class="pc-fin-point" style="--s: var(--viz-series-2)" cx="1276.75" cy="113.96" r="4.5"/></g>
+                <g text-anchor="middle"><text x="146.95" y="157.5">2019</text><text x="335.25" y="157.5">2020</text><text x="523.55" y="157.5">2021</text><text x="711.85" y="157.5">2022</text><text x="900.15" y="157.5">2023</text><text x="1088.45" y="157.5">2024</text><text x="1276.75" y="157.5">2025</text></g>
+                <g><text x="0" y="11.5">0.63%</text><text x="0" y="44.5">0.56%</text><text x="0" y="76.5">0.49%</text><text x="0" y="109.5">0.42%</text><text x="0" y="141.5">0.35%</text></g>
+                <g text-anchor="end"><text x="1414" y="11.5">1.04</text><text x="1414" y="44.5">0.78</text><text x="1414" y="76.5">0.52</text><text x="1414" y="109.5">0.26</text><text x="1414" y="141.5">0.00</text></g>
+              </svg>
+            </div>
+            <button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later years"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Dividends per share (FY)</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Dividend yield (FY) %</span></div>
+          <div class="fed-tip-anchor is-left" style="left: 477.4px; top: 32px">
+            <div class="pc-fin-tooltip">
+              <span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Dividends per share (FY)</span><span class="value">0.85<span class="pc-fin-unit">USD</span></span>
+              <span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Dividend yield (FY) %</span><span class="value">0.58%</span>
+            </div>
+          </div>
+        </div>
+        <div class="fed-history">
+          <h3 class="pc-fin-history-title">Dividend payout history</h3>
+          <div class="pc-fin-history" role="table" aria-label="Dividend payout history">
+            <div class="pc-fin-history-row is-head" role="row"><span role="columnheader">Ex-dividend date</span><span role="columnheader">Record date</span><span role="columnheader">Payment date</span><span class="num" role="columnheader">Amount</span><span role="columnheader">Frequency</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Aug 10, 2026</span><span role="cell">Aug 10, 2026</span><span role="cell">Aug 13, 2026</span><span class="num" role="cell">0.270</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row is-hover" role="row"><span role="cell">May 11, 2026</span><span role="cell">May 11, 2026</span><span role="cell">May 14, 2026</span><span class="num" role="cell">0.270</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Feb 9, 2026</span><span role="cell">Feb 9, 2026</span><span role="cell">Feb 12, 2026</span><span class="num" role="cell">0.260</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Nov 10, 2025</span><span role="cell">Nov 10, 2025</span><span role="cell">Nov 13, 2025</span><span class="num" role="cell">0.260</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Aug 11, 2025</span><span role="cell">Aug 11, 2025</span><span role="cell">Aug 14, 2025</span><span class="num" role="cell">0.260</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">May 12, 2025</span><span role="cell">May 12, 2025</span><span role="cell">May 15, 2025</span><span class="num" role="cell">0.260</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Feb 10, 2025</span><span role="cell">Feb 10, 2025</span><span role="cell">Feb 13, 2025</span><span class="num" role="cell">0.250</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Nov 8, 2024</span><span role="cell">Nov 11, 2024</span><span role="cell">Nov 14, 2024</span><span class="num" role="cell">0.250</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Aug 12, 2024</span><span role="cell">Aug 12, 2024</span><span role="cell">Aug 15, 2024</span><span class="num" role="cell">0.250</span><span role="cell">Quarterly</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">Chart hover on FY2021: column band plus tooltip. The bars fill the plot height, so the tooltip opens beside the column, on the side with room. Payout history: the second row hovered (--fin-row-hover); the last row carries no bottom rule.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>data states — without the quote-websocket source (proposal § Open questions)</h2>
+    <div class="pc-fin-frame fed-frame">
+      <div class="pc-fin-scroll" style="padding-bottom: 24px">
+        <div class="fed-tab">
+        <div class="pc-fin-tab-head"><h3 class="pc-fin-h3">EPS (adjusted)</h3><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Quarterly</button></div></div>
+        <div class="fed-chart">
+          <div class="pc-fin-paged">
+            <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
+            <div class="pc-fin-paged-plot">
+              <div class="pc-fin-forecast" style="left: 779.54px; width: 584.66px"></div>
+              <svg class="pc-fin-chart is-large" width="1414" height="162" role="img" aria-label="EPS (adjusted), reported and estimate, 2022 to 2028, next fiscal year estimate only">
+                <g><line class="pc-fin-grid" x1="0" x2="1364.2" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="40.5" y2="40.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="105.5" y2="105.5"/><line class="pc-fin-grid" x1="0" x2="1364.2" y1="137.5" y2="137.5"/></g>
+                <g><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M27.3 72.5V124.79A2 2 0 0 0 29.3 126.79H92.14A2 2 0 0 0 94.14 124.79V72.5Z"/><path class="pc-fin-estimate" d="M100.74 72.5V130.7A2 2 0 0 0 102.74 132.7H165.59A2 2 0 0 0 167.59 130.7V72.5Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M222.19 72.5V93.07A2 2 0 0 0 224.19 95.07H287.03A2 2 0 0 0 289.03 93.07V72.5Z"/><path class="pc-fin-estimate" d="M295.63 72.5V96.84A2 2 0 0 0 297.63 98.84H360.48A2 2 0 0 0 362.48 96.84V72.5Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M417.07 72.5V112.96A2 2 0 0 0 419.07 114.96H481.91A2 2 0 0 0 483.91 112.96V72.5Z"/><path class="pc-fin-estimate" d="M490.51 72.5V114.04A2 2 0 0 0 492.51 116.04H555.36A2 2 0 0 0 557.36 114.04V72.5Z"/><path class="pc-fin-mark" style="--s: var(--viz-reported-eps)" d="M611.96 72.5V84.48A2 2 0 0 0 613.96 86.48H676.8A2 2 0 0 0 678.8 84.48V72.5Z"/><path class="pc-fin-estimate" d="M685.4 72.5V88.24A2 2 0 0 0 687.4 90.24H750.25A2 2 0 0 0 752.25 88.24V72.5Z"/><path class="pc-fin-estimate" d="M880.28 72.5V34.72A2 2 0 0 1 882.28 32.72H945.13A2 2 0 0 1 947.13 34.72V72.5Z"/></g>
+                <g text-anchor="middle"><text x="97.44" y="157.5">2022</text><text x="292.33" y="157.5">2023</text><text x="487.21" y="157.5">2024</text><text x="682.1" y="157.5">2025</text><text x="876.99" y="157.5">2026</text><text x="1071.87" y="157.5">2027</text><text x="1266.76" y="157.5">2028</text></g>
+                <g text-anchor="end"><text x="1414" y="11.5">1.20</text><text x="1414" y="44.5">0.60</text><text x="1414" y="76.5">0.00</text><text x="1414" y="109.5">−0.60</text><text x="1414" y="141.5">−1.20</text></g>
+              </svg>
+              <span class="pc-fin-forecast-chip" style="left: 1071.87px">Forecast</span>
+            </div>
+            <button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later periods"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-reported-eps)"></i>Reported</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-estimate-mark)"></i>Estimate</span></div>
+        </div>
+          <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+            <table class="pc-fin-table is-open-end">
+              <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span>Currency: USD</span></div></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2026</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2027</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2028</span></span></th></tr></thead>
+              <tbody>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-reported-eps)"><th class="lead" scope="row">Reported</th><td class="num">4.62</td><td class="num">1.04</td><td class="num">−0.86</td><td class="num">−0.92</td><td class="num">−0.76</td><td class="num">−1.01</td><td class="num">−0.42</td><td class="num">−0.79</td><td class="num">−0.26</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+                <tr class="pc-fin-row is-charted" style="--s: var(--viz-estimate-mark)"><th class="lead" scope="row">Estimate</th><td class="num">4.53</td><td class="num">1.03</td><td class="num">−0.89</td><td class="num">−0.95</td><td class="num">−0.77</td><td class="num">−1.12</td><td class="num">−0.49</td><td class="num">−0.81</td><td class="num">−0.33</td><td class="num">0.74</td><td class="num">—</td><td class="num">—</td></tr>
+                <tr class="pc-fin-row"><th class="lead" scope="row">Surprise</th><td class="num"><span class="pc-fin-yoy up">+2.05%</span></td><td class="num"><span class="pc-fin-yoy up">+1.07%</span></td><td class="num"><span class="pc-fin-yoy up">+3.86%</span></td><td class="num"><span class="pc-fin-yoy up">+3.50%</span></td><td class="num"><span class="pc-fin-yoy up">+1.66%</span></td><td class="num"><span class="pc-fin-yoy up">+9.52%</span></td><td class="num"><span class="pc-fin-yoy up">+13.52%</span></td><td class="num"><span class="pc-fin-yoy up">+2.45%</span></td><td class="num"><span class="pc-fin-yoy up">+20.15%</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td><td class="num"><span class="pc-fin-yoy">—</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        <div class="fed-history">
+          <h3 class="pc-fin-history-title">Dividend payout history</h3>
+          <div class="pc-fin-history" role="table" aria-label="Dividend payout history">
+            <div class="pc-fin-history-row is-head" role="row"><span role="columnheader">Ex-dividend date</span><span role="columnheader">Record date</span><span role="columnheader">Payment date</span><span class="num" role="columnheader">Amount</span><span role="columnheader">Frequency</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Aug 10, 2026</span><span role="cell">Aug 10, 2026</span><span role="cell">Aug 13, 2026</span><span class="num" role="cell">—</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">May 11, 2026</span><span role="cell">May 11, 2026</span><span role="cell">May 14, 2026</span><span class="num" role="cell">—</span><span role="cell">Quarterly</span></div>
+            <div class="pc-fin-history-row" role="row"><span role="cell">Feb 9, 2026</span><span role="cell">Feb 9, 2026</span><span role="cell">Feb 12, 2026</span><span class="num" role="cell">—</span><span role="cell">Quarterly</span></div>
+          </div>
+        </div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">Earnings: the scanner gives the quarterly estimates and the next-FY estimate (2026: 0.74; Revenue 1.05 B) only. The forecast columns stay, so the layout does not move when the adapter lands: 2026 keeps its estimate bar, 2027 and 2028 show — in the table and no bar in the hatch. The y-axis rescales to the data that is left (±1.20). Quarterly is unchanged. Dividends: the proposal names only the payout amounts as websocket-only, so the history keeps its dates and shows — for Amount (AAPL excerpt, 3 of 9 rows).</p>
+  </section>
+
+  <script src="../preview.js"></script>
+  <script>
+    /* Tables open on the newest periods (TradingView's default horizontal position). */
+    document.querySelectorAll('[data-scroll-end]').forEach(function (el) { el.scrollLeft = el.scrollWidth; });
+  </script>
+</body>
+</html>
