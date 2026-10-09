@@ -17,6 +17,7 @@ import {
   type Db,
   type DbQueryExecutor,
 } from './db.ts';
+import { answerFinancialsRequest } from './financials-endpoint.ts';
 import { isVenue, type Venue } from './intervals.ts';
 import { RefineLimitError } from './refine.ts';
 import { selectProScriptSweepCoverage } from './proscript-signals.ts';
@@ -104,13 +105,13 @@ const readWithStatementTimeout = async <T>(
   }
 };
 
-const json = (
+/** Sends JSON that is already text, such as a response with stored documents spliced in. */
+const jsonText = (
   res: http.ServerResponse,
   status: number,
-  body: unknown,
+  payload: string,
   headers: Record<string, string> = {},
 ): void => {
-  const payload = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     // Scan results are account-shaped and never belong in a shared cache.
@@ -119,6 +120,13 @@ const json = (
   });
   res.end(payload);
 };
+
+const json = (
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): void => jsonText(res, status, JSON.stringify(body), headers);
 
 export class ScanBodyTooLargeError extends Error {}
 
@@ -317,6 +325,27 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
     }
   };
 
+  const handleFinancials = async (
+    symbol: string | null,
+    res: http.ServerResponse,
+  ): Promise<void> => {
+    // Like /coverage: a caller that leaves stops the reads it no longer waits for.
+    const clientDisconnect = new AbortController();
+    const abortOnDisconnect = (): void => {
+      if (!res.writableFinished) clientDisconnect.abort();
+    };
+    res.on('close', abortOnDisconnect);
+    try {
+      const answer = await answerFinancialsRequest(db, symbol, clientDisconnect.signal);
+      return jsonText(res, answer.status, answer.body, answer.headers);
+    } catch (error) {
+      if (clientDisconnect.signal.aborted) return;
+      throw error;
+    } finally {
+      res.off('close', abortOnDisconnect);
+    }
+  };
+
   return http.createServer((request, res) => {
     void (async (): Promise<void> => {
       try {
@@ -421,6 +450,12 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
 
           const results = await selectSymbolClassification(db, requested);
           return json(res, 200, { results, total: results.length });
+        }
+
+        // Stored financials for one symbol. A handful of primary-key reads on one connection, so
+        // it shares `/symbols`' reasoning for staying outside `/scan`'s admission control.
+        if (url.pathname === '/financials' && request.method === 'GET') {
+          return await handleFinancials(url.searchParams.get('symbol'), res);
         }
 
         if (url.pathname === '/scan' && request.method === 'POST') {

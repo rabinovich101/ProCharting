@@ -1,0 +1,1277 @@
+/**
+ * SEC companyfacts → `SecStatementsDocument`. Input is the parsed body of
+ * `https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json`; the output is deterministic for
+ * a given body (fixed row, period and concept order, no clock), so the worker can compare hashes.
+ *
+ * - Only 10-K and 10-Q facts count (with amendments and transition reports); a proxy statement or
+ *   an S-1 may repeat a figure, but it is not the filer's statement.
+ * - A period is the (start, end) of a fact, never the filing's `fy`/`fp`. When several filings
+ *   carry the same concept and period, the latest filed wins: amendments and restated
+ *   comparatives replace what they correct.
+ * - Rows come from `concept-map.ts`; quarters and the fiscal calendar from `period-derivation.ts`.
+ */
+import {
+  FINANCIALS_SCHEMA_VERSION,
+  type FinancialPeriod,
+  type FiscalPeriodKind,
+  type PeriodDerivation,
+  type SecStatementsDocument,
+  type StatementKind,
+  type StatementRow,
+  type StatementRowUnit,
+} from './document.ts';
+import {
+  isConceptSource,
+  parseFormulaTerm,
+  SHARES_OUTSTANDING_CONCEPT,
+  STATEMENT_ROW_DEFINITIONS,
+  type RowFormula,
+  type RowSource,
+  type StatementRowDefinition,
+} from './concept-map.ts';
+import {
+  buildFiscalCalendar,
+  classifyDuration,
+  deriveQuarterAmounts,
+  findFiscalYearNumber,
+  findFiscalYearStart,
+  findQuarterOrdinal,
+  isIsoDate,
+  locateFiscalQuarter,
+  toDayNumber,
+  toIsoDate,
+  type FiscalCalendar,
+  type FiscalQuarter,
+  type FiscalYearSlots,
+  type QuarterAmount,
+  type SameBasisCheck,
+} from './period-derivation.ts';
+
+const ANNUAL_FORMS = new Set(['10-K', '10-K/A', '10-KT', '10-KT/A']);
+const QUARTERLY_FORMS = new Set(['10-Q', '10-Q/A', '10-QT', '10-QT/A']);
+const CURRENCY_UNIT = /^[A-Z]{3}$/;
+const DEFAULT_CURRENCY = 'USD';
+
+interface CompanyFact {
+  /** `us-gaap:Revenues`. */
+  concept: string;
+  start: string | null;
+  startDay: number | null;
+  end: string;
+  endDay: number;
+  value: number;
+  accession: string;
+  form: string;
+  filed: string;
+}
+
+type Measure = 'flow' | 'instant';
+
+interface ConceptUse {
+  unit: StatementRowUnit;
+  measure: Measure;
+}
+
+interface Cell {
+  value: number;
+  derivation: PeriodDerivation;
+  concepts: ReadonlySet<string>;
+  facts: readonly CompanyFact[];
+}
+
+/** One row or concept: annual cells by fiscal year end day, quarterly cells by quarter key. */
+interface Series {
+  annual: Map<number, Cell>;
+  quarterly: Map<string, Cell>;
+}
+
+interface QuarterRecord extends FiscalQuarter {
+  key: string;
+  endVotes: Map<number, number>;
+  startVotes: Map<number, number>;
+}
+
+interface Ledger {
+  calendar: FiscalCalendar;
+  quarters: Map<string, QuarterRecord>;
+  quarterKeysByEnd: Map<number, string>;
+  yearStartVotes: Map<number, Map<number, number>>;
+}
+
+interface NormalizeOptions {
+  cik: string;
+  entityName?: string;
+  /**
+   * More than one listed share class reports under the CIK. Per-share figures and share counts
+   * then belong to one class (BRK's are Class A's, 1,500 times Class B's), so the document leaves
+   * them empty and the classes take theirs from TradingView.
+   */
+  multiClassIssuer?: boolean;
+}
+
+const DERIVATION_RANK: Record<PeriodDerivation, number> = {
+  reported: 0,
+  'ytd-difference': 1,
+  'fy-minus-nine-months': 2,
+};
+
+const ROW_BY_ID = new Map(STATEMENT_ROW_DEFINITIONS.map((row) => [row.id, row]));
+
+const listSourceConcepts = (source: RowSource): string[] => {
+  if (typeof source === 'string') return [source];
+  if ('largest' in source) return [...source.largest];
+  return source.formula
+    .map((term) => parseFormulaTerm(term).source)
+    .filter((term) => isConceptSource(term));
+};
+
+/** Every concept the map reads, with the unit and measure of the row that reads it. */
+const CONCEPT_USES: ReadonlyMap<string, ConceptUse> = new Map(
+  STATEMENT_ROW_DEFINITIONS.flatMap((row) =>
+    row.sources.flatMap((source) =>
+      listSourceConcepts(source).map((concept): [string, ConceptUse] => [
+        concept,
+        {
+          unit: row.unit,
+          measure: row.statement === 'balance' ? 'instant' : 'flow',
+        },
+      ]),
+    ),
+  ),
+);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isPeriodicForm = (form: string): boolean =>
+  ANNUAL_FORMS.has(form) || QUARTERLY_FORMS.has(form);
+
+const voteFor = (votes: Map<number, number>, day: number): void => {
+  votes.set(day, (votes.get(day) ?? 0) + 1);
+};
+
+/** The most frequent day; a tie goes to the later day. */
+const pickWinningVote = (votes: ReadonlyMap<number, number>): number | null => {
+  let winner: number | null = null;
+  let best = 0;
+  for (const [day, count] of votes) {
+    if (count > best || (count === best && winner !== null && day > winner)) {
+      winner = day;
+      best = count;
+    }
+  }
+  return winner;
+};
+
+const compareFiling = (left: CompanyFact, right: CompanyFact): number =>
+  left.filed.localeCompare(right.filed) ||
+  left.accession.localeCompare(right.accession) ||
+  left.value - right.value;
+
+const pickLatestFiled = (left: CompanyFact | undefined, right: CompanyFact): CompanyFact =>
+  left && compareFiling(left, right) >= 0 ? left : right;
+
+const readFact = (concept: string, raw: unknown): CompanyFact | null => {
+  if (!isRecord(raw)) return null;
+  const { start, end, val, accn, form, filed } = raw;
+  if (!isIsoDate(end) || typeof val !== 'number' || !Number.isFinite(val)) return null;
+  if (typeof accn !== 'string' || typeof form !== 'string' || !isIsoDate(filed)) return null;
+  if (!isPeriodicForm(form)) return null;
+  const hasStart = isIsoDate(start);
+  return {
+    concept,
+    start: hasStart ? start : null,
+    startDay: hasStart ? toDayNumber(start) : null,
+    end,
+    endDay: toDayNumber(end),
+    value: val === 0 ? 0 : val,
+    accession: accn,
+    form,
+    filed,
+  };
+};
+
+const readUnitFacts = (
+  facts: Record<string, unknown>,
+  concept: string,
+  unit: string,
+): unknown[] => {
+  const [namespace, name] = concept.split(':');
+  const conceptNode = isRecord(facts[namespace]) ? facts[namespace][name] : undefined;
+  const units = isRecord(conceptNode) ? conceptNode.units : undefined;
+  const list = isRecord(units) ? units[unit] : undefined;
+  return Array.isArray(list) ? list : [];
+};
+
+/** Every periodic-form fact of one concept in one unit, across all filings. */
+const readConceptFacts = (
+  facts: Record<string, unknown>,
+  concept: string,
+  unit: string,
+): CompanyFact[] =>
+  readUnitFacts(facts, concept, unit)
+    .map((raw) => readFact(concept, raw))
+    .filter((fact): fact is CompanyFact => fact !== null);
+
+/**
+ * A 10-K's quarterly-data note repeats each quarter as a three-month fact, and as the latest
+ * filing it would replace the 10-Q quarters. When a filing tags all four quarters of a year, they
+ * must add up to the same filing's year: GE's 10-K filed 2017-02-24 tagged segment-sized
+ * `Revenues` for every quarter of 2015 (10,801M against a year of 117,386M). Such a note is
+ * dropped for that year; a restated note that adds up is kept. Only for amounts that add up.
+ */
+const QUARTER_NOTE_TOLERANCE = 0.01;
+
+interface FilingDurations {
+  years: { fact: CompanyFact; startDay: number }[];
+  quarters: { fact: CompanyFact; startDay: number }[];
+}
+
+const dropInconsistentQuarterNotes = (facts: readonly CompanyFact[]): CompanyFact[] => {
+  const byFiling = new Map<string, FilingDurations>();
+  for (const fact of facts) {
+    if (fact.startDay === null || !ANNUAL_FORMS.has(fact.form)) continue;
+    const kind = classifyDuration(fact.startDay, fact.endDay);
+    if (kind !== 'year' && kind !== 'quarter') continue;
+    const filing = byFiling.get(fact.accession) ?? { years: [], quarters: [] };
+    (kind === 'year' ? filing.years : filing.quarters).push({ fact, startDay: fact.startDay });
+    byFiling.set(fact.accession, filing);
+  }
+  const dropped = new Set<CompanyFact>();
+  for (const { years, quarters } of byFiling.values()) {
+    for (const year of years) {
+      const inside = quarters
+        .filter(
+          (quarter) => quarter.startDay >= year.startDay && quarter.fact.endDay <= year.fact.endDay,
+        )
+        .map((quarter) => quarter.fact);
+      if (inside.length !== 4) continue;
+      const total = inside.reduce((sum, quarter) => sum + quarter.value, 0);
+      const scale = inside.reduce((sum, quarter) => sum + Math.abs(quarter.value), 0);
+      if (Math.abs(total - year.fact.value) > QUARTER_NOTE_TOLERANCE * scale) {
+        inside.forEach((quarter) => dropped.add(quarter));
+      }
+    }
+  }
+  return facts.filter((fact) => !dropped.has(fact));
+};
+
+/** One fact per (start, end): the latest filed. */
+const keepLatestFiled = (facts: readonly CompanyFact[]): CompanyFact[] => {
+  const latest = new Map<string, CompanyFact>();
+  for (const fact of facts) {
+    const key = `${fact.start ?? ''}/${fact.end}`;
+    latest.set(key, pickLatestFiled(latest.get(key), fact));
+  }
+  return [...latest.values()];
+};
+
+/** The ISO currency most of the map's monetary facts are in (`USD` for every filer seen so far). */
+const detectCurrency = (facts: Record<string, unknown>): string => {
+  const counts = new Map<string, number>();
+  for (const [concept, use] of CONCEPT_USES) {
+    if (use.unit !== 'currency') continue;
+    const [namespace, name] = concept.split(':');
+    const conceptNode = isRecord(facts[namespace]) ? facts[namespace][name] : undefined;
+    const units = isRecord(conceptNode) && isRecord(conceptNode.units) ? conceptNode.units : {};
+    for (const [unit, list] of Object.entries(units)) {
+      if (CURRENCY_UNIT.test(unit) && Array.isArray(list)) {
+        counts.set(unit, (counts.get(unit) ?? 0) + list.length);
+      }
+    }
+  }
+  const ranked = [...counts].sort(
+    (left, right) => right[1] - left[1] || left[0].localeCompare(right[0]),
+  );
+  return ranked[0]?.[0] ?? DEFAULT_CURRENCY;
+};
+
+const resolveUnitKey = (unit: StatementRowUnit, currency: string): string => {
+  if (unit === 'per-share') return `${currency}/shares`;
+  if (unit === 'shares') return 'shares';
+  return currency;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Stock splits
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Filers restate per-share figures and share counts after a split, but only for the periods their
+ * new filings repeat (two or three years). Older periods keep their pre-split figures in
+ * companyfacts: WMT's FY2021 diluted EPS is still 4.75 from before its 3-for-1 split of 2024,
+ * against 1.62 for FY2022. Splits are found where a later filing restates a weighted share count
+ * by a clean ratio, and every earlier per-share and share figure is put on today's basis.
+ */
+interface StockSplit {
+  /** New shares per old share: 3 for a 3-for-1 split, 0.125 for GE's 1-for-8 reverse split. */
+  factor: number;
+  /** The first filing that reports split-adjusted figures. */
+  effectiveFiled: string;
+}
+
+interface SplitEvidence {
+  factor: number;
+  /** The restated period, `start/end`. */
+  period: string;
+  /** The last filing seen with pre-split figures and the first with adjusted ones. */
+  after: string;
+  until: string;
+}
+
+/** Restated counts are exact multiples up to the filer's rounding (WMT: 2,847M → 8,541M). */
+const SPLIT_TOLERANCE = 0.001;
+const SPLIT_FACTORS = [1.25, 1.5, ...Array.from({ length: 99 }, (_, index) => index + 2)];
+
+/** The split factor a restatement ratio stands for, or `null` when it is not a clean one. */
+const toSplitFactor = (ratio: number): number | null => {
+  if (!(ratio > 0) || Math.abs(Math.log(ratio)) < Math.log(1.2)) return null;
+  const forward = ratio >= 1 ? ratio : 1 / ratio;
+  const clean = SPLIT_FACTORS.find(
+    (factor) => Math.abs(forward - factor) / factor < SPLIT_TOLERANCE,
+  );
+  if (clean === undefined) return null;
+  return ratio >= 1 ? clean : 1 / clean;
+};
+
+const collectSplitEvidence = (facts: readonly CompanyFact[]): SplitEvidence[] => {
+  const byPeriod = new Map<string, CompanyFact[]>();
+  for (const fact of facts) {
+    const key = `${fact.start ?? ''}/${fact.end}`;
+    byPeriod.set(key, [...(byPeriod.get(key) ?? []), fact]);
+  }
+  const evidence: SplitEvidence[] = [];
+  for (const [period, list] of byPeriod) {
+    const ordered = [...list].sort(compareFiling);
+    for (let index = 1; index < ordered.length; index += 1) {
+      const earlier = ordered[index - 1];
+      const later = ordered[index];
+      if (earlier.filed === later.filed || earlier.value <= 0) continue;
+      const factor = toSplitFactor(later.value / earlier.value);
+      if (factor !== null) {
+        evidence.push({ factor, period, after: earlier.filed, until: later.filed });
+      }
+    }
+  }
+  return evidence;
+};
+
+/**
+ * Groups evidence of one split: the same factor, and filing windows that overlap (the split lies
+ * between the last pre-split and the first adjusted filing). One restated period alone could be a
+ * correction (its basic and diluted counts are two pieces of evidence), so a split needs the same
+ * restatement in at least two periods.
+ */
+const findStockSplits = (evidence: readonly SplitEvidence[]): StockSplit[] => {
+  const clusters: (Omit<SplitEvidence, 'period'> & { periods: Set<string> })[] = [];
+  const ordered = [...evidence].sort(
+    (left, right) => left.until.localeCompare(right.until) || left.after.localeCompare(right.after),
+  );
+  for (const item of ordered) {
+    const cluster = clusters.find(
+      (known) =>
+        Math.abs(Math.log(known.factor / item.factor)) < SPLIT_TOLERANCE &&
+        item.after < known.until &&
+        known.after < item.until,
+    );
+    if (cluster) {
+      cluster.after = cluster.after > item.after ? cluster.after : item.after;
+      cluster.until = cluster.until < item.until ? cluster.until : item.until;
+      cluster.periods.add(item.period);
+    } else {
+      clusters.push({ ...item, periods: new Set([item.period]) });
+    }
+  }
+  return clusters
+    .filter((cluster) => cluster.periods.size >= 2)
+    .map((cluster) => ({ factor: cluster.factor, effectiveFiled: cluster.until }));
+};
+
+/** Four decimals for per-share amounts (TradingView's precision), whole shares for counts. */
+const PER_SHARE_SCALE = 10_000;
+
+/** A per-share or share-count fact on the basis of the latest filings. */
+const adjustForSplits = (
+  fact: CompanyFact,
+  unit: StatementRowUnit,
+  splits: readonly StockSplit[],
+): CompanyFact => {
+  const factor = splits
+    .filter((split) => fact.filed < split.effectiveFiled)
+    .reduce((product, split) => product * split.factor, 1);
+  if (factor === 1 || unit === 'currency') return fact;
+  const value =
+    unit === 'per-share'
+      ? Math.round((fact.value / factor) * PER_SHARE_SCALE) / PER_SHARE_SCALE
+      : Math.round(fact.value * factor);
+  return { ...fact, value: value === 0 ? 0 : value };
+};
+
+// ---------------------------------------------------------------------------------------------
+// Fiscal calendar and the quarter ledger
+// ---------------------------------------------------------------------------------------------
+
+const buildCalendarFromFacts = (
+  flowFacts: ReadonlyMap<string, readonly CompanyFact[]>,
+): FiscalCalendar | null => {
+  const annualEnds: number[] = [];
+  const boundaries: number[] = [];
+  let firstDay = Infinity;
+  let lastDay = -Infinity;
+  for (const facts of flowFacts.values()) {
+    for (const fact of facts) {
+      firstDay = Math.min(firstDay, fact.endDay);
+      lastDay = Math.max(lastDay, fact.endDay);
+      if (fact.startDay === null) continue;
+      const kind = classifyDuration(fact.startDay, fact.endDay);
+      if (kind === 'year' && ANNUAL_FORMS.has(fact.form)) annualEnds.push(fact.endDay);
+      if ((kind === 'half-year' || kind === 'nine-months') && QUARTERLY_FORMS.has(fact.form)) {
+        boundaries.push(fact.startDay - 1);
+      }
+    }
+  }
+  return buildFiscalCalendar(annualEnds, boundaries, firstDay, lastDay);
+};
+
+const toQuarterKey = (period: FiscalQuarter): string => `${period.yearEnd}:${period.quarter}`;
+
+const recordQuarterEnd = (ledger: Ledger, period: FiscalQuarter, endDay: number): QuarterRecord => {
+  const key = toQuarterKey(period);
+  const record = ledger.quarters.get(key) ?? {
+    ...period,
+    key,
+    endVotes: new Map<number, number>(),
+    startVotes: new Map<number, number>(),
+  };
+  ledger.quarters.set(key, record);
+  voteFor(record.endVotes, endDay);
+  return record;
+};
+
+/** A year-to-date fact must start on the fiscal year's first day (a week's slack for 52/53). */
+const startsFiscalYear = (ledger: Ledger, fact: CompanyFact, yearEnd: number): boolean => {
+  const yearStart = findFiscalYearStart(ledger.calendar, yearEnd);
+  return yearStart !== null && fact.startDay !== null && Math.abs(fact.startDay - yearStart) <= 7;
+};
+
+/** Files one flow fact into its fiscal year's slots; a fact that fits no slot is dropped. */
+const slotFlowFact = (
+  ledger: Ledger,
+  slotsByYear: Map<number, FiscalYearSlots<CompanyFact>>,
+  fact: CompanyFact,
+): void => {
+  if (fact.startDay === null) return;
+  const kind = classifyDuration(fact.startDay, fact.endDay);
+  if (kind === null) return;
+  if (kind === 'year') {
+    if (!ledger.calendar.annualReportYearEnds.has(fact.endDay)) return;
+    const slots = slotsByYear.get(fact.endDay) ?? { quarters: [] };
+    slots.year = pickLatestFiled(slots.year, fact);
+    slotsByYear.set(fact.endDay, slots);
+    recordQuarterEnd(ledger, { yearEnd: fact.endDay, quarter: 4 }, fact.endDay);
+    const votes = ledger.yearStartVotes.get(fact.endDay) ?? new Map<number, number>();
+    voteFor(votes, fact.startDay);
+    ledger.yearStartVotes.set(fact.endDay, votes);
+    return;
+  }
+  const period = locateFiscalQuarter(ledger.calendar, fact.endDay);
+  if (period === null) return;
+  const slots = slotsByYear.get(period.yearEnd) ?? { quarters: [] };
+  if (kind === 'quarter') {
+    const index = period.quarter - 1;
+    slots.quarters[index] = pickLatestFiled(slots.quarters[index], fact);
+    voteFor(recordQuarterEnd(ledger, period, fact.endDay).startVotes, fact.startDay);
+  } else if (!startsFiscalYear(ledger, fact, period.yearEnd)) {
+    return;
+  } else if (kind === 'half-year' && period.quarter === 2) {
+    slots.halfYear = pickLatestFiled(slots.halfYear, fact);
+    recordQuarterEnd(ledger, period, fact.endDay);
+  } else if (kind === 'nine-months' && period.quarter === 3) {
+    slots.nineMonths = pickLatestFiled(slots.nineMonths, fact);
+    recordQuarterEnd(ledger, period, fact.endDay);
+  } else {
+    return;
+  }
+  slotsByYear.set(period.yearEnd, slots);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Concept and row series
+// ---------------------------------------------------------------------------------------------
+
+const createSeries = (): Series => ({ annual: new Map(), quarterly: new Map() });
+
+const reportCell = (fact: CompanyFact): Cell => ({
+  value: fact.value,
+  derivation: 'reported',
+  concepts: new Set([fact.concept]),
+  facts: [fact],
+});
+
+/** Two filings of one amount differ by rounding only (AAOI re-filed 1,068,000 as 1,069,000). */
+const ROUNDING_TOLERANCE = 0.001;
+
+const isRoundingDifference = (left: number, right: number): boolean =>
+  Math.abs(left - right) <= ROUNDING_TOLERANCE * Math.max(Math.abs(left), Math.abs(right));
+
+const toHistoryKey = (fact: CompanyFact): string =>
+  `${fact.concept}|${fact.start ?? ''}/${fact.end}`;
+
+/** Every filed value of each flow concept and period, not only the latest. */
+interface FactHistory {
+  isSameBasis: SameBasisCheck<CompanyFact>;
+  /** The fact's period as known on `cutoff`: the latest filing up to that day. */
+  findAsOf: (fact: CompanyFact, cutoff: string) => CompanyFact | undefined;
+  /** The days the fact's period was filed, newest first. */
+  listFilingDays: (fact: CompanyFact) => string[];
+}
+
+/**
+ * Subtracting year-to-date amounts is valid only when they describe the company on one basis.
+ * Each input is the latest filed value of its period. When one of them was restated after the
+ * earliest input was filed, that earliest input predates the restatement: GE restated its 2019
+ * capital expenditures in the 10-K filed 2022-02-11 (5,813M to 2,216M), while nine months were
+ * last filed on 2020-10-28 (4,175M), and their difference would be a positive fourth quarter.
+ * - An input first reported after the earliest one is no sign of a restatement: a 10-K reports
+ *   its year after the 10-Q reported nine months.
+ * - Inputs that were all restated are taken as one restatement: after the GE Capital exit each
+ *   2016 10-Q restated its 2015 comparative in turn (first quarter capex 3,011M to 1,496M, six
+ *   months 3,289M to 3,223M), and the restated quarters belong together.
+ */
+const createFactHistory = (facts: Iterable<CompanyFact>): FactHistory => {
+  const filings = new Map<string, CompanyFact[]>();
+  for (const fact of facts) {
+    const key = toHistoryKey(fact);
+    const known = filings.get(key);
+    if (known) known.push(fact);
+    else filings.set(key, [fact]);
+  }
+  const readFilings = (fact: CompanyFact): readonly CompanyFact[] =>
+    filings.get(toHistoryKey(fact)) ?? [fact];
+  const findAsOf = (fact: CompanyFact, cutoff: string): CompanyFact | undefined => {
+    let latest: CompanyFact | undefined;
+    for (const filed of readFilings(fact)) {
+      if (filed.filed <= cutoff) latest = pickLatestFiled(latest, filed);
+    }
+    return latest;
+  };
+  const isRestated = (fact: CompanyFact): boolean => {
+    const first = readFilings(fact).reduce((earliest, filed) =>
+      compareFiling(filed, earliest) < 0 ? filed : earliest,
+    );
+    return !isRoundingDifference(first.value, fact.value);
+  };
+  const isSameBasis: SameBasisCheck<CompanyFact> = (sources) => {
+    if (sources.every((source) => isRestated(source))) return true;
+    const earliest = sources.reduce(
+      (day, source) => (source.filed < day ? source.filed : day),
+      sources[0]?.filed ?? '',
+    );
+    return sources.every((source) => {
+      const known = findAsOf(source, earliest);
+      return known === undefined || isRoundingDifference(known.value, source.value);
+    });
+  };
+  const listFilingDays = (fact: CompanyFact): string[] =>
+    [...new Set(readFilings(fact).map((filed) => filed.filed))].sort().reverse();
+  return { isSameBasis, findAsOf, listFilingDays };
+};
+
+/** The year-to-date total each quarter is recovered from: none for Q1, then 6M, 9M and the year. */
+const readQuarterTotal = (
+  slots: FiscalYearSlots<CompanyFact>,
+  index: number,
+): CompanyFact | undefined => [undefined, slots.halfYear, slots.nineMonths, slots.year][index];
+
+const restoreSlotsAsOf = (
+  slots: FiscalYearSlots<CompanyFact>,
+  cutoff: string,
+  history: FactHistory,
+): FiscalYearSlots<CompanyFact> => {
+  const restore = (fact: CompanyFact | undefined): CompanyFact | undefined =>
+    fact && history.findAsOf(fact, cutoff);
+  return {
+    year: restore(slots.year),
+    halfYear: restore(slots.halfYear),
+    nineMonths: restore(slots.nineMonths),
+    quarters: [
+      restore(slots.quarters[0]),
+      restore(slots.quarters[1]),
+      restore(slots.quarters[2]),
+      restore(slots.quarters[3]),
+    ],
+  };
+};
+
+/**
+ * A quarter whose latest inputs are on different bases, recovered instead from the inputs as they
+ * stood on an earlier day the quarter's total was filed, newest first: GE's 2019 fourth quarter
+ * from the year as filed on 2021-02-12, before its restatement. `null` when no such day has its
+ * inputs on one basis.
+ */
+const deriveFromEarlierFiling = (
+  slots: FiscalYearSlots<CompanyFact>,
+  index: number,
+  statement: StatementKind,
+  history: FactHistory,
+): QuarterAmount<CompanyFact> | null => {
+  const total = readQuarterTotal(slots, index);
+  if (total === undefined) return null;
+  for (const cutoff of history.listFilingDays(total)) {
+    const restored = restoreSlotsAsOf(slots, cutoff, history);
+    const amount = deriveQuarterAmounts(restored, statement, true, history.isSameBasis)[index];
+    if (amount) return amount;
+  }
+  return null;
+};
+
+/**
+ * A flow concept's series as read by a row of `statement`: NetIncomeLoss is a fourth quarter
+ * of `fy-minus-nine-months` on the income statement and of `ytd-difference` on the cash flow.
+ */
+const buildFlowSeries = (
+  slotsByYear: ReadonlyMap<number, FiscalYearSlots<CompanyFact>>,
+  use: ConceptUse,
+  statement: StatementKind,
+  history: FactHistory,
+): Series => {
+  const series = createSeries();
+  const derivable = use.unit === 'currency';
+  for (const [yearEnd, slots] of slotsByYear) {
+    if (slots.year) series.annual.set(yearEnd, reportCell(slots.year));
+    const amounts = deriveQuarterAmounts(slots, statement, derivable, history.isSameBasis);
+    amounts.forEach((latest, index) => {
+      const amount =
+        latest ?? (derivable ? deriveFromEarlierFiling(slots, index, statement, history) : null);
+      if (amount === null) return;
+      const key = toQuarterKey({ yearEnd, quarter: (index + 1) as FiscalQuarter['quarter'] });
+      series.quarterly.set(key, {
+        value: amount.value,
+        derivation: amount.derivation,
+        concepts: new Set(amount.sources.map((fact) => fact.concept)),
+        facts: amount.sources,
+      });
+    });
+  }
+  return series;
+};
+
+/**
+ * One fiscal year's slots across a fallback chain: each slot from the first concept that has it.
+ * This recovers a quarter when a filer switches concepts inside a year (AAOI's 2026 capex: Q1 as
+ * `PaymentsToAcquirePropertyPlantAndEquipment`, the half year as `…OtherPropertyPlantAndEquipment`).
+ */
+const mergeChainSlots = (
+  chain: readonly ReadonlyMap<number, FiscalYearSlots<CompanyFact>>[],
+): Map<number, FiscalYearSlots<CompanyFact>> => {
+  const merged = new Map<number, FiscalYearSlots<CompanyFact>>();
+  for (const slotsByYear of chain) {
+    for (const [yearEnd, slots] of slotsByYear) {
+      const target = merged.get(yearEnd) ?? { quarters: [] };
+      target.year ??= slots.year;
+      target.halfYear ??= slots.halfYear;
+      target.nineMonths ??= slots.nineMonths;
+      for (let index = 0; index < 4; index += 1) {
+        target.quarters[index] ??= slots.quarters[index];
+      }
+      merged.set(yearEnd, target);
+    }
+  }
+  return merged;
+};
+
+const buildInstantSeries = (facts: readonly CompanyFact[], ledger: Ledger): Series => {
+  const series = createSeries();
+  for (const fact of facts) {
+    if (fact.startDay !== null) continue;
+    if (ledger.calendar.annualReportYearEnds.has(fact.endDay)) {
+      series.annual.set(fact.endDay, reportCell(fact));
+    }
+    const quarterKey = ledger.quarterKeysByEnd.get(fact.endDay);
+    if (quarterKey !== undefined) series.quarterly.set(quarterKey, reportCell(fact));
+  }
+  return series;
+};
+
+const scaleCell = (cell: Cell, factor: 1 | -1): Cell =>
+  factor === 1 ? cell : { ...cell, value: cell.value === 0 ? 0 : -cell.value };
+
+const scaleSeries = (series: Series, factor: 1 | -1): Series => ({
+  annual: new Map([...series.annual].map(([key, cell]) => [key, scaleCell(cell, factor)])),
+  quarterly: new Map([...series.quarterly].map(([key, cell]) => [key, scaleCell(cell, factor)])),
+});
+
+/** One formula term, already multiplied by its sign. */
+interface FormulaInput {
+  series: Series;
+  required: boolean;
+}
+
+const combineCells = <Key>(
+  inputs: readonly FormulaInput[],
+  pick: (series: Series) => Map<Key, Cell>,
+  key: Key,
+): Cell | null => {
+  let value = 0;
+  let derivation: PeriodDerivation = 'reported';
+  let found = false;
+  const concepts = new Set<string>();
+  const facts: CompanyFact[] = [];
+  for (const input of inputs) {
+    const cell = pick(input.series).get(key);
+    if (!cell) {
+      if (input.required) return null;
+      continue;
+    }
+    found = true;
+    value += cell.value;
+    if (DERIVATION_RANK[cell.derivation] > DERIVATION_RANK[derivation])
+      derivation = cell.derivation;
+    cell.concepts.forEach((concept) => concepts.add(concept));
+    facts.push(...cell.facts);
+  }
+  return found ? { value: value === 0 ? 0 : value, derivation, concepts, facts } : null;
+};
+
+const combineSeries = (inputs: readonly FormulaInput[]): Series => {
+  const series = createSeries();
+  const annualKeys = new Set(inputs.flatMap((input) => [...input.series.annual.keys()]));
+  const quarterlyKeys = new Set(inputs.flatMap((input) => [...input.series.quarterly.keys()]));
+  for (const key of annualKeys) {
+    const cell = combineCells(inputs, (input) => input.annual, key);
+    if (cell) series.annual.set(key, cell);
+  }
+  for (const key of quarterlyKeys) {
+    const cell = combineCells(inputs, (input) => input.quarterly, key);
+    if (cell) series.quarterly.set(key, cell);
+  }
+  return series;
+};
+
+/** Each period's largest value across the series. */
+const pickLargest = (candidates: readonly Series[]): Series => {
+  const largest = createSeries();
+  for (const candidate of candidates) {
+    candidate.annual.forEach((cell, key) => {
+      if ((largest.annual.get(key)?.value ?? -Infinity) < cell.value) largest.annual.set(key, cell);
+    });
+    candidate.quarterly.forEach((cell, key) => {
+      const known = largest.quarterly.get(key);
+      if ((known?.value ?? -Infinity) < cell.value) largest.quarterly.set(key, cell);
+    });
+  }
+  return largest;
+};
+
+/** Fills each period from the first series that has it. */
+const mergeFirstAvailable = (candidates: readonly Series[]): Series => {
+  const merged = createSeries();
+  for (const candidate of candidates) {
+    candidate.annual.forEach((cell, key) => {
+      if (!merged.annual.has(key)) merged.annual.set(key, cell);
+    });
+    candidate.quarterly.forEach((cell, key) => {
+      if (!merged.quarterly.has(key)) merged.quarterly.set(key, cell);
+    });
+  }
+  return merged;
+};
+
+const keepRequiredPeriods = (series: Series, required: readonly Series[]): Series => ({
+  annual: new Map(
+    [...series.annual].filter(([key]) => required.every((other) => other.annual.has(key))),
+  ),
+  quarterly: new Map(
+    [...series.quarterly].filter(([key]) => required.every((other) => other.quarterly.has(key))),
+  ),
+});
+
+interface ConceptReader {
+  /** One concept's values, each quarter recovered from that concept's own facts. */
+  readConcept: (concept: string, statement: StatementKind) => Series;
+  /** A chain of flow concepts whose quarters may be recovered across concepts. */
+  readChain: (concepts: readonly string[], statement: StatementKind) => Series;
+}
+
+interface SeriesResolver {
+  resolveRow: (rowId: string) => Series;
+}
+
+const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
+  const rows = new Map<string, Series>();
+  const resolving = new Set<string>();
+
+  const resolveFormula = (formula: RowFormula, statement: StatementKind): Series =>
+    combineSeries(
+      formula.formula.map((term): FormulaInput => {
+        const { source, factor, required } = parseFormulaTerm(term);
+        const series = isConceptSource(source)
+          ? reader.readConcept(source, statement)
+          : resolveRow(source);
+        return { series: scaleSeries(series, factor), required };
+      }),
+    );
+
+  /**
+   * The row's candidates in source order. A run of concepts is followed by the same run read as
+   * one chain, which only adds quarters no single concept could recover.
+   */
+  const listCandidates = (row: StatementRowDefinition): Series[] => {
+    const candidates: Series[] = [];
+    let run: string[] = [];
+    const closeRun = (): void => {
+      if (run.length > 1) {
+        candidates.push(scaleSeries(reader.readChain(run, row.statement), row.sign));
+      }
+      run = [];
+    };
+    for (const source of row.sources) {
+      if (typeof source === 'string') {
+        candidates.push(scaleSeries(reader.readConcept(source, row.statement), row.sign));
+        run.push(source);
+      } else if ('largest' in source) {
+        closeRun();
+        const series = source.largest.map((concept) => reader.readConcept(concept, row.statement));
+        candidates.push(scaleSeries(pickLargest(series), row.sign));
+      } else {
+        closeRun();
+        candidates.push(resolveFormula(source, row.statement));
+      }
+    }
+    closeRun();
+    return candidates;
+  };
+
+  const resolveRow = (rowId: string): Series => {
+    const cached = rows.get(rowId);
+    if (cached) return cached;
+    const row = ROW_BY_ID.get(rowId);
+    // A cycle or an unknown id is a map error (a test guards against both); answer empty.
+    if (!row || resolving.has(rowId)) return createSeries();
+    resolving.add(rowId);
+    const merged = mergeFirstAvailable(listCandidates(row));
+    const series = keepRequiredPeriods(
+      merged,
+      (row.requires ?? []).map((id) => resolveRow(id)),
+    );
+    resolving.delete(rowId);
+    rows.set(rowId, series);
+    return series;
+  };
+
+  return { resolveRow };
+};
+
+// ---------------------------------------------------------------------------------------------
+// Periods and filings
+// ---------------------------------------------------------------------------------------------
+
+interface FilingSummary {
+  accession: string;
+  form: string;
+  filed: string;
+  /** The end of the period the filing reports on: its latest year (10-K) or quarter end (10-Q). */
+  reportEnd: number;
+}
+
+const summarizeFilings = (
+  flowFacts: ReadonlyMap<string, readonly CompanyFact[]>,
+): FilingSummary[] => {
+  const filings = new Map<string, FilingSummary>();
+  for (const facts of flowFacts.values()) {
+    for (const fact of facts) {
+      if (fact.startDay === null) continue;
+      const kind = classifyDuration(fact.startDay, fact.endDay);
+      const counts = ANNUAL_FORMS.has(fact.form)
+        ? kind === 'year' || fact.form.startsWith('10-KT')
+        : kind !== null && kind !== 'year';
+      if (!counts) continue;
+      const known = filings.get(fact.accession);
+      if (!known || known.reportEnd < fact.endDay) {
+        filings.set(fact.accession, {
+          accession: fact.accession,
+          form: fact.form,
+          filed: fact.filed,
+          reportEnd: fact.endDay,
+        });
+      }
+    }
+  }
+  return [...filings.values()];
+};
+
+/**
+ * The filing that reports this period as its own (an amendment over the original), not a later
+ * filing that repeats it as a comparative. Falls back to the latest filing whose facts it uses.
+ */
+const findPeriodFiling = (
+  filings: readonly FilingSummary[],
+  endDay: number,
+  annual: boolean,
+  usedFacts: readonly CompanyFact[],
+): Pick<FinancialPeriod, 'form' | 'accession' | 'filed'> => {
+  const forms = annual ? ANNUAL_FORMS : QUARTERLY_FORMS;
+  const own = filings
+    .filter((filing) => filing.reportEnd === endDay && forms.has(filing.form))
+    .sort(
+      (left, right) =>
+        right.filed.localeCompare(left.filed) || right.accession.localeCompare(left.accession),
+    )[0];
+  if (own) return { form: own.form, accession: own.accession, filed: own.filed };
+  const latest = usedFacts.reduce<CompanyFact | undefined>(
+    (best, fact) => pickLatestFiled(best, fact),
+    undefined,
+  );
+  return {
+    form: latest?.form ?? '',
+    accession: latest?.accession ?? '',
+    filed: latest?.filed ?? '',
+  };
+};
+
+interface AnnualSlot {
+  yearEnd: number;
+  period: FinancialPeriod;
+}
+
+interface QuarterSlot {
+  key: string;
+  quarter: FiscalQuarter;
+  period: FinancialPeriod;
+}
+
+const collectCellFacts = <Key>(
+  rows: readonly Series[],
+  pick: (series: Series) => Map<Key, Cell>,
+  key: Key,
+): CompanyFact[] => rows.flatMap((series) => pick(series).get(key)?.facts ?? []);
+
+const buildAnnualPeriods = (
+  ledger: Ledger,
+  visibleRows: readonly Series[],
+  filings: readonly FilingSummary[],
+): AnnualSlot[] => {
+  const yearEnds = new Set(visibleRows.flatMap((series) => [...series.annual.keys()]));
+  return [...yearEnds]
+    .sort((left, right) => left - right)
+    .map((yearEnd) => {
+      const fiscalYear = findFiscalYearNumber(yearEnd);
+      const start =
+        pickWinningVote(ledger.yearStartVotes.get(yearEnd) ?? new Map()) ??
+        findFiscalYearStart(ledger.calendar, yearEnd) ??
+        yearEnd - 364;
+      const facts = collectCellFacts(visibleRows, (series) => series.annual, yearEnd);
+      return {
+        yearEnd,
+        period: {
+          id: `FY${fiscalYear}`,
+          fiscalYear,
+          fiscalPeriod: 'FY',
+          start: toIsoDate(start),
+          end: toIsoDate(yearEnd),
+          ...findPeriodFiling(filings, yearEnd, true, facts),
+        },
+      };
+    });
+};
+
+const resolveQuarterStart = (ledger: Ledger, record: QuarterRecord, endDay: number): number => {
+  const reported = pickWinningVote(record.startVotes);
+  if (reported !== null) return reported;
+  if (record.quarter === 1)
+    return findFiscalYearStart(ledger.calendar, record.yearEnd) ?? endDay - 90;
+  const previous = ledger.quarters.get(
+    toQuarterKey({
+      yearEnd: record.yearEnd,
+      quarter: (record.quarter - 1) as FiscalQuarter['quarter'],
+    }),
+  );
+  const previousEnd = previous ? pickWinningVote(previous.endVotes) : null;
+  return previousEnd !== null ? previousEnd + 1 : endDay - 90;
+};
+
+const buildQuarterlyPeriods = (
+  ledger: Ledger,
+  visibleFlowRows: readonly Series[],
+  visibleRows: readonly Series[],
+  filings: readonly FilingSummary[],
+): QuarterSlot[] => {
+  const keys = new Set(visibleFlowRows.flatMap((series) => [...series.quarterly.keys()]));
+  return [...keys]
+    .map((key) => ledger.quarters.get(key))
+    .filter((record): record is QuarterRecord => record !== undefined)
+    .map((record) => {
+      const endDay = pickWinningVote(record.endVotes) ?? record.yearEnd;
+      const fiscalYear = findFiscalYearNumber(record.yearEnd);
+      const facts = collectCellFacts(visibleRows, (series) => series.quarterly, record.key);
+      const fiscalPeriod = `Q${record.quarter}` as FiscalPeriodKind;
+      return {
+        key: record.key,
+        quarter: { yearEnd: record.yearEnd, quarter: record.quarter },
+        period: {
+          id: `${fiscalYear}-${fiscalPeriod}`,
+          fiscalYear,
+          fiscalPeriod,
+          start: toIsoDate(resolveQuarterStart(ledger, record, endDay)),
+          end: toIsoDate(endDay),
+          ...findPeriodFiling(filings, endDay, record.quarter === 4, facts),
+        },
+      };
+    })
+    .sort((left, right) => left.period.end.localeCompare(right.period.end));
+};
+
+// ---------------------------------------------------------------------------------------------
+// Rows
+// ---------------------------------------------------------------------------------------------
+
+/** Concepts a row can read, in the order its sources name them (formulas expanded). */
+const listRowConcepts = (rowId: string, visited = new Set<string>()): string[] => {
+  const row = ROW_BY_ID.get(rowId);
+  if (!row || visited.has(rowId)) return [];
+  visited.add(rowId);
+  return row.sources.flatMap((source) => {
+    if (typeof source === 'string') return [source];
+    if ('largest' in source) return [...source.largest];
+    return source.formula.flatMap((term) => {
+      const reference = parseFormulaTerm(term).source;
+      return isConceptSource(reference) ? [reference] : listRowConcepts(reference, visited);
+    });
+  });
+};
+
+/** Flow rows sum the last four quarters when they are consecutive; balance rows take the latest. */
+const computeTrailing = (
+  row: StatementRowDefinition,
+  quarterly: readonly (number | null)[],
+  annual: readonly (number | null)[],
+  quarterlySlots: readonly QuarterSlot[],
+  calendar: FiscalCalendar,
+): number | null => {
+  if (row.unit !== 'currency') return null;
+  if (row.statement === 'balance') {
+    return quarterly.length > 0 ? (quarterly.at(-1) ?? null) : (annual.at(-1) ?? null);
+  }
+  if (quarterlySlots.length < 4) return null;
+  const lastFour = quarterlySlots.slice(-4);
+  const ordinals = lastFour.map((slot) => findQuarterOrdinal(calendar, slot.quarter));
+  if (ordinals.some((ordinal, index) => index > 0 && ordinal !== ordinals[index - 1] + 1)) {
+    return null;
+  }
+  const values = quarterly.slice(-4);
+  if (values.some((value) => value === null)) return null;
+  const total = (values as number[]).reduce((sum, value) => sum + value, 0);
+  return total === 0 ? 0 : total;
+};
+
+const buildStatementRow = (
+  row: StatementRowDefinition,
+  series: Series,
+  annualSlots: readonly AnnualSlot[],
+  quarterlySlots: readonly QuarterSlot[],
+  calendar: FiscalCalendar,
+): StatementRow => {
+  const annual = annualSlots.map((slot) => series.annual.get(slot.yearEnd)?.value ?? null);
+  const quarterlyCells = quarterlySlots.map((slot) => series.quarterly.get(slot.key) ?? null);
+  const quarterly = quarterlyCells.map((cell) => cell?.value ?? null);
+  const used = new Set<string>();
+  for (const cell of [...series.annual.values(), ...series.quarterly.values()]) {
+    cell.concepts.forEach((concept) => used.add(concept));
+  }
+  return {
+    id: row.id,
+    label: row.label,
+    parentId: row.parentId,
+    unit: row.unit,
+    annual,
+    quarterly,
+    quarterlyDerivation: quarterlyCells.map((cell) => cell?.derivation ?? null),
+    trailing: computeTrailing(row, quarterly, annual, quarterlySlots, calendar),
+    concepts: [...new Set(listRowConcepts(row.id))].filter((concept) => used.has(concept)),
+  };
+};
+
+/** `dei:EntityCommonStockSharesOutstanding`: per cover date, the latest filing's classes summed. */
+const readSharesOutstanding = (
+  facts: Record<string, unknown>,
+  splits: readonly StockSplit[],
+): SecStatementsDocument['sharesOutstanding'] => {
+  const byFiling = new Map<
+    string,
+    { end: string; filed: string; accession: string; value: number }
+  >();
+  const covers = readConceptFacts(facts, SHARES_OUTSTANDING_CONCEPT, 'shares');
+  for (const fact of covers.map((cover) => adjustForSplits(cover, 'shares', splits))) {
+    const key = `${fact.accession}/${fact.end}`;
+    const entry = byFiling.get(key) ?? { ...fact, value: 0 };
+    entry.value += fact.value;
+    byFiling.set(key, entry);
+  }
+  const byDate = new Map<
+    string,
+    { end: string; filed: string; accession: string; value: number }
+  >();
+  for (const entry of byFiling.values()) {
+    const known = byDate.get(entry.end);
+    const newer =
+      !known ||
+      entry.filed.localeCompare(known.filed) > 0 ||
+      (entry.filed === known.filed && entry.accession.localeCompare(known.accession) > 0);
+    if (newer) byDate.set(entry.end, entry);
+  }
+  return [...byDate.values()]
+    .sort((left, right) => left.end.localeCompare(right.end))
+    .map(({ end, value }) => ({ end, value }));
+};
+
+// ---------------------------------------------------------------------------------------------
+// Entry point
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Files every flow fact into the ledger (instants need its quarter ends, so this runs first) and
+ * answers concept reads, memoized per reading statement.
+ */
+const createConceptReader = (
+  allFacts: ReadonlyMap<string, readonly CompanyFact[]>,
+  ledger: Ledger,
+): ConceptReader => {
+  const flowSlots = new Map<string, Map<number, FiscalYearSlots<CompanyFact>>>();
+  const filedFlowFacts: CompanyFact[] = [];
+  for (const [concept, list] of allFacts) {
+    if (CONCEPT_USES.get(concept)?.measure !== 'flow') continue;
+    const slotsByYear = new Map<number, FiscalYearSlots<CompanyFact>>();
+    keepLatestFiled(list).forEach((fact) => slotFlowFact(ledger, slotsByYear, fact));
+    flowSlots.set(concept, slotsByYear);
+    filedFlowFacts.push(...list);
+  }
+  const history = createFactHistory(filedFlowFacts);
+  // Balance-sheet instants belong to a quarter only on its agreed end day.
+  for (const record of ledger.quarters.values()) {
+    const endDay = pickWinningVote(record.endVotes);
+    if (endDay !== null) ledger.quarterKeysByEnd.set(endDay, record.key);
+  }
+  const cache = new Map<string, Series>();
+  const readCached = (key: string, build: () => Series): Series => {
+    const known = cache.get(key);
+    if (known) return known;
+    const series = build();
+    cache.set(key, series);
+    return series;
+  };
+  return {
+    readConcept: (concept, statement) =>
+      readCached(`${statement}|${concept}`, () => {
+        const use = CONCEPT_USES.get(concept);
+        const slots = flowSlots.get(concept);
+        if (!use) return createSeries();
+        if (slots) return buildFlowSeries(slots, use, statement, history);
+        return buildInstantSeries(keepLatestFiled(allFacts.get(concept) ?? []), ledger);
+      }),
+    readChain: (concepts, statement) =>
+      readCached(`${statement}|${concepts.join(',')}`, () => {
+        const use = CONCEPT_USES.get(concepts[0]);
+        const chain = concepts.flatMap((concept) => flowSlots.get(concept) ?? []);
+        if (!use || chain.length !== concepts.length) return createSeries();
+        return buildFlowSeries(mergeChainSlots(chain), use, statement, history);
+      }),
+  };
+};
+
+const readFactsRoot = (companyFacts: unknown): Record<string, unknown> | null => {
+  if (!isRecord(companyFacts) || !isRecord(companyFacts.facts)) return null;
+  return isRecord(companyFacts.facts['us-gaap']) ? companyFacts.facts : null;
+};
+
+const formatCik = (cik: string): string => cik.replace(/\D/g, '').padStart(10, '0');
+
+/**
+ * The statements document for one filer, or `null` when it has no 10-K/10-Q us-gaap statement
+ * facts: 20-F filers report in `ifrs-full`, funds file no 10-K, and neither yields a period.
+ */
+export const normalizeCompanyFacts = (
+  companyFacts: unknown,
+  options: NormalizeOptions,
+): SecStatementsDocument | null => {
+  const facts = readFactsRoot(companyFacts);
+  if (facts === null) return null;
+  const currency = detectCurrency(facts);
+  const rawFacts = new Map<string, CompanyFact[]>();
+  for (const [concept, use] of CONCEPT_USES) {
+    rawFacts.set(concept, readConceptFacts(facts, concept, resolveUnitKey(use.unit, currency)));
+  }
+  const splits = findStockSplits(
+    [...rawFacts]
+      .filter(([concept]) => CONCEPT_USES.get(concept)?.unit === 'shares')
+      .flatMap(([, list]) => collectSplitEvidence(list)),
+  );
+  const allFacts = new Map(
+    [...rawFacts].map(([concept, list]) => {
+      const use = CONCEPT_USES.get(concept);
+      if (use?.unit === 'currency' && use.measure === 'flow') {
+        return [concept, dropInconsistentQuarterNotes(list)];
+      }
+      return [concept, list.map((fact) => adjustForSplits(fact, use?.unit ?? 'currency', splits))];
+    }),
+  );
+  const flowFacts = new Map(
+    [...allFacts].filter(([concept]) => CONCEPT_USES.get(concept)?.measure === 'flow'),
+  );
+  const calendar = buildCalendarFromFacts(flowFacts);
+  if (calendar === null) return null;
+
+  const ledger: Ledger = {
+    calendar,
+    quarters: new Map(),
+    quarterKeysByEnd: new Map(),
+    yearStartVotes: new Map(),
+  };
+  const resolver = createSeriesResolver(createConceptReader(allFacts, ledger));
+  const isClassSpecific = (row: StatementRowDefinition): boolean =>
+    options.multiClassIssuer === true && row.unit !== 'currency';
+  const visible = STATEMENT_ROW_DEFINITIONS.filter((row) => !row.hidden).map((row) => ({
+    row,
+    series: isClassSpecific(row) ? createSeries() : resolver.resolveRow(row.id),
+  }));
+  const visibleSeries = visible.map(({ series }) => series);
+  const flowSeries = visible
+    .filter(({ row }) => row.statement !== 'balance')
+    .map(({ series }) => series);
+
+  const filings = summarizeFilings(flowFacts);
+  const annualSlots = buildAnnualPeriods(ledger, visibleSeries, filings);
+  const quarterlySlots = buildQuarterlyPeriods(ledger, flowSeries, visibleSeries, filings);
+  if (annualSlots.length === 0 && quarterlySlots.length === 0) return null;
+
+  const statements: SecStatementsDocument['statements'] = {
+    income: [],
+    balance: [],
+    'cash-flow': [],
+  };
+  for (const { row, series } of visible) {
+    statements[row.statement].push(
+      buildStatementRow(row, series, annualSlots, quarterlySlots, calendar),
+    );
+  }
+  const entityName =
+    options.entityName ??
+    (isRecord(companyFacts) && typeof companyFacts.entityName === 'string'
+      ? companyFacts.entityName
+      : '');
+
+  return {
+    schemaVersion: FINANCIALS_SCHEMA_VERSION,
+    source: 'sec-statements',
+    cik: formatCik(options.cik),
+    entityName,
+    currency,
+    periods: {
+      annual: annualSlots.map((slot) => slot.period),
+      quarterly: quarterlySlots.map((slot) => slot.period),
+    },
+    statements,
+    // The cover lists each class's own count; their sum means nothing when a share of one class
+    // is worth 1,500 of another.
+    sharesOutstanding: options.multiClassIssuer ? [] : readSharesOutstanding(facts, splits),
+  };
+};

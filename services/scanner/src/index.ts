@@ -8,6 +8,7 @@ import {
 import { config } from './config.ts';
 import { enqueueStaleSeries } from './db.ts';
 import { createScannerDatabasePools } from './database-pools.ts';
+import { createFinancialsWorker } from './financials-worker.ts';
 import { FundamentalsWorker } from './fundamentals-worker.ts';
 import { isInterval } from './intervals.ts';
 import { ScannerWorkerLeader, type AdvisoryLockClient } from './leader-lock.ts';
@@ -32,7 +33,8 @@ const workersEnabled =
   config.snapshotWorkerEnabled ||
   config.fundamentalsWorkerEnabled ||
   config.symbolDirectoryWorkerEnabled ||
-  config.symbolClassificationWorkerEnabled;
+  config.symbolClassificationWorkerEnabled ||
+  config.financialsWorkerEnabled;
 const databases = createScannerDatabasePools(config.databaseUrl, config.dbPoolMax, workersEnabled);
 
 const snapshotWorker = new SnapshotWorker(databases.background, {
@@ -59,6 +61,18 @@ const symbolDirectoryWorker = new SymbolDirectoryWorker(databases.background, {
 const symbolClassificationWorker = new SymbolClassificationWorker(databases.background, {
   refreshMs: config.symbolClassificationRefreshMs,
   timeoutMs: config.symbolClassificationTimeoutMs,
+});
+
+// `null` unless SCANNER_FINANCIALS_WORKER_ENABLED=1.
+const financialsWorker = createFinancialsWorker(databases.background, {
+  enabled: config.financialsWorkerEnabled,
+  secUserAgent: config.secEdgarUserAgent,
+  secSpacingMs: config.financialsSecSpacingMs,
+  secTimeoutMs: config.financialsSecTimeoutMs,
+  tradingviewTimeoutMs: config.financialsTradingViewTimeoutMs,
+  batchSize: config.financialsBatchSize,
+  idlePollMs: config.financialsIdlePollMs,
+  prewarmCount: config.financialsPrewarmCount,
 });
 
 let workerLeadershipReady = !workersEnabled;
@@ -94,6 +108,7 @@ const stopWorkers = async (): Promise<void> => {
     fundamentalsWorker.stop(),
     symbolDirectoryWorker.stop(),
     symbolClassificationWorker.stop(),
+    financialsWorker?.stop(),
   ]);
 };
 
@@ -114,6 +129,7 @@ const workerLeader = workersEnabled
             if (config.fundamentalsWorkerEnabled) fundamentalsWorker.start();
             if (config.symbolDirectoryWorkerEnabled) symbolDirectoryWorker.start();
             if (config.symbolClassificationWorkerEnabled) symbolClassificationWorker.start();
+            financialsWorker?.start();
           },
           markReady: () => {
             workerLeadershipReady = true;
@@ -163,7 +179,7 @@ process.on('SIGINT', () => shutdown());
 
 server.listen(config.port, () => {
   console.log(
-    `[scanner] listening on :${config.port}; algo=${SCANNER_ALGO_VERSION}, intervals=${config.snapshotIntervals.join(',')}, snapshot worker=${config.snapshotWorkerEnabled ? `on (${Math.min(config.snapshotCpuWorkers, config.snapshotConcurrency)} cpu)` : 'off'}, fundamentals worker=${config.fundamentalsWorkerEnabled ? 'on' : 'off'}, symbol directory worker=${config.symbolDirectoryWorkerEnabled ? 'on' : 'off'}, symbol classification worker=${config.symbolClassificationWorkerEnabled ? 'on' : 'off'}`,
+    `[scanner] listening on :${config.port}; algo=${SCANNER_ALGO_VERSION}, intervals=${config.snapshotIntervals.join(',')}, snapshot worker=${config.snapshotWorkerEnabled ? `on (${Math.min(config.snapshotCpuWorkers, config.snapshotConcurrency)} cpu)` : 'off'}, fundamentals worker=${config.fundamentalsWorkerEnabled ? 'on' : 'off'}, symbol directory worker=${config.symbolDirectoryWorkerEnabled ? 'on' : 'off'}, symbol classification worker=${config.symbolClassificationWorkerEnabled ? 'on' : 'off'}, financials worker=${financialsWorker ? 'on' : 'off'}`,
   );
 });
 

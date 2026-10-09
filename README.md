@@ -83,11 +83,19 @@ bucket instead of trusting spoofable forwarding headers. The repository's
 loopback-only Cloudflare Tunnel deployment selects `cf-connecting-ip`
 automatically; Kubernetes explicitly selects ingress-nginx's `x-real-ip`.
 
-`SEC_EDGAR_USER_AGENT` is optional. `/api/stocks/events` sends it as the User-Agent on its SEC
-EDGAR requests (earnings dates for the VWAP Earnings anchor) and defaults to `ProCharting/1.0`.
-Set it to `<App name> <contact email>` in production: `www.sec.gov` refuses requests without a
-contact, while `data.sec.gov` and `efts.sec.gov` accept the default. On the VM it goes in
-`/etc/procharts/app.env`, which the deploy passes to the app container whole.
+`SEC_EDGAR_USER_AGENT` is the contact SEC EDGAR asks automated clients for. Write it as
+`<App name> <contact email>`, for example `ProCharting ops@example.com`. Two services read it:
+
+- **The scanner's financials worker requires it.** Without a value that contains an email address
+  or a URL, the worker sends no SEC request and logs one warning. It then refreshes TradingView
+  financials only.
+- **`/api/stocks/events` sends it** as the User-Agent on its SEC EDGAR requests (earnings dates for
+  the VWAP Earnings anchor), and falls back to `ProCharting/1.0`. `www.sec.gov` refuses requests
+  without a contact, while `data.sec.gov` and `efts.sec.gov` accept the default.
+
+On the VM it goes in `/etc/procharts/app.env`. The deploy passes that file to the app container
+whole. It also exports the file into the shell that runs the scanner's compose file, which forwards
+`SEC_EDGAR_USER_AGENT` to the scanner.
 
 ### Redis Cache
 

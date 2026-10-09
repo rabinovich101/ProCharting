@@ -162,6 +162,26 @@ test(
       );
       assert.equal(await fundamentalsIssue(), undefined, 'fresh content is never stale');
 
+      // The financials worker's heartbeat: silent before migration 044 and before the worker ever
+      // ran, an issue once the last beat is more than 10 minutes old.
+      const financialsIssue = async () =>
+        (await auditScannerReadiness(db, { intervals: ['1d'] })).issues.find(
+          (issue) => issue.kind === 'financials_worker_stale',
+        );
+      assert.equal(await financialsIssue(), undefined, 'no heartbeat table, no issue');
+      await db.query(`create table public.financials_worker_heartbeat (
+        id smallint primary key default 1, beat_at timestamptz not null, state text not null)`);
+      assert.equal(await financialsIssue(), undefined, 'a worker that never ran is not stale');
+      await db.query(`insert into public.financials_worker_heartbeat
+        values (1, clock_timestamp() - interval '11 minutes', 'idle')`);
+      const stale = await financialsIssue();
+      assert.equal(stale?.key, 'scanner:financials-worker');
+      assert.equal(stale?.details.state, 'idle');
+      assert.ok(Number(stale?.details.ageMs) >= 11 * 60_000);
+      await db.query(`update public.financials_worker_heartbeat
+        set beat_at = clock_timestamp() - interval '9 minutes', state = 'quiet-window'`);
+      assert.equal(await financialsIssue(), undefined, 'a beat within 10 minutes is live');
+
       // Model a historical rewrite that leaves latest OHLC unchanged, with a lost queue entry.
       // Its source revision advances before snapshot completion time, defeating timestamp-only checks.
       await db.query(`delete from public.scanner_refresh_queue;

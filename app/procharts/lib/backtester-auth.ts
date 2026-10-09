@@ -1,4 +1,4 @@
-import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
+import { readBearerToken, verifyAccountBearerToken } from './account-bearer-auth.ts';
 import { apiErrorResponse } from './api-error.ts';
 
 /**
@@ -14,9 +14,10 @@ import { apiErrorResponse } from './api-error.ts';
  * `CreateBacktesterRunBody` has no user field — so a run id is still a
  * capability among account holders. Closing that needs a run → user record;
  * see the follow-up in `todo.md`.
+ *
+ * The Supabase lookup itself lives in `account-bearer-auth.ts`; this file keeps the
+ * backtester's wording and headers.
  */
-
-const AUTH_TIMEOUT_MS = 5_000;
 
 export interface BacktesterAuthFailure {
   response: Response;
@@ -43,19 +44,7 @@ export const backtesterErrorResponse = (
     },
   });
 
-const getFirstEnv = (...names: string[]): string | null => {
-  for (const name of names) {
-    const value = process.env[name]?.trim();
-    if (value) return value;
-  }
-  return null;
-};
-
-export const backtesterBearerToken = (request: Request): string | null => {
-  const authorization = request.headers.get('authorization')?.trim();
-  if (!authorization?.toLowerCase().startsWith('bearer ')) return null;
-  return authorization.slice('bearer '.length).trim() || null;
-};
+export const backtesterBearerToken = (request: Request): string | null => readBearerToken(request);
 
 /**
  * Verifies a Supabase access token. `clientInfo` names the caller in the
@@ -67,59 +56,31 @@ export const verifyBacktesterToken = async (
   token: string,
   clientInfo: string,
 ): Promise<BacktesterAuthResult> => {
-  const supabaseUrl = getFirstEnv('SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL');
-  const publishableKey = getFirstEnv(
-    'SUPABASE_PUBLISHABLE_KEY',
-    'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-    'SUPABASE_ANON_KEY',
-    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
-  );
-  if (!supabaseUrl || !publishableKey) {
-    return {
-      response: backtesterErrorResponse(
-        'Backtest authentication is not configured on this deployment.',
-        503,
-      ),
-    };
-  }
-
-  try {
-    const supabase = createClient(supabaseUrl, publishableKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-      global: {
-        fetch: (input, init) => {
-          const signals = [request.signal, AbortSignal.timeout(AUTH_TIMEOUT_MS)];
-          if (init?.signal) signals.push(init.signal);
-          return globalThis.fetch(input, { ...init, signal: AbortSignal.any(signals) });
-        },
-        headers: { 'X-Client-Info': clientInfo },
-      },
-    });
-    const { data, error } = await supabase.auth.getUser(token);
-    if (error || !data.user) {
-      if (
-        isAuthRetryableFetchError(error) ||
-        (typeof error?.status === 'number' && (error.status === 0 || error.status >= 500))
-      ) {
-        return {
-          response: backtesterErrorResponse(
-            'Backtest authentication is temporarily unavailable.',
-            503,
-            { 'retry-after': '30' },
-          ),
-        };
-      }
+  const verification = await verifyAccountBearerToken(request, token, clientInfo);
+  switch (verification.status) {
+    case 'authenticated':
+      return { userId: verification.userId };
+    case 'unconfigured':
+      return {
+        response: backtesterErrorResponse(
+          'Backtest authentication is not configured on this deployment.',
+          503,
+        ),
+      };
+    case 'unavailable':
+      return {
+        response: backtesterErrorResponse(
+          'Backtest authentication is temporarily unavailable.',
+          503,
+          {
+            'retry-after': '30',
+          },
+        ),
+      };
+    case 'unauthenticated':
       return {
         response: backtesterErrorResponse('Your session expired. Log in again to backtest.', 401),
       };
-    }
-    return { userId: data.user.id };
-  } catch {
-    return {
-      response: backtesterErrorResponse('Backtest authentication is temporarily unavailable.', 503, {
-        'retry-after': '30',
-      }),
-    };
   }
 };
 

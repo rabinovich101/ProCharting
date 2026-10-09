@@ -26,7 +26,7 @@ builds nothing: CI pushes images to GHCR and `scripts/deploy-vm.sh` releases the
 | Caddy | `infra/proxy/Caddyfile.tmpl` | Owns `127.0.0.1:3000`, proxies to the live app slot |
 | App | `app/procharts` | Next.js 15 App Router: chart, scanner, backtester, admin, `/docs`, `/api/*` |
 | Market data | `services/market-data` | OHLCV lake in Postgres for stocks, indices, forex, commodities and bonds; durable backtest runs |
-| Scanner | `services/scanner` | Precomputed `scanner_metrics` snapshot; answers `POST /scan` as one indexed query |
+| Scanner | `services/scanner` | Precomputed `scanner_metrics` snapshot; answers `POST /scan` as one indexed query; stores SEC and TradingView financials for `GET /financials` |
 | Data quality | `services/data-quality` | Audits and repairs lake candles and scanner readiness |
 | Observability | `services/observability` | Private operational checks, incidents, retained logs and bounded client telemetry for Admin Health |
 | Python runner | `services/python-runner` | Sandboxed compiler for the Python strategy beta |
@@ -86,6 +86,11 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 7. **Accounts.** Supabase Auth owns identities. Saved layouts and watchlists are owner-scoped rows;
    signed-out visitors get the free tier.
    [accounts-and-auth.md](docs/architecture/accounts-and-auth.md)
+8. **Financials.** The app's `/api/financials` (signed-in accounts, Bearer token) reads the
+   scanner's `GET /financials`, which serves stored documents only. The scanner's leader-only
+   financials worker (opt-in flag, on for the VM) fetches SEC companyfacts and TradingView statement
+   history on demand and for a prewarm list, and stores them in migration 044's tables. No screen
+   uses it yet. [financials.md](docs/architecture/financials.md)
 
 ## Cross-cutting contracts
 
@@ -111,12 +116,13 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | --- | --- |
 | [repository.md](docs/architecture/repository.md) | Layout, packages, app module boundaries, design system and bundled fonts, lint/typecheck, e2e harness, verification skills, knowledge graph |
 | [deploy-and-infra.md](docs/architecture/deploy-and-infra.md) | CI, runner isolation, VM release and rollback, VM storage, the VM's daily 08:00 reboot, scanner availability alerts and their measured cadence, Kubernetes boundary |
-| [accounts-and-auth.md](docs/architecture/accounts-and-auth.md) | Supabase runtime and schema, auth flows, admin panel, access tiers, saved layouts |
+| [accounts-and-auth.md](docs/architecture/accounts-and-auth.md) | Supabase runtime and schema, auth flows, bearer-token routes, admin panel, access tiers, saved layouts |
 | [observability.md](docs/architecture/observability.md) | Admin health pages, token management, read-only health API/MCP, operational checks, incidents, durable logs and nested diagnostics, bounded newest-first journal reads, telemetry ingestion, logger coverage (including `lake_candles_failed`) and retention limits |
 | [market-data-lake.md](docs/architecture/market-data-lake.md) | Lake schema and service (HTTP API, `GET /candles` time rule, access log), provider rules, daily/weekly/monthly keying, repair CLIs, data-quality service |
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
 | [quotes-and-symbols.md](docs/architecture/quotes-and-symbols.md) | Instruments, sessions and extended hours, snapshots, price flash, symbol search, market breadth |
-| [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md) | Scanner service, pools and leadership, shared snapshot reads, support diagnostics, refresh queue, sweeps, fundamentals, symbol directory |
+| [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md) | Scanner service, pools and leadership, shared snapshot reads, support diagnostics, refresh queue, sweeps, fundamentals, symbol directory, where the financials worker and `/financials` sit |
+| [financials.md](docs/architecture/financials.md) | SEC statements and TradingView history: sources per view section, identity, normalizers and their known limits, migration 044 storage, worker triggers, provider outages and quiet window, SEC budget, scanner and app API contracts |
 | [scanner-fields.md](docs/architecture/scanner-fields.md) | `/scanner` request path, paging, export, filter builder and its typed-value checks, field families, table views, presets |
 | [indicators.md](docs/architecture/indicators.md) | VWAP, MACD divergence, Supertrend, slope, Custom ProScript indicators, community signals, volume studies |
 | [support-resistance.md](docs/architecture/support-resistance.md) | Multi-timeframe SNR, S/R Vol zones, S/R Breaks, and their scanner filters |

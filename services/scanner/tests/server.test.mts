@@ -831,6 +831,24 @@ test('a malformed ticker is rejected rather than queried', async () => {
   assert.match(payload.error, /invalid ticker/);
 });
 
+test('GET /financials takes only a directory key and answers an unlisted one', async () => {
+  // The app sends the directory's dot form; a chart key or a dash class share is a caller bug.
+  for (const symbol of ['brk.b', 'BRK-B', 'STOCK:AAPL']) {
+    const response = await fetch(`${base}/financials?symbol=${encodeURIComponent(symbol)}`);
+    assert.equal(response.status, 400, symbol);
+    await response.arrayBuffer();
+  }
+  // The fixture directory has no rows: an unlisted symbol is an answer, not an error.
+  const response = await fetch(`${base}/financials?symbol=BRK.B`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await response.json(), {
+    status: 'unavailable',
+    symbol: 'BRK.B',
+    reason: 'not-listed',
+  });
+});
+
 test('coverage never needs more pool connections at once than the API pool has', async () => {
   // A pool of one, which is the strongest form of the constraint #471 introduced: the API pool is
   // deliberately small so background workers and the lifetime advisory-lock client keep theirs.

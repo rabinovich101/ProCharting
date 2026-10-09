@@ -3219,3 +3219,157 @@ User-owned prerequisites:
   - the hover grammar of the fund AUM chart (column band in `-charts`, crosshair in `-profile`;
     no TradingView capture);
   - `scanner_fundamentals.values` size on production.
+
+# Financials Phase 1: data foundation (2026-10-09)
+
+The data path, with no UI yet. SEC companyfacts and TradingView history feed a leader-only scanner
+worker, which writes migration 044's tables. Scanner `GET /financials` serves them, and the app's
+`GET /api/financials` puts a Bearer session, per-user admission and a Redis cache in front.
+
+Decisions the user made on 2026-10-09, after Phase 0 (#613):
+- TradingView quote websocket: **yes**, in the leader-only worker. It is built in Phase 4 and
+  Phase 6, which use it.
+- Dividend payout history falls back to **Yahoo** events (ex-date and amount) when the websocket is
+  unavailable.
+- Entry point: the details-header grid button becomes **Metrics**, as on TradingView, replacing
+  that button's Advanced view action.
+- `SEC_EDGAR_USER_AGENT` is set in `/etc/procharts/app.env` on the VM, with a contact address. The
+  backup is `app.env.bak-20261009`.
+
+Shared contracts, written first by the orchestrator:
+- `packages/scanner-core/src/financials/document.ts`;
+- `packages/scanner-core/src/financials/identity.ts`;
+- `app/procharts/types/financials.ts`.
+
+## Checklist — sec-normalizer agent (Stage A)
+
+- [x] `concept-map.ts`, `period-derivation.ts` and `normalize-company-facts.ts` in
+  `packages/scanner-core/src/financials/`:
+  - forms 10-K/10-Q only;
+  - periods keyed by (start, end), with the latest filing winning;
+  - fiscal calendars, including 52/53-week years;
+  - Q4 = FY − 9M, cash flow by YTD differencing, EPS never derived;
+  - TTM;
+  - the TradingView row set for income, balance and cash flow.
+- [x] Trimmed real fixtures and tests: AAOI, AAPL, MSFT, JPM, BRK, an amendment, TSM returning
+  null.
+
+## Checklist — tradingview-history agent (Stage B)
+
+- [x] `tradingview-fields.ts`, `normalize-tradingview-history.ts`, and `fetchFinancialsHistory` in
+  `services/scanner/src/tradingview.ts` (one POST, at most 50 tickers).
+- [x] Fixtures and tests: AAOI, AAPL, BRK.B, TSM, SPY; quarter labels; ordering; the stub-fetch
+  cases.
+
+## Checklist — scanner-store agent (Stage C1)
+
+- [x] Migration 044 and its `.test.sql`: symbols, filers, documents, runs and a heartbeat table.
+- [x] `financials-db.ts` with its Postgres suite (claims, generation-matched completion, hash
+  writes, the view stamp, prune).
+- [x] `sec-edgar.ts`: rate gate, circuit, User-Agent check, ticker map, multi-class detection.
+- [x] `quiet-window.ts`, tested across both DST changes.
+- [x] `sec-identity.ts`, extracted from `stock-events.ts` and re-exported there.
+
+## Checklist — app-route agent (Stage D)
+
+- [x] `lib/account-bearer-auth.ts`, with `backtester-auth.ts` delegating to it.
+- [x] `lib/financials-service.ts` and `app/api/financials/route.ts`:
+  - Bearer check;
+  - per-user admission;
+  - L1 then Redis, with stale copies kept 7 days;
+  - ETag;
+  - `Cache-Control: private, no-store`.
+- [x] `FINANCIALS_ENDPOINT`, `tests/financials-route.test.mts` and `test:financials-route`.
+
+## Checklist — scanner-worker agent (Stage C2)
+
+- [x] `financials-refresh.ts` and `financials-worker.ts`:
+  - claims, identity, the TradingView batch and SEC per CIK;
+  - hash writes and backoff;
+  - the heartbeat, the quiet window and paced prewarm;
+  - the enqueue triggers and the CIK-aware prune.
+- [x] `server.ts` `GET /financials`: ready, pending, unavailable, and 503 on a stale heartbeat.
+- [x] Config and `index.ts` wiring for the opt-in flag. Compose and both k8s configmaps carry the
+  financials and classification flags and the UA, and the deploy env reaches the scanner.
+- [x] data-quality `financials_worker_stale`, read from the heartbeat.
+
+## Checklist — integration agent (Stage E)
+
+- [x] `ci.yml`: the scanner financials database, `test:financials-route` in admin-security, and the
+  path filters.
+- [x] All suites, both `tsc` runs, the scanner build and the Docker image.
+- [x] Live end-to-end run on a throwaway Postgres: AAOI, AAPL, BRK.A/B, GOOGL/GOOG, TSM, SPY.
+- [x] Cross-sector check of about 20 tickers against TradingView's `*_fy_h`.
+
+## Checklist — docs agent (Stage F)
+
+- [x] `docs/architecture/financials.md`, the `ARCHITECTURE.md` rows, `scanner-engine.md`,
+  `deploy-and-infra.md`, `accounts-and-auth.md`, `observability.md` and both READMEs.
+
+## Checklist — orchestrator
+
+- [x] An adversarial review across correctness, database and concurrency, and security, then fixes.
+- [ ] Commit, PR. The merge is the user's; merging turns ingestion on in production.
+
+## Review (Phase 1)
+
+- **Built:**
+  - Migration 044: `financials_symbols`, `financials_filers`, `financials_documents`,
+    `financials_runs` and `financials_worker_heartbeat`.
+  - `packages/scanner-core/src/financials/`: the SEC companyfacts normalizer, with a concept map
+    of 74 visible rows; the TradingView history normalizer; identity; `sec-identity`.
+  - The scanner's leader-only `FinancialsWorker`: claims, an SEC gate at 2.5 req/s, TradingView
+    batches of up to 50, hash-only writes, the heartbeat and the quiet window.
+  - Scanner `GET /financials`.
+  - App `GET /api/financials`: Bearer session, per-user admission, L1 and Redis caches, ETag,
+    `private, no-store`.
+  - `lib/account-bearer-auth.ts`, shared by the backtester and telemetry.
+- **Reviews:**
+  - Three adversarial lenses, then a fourth (database and operations) after a session limit cut
+    it off.
+  - Confirmed and fixed:
+    - XOM's successor CIK produced year columns from a 10-Q; annual columns now come only from
+      10-K year ends.
+    - BRK's per-share rows were at Class A scale. Multi-class SEC documents now carry no
+      per-share rows.
+    - Derived quarters mixed restatement bases.
+    - Dividends had no `PaymentsOfOrdinaryDividends` source.
+    - Debt was double-counted, and current leases were dropped.
+    - Schema-version staleness was missing.
+    - The stored accession advanced while companyfacts lagged.
+    - Provider outages used up every symbol's retries.
+    - Trigger loops ran while SEC was off and for delisted symbols.
+    - A pool lease bypassed admission.
+    - `PREWARM_COUNT=0` could not turn prewarm off.
+  - Rejected with evidence: a 1,000× scale guard (later filings are often the correct ones) and
+    per-period end dates in the TradingView document.
+- **Cross-sector check:** 24 filers × 5 fields × 5 years against TradingView's `*_fy_h`.
+  - AAPL, MSFT, WMT and NVDA are exact.
+  - The remaining gaps are explained in `docs/architecture/financials.md`, Known limits:
+    company-extension debt (AAOI, O, JPM, BRK, LEN), bank gross vs net revenue, TradingView
+    keeping pre-restatement values (GE), TradingView total-asset adjustments (PGR, DUK, CRM), and
+    FCF null when no capex is tagged.
+- **Tests:**
+  - Scanner: 673/673 with every Postgres suite.
+  - App: `tsc` clean, `financials-route` 21/21, and `stock-events`, `backtester-service`,
+    `asset-details`, `design-token-parity` and `telemetry-ingress` all pass.
+  - data-quality: 106/106.
+  - `docker build` of the scanner image passes, and `kubectl kustomize` renders. ESLint shows 0
+    errors on the Phase 1 sources.
+- **Live run:** scanner from source, real SEC and TradingView. First open to ready takes
+  6–10 s:
+  - AAOI: FY2025 revenue 455.715M and net income −38.228M.
+  - AAPL: fiscal quarters match TradingView.
+  - BRK.A/B and GOOG/GOOGL: each pair shares one SEC document; both are multi-class.
+  - TSM: statements come from TradingView (USD per ADR).
+  - SPY: fund.
+  - XOM: falls back to TradingView.
+- **Production on merge:** the VM scanner starts the worker, and `/etc/procharts/app.env`
+  carries the SEC contact. Prewarm fills the top 500 stocks at most one batch a minute, about
+  1,000 SEC requests in all, after any demand.
+- **Open, for later phases:**
+  - XOM-style successor CIKs need a predecessor mapping.
+  - Current-year restatements are not detected.
+  - A change in a filer's share classes waits for its next filing to rebuild the document.
+  - SNA's `NotesPayableCurrent` is not counted.
+  - The websocket adapter (estimates, dividend history, fund holdings) is Phase 4 and Phase 6.

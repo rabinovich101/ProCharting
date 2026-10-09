@@ -281,6 +281,8 @@ jobs:
       SCANNER_FUNDAMENTALS_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_fundamentals_test
       SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_symbol_directory_test
       SCANNER_IDENTITY_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_identity_test
+      SCANNER_FINANCIALS_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_financials_test
+      SCANNER_FINANCIALS_WORKER_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_financials_worker_test
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -310,7 +312,7 @@ jobs:
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create role $role nologin"
         done
-        for database in scanner_trendline_test scanner_queue_test scanner_snapshot_test scanner_extremes_test scanner_snr_test scanner_api_pool_test scanner_fundamentals_test scanner_symbol_directory_test scanner_identity_test; do
+        for database in scanner_trendline_test scanner_queue_test scanner_snapshot_test scanner_extremes_test scanner_snr_test scanner_api_pool_test scanner_fundamentals_test scanner_symbol_directory_test scanner_identity_test scanner_financials_test scanner_financials_worker_test; do
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create database $database"
         done
@@ -436,6 +438,7 @@ jobs:
         npm run test:snr &&
         npm run test:indicators &&
         npm run test:asset-details &&
+        npm run test:financials-route &&
         npm run test:widgetbar-performance-format &&
         npm run test:crypto-cjk-symbols &&
         npm run test:password-security &&

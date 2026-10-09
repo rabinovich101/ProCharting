@@ -17,6 +17,8 @@ export const STOCK_EVENTS_ENDPOINT = '/api/stocks/events';
 export const STOCK_STREAM_ENDPOINT = '/api/stocks/stream';
 export const FINNHUB_PROFILE_ENDPOINT = '/api/finnhub/profile';
 export const ASSET_DETAILS_ENDPOINT = '/api/asset-details';
+/** SEC statements and TradingView history of one stock; signed-in accounts only (Bearer token). */
+export const FINANCIALS_ENDPOINT = '/api/financials';
 
 export const BYBIT_SYMBOL_PREFIX = 'BYBIT:';
 export const BINANCE_FUTURES_SYMBOL_PREFIX = 'BINANCE_FUTURES:';

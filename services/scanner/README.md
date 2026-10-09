@@ -6,8 +6,9 @@ fundamentals table.
 
 Before this service existed, every scan made two live `POST scanner.tradingview.com/america/scan`
 calls on the user request path — one for the 82-column universe, one for the query's technical
-columns. Both are gone. What remains of that dependency is a single background worker that refreshes
-fundamentals on a fixed cadence; no user request ever waits on a third party.
+columns. Both are gone. What remains of that dependency is a set of leader-only background workers:
+fundamentals, the symbol directory and its classification on fixed cadences, and company financials
+on demand. No user request ever waits on a third party.
 
 ## What computes where
 
@@ -17,6 +18,7 @@ fundamentals on a fixed cadence; no user request ever waits on a third party.
 | Sector, industry, country, market cap, valuation, margins, dividends, earnings dates, analyst rating, index membership | `scanner_fundamentals`, refreshed in the background |
 | Extended-hours quotes | `scanner_fundamentals` — the candle series deliberately excludes pre/post-market rows, so they have no canonical home in the lake |
 | Fund NAV total returns (1M, 3M, YTD, 1Y, 3Y, 5Y) | `symbol_directory.nav_total_return`, refreshed by the 6h directory pass — NAV based with distributions reinvested, so no candle series can produce them |
+| Company financials: SEC statements, TradingView statement history and estimates | `financials_documents`, filled by the opt-in financials worker from SEC and TradingView ([financials.md](../../docs/architecture/financials.md)) |
 
 ## Endpoints
 
@@ -34,6 +36,11 @@ fundamentals on a fixed cadence; no user request ever waits on a third party.
   `ScannerFilterState`. Returns `{ algoVersion, rows, total, offset, limit, updatedAt, warnings,
   coverage }`. Responses are `private, no-store`. Beyond the in-flight bound the boundary returns a
   retryable 429; an empty snapshot or a refused strict scan returns 503 with `Retry-After`.
+- `GET /financials?symbol=BRK.B` — the stored SEC and TradingView financials for one directory
+  symbol, in the app's `FinancialsResponse` shape: 200 ready or unavailable, 202 while the worker
+  fetches it, 503 when nothing is stored and no worker has beaten for 2 minutes, 400 for anything
+  but a directory key. A view raises the worker's refresh request; the endpoint itself never calls
+  a provider. Outside `/scan` admission.
 
 ## One filter evaluator, not two
 
@@ -150,16 +157,28 @@ about. An export that quietly dropped a condition would look complete and be wro
 | `SCANNER_SNAPSHOT_CPU_WORKERS` | `1` | worker threads for the per-symbol snapshot calculation; clamped to 1..`SCANNER_SNAPSHOT_CONCURRENCY` |
 | `SCANNER_SNAPSHOT_IDLE_POLL_MS` | `5000` | backoff when the queue is empty |
 | `SCANNER_SNAPSHOT_LEASE_MS` | `120000` | claim lease; a dead worker's rows expire |
-| `SCANNER_FUNDAMENTALS_WORKER_ENABLED` | `1` | `0` disables the only third-party call |
+| `SCANNER_FUNDAMENTALS_WORKER_ENABLED` | `1` | `0` disables the fundamentals refresh |
 | `SCANNER_FUNDAMENTALS_REFRESH_MS` | `60000` | matches the app's previous 60-second cache |
-| `SCANNER_FUNDAMENTALS_TIMEOUT_MS` | `30000` | |
+| `SCANNER_FUNDAMENTALS_TIMEOUT_MS` | `15000` | |
 | `SCANNER_FUNDAMENTALS_STALE_MS` | `900000` | age at which a scan warns |
 | `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` | `5000` | below this a refresh does not delete symbols the provider stopped returning |
 | `SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED` | `1` | `0` stops refreshing the searchable symbol directory |
 | `SCANNER_SYMBOL_DIRECTORY_REFRESH_MS` | `21600000` | a listing directory changes by the hour at most |
-| `SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS` | `30000` | |
+| `SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS` | `15000` | |
 | `SCANNER_SYMBOL_DIRECTORY_MIN_PRUNE_ROWS` | `5000` | below this a refresh is treated as truncated and does not delete |
 | `SCANNER_SYMBOL_DIRECTORY_MAX_LIMIT` | `50` | ceiling on `GET /symbols?limit=` |
+| `SCANNER_SYMBOL_CLASSIFICATION_WORKER_ENABLED` | `1` | `0` stops refreshing sector and industry |
+| `SCANNER_SYMBOL_CLASSIFICATION_REFRESH_MS` | `172800000` | a company's sector does not change |
+| `SCANNER_SYMBOL_CLASSIFICATION_TIMEOUT_MS` | `30000` | |
+| `SCANNER_SYMBOL_CLASSIFICATION_MAX_SYMBOLS` | `50` | ceiling on `GET /symbols/classification?symbols=` |
+| `SCANNER_FINANCIALS_WORKER_ENABLED` | off | only `1` turns the financials worker on; the VM's compose file sets `1` |
+| `SEC_EDGAR_USER_AGENT` | — | a contact for SEC, such as `ProCharting ops@example.com`; without an email address or URL in it, SEC statements are skipped and TradingView financials still refresh |
+| `SCANNER_FINANCIALS_SEC_SPACING_MS` | `400` | least time between two SEC requests in the process |
+| `SCANNER_FINANCIALS_SEC_TIMEOUT_MS` | `20000` | per SEC request |
+| `SCANNER_FINANCIALS_TRADINGVIEW_TIMEOUT_MS` | `20000` | per TradingView request |
+| `SCANNER_FINANCIALS_BATCH_SIZE` | `10` | symbols per claim, clamped to 1–50; one TradingView request covers the batch |
+| `SCANNER_FINANCIALS_IDLE_POLL_MS` | `15000` | sleep when nothing is claimable |
+| `SCANNER_FINANCIALS_PREWARM_COUNT` | `500` | largest directory stocks fetched before anyone opens them; `0` turns prewarming off |
 | `SCANNER_SCAN_MAX_LIMIT` | `500` | |
 | `SCANNER_SCAN_MAX_IN_FLIGHT` | `16` | beyond this, 429 |
 | `SCANNER_SCAN_MAX_BODY_BYTES` | `131072` | beyond this, 413 |

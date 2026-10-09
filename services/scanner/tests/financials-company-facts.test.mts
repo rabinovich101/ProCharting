@@ -1,0 +1,824 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import {
+  isConceptSource,
+  parseFormulaTerm,
+  STATEMENT_ROW_DEFINITIONS,
+  type StatementRowDefinition,
+} from '../../../packages/scanner-core/src/financials/concept-map.ts';
+import type {
+  SecStatementsDocument,
+  StatementRow,
+} from '../../../packages/scanner-core/src/financials/document.ts';
+import { normalizeCompanyFacts } from '../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
+import {
+  buildFiscalCalendar,
+  classifyDuration,
+  findFiscalYearNumber,
+  locateFiscalQuarter,
+  toDayNumber,
+  toIsoDate,
+} from '../../../packages/scanner-core/src/financials/period-derivation.ts';
+
+// Fixtures are real `data.sec.gov/api/xbrl/companyfacts` bodies, trimmed to the concepts the map
+// reads and to a date window (fetched 2026-10-09). Every number asserted below is in the filing
+// named next to it.
+
+interface CompanyFactsBody {
+  cik: number;
+  entityName: string;
+  facts: Record<string, Record<string, { label: string; units: Record<string, RawFact[]> }>>;
+}
+
+interface RawFact {
+  start?: string;
+  end: string;
+  val: number;
+  accn: string;
+  form: string;
+  filed: string;
+}
+
+const loadFixture = (name: string): CompanyFactsBody =>
+  JSON.parse(
+    readFileSync(
+      new URL(`./fixtures/financials/sec-company-facts-${name}.json`, import.meta.url),
+      'utf8',
+    ),
+  ) as CompanyFactsBody;
+
+const normalizeFixture = (name: string): SecStatementsDocument => {
+  const body = loadFixture(name);
+  const document = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(document, `${name} produced no document`);
+  return document;
+};
+
+const findRow = (document: SecStatementsDocument, id: string): StatementRow => {
+  const row = [
+    ...document.statements.income,
+    ...document.statements.balance,
+    ...document.statements['cash-flow'],
+  ].find((candidate) => candidate.id === id);
+  assert.ok(row, `row ${id} is missing`);
+  return row;
+};
+
+const readAnnual = (document: SecStatementsDocument, id: string, periodId: string) => {
+  const index = document.periods.annual.findIndex((period) => period.id === periodId);
+  assert.ok(index >= 0, `period ${periodId} is missing`);
+  return findRow(document, id).annual[index];
+};
+
+const readQuarter = (document: SecStatementsDocument, id: string, periodId: string) => {
+  const index = document.periods.quarterly.findIndex((period) => period.id === periodId);
+  assert.ok(index >= 0, `period ${periodId} is missing`);
+  const row = findRow(document, id);
+  return { value: row.quarterly[index], derivation: row.quarterlyDerivation[index] };
+};
+
+const isAllNull = (row: StatementRow) =>
+  row.annual.every((value) => value === null) && row.quarterly.every((value) => value === null);
+
+// ---------------------------------------------------------------------------------------------
+// The concept map
+// ---------------------------------------------------------------------------------------------
+
+const visibleIds = (statement: StatementRowDefinition['statement']) =>
+  STATEMENT_ROW_DEFINITIONS.filter((row) => row.statement === statement && !row.hidden).map(
+    (row) => row.id,
+  );
+
+test('the row set and order are TradingView statements', () => {
+  assert.deepEqual(visibleIds('income'), [
+    'total-revenue',
+    'cost-of-goods-sold',
+    'cost-of-goods-sold-depreciation-amortization',
+    'other-cost-of-goods-sold',
+    'gross-profit',
+    'operating-expenses',
+    'selling-general-administrative-expenses',
+    'research-development',
+    'other-operating-expenses',
+    'operating-income',
+    'non-operating-income',
+    'interest-expense',
+    'non-operating-income-excluding-interest',
+    'pretax-income',
+    'equity-in-earnings',
+    'taxes',
+    'non-controlling-interest',
+    'after-tax-other-income',
+    'net-income-before-discontinued-operations',
+    'discontinued-operations',
+    'net-income',
+    'dilution-adjustment',
+    'preferred-dividends',
+    'diluted-net-income-available-to-common',
+    'earnings-per-share-basic',
+    'earnings-per-share-diluted',
+    'average-basic-shares-outstanding',
+    'diluted-shares-outstanding',
+    'ebitda',
+    'ebit',
+    'total-operating-expenses',
+  ]);
+  assert.deepEqual(visibleIds('balance'), [
+    'total-assets',
+    'total-current-assets',
+    'cash-and-short-term-investments',
+    'total-receivables',
+    'total-inventory',
+    'other-current-assets',
+    'total-non-current-assets',
+    'net-property-plant-equipment',
+    'goodwill',
+    'intangible-assets',
+    'long-term-investments',
+    'other-non-current-assets',
+    'total-liabilities',
+    'total-current-liabilities',
+    'accounts-payable',
+    'short-term-debt',
+    'other-current-liabilities',
+    'total-non-current-liabilities',
+    'long-term-debt',
+    'other-non-current-liabilities',
+    'total-equity',
+    'common-equity',
+    'minority-interest',
+    'total-liabilities-and-equity',
+    'total-debt',
+    'net-debt',
+  ]);
+  assert.deepEqual(visibleIds('cash-flow'), [
+    'cash-from-operating-activities',
+    'cash-flow-net-income',
+    'cash-flow-depreciation-amortization',
+    'stock-based-compensation',
+    'changes-in-working-capital',
+    'other-operating-activities',
+    'cash-from-investing-activities',
+    'capital-expenditures',
+    'purchase-sale-of-investments',
+    'acquisitions',
+    'other-investing-activities',
+    'cash-from-financing-activities',
+    'debt-issuance-retirement',
+    'stock-issuance-retirement',
+    'dividends-paid',
+    'other-financing-activities',
+    'free-cash-flow',
+  ]);
+});
+
+test('the concept map is well formed: references resolve, no cycles, one unit per concept', () => {
+  const byId = new Map(STATEMENT_ROW_DEFINITIONS.map((row) => [row.id, row]));
+  assert.equal(byId.size, STATEMENT_ROW_DEFINITIONS.length, 'row ids are unique');
+  const conceptUnits = new Map<string, string>();
+  const dependencies = new Map<string, string[]>();
+  for (const row of STATEMENT_ROW_DEFINITIONS) {
+    assert.match(row.id, /^[a-z0-9]+(-[a-z0-9]+)*$/, `${row.id} is kebab-case`);
+    if (row.parentId !== null) {
+      const parent = byId.get(row.parentId);
+      assert.ok(parent && !parent.hidden, `${row.id}: parent ${row.parentId} is a visible row`);
+      assert.equal(parent.statement, row.statement, `${row.id}: parent is on the same statement`);
+      const order =
+        STATEMENT_ROW_DEFINITIONS.indexOf(parent) < STATEMENT_ROW_DEFINITIONS.indexOf(row);
+      assert.ok(order, `${row.id}: parent comes first`);
+    }
+    const references: string[] = [...(row.requires ?? [])];
+    for (const source of row.sources) {
+      const concepts =
+        typeof source === 'string'
+          ? [source]
+          : 'largest' in source
+            ? [...source.largest]
+            : source.formula.map((term) => parseFormulaTerm(term).source);
+      for (const reference of concepts) {
+        if (!isConceptSource(reference)) {
+          references.push(reference);
+          continue;
+        }
+        assert.match(reference, /^us-gaap:[A-Za-z0-9]+$/, `${row.id}: ${reference}`);
+        const use = `${row.unit}/${row.statement === 'balance' ? 'instant' : 'flow'}`;
+        assert.equal(conceptUnits.get(reference) ?? use, use, `${reference} has one unit`);
+        conceptUnits.set(reference, use);
+      }
+    }
+    for (const reference of references) assert.ok(byId.has(reference), `${row.id}: ${reference}`);
+    dependencies.set(row.id, references);
+  }
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const visit = (id: string, path: string[]) => {
+    if (done.has(id)) return;
+    assert.ok(!visiting.has(id), `cycle: ${[...path, id].join(' -> ')}`);
+    visiting.add(id);
+    for (const next of dependencies.get(id) ?? []) visit(next, [...path, id]);
+    visiting.delete(id);
+    done.add(id);
+  };
+  for (const id of byId.keys()) visit(id, []);
+});
+
+test('formula terms parse their sign, source and optional mark', () => {
+  assert.deepEqual(parseFormulaTerm('-us-gaap:CostOfServices?'), {
+    source: 'us-gaap:CostOfServices',
+    factor: -1,
+    required: false,
+  });
+  assert.deepEqual(parseFormulaTerm('+gross-profit'), {
+    source: 'gross-profit',
+    factor: 1,
+    required: true,
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Fiscal calendars
+// ---------------------------------------------------------------------------------------------
+
+test('a fiscal year is named after the calendar year it ends in, early-January ends excepted', () => {
+  // Snap-on's 52/53-week years (companyfacts CIK 91440): fiscal 2021 ended 2022-01-01 and the
+  // 53-week fiscal 2025 ended 2026-01-03.
+  assert.equal(findFiscalYearNumber(toDayNumber('2022-01-01')), 2021);
+  assert.equal(findFiscalYearNumber(toDayNumber('2026-01-03')), 2025);
+  // Walmart's year ending 2026-01-31 is its fiscal 2026; Apple's ending 2025-09-27 its 2025.
+  assert.equal(findFiscalYearNumber(toDayNumber('2026-01-31')), 2026);
+  assert.equal(findFiscalYearNumber(toDayNumber('2025-09-27')), 2025);
+});
+
+test('durations admit 14-week quarters and 53-week years', () => {
+  // AAPL fiscal 2023: Q1 ran 2022-09-25..2022-12-31 (14 weeks), the year to 2023-09-30 (53 weeks).
+  assert.equal(classifyDuration(toDayNumber('2022-09-25'), toDayNumber('2022-12-31')), 'quarter');
+  assert.equal(classifyDuration(toDayNumber('2022-09-25'), toDayNumber('2023-09-30')), 'year');
+  assert.equal(classifyDuration(toDayNumber('2025-01-01'), toDayNumber('2025-06-30')), 'half-year');
+  assert.equal(
+    classifyDuration(toDayNumber('2025-01-01'), toDayNumber('2025-09-30')),
+    'nine-months',
+  );
+  assert.equal(classifyDuration(toDayNumber('2025-01-01'), toDayNumber('2025-02-28')), null);
+});
+
+test('the calendar fills missing years and locates quarters after the latest 10-K', () => {
+  const calendar = buildFiscalCalendar(
+    [toDayNumber('2019-12-31'), toDayNumber('2022-12-31')],
+    [],
+    toDayNumber('2019-03-31'),
+    toDayNumber('2023-06-30'),
+  );
+  assert.ok(calendar);
+  const ends = calendar.yearEnds.map((day) => toIsoDate(day));
+  for (const end of ['2018-12-31', '2019-12-31', '2020-12-31', '2021-12-31', '2022-12-31']) {
+    assert.ok(ends.includes(end), `${end} in ${ends.join(', ')}`);
+  }
+  assert.ok(ends.includes('2023-12-31'), 'projected past the last reported year');
+  const quarter = locateFiscalQuarter(calendar, toDayNumber('2023-06-30'));
+  assert.deepEqual(quarter && { end: toIsoDate(quarter.yearEnd), q: quarter.quarter }, {
+    end: '2023-12-31',
+    q: 2,
+  });
+  assert.equal(locateFiscalQuarter(calendar, toDayNumber('2023-05-15')), null);
+});
+
+// ---------------------------------------------------------------------------------------------
+// AAOI: no tagged fourth quarter, a revenue tag switch, a proxy repeating the 10-K
+// ---------------------------------------------------------------------------------------------
+
+test('AAOI FY2025 matches its 10-K', () => {
+  const document = normalizeFixture('aaoi');
+  assert.equal(document.cik, '0001158114');
+  assert.equal(document.entityName, 'APPLIED OPTOELECTRONICS, INC.');
+  assert.equal(document.currency, 'USD');
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2025'), 455_715_000);
+  assert.equal(readAnnual(document, 'cost-of-goods-sold', 'FY2025'), -318_802_000);
+  assert.equal(readAnnual(document, 'gross-profit', 'FY2025'), 136_913_000);
+  assert.equal(readAnnual(document, 'operating-income', 'FY2025'), -54_602_000);
+  assert.equal(readAnnual(document, 'pretax-income', 'FY2025'), -46_704_000);
+  // A tax benefit raises income, so it is positive (TradingView shows +8.48M).
+  assert.equal(readAnnual(document, 'taxes', 'FY2025'), 8_476_000);
+  assert.equal(readAnnual(document, 'net-income', 'FY2025'), -38_228_000);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2025'), -0.64);
+  // EBITDA = operating income + cash-flow D&A (27,696,000); TradingView: −26.91M.
+  assert.equal(readAnnual(document, 'ebitda', 'FY2025'), -26_906_000);
+  assert.equal(readAnnual(document, 'total-operating-expenses', 'FY2025'), -510_317_000);
+  assert.equal(readAnnual(document, 'total-assets', 'FY2025'), 1_168_423_000);
+  assert.equal(readAnnual(document, 'cash-from-operating-activities', 'FY2025'), -174_428_000);
+  assert.equal(readAnnual(document, 'capital-expenditures', 'FY2025'), -179_148_000);
+  assert.equal(readAnnual(document, 'free-cash-flow', 'FY2025'), -353_576_000);
+  const fiscal2025 = document.periods.annual.find((period) => period.id === 'FY2025');
+  assert.deepEqual(fiscal2025, {
+    id: 'FY2025',
+    fiscalYear: 2025,
+    fiscalPeriod: 'FY',
+    start: '2025-01-01',
+    end: '2025-12-31',
+    form: '10-K',
+    accession: '0001437749-26-005875',
+    filed: '2026-02-26',
+  });
+});
+
+test('AAOI: a DEF 14A fact for the same period is not read', () => {
+  const body = loadFixture('aaoi');
+  const proxyFacts = body.facts['us-gaap'].NetIncomeLoss.units.USD.filter(
+    (fact) => fact.form === 'DEF 14A',
+  );
+  // The proxy filed 2026-04-24 repeats CY2025 net income; filed after the 10-K, it would win.
+  assert.deepEqual(
+    proxyFacts.map((fact) => [fact.end, fact.val, fact.filed]),
+    [
+      ['2024-12-31', -186_733_000, '2026-04-24'],
+      ['2025-12-31', -38_228_000, '2026-04-24'],
+    ],
+  );
+  proxyFacts.forEach((fact) => {
+    fact.val = 1;
+  });
+  const document = normalizeCompanyFacts(body, { cik: '1158114' });
+  assert.ok(document);
+  assert.equal(readAnnual(document, 'net-income', 'FY2025'), -38_228_000);
+  assert.equal(readAnnual(document, 'net-income', 'FY2024'), -186_733_000);
+});
+
+test('AAOI Q4 2025 is the 10-K year less the nine-month 10-Q', () => {
+  const document = normalizeFixture('aaoi');
+  // 455,715,000 − 321,441,000 (9M to 2025-09-30); TradingView shows Q4 '25 revenue 134.27M.
+  assert.deepEqual(readQuarter(document, 'total-revenue', '2025-Q4'), {
+    value: 134_274_000,
+    derivation: 'fy-minus-nine-months',
+  });
+  assert.deepEqual(readQuarter(document, 'net-income', '2025-Q4'), {
+    value: -2_022_000,
+    derivation: 'fy-minus-nine-months',
+  });
+  // The cash-flow statement reads the same net income, labelled as a year-to-date difference.
+  assert.deepEqual(readQuarter(document, 'cash-flow-net-income', '2025-Q4'), {
+    value: -2_022_000,
+    derivation: 'ytd-difference',
+  });
+  assert.deepEqual(readQuarter(document, 'cash-from-operating-activities', '2025-Q4'), {
+    value: -29_577_000,
+    derivation: 'ytd-difference',
+  });
+  // EPS is never derived by subtraction.
+  assert.deepEqual(readQuarter(document, 'earnings-per-share-diluted', '2025-Q4'), {
+    value: null,
+    derivation: null,
+  });
+  assert.deepEqual(readQuarter(document, 'earnings-per-share-diluted', '2026-Q2'), {
+    value: -0.28,
+    derivation: 'reported',
+  });
+  const fourthQuarter = document.periods.quarterly.find((period) => period.id === '2025-Q4');
+  assert.deepEqual(fourthQuarter, {
+    id: '2025-Q4',
+    fiscalYear: 2025,
+    fiscalPeriod: 'Q4',
+    start: '2025-10-01',
+    end: '2025-12-31',
+    form: '10-K',
+    accession: '0001437749-26-005875',
+    filed: '2026-02-26',
+  });
+});
+
+test('AAOI: cash-flow quarters come from year-to-date differences, across a tag switch', () => {
+  const document = normalizeFixture('aaoi');
+  // 10-Q to 2026-06-30: six-month CFO −73,781,000, Q1 −85,353,000.
+  assert.deepEqual(readQuarter(document, 'cash-from-operating-activities', '2026-Q2'), {
+    value: 11_572_000,
+    derivation: 'ytd-difference',
+  });
+  // Q1 capex is `PaymentsToAcquirePropertyPlantAndEquipment` (58,225,000); the six-month figure
+  // moved to `PaymentsToAcquireOtherPropertyPlantAndEquipment` (335,132,000).
+  assert.deepEqual(readQuarter(document, 'capital-expenditures', '2026-Q2'), {
+    value: -276_907_000,
+    derivation: 'ytd-difference',
+  });
+});
+
+test('AAOI trailing twelve months: flows sum four quarters, balances take the latest', () => {
+  const document = normalizeFixture('aaoi');
+  // TradingView's TTM revenue: 595.97M.
+  assert.equal(findRow(document, 'total-revenue').trailing, 595_970_000);
+  assert.equal(findRow(document, 'net-income').trailing, -57_020_000);
+  assert.equal(findRow(document, 'total-assets').trailing, 2_301_192_000);
+  assert.equal(findRow(document, 'earnings-per-share-diluted').trailing, null);
+  assert.equal(findRow(document, 'diluted-shares-outstanding').trailing, null);
+});
+
+test('AAOI cover-page shares: one value per cover date', () => {
+  const document = normalizeFixture('aaoi');
+  assert.deepEqual(document.sharesOutstanding.slice(-2), [
+    { end: '2026-05-05', value: 80_242_767 },
+    { end: '2026-08-03', value: 84_569_237 },
+  ]);
+});
+
+test('AAOI 2016-2019: revenue survives the SalesRevenueNet to ASC 606 tag switch', () => {
+  const document = normalizeFixture('aaoi-2016-2019');
+  assert.deepEqual(
+    document.periods.annual.map((period, index) => [
+      period.id,
+      findRow(document, 'total-revenue').annual[index],
+    ]),
+    [
+      ['FY2016', 260_713_000],
+      ['FY2017', 382_329_000],
+      ['FY2018', 267_465_000],
+      ['FY2019', 190_872_000],
+    ],
+  );
+  const concepts = findRow(document, 'total-revenue').concepts;
+  assert.ok(concepts.includes('us-gaap:SalesRevenueNet'));
+  assert.ok(concepts.includes('us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax'));
+  assert.equal(document.periods.quarterly.length, 16);
+});
+
+// ---------------------------------------------------------------------------------------------
+// AAPL, MSFT: other calendars
+// ---------------------------------------------------------------------------------------------
+
+test('AAPL: a late-September 52/53-week calendar', () => {
+  const document = normalizeFixture('aapl');
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2025'), 416_161_000_000);
+  assert.equal(readAnnual(document, 'net-income', 'FY2025'), 112_010_000_000);
+  const fiscal2023 = document.periods.annual.find((period) => period.id === 'FY2023');
+  assert.deepEqual([fiscal2023?.start, fiscal2023?.end], ['2022-09-25', '2023-09-30']);
+  const first2023 = document.periods.quarterly.find((period) => period.id === '2023-Q1');
+  assert.deepEqual([first2023?.start, first2023?.end], ['2022-09-25', '2022-12-31']);
+  assert.deepEqual(readQuarter(document, 'total-revenue', '2023-Q1'), {
+    value: 117_154_000_000,
+    derivation: 'reported',
+  });
+  const latest = document.periods.quarterly.at(-1);
+  assert.deepEqual(
+    [latest?.id, latest?.fiscalYear, latest?.fiscalPeriod, latest?.end],
+    ['2026-Q3', 2026, 'Q3', '2026-06-27'],
+  );
+  assert.deepEqual(readQuarter(document, 'total-revenue', '2025-Q4'), {
+    value: 102_466_000_000,
+    derivation: 'fy-minus-nine-months',
+  });
+});
+
+test('AAPL debt counts lease liabilities, as TradingView does', () => {
+  const document = normalizeFixture('aapl');
+  // Commercial paper 7,979M + current term debt 12,350M + leases 1,579M + 538M.
+  assert.equal(readAnnual(document, 'short-term-debt', 'FY2025'), 22_446_000_000);
+  // Term debt 78,328M + leases 10,911M + 692M.
+  assert.equal(readAnnual(document, 'long-term-debt', 'FY2025'), 89_931_000_000);
+  assert.equal(readAnnual(document, 'total-debt', 'FY2025'), 112_377_000_000);
+  // Cash 35,934M + current marketable securities 18,763M.
+  assert.equal(readAnnual(document, 'cash-and-short-term-investments', 'FY2025'), 54_697_000_000);
+  assert.equal(readAnnual(document, 'net-debt', 'FY2025'), 57_680_000_000);
+});
+
+test('MSFT: a June year end, lease splits taken from the total', () => {
+  const document = normalizeFixture('msft');
+  const fiscal2026 = document.periods.annual.at(-1);
+  assert.deepEqual(
+    [fiscal2026?.id, fiscal2026?.start, fiscal2026?.end],
+    ['FY2026', '2025-07-01', '2026-06-30'],
+  );
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2026'), 331_839_000_000);
+  assert.equal(readAnnual(document, 'net-income', 'FY2026'), 133_749_000_000);
+  const third = document.periods.quarterly.find((period) => period.id === '2026-Q3');
+  assert.deepEqual([third?.start, third?.end, third?.form], ['2026-01-01', '2026-03-31', '10-Q']);
+  // MSFT tags the operating lease total and its non-current part only; TradingView: 128,813M.
+  assert.equal(readAnnual(document, 'total-debt', 'FY2026'), 128_813_000_000);
+  assert.equal(readAnnual(document, 'free-cash-flow', 'FY2026'), 66_987_000_000);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Banks, custom namespaces, amendments, splits, 20-F filers
+// ---------------------------------------------------------------------------------------------
+
+test('JPM: a bank has no cost of goods sold or gross profit', () => {
+  const document = normalizeFixture('jpm');
+  assert.ok(isAllNull(findRow(document, 'cost-of-goods-sold')));
+  assert.ok(isAllNull(findRow(document, 'gross-profit')));
+  // Total net revenue, as JPM reports it (TradingView's 279B is gross of interest expense).
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2025'), 182_447_000_000);
+  assert.equal(readAnnual(document, 'net-income', 'FY2025'), 57_048_000_000);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2025'), 20.02);
+});
+
+test('JPM 2012: the 10-Q/A restatement replaces the original first quarter', () => {
+  const body = loadFixture('jpm-2012');
+  const original = body.facts['us-gaap'].NetIncomeLoss.units.USD.filter(
+    (fact) => fact.start === '2012-01-01' && fact.end === '2012-03-31',
+  );
+  assert.deepEqual(
+    original.map((fact) => [fact.val, fact.form]),
+    [
+      [5_383_000_000, '10-Q'],
+      [4_924_000_000, '10-Q/A'],
+    ],
+  );
+  const document = normalizeFixture('jpm-2012');
+  assert.deepEqual(readQuarter(document, 'net-income', '2012-Q1'), {
+    value: 4_924_000_000,
+    derivation: 'reported',
+  });
+  assert.deepEqual(readQuarter(document, 'total-revenue', '2012-Q1'), {
+    value: 26_052_000_000,
+    derivation: 'reported',
+  });
+  const quarter = document.periods.quarterly.find((period) => period.id === '2012-Q1');
+  assert.deepEqual(
+    [quarter?.form, quarter?.accession, quarter?.filed],
+    ['10-Q/A', '0000019617-12-000262', '2012-08-09'],
+  );
+});
+
+test('BRK: EPS in a custom namespace leaves the per-share rows empty', () => {
+  const document = normalizeFixture('brk');
+  assert.ok(isAllNull(findRow(document, 'earnings-per-share-basic')));
+  assert.ok(isAllNull(findRow(document, 'earnings-per-share-diluted')));
+  assert.ok(isAllNull(findRow(document, 'cost-of-goods-sold')));
+  // `Revenues`, not the contract-revenue subtotal (247,244M).
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2025'), 371_444_000_000);
+  assert.equal(readAnnual(document, 'net-income', 'FY2025'), 66_968_000_000);
+  assert.equal(readAnnual(document, 'total-assets', 'FY2025'), 1_222_176_000_000);
+});
+
+test('WMT: figures from before the 2024 3-for-1 split are put on the current basis', () => {
+  const body = loadFixture('wmt-2020-2025');
+  const reported = body.facts['us-gaap'].EarningsPerShareDiluted.units['USD/shares'].filter(
+    (fact) => fact.start === '2020-02-01' && fact.end === '2021-01-31',
+  );
+  // Every filing that carries FY2021 predates the split.
+  assert.deepEqual([...new Set(reported.map((fact) => fact.val))], [4.75]);
+  const document = normalizeFixture('wmt-2020-2025');
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2021'), 1.5833);
+  assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2021'), 8_541_000_000);
+  // FY2022 comes from the FY2024 10-K, already restated.
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2022'), 1.62);
+  // Cover dates before the split: 2,691,563,850 shares on 2023-08-30.
+  assert.deepEqual(
+    document.sharesOutstanding.find((entry) => entry.end === '2023-08-30'),
+    { end: '2023-08-30', value: 8_074_691_550 },
+  );
+});
+
+test('a share count restated in one period only is a correction, not a split', () => {
+  // Constructed from AAOI: a later filing doubles FY2024's basic and diluted counts. A split would
+  // restate every period it repeats; one period alone must leave older EPS as filed.
+  const body = loadFixture('aaoi');
+  const concepts = [
+    'WeightedAverageNumberOfSharesOutstandingBasic',
+    'WeightedAverageNumberOfDilutedSharesOutstanding',
+  ];
+  for (const concept of concepts) {
+    const facts = body.facts['us-gaap'][concept].units.shares;
+    const fiscal2024 = facts.find(
+      (fact) => fact.start === '2024-01-01' && fact.end === '2024-12-31',
+    );
+    assert.ok(fiscal2024, `${concept} has FY2024`);
+    facts.push({
+      ...fiscal2024,
+      val: fiscal2024.val * 2,
+      accn: '0001437749-26-015620',
+      form: '10-Q',
+      filed: '2026-05-07',
+    });
+  }
+  const document = normalizeCompanyFacts(body, { cik: '1158114' });
+  assert.ok(document);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2025'), -0.64);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2024'), -4.5);
+});
+
+test('TSM: a 20-F filer with ifrs-full facts only gives no document', () => {
+  const body = loadFixture('tsm');
+  assert.ok(body.facts['ifrs-full'].Revenue);
+  assert.equal(normalizeCompanyFacts(body, { cik: String(body.cik) }), null);
+});
+
+test('a filer with one 10-Q has quarters and no fiscal year', () => {
+  // ExxonMobil Holdings Corp (CIK 2115436), XOM's new holding company, has filed one 10-Q
+  // (0000034088-26-000093). Its balance-sheet comparatives and year-to-date starts name year
+  // ends, but no 10-K reported those years, so they get no annual column.
+  const document = normalizeFixture('xom-holdings');
+  assert.deepEqual(document.periods.annual, []);
+  assert.deepEqual(
+    document.periods.quarterly.map((period) => [period.id, period.form]),
+    [
+      ['2025-Q2', '10-Q'],
+      ['2026-Q2', '10-Q'],
+    ],
+  );
+  assert.deepEqual(readQuarter(document, 'total-revenue', '2026-Q2'), {
+    value: 116_017_000_000,
+    derivation: 'reported',
+  });
+  assert.equal(findRow(document, 'total-assets').trailing, 464_482_000_000);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Restatements, quarterly notes, multi-class filers
+// ---------------------------------------------------------------------------------------------
+
+test('GE: a 10-K quarterly note that does not add up to its year is not read', () => {
+  // GE's 10-K filed 2017-02-24 tagged segment-sized `Revenues` for each quarter of 2015. Filed
+  // last, the note would replace the 10-Q quarters (as restated in the 2016 10-Qs).
+  const body = loadFixture('ge');
+  const filed2015 = body.facts['us-gaap'].Revenues.units.USD.filter(
+    (fact) => fact.accn === '0000040545-17-000010' && fact.start?.startsWith('2015-'),
+  );
+  assert.deepEqual(
+    filed2015.map((fact) => [fact.start, fact.end, fact.val]),
+    [
+      ['2015-01-01', '2015-03-31', 2_866_000_000],
+      ['2015-04-01', '2015-06-30', 2_690_000_000],
+      ['2015-07-01', '2015-09-30', 2_660_000_000],
+      ['2015-01-01', '2015-12-31', 117_386_000_000],
+      ['2015-10-01', '2015-12-31', 2_585_000_000],
+    ],
+  );
+  const document = normalizeFixture('ge');
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2015'), 117_386_000_000);
+  assert.deepEqual(
+    ['2015-Q1', '2015-Q2', '2015-Q3', '2015-Q4'].map((period) =>
+      readQuarter(document, 'total-revenue', period),
+    ),
+    [
+      { value: 26_239_000_000, derivation: 'reported' },
+      { value: 29_226_000_000, derivation: 'reported' },
+      { value: 28_028_000_000, derivation: 'reported' },
+      { value: 33_892_000_000, derivation: 'fy-minus-nine-months' },
+    ],
+  );
+});
+
+test('GE: a restated year is not subtracted from nine months filed before the restatement', () => {
+  const document = normalizeFixture('ge');
+  // The 10-K filed 2022-02-11 restated 2019 capital expenditures from 5,813M to 2,216M; nine
+  // months were last filed on 2020-10-28 (4,175M). Their difference would be +1,959M. The
+  // fourth quarter is the year as it stood on 2021-02-12 (still 5,813M) less nine months.
+  assert.equal(readAnnual(document, 'capital-expenditures', 'FY2019'), -2_216_000_000);
+  assert.deepEqual(readQuarter(document, 'capital-expenditures', '2019-Q4'), {
+    value: -1_638_000_000,
+    derivation: 'ytd-difference',
+  });
+  // Revenue was restated the same way (95,214M to 90,221M); as filed, Q4 is 95,214M − 68,976M.
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2019'), 90_221_000_000);
+  assert.deepEqual(readQuarter(document, 'total-revenue', '2019-Q4'), {
+    value: 26_238_000_000,
+    derivation: 'fy-minus-nine-months',
+  });
+});
+
+test('GE: comparatives restated one 10-Q after another are subtracted together', () => {
+  // For the GE Capital exit the 2016 10-Qs restated each 2015 comparative in turn: the first
+  // quarter's capex from 3,011M to 1,496M (filed 2016-05-04), six months from 3,289M to 3,223M
+  // (2016-08-01), nine months from 4,893M to 4,807M (2016-11-02). The restated quarters add up
+  // to the restated year of 7,309M; the originals would give a second quarter of 278M.
+  const document = normalizeFixture('ge');
+  assert.deepEqual(
+    ['2015-Q1', '2015-Q2', '2015-Q3', '2015-Q4'].map(
+      (period) => readQuarter(document, 'capital-expenditures', period).value,
+    ),
+    [-1_496_000_000, -1_727_000_000, -1_584_000_000, -2_502_000_000],
+  );
+  assert.equal(readAnnual(document, 'capital-expenditures', 'FY2015'), -7_309_000_000);
+});
+
+test('GE: dividends tagged as ordinary dividends', () => {
+  // `PaymentsOfOrdinaryDividends` is the only dividend concept GE tags (10-K filed 2026-01-29).
+  const document = normalizeFixture('ge');
+  assert.equal(readAnnual(document, 'dividends-paid', 'FY2025'), -1_452_000_000);
+  assert.deepEqual(findRow(document, 'dividends-paid').concepts, [
+    'us-gaap:PaymentsOfOrdinaryDividends',
+  ]);
+});
+
+test('JPM: with long-term debt untagged, total debt is unknown, not the short-term part', () => {
+  const document = normalizeFixture('jpm');
+  // Commercial paper and other short-term borrowings; the long-term debt is a JPM extension.
+  assert.equal(readAnnual(document, 'short-term-debt', 'FY2025'), 64_776_000_000);
+  assert.equal(readAnnual(document, 'long-term-debt', 'FY2025'), null);
+  assert.equal(readAnnual(document, 'total-debt', 'FY2025'), null);
+  assert.equal(readAnnual(document, 'net-debt', 'FY2025'), null);
+});
+
+test('BF: short-term borrowings that include commercial paper are counted once', () => {
+  // At 2026-04-30 BF tags `ShortTermBorrowings` 68M and `CommercialPaper` 68M for the same paper.
+  // 351M current long-term debt + 68M + 31M current operating leases; TradingView: 2,611M total.
+  const document = normalizeFixture('bf-2026');
+  assert.equal(readAnnual(document, 'short-term-debt', 'FY2026'), 450_000_000);
+  assert.equal(readAnnual(document, 'total-debt', 'FY2026'), 2_611_000_000);
+});
+
+test('META: current lease liabilities are short-term debt when there is no current debt', () => {
+  // FY2025: operating 2,213M and finance 308M current leases; TradingView's total debt 85,081M.
+  const document = normalizeFixture('meta-2025');
+  assert.equal(readAnnual(document, 'short-term-debt', 'FY2025'), 2_521_000_000);
+  assert.equal(readAnnual(document, 'long-term-debt', 'FY2025'), 82_560_000_000);
+  assert.equal(readAnnual(document, 'total-debt', 'FY2025'), 85_081_000_000);
+});
+
+test('LEN: total assets from the balance sheet total when Assets is untagged', () => {
+  // The 10-Q filed 2026-10-02 tags LiabilitiesAndStockholdersEquity (33,378,225,000) only.
+  const document = normalizeFixture('len-2026');
+  assert.deepEqual(readQuarter(document, 'total-assets', '2026-Q3'), {
+    value: 33_378_225_000,
+    derivation: 'reported',
+  });
+  assert.equal(findRow(document, 'total-assets').trailing, 33_378_225_000);
+});
+
+test("BRK: a multi-class issuer's document has no per-share figures or share counts", () => {
+  const body = loadFixture('brk-2008-2013');
+  const plain = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(plain);
+  // Read as one class, BRK's figures are Class A's, and its 10-K filed 2011-02-28 tagged the
+  // 2008 weighted shares a million times too large.
+  assert.equal(readQuarter(plain, 'earnings-per-share-basic', '2013-Q1').value, 2_977);
+  assert.equal(readAnnual(plain, 'average-basic-shares-outstanding', 'FY2008'), 1_548_960_000_000);
+
+  const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer: true });
+  assert.ok(document);
+  for (const id of [
+    'earnings-per-share-basic',
+    'earnings-per-share-diluted',
+    'average-basic-shares-outstanding',
+    'diluted-shares-outstanding',
+  ]) {
+    assert.ok(isAllNull(findRow(document, id)), `${id} is empty`);
+    assert.deepEqual(findRow(document, id).concepts, []);
+  }
+  assert.deepEqual(document.sharesOutstanding, []);
+  // Amounts in dollars belong to the company, not a class.
+  assert.equal(readAnnual(document, 'net-income', 'FY2013'), 19_476_000_000);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Robustness
+// ---------------------------------------------------------------------------------------------
+
+const shuffleInPlace = <Item,>(items: Item[], seed: number): void => {
+  let state = seed;
+  for (let index = items.length - 1; index > 0; index -= 1) {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    const other = state % (index + 1);
+    [items[index], items[other]] = [items[other], items[index]];
+  }
+};
+
+test('the document does not depend on fact order', () => {
+  const body = loadFixture('aaoi');
+  const expected = JSON.stringify(normalizeCompanyFacts(body, { cik: '1158114' }));
+  let seed = 7;
+  for (const concepts of Object.values(body.facts)) {
+    for (const concept of Object.values(concepts)) {
+      for (const facts of Object.values(concept.units)) shuffleInPlace(facts, (seed += 1));
+    }
+  }
+  assert.equal(JSON.stringify(normalizeCompanyFacts(body, { cik: '1158114' })), expected);
+});
+
+test('malformed bodies give null instead of throwing', () => {
+  const malformed: unknown[] = [
+    null,
+    [],
+    'companyfacts',
+    {},
+    { facts: null },
+    { facts: { dei: {} } },
+    { facts: { 'us-gaap': { Revenues: 'x' } } },
+    {
+      facts: { 'us-gaap': { Revenues: { units: { USD: [null, 1, { end: 'never', val: 'x' }] } } } },
+    },
+  ];
+  for (const body of malformed) assert.equal(normalizeCompanyFacts(body, { cik: '1' }), null);
+});
+
+test('cover shares sum the classes of one filing and take the latest filing per date', () => {
+  // Constructed from AAOI's 10-K cover (2026-02-01, 75,198,817 shares) to exercise the rule: a
+  // second class in the same filing adds; a later 10-K/A repeating the cover replaces, not adds.
+  const fact = (val: number, accn: string, form: string, filed: string) => ({
+    end: '2026-02-01',
+    val,
+    accn,
+    form,
+    filed,
+  });
+  const body = loadFixture('aaoi');
+  body.facts.dei.EntityCommonStockSharesOutstanding.units.shares = [
+    fact(75_000_000, '0001437749-26-005875', '10-K', '2026-02-26'),
+    fact(198_817, '0001437749-26-005875', '10-K', '2026-02-26'),
+  ];
+  const summed = normalizeCompanyFacts(body, { cik: '1158114' });
+  assert.deepEqual(summed?.sharesOutstanding, [{ end: '2026-02-01', value: 75_198_817 }]);
+  body.facts.dei.EntityCommonStockSharesOutstanding.units.shares.push(
+    fact(75_198_817, '0001437749-26-009999', '10-K/A', '2026-04-30'),
+  );
+  const amended = normalizeCompanyFacts(body, { cik: '1158114' });
+  assert.deepEqual(amended?.sharesOutstanding, [{ end: '2026-02-01', value: 75_198_817 }]);
+});

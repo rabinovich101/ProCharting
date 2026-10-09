@@ -4,6 +4,13 @@ const intFromEnv = (value: string | undefined, fallback: number): number => {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 };
 
+/** Like `intFromEnv`, but 0 is kept: for a count where 0 turns the feature off. */
+const countFromEnv = (value: string | undefined, fallback: number): number => {
+  if (value === undefined || value.trim() === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : fallback;
+};
+
 const listFromEnv = (value: string | undefined, fallback: readonly string[]): string[] => {
   const parsed = (value ?? '')
     .split(',')
@@ -99,6 +106,25 @@ export const config = {
     process.env.SCANNER_SYMBOL_CLASSIFICATION_MAX_SYMBOLS,
     50,
   ),
+
+  // Off unless set to exactly 1, unlike every other worker flag: the worker calls SEC and
+  // TradingView on its own schedule (prewarm included), so an API pod or a local run must opt in.
+  financialsWorkerEnabled: process.env.SCANNER_FINANCIALS_WORKER_ENABLED?.trim() === '1',
+  // SEC asks automated clients for a contact (an email address or URL) in the User-Agent. Without
+  // one the SEC client stays disabled and only TradingView financials are fetched.
+  secEdgarUserAgent: process.env.SEC_EDGAR_USER_AGENT,
+  // 2.5 requests a second, a quarter of SEC's 10/s fair-access limit.
+  financialsSecSpacingMs: intFromEnv(process.env.SCANNER_FINANCIALS_SEC_SPACING_MS, 400),
+  financialsSecTimeoutMs: intFromEnv(process.env.SCANNER_FINANCIALS_SEC_TIMEOUT_MS, 20_000),
+  financialsTradingViewTimeoutMs: intFromEnv(
+    process.env.SCANNER_FINANCIALS_TRADINGVIEW_TIMEOUT_MS,
+    20_000,
+  ),
+  // Symbols per claim. One TradingView request covers the whole batch (50 at most).
+  financialsBatchSize: intFromEnv(process.env.SCANNER_FINANCIALS_BATCH_SIZE, 10),
+  financialsIdlePollMs: intFromEnv(process.env.SCANNER_FINANCIALS_IDLE_POLL_MS, 15_000),
+  // The largest directory stocks fetched before anyone opens them; 0 turns prewarming off.
+  financialsPrewarmCount: countFromEnv(process.env.SCANNER_FINANCIALS_PREWARM_COUNT, 500),
 
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),
