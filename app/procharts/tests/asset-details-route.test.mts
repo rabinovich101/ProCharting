@@ -138,6 +138,9 @@ const classificationBySymbol = new Map<
     { instrumentType: '', typespecs: ['etf', '', 3, null], sector: '', industry: null },
   ],
   ['YHSPECSTEXT', { instrumentType: 'fund', typespecs: 'etf', ...FUND_CLASSIFICATION }],
+  // A depositary receipt: TradingView types it `dr` and writes no typespecs at all.
+  ['YHDR', { instrumentType: 'dr', typespecs: [], sector: 'Finance', industry: null }],
+  ['YHCACHE', { ...COMMON_STOCK_TYPE, sector: null, industry: null }],
   // Migration 041 leaves the column NULL until the first v2 identity pass writes the row.
   [
     'YHUNWRITTEN',
@@ -838,6 +841,10 @@ test('crypto never asks the scanner for a sector', async () => {
     );
     assert.equal(response.status, 200);
     assert.equal(
+      'instrument' in ((await response.json()) as { details: AssetDetails }).details,
+      false,
+    );
+    assert.equal(
       seen.some((href) => href.includes('/symbols/classification')),
       false,
     );
@@ -1045,6 +1052,40 @@ test('the directory client drops blank types and non-string or blank typespecs',
   ]);
 });
 
+test("the directory row's TradingView type and typespecs ride the details as `instrument`", async () => {
+  // The Metrics menu reads them: Financials for a stock or a depositary receipt, Profile for an
+  // ETF or a mutual fund.
+  const expected = new Map<string, AssetDetails['instrument']>([
+    ['YHSTOCK', { type: 'stock', typespecs: ['common'] }],
+    ['YHETF', { type: 'fund', typespecs: ['etf'] }],
+    ['YHCEF', { type: 'fund', typespecs: ['closedend'] }],
+    // `[]` is the depositary receipt's real answer and must survive as `[]`.
+    ['YHDR', { type: 'dr', typespecs: [] }],
+  ]);
+  for (const [symbol, instrument] of expected) {
+    const response = await loadStockDetails(symbol);
+    const body = (await response.json()) as { details: AssetDetails };
+
+    assert.equal(response.status, 200, symbol);
+    assert.deepEqual(body.details.instrument, instrument, symbol);
+    // Like classification, it never leaks into the key-stats map.
+    assert.equal('instrument' in body.details.fields, false, symbol);
+  }
+});
+
+test('an untyped, missing or failed directory row leaves `instrument` out', async () => {
+  // A row from a scanner that predates the type fields, a row whose typespecs were never written,
+  // a symbol the directory does not list and a scanner outage all read as "unknown", which the
+  // menu treats as a stock and the financials route settles.
+  for (const symbol of ['YHOLDROW', 'YHUNWRITTEN', 'YHSPECSTEXT', 'YHMISSETF', 'YHDOWN']) {
+    const response = await loadStockDetails(symbol);
+    const body = (await response.json()) as { details: AssetDetails };
+
+    assert.equal(response.status, 200, symbol);
+    assert.equal('instrument' in body.details, false, symbol);
+  }
+});
+
 test('no usable candles leave the block out instead of failing the details', async () => {
   const response = await loadStockDetails('YHEMPTY');
   const body = (await response.json()) as { details: AssetDetails };
@@ -1054,8 +1095,9 @@ test('no usable candles leave the block out instead of failing the details', asy
   assert.equal('performance' in body.details, false);
 });
 
-test('a v4 cache entry, written before performance existed, is not served', async () => {
-  // Serving it would hide the block for a whole 15-minute TTL after the deploy.
+test('a v5 cache entry, written before instrument existed, is not served', async () => {
+  // Serving it would offer Financials for an ETF in the Metrics menu for a whole 15-minute TTL
+  // after the deploy.
   const stale: AssetDetails = {
     assetType: 'stock',
     base: 'YHCACHE',
@@ -1064,7 +1106,7 @@ test('a v4 cache entry, written before performance existed, is not served', asyn
     symbol: 'YHCACHE',
     updatedAt: 0,
   };
-  redisStore.set('procharting:v1:asset-details:v4:stocks:YHCACHE:YHCACHE', JSON.stringify(stale));
+  redisStore.set('procharting:v1:asset-details:v5:stocks:YHCACHE:YHCACHE', JSON.stringify(stale));
   process.env.REDIS_URL = 'redis://redis.test:6379';
   try {
     const response = await loadStockDetails('YHCACHE');
@@ -1073,7 +1115,8 @@ test('a v4 cache entry, written before performance existed, is not served', asyn
     assert.equal(response.status, 200);
     assert.equal(body.details.currency, 'USD');
     assert.equal(body.details.performance?.kind, 'performance');
-    assert.equal(redisStore.has('procharting:v1:asset-details:v5:stocks:YHCACHE:YHCACHE'), true);
+    assert.deepEqual(body.details.instrument, { type: 'stock', typespecs: ['common'] });
+    assert.equal(redisStore.has('procharting:v1:asset-details:v6:stocks:YHCACHE:YHCACHE'), true);
   } finally {
     delete process.env.REDIS_URL;
   }
@@ -1140,7 +1183,7 @@ test('a scanner failure keeps its fallback answer for a minute in this process, 
     assert.equal(body.details.performance?.kind, 'returns');
     assert.equal(first.headers.get('Cache-Control'), 's-maxage=60, stale-while-revalidate=60');
     assert.equal(
-      redisStore.has('procharting:v1:asset-details:v5:stocks:YHBLIPETF:YHBLIPETF'),
+      redisStore.has('procharting:v1:asset-details:v6:stocks:YHBLIPETF:YHBLIPETF'),
       false,
     );
 
@@ -1186,7 +1229,7 @@ test('a refused connection or a timeout reaching the scanner is cached like a 5x
         symbol,
       );
       assert.equal(
-        redisStore.has(`procharting:v1:asset-details:v5:stocks:${symbol}:${symbol}`),
+        redisStore.has(`procharting:v1:asset-details:v6:stocks:${symbol}:${symbol}`),
         false,
         symbol,
       );
@@ -1205,7 +1248,7 @@ test('a scanner 4xx is its final answer for the ticker, so the details keep the 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Cache-Control'), 's-maxage=900, stale-while-revalidate=900');
     assert.equal(
-      redisStore.has('procharting:v1:asset-details:v5:stocks:YHREJECTED:YHREJECTED'),
+      redisStore.has('procharting:v1:asset-details:v6:stocks:YHREJECTED:YHREJECTED'),
       true,
     );
   } finally {

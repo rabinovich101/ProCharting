@@ -52,6 +52,15 @@ describe('formatCompactFigure in statement mode', () => {
     assert.equal(statement(-999.99), `${MINUS}999.99`);
   });
 
+  test('a figure that rounds up to 1,000 of a scale prints on the next scale', () => {
+    assert.equal(statement(999_999), `1.00${NNBSP}M`);
+    assert.equal(statement(-999_996_000), `${MINUS}1.00${NNBSP}B`);
+    assert.equal(statement(999.996), `1.00${NNBSP}K`);
+    assert.equal(statement(999_994), `999.99${NNBSP}K`);
+    // The widget bar shares the scaled path.
+    assert.equal(formatWbCompact(999_999), `1.00${NNBSP}M`);
+  });
+
   test('prints the em dash for a missing value', () => {
     assert.equal(statement(null), NO_VALUE);
     assert.equal(formatCompactFigure(Number.NaN), NO_VALUE);

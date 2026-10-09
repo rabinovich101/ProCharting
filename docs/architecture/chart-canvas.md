@@ -49,6 +49,13 @@ is subscribed only there, so their setters take route 1. Render-affecting state 
 not repaint. Lift it, or call `markChartDirty()`. This is why the rail items, text editor, content
 dialog and toolbar below own no state.
 
+One gate sits on top of the flag: while the Financials view covers the panes
+(`workspaceViewRef.current === 'financials'`), the loop paints nothing and leaves the flag set.
+Closing the view sets it again, so the first frame after Back paints whatever changed underneath,
+including a resize while the panes were hidden. The panes keep their size the whole time:
+they are `visibility: hidden`, never `display: none`
+([chart-workspace.md](chart-workspace.md#financials-view-workspace-side)).
+
 ## Dismiss Layer Contract
 
 "Click outside or press Escape to close" is one shared stack in

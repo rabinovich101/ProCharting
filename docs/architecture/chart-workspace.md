@@ -59,6 +59,54 @@ How the `/` chart page is owned and laid out. Candle loading:
 - Known gaps: Trade opens broker selection with no execution backend; Publish rows only close the
   menu; on the Symbol tab of Chart settings only the chart-type picker and Timezone are live.
 
+## Financials view (workspace side)
+
+The details header's Metrics menu opens the Financials view, or a fund's Profile, over the
+analysis area ([chart-widget-bar.md](chart-widget-bar.md#metrics-menu); the view itself:
+[financials.md](financials.md#the-view)).
+
+- **State.** `workspaceView: 'chart' | 'financials'` is in `chart-workspace-store.ts`.
+  `ChartWorkspaceContent` is its only subscriber and passes it down as props.
+  `workspaceViewRef` serves the two mount-once paths: the rAF loop and the keydown handler.
+- **Opening.** `openFinancialsView(entry)` sends a signed-out visitor to the sign-up dialog
+  instead. Otherwise, before the view appears, it:
+  - pauses replay;
+  - closes Strategy Lab, the indicator editor, the header menus and panels, the legend and
+    scale-settings menus, and the phone widget drawer;
+  - ends every drawing interaction: the active tool, a pending drawing, the text editor, the
+    content-tool dialog and the drag refs.
+- **Closing.** Back, sign-out and the widget bar's Strategy Lab toggle all close the view.
+  - Closing sets `chartDirtyRef`, so the next frame repaints whatever changed underneath.
+  - A retarget (search, a watchlist click) keeps the view open. Its kind follows the new
+    symbol's Metrics entry: an ETF turns it into Profile.
+- **Paint gate.** While the view is open, `animate()` skips `paintChartSurfaces()` and leaves
+  `chartDirtyRef` set.
+- **Hotkeys.** The document keydown handler returns at its very top while the view is open:
+  undo/redo, replay transport, Shift+W, the Alt scale keys and the drawing keys never reach the
+  hidden chart.
+- **Command bar.** `header.chart-topbar[data-workspace-view='financials']` hides the bar's
+  controls (`.mobile-menu-command`, `.toolbar-dropdown`, `.feed-dot`, `.command-divider`,
+  `.desktop-header-command`, `.header-right-cluster`) with `visibility: hidden`.
+  - The header modals stay live, because they are direct children of `.top-command-bar` with
+    other classes. The view's search button opens the existing symbol search, and the sign-in
+    dialog opens there too.
+  - `FinancialsHeader` is an overlay inside the topbar. Its right inset is the widget bar
+    container's width, `4 + (widgetbarPage ? widgetbarWidth : 0) + 45`, as in `widgetbar.tsx`.
+  - The overlay is 56px tall and reaches 7px below the 49px strip, so the tab bar lands 65px
+    from the top, as in the gallery. The strip above the widget bar stays empty.
+- **Stage.** `section.chart-stage[data-workspace-view='financials']` keeps the rail, the
+  layout grid, the phone rail tab and the replay bar mounted, `visibility: hidden` and `inert`.
+  - The rail and the replay bar sit in `div.chart-stage-slot { display: contents }` wrappers,
+    which carry the `inert`.
+  - It never uses `display: none`, which would resize the canvases to 0.
+  - `FinancialsView` is `next/dynamic` with a tab-bar skeleton fallback styled in `globals.css`.
+    It covers grid columns 1-2 at z-index 43: above the rail (42) and the widget bar (40, raised
+    to 44 while the view is open so the Metrics menu can overlap it), below the topbar (90).
+  - It is keyed by account and kind, so a new account or a Financials ↔ Profile switch starts
+    it over.
+- **URL.** The view writes no URL state, and Share ships disabled. A second writer beside the
+  `?symbol=` effect would race it.
+
 ## Chart context menu
 
 - `chart-context-menu.tsx` attaches only to `ChartStage`'s price canvas. Non-left mouse-downs and
@@ -192,7 +240,9 @@ limits and sync: [accounts-and-auth.md](accounts-and-auth.md).
 - The load effect fetches through `CandleRequestPool` into pane-local `chartPanes`; the rAF loop
   paints only when `chartDirtyRef` is set. That flag is workspace-wide, so any render repaints
   every pane; per-pane invalidation plus a crosshair layer is open in `todo.md`. Flow:
-  [candle rendering flow](../candle-rendering-flow/README.md).
+  [candle rendering flow](../candle-rendering-flow/README.md). While the Financials view covers
+  the panes the loop paints nothing and the flag stays set
+  ([Financials view](#financials-view-workspace-side)).
 - Backing stores are `Math.ceil(css px * devicePixelRatio)`; plot clips align to device pixels,
   vertical strokes stay off plot edges, and the crosshair hides during a pan drag (no 1 px flash).
 - Min/max over per-bar arrays must use `minOf`/`maxOf` (`features/chart/lib/math.ts`):

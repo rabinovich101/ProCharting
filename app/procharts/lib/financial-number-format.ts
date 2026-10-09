@@ -52,15 +52,22 @@ export const formatCompactFigure = (
   if (!isFiniteNumber(value)) return NO_VALUE;
   const magnitude = Math.abs(value);
   const sign = value < 0 ? MINUS_SIGN : '';
-  for (const [threshold, suffix] of COMPACT_SCALES) {
-    if (magnitude >= threshold) {
-      return `${sign}${(magnitude / threshold).toFixed(2)}${NARROW_NO_BREAK_SPACE}${suffix}`;
+  for (const [index, [threshold, suffix]] of COMPACT_SCALES.entries()) {
+    if (magnitude < threshold) continue;
+    const scaled = (magnitude / threshold).toFixed(2);
+    // 999,999 rounds to "1000.00 K": it prints on the next scale up, as "1.00 M".
+    const larger = COMPACT_SCALES[index - 1];
+    if (scaled === '1000.00' && larger) {
+      return `${sign}${(magnitude / larger[0]).toFixed(2)}${NARROW_NO_BREAK_SPACE}${larger[1]}`;
     }
+    return `${sign}${scaled}${NARROW_NO_BREAK_SPACE}${suffix}`;
   }
   if (!options.fixedSmallFigures) {
     return `${sign}${magnitude.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
   }
   const small = formatFixed(magnitude, 2);
+  // 999.996 rounds to "1,000.00": the statement prints it as "1.00 K", like any other thousand.
+  if (small === '1,000.00') return `${sign}1.00${NARROW_NO_BREAK_SPACE}K`;
   // A statement figure that rounds to zero carries no sign: "−0.00" claims a direction the
   // printed digits cannot show.
   return small === '0.00' ? small : `${sign}${small}`;

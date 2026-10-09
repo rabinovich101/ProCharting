@@ -636,6 +636,13 @@ import type {
   SavedChartPaneSnapshot,
 } from '@/features/chart/types/saved-chart-layouts';
 import type { AuthMode } from '@/features/auth/lib/authProviders';
+import { FinancialsHeader } from '@/features/financials/components/financials-header';
+import { getMetricsEntry } from '@/features/financials/lib/metrics-entry';
+import type {
+  FinancialsAccessTokenReader,
+  FinancialsViewProps,
+  MetricsEntry,
+} from '@/features/financials/types';
 import {
   DEFAULT_EMOJI_DRAWING_VALUE,
   CURSOR_TOOL_LABELS,
@@ -674,6 +681,7 @@ import {
 import { ReplayDialogs } from './replay-dialogs';
 import { ReplayToolbar } from './replay-toolbar';
 import { Widgetbar } from './widgetbar';
+import { SymbolLogo } from './symbol-logo';
 import { ContentToolDialog } from './content-tool-dialog';
 import { ChartAlertToast } from './chart-alert-toast';
 import { WidgetbarAlertsPage, type WidgetbarAlertsTab } from './widgetbar-alerts';
@@ -3376,6 +3384,20 @@ function ChartWorkspaceContent() {
   const storeSetWidgetbarPage = useChartWorkspaceStore((state) => state.setWidgetbarPage);
   const widgetbarPageRef = useRef(widgetbarPage);
   widgetbarPageRef.current = widgetbarPage;
+  // Chart or the Financials view over it. This component is the only subscriber: the topbar, the
+  // stage and the details header get it as props. The ref serves the mount-once keydown handler and
+  // the rAF paint loop.
+  const workspaceView = useChartWorkspaceStore((state) => state.workspaceView);
+  const setWorkspaceView = useChartWorkspaceStore((state) => state.setWorkspaceView);
+  const workspaceViewRef = useRef(workspaceView);
+  workspaceViewRef.current = workspaceView;
+  // Stable: FinancialsView is memoized and takes it as Back.
+  const closeFinancialsView = useCallback(() => {
+    workspaceViewRef.current = 'chart';
+    setWorkspaceView('chart');
+    // The paint loop skipped every frame while the view covered the panes.
+    chartDirtyRef.current = true;
+  }, [setWorkspaceView]);
   const [mobileWidgetDrawerOpen, setMobileWidgetDrawerOpen] = useState(false);
   const mobileMoreActionsButtonRef = useRef<HTMLButtonElement>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -3416,6 +3438,8 @@ function ChartWorkspaceContent() {
   // Same problem as the quote polls: an absent entry means "not fetched yet" on the
   // first paint and "this provider has nothing" afterwards.
   const [assetDetailsLoading, setAssetDetailsLoading] = useState(true);
+  /** The symbol whose last asset-details request finished, answered or not (Financials' kind). */
+  const [assetDetailsSettledSymbol, setAssetDetailsSettledSymbol] = useState<string | null>(null);
   // Multiple named/sectioned watchlists behind the "Watchlist ⌄" dropdown menu.
   if (supabaseRef.current === null) {
     supabaseRef.current = getSupabaseBrowserClient();
@@ -4618,8 +4642,11 @@ function ChartWorkspaceContent() {
     void loadStockIdentity();
     return () => controller.abort();
   }, [activeSymbol]);
+  // The details pane reads these, and so does the Financials view (its Metrics kind and the ADR
+  // note): it may stay open after the widget bar leaves the watchlist page.
+  const needsAssetDetails = widgetbarPage === 'watchlist' || workspaceView === 'financials';
   useEffect(() => {
-    if (widgetbarPage !== 'watchlist') return;
+    if (!needsAssetDetails) return;
     const venue = getSymbolVenue(activeSymbol);
     if (!ASSET_DETAILS_VENUES.has(venue)) {
       // No provider serves this venue (the route answers 400), so its rows are not
@@ -4655,7 +4682,10 @@ function ChartWorkspaceContent() {
         if (error instanceof DOMException && error.name === 'AbortError') return;
         // Metadata is supplementary; quote/chart data remains usable when it is unavailable.
       } finally {
-        if (!controller.signal.aborted) setAssetDetailsLoading(false);
+        if (!controller.signal.aborted) {
+          setAssetDetailsLoading(false);
+          setAssetDetailsSettledSymbol(activeSymbol);
+        }
       }
     };
 
@@ -4666,7 +4696,7 @@ function ChartWorkspaceContent() {
       controller.abort();
       stopPolling();
     };
-  }, [activeSymbol, selectedSymbolOption.base, widgetbarPage]);
+  }, [activeSymbol, selectedSymbolOption.base, needsAssetDetails]);
   useEffect(() => {
     const venue = getSymbolVenue(activeSymbol);
     if (isDerivedVenue(venue)) return;
@@ -6318,6 +6348,8 @@ function ChartWorkspaceContent() {
       }
       if (user === null) {
         resetIndicatorAccessForGuest();
+        // The Financials view is account-only.
+        closeFinancialsView();
       }
       setAuthUser(user);
     };
@@ -7896,6 +7928,8 @@ function ChartWorkspaceContent() {
       }
     },
     onEscape: () => {
+      // Under the Financials view the chart is hidden: Escape must not deselect its drawings.
+      if (workspaceViewRef.current === 'financials') return;
       const pendingEscapedDrawing = pendingDrawingRef.current;
       if (
         pendingEscapedDrawing &&
@@ -7938,6 +7972,9 @@ function ChartWorkspaceContent() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // The Financials view covers the panes: no chart hotkey may act on what it hides (Ctrl+Z
+      // would edit invisible drawings, Shift+ArrowRight would step a paused replay).
+      if (workspaceViewRef.current === 'financials') return;
       const editableTarget = isEditableKeyboardTarget(event.target);
       const nativeTextUndoTarget = isNativeTextUndoTarget(event.target);
 
@@ -14123,7 +14160,9 @@ function ChartWorkspaceContent() {
         chartDirtyRef.current = true;
       }
 
-      if (chartDirtyRef.current) {
+      // While the Financials view covers the panes nothing is painted and the flag stays set,
+      // so the first frame after Back repaints whatever changed underneath.
+      if (chartDirtyRef.current && workspaceViewRef.current !== 'financials') {
         chartDirtyRef.current = false;
         countdownFrameAtRef.current = now;
         paintChartSurfaces();
@@ -14410,6 +14449,86 @@ function ChartWorkspaceContent() {
     setActiveSymbolSearchIndex(0);
     setHeaderPanel('symbolSearch');
   };
+
+  const requestFinancialsSignIn = () => openAuthPanel('signup', 'financials');
+  /**
+   * Opens the Financials or Profile view over the analysis area (design/DESIGN.md § Financials
+   * view). The panes stay mounted, hidden and inert, and the paint loop pauses, so nothing that
+   * edits or animates the chart may keep running underneath: replay pauses, and every drawing
+   * interaction, chart menu and dock closes.
+   */
+  // Back unmounts the control that had focus. The details header's Metrics button takes it back
+  // first (metrics-menu.tsx, a child, so its effect runs before this one); with the widget bar on
+  // another page the symbol search button does. Focus already elsewhere (a dialog) stays.
+  const previousWorkspaceViewRef = useRef(workspaceView);
+  useEffect(() => {
+    const viewClosed = previousWorkspaceViewRef.current === 'financials' && workspaceView === 'chart';
+    previousWorkspaceViewRef.current = workspaceView;
+    if (!viewClosed) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    controlRackRef.current?.querySelector<HTMLButtonElement>('.symbol-search-trigger')?.focus();
+  }, [workspaceView]);
+
+  // The view's kind follows the active symbol's Metrics entry, so the row picked is not stored.
+  const openFinancialsView = () => {
+    if (!hasAuthenticatedSession()) {
+      requestFinancialsSignIn();
+      return;
+    }
+    setReplay((state) => (state ? { ...state, playing: false } : state));
+    setStrategyLabOpen(false);
+    // Not closeIndicatorEditor(): it hands focus back to the Indicators button, which is hidden.
+    setIndicatorEditorOpen(false);
+    setEditingProScriptIndicator(null);
+    closeHeaderOverlays();
+    setLegendMenu(null);
+    if (scaleSettingsPaneIndex !== null) closeScaleSettingsMenu(scaleSettingsPaneIndex, false);
+    setActiveDrawingTool(null);
+    setActiveDrawingMenu(null);
+    setPendingDrawing(null);
+    closeDrawingTextEditor();
+    closeContentToolDialog();
+    freehandDrawingRef.current = null;
+    measureDrawingDragRef.current = null;
+    drawingDragRef.current = createDrawingDragState(activePaneIndexRef.current);
+    // On a phone the Metrics button lives in the widget drawer, which would cover the view.
+    setMobileWidgetDrawerOpen(false);
+    workspaceViewRef.current = 'financials';
+    setWorkspaceView('financials');
+  };
+  // FinancialsView is memoized, so the callbacks it takes keep one identity and call the latest
+  // handlers through this ref.
+  const financialsViewHandlersRef = useRef({ openSymbolSearch, requestFinancialsSignIn });
+  financialsViewHandlersRef.current = { openSymbolSearch, requestFinancialsSignIn };
+  const openFinancialsSymbolSearch = useCallback(
+    () => financialsViewHandlersRef.current.openSymbolSearch(),
+    [],
+  );
+  // The session behind the view has ended: back to the chart, so signing in again (the same
+  // account keeps the view's key) never returns to a stale signed-out card.
+  const requestFinancialsViewSignIn = useCallback(() => {
+    closeFinancialsView();
+    financialsViewHandlersRef.current.requestFinancialsSignIn();
+  }, [closeFinancialsView]);
+  // The widget bar's Strategy Lab dock opens over the chart, so it brings the chart back first.
+  const setStrategyLabOpenFromWidgetbar = (update: boolean | ((current: boolean) => boolean)) => {
+    if (workspaceViewRef.current === 'financials') closeFinancialsView();
+    setStrategyLabOpen(update);
+  };
+  const getFinancialsAccessToken = useCallback<FinancialsAccessTokenReader>(
+    async (options) => {
+      // After a 401 the cached session is the token the server refused: ask Supabase for a new one.
+      if (options?.forceRefresh && supabase) {
+        const { data } = await supabase.auth.refreshSession();
+        return data.session?.access_token ?? null;
+      }
+      return (
+        (authSessionRef.current ?? (supabase ? (await supabase.auth.getSession()).data.session : null))
+          ?.access_token ?? null
+      );
+    },
+    [supabase],
+  );
 
   /**
    * The watchlist's "+". Same dialog as the toolbar's symbol picker, but picking a
@@ -15789,6 +15908,20 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     />
   );
   // ===== TradingView right widget bar =====
+  const financialsViewOpen = workspaceView === 'financials';
+  // The details pane already loads these asset details; only stocks ever carry an instrument.
+  const activeAssetDetails = assetDetailsBySymbol[activeSymbol];
+  const metricsEntry = getMetricsEntry(getSymbolVenue(activeSymbol), activeAssetDetails?.instrument);
+  // A retarget (search, watchlist click) keeps the view open: an ETF turns it into Profile and a
+  // stock into Financials. A symbol with no metrics opens as Financials, where the route's
+  // `unsupported-instrument` answer shows the "No financials" fact.
+  const openFinancialsKind: MetricsEntry = metricsEntry ?? 'financials';
+  // Until a stock's asset details settle its kind (fund or company), the view holds its request:
+  // a fund would otherwise be fetched, and admitted, as a company first.
+  const isFinancialsKindPending =
+    getSymbolVenue(activeSymbol) === 'stocks' &&
+    activeAssetDetails === undefined &&
+    assetDetailsSettledSymbol !== activeSymbol;
   const renderWatchlistPage = () => (
     <WatchlistPage
       watchlistSyncStatus={watchlistPersistence.status}
@@ -15807,6 +15940,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       handleClearActiveWatchlist={handleClearActiveWatchlist}
       handleWatchlistSplitDrag={handleWatchlistSplitDrag}
       handleWatchlistUploadFile={handleWatchlistUploadFile}
+      isAuthenticated={isAuthenticated}
+      metricsEntry={metricsEntry}
+      financialsViewKind={financialsViewOpen ? openFinancialsKind : null}
+      openFinancialsView={openFinancialsView}
+      requestFinancialsSignIn={requestFinancialsSignIn}
       openWatchlistAdvancedView={openWatchlistAdvancedView}
       openWatchlistNameDialog={openWatchlistNameDialog}
       openWatchlistPicker={openWatchlistPicker}
@@ -15944,7 +16082,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       isAuthenticated={isAuthenticated}
       strategyLabOpen={strategyLabOpen}
       setWidgetbarPage={setWidgetbarPage}
-      setStrategyLabOpen={setStrategyLabOpen}
+      setStrategyLabOpen={setStrategyLabOpenFromWidgetbar}
       openAuthPanel={openAuthPanel}
       handleWidgetbarResizeDrag={handleWidgetbarResizeDrag}
       renderWatchlistPage={renderWatchlistPage}
@@ -16043,9 +16181,27 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     currency: editingAlert?.currency ?? alertDialogSnapshot?.currency,
   };
 
+  const financialsView: FinancialsViewProps | null = financialsViewOpen
+    ? {
+        kind: openFinancialsKind,
+        isKindPending: isFinancialsKindPending,
+        chartSymbol: activeSymbol,
+        displaySymbol: selectedSymbolOption.base,
+        isDepositaryReceipt: activeAssetDetails?.instrument?.type === 'dr',
+        getAccessToken: getFinancialsAccessToken,
+        onBack: closeFinancialsView,
+        onOpenSymbolSearch: openFinancialsSymbolSearch,
+        onRequestSignIn: requestFinancialsViewSignIn,
+      }
+    : null;
+
   return (
     <main className="chart-terminal" data-theme={theme}>
-      <header className="chart-topbar" aria-label="Chart command bar">
+      <header
+        className="chart-topbar"
+        data-workspace-view={workspaceView}
+        aria-label="Chart command bar"
+      >
         <div ref={controlRackRef} className="top-command-bar" aria-label="Chart controls">
           {/* Phone only, and pinned to the left end of the row it opens the menu for:
               destinations, account and sign-in, all of which used to cost a bottom bar. */}
@@ -16315,6 +16471,18 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             />
           )}
         </div>
+        {financialsViewOpen ? (
+          <FinancialsHeader
+            title={selectedSymbolOption.name || selectedSymbolOption.base}
+            kind={openFinancialsKind}
+            logo={
+              <SymbolLogo option={selectedSymbolOption} className="wb-details-logo fin-header-logo" />
+            }
+            // The widget bar container's width (widgetbar.tsx), so Back ends with the analysis area.
+            rightInset={4 + (widgetbarPage ? widgetbarWidth : 0) + 45}
+            onBack={closeFinancialsView}
+          />
+        ) : null}
       </header>
 
       {alertDialogOpen && isAuthenticated ? (
@@ -16332,6 +16500,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         activeDrawingTool={activeDrawingTool}
         activePane={activePane}
         activePaneIndex={activePaneIndex}
+        accountId={authUser?.id ?? null}
         canvasRefs={canvasRefs}
         chartSettings={chartSettings}
         closeIndicatorEditor={closeIndicatorEditor}
@@ -16340,6 +16509,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         cursorTool={cursorTool}
         displayPanes={displayPanes}
         drawingDragRef={drawingDragRef}
+        financialsView={financialsView}
         formatSymbol={formatSymbol}
         getCanvasCursor={getCanvasCursor}
         getCollapsedPaneRowIds={getCollapsedPaneRowIds}

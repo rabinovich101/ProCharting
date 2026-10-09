@@ -1,0 +1,594 @@
+/**
+ * The Statements tab's table and chart, built from one `FinancialsReady` answer
+ * (design/DESIGN.md § Financials view: Statement table, Row sources). Pure, so the rules below are
+ * unit-tested against real normalizer output (tests/financials-view-model.test.mts).
+ *
+ * - One source per table: the SEC statements document for 10-K/10-Q filers, TradingView's headline
+ *   history otherwise. The only rows from the other source are a multi-class issuer's per-share
+ *   rows, which carry the "TV" badge.
+ * - A row with no value in the current period mode is hidden. A missing value is never 0, and a
+ *   row of dashes says nothing the reader can use.
+ */
+import {
+  computeYoy,
+  findPriorYearIndexes,
+  parseQuarterLabel,
+  type FiscalPeriodKey,
+} from '@/features/financials/lib/yoy';
+import type {
+  FinancialsPeriodMode,
+  FinancialsRowSource,
+  StatementCell,
+  StatementChartSeries,
+  StatementColumn,
+  StatementTableModel,
+  StatementTableRow,
+  StatementViewModelInput,
+} from '@/features/financials/types';
+import { formatCompactFigure, formatPerShareFigure } from '@/lib/financial-number-format';
+import type { FinancialsReady } from '@/types/financials';
+
+import type {
+  FinancialPeriod,
+  SecStatementsDocument,
+  StatementKind,
+  StatementRow,
+  StatementRowUnit,
+  TradingViewHistoryDocument,
+  TradingViewHistoryField,
+} from '../../../../../packages/scanner-core/src/financials/document.ts';
+
+export const SEC_STATEMENT_KINDS: readonly StatementKind[] = ['income', 'balance', 'cash-flow'];
+
+/** The statement pills' labels, also the table's and the chart's accessible names. */
+export const STATEMENT_LABELS: Record<StatementKind, string> = {
+  income: 'Income statement',
+  balance: 'Balance sheet',
+  'cash-flow': 'Cash flow',
+};
+const TRADINGVIEW_STATEMENT_KINDS: readonly StatementKind[] = ['income'];
+
+/** The statements the tab offers for an answer: SEC has three, TradingView one headline table. */
+export const listStatementKinds = (response: FinancialsReady): readonly StatementKind[] =>
+  response.statementSource === 'tradingview' ? TRADINGVIEW_STATEMENT_KINDS : SEC_STATEMENT_KINDS;
+
+/**
+ * The period modes the answer has columns for, Annual first. A filer with only 10-Qs so far (a
+ * recent listing, a new holding company) has quarters and no fiscal year.
+ */
+export const listPeriodModes = (response: FinancialsReady): FinancialsPeriodMode[] => {
+  const counts =
+    response.statementSource === 'tradingview'
+      ? [response.tradingview?.annualPeriods.length, response.tradingview?.quarterlyPeriods.length]
+      : [response.statements?.periods.annual.length, response.statements?.periods.quarterly.length];
+  const modes: FinancialsPeriodMode[] = [];
+  if (counts[0]) modes.push('annual');
+  if (counts[1]) modes.push('quarterly');
+  return modes.length > 0 ? modes : ['annual'];
+};
+
+/** Rows that carry a YoY line, per statement. */
+const SEC_YOY_ROWS: Record<StatementKind, ReadonlySet<string>> = {
+  income: new Set([
+    'total-revenue',
+    'gross-profit',
+    'operating-income',
+    'pretax-income',
+    'net-income',
+    'earnings-per-share-basic',
+    'earnings-per-share-diluted',
+    'ebitda',
+    'ebit',
+  ]),
+  balance: new Set(['total-assets', 'total-liabilities', 'total-equity']),
+  'cash-flow': new Set([
+    'cash-from-operating-activities',
+    'cash-from-investing-activities',
+    'cash-from-financing-activities',
+    'free-cash-flow',
+  ]),
+};
+
+/** Charted rows in series order; the n-th entry takes `--viz-series-n` wherever it is drawn. */
+const SEC_CHARTED_ROWS: Record<StatementKind, readonly string[]> = {
+  income: ['total-revenue', 'gross-profit', 'operating-income', 'pretax-income', 'net-income'],
+  balance: ['total-assets', 'total-liabilities'],
+  'cash-flow': [
+    'cash-from-operating-activities',
+    'cash-from-investing-activities',
+    'cash-from-financing-activities',
+  ],
+};
+
+/** A multi-class issuer's per-share rows, read per class from TradingView. */
+const CLASS_SPECIFIC_ROWS: ReadonlyMap<string, TradingViewHistoryField> = new Map([
+  ['earnings-per-share-basic', 'eps-basic'],
+  ['earnings-per-share-diluted', 'eps-diluted'],
+]);
+
+interface TradingViewHeadlineRow {
+  field: TradingViewHistoryField;
+  label: string;
+  unit: StatementRowUnit;
+  hasYoy: boolean;
+  /** The `scalars` key of the row's trailing twelve months; balance rows and rows without one: none. */
+  trailingScalar: string | null;
+}
+
+/** TradingView holds full history for these nine rows only (the TSM specimen). */
+const TRADINGVIEW_HEADLINE_ROWS: readonly TradingViewHeadlineRow[] = [
+  {
+    field: 'total-revenue',
+    label: 'Total revenue',
+    unit: 'currency',
+    hasYoy: true,
+    trailingScalar: 'total_revenue_ttm',
+  },
+  {
+    field: 'gross-profit',
+    label: 'Gross profit',
+    unit: 'currency',
+    hasYoy: true,
+    trailingScalar: 'gross_profit_ttm',
+  },
+  {
+    field: 'net-income',
+    label: 'Net income',
+    unit: 'currency',
+    hasYoy: true,
+    trailingScalar: 'net_income_ttm',
+  },
+  { field: 'ebitda', label: 'EBITDA', unit: 'currency', hasYoy: true, trailingScalar: null },
+  {
+    field: 'eps-diluted',
+    label: 'Diluted earnings per share (diluted EPS)',
+    unit: 'per-share',
+    hasYoy: true,
+    trailingScalar: null,
+  },
+  {
+    field: 'free-cash-flow',
+    label: 'Free cash flow',
+    unit: 'currency',
+    hasYoy: true,
+    trailingScalar: null,
+  },
+  {
+    field: 'capital-expenditures',
+    label: 'Capital expenditures',
+    unit: 'currency',
+    hasYoy: false,
+    trailingScalar: null,
+  },
+  {
+    field: 'total-assets',
+    label: 'Total assets',
+    unit: 'currency',
+    hasYoy: true,
+    trailingScalar: null,
+  },
+  {
+    field: 'total-debt',
+    label: 'Total debt',
+    unit: 'currency',
+    hasYoy: false,
+    trailingScalar: null,
+  },
+];
+
+const MONTH_ABBREVIATIONS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+const TTM_COLUMN: StatementColumn = {
+  id: 'ttm',
+  kind: 'ttm',
+  label: 'TTM',
+  dateLabel: null,
+  filingUrl: null,
+};
+
+/** "Q3 '25" for the third quarter of fiscal 2025. */
+const formatQuarterLabel = ({ fiscalYear, fiscalPeriod }: FiscalPeriodKey): string =>
+  `${fiscalPeriod} '${String(fiscalYear % 100).padStart(2, '0')}`;
+
+/** "Dec 2025" from an ISO date, read from the string so no time zone can move it a month. */
+export const formatPeriodEndLabel = (isoDate: string): string | null => {
+  const [year, month] = isoDate.split('-');
+  const monthName = MONTH_ABBREVIATIONS[Number(month) - 1];
+  return year && monthName ? `${monthName} ${year}` : null;
+};
+
+/** The SEC EDGAR filing index of an accession, e.g. …/data/1158114/000143774926005875/… */
+export const buildFilingUrl = (cik: string, accession: string): string | null => {
+  const filer = Number(cik);
+  if (!accession || !Number.isFinite(filer) || filer <= 0) return null;
+  return `https://www.sec.gov/Archives/edgar/data/${filer}/${accession.replaceAll('-', '')}/${accession}-index.htm`;
+};
+
+const formatValue = (value: number | null, unit: StatementRowUnit): string =>
+  unit === 'per-share'
+    ? formatPerShareFigure(value)
+    : formatCompactFigure(value, { fixedSmallFigures: true });
+
+const hasAnyValue = (values: readonly (number | null)[]): boolean =>
+  values.some((value) => value !== null);
+
+/** One table row before visibility and nesting are resolved. */
+interface RowDraft {
+  id: string;
+  label: string;
+  parentId: string | null;
+  unit: StatementRowUnit;
+  /** Aligned to the period columns. */
+  values: (number | null)[];
+  /** `undefined` when the table has no TTM column. */
+  trailing: number | null | undefined;
+  hasYoy: boolean;
+  badgeSource: FinancialsRowSource | null;
+  /** 1-based `--viz-series-n`, or `null` when not charted. */
+  seriesNumber: number | null;
+}
+
+interface PeriodAxis {
+  columns: StatementColumn[];
+  priorIndexes: (number | null)[];
+}
+
+const buildCells = (draft: RowDraft, axis: PeriodAxis): StatementCell[] => {
+  const cells: StatementCell[] = draft.values.map((value, index) => {
+    const priorIndex = axis.priorIndexes[index];
+    return {
+      value,
+      text: formatValue(value, draft.unit),
+      yoy: draft.hasYoy
+        ? computeYoy(value, priorIndex === null ? null : draft.values[priorIndex])
+        : null,
+    };
+  });
+  if (draft.trailing !== undefined) {
+    cells.push({ value: draft.trailing, text: formatValue(draft.trailing, draft.unit), yoy: null });
+  }
+  return cells;
+};
+
+/**
+ * Drops rows with no value in any period column (a TTM figure alone does not keep a row: BRK's
+ * quarterly basic EPS has none per quarter) and resolves nesting among the rows that stay: a row
+ * whose parent was dropped hangs from its nearest kept ancestor (top level when none is kept), so
+ * its figures stay reachable. `hasChildren` counts kept children only.
+ */
+const resolveRows = (drafts: readonly RowDraft[], axis: PeriodAxis): StatementTableRow[] => {
+  const draftById = new Map(drafts.map((draft) => [draft.id, draft]));
+  const kept = drafts.filter((draft) => hasAnyValue(draft.values));
+  const keptIds = new Set(kept.map((draft) => draft.id));
+  const keptParentOf = (draft: RowDraft): string | null => {
+    let parentId = draft.parentId;
+    while (parentId !== null && !keptIds.has(parentId)) {
+      parentId = draftById.get(parentId)?.parentId ?? null;
+    }
+    return parentId;
+  };
+  const parentById = new Map(kept.map((draft) => [draft.id, keptParentOf(draft)]));
+  const parentIdsWithChildren = new Set(
+    [...parentById.values()].filter((parentId): parentId is string => parentId !== null),
+  );
+  const depthOf = (id: string): number => {
+    let depth = 0;
+    for (let parentId = parentById.get(id) ?? null; parentId !== null; depth += 1) {
+      parentId = parentById.get(parentId) ?? null;
+    }
+    return depth;
+  };
+  const chartedNumbers = kept
+    .map((draft) => draft.seriesNumber)
+    .filter((seriesNumber): seriesNumber is number => seriesNumber !== null)
+    .sort((left, right) => left - right);
+  return kept.map((draft) => ({
+    id: draft.id,
+    label: draft.label,
+    depth: depthOf(draft.id),
+    parentId: parentById.get(draft.id) ?? null,
+    hasChildren: parentIdsWithChildren.has(draft.id),
+    hasYoy: draft.hasYoy,
+    chartSeries: draft.seriesNumber === null ? null : chartedNumbers.indexOf(draft.seriesNumber),
+    badgeSource: draft.badgeSource,
+    cells: buildCells(draft, axis),
+  }));
+};
+
+const buildChartSeries = (
+  rows: readonly StatementTableRow[],
+  drafts: readonly RowDraft[],
+): StatementChartSeries[] => {
+  const draftById = new Map(drafts.map((draft) => [draft.id, draft]));
+  return rows
+    .filter((row) => row.chartSeries !== null)
+    .sort((left, right) => (left.chartSeries ?? 0) - (right.chartSeries ?? 0))
+    .flatMap((row) => {
+      const draft = draftById.get(row.id);
+      if (!draft || draft.seriesNumber === null) return [];
+      return [
+        {
+          rowId: row.id,
+          label: row.label,
+          colorVar: `--viz-series-${draft.seriesNumber}`,
+          values: draft.values,
+        },
+      ];
+    });
+};
+
+// ---------------------------------------------------------------------------------------------
+// SEC statements
+// ---------------------------------------------------------------------------------------------
+
+const buildSecAxis = (
+  document: SecStatementsDocument,
+  periods: readonly FinancialPeriod[],
+  period: FinancialsPeriodMode,
+  statement: StatementKind,
+): PeriodAxis => {
+  const columns = periods.map(
+    (entry): StatementColumn => ({
+      id: entry.id,
+      kind: 'period',
+      label: period === 'annual' ? String(entry.fiscalYear) : formatQuarterLabel(entry),
+      dateLabel: formatPeriodEndLabel(entry.end),
+      filingUrl: buildFilingUrl(document.cik, entry.accession),
+    }),
+  );
+  if (statement !== 'balance') columns.push(TTM_COLUMN);
+  return { columns, priorIndexes: findPriorYearIndexes(periods) };
+};
+
+/**
+ * How many years SEC's fiscal-year number runs ahead of TradingView's for this filer.
+ *
+ * SEC numbers a fiscal year by the year it ends in (less a 7-day tolerance, so a 52/53-week year
+ * ending 3 January belongs to the year before). TradingView labels a year ending January-May as
+ * the previous calendar year: NVDA's year to 2026-01-25 is SEC's FY2026 and TradingView's 2025, and
+ * its 2026-07-26 quarter is SEC's 2027-Q2 and TradingView's 2026-Q2 (both checked against stored
+ * documents, 2026-10-10). Read from the newest fiscal year end, since a quarter's own end date does
+ * not tell which fiscal year it closes; a quarters-only filer falls back to its last fourth quarter.
+ */
+export const findTradingViewYearShift = (document: SecStatementsDocument): number => {
+  const yearEnd =
+    document.periods.annual.at(-1) ??
+    document.periods.quarterly.findLast((entry) => entry.fiscalPeriod === 'Q4');
+  if (!yearEnd) return 0;
+  const [endYear, endMonth] = yearEnd.end.split('-').map(Number);
+  if (!Number.isInteger(endYear) || !Number.isInteger(endMonth)) return 0;
+  const tradingViewYear = endMonth <= 5 ? endYear - 1 : endYear;
+  return yearEnd.fiscalYear - tradingViewYear;
+};
+
+/**
+ * A multi-class issuer's per-share values from TradingView, matched to the SEC periods by fiscal
+ * year (annual) or by the `2025-Q3` label (quarterly), never by position: the two documents start
+ * in different years. `yearShift` turns SEC's fiscal-year number into TradingView's.
+ */
+const readClassSpecificValues = (
+  tradingview: TradingViewHistoryDocument,
+  field: TradingViewHistoryField,
+  periods: readonly FinancialPeriod[],
+  period: FinancialsPeriodMode,
+  yearShift: number,
+): (number | null)[] => {
+  const series = period === 'annual' ? tradingview.annual[field] : tradingview.quarterly[field];
+  if (!series) return periods.map(() => null);
+  const indexByKey = new Map<string, number>(
+    period === 'annual'
+      ? tradingview.annualPeriods.map((year, index) => [String(year), index])
+      : tradingview.quarterlyPeriods.map((label, index) => [label, index]),
+  );
+  return periods.map((entry) => {
+    const tradingViewYear = entry.fiscalYear - yearShift;
+    const key =
+      period === 'annual' ? String(tradingViewYear) : `${tradingViewYear}-${entry.fiscalPeriod}`;
+    const index = indexByKey.get(key);
+    return index === undefined ? null : (series[index] ?? null);
+  });
+};
+
+const CLASS_SPECIFIC_TRAILING_SCALARS: ReadonlyMap<TradingViewHistoryField, string> = new Map([
+  ['eps-basic', 'earnings_per_share_basic_ttm'],
+]);
+
+const buildSecModel = (
+  response: FinancialsReady,
+  document: SecStatementsDocument,
+  statement: StatementKind,
+  period: FinancialsPeriodMode,
+): StatementTableModel => {
+  const periods = period === 'annual' ? document.periods.annual : document.periods.quarterly;
+  const axis = buildSecAxis(document, periods, period, statement);
+  const hasTrailing = statement !== 'balance';
+  const chartedRows = SEC_CHARTED_ROWS[statement];
+  const yoyRows = SEC_YOY_ROWS[statement];
+  const tradingview = response.multiClassIssuer ? response.tradingview : null;
+  const yearShift = tradingview ? findTradingViewYearShift(document) : 0;
+
+  const drafts = document.statements[statement].map((row: StatementRow): RowDraft => {
+    const classField = tradingview ? CLASS_SPECIFIC_ROWS.get(row.id) : undefined;
+    const chartIndex = chartedRows.indexOf(row.id);
+    const base = {
+      id: row.id,
+      label: row.label,
+      parentId: row.parentId,
+      unit: row.unit,
+      hasYoy: yoyRows.has(row.id),
+      seriesNumber: chartIndex === -1 ? null : chartIndex + 1,
+    };
+    if (tradingview && classField) {
+      const trailingScalar = CLASS_SPECIFIC_TRAILING_SCALARS.get(classField);
+      return {
+        ...base,
+        values: readClassSpecificValues(tradingview, classField, periods, period, yearShift),
+        trailing: hasTrailing
+          ? trailingScalar
+            ? (tradingview.scalars[trailingScalar] ?? null)
+            : null
+          : undefined,
+        badgeSource: 'tradingview',
+      };
+    }
+    return {
+      ...base,
+      values: period === 'annual' ? row.annual : row.quarterly,
+      trailing: hasTrailing ? row.trailing : undefined,
+      badgeSource: null,
+    };
+  });
+
+  const rows = resolveRows(drafts, axis);
+  return {
+    source: 'sec',
+    currency: document.currency,
+    statements: SEC_STATEMENT_KINDS,
+    columns: axis.columns,
+    rows,
+    chartColumns: axis.columns.filter((column) => column.kind === 'period').map(({ id }) => id),
+    chartSeries: buildChartSeries(rows, drafts),
+    unitNote: null,
+  };
+};
+
+// ---------------------------------------------------------------------------------------------
+// TradingView headline history (20-F, ADR, OTC, no CIK)
+// ---------------------------------------------------------------------------------------------
+
+const buildTradingViewAxis = (
+  document: TradingViewHistoryDocument,
+  period: FinancialsPeriodMode,
+): PeriodAxis => {
+  const keys: (FiscalPeriodKey | null)[] =
+    period === 'annual'
+      ? document.annualPeriods.map((year) => ({ fiscalYear: year, fiscalPeriod: 'FY' }))
+      : document.quarterlyPeriods.map(parseQuarterLabel);
+  const columns = keys.map((key, index): StatementColumn => {
+    const id =
+      period === 'annual' ? `FY${document.annualPeriods[index]}` : document.quarterlyPeriods[index];
+    return {
+      id,
+      kind: 'period',
+      label:
+        key === null ? id : period === 'annual' ? String(key.fiscalYear) : formatQuarterLabel(key),
+      // Static period names: TradingView's history carries no period end and no filing.
+      dateLabel: null,
+      filingUrl: null,
+    };
+  });
+  columns.push(TTM_COLUMN);
+  return { columns, priorIndexes: findPriorYearIndexes(keys) };
+};
+
+const buildTradingViewModel = (
+  document: TradingViewHistoryDocument,
+  period: FinancialsPeriodMode,
+  isDepositaryReceipt: boolean,
+): StatementTableModel => {
+  const axis = buildTradingViewAxis(document, period);
+  const periodCount = axis.columns.length - 1;
+  const drafts = TRADINGVIEW_HEADLINE_ROWS.map(
+    (row): RowDraft => ({
+      id: row.field,
+      label: row.label,
+      parentId: null,
+      unit: row.unit,
+      values:
+        (period === 'annual' ? document.annual[row.field] : document.quarterly[row.field]) ??
+        Array.from({ length: periodCount }, () => null),
+      trailing: row.trailingScalar ? (document.scalars[row.trailingScalar] ?? null) : null,
+      hasYoy: row.hasYoy,
+      badgeSource: null,
+      seriesNumber: null,
+    }),
+  );
+  const currency = document.currency ?? 'USD';
+  return {
+    source: 'tradingview',
+    currency,
+    statements: TRADINGVIEW_STATEMENT_KINDS,
+    columns: axis.columns,
+    rows: resolveRows(drafts, axis),
+    chartColumns: axis.columns.filter((column) => column.kind === 'period').map(({ id }) => id),
+    // TradingView's ADR table is drawn without a chart (financials-statements.html, TSM).
+    chartSeries: [],
+    unitNote: isDepositaryReceipt ? `${currency} · per ADR` : null,
+  };
+};
+
+const buildEmptyModel = (source: FinancialsRowSource): StatementTableModel => ({
+  source,
+  currency: 'USD',
+  statements: source === 'sec' ? SEC_STATEMENT_KINDS : TRADINGVIEW_STATEMENT_KINDS,
+  columns: [],
+  rows: [],
+  chartColumns: [],
+  chartSeries: [],
+  unitNote: null,
+});
+
+/**
+ * The statement table and its chart for one statement and period mode. A TradingView-sourced
+ * answer has one headline table, so `statement` is ignored for it.
+ */
+export const buildStatementTableModel = ({
+  response,
+  statement,
+  period,
+  isDepositaryReceipt,
+}: StatementViewModelInput): StatementTableModel => {
+  if (response.statementSource === 'tradingview') {
+    return response.tradingview
+      ? buildTradingViewModel(response.tradingview, period, isDepositaryReceipt)
+      : buildEmptyModel('tradingview');
+  }
+  return response.statements
+    ? buildSecModel(response, response.statements, statement, period)
+    : buildEmptyModel('sec');
+};
+
+// ---------------------------------------------------------------------------------------------
+// Rows on screen
+// ---------------------------------------------------------------------------------------------
+
+export interface DisplayedStatementRow {
+  row: StatementTableRow;
+  isExpanded: boolean;
+  /** The next row on screen is charted, so this row's rule takes the page tone. */
+  isBeforeCharted: boolean;
+}
+
+/**
+ * The rows the table draws: a child shows only while every ancestor is expanded. Rows arrive in
+ * document order, parents before their children.
+ */
+export const listDisplayedRows = (
+  rows: readonly StatementTableRow[],
+  expandedRowIds: ReadonlySet<string>,
+): DisplayedStatementRow[] => {
+  const openRowIds = new Set<string>();
+  const shown = rows.filter((row) => {
+    const isShown = row.parentId === null || openRowIds.has(row.parentId);
+    if (isShown && row.hasChildren && expandedRowIds.has(row.id)) openRowIds.add(row.id);
+    return isShown;
+  });
+  return shown.map((row, index) => ({
+    row,
+    isExpanded: openRowIds.has(row.id),
+    isBeforeCharted: (shown[index + 1]?.chartSeries ?? null) !== null,
+  }));
+};

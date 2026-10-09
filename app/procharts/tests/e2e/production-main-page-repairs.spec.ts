@@ -188,7 +188,9 @@ test.describe('production main-page QA repairs at 1120 x 720', () => {
       details.getByRole('button', { name: 'More options (coming soon)' }),
     ).toBeDisabled();
 
-    await details.getByRole('button', { name: 'Advanced view' }).click();
+    // The details header's grid button is Metrics now; Advanced view stays on the watchlist's own
+    // header.
+    await page.locator('.wb-watchlist').getByRole('button', { name: 'Advanced view' }).click();
     const advanced = page.getByRole('dialog', { name: 'Advanced view' });
     await expect(advanced).toBeVisible();
     await expect(advanced.getByText('Symbols', { exact: true })).toBeVisible();

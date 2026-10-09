@@ -52,8 +52,9 @@ const cache = new Map<string, { details: AssetDetails; expiresAt: number }>();
 const CACHE_MAX_ENTRIES = 500;
 // Bump whenever a new optional field joins the payload: an older entry lacks it and would be served
 // without it for a whole TTL. v4 added `classification` (a v3 entry rendered the fallback line); v5
-// adds `performance` (a v4 entry would hide the Performance / Returns block).
-const CACHE_VERSION = 'v5';
+// adds `performance` (a v4 entry would hide the Performance / Returns block); v6 adds `instrument`
+// (a v5 entry would offer Financials for an ETF in the Metrics menu).
+const CACHE_VERSION = 'v6';
 
 const fetchJson = async (url: string | URL): Promise<unknown> => {
   const response = await fetch(url, { cache: 'no-store' });
@@ -212,6 +213,18 @@ const toClassification = (
     : null;
 
 /**
+ * TradingView's type and typespecs for the Metrics menu. Both must be written: a row from a scanner
+ * that predates the type fields, or one whose typespecs no identity pass has written yet, is
+ * untyped, and the menu must not read `[]` from it (that is a depositary receipt's answer).
+ */
+const toInstrument = (
+  row: SymbolClassificationMatch | null,
+): AssetDetails['instrument'] | null =>
+  row?.instrumentType != null && row.typespecs !== null
+    ? { type: row.instrumentType, typespecs: row.typespecs }
+    : null;
+
+/**
  * Performance tiles from the shared Yahoo read, degrading to `null` on its own.
  *
  * Nothing here may fail the route: Yahoo failing already fails it through the currency, and empty
@@ -312,9 +325,11 @@ export async function GET(request: Request) {
       market ? loadPerformance(market, directoryRow) : Promise.resolve(null),
     ]);
     const classification = toClassification(row);
+    const instrument = toInstrument(row);
     const details: AssetDetails = {
       ...loaded,
       ...(classification ? { classification } : {}),
+      ...(instrument ? { instrument } : {}),
       ...(performance ? { performance } : {}),
     };
     // An answer built without the directory row stays out of Redis, so the next request after the

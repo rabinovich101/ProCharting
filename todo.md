@@ -3373,3 +3373,156 @@ Shared contracts, written first by the orchestrator:
   - A change in a filer's share classes waits for its next filing to rebuild the document.
   - SNA's `NotesPayableCurrent` is not counted.
   - The websocket adapter (estimates, dividend history, fund holdings) is Phase 4 and Phase 6.
+
+# Financials Phase 2: UI shell and Statements tab (2026-10-10)
+
+The details header's grid button becomes **Metrics**. Financials (stocks, depositary receipts) or
+Profile (funds) opens over the analysis area. The chart panes stay mounted, hidden and inert, and
+the widget bar stays. Statements is the first built tab. Design: `design/DESIGN.md` § Financials
+view (approved in #613). Data: Phase 1's `GET /api/financials` (#614).
+
+Production check of Phase 1 before starting (read-only psql, 2026-10-09 21:13 UTC):
+- the scanner runs `sha-7bea8448`;
+- `financials_worker_heartbeat` is `idle`, 13 s old;
+- `financials_runs` has 6 passes, all `succeeded` (10 symbols each);
+- `financials_documents` holds 40 SEC ready, 5 SEC empty and 60 TradingView ready;
+- all 500 prewarm symbols are queued, draining about 10 a minute.
+
+## Checklist — orchestrator (shared contracts, first)
+
+- [x] `workspaceView: 'chart' | 'financials'` in `chart-workspace-store.ts`, with its test.
+- [x] `lib/financial-number-format.ts`, lifted out of `widgetbar-format.ts`, with a test that pins
+  the widget bar's old output.
+- [x] The `--fin-*`, `--viz-*` and `--type-title-sm-*` mirror on `.chart-terminal`. `test:design-token-parity`
+  now asserts the mirror value for value against `design/tokens.css`.
+- [x] `features/financials/types.ts` (tabs, data states, view model, props) and
+  `financials-icons.tsx` (the gallery sprite).
+- [x] Three reserved `globals.css` sections, one per agent.
+
+## Checklist — statements agent
+
+- [x] `lib/statement-view-model.ts`, `lib/yoy.ts`, `lib/scale.ts`.
+- [x] `statements-tab.tsx`, `statement-table.tsx`, `period-toggle.tsx`, `statements-skeleton.tsx`
+  and `charts/grouped-bar-chart.tsx` (hand-built SVG).
+- [x] Fixtures from Phase 1's real normalizers (`tests/fixtures/financials/`: AAOI, BRK.B, TSM)
+  and `tests/financials-view-model.test.mts`.
+
+## Checklist — shell agent
+
+- [x] `use-financials-document.ts` and `lib/financials-poll.ts`:
+  - backoff 2, 2, 3, 5, 8, then 15 s, never below the server's Retry-After;
+  - Still preparing after 60 s;
+  - one session re-read on a 401.
+- [x] `financials-view.tsx`, `financials-header.tsx`, `financials-tabs.tsx`, `financials-states.tsx`.
+- [x] `tests/financials-poll.test.mts`.
+
+## Checklist — workspace agent
+
+- [x] Gates in `chart-workspace.tsx`: the paint loop, the keydown handler, opening and closing,
+  sign-out.
+- [x] The topbar overlay and hiding the command bar's controls.
+- [x] The `chart-stage.tsx` lazy mount over grid columns 1-2, with the rail and panes kept
+  `visibility: hidden` and `inert`.
+- [x] `metrics-menu.tsx` and `lib/metrics-entry.ts` with their test.
+- [x] `AssetDetails.instrument`, with asset-details `CACHE_VERSION` v5 → v6 and its tests.
+- [x] `production-main-page-repairs.spec.ts`: Advanced view now on the watchlist header.
+
+## Checklist — reviewers (read-only) and fixes
+
+- [x] Data, workspace and UI reviews; every finding verified, then fixed or answered below.
+- [x] `tests/e2e/financials.spec.ts` (12 tests) and `tests/e2e/support/financials.ts`.
+- [x] Docs: `chart-workspace.md`, `chart-widget-bar.md`, `chart-canvas.md`, `financials.md` § The
+  view, the `ARCHITECTURE.md` rows, and the verify skill's `features/financials.md` plus its README
+  row.
+- [ ] Commit, PR. The merge is yours.
+
+## Review (Phase 2)
+
+- **Built.** Metrics menu → Financials over the analysis area:
+  - the header overlay in the topbar;
+  - six tab pills (Statements built; the other five show "<Tab> is not available yet.");
+  - Statements: Income statement, Balance sheet and Cash flow, Annual and Quarterly.
+    - The chart shows 7 periods per page with pagers and a hover tooltip.
+    - The table has a sticky header, a frozen 370px label column, expandable rows, YoY lines and
+      charted-row accents.
+    - SEC period names link to the filing index.
+  - Multi-class issuers' per-share rows come from TradingView with the "TV" badge; ADR tables
+    show "USD · per ADR".
+  - Funds get the Profile shell (two tabs, not built).
+  - Crypto, forex, futures and indices get a disabled Metrics button with TradingView's tooltip.
+- **Decisions not in the plan:**
+  - **Share ships disabled.** The URL keeps only `?symbol=`, as DESIGN.md says, and a second URL
+    writer would race the existing one.
+  - **Header geometry.** The overlay ends where the widget bar starts and reaches 7px below the
+    49px strip, so the tab bar lands at 65px, as in the gallery. The strip above the widget bar
+    stays empty.
+  - **Command bar.** Its controls hide with `visibility: hidden`; its dialogs (symbol search,
+    sign-in) stay usable, since the view's search button opens the symbol search.
+  - **Fund menu.** Profile is a live row, so a fund's menu is never all-unavailable, which DESIGN
+    forbids.
+  - **Kind.** It follows the active symbol: a retarget to an ETF becomes Profile, and a symbol
+    with no metrics shows the "No financials" fact.
+  - **Waiting for the kind.** The first request waits until the symbol's asset details settle,
+    so a fund is never fetched and admitted as a company first. Asset details now also load while
+    the view is open.
+  - **Strategy Lab.** The widget bar's toggle brings the chart back.
+- **Deviations from the gallery (data):**
+  - Rows with no value are hidden instead of printing TradingView's `0.00`; null is never 0.
+  - One source per table: no TradingView years ahead of SEC ones.
+  - TradingView periods are plain text with no glyph (DESIGN wins over the TSM specimen).
+  - The metric search button in the table header is disabled ("coming soon").
+  - Disabled pagers take the specimen's 45% on top of the faint ink; focused, they show at full
+    strength.
+- **Parity.**
+  - **Playwright, both themes, at 1916×1038.** The app view and `financials-statements.html` were
+    probed together: rects relative to the header, plus computed styles, for 44 elements.
+    - Every element that does not depend on the data is within 0.6px. The data-dependent ones
+      are the title width, the y-label column (AAPL has no minus labels), bar heights and the
+      scrolled first row.
+    - The analysis area is 1565 against TradingView's 1566 (the widget bar's own width).
+    - Rubik text widths match.
+  - **Selenium (headless Chrome).** It rendered a self-contained snapshot of the app view and the
+    gallery. Against Playwright, about 0.1% of pixels differ, all antialiasing (rounded corners,
+    SVG strokes, the logo bitmap); there is no layout or colour difference.
+  - **Data.** AAPL's real SEC and TradingView documents, read from production with read-only psql
+    and not committed.
+- **Reviews.** Three read-only reviewers. Confirmed and fixed:
+  - Per-share rows of January–May fiscal years were joined one year off. TradingView labels them
+    as the previous year (NVDA's year to 2026-01-25: SEC FY2026 = TradingView 2025, revenue
+    215.938B in both, checked on stored documents).
+  - A multi-class issuer whose TradingView document was still pending stopped polling and lost its
+    per-share rows.
+  - The 401 re-read returned the cached token; it now calls `refreshSession()`.
+  - A stale pending answer left "Preparing" up with nothing in flight.
+  - 999,999 printed "1000.00 K" (shared with the widget bar); it now prints "1.00 M".
+  - The view's kind depended on asset details that load only on the Watchlist page.
+  - Escape's workspace sweep deselected drawings under the view.
+  - A Profile view kept its kind on a symbol with no metrics.
+  - Focus fell to `<body>` after Back. It now returns to Metrics, or to Symbol search.
+  - The narrow overflow menu was never drawn (now in `financials-view.html` and DESIGN.md). Its
+    tablist could lose its only tab stop.
+  - Smaller fixes:
+    - the seam state re-rendered the table, and rows are now memoized;
+    - the tooltip could cover the header;
+    - the scroller's hidden focus ring (it is no longer a tab stop);
+    - reduced motion on the chevron;
+    - an unnamed tablist.
+  - Not changed, with reasons:
+    - the chain-key collision (A → null → A) can no longer happen, because a kind change remounts
+      the view;
+    - the y-label measure without tabular figures is within 0.4px of the rendered labels.
+- **Tests:**
+  - **Unit.** `test:financials-view` 52/52 (format, view model, poll plan, Metrics gating),
+    `test:asset-details`, `test:chart-workspace-store`, `test:design-token-parity`,
+    `test:widgetbar-performance-format` and `test:financials-route`. `tsc` is clean; ESLint has
+    0 errors on the new code.
+  - **E2E.** `financials.spec.ts` passes 12/12. 16 related specs were rerun; their failures are
+    also on origin/main (`account-menu` :236, `production-main-page-repairs` QA-03,
+    `strategy-lab` :152 and :240, run on a detached origin/main worktree).
+- **Open, for later phases:**
+  - Overview, Statistics, Dividends, Earnings and Segments (Phases 3-5); the fund Profile body
+    (Phase 6); the metric search in the table header.
+  - The hook has no unit test of its own: the repo has no React test renderer. Its states are
+    covered by the e2e spec (202, 401, 429, 503, Retry).
+  - With Finnhub down (asset details 502), an ETF opens as Financials and shows "Financial
+    statements aren't reported for this symbol."

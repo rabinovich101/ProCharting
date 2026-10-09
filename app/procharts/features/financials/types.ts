@@ -91,14 +91,20 @@ export interface FinancialsDocumentResult {
   retry: () => void;
 }
 
+/** The account's access token; `forceRefresh` asks Supabase for a new one (after a 401). */
+export type FinancialsAccessTokenReader = (options?: {
+  forceRefresh?: boolean;
+}) => Promise<string | null>;
+
 export interface UseFinancialsDocumentOptions {
   /** The chart key, e.g. `STOCK:AAPL`. `null` asks nothing. */
   chartSymbol: string | null;
   /**
    * The Supabase access token of the signed-in account, or `null` when signed out. Called before
-   * every request, and once more after a 401 before the hook settles on `signed-out`.
+   * every request, and once more with `forceRefresh` after a 401 before the hook settles on
+   * `signed-out`: the cached session may hold a token the server already considers expired.
    */
-  getAccessToken: () => Promise<string | null>;
+  getAccessToken: FinancialsAccessTokenReader;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -213,10 +219,15 @@ export interface FinancialsViewProps {
   kind: MetricsEntry;
   /** The active pane's chart key. A change retargets the view (search, watchlist click). */
   chartSymbol: string;
+  /**
+   * The symbol's kind is not known yet (its asset details are loading): the view shows its
+   * skeleton and asks nothing, so a fund is never fetched as a company first.
+   */
+  isKindPending: boolean;
   /** Ticker as the widget bar prints it, for the status lines ("Preparing … for AAOI"). */
   displaySymbol: string;
   isDepositaryReceipt: boolean;
-  getAccessToken: () => Promise<string | null>;
+  getAccessToken: FinancialsAccessTokenReader;
   onBack: () => void;
   /** Opens the chart's existing symbol search (the round search button in the tab bar). */
   onOpenSymbolSearch: () => void;

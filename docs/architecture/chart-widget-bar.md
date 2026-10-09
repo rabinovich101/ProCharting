@@ -53,6 +53,34 @@ The chart's right-hand widget bar, watchlist, asset details and tab title, under
   always in the Advanced view; the extended price stays out of the row (no room; legend and details
   print it). The extended-hours details block shows only for a relay `pre`/`post` session.
 
+## Metrics menu
+
+The details header's grid button is **Metrics**, as on TradingView
+(`features/financials/components/metrics-menu.tsx`, design/DESIGN.md § Financials view). The
+watchlist Advanced view, which that button used to open, stays on the watchlist's own header.
+
+- **Gating.** `getMetricsEntry(venue, instrument)` (`features/financials/lib/metrics-entry.ts`)
+  decides synchronously:
+  - any venue other than `stocks` → disabled (`aria-disabled`, still focusable). The title reads
+    "There are currently no metrics for this symbol". Those venues never call
+    `/api/asset-details`, so they cannot wait for an instrument;
+  - a stock whose `AssetDetails.instrument` is missing (details loading, a Finnhub 502, a failed
+    directory lookup, a Yahoo-only listing) → Financials, and the server's `viewKind` settles it;
+  - `isFundListing` (scanner-core `identity.ts`, the scanner's own rule) → Profile;
+  - `stock`, `dr`, `fund` → Financials; any other type → disabled.
+- **Menu.** It uses the app's `.toolbar-menu` recipe (38px rows) with `replay-menu-eyebrow`
+  eyebrows. Its sections are FUNDAMENTALS, ANALYSIS and ASSETS.
+  - Only Financials and Profile are live. Every other row is `data-unavailable` and
+    `aria-disabled`, at 45% and with no hover. Funds get no Documents, Forecast, Bonds or ETFs
+    rows.
+  - The open view's row is committed (`aria-current`).
+  - It closes through `useDismissLayer` at popup priority. Arrow keys move between rows and
+    Escape returns focus to the button.
+  - Its max height is measured from the viewport when it opens.
+- **Signed out.** A live row opens the sign-up dialog instead of the view.
+- **Opening.** Picking a row leaves focus on the page body. The view's header then moves it to
+  Back to chart.
+
 ## Watchlist membership and persistence
 
 - `features/chart/lib/watchlist-symbols.ts` owns add, remove and ordering, pure
@@ -134,6 +162,10 @@ The chart's right-hand widget bar, watchlist, asset details and tab title, under
   (`\p{Lo}`, caseless, so `.toUpperCase()` still folds, unlike `\p{L}`); `.`, `-`, `_` cannot lead.
   The candle and quote routes and `?symbol=` admit the same set; change the patterns together
   ([chart-workspace.md](chart-workspace.md) § Binance CJK listings).
+- `AssetDetails.instrument` (`{ type, typespecs }`) is the directory row's TradingView type, set only
+  when the type and typespecs have both been written (the rule `loadPerformance` uses). It is the
+  Metrics menu's gating input ([Metrics menu](#metrics-menu)). It arrived with `CACHE_VERSION` `v6`,
+  so no `v5` body without it is served.
 - Stock classification comes from the scanner's `/symbols/classification`
   ([scanner-engine.md](scanner-engine.md#symbol-directory-and-classification)), called beside the
   Finnhub/Yahoo fan-out, not inside `loadStockDetails`, which throws when Finnhub fails. A row with

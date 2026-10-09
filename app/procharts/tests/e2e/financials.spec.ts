@@ -1,0 +1,310 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import {
+  fulfilFinancialsJson,
+  installFinancialsMocks,
+  openMetricsRow,
+  readFinancialsFixture,
+} from './support/financials';
+import { signInAsTestUser } from './support/session';
+
+/**
+ * The Financials view (design/DESIGN.md § Financials view, Phase 2): the details header's Metrics
+ * menu, the view over the analysis area, the Statements tab and the data states.
+ *
+ * `/api/financials` answers from documents Phase 1's real normalizers built
+ * (`tests/fixtures/financials/`), so these tests prove the view and its gates, not the route,
+ * which `tests/financials-route.test.mts` covers. Figures are SEC's for AAOI FY2024-25.
+ */
+
+const MINUS = '−';
+
+const financialsView = (page: Page) => page.locator('section.fin-view');
+const statementTable = (page: Page) => financialsView(page).getByRole('table');
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A body row by its label cell; the cell may also hold the "TV" badge or "YoY growth". */
+const rowByLabel = (page: Page, label: string) =>
+  statementTable(page)
+    .getByRole('row')
+    .filter({
+      has: page.locator('th.lead', {
+        hasText: new RegExp(`^${escapeRegExp(label)}(TV|YoY growth)?$`),
+      }),
+    });
+const sectionTabs = (page: Page, kind: 'Financials' | 'Profile' = 'Financials') =>
+  financialsView(page).getByRole('navigation', { name: `${kind} sections` }).getByRole('tab');
+
+const openFinancials = async (page: Page, chartKey: string) => {
+  await page.goto(`/?symbol=${chartKey}`);
+  await expect(page.locator('.wb-details')).toBeVisible();
+  await openMetricsRow(page, 'Financials');
+  await expect(financialsView(page)).toBeVisible();
+};
+
+test.describe('signed in', () => {
+  test.beforeEach(async ({ page }) => {
+    await signInAsTestUser(page);
+  });
+
+  test('Metrics opens Financials over the chart and Back returns to it', async ({ page }) => {
+    const log = await installFinancialsMocks(page);
+    await page.goto('/?symbol=STOCK:AAOI');
+    const details = page.locator('.wb-details');
+    await expect(details).toBeVisible();
+
+    // The details header's grid button is Metrics; Advanced view stays on the watchlist header.
+    await expect(details.getByRole('button', { name: 'Advanced view' })).toHaveCount(0);
+    await expect(page.locator('.wb-watchlist').getByRole('button', { name: 'Advanced view' })).toBeVisible();
+
+    await details.getByRole('button', { name: 'Metrics' }).click();
+    const menu = page.getByRole('menu', { name: 'Metrics' });
+    await expect(menu.getByRole('group')).toHaveText([/Fundamentals/i, /Analysis/i, /Assets/i]);
+    await expect(menu.getByRole('menuitem', { name: 'Financials' })).not.toHaveAttribute('aria-disabled');
+    for (const unavailable of ['Documents', 'Technicals', 'Seasonals', 'News', 'Forecast', 'Community', 'Options', 'Bonds', 'ETFs']) {
+      await expect(menu.getByRole('menuitem', { name: unavailable })).toHaveAttribute('aria-disabled', 'true');
+    }
+    await menu.getByRole('menuitem', { name: 'Financials' }).click();
+
+    const header = page.locator('header.chart-topbar .fin-header');
+    await expect(header.getByRole('heading', { level: 1 })).toHaveText(
+      'Applied Optoelectronics, Inc.• Financials',
+    );
+    await expect(page.getByRole('button', { name: 'Back to chart' })).toBeFocused();
+    await expect(sectionTabs(page)).toHaveText([
+      'Overview',
+      'Statements',
+      'Statistics',
+      'Dividends',
+      'Earnings',
+      'Segments',
+    ]);
+    await expect(sectionTabs(page).filter({ hasText: 'Statements' })).toHaveAttribute('aria-selected', 'true');
+    await expect(financialsView(page).getByRole('button', { name: 'Share link' })).toBeDisabled();
+    await expect(rowByLabel(page, 'Total revenue')).toContainText('455.71');
+
+    // The request carries the account's session, and the URL holds no view state.
+    expect(log.financialsRequests[0]).toMatchObject({ symbol: 'STOCK:AAOI' });
+    expect(log.financialsRequests[0]?.authorization).toMatch(/^Bearer \S+/);
+    expect(new URL(page.url()).searchParams.get('view')).toBeNull();
+
+    // The command bar's controls are hidden; the panes stay mounted (never display: none).
+    await expect(page.getByRole('button', { name: 'Symbol search' })).toBeHidden();
+    const pane = await page.locator('.chart-stage canvas').first().evaluate((canvas) => ({
+      width: canvas.getBoundingClientRect().width,
+      visibility: getComputedStyle(canvas).visibility,
+    }));
+    expect(pane.width).toBeGreaterThan(0);
+    expect(pane.visibility).toBe('hidden');
+    await expect(page.locator('.wb-container')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Back to chart' }).click();
+    await expect(financialsView(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Symbol search' })).toBeVisible();
+    await expect(page.locator('.chart-stage canvas').first()).toBeVisible();
+    // Back unmounted the focused button: focus returns to the button that opened the view.
+    await expect(details.getByRole('button', { name: 'Metrics' })).toBeFocused();
+  });
+
+  test('statements switch, change period, expand rows and link periods to SEC filings', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+
+    // Annual income statement: the newest year, its YoY, its filing, then TTM.
+    const columnHeaders = statementTable(page).getByRole('columnheader');
+    await expect(columnHeaders.filter({ hasText: '2025' })).toContainText('Dec 2025');
+    await expect(columnHeaders.last()).toHaveText('TTM');
+    await expect(statementTable(page).getByRole('link', { name: /2025/ })).toHaveAttribute(
+      'href',
+      'https://www.sec.gov/Archives/edgar/data/1158114/000143774926005875/0001437749-26-005875-index.htm',
+    );
+    await expect(rowByLabel(page, 'Net income')).toContainText(`${MINUS}38.23`);
+
+    // A parent row expands its children.
+    const expand = financialsView(page).getByRole('button', { name: 'Show Cost of goods sold breakdown' });
+    await expand.click();
+    await expect(financialsView(page).getByRole('button', { name: 'Hide Cost of goods sold breakdown' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await expect(rowByLabel(page, 'Other cost of goods sold')).toBeVisible();
+
+    // Quarterly: quarter columns and the charted rows' "YoY growth" line.
+    await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
+    await expect(financialsView(page).getByRole('button', { name: 'Quarterly' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(columnHeaders.filter({ hasText: "Q2 '26" })).toHaveCount(1);
+    await expect(rowByLabel(page, 'Total revenue')).toContainText('YoY growth');
+
+    // Balance sheet has no TTM column.
+    await financialsView(page).getByRole('tab', { name: 'Balance sheet' }).click();
+    await expect(rowByLabel(page, 'Total assets')).toBeVisible();
+    await expect(columnHeaders.filter({ hasText: 'TTM' })).toHaveCount(0);
+
+    // A tab that is not built yet says so.
+    await sectionTabs(page).filter({ hasText: 'Overview' }).click();
+    await expect(financialsView(page)).toContainText('Overview is not available yet.');
+  });
+
+  test("a multi-class issuer's per-share rows come from TradingView, badged", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:BRK-B');
+
+    const dilutedEps = rowByLabel(page, 'Diluted earnings per share (diluted EPS)');
+    await expect(dilutedEps).toBeVisible();
+    await expect(dilutedEps.getByRole('img', { name: 'Source: TradingView' })).toBeVisible();
+    await expect(rowByLabel(page, 'Net income').getByRole('img', { name: 'Source: TradingView' })).toHaveCount(0);
+  });
+
+  test("a depositary receipt reads TradingView's headline rows per ADR", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:TSM');
+
+    await expect(financialsView(page)).toContainText('USD · per ADR');
+    await expect(financialsView(page).getByRole('tab', { name: 'Income statement' })).toHaveCount(0);
+    await expect(rowByLabel(page, 'Capital expenditures')).toBeVisible();
+    // TradingView periods are plain text: no SEC filing link.
+    await expect(statementTable(page).getByRole('link')).toHaveCount(0);
+  });
+
+  test('a symbol the worker is preparing polls until its statements arrive', async ({ page }) => {
+    let calls = 0;
+    await installFinancialsMocks(page, {
+      financials: (route) => {
+        calls += 1;
+        if (calls === 1) {
+          return fulfilFinancialsJson(
+            route,
+            {
+              status: 'pending',
+              symbol: 'AAOI',
+              sections: { statements: 'pending', tradingview: 'pending' },
+              retryAfterMs: 1_000,
+            },
+            { 'retry-after': '1' },
+            202,
+          );
+        }
+        return fulfilFinancialsJson(route, readFinancialsFixture('aaoi'));
+      },
+    });
+    await openFinancials(page, 'STOCK:AAOI');
+
+    await expect(financialsView(page).getByText('Preparing financial data for AAOI')).toBeVisible();
+    await expect(rowByLabel(page, 'Total revenue')).toBeVisible({ timeout: 10_000 });
+    expect(calls).toBe(2);
+  });
+
+  test('a service failure offers Retry, which asks again', async ({ page }) => {
+    let calls = 0;
+    await installFinancialsMocks(page, {
+      financials: (route) => {
+        calls += 1;
+        return calls === 1
+          ? fulfilFinancialsJson(route, { error: 'unavailable' }, undefined, 503)
+          : fulfilFinancialsJson(route, readFinancialsFixture('aaoi'));
+      },
+    });
+    await openFinancials(page, 'STOCK:AAOI');
+
+    const alert = financialsView(page).getByRole('alert');
+    await expect(alert).toContainText("Couldn't load financial data for AAOI");
+    await alert.getByRole('button', { name: 'Retry' }).click();
+    await expect(rowByLabel(page, 'Total revenue')).toBeVisible();
+    expect(calls).toBe(2);
+  });
+
+  test('an expired session shows the sign-in card after one refresh', async ({ page }) => {
+    let calls = 0;
+    await installFinancialsMocks(page, {
+      financials: (route) => {
+        calls += 1;
+        return fulfilFinancialsJson(route, { error: 'unauthorized' }, undefined, 401);
+      },
+    });
+    await openFinancials(page, 'STOCK:AAOI');
+
+    await expect(financialsView(page)).toContainText('Sign in to see financial data.');
+    // One request, then one more with a refreshed session; never a loop.
+    expect(calls).toBe(2);
+  });
+
+  test('a first request turned away by the rate limit shows Preparing, then the statements', async ({
+    page,
+  }) => {
+    let calls = 0;
+    await installFinancialsMocks(page, {
+      financials: (route) => {
+        calls += 1;
+        return calls === 1
+          ? fulfilFinancialsJson(route, { error: 'rate limited' }, { 'retry-after': '1' }, 429)
+          : fulfilFinancialsJson(route, readFinancialsFixture('aaoi'));
+      },
+    });
+    await openFinancials(page, 'STOCK:AAOI');
+
+    await expect(financialsView(page).getByText('Preparing financial data for AAOI')).toBeVisible();
+    await expect(rowByLabel(page, 'Total revenue')).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('a narrow analysis area moves Segments into the overflow menu', async ({ page }) => {
+    // 1100px of window leaves about 749px of analysis area beside the widget bar.
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+
+    const segments = sectionTabs(page).filter({ hasText: 'Segments' });
+    await expect(segments).toBeHidden();
+    await financialsView(page).getByRole('button', { name: 'More sections' }).click();
+    const menu = page.getByRole('menu', { name: 'More sections' });
+    await menu.getByRole('menuitem', { name: 'Segments' }).click();
+    await expect(financialsView(page)).toContainText('Segments is not available yet.');
+    // The selected pill is hidden, so the first visible pill keeps the tablist's tab stop.
+    await expect(sectionTabs(page).filter({ hasText: 'Overview' })).toHaveAttribute('tabindex', '0');
+    await financialsView(page).getByRole('button', { name: 'More sections' }).click();
+    await expect(menu.getByRole('menuitem', { name: 'Segments' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  test('a fund offers Profile, which opens without loading statements', async ({ page }) => {
+    const log = await installFinancialsMocks(page);
+    await page.goto('/?symbol=STOCK:SPY');
+    await expect(page.locator('.wb-details')).toBeVisible();
+
+    await page.locator('.wb-details').getByRole('button', { name: 'Metrics' }).click();
+    const menu = page.getByRole('menu', { name: 'Metrics' });
+    await expect(menu.getByRole('menuitem', { name: 'Financials' })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Forecast' })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Profile' }).click();
+
+    await expect(page.locator('header.chart-topbar .fin-header')).toContainText('• Profile');
+    await expect(sectionTabs(page, 'Profile')).toHaveText(['Overview', 'Holdings']);
+    await expect(financialsView(page).getByRole('button', { name: 'Search symbol' })).toHaveCount(0);
+    await expect(financialsView(page).getByRole('button', { name: 'Share link' })).toHaveCount(0);
+    expect(log.financialsRequests).toHaveLength(0);
+  });
+
+  test('crypto has no metrics: the button is disabled with TradingView\'s tooltip', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await page.goto('/?symbol=BTCUSDT');
+    const metrics = page.locator('.wb-details').getByRole('button', { name: 'Metrics' });
+    await expect(metrics).toHaveAttribute('aria-disabled', 'true');
+    await expect(metrics).toHaveAttribute('title', 'There are currently no metrics for this symbol');
+    // aria-disabled keeps it focusable for the tooltip; a click still opens nothing.
+    await metrics.click({ force: true });
+    await expect(page.getByRole('menu', { name: 'Metrics' })).toHaveCount(0);
+  });
+
+  test('chart hotkeys do not reach the hidden chart', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+
+    // Shift+W opens the watchlist picker over the chart; behind the view it does nothing.
+    await page.keyboard.press('Shift+W');
+    await expect(page.getByRole('dialog', { name: 'Open list' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Back to chart' }).click();
+    await page.locator('.chart-stage canvas').first().click({ position: { x: 200, y: 200 } });
+    await page.keyboard.press('Shift+W');
+    await expect(page.getByRole('dialog', { name: 'Open list' })).toBeVisible();
+  });
+});

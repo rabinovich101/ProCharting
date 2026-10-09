@@ -1,0 +1,147 @@
+/**
+ * The Financials data hook's poll schedule and answer classifier (design/DESIGN.md, Financials
+ * view, States; docs/architecture/financials.md, App route). Pure: no fetch, no timers, no React,
+ * so the whole decision table is unit-tested in tests/financials-poll.test.mts.
+ */
+import type { FinancialsReady, FinancialsUnavailableReason } from '../../../types/financials.ts';
+
+/** Seconds between polls while the worker prepares a symbol; every later poll waits 15 s. */
+export const FINANCIALS_POLL_BACKOFF_SECONDS: readonly number[] = [2, 2, 3, 5, 8];
+export const FINANCIALS_POLL_SLOW_SECONDS = 15;
+
+/** How long after a chain's first request the Preparing line turns to "Still preparing". */
+export const STILL_PREPARING_AFTER_MS = 60_000;
+
+/**
+ * Delay before poll number `attempt` (0-based) of one request chain: the backoff step, or the
+ * server's Retry-After when it asks for longer. The quiet window's 202 can ask for up to 10
+ * minutes, and the client never polls faster than the server asks.
+ */
+export const getFinancialsPollDelayMs = (attempt: number, retryAfterMs: number | null): number => {
+  const step = Math.max(0, Math.trunc(attempt));
+  const backoffMs = (FINANCIALS_POLL_BACKOFF_SECONDS[step] ?? FINANCIALS_POLL_SLOW_SECONDS) * 1_000;
+  return retryAfterMs === null ? backoffMs : Math.max(backoffMs, retryAfterMs);
+};
+
+/**
+ * Retry-After in milliseconds. The app route only sends delta-seconds; an HTTP date, an empty
+ * header or anything negative reads as absent.
+ */
+export const parseRetryAfterMs = (header: string | null): number | null => {
+  if (header === null || header.trim() === '') return null;
+  const seconds = Number(header);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : null;
+};
+
+/**
+ * True while the Statements tab must wait: the SEC section is still being fetched (it may turn
+ * the source to SEC); no source is chosen yet and TradingView is still being fetched; or a
+ * multi-class issuer's TradingView document, which holds its per-share rows, is still being
+ * fetched. The last happens when a sibling class (GOOGL for GOOG) already stored the CIK's SEC
+ * document: without it the table would settle with no per-share rows.
+ */
+export const isStatementsPending = (response: FinancialsReady): boolean =>
+  response.sections.statements === 'pending' ||
+  (response.sections.tradingview === 'pending' &&
+    (response.statementSource === null || response.multiClassIssuer));
+
+/**
+ * What the hook does with one HTTP answer:
+ * - `ready`: show the document; poll again only when `poll`: statements still pending and the
+ *   answer is live. The route's stale copy means the scanner is down, so no poll can improve it:
+ *   a stale pending copy shows what it has, or fails when it has no statements;
+ * - `pending`: the worker has the symbol queued (202); poll after `retryAfterMs`;
+ * - `unavailable`: a settled answer, stop;
+ * - `unauthorized`: re-read the session once and retry, then settle on signed-out;
+ * - `rate-limited`: keep the current state and ask again after `retryAfterMs`;
+ * - `failed`: stop without an automatic retry (502, 503, any other status, a malformed body).
+ */
+export type FinancialsPollStep =
+  | { kind: 'ready'; response: FinancialsReady; pending: boolean; poll: boolean }
+  | { kind: 'pending'; retryAfterMs: number | null }
+  | { kind: 'unavailable'; reason: FinancialsUnavailableReason }
+  | { kind: 'unauthorized' }
+  | { kind: 'rate-limited'; retryAfterMs: number | null }
+  | { kind: 'failed' };
+
+export interface FinancialsAnswer {
+  status: number;
+  /** The parsed JSON body of a 200 or 202, `undefined` when it did not parse or was not read. */
+  body: unknown;
+  /** The raw `Retry-After` header. */
+  retryAfter: string | null;
+  /** The route served its cached copy because the scanner failed (`x-financials-stale: 1`). */
+  stale: boolean;
+}
+
+const UNAVAILABLE_REASONS: ReadonlySet<string> = new Set<FinancialsUnavailableReason>([
+  'not-listed',
+  'unsupported-instrument',
+  'no-data',
+]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// The route validates the scanner's documents strictly; the client only checks what it branches on.
+const isReadyBody = (
+  body: Record<string, unknown>,
+): body is Record<string, unknown> & FinancialsReady =>
+  body.status === 'ready' &&
+  isRecord(body.sections) &&
+  (body.statementSource === null ||
+    body.statementSource === 'sec' ||
+    body.statementSource === 'tradingview');
+
+const readPendingBodyDelayMs = (body: unknown): number | null =>
+  isRecord(body) &&
+  typeof body.retryAfterMs === 'number' &&
+  Number.isFinite(body.retryAfterMs) &&
+  body.retryAfterMs >= 0
+    ? body.retryAfterMs
+    : null;
+
+const maxDelay = (left: number | null, right: number | null): number | null =>
+  left === null ? right : right === null ? left : Math.max(left, right);
+
+export const classifyFinancialsAnswer = (answer: FinancialsAnswer): FinancialsPollStep => {
+  const retryAfterMs = parseRetryAfterMs(answer.retryAfter);
+  switch (answer.status) {
+    case 200: {
+      const { body } = answer;
+      if (!isRecord(body)) return { kind: 'failed' };
+      if (isReadyBody(body)) {
+        const pending = isStatementsPending(body);
+        if (pending && answer.stale) {
+          // The route served its cached copy because the scanner failed, so no poll can finish
+          // the pending section: show the stored statements as they are, or fail with Retry.
+          return body.statementSource === null
+            ? { kind: 'failed' }
+            : { kind: 'ready', response: body, pending: false, poll: false };
+        }
+        return { kind: 'ready', response: body, pending, poll: pending };
+      }
+      if (
+        body.status === 'unavailable' &&
+        typeof body.reason === 'string' &&
+        UNAVAILABLE_REASONS.has(body.reason)
+      ) {
+        return { kind: 'unavailable', reason: body.reason as FinancialsUnavailableReason };
+      }
+      return { kind: 'failed' };
+    }
+    case 202:
+      // The body's `retryAfterMs` is the exact value; the header is it rounded up to seconds.
+      if (!isRecord(answer.body) || answer.body.status !== 'pending') return { kind: 'failed' };
+      return {
+        kind: 'pending',
+        retryAfterMs: maxDelay(retryAfterMs, readPendingBodyDelayMs(answer.body)),
+      };
+    case 401:
+      return { kind: 'unauthorized' };
+    case 429:
+      return { kind: 'rate-limited', retryAfterMs };
+    default:
+      return { kind: 'failed' };
+  }
+};
