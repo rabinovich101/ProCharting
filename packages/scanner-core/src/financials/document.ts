@@ -9,6 +9,18 @@
 
 export const FINANCIALS_SCHEMA_VERSION = 1;
 
+/**
+ * Additive content level of an SEC document. `FINANCIALS_SCHEMA_VERSION` marks breaking shape
+ * changes: readers reject other versions, every document rebuilds and the app cache key rotates. A
+ * content revision marks optional fields readers may use but must not require: an older document
+ * stays valid, and the worker downloads companyfacts again at its next refresh of a ready document
+ * below this revision. Absent means 1. TradingView documents need none: every claim refetches them.
+ */
+export const SEC_STATEMENTS_CONTENT_REVISION = 2;
+
+export const readContentRevision = (document: { contentRevision?: number }): number =>
+  document.contentRevision ?? 1;
+
 /** Which provider produced a document. One document per (entity, source). */
 export type FinancialsSource = 'sec-statements' | 'tradingview';
 
@@ -77,7 +89,25 @@ export interface SecStatementsDocument {
   statements: Record<StatementKind, StatementRow[]>;
   /** `dei:EntityCommonStockSharesOutstanding`, summed across classes per cover date. */
   sharesOutstanding: { end: string; value: number }[];
+  /** Absent below content revision 2. */
+  contentRevision?: number;
+  /**
+   * Rows the computed tabs read and no statement table renders. Built like statement rows (latest
+   * filed wins, split-adjusted with the splits the statement rows found, aligned to `periods`,
+   * never adding a period):
+   * - `common-shares-outstanding`: the balance-sheet count at each period end (Q4 = the FY
+   *   instant);
+   * - `dividends-per-share-declared`: FY and reported quarters (Q4 null; per-share rows are never
+   *   derived).
+   *
+   * Never part of `statements`, so an older app never renders them. All null for a multi-class
+   * issuer. Absent below content revision 2.
+   */
+  supplementaryRows?: Partial<Record<SecSupplementaryRowId, StatementRow>>;
 }
+
+/** Rows the computed tabs read and no statement table renders (`supplementaryRows`). */
+export type SecSupplementaryRowId = 'common-shares-outstanding' | 'dividends-per-share-declared';
 
 // ---------------------------------------------------------------------------------------------
 // TradingView history (keyed by symbol: per-share figures differ between BRK.A and BRK.B)

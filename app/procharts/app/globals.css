@@ -15008,6 +15008,18 @@ button.watchlist-advanced-row:hover {
 }
 /* @financials-statements-end */
 
+/* ---------- Financials: chart primitives (Phase 3) ---------- */
+
+/* @financials-charts-end */
+
+/* ---------- Financials: Statistics tab ---------- */
+
+/* @financials-statistics-end */
+
+/* ---------- Financials: Overview tab ---------- */
+
+/* @financials-overview-end */
+
 /* ---------- Financials: Metrics menu and workspace gating ---------- */
 
 /* The details header's Metrics button (financials-view.html § entry). The menu is the product's

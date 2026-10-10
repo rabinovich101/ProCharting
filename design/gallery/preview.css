@@ -6681,9 +6681,38 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-row:hover .pc-fin-define,
 .pc-fin-row.is-hover .pc-fin-define,
 .pc-fin-define:focus-visible, .pc-fin-define.is-focus { opacity: 1; }
-.pc-fin-define:hover, .pc-fin-define.is-hover { background: var(--fin-fill-hover); color: var(--fin-ink-muted); }
+/* Hover darkens the glyph and adds no fill, as TradingView does (219 → 112 light, 87 → 140 dark,
+   2026-10-10); the "Show definition" tooltip is the page's .pc-fin-tooltip. While its sheet is
+   open the button stays visible in the hover ink, so the reader can see which row it explains. */
+.pc-fin-define:hover, .pc-fin-define.is-hover { color: var(--fin-ink-muted); }
+.pc-fin-define[aria-expanded="true"], .pc-fin-define.is-open { color: var(--fin-ink-muted); opacity: 1; }
 /* Inset ring: the button sits 2px after the label, so an outset ring would cover its last glyph. */
 .pc-fin-define:focus-visible, .pc-fin-define.is-focus { box-shadow: inset 0 0 0 2px var(--focus-ring); outline: 0; }
+/* The definition sheet: TradingView opens its Help Center as a drawer on the right half of the
+   window, full height, with no scrim, so the table stays usable beside it. Ours keeps the
+   placement and drops what needs a knowledge base (search, breadcrumbs, subheads, Previous /
+   Next, the resize handle). Title 24/28 700 and text 16/24 as measured; content inset 40 like
+   the page. Another row's button swaps the content; close and Esc dismiss it. */
+.pc-fin-sheet {
+  background: var(--fin-bg);
+  bottom: 0;
+  box-shadow: 0 4px 16px var(--fin-rule-strong), 0 0 2px var(--fin-rule-strong);
+  overflow-y: auto;
+  padding: 66px 40px 40px;
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 50%;
+  z-index: 4;
+}
+.pc-fin-sheet-title {
+  font-size: var(--type-heading-md-size);
+  font-weight: var(--type-code-strong-weight);
+  line-height: 28px;
+  margin: 0 0 16px;
+}
+.pc-fin-sheet p { font-size: var(--type-body-lg-size); line-height: var(--type-body-strong-leading); margin: 0 0 12px; }
+.pc-fin-sheet-close { position: absolute; right: 15px; top: 15px; }
 
 /* ---------- dividend payout history (stock Dividends tab, fund Profile) ---------- */
 /* A record list on the statement-table grammar (50px header between two rules, 40px rows,

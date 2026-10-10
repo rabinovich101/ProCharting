@@ -108,11 +108,12 @@ export function useFinancialsDocument({
       }
       if (signal.aborted) return;
 
+      const stale = response.headers.get('x-financials-stale') === '1';
       const step = classifyFinancialsAnswer({
         status: response.status,
         body,
         retryAfter: response.headers.get('retry-after'),
-        stale: response.headers.get('x-financials-stale') === '1',
+        stale,
       });
       // One session re-read per 401: a long poll can outlive one access token.
       if (step.kind !== 'unauthorized') sessionReread = false;
@@ -124,6 +125,8 @@ export function useFinancialsDocument({
             response: step.response,
             pending: step.pending,
             stillPreparing,
+            isStale: stale,
+            isPolling: step.poll,
           });
           if (step.poll) scheduleNextPoll(null);
           return;
@@ -131,7 +134,7 @@ export function useFinancialsDocument({
           // A stored answer stays on screen if a later poll reports the symbol pending again.
           updateState((current) =>
             current.status === 'ready'
-              ? { ...current, pending: true, stillPreparing }
+              ? { ...current, pending: true, stillPreparing, isPolling: true }
               : { status: 'preparing', stillPreparing },
           );
           scheduleNextPoll(step.retryAfterMs);

@@ -18,7 +18,7 @@ import {
   layoutBarSlots,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
-import type { StatementChartSeries } from '@/features/financials/types';
+import type { ChartColumn, StatementChartSeries } from '@/features/financials/types';
 import { formatCompactFigure } from '@/lib/financial-number-format';
 
 /** Periods per page; the plot always holds seven column slots. */
@@ -33,12 +33,7 @@ const X_LABEL_ROW = 153.5;
 const AXIS_GAP = 16;
 const TOOLTIP_OFFSET = 4;
 
-export interface ChartColumn {
-  /** `FY2025`, `2025-Q3`. */
-  id: string;
-  /** The x label: "2025", "Q3 '25". */
-  label: string;
-}
+export type { ChartColumn };
 
 interface GroupedBarChartProps {
   /** The chart's accessible name before its period range: "Income statement, annual". */

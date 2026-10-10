@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import {
   FailedCard,
@@ -15,8 +15,12 @@ import {
   getFinancialsPanelElementId,
   getFinancialsTabElementId,
 } from '@/features/financials/components/financials-tabs';
+import { OverviewSkeleton } from '@/features/financials/components/overview-skeleton';
+import { OverviewTab } from '@/features/financials/components/overview-tab';
 import { StatementsSkeleton } from '@/features/financials/components/statements-skeleton';
 import { StatementsTab } from '@/features/financials/components/statements-tab';
+import { StatisticsSkeleton } from '@/features/financials/components/statistics-skeleton';
+import { StatisticsTab } from '@/features/financials/components/statistics-tab';
 import { useFinancialsDocument } from '@/features/financials/hooks/use-financials-document';
 import {
   DEFAULT_FINANCIALS_TAB,
@@ -64,7 +68,9 @@ function FinancialsViewComponent({
       : kind === 'profile'
         ? DEFAULT_PROFILE_TAB
         : DEFAULT_FINANCIALS_TAB;
-  const activeLabel = tabs.find((tab) => tab.id === activeTab)?.label ?? '';
+  const activeDefinition = tabs.find((tab) => tab.id === activeTab);
+  const activeLabel = activeDefinition?.label ?? '';
+  const isActiveBuilt = activeDefinition?.built ?? false;
 
   // A new symbol is a new page: start it at the top.
   useEffect(() => {
@@ -100,12 +106,14 @@ function FinancialsViewComponent({
           kind={kind}
           activeTab={activeTab}
           activeLabel={activeLabel}
+          isActiveBuilt={isActiveBuilt}
           state={state}
           displaySymbol={displaySymbol}
           isDepositaryReceipt={isDepositaryReceipt}
           onRetry={retry}
           onBack={onBack}
           onRequestSignIn={onRequestSignIn}
+          onTabSelect={handleTabSelect}
         />
       </div>
     </section>
@@ -119,49 +127,87 @@ interface FinancialsBodyProps {
   kind: MetricsEntry;
   activeTab: FinancialsTabId;
   activeLabel: string;
+  isActiveBuilt: boolean;
   state: FinancialsDocumentState;
   displaySymbol: string;
   isDepositaryReceipt: boolean;
   onRetry: () => void;
   onBack: () => void;
   onRequestSignIn: () => void;
+  onTabSelect: (tab: FinancialsTabId) => void;
 }
+
+/** The loading shape of a built tab. */
+const renderTabSkeleton = (tab: FinancialsTabId) => {
+  if (tab === 'overview') return <OverviewSkeleton />;
+  if (tab === 'statistics') return <StatisticsSkeleton />;
+  return <StatementsSkeleton />;
+};
 
 function FinancialsBody({
   kind,
   activeTab,
   activeLabel,
+  isActiveBuilt,
   state,
   displaySymbol,
   isDepositaryReceipt,
   onRetry,
   onBack,
   onRequestSignIn,
+  onTabSelect,
 }: FinancialsBodyProps) {
   if (kind === 'profile') return <TabUnavailable label={activeLabel} />;
   // A settled answer for the symbol, whatever the tab.
   if (state.status === 'unavailable') return <UnavailableFact />;
-  // Statements is the only tab Phase 2 builds.
-  if (activeTab !== 'statements') return <TabUnavailable label={activeLabel} />;
+  if (!isActiveBuilt) return <TabUnavailable label={activeLabel} />;
 
   switch (state.status) {
     case 'loading':
-      return <StatementsSkeleton />;
+      return renderTabSkeleton(activeTab);
     case 'preparing':
       return (
-        <PreparingStatements
+        <PreparingTab
           displaySymbol={displaySymbol}
           stillPreparing={state.stillPreparing}
           onRetry={onRetry}
+          skeleton={renderTabSkeleton(activeTab)}
         />
       );
     case 'ready':
+      // Overview and Statistics render what is stored and show their own loading per source.
+      if (activeTab === 'overview') {
+        return (
+          <OverviewTab
+            response={state.response}
+            isPolling={state.isPolling}
+            stillPreparing={state.stillPreparing}
+            isDepositaryReceipt={isDepositaryReceipt}
+            displaySymbol={displaySymbol}
+            onRetry={onRetry}
+            onTabSelect={onTabSelect}
+          />
+        );
+      }
+      if (activeTab === 'statistics') {
+        return (
+          <StatisticsTab
+            response={state.response}
+            isPolling={state.isPolling}
+            stillPreparing={state.stillPreparing}
+            isDepositaryReceipt={isDepositaryReceipt}
+            displaySymbol={displaySymbol}
+            onRetry={onRetry}
+          />
+        );
+      }
       if (state.pending) {
         return (
-          <PreparingStatements
+          <PreparingTab
             displaySymbol={displaySymbol}
             stillPreparing={state.stillPreparing}
             onRetry={onRetry}
+            skeleton={<StatementsSkeleton />}
           />
         );
       }
@@ -181,14 +227,16 @@ function FinancialsBody({
   }
 }
 
-interface PreparingStatementsProps {
+interface PreparingTabProps {
   displaySymbol: string;
   stillPreparing: boolean;
   onRetry: () => void;
+  /** The active tab's content-shaped skeleton. */
+  skeleton: ReactNode;
 }
 
-/** Preparing: the status line over the content-shaped skeleton. */
-function PreparingStatements({ displaySymbol, stillPreparing, onRetry }: PreparingStatementsProps) {
+/** Preparing: the status line over the active tab's content-shaped skeleton. */
+function PreparingTab({ displaySymbol, stillPreparing, onRetry, skeleton }: PreparingTabProps) {
   return (
     <>
       <div className="fin-status">
@@ -198,7 +246,7 @@ function PreparingStatements({ displaySymbol, stillPreparing, onRetry }: Prepari
           onRetry={onRetry}
         />
       </div>
-      <StatementsSkeleton />
+      {skeleton}
     </>
   );
 }
