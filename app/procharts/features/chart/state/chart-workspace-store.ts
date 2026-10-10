@@ -33,6 +33,12 @@ export type WidgetbarPageId =
   | 'notifications'
   | 'products';
 
+/**
+ * What fills the analysis area (chart stage columns 1-2): the chart, or the Financials view
+ * the details header's Metrics menu opens over it. The panes stay mounted either way.
+ */
+export type WorkspaceViewId = 'chart' | 'financials';
+
 export type StateUpdate<T> = T | ((current: T) => T);
 
 export interface ChartWorkspaceState {
@@ -40,6 +46,7 @@ export interface ChartWorkspaceState {
   chartStyle: ChartStyle;
   cursorTool: CursorToolId;
   widgetbarPage: WidgetbarPageId | null;
+  workspaceView: WorkspaceViewId;
 }
 
 interface ChartWorkspaceActions {
@@ -47,6 +54,7 @@ interface ChartWorkspaceActions {
   setChartStyle: (update: StateUpdate<ChartStyle>) => void;
   setCursorTool: (update: StateUpdate<CursorToolId>) => void;
   setWidgetbarPage: (update: StateUpdate<WidgetbarPageId | null>) => void;
+  setWorkspaceView: (update: StateUpdate<WorkspaceViewId>) => void;
 }
 
 export type ChartWorkspaceStore = ChartWorkspaceState & ChartWorkspaceActions;
@@ -56,6 +64,7 @@ export const INITIAL_CHART_WORKSPACE_STATE: ChartWorkspaceState = {
   chartStyle: 'candles',
   cursorTool: 'cross',
   widgetbarPage: 'watchlist',
+  workspaceView: 'chart',
 };
 
 const resolveStateUpdate = <T>(current: T, update: StateUpdate<T>) =>
@@ -79,6 +88,10 @@ export const createChartWorkspaceStore = () =>
     setWidgetbarPage: (update) =>
       set((state) => ({
         widgetbarPage: resolveStateUpdate(state.widgetbarPage, update),
+      })),
+    setWorkspaceView: (update) =>
+      set((state) => ({
+        workspaceView: resolveStateUpdate(state.workspaceView, update),
       })),
   }));
 

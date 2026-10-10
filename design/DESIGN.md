@@ -3683,7 +3683,10 @@ fill: track < hover < thumb.
 - Breakpoints by analysis-area width:
   - ≤1150: header padding 20 and content padding 0.
   - ≤950: one card column and two facts per row.
-  - ≤750: Segments goes into a `•••` overflow pill.
+  - ≤750: Segments goes into a `•••` overflow pill. Below that, any pill that no longer fits
+    joins it whole; a pill is never clipped. The `•••` pill opens a `menu` of the hidden tabs, 6px
+    below it, with the open tab committed; the pill itself is committed while it holds the open
+    tab.
   - ≤450: one fact per row.
   - Below about 1000px of window: Back to chart becomes icon-only.
 

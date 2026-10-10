@@ -91,6 +91,16 @@ export interface AssetDetails {
   currency: string;
   fields: Partial<Record<AssetDetailFieldKey, number | string | null>>;
   /**
+   * TradingView's `type` (`stock`, `fund`, `dr`, `structured`, ...) and `typespecs` (`etf`,
+   * `closedend`, `etn`, ...) from the symbol directory row, stocks venue only.
+   *
+   * The details header's Metrics menu reads it: Financials for a stock or a depositary receipt,
+   * Profile for an ETF or a mutual fund. Absent when the row is missing, untyped (`typespecs` never
+   * written) or the lookup failed -- the menu then offers Financials and the financials route decides.
+   * `typespecs: []` is a real answer (a depositary receipt), never a stand-in for "unknown".
+   */
+  instrument?: { type: string; typespecs: string[] };
+  /**
    * Performance / Returns tiles, stocks venue only.
    *
    * Its own field for the same reason as `classification`: everything in `fields` renders as a

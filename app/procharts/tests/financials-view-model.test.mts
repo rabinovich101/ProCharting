@@ -1,0 +1,596 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import {
+  buildStatementTableModel,
+  listDisplayedRows,
+  listPeriodModes,
+  listStatementKinds,
+  findTradingViewYearShift,
+} from '../features/financials/lib/statement-view-model.ts';
+import {
+  buildBarPath,
+  buildValueScale,
+  formatScaleTick,
+  layoutBarSlots,
+  roundStepUp,
+} from '../features/financials/lib/scale.ts';
+import { computeYoy, findPriorYearIndexes } from '../features/financials/lib/yoy.ts';
+import type {
+  FinancialsPeriodMode,
+  StatementKind,
+  StatementTableModel,
+  StatementTableRow,
+} from '../features/financials/types.ts';
+import type { FinancialsReady } from '../types/financials.ts';
+
+// Fixtures are FinancialsReady answers built by tests/fixtures/financials/build-financials-fixtures.mts
+// from Phase 1's real normalizers over the scanner's captured SEC and TradingView bodies
+// (2026-10-09). The SEC captures are trimmed to FY2024–FY2025 and 2024-Q3 onward, so the gallery's
+// 2015–2023 columns are not in them; the YoY rules those years illustrate are tested on the
+// TradingView history (which runs from 2010) or on plain numbers.
+
+const loadResponse = (name: string): FinancialsReady =>
+  JSON.parse(
+    readFileSync(new URL(`./fixtures/financials/${name}-ready.json`, import.meta.url), 'utf8'),
+  ) as FinancialsReady;
+
+const aaoi = loadResponse('aaoi');
+const brk = loadResponse('brk-b');
+const tsm = loadResponse('tsm');
+
+const buildModel = (
+  response: FinancialsReady,
+  statement: StatementKind,
+  period: FinancialsPeriodMode,
+  isDepositaryReceipt = false,
+): StatementTableModel =>
+  buildStatementTableModel({ response, statement, period, isDepositaryReceipt });
+
+const findRow = (model: StatementTableModel, id: string): StatementTableRow => {
+  const row = model.rows.find((candidate) => candidate.id === id);
+  assert.ok(row, `no visible row ${id}`);
+  return row;
+};
+
+// Figures carry U+202F before the magnitude ("455.71 M"); the expectations below spell it as a
+// plain space for legibility, and one assertion pins the real character.
+const legible = (text: string) => text.replaceAll('\u202f', ' ');
+const cellTexts = (row: StatementTableRow) => row.cells.map((cell) => legible(cell.text));
+const yoyTexts = (row: StatementTableRow) => row.cells.map((cell) => cell.yoy?.text ?? null);
+
+test('AAOI annual income: SEC periods, filing links and the gallery figures', () => {
+  const model = buildModel(aaoi, 'income', 'annual');
+  assert.equal(model.source, 'sec');
+  assert.equal(model.currency, 'USD');
+  assert.deepEqual(model.statements, ['income', 'balance', 'cash-flow']);
+  assert.deepEqual(
+    model.columns.map(({ id, kind, label, dateLabel }) => ({ id, kind, label, dateLabel })),
+    [
+      { id: 'FY2024', kind: 'period', label: '2024', dateLabel: 'Dec 2024' },
+      { id: 'FY2025', kind: 'period', label: '2025', dateLabel: 'Dec 2025' },
+      { id: 'ttm', kind: 'ttm', label: 'TTM', dateLabel: null },
+    ],
+  );
+  // The FY2025 10-K, accession 0001437749-26-005875, under CIK 1158114 without its zero padding.
+  assert.equal(
+    model.columns[1].filingUrl,
+    'https://www.sec.gov/Archives/edgar/data/1158114/000143774926005875/0001437749-26-005875-index.htm',
+  );
+  assert.equal(model.columns[2].filingUrl, null);
+  assert.equal(model.unitNote, null);
+
+  const revenue = findRow(model, 'total-revenue');
+  assert.equal(revenue.cells[1].text, '455.71\u202fM');
+  assert.deepEqual(cellTexts(revenue), ['249.37 M', '455.71 M', '595.97 M']);
+  // FY2024 is the oldest column here, so it has no prior year; the TTM cell never has a YoY.
+  assert.deepEqual(yoyTexts(revenue), ['—', '+82.75%', null]);
+  assert.equal(revenue.cells[1].yoy?.tone, 'up');
+  assert.equal(revenue.cells[0].yoy?.tone, 'flat');
+  assert.deepEqual(yoyTexts(findRow(model, 'net-income')), ['—', '+79.53%', null]);
+  assert.deepEqual(cellTexts(findRow(model, 'pretax-income')), [
+    '−186.73 M',
+    '−46.70 M',
+    '−63.16 M',
+  ]);
+  // The gallery prints TradingView's figures; the table prints SEC's. Gross profit FY2025 is
+  // 136.91 M in the 10-K against TradingView's 136.51 M (and cost of goods sold −318.80 M
+  // against −319.20 M), so its YoY is +121.54% here and +122.33% in the gallery.
+  assert.deepEqual(cellTexts(findRow(model, 'gross-profit')), ['61.80 M', '136.91 M', '172.33 M']);
+  // EPS is reported to the cent (−4.50, −0.64), so the YoY is +85.78% against TradingView's
+  // +85.87% from unrounded EPS.
+  assert.deepEqual(yoyTexts(findRow(model, 'earnings-per-share-basic')), ['—', '+85.78%', null]);
+  assert.deepEqual(cellTexts(findRow(model, 'earnings-per-share-basic')), ['−4.50', '−0.64', '—']);
+  // A cost row has no YoY line; a small figure keeps two decimals.
+  assert.equal(findRow(model, 'cost-of-goods-sold').hasYoy, false);
+  assert.deepEqual(cellTexts(findRow(model, 'taxes')), ['−2.00 K', '8.48 M', '6.14 M']);
+});
+
+test('rows with no value in the period mode are hidden; null is never printed as 0.00', () => {
+  const model = buildModel(aaoi, 'income', 'annual');
+  const ids = new Set(model.rows.map((row) => row.id));
+  for (const id of [
+    'equity-in-earnings',
+    'non-controlling-interest',
+    'after-tax-other-income',
+    'discontinued-operations',
+    'dilution-adjustment',
+    'preferred-dividends',
+  ]) {
+    assert.equal(ids.has(id), false, `${id} has no AAOI value and must be hidden`);
+  }
+  // A reported zero is a figure and stays.
+  assert.deepEqual(cellTexts(findRow(model, 'other-operating-expenses')), ['0.00', '0.00', '0.00']);
+});
+
+test('nesting: depth from the parent chain, chevrons only for visible children', () => {
+  const model = buildModel(aaoi, 'income', 'annual');
+  const cogs = findRow(model, 'cost-of-goods-sold');
+  assert.equal(cogs.depth, 0);
+  assert.equal(cogs.hasChildren, true);
+  const depreciation = findRow(model, 'cost-of-goods-sold-depreciation-amortization');
+  assert.equal(depreciation.parentId, 'cost-of-goods-sold');
+  assert.equal(depreciation.depth, 1);
+  // The document has no tax breakdown rows, so Taxes has no chevron in either mode.
+  assert.equal(findRow(model, 'taxes').hasChildren, false);
+
+  const balance = buildModel(aaoi, 'balance', 'annual');
+  assert.equal(findRow(balance, 'cash-and-short-term-investments').depth, 2);
+
+  // Children with no value do not earn their parent a chevron.
+  const withoutBreakdown = structuredClone(aaoi);
+  for (const row of withoutBreakdown.statements!.statements.income) {
+    if (row.parentId === 'non-operating-income') {
+      row.annual = row.annual.map(() => null);
+    }
+  }
+  const trimmed = buildModel(withoutBreakdown, 'income', 'annual');
+  assert.equal(findRow(trimmed, 'non-operating-income').hasChildren, false);
+  assert.equal(
+    trimmed.rows.some((row) => row.parentId === 'non-operating-income'),
+    false,
+  );
+
+  // A child whose parent has no value hangs from the nearest visible ancestor instead.
+  const orphaned = structuredClone(aaoi);
+  const totalCurrentAssets = orphaned.statements!.statements.balance.find(
+    (row) => row.id === 'total-current-assets',
+  )!;
+  totalCurrentAssets.annual = totalCurrentAssets.annual.map(() => null);
+  const reparented = buildModel(orphaned, 'balance', 'annual');
+  const cash = findRow(reparented, 'cash-and-short-term-investments');
+  assert.equal(cash.parentId, 'total-assets');
+  assert.equal(cash.depth, 1);
+});
+
+test('TTM: income and cash flow have it, the balance sheet does not', () => {
+  const lastId = (model: StatementTableModel) => model.columns.at(-1)?.id;
+  assert.equal(lastId(buildModel(aaoi, 'income', 'annual')), 'ttm');
+  assert.equal(lastId(buildModel(aaoi, 'cash-flow', 'annual')), 'ttm');
+  assert.equal(lastId(buildModel(aaoi, 'income', 'quarterly')), 'ttm');
+  const balance = buildModel(aaoi, 'balance', 'annual');
+  assert.equal(lastId(balance), 'FY2025');
+  assert.deepEqual(cellTexts(findRow(balance, 'total-assets')), ['547.03 M', '1.17 B']);
+  assert.deepEqual(yoyTexts(findRow(balance, 'total-assets')), ['—', '+113.59%']);
+});
+
+test('chart series: fixed series colour per row, dropped with their hidden row', () => {
+  const income = buildModel(aaoi, 'income', 'annual');
+  assert.deepEqual(
+    income.chartSeries.map(({ rowId, colorVar }) => [rowId, colorVar]),
+    [
+      ['total-revenue', '--viz-series-1'],
+      ['gross-profit', '--viz-series-2'],
+      ['operating-income', '--viz-series-3'],
+      ['pretax-income', '--viz-series-4'],
+      ['net-income', '--viz-series-5'],
+    ],
+  );
+  assert.deepEqual(income.chartColumns, ['FY2024', 'FY2025']);
+  assert.deepEqual(income.chartSeries[0].values, [249365000, 455715000]);
+  assert.equal(findRow(income, 'net-income').chartSeries, 4);
+  assert.equal(findRow(income, 'ebitda').chartSeries, null);
+
+  const balance = buildModel(aaoi, 'balance', 'annual');
+  assert.deepEqual(
+    balance.chartSeries.map(({ rowId }) => rowId),
+    ['total-assets', 'total-liabilities'],
+  );
+  assert.equal(findRow(balance, 'total-equity').hasYoy, true);
+  assert.equal(findRow(balance, 'total-equity').chartSeries, null);
+
+  const withoutGrossProfit = structuredClone(aaoi);
+  const grossProfit = withoutGrossProfit.statements!.statements.income.find(
+    (row) => row.id === 'gross-profit',
+  )!;
+  grossProfit.annual = grossProfit.annual.map(() => null);
+  const trimmed = buildModel(withoutGrossProfit, 'income', 'annual');
+  assert.deepEqual(
+    trimmed.chartSeries.map(({ rowId, colorVar }) => [rowId, colorVar]),
+    [
+      ['total-revenue', '--viz-series-1'],
+      ['operating-income', '--viz-series-3'],
+      ['pretax-income', '--viz-series-4'],
+      ['net-income', '--viz-series-5'],
+    ],
+  );
+  assert.equal(findRow(trimmed, 'operating-income').chartSeries, 1);
+});
+
+test('before-charted is computed on the rows on screen, after hiding and collapsing', () => {
+  const model = buildModel(aaoi, 'income', 'annual');
+  const beforeCharted = (expanded: string[]) =>
+    listDisplayedRows(model.rows, new Set(expanded))
+      .filter((entry) => entry.isBeforeCharted)
+      .map((entry) => entry.row.id);
+  // Discontinued operations is hidden, so the row over Net income is the one above it.
+  assert.deepEqual(beforeCharted([]), [
+    'cost-of-goods-sold',
+    'operating-expenses',
+    'non-operating-income',
+    'net-income-before-discontinued-operations',
+  ]);
+  const expanded = listDisplayedRows(model.rows, new Set(['cost-of-goods-sold']));
+  assert.deepEqual(beforeCharted(['cost-of-goods-sold']).slice(0, 2), [
+    'other-cost-of-goods-sold',
+    'operating-expenses',
+  ]);
+  assert.equal(expanded.find((entry) => entry.row.id === 'cost-of-goods-sold')?.isExpanded, true);
+  // Collapsed parents hide their children; an expanded child under a collapsed parent stays hidden.
+  const collapsedIds = listDisplayedRows(model.rows, new Set()).map((entry) => entry.row.id);
+  assert.equal(collapsedIds.includes('other-cost-of-goods-sold'), false);
+  const balance = buildModel(aaoi, 'balance', 'annual');
+  const onlyChild = listDisplayedRows(balance.rows, new Set(['total-current-assets'])).map(
+    (entry) => entry.row.id,
+  );
+  assert.equal(onlyChild.includes('total-current-assets'), false);
+});
+
+test('quarterly: "Q3 \'25" labels and YoY against the same fiscal quarter a year earlier', () => {
+  const model = buildModel(aaoi, 'income', 'quarterly');
+  assert.deepEqual(
+    model.columns.map((column) => column.label),
+    ["Q3 '24", "Q4 '24", "Q1 '25", "Q2 '25", "Q3 '25", "Q4 '25", "Q1 '26", "Q2 '26", 'TTM'],
+  );
+  assert.equal(model.columns[4].dateLabel, 'Sep 2025');
+  const revenue = findRow(model, 'total-revenue');
+  // TradingView's quarterly frame prints +82.08% for Q3 '25 and +86.42% for Q2 '26.
+  assert.deepEqual(yoyTexts(revenue).slice(4), ['+82.08%', '+33.91%', '+51.36%', '+86.42%', null]);
+  assert.deepEqual(yoyTexts(revenue).slice(0, 4), ['—', '—', '—', '—']);
+
+  // A missing quarter: index − 4 would compare Q1 '26 with Q4 '24. The fiscal key finds no Q1 '25
+  // and prints "—", and Q2 '26 still compares with Q2 '25.
+  const withGap = structuredClone(aaoi);
+  const statements = withGap.statements!;
+  const gapIndex = statements.periods.quarterly.findIndex((entry) => entry.id === '2025-Q1');
+  statements.periods.quarterly.splice(gapIndex, 1);
+  for (const row of statements.statements.income) {
+    row.quarterly.splice(gapIndex, 1);
+    row.quarterlyDerivation.splice(gapIndex, 1);
+  }
+  const gapped = findRow(buildModel(withGap, 'income', 'quarterly'), 'total-revenue');
+  assert.deepEqual(yoyTexts(gapped), ['—', '—', '—', '+82.08%', '+33.91%', '—', '+86.42%', null]);
+});
+
+test('YoY rules: negative to positive, zero base, unsigned 0.00%, positive to negative', () => {
+  assert.deepEqual(computeYoy(5, -3), { text: '—', tone: 'flat' });
+  assert.deepEqual(computeYoy(5, 0), { text: '—', tone: 'flat' });
+  assert.deepEqual(computeYoy(null, 5), { text: '—', tone: 'flat' });
+  assert.deepEqual(computeYoy(5, null), { text: '—', tone: 'flat' });
+  assert.deepEqual(computeYoy(-9.78, 84.53), { text: '−111.57%', tone: 'down' });
+  assert.deepEqual(computeYoy(-56.04, -66.4), { text: '+15.60%', tone: 'up' });
+
+  // The gallery's long-history figures, from AAOI's TradingView history (2010 onward):
+  // net income 2018 −2.146 M → 2019 −66.049 M, total assets 466.840 M → 466.825 M.
+  const history = aaoi.tradingview!;
+  const yearIndex = (year: number) => history.annualPeriods.indexOf(year);
+  const netIncome = history.annual['net-income']!;
+  assert.deepEqual(computeYoy(netIncome[yearIndex(2019)], netIncome[yearIndex(2018)]), {
+    text: '−2,977.77%',
+    tone: 'down',
+  });
+  const totalAssets = history.annual['total-assets']!;
+  assert.deepEqual(computeYoy(totalAssets[yearIndex(2019)], totalAssets[yearIndex(2018)]), {
+    text: '0.00%',
+    tone: 'flat',
+  });
+  // Cash flow 2016: from operating −15.21 M to +57.10 M prints "—".
+  assert.deepEqual(computeYoy(57.1e6, -15.21e6), { text: '—', tone: 'flat' });
+
+  assert.deepEqual(
+    findPriorYearIndexes([
+      { fiscalYear: 2024, fiscalPeriod: 'Q3' },
+      { fiscalYear: 2025, fiscalPeriod: 'Q2' },
+      { fiscalYear: 2025, fiscalPeriod: 'Q3' },
+      null,
+    ]),
+    [null, null, 0, null],
+  );
+});
+
+test('multi-class issuer: per-share rows from TradingView, joined by fiscal year, badged', () => {
+  const model = buildModel(brk, 'income', 'annual');
+  assert.equal(model.source, 'sec');
+  assert.deepEqual(
+    model.columns.map((column) => column.id),
+    ['FY2024', 'FY2025', 'ttm'],
+  );
+  const basic = findRow(model, 'earnings-per-share-basic');
+  const diluted = findRow(model, 'earnings-per-share-diluted');
+  // TradingView's BRK.B history starts in 2006: a positional join would print 2006's 4.76.
+  assert.deepEqual(cellTexts(basic), ['41.27', '31.04', '39.77']);
+  assert.deepEqual(cellTexts(diluted), ['41.27', '31.04', '—']);
+  assert.deepEqual(yoyTexts(basic), ['—', '−24.78%', null]);
+  assert.equal(basic.badgeSource, 'tradingview');
+  assert.equal(diluted.badgeSource, 'tradingview');
+  const netIncome = findRow(model, 'net-income');
+  assert.equal(netIncome.badgeSource, null);
+  assert.deepEqual(cellTexts(netIncome), ['89.00 B', '66.97 B', '85.77 B']);
+  // The SEC document leaves the class-specific share counts empty, so they stay hidden.
+  const ids = model.rows.map((row) => row.id);
+  assert.equal(ids.includes('average-basic-shares-outstanding'), false);
+  assert.equal(ids.includes('diluted-shares-outstanding'), false);
+
+  // Quarterly: diluted EPS joins by the "2025-Q3" label; TradingView publishes no quarterly basic
+  // EPS, so that row has no value in any quarter and is hidden.
+  const quarterly = buildModel(brk, 'income', 'quarterly');
+  assert.equal(
+    quarterly.rows.some((row) => row.id === 'earnings-per-share-basic'),
+    false,
+  );
+  const quarterlyDiluted = findRow(quarterly, 'earnings-per-share-diluted');
+  assert.equal(quarterly.columns[9].id, '2026-Q2');
+  assert.equal(quarterlyDiluted.cells[9].text, '11.91');
+  assert.equal(quarterlyDiluted.cells[0].text, '5.88');
+  assert.equal(quarterlyDiluted.badgeSource, 'tradingview');
+
+  // The same rows of a single-class filer are SEC's and carry no badge.
+  assert.equal(
+    findRow(buildModel(aaoi, 'income', 'annual'), 'earnings-per-share-basic').badgeSource,
+    null,
+  );
+});
+
+test('TradingView-sourced ADR: nine headline rows, static periods, the per-ADR note', () => {
+  assert.deepEqual(listStatementKinds(tsm), ['income']);
+  assert.deepEqual(listStatementKinds(aaoi), ['income', 'balance', 'cash-flow']);
+  const model = buildModel(tsm, 'income', 'annual', true);
+  assert.equal(model.source, 'tradingview');
+  assert.deepEqual(model.statements, ['income']);
+  assert.equal(model.unitNote, 'USD · per ADR');
+  assert.deepEqual(model.chartSeries, []);
+  assert.deepEqual(
+    model.rows.map((row) => [row.id, row.label, row.hasYoy]),
+    [
+      ['total-revenue', 'Total revenue', true],
+      ['gross-profit', 'Gross profit', true],
+      ['net-income', 'Net income', true],
+      ['ebitda', 'EBITDA', true],
+      ['eps-diluted', 'Diluted earnings per share (diluted EPS)', true],
+      ['free-cash-flow', 'Free cash flow', true],
+      ['capital-expenditures', 'Capital expenditures', false],
+      ['total-assets', 'Total assets', true],
+      ['total-debt', 'Total debt', false],
+    ],
+  );
+  assert.ok(
+    model.rows.every((row) => row.depth === 0 && !row.hasChildren && row.badgeSource === null),
+  );
+  const periodColumns = model.columns.filter((column) => column.kind === 'period');
+  assert.equal(periodColumns.at(-1)?.label, '2025');
+  assert.ok(
+    model.columns.every((column) => column.dateLabel === null && column.filingUrl === null),
+  );
+  assert.equal(model.columns.at(-1)?.id, 'ttm');
+
+  const ttm = (id: string) => {
+    const cell = findRow(model, id).cells.at(-1);
+    return cell && { ...cell, text: legible(cell.text) };
+  };
+  // TTM from TradingView's scalars where one exists; balance rows and the rest print "—".
+  assert.equal(ttm('total-revenue')?.text, '142.82 B');
+  assert.equal(ttm('net-income')?.text, '71.86 B');
+  assert.equal(ttm('eps-diluted')?.text, '—');
+  assert.equal(ttm('ebitda')?.text, '—');
+  assert.equal(ttm('total-assets')?.text, '—');
+  assert.equal(ttm('total-debt')?.text, '—');
+  assert.equal(ttm('total-revenue')?.yoy, null);
+  // CapEx is an outflow.
+  assert.equal(
+    legible(findRow(model, 'capital-expenditures').cells.at(-2)?.text ?? ''),
+    '−41.16 B',
+  );
+  assert.deepEqual(findRow(model, 'eps-diluted').cells.at(-2)?.yoy, {
+    text: '+50.89%',
+    tone: 'up',
+  });
+
+  // One table whatever the statement asked for; no note when the listing is not a receipt.
+  assert.deepEqual(buildModel(tsm, 'balance', 'annual', true).rows, model.rows);
+  assert.equal(buildModel(tsm, 'income', 'annual', false).unitNote, null);
+
+  const quarterly = buildModel(tsm, 'income', 'quarterly', true);
+  assert.deepEqual(
+    quarterly.columns.slice(-3).map((column) => [column.id, column.label]),
+    [
+      ['2026-Q1', "Q1 '26"],
+      ['2026-Q2', "Q2 '26"],
+      ['ttm', 'TTM'],
+    ],
+  );
+  const revenue = findRow(quarterly, 'total-revenue');
+  const q2Index = quarterly.columns.findIndex((column) => column.id === '2026-Q2');
+  const priorIndex = quarterly.columns.findIndex((column) => column.id === '2025-Q2');
+  const expected = computeYoy(revenue.cells[q2Index].value, revenue.cells[priorIndex].value);
+  assert.deepEqual(revenue.cells[q2Index].yoy, expected);
+  assert.notEqual(expected.text, '—');
+});
+
+test('value axis: the four statement specimens, from the real AAOI chart series', () => {
+  const ticksOf = (statement: StatementKind, period: FinancialsPeriodMode) => {
+    const model = buildModel(aaoi, statement, period);
+    return buildValueScale(model.chartSeries.flatMap((series) => series.values)).ticks.map((tick) =>
+      legible(formatScaleTick(tick)),
+    );
+  };
+  // income 455.71 M / −186.73 M; quarterly 191.92 M / −119.69 M; total assets 1.17 B;
+  // financing 527.94 M against investing −210.60 M. The same extremes as the gallery's pages.
+  assert.deepEqual(ticksOf('income', 'annual'), [
+    '600.00 M',
+    '400.00 M',
+    '200.00 M',
+    '0.00',
+    '−200.00 M',
+  ]);
+  assert.deepEqual(ticksOf('income', 'quarterly'), [
+    '200.00 M',
+    '100.00 M',
+    '0.00',
+    '−100.00 M',
+    '−200.00 M',
+  ]);
+  assert.deepEqual(ticksOf('balance', 'annual'), [
+    '1.20 B',
+    '900.00 M',
+    '600.00 M',
+    '300.00 M',
+    '0.00',
+  ]);
+  assert.deepEqual(ticksOf('cash-flow', 'annual'), [
+    '660.00 M',
+    '440.00 M',
+    '220.00 M',
+    '0.00',
+    '−220.00 M',
+  ]);
+});
+
+test('value axis edge cases and step rounding', () => {
+  assert.equal(roundStepUp(186.73), 200);
+  assert.equal(roundStepUp(95.96), 100);
+  assert.equal(roundStepUp(292.1), 300);
+  assert.equal(roundStepUp(210.6), 220);
+  assert.equal(roundStepUp(113.9), 120);
+  assert.equal(roundStepUp(0.2575), 0.26);
+  // 30 over four bands is 7.5, which rounds to the whole 8.
+  const negative = buildValueScale([-30, -10, null]);
+  assert.deepEqual(negative.ticks, [0, -8, -16, -24, -32]);
+  assert.equal(negative.zeroIndex, 0);
+  const empty = buildValueScale([null, undefined]);
+  assert.deepEqual(empty.ticks, [4, 3, 2, 1, 0]);
+  assert.equal(empty.zeroIndex, 4);
+  assert.ok(Object.is(buildValueScale([5, -5]).ticks[2], 0));
+});
+
+test('bar slots: one formula for the 5-, 3- and 2-series specimens', () => {
+  const rounded = (slots: { x: number; width: number }[]) =>
+    slots.map(({ x, width }) => [Number(x.toFixed(2)), Number(width.toFixed(2))]);
+  // Income: plot 1336.9, 7 columns. Bars at +26.00, +54.60 … 24.60 wide.
+  assert.deepEqual(rounded(layoutBarSlots(1336.9 / 7, 5)), [
+    [26, 24.6],
+    [54.6, 24.6],
+    [83.19, 24.6],
+    [111.79, 24.6],
+    [140.39, 24.6],
+  ]);
+  // Cash flow: same plot, 43.66 bars at +26.00, +73.66, +121.32.
+  assert.deepEqual(rounded(layoutBarSlots(1336.9 / 7, 3)), [
+    [26, 43.66],
+    [73.66, 43.66],
+    [121.32, 43.66],
+  ]);
+  // Balance: plot 1344, 66 bars centred in 72 slots at +27 and +99.
+  assert.deepEqual(rounded(layoutBarSlots(1344 / 7, 2)), [
+    [27, 66],
+    [99, 66],
+  ]);
+  // Wide columns: bars stop at 80, abut and centre.
+  assert.deepEqual(rounded(layoutBarSlots(400, 2)), [
+    [120, 80],
+    [200, 80],
+  ]);
+});
+
+test('bar outlines: the gallery paths, from the zero rule with 2px far corners', () => {
+  const numbersOf = (path: string | null) =>
+    (path ?? '').match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+  const assertSamePath = (actual: string | null, expected: string) => {
+    const actualNumbers = numbersOf(actual);
+    const expectedNumbers = numbersOf(expected);
+    assert.equal(actualNumbers.length, expectedNumbers.length, `${actual} vs ${expected}`);
+    actualNumbers.forEach((value, index) =>
+      assert.ok(Math.abs(value - expectedNumbers[index]) <= 0.011, `${actual} vs ${expected}`),
+    );
+  };
+  // Income, annual: plot 1336.9, zero on the 4th rule (105), 200 M per 32.5px band; 2025 is the
+  // 7th column. Revenue 455.715 M and pretax income −46.70 M from the AAOI 10-K.
+  const pitch = 1336.9 / 7;
+  const slots = layoutBarSlots(pitch, 5);
+  const toY = (value: number) => 105 - (value * 32.5) / 200e6;
+  assertSamePath(
+    buildBarPath(6 * pitch + slots[0].x, slots[0].width, 105, toY(455715000)),
+    'M1171.91 104.50V32.95Q1171.91 30.95 1173.91 30.95H1194.51Q1196.51 30.95 1196.51 32.95V104.50Z',
+  );
+  assertSamePath(
+    buildBarPath(6 * pitch + slots[3].x, slots[3].width, 105, toY(-46704000)),
+    'M1257.71 105.50V110.59Q1257.71 112.59 1259.71 112.59H1280.30Q1282.30 112.59 1282.30 110.59V105.50Z',
+  );
+  // Quarterly Q4 '24 operating income −6.47 M on a 100 M step: a 1.6px bar rounds by 1.6.
+  assertSamePath(
+    buildBarPath(slots[2].x, slots[2].width, 72.5, 72.5 + (6.47e6 * 32.5) / 100e6),
+    'M83.19 73.00V73.00Q83.19 74.60 84.80 74.60H106.19Q107.79 74.60 107.79 73.00V73.00Z',
+  );
+  // Cash flow 2019 operating −1.75 M on a 220 M step is 0.26px: inside the zero rule's gap.
+  assert.equal(buildBarPath(26, 43.66, 105, 105 + (1.75e6 * 32.5) / 220e6), null);
+  assert.equal(buildBarPath(26, 43.66, 105, 105), null);
+});
+
+test('period modes: a filer with quarters and no fiscal year yet has Quarterly only', () => {
+  assert.deepEqual(listPeriodModes(aaoi), ['annual', 'quarterly']);
+  assert.deepEqual(listPeriodModes(tsm), ['annual', 'quarterly']);
+  const quartersOnly = structuredClone(aaoi);
+  const statements = quartersOnly.statements!;
+  statements.periods.annual = [];
+  for (const kind of ['income', 'balance', 'cash-flow'] as const) {
+    for (const row of statements.statements[kind]) row.annual = [];
+  }
+  assert.deepEqual(listPeriodModes(quartersOnly), ['quarterly']);
+  // Annual would be an empty table: every row has no value there.
+  assert.deepEqual(buildModel(quartersOnly, 'income', 'annual').rows, []);
+  assert.ok(buildModel(quartersOnly, 'income', 'quarterly').rows.length > 0);
+});
+
+test("a multi-class issuer's TradingView rows join SEC periods across TradingView's fiscal-year labels", () => {
+  // TradingView labels a fiscal year ending January-May as the previous calendar year; SEC labels
+  // it by the year it ends in (less 7 days). Stored documents, 2026-10-10: NVDA's year to
+  // 2026-01-25 is SEC FY2026 and TradingView 2025, both with revenue 215.938B.
+  const withYearEnd = (end: string, fiscalYear: number) => {
+    const document = structuredClone(loadResponse('brk-b').statements!);
+    const last = document.periods.annual.at(-1)!;
+    document.periods.annual = [{ ...last, id: `FY${fiscalYear}`, fiscalYear, end }];
+    return document;
+  };
+  assert.equal(findTradingViewYearShift(withYearEnd('2026-01-25', 2026)), 1); // NVDA
+  assert.equal(findTradingViewYearShift(withYearEnd('2026-04-30', 2026)), 1); // BF.B
+  assert.equal(findTradingViewYearShift(withYearEnd('2025-09-27', 2025)), 0); // AAPL
+  assert.equal(findTradingViewYearShift(withYearEnd('2025-12-31', 2025)), 0); // BRK.B
+  // A 52/53-week year ending 3 January belongs to the year before on both sides.
+  assert.equal(findTradingViewYearShift(withYearEnd('2026-01-03', 2025)), 0);
+
+  // End to end: an April year end reads TradingView's year one lower for the same SEC column.
+  const response = loadResponse('brk-b');
+  const statements = withYearEnd('2026-04-30', 2026);
+  const tradingview = structuredClone(response.tradingview!);
+  tradingview.annualPeriods = [2024, 2025];
+  tradingview.annual = { 'eps-diluted': [1.5, 2.5], 'eps-basic': [1.6, 2.6] };
+  const model = buildStatementTableModel({
+    response: { ...response, statements, tradingview },
+    statement: 'income',
+    period: 'annual',
+    isDepositaryReceipt: false,
+  });
+  const diluted = model.rows.find((row) => row.id === 'earnings-per-share-diluted')!;
+  assert.equal(diluted.cells[0]!.value, 2.5);
+  assert.equal(diluted.badgeSource, 'tradingview');
+});

@@ -34,6 +34,7 @@ import { PRICE_SCALE_MODE_OPTIONS } from '@/features/chart/data/price-scale-opti
 import type { StateUpdate, CursorToolId } from '@/features/chart/state/chart-workspace-store';
 import type { DrawingToolId } from '@/features/chart/types/drawing-tools';
 import type { Candle, SymbolSearchOption } from '@/features/chart/types/market';
+import type { FinancialsViewProps } from '@/features/financials/types';
 import type {
   ChartSettingsState,
   PaneHoverState,
@@ -73,6 +74,39 @@ const IndicatorEditorDialog = dynamic(
       (module) => module.IndicatorEditorDialog,
     ),
   { ssr: false, loading: DockSkeleton },
+);
+
+/** The gallery's loading tab bar: the round search button and six tab pills (financials-view.html). */
+const FINANCIALS_FALLBACK_PILL_WIDTHS = [100, 115, 99, 104, 95, 105];
+
+/**
+ * The Financials view's frame while its chunk downloads: the view's own frame and tab bar classes
+ * with skeleton pills. Every class is styled in globals.css, so it never waits on the chunk.
+ */
+const FinancialsViewFallback = () => (
+  <section className="fin-view" aria-busy="true">
+    <div className="fin-tabbar">
+      <Skeleton variant="circle" width={34} height={34} />
+      <span className="fin-tabbar-divider" aria-hidden="true" />
+      <div className="fin-view-fallback-pills">
+        {FINANCIALS_FALLBACK_PILL_WIDTHS.map((width, index) => (
+          <Skeleton key={index} variant="text" width={width} height={34} />
+        ))}
+      </div>
+    </div>
+    <span className="sr-only" role="status">
+      Loading financials
+    </span>
+  </section>
+);
+
+// Opened from the details header's Metrics menu, so most visitors never download it.
+const FinancialsView = dynamic(
+  () =>
+    import('@/features/financials/components/financials-view').then(
+      (module) => module.FinancialsView,
+    ),
+  { ssr: false, loading: FinancialsViewFallback },
 );
 
 
@@ -145,6 +179,8 @@ interface ChartStageIndicatorSurfaceTarget {
 }
 
 interface ChartStageProps<TPane extends ChartStagePane> {
+  /** The signed-in account; a new account remounts the Financials view and its data chain. */
+  accountId: string | null;
   activeDrawingTool: DrawingToolId | null;
   activePane: TPane;
   activePaneIndex: number;
@@ -156,6 +192,11 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   cursorTool: CursorToolId;
   displayPanes: TPane[];
   drawingDragRef: Readonly<{ current: ChartStageDrawingDragState }>;
+  /**
+   * Set while the Financials view covers the analysis area (grid columns 1-2). The rail and the
+   * panes stay mounted under it, hidden and inert, so their canvases keep their size.
+   */
+  financialsView: FinancialsViewProps | null;
   formatSymbol: (symbol: string, options?: readonly SymbolSearchOption[]) => string;
   getCanvasCursor: (paneIndex: number, pane: TPane) => string;
   getCollapsedPaneRowIds: (paneIndex: number) => ReadonlySet<string>;
@@ -303,6 +344,7 @@ interface ChartStageProps<TPane extends ChartStagePane> {
 }
 
 export function ChartStage<TPane extends ChartStagePane>({
+  accountId,
   activeDrawingTool,
   activePane,
   activePaneIndex,
@@ -314,6 +356,7 @@ export function ChartStage<TPane extends ChartStagePane>({
   cursorTool,
   displayPanes,
   drawingDragRef,
+  financialsView,
   formatSymbol,
   getCanvasCursor,
   getCollapsedPaneRowIds,
@@ -408,22 +451,36 @@ export function ChartStage<TPane extends ChartStagePane>({
   zoomPaneView,
 }: ChartStageProps<TPane>) {
   const [chartContextMenu, setChartContextMenu] = useState<ChartContextMenuState | null>(null);
+  const financialsViewOpen = financialsView !== null;
+  // The context menu belongs to the panes the view covers: it closes when the view opens and does
+  // not come back with Back.
+  const [previousFinancialsViewOpen, setPreviousFinancialsViewOpen] = useState(financialsViewOpen);
+  if (previousFinancialsViewOpen !== financialsViewOpen) {
+    setPreviousFinancialsViewOpen(financialsViewOpen);
+    if (financialsViewOpen) setChartContextMenu(null);
+  }
 
   return (
     <>
       <section
         className="chart-stage"
         data-has-drawing-rail="true"
+        data-workspace-view={financialsViewOpen ? 'financials' : 'chart'}
         data-mobile-rail={mobileRailOpen ? 'open' : 'closed'}
         data-layout-count={selectedLayout.count}
         data-layout-id={selectedLayout.id}
         data-legend-version={legendRenderVersion}
       >
-        {renderDrawingToolRail()}
+        {/* `display: contents`, so the rail stays a grid item of the stage; the slot only carries
+            `inert` while the Financials view covers it. */}
+        <div className="chart-stage-slot" inert={financialsViewOpen}>
+          {renderDrawingToolRail()}
+        </div>
         {/* Phone only. All the rail leaves on screen when it is closed, which is
             every load — the chart keeps the other 44px (design/DESIGN.md). */}
         <button
           type="button"
+          inert={financialsViewOpen}
           className="mobile-rail-tab"
           aria-label={mobileRailOpen ? 'Hide drawing tools' : 'Show drawing tools'}
           aria-expanded={mobileRailOpen}
@@ -443,6 +500,7 @@ export function ChartStage<TPane extends ChartStagePane>({
         </button>
         <div
           className="chart-layout-grid"
+          inert={financialsViewOpen}
           style={{
             gridTemplateColumns: selectedLayout.templateColumns,
             gridTemplateRows: selectedLayout.templateRows,
@@ -1325,9 +1383,18 @@ export function ChartStage<TPane extends ChartStagePane>({
             );
           })}
         </div>
+        {financialsView ? (
+          // A new account or a Financials ↔ Profile switch starts the view over.
+          <FinancialsView
+            key={`${accountId ?? 'signed-out'}:${financialsView.kind}`}
+            {...financialsView}
+          />
+        ) : null}
         {renderWidgetbar()}
         {renderContentToolDialog()}
-        {renderReplayToolbar()}
+        <div className="chart-stage-slot" inert={financialsViewOpen}>
+          {renderReplayToolbar()}
+        </div>
       </section>
       <ChartContextMenu
         menu={chartContextMenu}

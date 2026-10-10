@@ -1,0 +1,363 @@
+/**
+ * The Financials view's glyphs, drawn on the financials-*.html gallery pages
+ * (design/gallery/components/financials-view.html, the shared sprite). One map so the view,
+ * the statement table and the Metrics menu draw the same paths.
+ */
+import type { CSSProperties, ReactNode, SVGProps } from 'react';
+
+// The help glyph's mark is cut out of its disc in the page tone, as the gallery draws it.
+const FIN_BG_STROKE: CSSProperties = { stroke: 'var(--fin-bg)' };
+const FIN_BG_FILL: CSSProperties = { fill: 'var(--fin-bg)' };
+
+export type FinancialsIconName =
+  | 'back'
+  | 'search'
+  | 'share'
+  | 'chev'
+  | 'expand'
+  | 'prev'
+  | 'next'
+  | 'help'
+  | 'doc'
+  | 'external'
+  | 'metrics'
+  | 'financials'
+  | 'documents'
+  | 'technicals'
+  | 'seasonals'
+  | 'news'
+  | 'forecast'
+  | 'community'
+  | 'options'
+  | 'bonds'
+  | 'etfs'
+  | 'profile'
+  | 'no-dividends';
+
+const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: ReactNode }> = {
+  back: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M14 4.5 6.5 7.6v6.2c0 4.5 3.2 8.2 7.5 9.7 4.3-1.5 7.5-5.2 7.5-9.7V7.6L14 4.5Z"
+        />
+        <path fill="none" stroke="currentColor" strokeLinecap="round" d="M11 10.5v7M17 9v7" />
+        <rect x="9.5" y="12" width="3" height="4" rx=".5" fill="none" stroke="currentColor" />
+        <rect x="15.5" y="11" width="3" height="3.5" rx=".5" fill="none" stroke="currentColor" />
+      </>
+    ),
+  },
+  search: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <circle cx="12.5" cy="12.5" r="6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <path stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" d="m17 17 4.5 4.5" />
+      </>
+    ),
+  },
+  share: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <circle cx="18.5" cy="8.5" r="2.5" fill="none" stroke="currentColor" />
+        <circle cx="9.5" cy="14" r="2.5" fill="none" stroke="currentColor" />
+        <circle cx="18.5" cy="19.5" r="2.5" fill="none" stroke="currentColor" />
+        <path stroke="currentColor" d="m11.7 12.7 4.6-2.9M11.7 15.3l4.6 2.9" />
+      </>
+    ),
+  },
+  chev: {
+    viewBox: '0 0 18 18',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.4"
+          d="M7.5 4.5 12 9l-4.5 4.5"
+        />
+      </>
+    ),
+  },
+  expand: {
+    viewBox: '0 0 18 18',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="m8 5 3.5 3.5L8 12"
+        />
+      </>
+    ),
+  },
+  prev: {
+    viewBox: '0 0 18 18',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.4"
+          d="M10.5 5 6.5 9l4 4"
+        />
+      </>
+    ),
+  },
+  next: {
+    viewBox: '0 0 18 18',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.4"
+          d="m7.5 5 4 4-4 4"
+        />
+      </>
+    ),
+  },
+  help: {
+    viewBox: '0 0 18 18',
+    body: (
+      <>
+        <circle cx="9" cy="9" r="7" fill="currentColor" />
+        <path
+          fill="none"
+          style={FIN_BG_STROKE}
+          strokeLinecap="round"
+          strokeWidth="1.5"
+          d="M7.2 7.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"
+        />
+        <circle cx="9" cy="12.6" r=".85" style={FIN_BG_FILL} />
+      </>
+    ),
+  },
+  doc: {
+    viewBox: '0 0 18 18',
+    body: (
+      <>
+        <path fill="none" stroke="currentColor" d="M5 3.5h5.5L13 6v8.5H5z" />
+        <path fill="none" stroke="currentColor" d="M10.5 3.5V6H13M7 9h4M7 11.5h4" />
+      </>
+    ),
+  },
+  external: {
+    viewBox: '0 0 18 18',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          d="M10.5 3.5h4v4M14.5 3.5 8.5 9.5M12.5 10.5v4h-9v-9h4"
+        />
+      </>
+    ),
+  },
+  metrics: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z"
+        />
+      </>
+    ),
+  },
+  financials: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          d="M6.5 21.5h15M8.5 18.5v-4M12.5 18.5v-8M16.5 18.5v-6M20.5 18.5v-10"
+        />
+      </>
+    ),
+  },
+  documents: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinejoin="round"
+          d="M8.5 5.5h7.5l3.5 3.5v13.5h-11z"
+        />
+        <path fill="none" stroke="currentColor" d="M16 5.5V9h3.5M11 13h6M11 16h6M11 19h4" />
+      </>
+    ),
+  },
+  technicals: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          d="M6.5 18.5a7.5 7.5 0 0 1 15 0"
+        />
+        <path fill="none" stroke="currentColor" strokeLinecap="round" d="m14 18.5 4-4.5" />
+        <circle cx="14" cy="18.5" r="1.2" fill="currentColor" />
+      </>
+    ),
+  },
+  seasonals: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <rect x="6.5" y="7.5" width="15" height="14" rx="2" fill="none" stroke="currentColor" />
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          d="M6.5 11.5h15M10.5 5.5v3M17.5 5.5v3M9 17c1.5-2 3-2 4.5 0s3 2 4.5 0"
+        />
+      </>
+    ),
+  },
+  news: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinejoin="round"
+          d="M7.5 7.5h11v13h-11zM18.5 10.5h2v8.5a1.5 1.5 0 0 1-3 0"
+        />
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          d="M10 11h6M10 14h6M10 17h4"
+        />
+      </>
+    ),
+  },
+  forecast: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <circle cx="14" cy="14" r="7.5" fill="none" stroke="currentColor" />
+        <circle cx="14" cy="14" r="4" fill="none" stroke="currentColor" />
+        <circle cx="14" cy="14" r="1" fill="currentColor" />
+      </>
+    ),
+  },
+  community: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinejoin="round"
+          d="M6.5 8.5h15v9h-8l-4 3.5v-3.5h-3z"
+        />
+      </>
+    ),
+  },
+  options: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinejoin="round"
+          d="m14 6.5 7.5 4-7.5 4-7.5-4zM6.5 14l7.5 4 7.5-4M6.5 17.5l7.5 4 7.5-4"
+        />
+      </>
+    ),
+  },
+  bonds: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <rect x="6.5" y="8.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" />
+        <circle cx="14" cy="14" r="2.5" fill="none" stroke="currentColor" />
+      </>
+    ),
+  },
+  etfs: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <circle cx="14" cy="14" r="7.5" fill="none" stroke="currentColor" />
+        <path fill="none" stroke="currentColor" d="M14 6.5V14l6.5 3.8" />
+      </>
+    ),
+  },
+  profile: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <rect x="6.5" y="7.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" />
+        <circle cx="11.5" cy="12.5" r="2" fill="none" stroke="currentColor" />
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          d="M8.8 17.5c.6-1.4 1.6-2 2.7-2s2.1.6 2.7 2M16 12h3M16 15h3"
+        />
+      </>
+    ),
+  },
+  'no-dividends': {
+    viewBox: '0 0 120 120',
+    body: (
+      <>
+        <circle cx="70" cy="66" r="22" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeWidth="2"
+          d="M70 54v24M76 59c-1-2-3.2-3-6-3-3.6 0-6 1.8-6 4.5 0 6 12 3 12 9 0 2.8-2.6 4.5-6 4.5-3 0-5.4-1.2-6.4-3.4"
+        />
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          d="M30 38h40v8M30 38v44h18M38 48h18M38 58h12M38 68h10"
+        />
+        <path stroke="currentColor" strokeLinecap="round" strokeWidth="2" d="M24 96 96 24" />
+      </>
+    ),
+  },
+};
+
+interface FinancialsIconProps extends Omit<SVGProps<SVGSVGElement>, 'viewBox'> {
+  name: FinancialsIconName;
+}
+
+/** Decorative by default; give it an `aria-label` and `role="img"` where it carries meaning. */
+export function FinancialsIcon({ name, ...props }: FinancialsIconProps) {
+  const icon = FINANCIALS_ICONS[name];
+  return (
+    <svg viewBox={icon.viewBox} aria-hidden="true" focusable="false" {...props}>
+      {icon.body}
+    </svg>
+  );
+}

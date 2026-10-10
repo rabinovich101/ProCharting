@@ -153,8 +153,11 @@ test('without SCANNER_URL the details are Yahoo-typed and cached for the full TT
     total: null,
   });
   assert.equal('classification' in body.details, false);
+  // No directory row, so no TradingView type: the Metrics menu offers Financials and the
+  // financials route decides.
+  assert.equal('instrument' in body.details, false);
   assert.equal(response.headers.get('Cache-Control'), 's-maxage=900, stale-while-revalidate=900');
-  assert.equal(redisStore.has('procharting:v1:asset-details:v5:stocks:YHETF:YHETF'), true);
+  assert.equal(redisStore.has('procharting:v1:asset-details:v6:stocks:YHETF:YHETF'), true);
   // Finnhub's two calls and the one Yahoo read; nothing went looking for a scanner.
   assert.equal(requested.length, 3);
   assert.equal(

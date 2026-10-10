@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import {
+  MINUS_SIGN,
+  NARROW_NO_BREAK_SPACE,
+  NO_VALUE,
+  formatCompactFigure,
+  formatPerShareFigure,
+  formatSignedPercent,
+} from '../lib/financial-number-format.ts';
+import { formatWbCompact } from '../features/chart/lib/widgetbar-format.ts';
+
+// Strings are the AAOI income statement in design/gallery/components/financials-statements.html.
+const NNBSP = NARROW_NO_BREAK_SPACE;
+const MINUS = MINUS_SIGN;
+
+/** The widget bar's compact formatter as it was before the lift, kept to pin its output. */
+const legacyWbCompact = (value: number | null | undefined) => {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '−' : '';
+  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)} T`;
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)} B`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)} M`;
+  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(2)} K`;
+  return `${sign}${abs.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+};
+
+describe('formatCompactFigure in statement mode', () => {
+  const statement = (value: number | null) => formatCompactFigure(value, { fixedSmallFigures: true });
+
+  test('prints magnitudes with a narrow no-break space and two decimals', () => {
+    assert.equal(statement(189_900_000), `189.90${NNBSP}M`);
+    assert.equal(statement(455_715_000), `455.71${NNBSP}M`);
+    assert.equal(statement(990_000), `990.00${NNBSP}K`);
+    assert.equal(statement(26_560_000_000), `26.56${NNBSP}B`);
+    assert.equal(statement(1_250_000_000_000), `1.25${NNBSP}T`);
+  });
+
+  test('signs a negative figure with U+2212', () => {
+    assert.equal(statement(-129_870_000), `${MINUS}129.87${NNBSP}M`);
+    assert.equal(statement(-375_000), `${MINUS}375.00${NNBSP}K`);
+    assert.equal(statement(-2_000), `${MINUS}2.00${NNBSP}K`);
+    assert.equal(statement(-1).includes('-'), false);
+  });
+
+  test('keeps two decimals under 1,000 and prints zero unsigned', () => {
+    assert.equal(statement(0), '0.00');
+    assert.equal(statement(-0.001), '0.00');
+    assert.equal(statement(12.5), '12.50');
+    assert.equal(statement(-999.99), `${MINUS}999.99`);
+  });
+
+  test('a figure that rounds up to 1,000 of a scale prints on the next scale', () => {
+    assert.equal(statement(999_999), `1.00${NNBSP}M`);
+    assert.equal(statement(-999_996_000), `${MINUS}1.00${NNBSP}B`);
+    assert.equal(statement(999.996), `1.00${NNBSP}K`);
+    assert.equal(statement(999_994), `999.99${NNBSP}K`);
+    // The widget bar shares the scaled path.
+    assert.equal(formatWbCompact(999_999), `1.00${NNBSP}M`);
+  });
+
+  test('prints the em dash for a missing value', () => {
+    assert.equal(statement(null), NO_VALUE);
+    assert.equal(formatCompactFigure(Number.NaN), NO_VALUE);
+    assert.equal(formatCompactFigure(Number.POSITIVE_INFINITY), NO_VALUE);
+  });
+});
+
+describe('formatWbCompact after the lift', () => {
+  test('is byte-identical to the widget bar formatter it replaced', () => {
+    const values = [
+      null,
+      undefined,
+      Number.NaN,
+      0,
+      -0,
+      0.004,
+      -0.004,
+      1,
+      12.5,
+      -12.345,
+      999.994,
+      999.995,
+      1_000,
+      -1_000,
+      88_330_000,
+      -4_300_000_000,
+      7_120_000_000_000,
+    ];
+    for (const value of values) {
+      assert.equal(formatWbCompact(value), legacyWbCompact(value), `value ${String(value)}`);
+    }
+  });
+});
+
+describe('formatPerShareFigure', () => {
+  test('prints two decimals with thousands separators', () => {
+    assert.equal(formatPerShareFigure(0.69), '0.69');
+    assert.equal(formatPerShareFigure(-4.5), `${MINUS}4.50`);
+    assert.equal(formatPerShareFigure(1_250.364), '1,250.36');
+    assert.equal(formatPerShareFigure(-0.001), '0.00');
+    assert.equal(formatPerShareFigure(null), NO_VALUE);
+  });
+});
+
+describe('formatSignedPercent', () => {
+  test('signs both directions and groups thousands', () => {
+    assert.equal(formatSignedPercent(45.58), '+45.58%');
+    assert.equal(formatSignedPercent(-30.04), `${MINUS}30.04%`);
+    assert.equal(formatSignedPercent(-2_977.77), `${MINUS}2,977.77%`);
+  });
+
+  test('prints a change that rounds to zero unsigned', () => {
+    assert.equal(formatSignedPercent(0), '0.00%');
+    assert.equal(formatSignedPercent(-0.004), '0.00%');
+    assert.equal(formatSignedPercent(0.004), '0.00%');
+  });
+
+  test('prints the em dash for a missing value', () => {
+    assert.equal(formatSignedPercent(null), NO_VALUE);
+    assert.equal(formatSignedPercent(Number.NaN), NO_VALUE);
+  });
+});

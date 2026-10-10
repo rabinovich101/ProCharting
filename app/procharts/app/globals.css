@@ -131,6 +131,10 @@
   --type-cell-label-weight: 600;
   --type-cell-label-leading: 1.29;
   --type-cell-label-tracking: 0;
+  --type-title-sm-size: 18px;
+  --type-title-sm-weight: 600;
+  --type-title-sm-leading: 1.33;
+  --type-title-sm-tracking: 0;
   --type-mono-cell-size: 13px;
   --type-mono-cell-weight: 500;
   --type-mono-cell-leading: 1.23;
@@ -10133,6 +10137,99 @@ button.watchlist-advanced-row:hover {
   --wb-perf-toggle-line: #2962ff;
 }
 
+/* Financials view palette: the --fin-* surface aliases and the --viz-* data marks, mirrored from
+   design/tokens.css (design/DESIGN.md § Financials view). Dark resolves to the brand ladder;
+   light carries TradingView's measured neutrals, like the --wb-* aliases above. */
+.chart-terminal {
+  --fin-bg: var(--surface-0);
+  --fin-ink: var(--text-strong);
+  --fin-ink-soft: color-mix(in srgb, var(--text-strong) 74%, var(--text-muted));
+  --fin-ink-muted: var(--text-muted);
+  --fin-ink-faint: color-mix(in srgb, var(--text-muted) 45%, var(--surface-0));
+  --fin-rule: var(--border-subtle);
+  --fin-rule-strong: var(--border-strong);
+  --fin-fill: var(--surface-2);
+  --fin-fill-hover: var(--surface-3);
+  --fin-pill-active-bg: var(--text-strong);
+  --fin-pill-active-ink: var(--surface-0);
+
+  --fin-segment-thumb: color-mix(in srgb, var(--surface-3) 82%, var(--text-strong));
+  --fin-segment-shadow: none;
+  --fin-row-hover: var(--surface-1);
+
+  --fin-seam: color-mix(in srgb, #000000 70%, transparent);
+  --fin-row-highlight: color-mix(in srgb, var(--viz-series-1) 16%, var(--surface-0));
+  --fin-card-quiet: var(--surface-1);
+  --fin-hover-band: color-mix(in srgb, var(--text-strong) 4%, var(--surface-0));
+  --fin-tooltip-bg: var(--surface-3);
+  --fin-tooltip-ink: var(--text-strong);
+  --fin-up: var(--positive-dense);
+  --fin-down: var(--negative-dense);
+  --fin-link: var(--accent);
+  --fin-scroll-thumb: var(--surface-3);
+
+  --viz-series-1: #448aff;
+  --viz-series-2: #4dd0e1;
+  --viz-series-3: #f57f17;
+  --viz-series-4: #b388ff;
+  --viz-series-5: #fbc02d;
+  --viz-series-6: #5b9cf6;
+  --viz-series-7: #ea80fc;
+  --viz-series-8: #3179f5;
+  --viz-series-9: #42bda8;
+  --viz-series-10: #f06292;
+  --viz-series-11: #82b1ff;
+  --viz-series-12: #ffab40;
+  --viz-series-13: #66bb6a;
+
+  --viz-start: #24b29b;
+  --viz-add: #ffa726;
+  --viz-subtract: #ff4081;
+  --viz-total: #3179f5;
+  /* Earnings: a reported figure that beat or missed its estimate, and the two
+   * reported series of the Earnings tab. */
+  --viz-beat: #24b29b;
+  --viz-miss: #f7525f;
+  --viz-reported-eps: #3179f5;
+  --viz-reported-revenue: #ff9800;
+
+  --viz-free-cash-flow: #00bcd4;
+  --viz-liabilities: #26c6da;
+
+  --viz-estimate: var(--surface-3);
+  --viz-estimate-mark: var(--text-muted);
+}
+
+.chart-terminal[data-theme='light'] {
+  --fin-bg: #ffffff;
+  --fin-ink: #0f0f0f;
+  --fin-ink-soft: #4a4a4a;
+  --fin-ink-muted: #707070;
+  --fin-ink-faint: #b8b8b8;
+  --fin-rule: #f2f2f2;
+  --fin-rule-strong: #ebebeb;
+  --fin-fill: #f2f2f2;
+  --fin-fill-hover: #ebebeb;
+  --fin-pill-active-bg: #2e2e2e;
+  --fin-pill-active-ink: #ffffff;
+  --fin-segment-thumb: #ffffff;
+  --fin-segment-shadow: 0 0 6px #ebebeb;
+  --fin-row-hover: #f2f2f2;
+  --fin-seam: #ebebeb;
+  --fin-row-highlight: #e3effd;
+  --fin-card-quiet: #f9f9f9;
+  --fin-hover-band: #f8f8f8;
+  --fin-tooltip-bg: #3d3d3d;
+  --fin-tooltip-ink: #ffffff;
+  --fin-up: #089981;
+  --fin-down: #f23645;
+  --fin-link: #2962ff;
+  --fin-scroll-thumb: #dbdbdb;
+
+  --viz-estimate: #ebebeb;
+  --viz-estimate-mark: #a8a8a8;
+}
+
 .wb-container {
   display: block;
   font-family: var(--wb-font);
@@ -13786,3 +13883,1279 @@ button.watchlist-advanced-row:hover {
     width: 100%;
   }
 }
+
+/* ============================================================================
+ * Financials view (design/DESIGN.md § Financials view). The app's port of the .pc-fin-*
+ * recipes in design/gallery/preview.css, renamed .fin-*. Three sections, one per part.
+ * ========================================================================== */
+
+/* ---------- Financials: frame, header, tab bar, states, skeleton ---------- */
+/* The frame. Its place in the stage grid (column, row, z-index, position) belongs to the
+   workspace section; everything inside it is laid out here. */
+.fin-view {
+  /* A surface with its own palette re-points the skeleton pair locally (§ States). */
+  --skeleton-base: var(--fin-fill);
+  --skeleton-sheen: var(--fin-fill-hover);
+  background: var(--fin-bg);
+  color: var(--fin-ink);
+  /* The breakpoints are by analysis-area width, which is this box. */
+  container: fin-view / inline-size;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-ui);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  /* The 56px header overlay reaches 7px below the 49px toolbar strip, over this box: with the
+     tab bar's 9px margin the bar starts 65px below the toolbar top, as in the gallery. */
+  padding-top: 7px;
+}
+.fin-spacer {
+  flex: 1 1 auto;
+}
+
+/* ---------- header: logo · title • kind ······ Back to chart ---------- */
+/* Hosted in header.chart-topbar; `right` is set inline to the widget bar's width, so this box
+   is as wide as the analysis area and its own container query is the ≤1150 breakpoint. */
+.fin-header {
+  background: var(--fin-bg);
+  color: var(--fin-ink);
+  container: fin-header / inline-size;
+  font-family: var(--font-ui);
+  height: 56px;
+  left: 0;
+  position: absolute;
+  top: 0;
+  /* Above .top-command-bar (position: relative) whatever the DOM order. */
+  z-index: 1;
+}
+.fin-header-row {
+  align-items: center;
+  display: flex;
+  height: 100%;
+  padding: 15px 40px 7px;
+}
+@container fin-header (max-width: 1150px) {
+  .fin-header-row {
+    padding: 15px 20px 7px;
+  }
+}
+.fin-logo {
+  align-items: center;
+  background: var(--fin-fill);
+  border-radius: var(--radius-circle);
+  color: var(--fin-ink-muted);
+  display: inline-flex;
+  flex: none;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  height: 20px;
+  justify-content: center;
+  margin-right: 8px;
+  overflow: hidden;
+  width: 20px;
+}
+/* The widget bar's SymbolLogo (.wb-details-logo, 24px) at the header's 20px. */
+.fin-logo > .fin-header-logo {
+  height: 20px;
+  width: 20px;
+}
+.fin-title {
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fin-title-kind {
+  color: var(--fin-ink-muted);
+  margin-left: 4px;
+}
+.fin-back {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: inherit;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  gap: 4px;
+  height: 34px;
+  line-height: var(--type-body-strong-leading);
+  margin-right: -8px;
+  padding: 0 11px 0 7px;
+}
+.fin-back svg {
+  display: block;
+  flex: none;
+  height: 28px;
+  width: 28px;
+}
+.fin-back:hover {
+  background: var(--fin-fill);
+}
+.fin-back:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+/* DESIGN: below about 1000px of window the label goes and the icon stays. */
+@media (max-width: 999px) {
+  .fin-back {
+    padding: 0 3px;
+  }
+  .fin-back-label {
+    display: none;
+  }
+}
+
+/* ---------- tab bar: search │ pills ······ share ---------- */
+.fin-tabbar {
+  align-items: center;
+  display: flex;
+  flex: none;
+  height: 34px;
+  margin: 9px 0;
+  padding: 0 40px;
+}
+.fin-round-btn,
+.fin-icon-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  height: 34px;
+  justify-content: center;
+  padding: 0;
+  width: 34px;
+}
+.fin-round-btn {
+  background: var(--fin-bg);
+  border-color: var(--fin-rule-strong);
+  border-radius: var(--radius-circle);
+}
+.fin-icon-btn {
+  border-radius: var(--radius-md);
+}
+.fin-round-btn svg,
+.fin-icon-btn svg {
+  display: block;
+  height: 28px;
+  width: 28px;
+}
+.fin-round-btn:hover,
+.fin-icon-btn:hover {
+  background: var(--fin-fill);
+}
+.fin-round-btn:focus-visible,
+.fin-icon-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+.fin-icon-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.fin-icon-btn:disabled:hover {
+  background: transparent;
+}
+.fin-tabbar-divider {
+  background: var(--fin-rule-strong);
+  flex: none;
+  height: 18px;
+  margin: 0 10px;
+  width: 1px;
+}
+/* The 2px padding, cancelled by the margin, keeps the pills' focus ring inside the clip. */
+.fin-pills {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 8px;
+  margin: -2px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px;
+}
+
+/* In the tab bar a pill that does not fit wraps onto a second line, which the fixed height clips:
+   it is shown whole or moved into the overflow menu, never cut (financials-tabs.tsx measures it). */
+.fin-tabbar > .fin-pills {
+  flex-wrap: wrap;
+  height: 38px;
+}
+
+.fin-pill[data-clipped='true'] {
+  visibility: hidden;
+}
+.fin-pill {
+  align-items: center;
+  background: var(--fin-fill);
+  border: 1px solid var(--fin-fill);
+  border-radius: var(--radius-pill);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: inherit;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  height: 34px;
+  line-height: var(--type-body-strong-leading);
+  padding: 0 15px;
+  white-space: nowrap;
+}
+.fin-pill:hover {
+  background: var(--fin-fill-hover);
+  border-color: var(--fin-fill-hover);
+}
+.fin-pill:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+/* Committed: the inverted pill. Declared after :hover at the same specificity, so hover never
+   changes it. */
+.fin-pill[aria-selected='true'],
+.fin-pill.is-active {
+  background: var(--fin-pill-active-bg);
+  border-color: var(--fin-pill-active-bg);
+  color: var(--fin-pill-active-ink);
+}
+.fin-pill.is-overflow {
+  padding: 0 11px;
+}
+/* The ••• pill and its menu (.wb-wlmenu) sit beside the tablist; shown at ≤750 only. */
+.fin-overflow {
+  display: flex;
+  flex: none;
+  margin-left: 8px;
+  position: relative;
+}
+
+/* ---------- scroller and sections ---------- */
+.fin-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  outline: 0;
+  overflow: auto;
+  padding: 0 20px 40px;
+  scrollbar-width: none;
+}
+.fin-scroll::-webkit-scrollbar {
+  display: none;
+}
+.fin-section {
+  padding: 0 20px;
+}
+.fin-section + .fin-section {
+  margin-top: 80px;
+}
+.fin-scroll > .fin-section:first-child {
+  margin-top: 24px;
+}
+.fin-section-head {
+  margin-bottom: 16px;
+}
+.fin-h2 {
+  align-items: center;
+  display: inline-flex;
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  line-height: 1.2;
+  margin: 0;
+}
+.fin-sub {
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 4px 0 0;
+}
+
+/* Breakpoints by analysis-area width (DESIGN § Financials view, Layout). */
+@container fin-view (max-width: 1150px) {
+  .fin-tabbar {
+    padding: 0 20px;
+  }
+  /* Content padding 0; sections keep their 20. */
+  .fin-scroll {
+    padding: 0 0 40px;
+  }
+}
+@container fin-view (max-width: 750px) {
+  .fin-pill[data-overflow='true'] {
+    display: none;
+  }
+}
+
+/* ---------- states ---------- */
+/* Preparing: the status line above the skeleton, inset like a section's content. */
+.fin-status {
+  margin-top: 24px;
+  padding: 0 20px;
+}
+.fin-scroll > .fin-status + * {
+  margin-top: 20px;
+}
+.fin-preparing {
+  align-items: center;
+  color: var(--fin-ink-muted);
+  display: flex;
+  font-size: var(--type-caption-size);
+  gap: 12px;
+  line-height: var(--type-input-leading);
+}
+.fin-preparing > .fin-preparing-actions {
+  margin-left: auto;
+  padding-top: 0;
+}
+.fin-spinner {
+  animation: fin-spin 900ms linear infinite;
+  border: 2px solid var(--fin-fill);
+  border-radius: var(--radius-circle);
+  border-top-color: var(--fin-ink-muted);
+  flex: none;
+  height: 16px;
+  width: 16px;
+}
+@keyframes fin-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fin-spinner {
+    animation: none;
+  }
+}
+/* A settled fact: no frame and no skeleton, the answer is complete. The 20px side padding only
+   shows once the area is narrower than the 680px measure. */
+.fin-fact-empty {
+  display: grid;
+  justify-items: center;
+  margin: 48px auto 0;
+  max-width: 720px;
+  padding: 0 20px;
+  text-align: center;
+}
+/* The title box starts 15px under the illustration (12 plus 3 of TradingView's line box). */
+.fin-fact-empty svg {
+  color: var(--fin-ink);
+  height: 120px;
+  margin-bottom: 15px;
+  width: 120px;
+}
+.fin-fact-empty strong {
+  font-size: var(--type-title-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  line-height: 24px;
+  margin-bottom: 12px;
+}
+.fin-fact-empty p {
+  font-size: var(--type-body-lg-size);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+}
+/* Nothing will fill it, so a plain muted line rather than a dashed frame. */
+.fin-unavailable {
+  color: var(--fin-ink-muted);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-input-leading);
+  margin: 0;
+}
+/* Failed: route-error grammar (solid 45% negative hairline, 6% wash, micro-cap label) inside the
+   view. The buttons are .route-error-button. */
+.fin-error {
+  align-items: center;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  margin: 72px auto 0;
+  max-width: 460px;
+  padding: 0 20px;
+  text-align: center;
+}
+.fin-error-label {
+  color: var(--negative-dense);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: normal;
+  text-transform: uppercase;
+}
+.fin-error-card {
+  background: color-mix(in srgb, var(--negative) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--negative) 45%, transparent);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  padding: 24px;
+  width: 100%;
+}
+.fin-error-card > p {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  margin: 0;
+}
+.fin-error-card > .route-error-actions {
+  padding-top: 0;
+}
+/* Signed out is an action to take, not a failure: the dashed tone. */
+.fin-error[data-tone='signed-out'] .fin-error-card {
+  background: transparent;
+  border: 1px dashed var(--fin-rule-strong);
+}
+/* Phone: the toolbar strip has no vertical padding and is the 38px token as a whole, so the 56px
+   header reaches 18px over the view instead of 7px. */
+@media (max-width: 767px) {
+  .fin-view {
+    padding-top: calc(56px - var(--chart-topbar-height));
+  }
+}
+/* @financials-shell-end */
+
+/* ---------- Financials: statements tab, statement table, charts ---------- */
+/* Ported from the .pc-fin-* recipes (paged chart, tooltip, legend, segment, statement table,
+   skeleton). Figures are tabular on the value only: Rubik's tnum set also widens parentheses, which
+   would read as full-width brackets inside a label. */
+.fin-table .num,
+.fin-yoy,
+.fin-chart text,
+.fin-period .name,
+.fin-period .date,
+.fin-tooltip > .value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A TradingView-sourced table has no chart, so its controls open the tab. */
+.fin-statements > .fin-subtabs:first-child {
+  margin-top: 24px;
+}
+
+/* Paged chart: ‹ plot ›, the 28px pagers centred on the 145px band above the x labels. */
+.fin-paged-chart {
+  padding: 24px 20px 0;
+}
+
+.fin-paged {
+  align-items: flex-start;
+  display: flex;
+  gap: 8px;
+}
+
+.fin-paged > .fin-pager {
+  flex: none;
+  margin-top: 58.5px;
+}
+
+.fin-paged-plot {
+  flex: 1 1 auto;
+  min-width: 0;
+  position: relative;
+}
+
+.fin-pager {
+  align-items: center;
+  background: var(--fin-bg);
+  border: 1px solid var(--fin-rule-strong);
+  border-radius: var(--radius-md);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+
+.fin-pager svg {
+  display: block;
+  height: 18px;
+  width: 18px;
+}
+
+.fin-pager:hover {
+  background: var(--fin-fill);
+}
+
+/* aria-disabled, not disabled: the end of the history must not drop keyboard focus. */
+.fin-pager[aria-disabled='true'] {
+  color: var(--fin-ink-faint);
+  cursor: default;
+  /* The disabled grammar (45%) the specimen draws through the gallery's .is-disabled state, on
+     top of the recipe's faint ink. */
+  opacity: 0.45;
+}
+
+/* aria-disabled keeps the pager focusable; its focus ring stays at full strength. */
+.fin-pager[aria-disabled='true']:focus-visible {
+  opacity: 1;
+}
+
+.fin-pager[aria-disabled='true']:hover {
+  background: var(--fin-bg);
+}
+
+.fin-pager:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+/* Chart: inline SVG at one unit per CSS px. Large charts draw every rule in the grid tone. */
+.fin-chart {
+  display: block;
+  overflow: visible;
+  position: relative;
+  width: 100%;
+}
+
+.fin-chart text {
+  fill: var(--fin-ink);
+  font-family: var(--font-ui);
+  font-size: var(--type-label-dense-size);
+  letter-spacing: var(--type-micro-cap-tracking);
+}
+
+.fin-chart.is-large text {
+  font-size: var(--type-control-light-size);
+  letter-spacing: 0;
+}
+
+.fin-grid {
+  shape-rendering: crispEdges;
+  stroke: var(--fin-rule);
+  stroke-width: 1;
+}
+
+.fin-mark {
+  fill: var(--s, var(--fin-ink-muted));
+}
+
+.fin-band {
+  fill: var(--fin-hover-band);
+}
+
+/* Tooltip: a fixed layer in the terminal root (the chart sits 24px under the scroller's top, which
+   would clip a box hung above it). left = hovered column centre, top = top rule − 4; the box hangs
+   above that point. Below the context menus (96). */
+.fin-tip {
+  font-family: var(--font-ui);
+  pointer-events: none;
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 95;
+}
+
+.fin-tooltip {
+  background: var(--fin-tooltip-bg);
+  border-radius: var(--radius-xs);
+  color: var(--fin-tooltip-ink);
+  display: inline-grid;
+  font-size: var(--type-body-dense-size);
+  gap: 0 8px;
+  grid-template-columns: auto auto;
+  line-height: 18px;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+
+.fin-tooltip > .label {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+}
+
+/* The label gap is the whole dot-to-label gap. */
+.fin-tooltip > .label > .fin-dot {
+  margin-right: 0;
+}
+
+.fin-tooltip > .value {
+  text-align: right;
+}
+
+/* Unit 3px off the figure; line-height 1 so it never grows an 18px row. */
+.fin-tooltip .fin-unit {
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-body-lg-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 1;
+  margin-left: 3px;
+  text-transform: uppercase;
+}
+
+/* Notch: 12 × 4 under the box, pointing at the hovered column. */
+.fin-tooltip.has-arrow {
+  position: relative;
+}
+
+.fin-tooltip.has-arrow::after {
+  background: var(--fin-tooltip-bg);
+  bottom: -4px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  content: '';
+  height: 4px;
+  left: 50%;
+  margin-left: -6px;
+  position: absolute;
+  width: 12px;
+}
+
+/* Legend chips under the chart. */
+.fin-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.fin-chip {
+  align-items: center;
+  color: var(--fin-ink-muted);
+  display: inline-flex;
+  font-size: var(--type-control-light-size);
+  font-weight: var(--type-caption-weight);
+  line-height: var(--type-control-light-leading);
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.fin-dot {
+  background: var(--s, var(--fin-ink-muted));
+  border-radius: var(--radius-circle);
+  display: inline-block;
+  flex: none;
+  height: 8px;
+  margin-right: 4px;
+  width: 8px;
+}
+
+/* Statement pills with the table's period segment on the right: 32px under the legend. */
+.fin-subtabs {
+  align-items: center;
+  display: flex;
+  /* A narrow analysis area keeps 16px between the pills and the segment, then wraps it. */
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 32px;
+  padding: 4px 20px;
+}
+
+.fin-subtabs .fin-segment {
+  margin-left: auto;
+}
+
+/* Table-level Annual | Quarterly: a track with a raised thumb. */
+.fin-segment {
+  background: var(--fin-fill);
+  border-radius: var(--radius-md);
+  display: inline-grid;
+  flex: none;
+  gap: 3px;
+  grid-auto-columns: 88px;
+  grid-auto-flow: column;
+  padding: 3px;
+}
+
+.fin-segment-btn {
+  background: transparent;
+  border: 0;
+  /* Concentric inside the 3px track padding. */
+  border-radius: calc(var(--radius-md) - 3px);
+  color: var(--fin-ink-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-button-cap-light-weight);
+  height: 28px;
+  line-height: var(--type-input-leading);
+}
+
+.fin-segment-btn:hover {
+  background: var(--fin-fill-hover);
+}
+
+.fin-segment-btn[aria-pressed='true'] {
+  background: var(--fin-segment-thumb);
+  box-shadow: var(--fin-segment-shadow);
+  color: var(--fin-ink);
+}
+
+.fin-segment-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+/* A mode the filer has no columns for (no fiscal year yet): the card toggle's disabled grammar. */
+.fin-segment-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.fin-segment-btn:disabled:hover {
+  background: transparent;
+}
+
+/* Statement table: a sticky header container and a horizontally scrolling body container, both
+   holding a fixed-layout table with the same <colgroup>. The header container is sticky in
+   .fin-scroll; inside a horizontal scroller it would scroll away with the rows. */
+.fin-subtabs + .fin-statement-panel {
+  margin-top: 8px;
+}
+
+.fin-table-head {
+  background: var(--fin-bg);
+  overflow: hidden;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+
+.fin-table-body {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.fin-table-body::-webkit-scrollbar {
+  display: none;
+}
+
+.fin-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.fin-table th,
+.fin-table td {
+  padding: 0;
+}
+
+/* Label column: 370px, frozen, 20px lead (16 + the 4px accent when charted). */
+.fin-table .lead {
+  background: var(--fin-bg);
+  left: 0;
+  padding: 9px 0 9px 20px;
+  position: sticky;
+  text-align: left;
+  z-index: 1;
+}
+
+/* The frozen column's seam: a 6px shade once the table has scrolled off its oldest end. */
+.fin-table-block.is-scrolled .lead {
+  box-shadow: 6px 0 6px -6px var(--fin-seam);
+}
+
+.fin-table .num {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-input-leading);
+  padding: 9px 0 9px 16px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.fin-table .num:last-child {
+  padding-right: 20px;
+}
+
+/* Header row: 48 between two 1px rules. A period stack hangs 7px from the top under a linked
+   name, 9px under a bare one; the two-line Metrics cell centres unpadded. */
+.fin-table thead th {
+  background: var(--fin-bg);
+  border-bottom: 1px solid var(--fin-rule);
+  border-top: 1px solid var(--fin-rule);
+  height: 50px;
+  vertical-align: middle;
+}
+
+.fin-table thead .lead {
+  padding-bottom: 0;
+  padding-top: 0;
+}
+
+.fin-table thead .num:has(> .fin-period) {
+  padding-bottom: 0;
+  padding-top: 7px;
+  vertical-align: top;
+}
+
+.fin-table thead .num:has(> .fin-period.is-static) {
+  padding-top: 9px;
+}
+
+/* Search button 40–74, "Metrics" at x86; two 17px lines. */
+.fin-metrics-head {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.fin-metrics-head .copy {
+  display: grid;
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
+  line-height: 17px;
+}
+
+.fin-metrics-head .copy > :first-child {
+  color: var(--fin-ink-muted);
+}
+
+.fin-period {
+  align-items: flex-end;
+  color: var(--fin-ink-muted);
+  display: inline-grid;
+  font-weight: var(--type-caption-weight);
+  justify-items: end;
+}
+
+/* A name with the document glyph is a link whose 20px pill overhangs the column edge by 3px; the
+   date starts 2px higher than under a bare name. */
+.fin-period .name {
+  align-items: center;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  display: inline-flex;
+  font-size: var(--type-caption-size);
+  gap: 4px;
+  line-height: var(--type-input-leading);
+  margin: 0 -3px -2px 0;
+  padding: 1px 3px 1px 2px;
+  text-decoration: none;
+}
+
+.fin-period .name svg {
+  flex: none;
+  height: 18px;
+  width: 18px;
+}
+
+.fin-period a.name:hover {
+  background: var(--fin-fill);
+  color: var(--fin-ink);
+}
+
+.fin-period .date {
+  font-size: var(--type-control-light-size);
+  line-height: var(--type-control-light-leading);
+}
+
+/* TTM and every TradingView period: plain text, no hover pill. */
+.fin-period.is-static .name {
+  margin: 0;
+  padding: 0;
+}
+
+.fin-period a.name:focus-visible,
+.fin-expand:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+/* Body rows. A long metric label stays on one line and ends in an ellipsis. */
+.fin-table tbody th,
+.fin-table tbody td {
+  border-bottom: 1px solid var(--fin-rule);
+  vertical-align: top;
+}
+
+.fin-table tbody .lead {
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
+  line-height: var(--type-input-leading);
+  overflow: hidden;
+  padding-right: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fin-row {
+  height: 40px;
+}
+
+.fin-row.has-yoy {
+  height: 56px;
+}
+
+.fin-row:hover > * {
+  background: var(--fin-row-hover);
+}
+
+/* Charted row: highlight fill, the series accent on the label cell, page-coloured rules so
+   stacked highlights stay separate. Hover does not change it. */
+.fin-row.is-charted > *,
+.fin-row.is-charted:hover > * {
+  background: var(--fin-row-highlight);
+  border-bottom-color: var(--fin-bg);
+}
+
+.fin-row.is-charted > .lead {
+  box-shadow: inset 4px 0 0 var(--s, transparent);
+}
+
+/* A charted row keeps the seam beside its accent once scrolled. */
+.fin-table-block.is-scrolled .fin-row.is-charted > .lead {
+  box-shadow:
+    inset 4px 0 0 var(--s, transparent),
+    6px 0 6px -6px var(--fin-seam);
+}
+
+.fin-row.before-charted > * {
+  border-bottom-color: var(--fin-bg);
+}
+
+.fin-yoy {
+  display: block;
+  font-size: var(--type-body-dense-size);
+  line-height: 18px;
+}
+
+.fin-yoy.up {
+  color: var(--fin-up);
+}
+
+.fin-yoy.down {
+  color: var(--fin-down);
+}
+
+.fin-yoy-label {
+  display: block;
+  font-size: var(--type-body-dense-size);
+  font-style: italic;
+  line-height: 18px;
+}
+
+/* Expand chevron: a 22px hit box hung 8px into the lead padding, 1px above the label's line. */
+.fin-expand {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  height: 22px;
+  justify-content: center;
+  margin: -1px 2px -3px -8px;
+  padding: 0;
+  vertical-align: top;
+  width: 22px;
+}
+
+.fin-expand svg {
+  height: 18px;
+  transition: transform var(--motion-fast);
+  width: 18px;
+}
+
+.fin-expand:hover {
+  background: var(--fin-fill-hover);
+}
+
+.fin-row.is-expanded > .lead {
+  font-weight: var(--type-code-strong-weight);
+}
+
+.fin-row.is-expanded .fin-expand svg {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fin-expand svg {
+    transition: none;
+  }
+}
+
+/* Children indent 22px per level: a child's chevron at x54 and label at x78, a leaf at x62. */
+.fin-row[data-depth='1'] > .lead {
+  padding-left: 42px;
+}
+
+.fin-row[data-depth='2'] > .lead {
+  padding-left: 64px;
+}
+
+.fin-row[data-depth='3'] > .lead {
+  padding-left: 86px;
+}
+
+/* Source badge: names the provider of a row that is not the table's own. */
+.fin-source {
+  border: 1px solid var(--fin-rule-strong);
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink-muted);
+  display: inline-block;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 14px;
+  margin-left: 6px;
+  padding: 0 4px;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+/* Unit note under the header row (ADR tables: "USD · per ADR"), held in the frozen column. */
+.fin-note {
+  color: var(--fin-ink-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: 18px;
+}
+
+.fin-table tbody .fin-note-row > * {
+  height: 32px;
+  line-height: 18px;
+  padding-bottom: 7px;
+  padding-top: 7px;
+}
+
+/* Overlay scrollbar, drawn: the native one is hidden so it takes no width. The track spans the
+   table and overlays its last 8px, takes no layout height, stays above the frozen column, and
+   holds to the bottom of the scroller while the table runs past it. */
+.fin-hscroll {
+  bottom: 0;
+  height: 8px;
+  margin-top: -8px;
+  pointer-events: none;
+  position: sticky;
+  z-index: 4;
+}
+
+.fin-hscroll-thumb {
+  background: var(--fin-scroll-thumb);
+  border-radius: var(--radius-pill);
+  display: block;
+  height: 4px;
+  left: 0;
+  pointer-events: auto;
+  position: absolute;
+  top: 2px;
+  touch-action: none;
+}
+
+/* Statements skeleton (tv-09): blocks 20px inside the section content box; a 140 × 20 title, a
+   five-bar chart beside its tick column, the pills and period controls, then eight rows on a
+   52px pitch. */
+.fin-statements-skeleton {
+  padding: 0 40px;
+}
+
+.fin-skel-plot {
+  display: flex;
+  height: 165px;
+  margin-top: 8px;
+}
+
+.fin-skel-bars {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fin-skel-bar {
+  align-items: center;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 15px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.fin-skel-ticks {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.fin-skel-controls {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin-top: 45px;
+  overflow: hidden;
+}
+
+.fin-skel-spacer {
+  flex: 1 1 auto;
+}
+
+.fin-skel-rows {
+  display: grid;
+  gap: 28px;
+  margin-top: 30px;
+}
+
+.fin-skel-row {
+  display: flex;
+  overflow: hidden;
+}
+
+.fin-skel-value {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: flex-end;
+  min-width: 80px;
+}
+/* @financials-statements-end */
+
+/* ---------- Financials: Metrics menu and workspace gating ---------- */
+
+/* The details header's Metrics button (financials-view.html § entry). The menu is the product's
+   `menu` recipe (.toolbar-menu), anchored 6px under the button and right-aligned, because the
+   button sits near the widget bar's right edge. */
+.metrics-menu-anchor {
+  display: flex;
+  position: relative;
+}
+
+.metrics-menu-trigger[data-open='true'],
+.metrics-menu-trigger[data-open='true']:hover:not(:disabled) {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* aria-disabled, not disabled: it stays focusable so its tooltip is reachable. */
+.metrics-menu-trigger[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.metrics-menu-trigger[aria-disabled='true']:hover:not(:disabled) {
+  background: transparent;
+}
+
+.metrics-menu {
+  left: auto;
+  right: 0;
+  z-index: 101;
+}
+
+.metrics-menu-section {
+  display: grid;
+  gap: 2px;
+}
+
+.metrics-menu-item {
+  font-size: var(--type-body-dense-size);
+}
+
+/* The menu renders inside the widget bar, whose `.wb-container :where(button)` reset has the
+   recipe's specificity and comes later: restore the menu recipe's row padding, eyebrow leading
+   and separator inset (financials-view.html, the `menu` recipe). */
+.metrics-menu .metrics-menu-item {
+  padding: 6px 8px;
+}
+
+.metrics-menu .replay-menu-eyebrow {
+  line-height: normal;
+}
+
+.metrics-menu .toolbar-menu-divider {
+  margin: 4px 2px;
+}
+
+.metrics-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+/* Live rows lead with an ink glyph; unavailable ones dim glyph and label to 45%. */
+.metrics-menu-glyph {
+  flex: none;
+  height: 28px;
+  width: 28px;
+}
+
+.metrics-menu-label {
+  flex: 1;
+}
+
+.metrics-menu-item[data-unavailable='true'] .metrics-menu-glyph {
+  color: var(--text-muted);
+}
+
+.metrics-menu-item[data-unavailable='true'] .metrics-menu-glyph,
+.metrics-menu-item[data-unavailable='true'] .metrics-menu-label {
+  opacity: 0.45;
+}
+
+/* The view covers the analysis area: the rail and the panes (grid columns 1-2), above the rail
+   (42) and the widget bar (40), below the topbar (90). The panes stay mounted under it and are
+   hidden with visibility, never display, so their canvases keep their size. */
+.chart-stage > .fin-view {
+  /* Size containment: the terminal only has a min-height, so the view's content would otherwise
+     grow the stage past the window and its scroller would never scroll. It takes the grid area. */
+  contain: size;
+  grid-column: 1 / 3;
+  grid-row: 1;
+  min-height: 0;
+  position: relative;
+  z-index: 43;
+}
+
+.chart-stage[data-workspace-view='financials'] > :is(.mobile-rail-tab, .chart-layout-grid),
+.chart-stage[data-workspace-view='financials'] > .chart-stage-slot > :is(.drawing-tool-rail, .replay-bar) {
+  visibility: hidden;
+}
+
+/* Carries `inert` for the rail and the replay bar without becoming a grid item itself. */
+.chart-stage-slot {
+  display: contents;
+}
+
+/* At a narrow panel the widget bar's own menus (Metrics, the watchlist menus) overflow left over
+   the view, so the panel paints above it while the view is open. Their boxes never meet. */
+.chart-stage[data-workspace-view='financials'] > .wb-container {
+  z-index: 44;
+}
+
+/* The lazy chunk's first frame: the tab bar's pills as skeletons. */
+.fin-view-fallback-pills {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* The command bar's controls hide while the view's header covers them. The modals that also live
+   in .top-command-bar (symbol search, sign-in, watchlist dialogs) are not on this list: the view's
+   search button and a signed-out user still need them. */
+.chart-topbar[data-workspace-view='financials']
+  .top-command-bar
+  > :is(
+    .mobile-menu-command,
+    .toolbar-dropdown,
+    .feed-dot,
+    .command-divider,
+    .desktop-header-command,
+    .header-right-cluster
+  ) {
+  visibility: hidden;
+}
+
+@media (max-width: 767px) {
+  /* One track at phone width: the rail floats and the widget bar is a drawer. */
+  .chart-stage > .fin-view {
+    grid-column: 1 / -1;
+  }
+
+  /* No widget bar column to leave room for. Overrides the inline right inset. */
+  .chart-topbar[data-workspace-view='financials'] > .fin-header {
+    right: 0 !important;
+  }
+
+  /* The command row's scroll fade would paint over the view's header. */
+  .chart-topbar[data-workspace-view='financials']::after {
+    content: none;
+  }
+}
+/* @financials-workspace-end */

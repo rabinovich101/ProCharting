@@ -3,8 +3,9 @@
 How company financials reach the app. The scanner's financials worker fetches SEC companyfacts and
 TradingView's statement history and stores one document per entity and source. The scanner serves
 them on `GET /financials`. The app's `GET /api/financials` puts an account check, per-account limits
-and a cache in front. No screen reads this yet: the Financials view is drawn in
-`design/DESIGN.md` § Financials view and is built in the later phases listed in `todo.md`.
+and a cache in front. The Financials view in the chart workspace reads it ([The view](#the-view)).
+Its design is `design/DESIGN.md` § Financials view. Phase 2 built the shell and the Statements tab;
+the other tabs come in the later phases listed in `todo.md`.
 
 ## Data path
 
@@ -493,6 +494,74 @@ with daylight saving time.
 
   Every one is `Cache-Control: private, no-store`, so Cloudflare never keeps account-gated data.
 
+## The view
+
+`app/procharts/features/financials/` (bulletproof-react layout): `components/`, `hooks/`, `lib/` and
+`types.ts`. The chart workspace hosts it ([chart-workspace.md](chart-workspace.md#financials-view-workspace-side));
+the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-bar.md#metrics-menu)).
+
+- **Shell.**
+  - `FinancialsHeader` is the topbar overlay: logo, title, "• Financials" or "• Profile", and
+    Back to chart.
+  - `FinancialsView` is the lazy chunk ChartStage mounts over the analysis area. It holds the tab
+    bar (`FinancialsTabs`) and the vertical scroller `.fin-scroll`.
+  - The tab bar has the search button (opens the chart's symbol search), the six pills, a
+    `•••` overflow pill, and Share, disabled because the URL holds no view state.
+    - The overflow pill holds Segments at ≤750px of analysis area, plus any pill that no longer
+      fits. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
+      which pills wrapped, so a pill is shown whole or listed in the menu.
+  - A fund's Profile has two tabs and no search or Share.
+  - Only Statements is built. The other tabs show "<Tab> is not available yet."
+  - The breakpoints follow the analysis-area width through container queries on `.fin-view` and
+    `.fin-header`.
+- **Data hook** (`hooks/use-financials-document.ts`, `lib/financials-poll.ts`).
+  - It sends `GET /api/financials?symbol=<chart key>` with `Authorization: Bearer <access token>`.
+  - Each chain (a symbol, or a Retry) owns one AbortController, one poll timer and a 60 s clock.
+  - **202:** poll after the larger of the backoff step (2, 2, 3, 5, 8, then 15 s) and the
+    server's `Retry-After` or `retryAfterMs`. The state is Preparing; after 60 s it becomes Still
+    preparing with Retry.
+  - **Ready:** keeps polling on the same schedule while the Statements tab's section is pending
+    (`isStatementsPending`). A stale copy (`x-financials-stale`) stops polling.
+  - **401:** re-reads the session once, then shows the signed-out card.
+  - **429:** keeps what is on screen; a first request that is turned away shows Preparing. It
+    asks again after `Retry-After`.
+  - **502, 503, network errors:** Failed, with Retry. Nothing polls forever.
+  - `unavailable` is settled: the "No financials for this symbol" fact.
+- **Statements tab** (`statements-tab.tsx`, `statement-table.tsx`,
+  `charts/grouped-bar-chart.tsx`, `lib/statement-view-model.ts`, `lib/yoy.ts`, `lib/scale.ts`).
+  - **One source per table.** `statementSource` picks the SEC document or TradingView's headline
+    history. TradingView years are never put in front of SEC ones.
+  - **Multi-class issuers.** Per-share rows come from the TradingView document, joined by fiscal
+    year or quarter label, and carry the "TV" badge.
+  - **Depositary receipts.** A TradingView table for one gets the "USD · per ADR" note row.
+  - **Rows.** A row with no value in the current period mode is hidden; a value is never shown
+    as 0. A chevron shows only when a child has data.
+  - **TTM** is shown for income and cash flow only.
+  - **YoY** is (current − prior) / |prior|. The prior period is the same fiscal quarter, or the
+    previous fiscal year. A negative prior with a positive current prints "—", and a value that
+    rounds to 0.00% prints unsigned.
+  - **Period names.** On an SEC table they link to the filing index on sec.gov; on a TradingView
+    table they are plain text.
+  - **Chart.** A hand-built SVG of 7 periods per page, with five grid rules and zero always on
+    one. Bar geometry and ticks match the gallery specimens; the hover tooltip is portalled to
+    `.chart-terminal`.
+  - **Table.** Header and body are two horizontally synced tables in one ARIA table, so the
+    header row can stick to the top of `.fin-scroll`.
+    - Scroll sync and the overlay thumb use direct DOM writes.
+    - The table opens at the newest columns, and each period or statement switch returns there.
+- **Number format.** `app/procharts/lib/financial-number-format.ts`, shared with the widget bar,
+  prints "189.90 M" with U+202F, U+2212 for minus, "0.00" under 1,000 and "+45.58%".
+- **Styles.** The `.fin-*` sections at the end of `app/globals.css` port the gallery's `.pc-fin-*`
+  recipes. The `--fin-*` and `--viz-*` tokens on `.chart-terminal` mirror `design/tokens.css`, and
+  `test:design-token-parity` asserts the mirror value for value.
+- **Tests.**
+  - `npm run test:financials-view`: the number format, the view model on fixtures Phase 1's real
+    normalizers built (`tests/fixtures/financials/build-financials-fixtures.mts`: AAOI, BRK.B,
+    TSM), the poll plan and the Metrics gating.
+  - `tests/e2e/financials.spec.ts`: the Metrics menu, the gates, Statements, the data states,
+    Profile and the crypto button.
+  - The verification map is `.agents/skills/verify-procharting/features/financials.md`.
+
 ## Operations
 
 - **Configuration.** The worker's variables and defaults are in `services/scanner/README.md`.
@@ -540,7 +609,8 @@ select status, symbols_processed, sec_requests, tradingview_requests, error
     unreadable ticker map), the companyfacts lag and the switch from SEC disabled to enabled.
 
   CI's scanner job creates both.
-- **App.** `npm run test:financials-route`, in the admin-security list.
+- **App.** `npm run test:financials-route` and `npm run test:financials-view`, both in the
+  admin-security list, and `tests/e2e/financials.spec.ts` ([The view](#the-view)).
 - **data-quality.** `scanner-audit` and `scanner-audit-postgres` cover `financials_worker_stale`.
 - **Migration.** `infra/supabase/tests/044_company_financials.test.sql`.
 

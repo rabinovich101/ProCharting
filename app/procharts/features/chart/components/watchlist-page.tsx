@@ -42,6 +42,8 @@ import type {
   WatchlistQuote,
 } from '@/features/chart/types/watchlist';
 import { Skeleton } from '@/components/ui/skeleton';
+import { MetricsMenu } from '@/features/financials/components/metrics-menu';
+import type { MetricsEntry } from '@/features/financials/types';
 import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
 import { WbValue } from './widgetbar-value';
 import { SymbolLogo } from './symbol-logo';
@@ -114,6 +116,13 @@ interface WatchlistPageProps {
   handleClearActiveWatchlist: () => void;
   handleWatchlistSplitDrag: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleWatchlistUploadFile: (event: ChangeEvent<HTMLInputElement>) => void;
+  isAuthenticated: boolean;
+  /** What the details header's Metrics menu offers for the active symbol; `null` disables it. */
+  metricsEntry: MetricsEntry | null;
+  /** The kind of the open Financials/Profile view, `null` while the chart shows. */
+  financialsViewKind: MetricsEntry | null;
+  openFinancialsView: (entry: MetricsEntry) => void;
+  requestFinancialsSignIn: () => void;
   openWatchlistAdvancedView: () => void;
   openWatchlistNameDialog: (mode: 'rename' | 'create' | 'copy') => void;
   openWatchlistPicker: () => void;
@@ -187,6 +196,11 @@ export function WatchlistPage({
   handleClearActiveWatchlist,
   handleWatchlistSplitDrag,
   handleWatchlistUploadFile,
+  isAuthenticated,
+  metricsEntry,
+  financialsViewKind,
+  openFinancialsView,
+  requestFinancialsSignIn,
   openWatchlistAdvancedView,
   openWatchlistNameDialog,
   openWatchlistPicker,
@@ -1005,14 +1019,14 @@ export function WatchlistPage({
             <span className="wb-details-symbol-name">{selectedSymbolOption.base}</span>
           </span>
           <span className="wb-header-spacer" />
-          <button
-            type="button"
-            className="wb-icon-button"
-            aria-label="Advanced view"
-            onClick={openWatchlistAdvancedView}
-          >
-            <WbIcon name="dt-grid" />
-          </button>
+          <MetricsMenu
+            key={activeSymbol}
+            entry={metricsEntry}
+            openViewKind={financialsViewKind}
+            signedIn={isAuthenticated}
+            onOpenView={openFinancialsView}
+            onRequestSignIn={requestFinancialsSignIn}
+          />
           <button
             type="button"
             className="wb-icon-button"
