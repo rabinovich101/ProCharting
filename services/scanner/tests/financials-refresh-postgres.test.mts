@@ -97,11 +97,26 @@ const createSecStub = () => {
   return { requests, statusOverrides, bodyOverrides, textOverrides, createClient };
 };
 
-const tradingViewRows = (
-  JSON.parse(readFixtureText('tradingview-history.json')) as {
-    rows: Record<string, Record<string, unknown>>;
-  }
-).rows;
+/**
+ * The rows captured on 2026-10-09. The rows added for Phase 3 stay out: here JPM is the company
+ * neither source answers.
+ */
+const PHASE_3_TICKERS = new Set([
+  'NASDAQ:NVDA',
+  'NYSE:KO',
+  'NYSE:JPM',
+  'NASDAQ:GOOGL',
+  'NASDAQ:MNST',
+]);
+const tradingViewRows = Object.fromEntries(
+  Object.entries(
+    (
+      JSON.parse(readFixtureText('tradingview-history.json')) as {
+        rows: Record<string, Record<string, unknown>>;
+      }
+    ).rows,
+  ).filter(([ticker]) => !PHASE_3_TICKERS.has(ticker)),
+);
 
 /**
  * TradingView's scanner: the fixture rows, in `FINANCIALS_HISTORY_COLUMNS` order. `failure` fails
@@ -200,12 +215,26 @@ await test(
       }
       ownsTables = true;
       for (const migration of [
+        '006_market_data_candles.sql',
+        '017_market_candle_provenance.sql',
         '020_scanner_fundamentals.sql',
         '022_symbol_directory.sql',
         '041_symbol_directory_fund_details.sql',
         '044_company_financials.sql',
       ]) {
         await db.query(await readMigration(migration));
+      }
+      // AAPL's lake closes on the Fridays before its FY2025 and Q3 FY2026 ends (both Saturdays).
+      for (const [time, close] of [
+        [Date.parse('2025-09-26T13:30:00Z'), 255.46],
+        [Date.parse('2026-06-26T13:30:00Z'), 283.78],
+      ]) {
+        await db.query(
+          `insert into public.market_candles
+             (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+           values ('stocks', 'AAPL', '1d', $1, $2, $2, $2, $2, 1000, 'alpaca_sip')`,
+          [time, close],
+        );
       }
       for (const [symbol, exchange, type, typespecs, marketCap] of DIRECTORY_ROWS) {
         await db.query(
@@ -452,7 +481,7 @@ await test(
         assert.equal(apple.response.status, 200);
         assert.equal(apple.response.headers.get('cache-control'), 'private, no-store');
         assert.equal(apple.response.headers.get('content-type'), 'application/json; charset=utf-8');
-        const { statements, tradingview, ...envelope } = apple.body;
+        const { statements, tradingview, prices, ...envelope } = apple.body;
         assert.deepEqual(envelope, {
           status: 'ready',
           symbol: 'AAPL',
@@ -461,9 +490,26 @@ await test(
           cik: APPLE_CIK,
           multiClassIssuer: false,
           statementSource: 'sec',
-          sections: { statements: 'ready', tradingview: 'ready' },
+          sections: { statements: 'ready', tradingview: 'ready', prices: 'ready' },
           refreshing: false,
         });
+        // Closes at the SEC document's period ends: none before the first bar, Friday's close for a
+        // Saturday end, the newest bar as the settled close.
+        assert.equal(prices.symbol, 'AAPL');
+        const closeAt = (asOf: string) =>
+          (prices.closes as Array<{ asOf: string }>).find((entry) => entry.asOf === asOf);
+        assert.deepEqual(closeAt('2025-09-27'), {
+          asOf: '2025-09-27',
+          date: '2025-09-26',
+          close: 255.46,
+        });
+        assert.deepEqual(closeAt('2026-06-27'), {
+          asOf: '2026-06-27',
+          date: '2026-06-26',
+          close: 283.78,
+        });
+        assert.equal(closeAt('2024-09-28'), undefined);
+        assert.deepEqual(prices.latest, { date: '2026-06-26', close: 283.78 });
         const appleRevenue = (statements.statements.income as StatementRowBody[]).find(
           (row) => row.id === 'total-revenue',
         );
@@ -498,13 +544,23 @@ await test(
         assert.ok(berkshireEps?.annual.every((value) => value === null));
         assert.equal(berkshireB.tradingview.ticker, 'NYSE:BRK.B');
         assert.equal(berkshireA.tradingview, null, 'TradingView answered nothing for NYSE:BRK.A');
-        assert.deepEqual(berkshireA.sections, { statements: 'ready', tradingview: 'unavailable' });
+        assert.deepEqual(berkshireA.sections, {
+          statements: 'ready',
+          tradingview: 'unavailable',
+          prices: 'ready',
+        });
 
         // TSM files a 20-F: the Statements tab reads TradingView.
         const tsmc = (await getFinancials('TSM')).body;
         assert.equal(tsmc.statementSource, 'tradingview');
         assert.equal(tsmc.statements, null);
-        assert.deepEqual(tsmc.sections, { statements: 'unavailable', tradingview: 'ready' });
+        assert.deepEqual(tsmc.sections, {
+          statements: 'unavailable',
+          tradingview: 'ready',
+          prices: 'ready',
+        });
+        // No SEC periods: the TradingView document's period ends; the lake has no TSM bars here.
+        assert.deepEqual(tsmc.prices, { symbol: 'TSM', closes: [], latest: null });
         assert.equal(tsmc.tradingview.ticker, 'NYSE:TSM');
 
         // An ETF opens the fund view even though neither source has statements for it.
@@ -518,10 +574,15 @@ await test(
           cik: null,
           multiClassIssuer: false,
           statementSource: null,
-          sections: { statements: 'unavailable', tradingview: 'unavailable' },
+          sections: {
+            statements: 'unavailable',
+            tradingview: 'unavailable',
+            prices: 'unavailable',
+          },
           refreshing: false,
           statements: null,
           tradingview: null,
+          prices: null,
         });
 
         const { response: jpmResponse, body: jpm } = await getFinancials('JPM');
@@ -584,6 +645,66 @@ await test(
           `https://data.sec.gov/api/xbrl/companyfacts/CIK${APPLE_CIK}.json`,
         ]);
         assert.equal((await documentRow('sec-statements', APPLE_CIK))?.status, 'ready');
+      });
+
+      await t.test(
+        'a ready document below content revision 2 downloads companyfacts once, then is current',
+        async () => {
+          const submissions = `https://data.sec.gov/submissions/CIK${APPLE_CIK}.json`;
+          const companyFacts = `https://data.sec.gov/api/xbrl/companyfacts/CIK${APPLE_CIK}.json`;
+          const readRevision = async () =>
+            (
+              await db.query(
+                `select document ->> 'contentRevision' as revision,
+                        document ? 'supplementaryRows' as has_rows
+                   from public.financials_documents
+                  where source = 'sec-statements' and entity_key = $1`,
+                [APPLE_CIK],
+              )
+            ).rows[0] as { revision: string | null; has_rows: boolean };
+          assert.deepEqual(await readRevision(), { revision: '2', has_rows: true });
+          // A document written before revision 2 (its own text, so its own hash), with the filer's
+          // accession current.
+          const downgrade = `update public.financials_documents
+                set document = document - 'contentRevision' - 'supplementaryRows',
+                    content_hash = repeat('0', 64)
+              where source = 'sec-statements' and entity_key = $1`;
+          await db.query(downgrade, [APPLE_CIK]);
+          await requestRefresh('AAPL', 'NASDAQ');
+          sec.requests.length = 0;
+          await runPass();
+          assert.deepEqual(sec.requests, [submissions, companyFacts]);
+          assert.deepEqual(await readRevision(), { revision: '2', has_rows: true });
+
+          await requestRefresh('AAPL', 'NASDAQ');
+          sec.requests.length = 0;
+          await runPass();
+          assert.deepEqual(sec.requests, [submissions], 'up to date: no second download');
+
+          // companyfacts that now give nothing keep the stored ready document, still revision 1.
+          await db.query(downgrade, [APPLE_CIK]);
+          sec.textOverrides.set(companyFacts, '{"cik": 320193, "facts": {}}');
+          await requestRefresh('AAPL', 'NASDAQ');
+          sec.requests.length = 0;
+          await runPass();
+          sec.textOverrides.clear();
+          assert.deepEqual(sec.requests, [submissions, companyFacts]);
+          assert.equal((await documentRow('sec-statements', APPLE_CIK))?.status, 'ready');
+          assert.deepEqual(await readRevision(), { revision: null, has_rows: false });
+          // Restore the current document for the tests after this one.
+          await requestRefresh('AAPL', 'NASDAQ');
+          await runPass();
+          assert.deepEqual(await readRevision(), { revision: '2', has_rows: true });
+        },
+      );
+
+      await t.test('an empty SEC document is never downloaded again for the revision', async () => {
+        // TSM files 20-Fs: its companyfacts gave no statements, stored as `empty`.
+        assert.equal((await documentRow('sec-statements', TSMC_CIK))?.status, 'empty');
+        await requestRefresh('TSM', 'NYSE');
+        sec.requests.length = 0;
+        await runPass();
+        assert.deepEqual(sec.requests, [`https://data.sec.gov/submissions/CIK${TSMC_CIK}.json`]);
       });
 
       await t.test(
@@ -658,7 +779,11 @@ await test(
         const { response, body } = await getFinancials('DAL');
         assert.equal(response.status, 200);
         assert.equal(body.statementSource, 'tradingview');
-        assert.deepEqual(body.sections, { statements: 'unavailable', tradingview: 'ready' });
+        assert.deepEqual(body.sections, {
+          statements: 'unavailable',
+          tradingview: 'ready',
+          prices: 'ready',
+        });
         assert.equal(body.refreshing, false);
         assert.equal(body.tradingview.annual['total-revenue'].at(-1), 63_364_000_000);
         assert.equal((await symbolRow('DAL')).requested_at, null, 'nothing waits for SEC');
@@ -671,7 +796,11 @@ await test(
           await writeFinancialsHeartbeat(db, 'idle');
           const { response, body } = await getFinancials('DAL');
           assert.equal(response.status, 200);
-          assert.deepEqual(body.sections, { statements: 'pending', tradingview: 'ready' });
+          assert.deepEqual(body.sections, {
+            statements: 'pending',
+            tradingview: 'ready',
+            prices: 'ready',
+          });
           assert.equal(body.refreshing, true);
           const requested = await symbolRow('DAL');
           assert.equal(requested.priority, 0);
@@ -685,6 +814,7 @@ await test(
           assert.deepEqual(settled.body.sections, {
             statements: 'unavailable',
             tradingview: 'ready',
+            prices: 'ready',
           });
           assert.equal(settled.body.refreshing, false);
         },
@@ -1118,7 +1248,8 @@ await test(
         await db.query(
           `drop table if exists ${FINANCIALS_TABLES.map((name) => `public.${name}`).join(', ')},
              public.symbol_directory, public.symbol_directory_runs,
-             public.scanner_fundamentals, public.scanner_fundamentals_runs`,
+             public.scanner_fundamentals, public.scanner_fundamentals_runs,
+             public.market_candles, public.market_fetch_windows, public.market_ingestion_state`,
         );
       }
       for (const role of createdRoles) await db.query(`drop role if exists ${role}`);

@@ -527,6 +527,104 @@ test('a ready answer with a pending section is never served as fresh', async () 
   assert.deepEqual(scanner.calls, ['AAOI', 'AAOI']);
 });
 
+/** AAOI's Q2 2026 period end and the latest settled session, as the scanner reads them. */
+const AAOI_PRICES = {
+  symbol: 'AAOI',
+  closes: [{ asOf: '2026-06-30', date: '2026-06-30', close: 148.16 }],
+  latest: { date: '2026-10-08', close: 105.9 },
+};
+
+test('the prices section is optional, and passed through byte for byte when present', async () => {
+  const { handler, scanner } = createHarness((symbol) =>
+    scannerJson(
+      readyAnswer(symbol, {
+        sections: { statements: 'ready', tradingview: 'ready', prices: 'ready' },
+        prices: AAOI_PRICES,
+      }),
+    ),
+  );
+  const token = signIn();
+  const response = await requestFinancials(handler, 'STOCK:AAOI', token);
+  assert.equal(response.status, 200);
+  assert.equal(
+    await response.text(),
+    scannerText(
+      readyAnswer('AAOI', {
+        sections: { statements: 'ready', tradingview: 'ready', prices: 'ready' },
+        prices: AAOI_PRICES,
+      }),
+    ),
+  );
+  // Settled: the second request is a cache hit.
+  await (await requestFinancials(handler, 'STOCK:AAOI', token)).arrayBuffer();
+  assert.deepEqual(scanner.calls, ['AAOI']);
+});
+
+test('a prices section outside the four states breaks the contract: 502', async () => {
+  for (const prices of ['loading', null, 1]) {
+    const { handler, shared } = createHarness((symbol) =>
+      scannerJson(
+        readyAnswer(symbol, {
+          sections: { statements: 'ready', tradingview: 'ready', prices } as never,
+        }),
+      ),
+    );
+    const response = await requestFinancials(handler, 'STOCK:AAOI', signIn());
+    assert.equal(response.status, 502, String(prices));
+    assert.equal(shared.store.size, 0);
+  }
+});
+
+test('prices pending is not settled: the next request reaches the scanner', async () => {
+  // The prices read ran out of its time budget; served fresh for 10 minutes, the Statistics tab
+  // would show its price rows empty until the copy expired.
+  let pricesDone = false;
+  const { handler, scanner } = createHarness((symbol) =>
+    scannerJson(
+      readyAnswer(symbol, {
+        sections: {
+          statements: 'ready',
+          tradingview: 'ready',
+          prices: pricesDone ? 'ready' : 'pending',
+        },
+        prices: pricesDone ? AAOI_PRICES : null,
+      }),
+    ),
+  );
+  const token = signIn();
+  const partial = (await (
+    await requestFinancials(handler, 'STOCK:AAOI', token)
+  ).json()) as FinancialsReady;
+  assert.equal(partial.sections.prices, 'pending');
+
+  pricesDone = true;
+  const complete = (await (
+    await requestFinancials(handler, 'STOCK:AAOI', token)
+  ).json()) as FinancialsReady;
+  assert.deepEqual(complete.prices, AAOI_PRICES);
+  assert.deepEqual(scanner.calls, ['AAOI', 'AAOI']);
+});
+
+test('prices failed, unavailable or absent is settled and cached', async () => {
+  for (const prices of ['failed', 'unavailable', undefined] as const) {
+    const { handler, scanner } = createHarness((symbol) =>
+      scannerJson(
+        readyAnswer(symbol, {
+          sections: { statements: 'ready', tradingview: 'ready', prices },
+          ...(prices === undefined ? {} : { prices: null }),
+        }),
+      ),
+    );
+    const token = signIn();
+    for (let request = 0; request < 2; request += 1) {
+      const response = await requestFinancials(handler, 'STOCK:AAOI', token);
+      assert.equal(response.status, 200, String(prices));
+      await response.arrayBuffer();
+    }
+    assert.deepEqual(scanner.calls, ['AAOI'], String(prices));
+  }
+});
+
 test('a settled "no data" answer is cached like a ready one', async () => {
   const noData: FinancialsUnavailable = { status: 'unavailable', symbol: 'SPY', reason: 'no-data' };
   const { handler, scanner } = createHarness(() => scannerJson(noData));

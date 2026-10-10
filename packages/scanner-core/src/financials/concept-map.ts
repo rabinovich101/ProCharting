@@ -17,7 +17,7 @@
  * taxes and cash outflows are negative and a tax benefit is positive. `sign` converts a concept's
  * XBRL value (costs are tagged positive) to that convention; formula terms carry their own sign.
  */
-import type { StatementKind, StatementRowUnit } from './document.ts';
+import type { SecSupplementaryRowId, StatementKind, StatementRowUnit } from './document.ts';
 
 /**
  * One formula term: `+` or `-`, then a row id or a `prefix:Concept`, then `?` when the term may be
@@ -822,6 +822,10 @@ const HELPER_ROWS: readonly StatementRowDefinition[] = [
       'us-gaap:MarketableSecuritiesCurrent',
       'us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent',
       'us-gaap:OtherShortTermInvestments',
+      // NVDA from FY2026: its balance-sheet "Marketable securities" line is a company extension,
+      // which companyfacts does not carry. Its 10-Qs tag the debt part with this concept (39,065M
+      // at 2026-01-25); the marketable equity securities (12,886M) stay out of the row.
+      'us-gaap:DebtSecuritiesCurrent',
     ],
     { hidden: true },
   ),
@@ -999,6 +1003,45 @@ export const STATEMENT_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
   ...BALANCE_ROWS,
   ...CASH_FLOW_ROWS,
   ...HELPER_ROWS,
+];
+
+/**
+ * Rows the computed tabs read and no statement table renders (`supplementaryRows`). Kept out of
+ * `STATEMENT_ROW_DEFINITIONS`, so their concepts never take part in the currency, the calendar, the
+ * split evidence or the period list: the statements are the same with or without them.
+ * - Common shares outstanding is the balance-sheet count. Issued less treasury needs a treasury
+ *   figure: KO tags no outstanding count, and its treasury shares are `TreasuryStockShares` up to
+ *   2023 (7,040M issued, 2,715M in treasury at 2021-12-31), so issued alone would overstate it.
+ * - Dividends per share: declared, else paid (KO tags declared only up to 2018).
+ */
+export const SUPPLEMENTARY_ROW_DEFINITIONS: readonly (StatementRowDefinition & {
+  id: SecSupplementaryRowId;
+})[] = [
+  {
+    id: 'common-shares-outstanding',
+    label: 'Common shares outstanding',
+    parentId: null,
+    statement: 'balance',
+    unit: 'shares',
+    sign: 1,
+    sources: [
+      'us-gaap:CommonStockSharesOutstanding',
+      { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockCommonShares'] },
+      { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockShares'] },
+    ],
+  },
+  {
+    id: 'dividends-per-share-declared',
+    label: 'Dividends per share (declared)',
+    parentId: null,
+    statement: 'income',
+    unit: 'per-share',
+    sign: 1,
+    sources: [
+      'us-gaap:CommonStockDividendsPerShareDeclared',
+      'us-gaap:CommonStockDividendsPerShareCashPaid',
+    ],
+  },
 ];
 
 /** The cover-page share count, reported per class on the same date. */

@@ -10,7 +10,8 @@ import { signInAsTestUser } from './support/session';
 
 /**
  * The Financials view (design/DESIGN.md § Financials view, Phase 2): the details header's Metrics
- * menu, the view over the analysis area, the Statements tab and the data states.
+ * menu, the view over the analysis area, the Statements tab and the data states. The view opens on
+ * Overview (financials-overview.spec.ts), so the Statements tests select Statements first.
  *
  * `/api/financials` answers from documents Phase 1's real normalizers built
  * (`tests/fixtures/financials/`), so these tests prove the view and its gates, not the route,
@@ -34,11 +35,20 @@ const rowByLabel = (page: Page, label: string) =>
 const sectionTabs = (page: Page, kind: 'Financials' | 'Profile' = 'Financials') =>
   financialsView(page).getByRole('navigation', { name: `${kind} sections` }).getByRole('tab');
 
+const selectStatements = (page: Page) =>
+  sectionTabs(page).filter({ hasText: 'Statements' }).click();
+
 const openFinancials = async (page: Page, chartKey: string) => {
   await page.goto(`/?symbol=${chartKey}`);
   await expect(page.locator('.wb-details')).toBeVisible();
   await openMetricsRow(page, 'Financials');
   await expect(financialsView(page)).toBeVisible();
+};
+
+/** Opens the view, which starts on Overview, and selects Statements. */
+const openStatements = async (page: Page, chartKey: string) => {
+  await openFinancials(page, chartKey);
+  await selectStatements(page);
 };
 
 test.describe('signed in', () => {
@@ -78,8 +88,9 @@ test.describe('signed in', () => {
       'Earnings',
       'Segments',
     ]);
-    await expect(sectionTabs(page).filter({ hasText: 'Statements' })).toHaveAttribute('aria-selected', 'true');
+    await expect(sectionTabs(page).filter({ hasText: 'Overview' })).toHaveAttribute('aria-selected', 'true');
     await expect(financialsView(page).getByRole('button', { name: 'Share link' })).toBeDisabled();
+    await selectStatements(page);
     await expect(rowByLabel(page, 'Total revenue')).toContainText('455.71');
 
     // The request carries the account's session, and the URL holds no view state.
@@ -109,7 +120,7 @@ test.describe('signed in', () => {
     page,
   }) => {
     await installFinancialsMocks(page);
-    await openFinancials(page, 'STOCK:AAOI');
+    await openStatements(page, 'STOCK:AAOI');
 
     // Annual income statement: the newest year, its YoY, its filing, then TTM.
     const columnHeaders = statementTable(page).getByRole('columnheader');
@@ -142,13 +153,13 @@ test.describe('signed in', () => {
     await expect(columnHeaders.filter({ hasText: 'TTM' })).toHaveCount(0);
 
     // A tab that is not built yet says so.
-    await sectionTabs(page).filter({ hasText: 'Overview' }).click();
-    await expect(financialsView(page)).toContainText('Overview is not available yet.');
+    await sectionTabs(page).filter({ hasText: 'Dividends' }).click();
+    await expect(financialsView(page)).toContainText('Dividends is not available yet.');
   });
 
   test('the statements scroll inside the view under a pinned header row', async ({ page }) => {
     await installFinancialsMocks(page);
-    await openFinancials(page, 'STOCK:AAOI');
+    await openStatements(page, 'STOCK:AAOI');
     await expect(rowByLabel(page, 'Total revenue')).toBeVisible();
 
     // The view never grows the page: the stage keeps the window's height and the scroller scrolls.
@@ -206,7 +217,7 @@ test.describe('signed in', () => {
 
   test("a multi-class issuer's per-share rows come from TradingView, badged", async ({ page }) => {
     await installFinancialsMocks(page);
-    await openFinancials(page, 'STOCK:BRK-B');
+    await openStatements(page, 'STOCK:BRK-B');
 
     const dilutedEps = rowByLabel(page, 'Diluted earnings per share (diluted EPS)');
     await expect(dilutedEps).toBeVisible();
@@ -216,7 +227,7 @@ test.describe('signed in', () => {
 
   test("a depositary receipt reads TradingView's headline rows per ADR", async ({ page }) => {
     await installFinancialsMocks(page);
-    await openFinancials(page, 'STOCK:TSM');
+    await openStatements(page, 'STOCK:TSM');
 
     await expect(financialsView(page)).toContainText('USD · per ADR');
     await expect(financialsView(page).getByRole('tab', { name: 'Income statement' })).toHaveCount(0);
@@ -249,6 +260,7 @@ test.describe('signed in', () => {
     await openFinancials(page, 'STOCK:AAOI');
 
     await expect(financialsView(page).getByText('Preparing financial data for AAOI')).toBeVisible();
+    await selectStatements(page);
     await expect(rowByLabel(page, 'Total revenue')).toBeVisible({ timeout: 10_000 });
     expect(calls).toBe(2);
   });
@@ -268,6 +280,7 @@ test.describe('signed in', () => {
     const alert = financialsView(page).getByRole('alert');
     await expect(alert).toContainText("Couldn't load financial data for AAOI");
     await alert.getByRole('button', { name: 'Retry' }).click();
+    await selectStatements(page);
     await expect(rowByLabel(page, 'Total revenue')).toBeVisible();
     expect(calls).toBe(2);
   });
@@ -302,6 +315,7 @@ test.describe('signed in', () => {
     await openFinancials(page, 'STOCK:AAOI');
 
     await expect(financialsView(page).getByText('Preparing financial data for AAOI')).toBeVisible();
+    await selectStatements(page);
     await expect(rowByLabel(page, 'Total revenue')).toBeVisible({ timeout: 10_000 });
   });
 

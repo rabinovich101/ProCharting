@@ -24,12 +24,9 @@ interface ChainSnapshot {
 
 const toChainKey = (chartSymbol: string, generation: number) => `${generation}:${chartSymbol}`;
 
-/** The 60 s clock only changes the two preparing shapes. */
+/** The 60 s clock only changes the preparing and ready shapes. */
 const markStillPreparing = (state: FinancialsDocumentState): FinancialsDocumentState => {
-  if (state.status === 'preparing' && !state.stillPreparing) {
-    return { ...state, stillPreparing: true };
-  }
-  if (state.status === 'ready' && state.pending && !state.stillPreparing) {
+  if ((state.status === 'preparing' || state.status === 'ready') && !state.stillPreparing) {
     return { ...state, stillPreparing: true };
   }
   return state;
@@ -62,6 +59,9 @@ export function useFinancialsDocument({
     const { signal } = controller;
     const url = `${FINANCIALS_ENDPOINT}?symbol=${encodeURIComponent(chartSymbol)}`;
     let attempt = 0;
+    // 200-ready answers so far: the poll for TradingView, prices or a refresh stops after
+    // READY_POLL_LIMIT of them, however many 202s came first.
+    let readyAnswers = 0;
     let stillPreparing = false;
     let sessionReread = false;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -109,17 +109,21 @@ export function useFinancialsDocument({
       if (signal.aborted) return;
 
       const stale = response.headers.get('x-financials-stale') === '1';
-      const step = classifyFinancialsAnswer({
-        status: response.status,
-        body,
-        retryAfter: response.headers.get('retry-after'),
-        stale,
-      });
+      const step = classifyFinancialsAnswer(
+        {
+          status: response.status,
+          body,
+          retryAfter: response.headers.get('retry-after'),
+          stale,
+        },
+        { readyAnswers },
+      );
       // One session re-read per 401: a long poll can outlive one access token.
       if (step.kind !== 'unauthorized') sessionReread = false;
 
       switch (step.kind) {
         case 'ready':
+          readyAnswers += 1;
           settleState({
             status: 'ready',
             response: step.response,

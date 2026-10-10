@@ -60,6 +60,16 @@ export const FINANCIALS_HISTORY_COLUMNS = [
   'dividend_ex_date_upcoming',
   'type',
   'typespecs',
+  // Phase 3 (Overview). Appended, never inserted: the normalizer reads the row by position.
+  'close',
+  'market_cap_basic',
+  'earnings_per_share_diluted_ttm',
+  'revenue_per_share_ttm',
+  'sum_for_enterprise_value',
+  'dividends_yield',
+  'dividends_yield_current',
+  'dividend_payout_ratio_ttm',
+  'dividend_payment_date_recent',
 ] as const;
 
 export type FinancialsHistoryColumn = (typeof FINANCIALS_HISTORY_COLUMNS)[number];
@@ -98,7 +108,11 @@ export const TRADINGVIEW_HISTORY_SERIES: readonly TradingViewHistorySeries[] = [
   { field: 'dividends-per-share', annual: 'dps_common_stock_prim_issue_fy_h', quarterly: null },
 ];
 
-/** Latest-period numbers stored under their column name in the document's `scalars`. */
+/**
+ * Latest-period numbers stored under their column name in the document's `scalars`. `close` is the
+ * price at capture time: the Overview reads TradingView's share basis as `market_cap_basic / close`
+ * and re-prices the price-dependent values at the page's settled close.
+ */
 export const TRADINGVIEW_SCALAR_COLUMNS: readonly FinancialsHistoryColumn[] = [
   'total_revenue_ttm',
   'net_income_ttm',
@@ -119,6 +133,15 @@ export const TRADINGVIEW_SCALAR_COLUMNS: readonly FinancialsHistoryColumn[] = [
   'dividend_ex_date_upcoming',
   'fiscal_period_end_fy',
   'fiscal_period_end_fq',
+  'close',
+  'market_cap_basic',
+  'earnings_per_share_diluted_ttm',
+  'revenue_per_share_ttm',
+  'sum_for_enterprise_value',
+  'dividends_yield',
+  'dividends_yield_current',
+  'dividend_payout_ratio_ttm',
+  'dividend_payment_date_recent',
 ];
 
 /**
@@ -133,4 +156,5 @@ export const TRADINGVIEW_TIME_COLUMNS: ReadonlySet<FinancialsHistoryColumn> = ne
   'fiscal_period_end_current',
   'earnings_release_date',
   'earnings_release_next_date',
+  'dividend_payment_date_recent',
 ]);

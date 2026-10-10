@@ -67,7 +67,9 @@ test('every requested column exists in TradingView metainfo with the type the no
   assert.deepEqual(new Set(timeColumns), TRADINGVIEW_TIME_COLUMNS);
   for (const column of TRADINGVIEW_SCALAR_COLUMNS) {
     assert.ok(
-      ['fundamental_price', 'number', 'time'].includes(metainfo.fields[column]!),
+      ['fundamental_price', 'price', 'number', 'percent', 'time'].includes(
+        metainfo.fields[column]!,
+      ),
       `${column} is not numeric`,
     );
   }
@@ -285,8 +287,52 @@ test('a column TradingView does not publish is absent, not an all-null series', 
 test('a row with the wrong number of values throws instead of misreading every column', () => {
   assert.throws(
     () => normalizeTradingViewHistory('NASDAQ:AAOI', rowValues('NASDAQ:AAOI').slice(1)),
-    /Expected 49 TradingView values for NASDAQ:AAOI, got 48/,
+    /Expected 58 TradingView values for NASDAQ:AAOI, got 57/,
   );
+  // The Phase 3 columns are appended: a row in the 49-column order still fails loudly.
+  assert.throws(
+    () => normalizeTradingViewHistory('NASDAQ:AAOI', rowValues('NASDAQ:AAOI').slice(0, 49)),
+    /Expected 58 TradingView values for NASDAQ:AAOI, got 49/,
+  );
+});
+
+test('AAPL: the Phase 3 price scalars, as TradingView stored them on 2026-10-10', () => {
+  const aapl = normalizeFixture('NASDAQ:AAPL');
+  assert.deepEqual(
+    {
+      close: aapl.scalars.close,
+      market_cap_basic: aapl.scalars.market_cap_basic,
+      earnings_per_share_diluted_ttm: aapl.scalars.earnings_per_share_diluted_ttm,
+      revenue_per_share_ttm: aapl.scalars.revenue_per_share_ttm,
+      sum_for_enterprise_value: aapl.scalars.sum_for_enterprise_value,
+      dividends_yield: aapl.scalars.dividends_yield,
+      dividends_yield_current: aapl.scalars.dividends_yield_current,
+      dividend_payout_ratio_ttm: aapl.scalars.dividend_payout_ratio_ttm,
+    },
+    {
+      close: 336.64,
+      market_cap_basic: 4_912_984_843_791.243,
+      earnings_per_share_diluted_ttm: 8.7233,
+      revenue_per_share_ttm: 31.7249934691053,
+      sum_for_enterprise_value: 21_945_000_000,
+      dividends_yield: 0.32081749049429664,
+      dividends_yield_current: 0.311380059925974,
+      dividend_payout_ratio_ttm: 12.03672921944677,
+    },
+  );
+  // A time column: seconds from the scanner, milliseconds in the document (2026-08-13).
+  assert.equal(aapl.scalars.dividend_payment_date_recent, 1_786_622_340_000);
+  // TradingView's own share basis is the market cap over the capture price: 14,594 M shares.
+  assert.equal(Math.round(aapl.scalars.market_cap_basic! / aapl.scalars.close! / 1e6), 14_594);
+});
+
+test('a non-payer and a fund: the dividend scalars are null or zero, never invented', () => {
+  const aaoi = normalizeFixture('NASDAQ:AAOI');
+  assert.equal(aaoi.scalars.dividend_payment_date_recent, null);
+  assert.equal(aaoi.scalars.dividends_yield, null);
+  const monster = normalizeFixture('NASDAQ:MNST');
+  assert.equal(monster.scalars.dividends_yield_current, 0);
+  assert.equal(monster.scalars.dividend_payment_date_recent, null);
 });
 
 // --- fetchFinancialsHistory ------------------------------------------------------------------

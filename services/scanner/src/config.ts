@@ -125,6 +125,9 @@ export const config = {
   financialsIdlePollMs: intFromEnv(process.env.SCANNER_FINANCIALS_IDLE_POLL_MS, 15_000),
   // The largest directory stocks fetched before anyone opens them; 0 turns prewarming off.
   financialsPrewarmCount: countFromEnv(process.env.SCANNER_FINANCIALS_PREWARM_COUNT, 500),
+  // `GET /financials` reads lake closes for the ratio tabs unless set to 0: the switch that takes
+  // the read out of every request without a deploy.
+  financialsPricesEnabled: process.env.SCANNER_FINANCIALS_PRICES_ENABLED?.trim() !== '0',
 
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),

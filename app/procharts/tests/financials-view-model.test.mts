@@ -27,9 +27,9 @@ import type { FinancialsReady } from '../types/financials.ts';
 
 // Fixtures are FinancialsReady answers built by tests/fixtures/financials/build-financials-fixtures.mts
 // from Phase 1's real normalizers over the scanner's captured SEC and TradingView bodies
-// (2026-10-09). The SEC captures are trimmed to FY2024–FY2025 and 2024-Q3 onward, so the gallery's
-// 2015–2023 columns are not in them; the YoY rules those years illustrate are tested on the
-// TradingView history (which runs from 2010) or on plain numbers.
+// (2026-10-09). AAOI's SEC capture runs FY2014–FY2025 and 2014-Q1 onward; BRK.B's is trimmed to
+// FY2024–FY2025 and 2024-Q3 onward. The YoY rules the gallery's 2015–2023 columns illustrate are
+// also tested on the TradingView history (which runs from 2010) or on plain numbers.
 
 const loadResponse = (name: string): FinancialsReady =>
   JSON.parse(
@@ -66,7 +66,13 @@ test('AAOI annual income: SEC periods, filing links and the gallery figures', ()
   assert.equal(model.currency, 'USD');
   assert.deepEqual(model.statements, ['income', 'balance', 'cash-flow']);
   assert.deepEqual(
-    model.columns.map(({ id, kind, label, dateLabel }) => ({ id, kind, label, dateLabel })),
+    model.columns.map((column) => column.id),
+    [...Array.from({ length: 12 }, (_, index) => `FY${2014 + index}`), 'ttm'],
+  );
+  assert.deepEqual(
+    model.columns
+      .slice(-3)
+      .map(({ id, kind, label, dateLabel }) => ({ id, kind, label, dateLabel })),
     [
       { id: 'FY2024', kind: 'period', label: '2024', dateLabel: 'Dec 2024' },
       { id: 'FY2025', kind: 'period', label: '2025', dateLabel: 'Dec 2025' },
@@ -75,21 +81,29 @@ test('AAOI annual income: SEC periods, filing links and the gallery figures', ()
   );
   // The FY2025 10-K, accession 0001437749-26-005875, under CIK 1158114 without its zero padding.
   assert.equal(
-    model.columns[1].filingUrl,
+    model.columns.at(-2)?.filingUrl,
     'https://www.sec.gov/Archives/edgar/data/1158114/000143774926005875/0001437749-26-005875-index.htm',
   );
-  assert.equal(model.columns[2].filingUrl, null);
+  assert.equal(model.columns.at(-1)?.filingUrl, null);
   assert.equal(model.unitNote, null);
 
   const revenue = findRow(model, 'total-revenue');
-  assert.equal(revenue.cells[1].text, '455.71\u202fM');
-  assert.deepEqual(cellTexts(revenue), ['249.37 M', '455.71 M', '595.97 M']);
-  // FY2024 is the oldest column here, so it has no prior year; the TTM cell never has a YoY.
-  assert.deepEqual(yoyTexts(revenue), ['—', '+82.75%', null]);
-  assert.equal(revenue.cells[1].yoy?.tone, 'up');
+  assert.equal(revenue.cells.at(-2)?.text, '455.71\u202fM');
+  assert.deepEqual(cellTexts(revenue).slice(-3), ['249.37 M', '455.71 M', '595.97 M']);
+  // FY2014 is the oldest column, so it has no prior year; the TTM cell never has a YoY.
+  // FY2024 against FY2023's 217.65 M: +14.57%.
+  assert.equal(yoyTexts(revenue)[0], '—');
+  assert.deepEqual(yoyTexts(revenue).slice(-3), ['+14.57%', '+82.75%', null]);
+  assert.equal(revenue.cells.at(-2)?.yoy?.tone, 'up');
   assert.equal(revenue.cells[0].yoy?.tone, 'flat');
-  assert.deepEqual(yoyTexts(findRow(model, 'net-income')), ['—', '+79.53%', null]);
-  assert.deepEqual(cellTexts(findRow(model, 'pretax-income')), [
+  const netIncomeYoy = yoyTexts(findRow(model, 'net-income'));
+  assert.deepEqual(netIncomeYoy.slice(-3), ['−233.17%', '+79.53%', null]);
+  // The gallery's 2019 figure (−2.15 M → −66.05 M) is in the SEC columns too.
+  assert.equal(
+    netIncomeYoy[model.columns.findIndex((column) => column.id === 'FY2019')],
+    '−2,977.77%',
+  );
+  assert.deepEqual(cellTexts(findRow(model, 'pretax-income')).slice(-3), [
     '−186.73 M',
     '−46.70 M',
     '−63.16 M',
@@ -97,14 +111,26 @@ test('AAOI annual income: SEC periods, filing links and the gallery figures', ()
   // The gallery prints TradingView's figures; the table prints SEC's. Gross profit FY2025 is
   // 136.91 M in the 10-K against TradingView's 136.51 M (and cost of goods sold −318.80 M
   // against −319.20 M), so its YoY is +121.54% here and +122.33% in the gallery.
-  assert.deepEqual(cellTexts(findRow(model, 'gross-profit')), ['61.80 M', '136.91 M', '172.33 M']);
+  assert.deepEqual(cellTexts(findRow(model, 'gross-profit')).slice(-3), [
+    '61.80 M',
+    '136.91 M',
+    '172.33 M',
+  ]);
   // EPS is reported to the cent (−4.50, −0.64), so the YoY is +85.78% against TradingView's
   // +85.87% from unrounded EPS.
-  assert.deepEqual(yoyTexts(findRow(model, 'earnings-per-share-basic')), ['—', '+85.78%', null]);
-  assert.deepEqual(cellTexts(findRow(model, 'earnings-per-share-basic')), ['−4.50', '−0.64', '—']);
+  assert.deepEqual(yoyTexts(findRow(model, 'earnings-per-share-basic')).slice(-3), [
+    '−157.14%',
+    '+85.78%',
+    null,
+  ]);
+  assert.deepEqual(cellTexts(findRow(model, 'earnings-per-share-basic')).slice(-3), [
+    '−4.50',
+    '−0.64',
+    '—',
+  ]);
   // A cost row has no YoY line; a small figure keeps two decimals.
   assert.equal(findRow(model, 'cost-of-goods-sold').hasYoy, false);
-  assert.deepEqual(cellTexts(findRow(model, 'taxes')), ['−2.00 K', '8.48 M', '6.14 M']);
+  assert.deepEqual(cellTexts(findRow(model, 'taxes')).slice(-3), ['−2.00 K', '8.48 M', '6.14 M']);
 });
 
 test('rows with no value in the period mode are hidden; null is never printed as 0.00', () => {
@@ -121,7 +147,10 @@ test('rows with no value in the period mode are hidden; null is never printed as
     assert.equal(ids.has(id), false, `${id} has no AAOI value and must be hidden`);
   }
   // A reported zero is a figure and stays.
-  assert.deepEqual(cellTexts(findRow(model, 'other-operating-expenses')), ['0.00', '0.00', '0.00']);
+  assert.deepEqual(
+    cellTexts(findRow(model, 'other-operating-expenses')),
+    model.columns.map(() => '0.00'),
+  );
 });
 
 test('nesting: depth from the parent chain, chevrons only for visible children', () => {
@@ -171,8 +200,10 @@ test('TTM: income and cash flow have it, the balance sheet does not', () => {
   assert.equal(lastId(buildModel(aaoi, 'income', 'quarterly')), 'ttm');
   const balance = buildModel(aaoi, 'balance', 'annual');
   assert.equal(lastId(balance), 'FY2025');
-  assert.deepEqual(cellTexts(findRow(balance, 'total-assets')), ['547.03 M', '1.17 B']);
-  assert.deepEqual(yoyTexts(findRow(balance, 'total-assets')), ['—', '+113.59%']);
+  assert.deepEqual(cellTexts(findRow(balance, 'total-assets')).slice(-2), ['547.03 M', '1.17 B']);
+  // The gallery's 2019 0.00% (466.84 M → 466.82 M) is in the SEC columns too.
+  assert.deepEqual(yoyTexts(findRow(balance, 'total-assets')).slice(4, 6), ['+3.07%', '0.00%']);
+  assert.deepEqual(yoyTexts(findRow(balance, 'total-assets')).slice(-2), ['+40.56%', '+113.59%']);
 });
 
 test('chart series: fixed series colour per row, dropped with their hidden row', () => {
@@ -187,8 +218,11 @@ test('chart series: fixed series colour per row, dropped with their hidden row',
       ['net-income', '--viz-series-5'],
     ],
   );
-  assert.deepEqual(income.chartColumns, ['FY2024', 'FY2025']);
-  assert.deepEqual(income.chartSeries[0].values, [249365000, 455715000]);
+  assert.deepEqual(
+    income.chartColumns,
+    Array.from({ length: 12 }, (_, index) => `FY${2014 + index}`),
+  );
+  assert.deepEqual(income.chartSeries[0].values.slice(-2), [249365000, 455715000]);
   assert.equal(findRow(income, 'net-income').chartSeries, 4);
   assert.equal(findRow(income, 'ebitda').chartSeries, null);
 
@@ -249,15 +283,23 @@ test('before-charted is computed on the rows on screen, after hiding and collaps
 
 test('quarterly: "Q3 \'25" labels and YoY against the same fiscal quarter a year earlier', () => {
   const model = buildModel(aaoi, 'income', 'quarterly');
+  const quarterLabels = Array.from(
+    { length: 50 },
+    (_, index) => `Q${(index % 4) + 1} '${String(14 + Math.floor(index / 4))}`,
+  );
   assert.deepEqual(
     model.columns.map((column) => column.label),
-    ["Q3 '24", "Q4 '24", "Q1 '25", "Q2 '25", "Q3 '25", "Q4 '25", "Q1 '26", "Q2 '26", 'TTM'],
+    [...quarterLabels, 'TTM'],
   );
-  assert.equal(model.columns[4].dateLabel, 'Sep 2025');
+  assert.equal(model.columns.at(-5)?.dateLabel, 'Sep 2025');
   const revenue = findRow(model, 'total-revenue');
   // TradingView's quarterly frame prints +82.08% for Q3 '25 and +86.42% for Q2 '26.
-  assert.deepEqual(yoyTexts(revenue).slice(4), ['+82.08%', '+33.91%', '+51.36%', '+86.42%', null]);
+  assert.deepEqual(yoyTexts(revenue).slice(-5), ['+82.08%', '+33.91%', '+51.36%', '+86.42%', null]);
+  // Q3 '24 against Q3 '23's 62.55 M; Q1 '25 against Q1 '24's 40.67 M.
+  assert.deepEqual(yoyTexts(revenue).slice(-9, -5), ['+4.16%', '+65.87%', '+145.52%', '+137.93%']);
+  // The four 2014 quarters have no quarter a year earlier.
   assert.deepEqual(yoyTexts(revenue).slice(0, 4), ['—', '—', '—', '—']);
+  assert.notEqual(yoyTexts(revenue)[4], '—');
 
   // A missing quarter: index − 4 would compare Q1 '26 with Q4 '24. The fiscal key finds no Q1 '25
   // and prints "—", and Q2 '26 still compares with Q2 '25.
@@ -270,7 +312,16 @@ test('quarterly: "Q3 \'25" labels and YoY against the same fiscal quarter a year
     row.quarterlyDerivation.splice(gapIndex, 1);
   }
   const gapped = findRow(buildModel(withGap, 'income', 'quarterly'), 'total-revenue');
-  assert.deepEqual(yoyTexts(gapped), ['—', '—', '—', '+82.08%', '+33.91%', '—', '+86.42%', null]);
+  assert.deepEqual(yoyTexts(gapped).slice(-8), [
+    '+4.16%',
+    '+65.87%',
+    '+137.93%',
+    '+82.08%',
+    '+33.91%',
+    '—',
+    '+86.42%',
+    null,
+  ]);
 });
 
 test('YoY rules: negative to positive, zero base, unsigned 0.00%, positive to negative', () => {

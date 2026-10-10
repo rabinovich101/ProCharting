@@ -8,6 +8,7 @@ import {
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import { isFundListing } from '../../../packages/scanner-core/src/financials/identity.ts';
 import type { DbQueryExecutor } from './db.ts';
+import type { FinancialsCloseAtDate, SettledCloseCandidate } from './financials-closes.ts';
 
 /**
  * Storage for the financials worker and `GET /financials` (migration 044).
@@ -550,6 +551,12 @@ export interface StoredFinancialsDocument {
   stale: boolean;
   /** The document has at least one fiscal year (SEC `periods.annual`, TradingView `annualPeriods`). */
   hasAnnualHistory: boolean;
+  /**
+   * Distinct `periods.annual[].end` and `periods.quarterly[].end`, ascending: the dates the prices
+   * read asks closes for. Postgres reads them from the stored jsonb, so the document is never
+   * parsed here. `null` except for a ready SEC document.
+   */
+  periodEnds: string[] | null;
 }
 
 export interface StoredFinancialsDocuments {
@@ -578,7 +585,14 @@ export const selectFinancialsDocuments = async (
               when source = 'tradingview' and jsonb_typeof(document -> 'annualPeriods') = 'array'
                 then jsonb_array_length(document -> 'annualPeriods') > 0
               else false
-            end as has_annual_history
+            end as has_annual_history,
+            case when source = 'sec-statements' and status = 'ready' then (
+              select coalesce(array_agg(distinct period ->> 'end' order by period ->> 'end'),
+                              '{}'::text[])
+                from jsonb_array_elements(
+                       coalesce(document -> 'periods' -> 'annual', '[]'::jsonb) ||
+                       coalesce(document -> 'periods' -> 'quarterly', '[]'::jsonb)) as period
+            ) end as period_ends
        from public.financials_documents
       where ((entity_kind = 'cik' and entity_key = $1 and source = 'sec-statements')
           or (entity_kind = 'symbol' and entity_key = $2 and source = 'tradingview'))
@@ -595,11 +609,84 @@ export const selectFinancialsDocuments = async (
       checkedAt: row.checked_at as Date,
       stale: Boolean(row.stale),
       hasAnnualHistory: Boolean(row.has_annual_history),
+      periodEnds: Array.isArray(row.period_ends) ? row.period_ends.map(String) : null,
     };
     if (row.source === 'sec-statements') documents.secStatements = stored;
     else documents.tradingview = stored;
   }
   return documents;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Lake closes
+// ---------------------------------------------------------------------------------------------
+
+export interface FinancialsPricesQuery {
+  /** The directory key; the lake stores `BRK.B` and `BRK-B` as two series. */
+  symbol: string;
+  /** Period ends, `YYYY-MM-DD`; empty for latest only. */
+  ends: readonly string[];
+  /** New York today's date at 00:00Z: period probes never read today's bar. */
+  todayStartMs: number;
+  tomorrowStartMs: number;
+}
+
+export interface FinancialsPricesRows {
+  /** Ascending by `asOf`; an end with no bar on or before it has no entry. */
+  closes: FinancialsCloseAtDate[];
+  /** The two newest 1d bars up to today, newest first. */
+  latestCandidates: SettledCloseCandidate[];
+}
+
+/**
+ * One statement: the last 1d bar on or before each period end, and the two newest bars up to
+ * today. Each probe is a backward range scan on `market_candles_pk`. A 1d key sits at the New York
+ * session open, so its UTC date is the trading date.
+ */
+export const selectFinancialsPrices = async (
+  db: DbQueryExecutor,
+  query: FinancialsPricesQuery,
+): Promise<FinancialsPricesRows> => {
+  const result = await db.query(
+    `select 'period' as kind, to_char(ends.as_of, 'YYYY-MM-DD') as as_of,
+            to_char((to_timestamp(bar.time / 1000.0) at time zone 'UTC')::date, 'YYYY-MM-DD')
+              as bar_date,
+            bar.close, null::text as source_provider
+       from unnest($2::date[]) as ends(as_of)
+       join lateral (
+         select candle.time, candle.close from public.market_candles as candle
+          where candle.venue = 'stocks' and candle.symbol = $1 and candle.interval = '1d'
+            and candle.time < least(
+              $3::bigint,
+              (extract(epoch from (ends.as_of + 1)::timestamp at time zone 'UTC') * 1000)::bigint)
+          order by candle.time desc limit 1
+       ) as bar on true
+     union all
+     select 'latest', null,
+            to_char((to_timestamp(tail.time / 1000.0) at time zone 'UTC')::date, 'YYYY-MM-DD'),
+            tail.close, tail.source_provider
+       from (select time, close, source_provider from public.market_candles
+              where venue = 'stocks' and symbol = $1 and interval = '1d' and time < $4::bigint
+              order by time desc limit 2) as tail`,
+    [query.symbol, query.ends, query.todayStartMs, query.tomorrowStartMs],
+  );
+  const closes: FinancialsCloseAtDate[] = [];
+  const latestCandidates: SettledCloseCandidate[] = [];
+  for (const row of result.rows as Array<Record<string, unknown>>) {
+    const date = String(row.bar_date);
+    const close = Number(row.close);
+    if (row.kind === 'period') closes.push({ asOf: String(row.as_of), date, close });
+    else {
+      latestCandidates.push({
+        date,
+        close,
+        sourceProvider: row.source_provider === null ? null : String(row.source_provider),
+      });
+    }
+  }
+  closes.sort((left, right) => left.asOf.localeCompare(right.asOf));
+  latestCandidates.sort((left, right) => right.date.localeCompare(left.date));
+  return { closes, latestCandidates };
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -636,12 +723,15 @@ export interface SecFilerRefreshState {
   /** The stored SEC document's status and schema version, `null` when no document is stored. */
   documentStatus: 'ready' | 'empty' | null;
   documentSchemaVersion: number | null;
+  /** `contentRevision` of a stored ready document (absent reads as 1); `null` with none ready. */
+  documentContentRevision: number | null;
 }
 
 /**
  * What the worker compares before it downloads companyfacts: the accession the stored document was
- * built after, and whether that document is still there in the current schema. A filer row without
- * its document (a prune stopped between the two deletes) must not count as up to date.
+ * built after, and whether that document is still there in the current schema and content
+ * revision. A filer row without its document (a prune stopped between the two deletes) must not
+ * count as up to date. The revision is read only from a ready document: an empty one stores none.
  */
 export const selectSecFilerRefreshState = async (
   db: DbQueryExecutor,
@@ -649,7 +739,9 @@ export const selectSecFilerRefreshState = async (
 ): Promise<SecFilerRefreshState> => {
   const result = await db.query(
     `select filer.cik is not null as filer_known, filer.latest_periodic_accession,
-            stored.status, stored.schema_version
+            stored.status, stored.schema_version,
+            case when stored.status = 'ready'
+              then coalesce((stored.document ->> 'contentRevision')::int, 1) end as content_revision
        from (select $1::text as cik) as wanted
        left join public.financials_filers as filer on filer.cik = wanted.cik
        left join public.financials_documents as stored
@@ -664,6 +756,7 @@ export const selectSecFilerRefreshState = async (
       row.latest_periodic_accession === null ? null : String(row.latest_periodic_accession),
     documentStatus: row.status === 'ready' || row.status === 'empty' ? row.status : null,
     documentSchemaVersion: row.schema_version === null ? null : Number(row.schema_version),
+    documentContentRevision: row.content_revision === null ? null : Number(row.content_revision),
   };
 };
 

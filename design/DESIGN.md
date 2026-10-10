@@ -3755,9 +3755,10 @@ fill: track < hover < thumb.
 | --- | --- | --- |
 | Statements (10-K/10-Q filers) | SEC companyfacts | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged |
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
-| Statistics, the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows need per-year consensus estimates, so they depend on the websocket decision and are dropped without it |
+| Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows need per-year consensus estimates, so they depend on the websocket decision and are dropped without it |
+| Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
 | Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | The Earnings cards' Annual toggle needs annual estimates (websocket); without it the toggle is disabled and the cards stay Quarterly |
-| Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | — |
+| Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
 | Overview and tab: Segment revenue | SEC 10-K segment XBRL | — |
 | Earnings tab | TradingView (`earnings_fq_h`, `revenues_fq_h`) | Annual estimates and 2027–2028: websocket. EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
 | Dividends tab: top stats | TradingView scalars | — |
@@ -3776,11 +3777,34 @@ fill: track < hover < thumb.
 - Partial: one section stays skeleton while the others render.
 - Unavailable for one section: a plain muted line under its head. It is not dashed, because
   nothing will fill it.
-  - Statistics without SEC statements (20-F, ADR, OTC, no CIK): the line sits under the tab
-    title, and the segment goes (`financials-statistics.html`).
+  - Statistics without SEC statements (20-F, ADR, OTC, no CIK) is the TradingView table, not
+    this line (`financials-statistics.html`, TSM). Only a company with no statements at all gets
+    the line. It sits under the tab title, and the segment goes.
   - One Overview card with no source keeps its head without the toggle and shows the line 8
     under it. If no card in a section has a source, the section shows one line instead. The h2
     chevron stays while the tab it opens has data (`financials-overview.html`, a bank).
+  - The copies (`financials-overview.html`). A section that shows one line uses the card copy,
+    except Financial health with both cards not reported.
+    - No statements at all (Statistics, every SEC card): "No financial statements are available
+      for this company."
+    - Revenue to profit conversion, SEC: "Cost of goods sold and operating income aren't
+      reported for this company." TradingView source: "Operating expenses and operating income
+      aren't in this company's TradingView figures."
+    - Financial position analysis, SEC: "This company's balance sheet has no current/non-current
+      split." TradingView source: "This company's TradingView figures have no current/non-current
+      split."
+    - Debt level and coverage: "Debt and free cash flow can't be derived from this company's SEC
+      statements."
+    - Financial health, both cards: "This company's balance sheet has no current/non-current
+      split, and its debt and free cash flow can't be derived from its SEC statements."
+    - Dividend history, dividends per share untagged: "Dividends per share aren't tagged in this
+      company's SEC statements." Before its document is rebuilt: "Dividend history isn't
+      available for this company yet."
+    - One share class: Valuation ratios, "SEC statements report one share count for the company,
+      so ratios aren't computed for this share class."; Dividend history, "SEC statements report
+      dividends per share for the company, not for this share class."
+    - Any TradingView card or section: "TradingView data isn't available for this company right
+      now."
 - Not available yet: content a later phase adds (Phase 5: Founded, CEO, Website, About, Segment
   revenue) uses the same muted line with "not available yet" copy, as Phase 2's unbuilt tabs do
   (`financials-overview.html`).
