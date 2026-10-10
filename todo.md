@@ -3558,3 +3558,197 @@ Production check of Phase 1 before starting (read-only psql, 2026-10-09 21:13 UT
     covered by the e2e spec (202, 401, 429, 503, Retry).
   - With Finnhub down (asset details 502), an ETF opens as Financials and shows "Financial
     statements aren't reported for this symbol."
+
+# Financials Phase 3: Overview and Statistics tabs (2026-10-10)
+
+Statistics and Overview are built, and the view opens on Overview. Statistics and the SEC cards of
+the Overview are computed in the browser from the SEC document, the TradingView document and lake
+closes that the scanner adds to `GET /financials`. Design: `design/DESIGN.md` § Financials view
+(#613, updated here). Data: Phase 1 (#614). Shell: Phase 2 (#615).
+
+Production check before starting (read-only psql and container logs, 2026-10-10 06:22 UTC):
+- `financials_worker_heartbeat` `idle`, 7 s old; the last runs (to 2026-10-09 22:12) all
+  `succeeded`, then nothing was due.
+- `financials_documents`: 500 TradingView ready (the prewarm finished), 215 SEC ready, 137 SEC
+  empty (20-F/IFRS filers: ASML, TSM, SAP, TM…); 148 of the 500 have no CIK (OTC ADRs).
+- The scanner's 17 restarts were all 05:01-05:10 UTC, the daily 08:00 reboot's Postgres recovery
+  (`57P03`). No `/api/financials` errors in `procharts-app-blue` since its deploy.
+
+Decisions the user made on 2026-10-10:
+- Companies without SEC statements get a TradingView-only Statistics table (the Statements
+  precedent), not the unavailable line.
+- The view opens on Overview.
+- The SEC fixture captures may send the user's address as the EDGAR User-Agent contact, from an
+  environment variable in a scratch script only.
+
+Data architecture (judge panel: four designs by lens, three judges, one synthesis; recorded in
+`docs/architecture/financials.md` § Ratio data):
+- Closes are joined by the scanner at request time: one statement inside the endpoint's
+  transaction, in a savepoint with an elapsed-aware budget, after the view write. The worker
+  (stale after a restatement), the app route (a lake read can call providers) and the client (too
+  few bars, wrong interval) lost.
+- The ratio math runs in the browser as a pure engine; cached bodies hold inputs.
+- The Current price is the settled lake close (today's SIP row after 16:30 New York, else the
+  previous session); no live quote in the cached body.
+- New SEC rows (period-end shares, dividends declared per share) are an optional field at content
+  revision 2; no schema bump, no cache rotation, no lockstep deploy.
+- TradingView price values on the Overview are re-priced at the settled close on TradingView's own
+  share basis; `scanner_fundamentals` is not used (no depositary-receipt rows).
+
+## Checklist — orchestrator
+
+- [x] Production check (above).
+- [x] Understand workflow: seven read-only readers (Statistics spec, Overview spec, chart
+  primitives, app code map, data sources with production samples, SEC row feasibility,
+  TradingView formulas as an oracle).
+- [x] Design workflow: the judge panel above, plus a design-first gallery agent.
+- [x] Contracts committed first (`016dc961`): document and wire types, view models, chart props,
+  tab stubs, the dispatch, three reserved `globals.css` sections.
+- [x] Docs: `financials.md` (Ratio data, known limits, the view, operations, tests),
+  `ARCHITECTURE.md`, `scanner-engine.md`, `deploy-and-infra.md`, the verify-procharting feature
+  map and README row.
+- [ ] Commit, push, PR. The merge is the user's.
+
+## Checklist — gallery agent (design-first)
+
+- [x] Show definition sheet (TradingView's Help Center drawer, reduced), Statistics skeleton and
+  unavailable state, Overview card-unavailable and section-unavailable lines, "not available yet"
+  for the Phase 5 facts and Segment revenue (`tv-24`..`tv-26` reference captures).
+- [x] The TSM TradingView Statistics table and Overview excerpt (option B), the card copies.
+- [x] Gallery conflicts settled against tv-04/tv-08: card zero baseline, FCF and Liabilities cyans,
+  card point radius.
+
+## Checklist — data agent (b)
+
+- [x] Scanner: `financials-closes.ts`, the prices statement, `period_ends`, the savepoint budget,
+  the kill switch `SCANNER_FINANCIALS_PRICES_ENABLED`.
+- [x] Normalizer: `supplementaryRows` and `contentRevision`; the worker's `upToDate` rule.
+- [x] Nine TradingView columns appended.
+- [x] NVDA `DebtSecuritiesCurrent` (partial: its line is a company extension).
+- [x] Route shape check and settled rule; the union poll rule and the hook's `isStale`/`isPolling`.
+- [x] Deeper public companyfacts captures (AAOI FY2014 on, AAPL, NVDA, KO, MNST, Alphabet) and a
+  golden test that pins the statement output.
+
+## Checklist — library agent (c)
+
+- [x] `lib/statistics/` engine, guards, share bases, TradingView inputs; `listTradingViewPeriodEnds`.
+- [x] Statistics and Overview view models; new number formats.
+- [x] Fixtures rebuilt by the real normalizers; Yahoo public closes in `prices/`.
+
+## Checklist — charts agent (d)
+
+- [x] SVG primitives: card bars and lines on two axes, two waterfalls, donuts, the dot plot, shared
+  tooltip portal, axes, legends and hover hooks; Statements output unchanged.
+
+## Checklist — Statistics agent (e) and Overview agent (f)
+
+- [x] Statistics tab, table (shared split head/body hook), skeleton, definition sheet and texts.
+- [x] Overview tab, cards, skeletons, the Phase 5 placeholders; `financials.spec.ts` for the
+  Overview default.
+
+## Checklist — reviewers (read-only) and fixes
+
+- [x] Six-dimension adversarial review, every finding verified by a skeptic: 19 confirmed, all
+  fixed (`cda8cd3f`).
+- [x] Parity (Playwright, both themes, every specimen) and the Selenium cross-check.
+- [x] Second review of the fix and parity diffs; final suites, build and e2e.
+
+## Review (Phase 3)
+
+- **Built.**
+  - Statistics: six groups, Annual (37 rows) and Quarterly (34), the Current column, the paged
+    P/E and P/CF chart, the Show definition sheet with our own texts, "TV" badges on the
+    Current-only rows and multi-class per-class rows, and the TradingView table for companies
+    without SEC statements.
+  - Overview: Key facts, Ownership, Capital structure, Summary, Valuation ratios, Performance,
+    Revenue to profit conversion, Earnings, Dividends, Financial health, and the Phase 5
+    placeholders. The view opens on Overview.
+  - Scanner: period-end and settled closes in `GET /financials` (`sections.prices`, `prices`), the
+    kill switch, SEC `supplementaryRows` at content revision 2, nine TradingView scalars.
+  - SVG chart primitives shared by both tabs; a pure ratio engine with unit tests.
+- **Decisions not in the plan:**
+  - **One PR.** The panel proposed two PRs 24 h apart; the user's flow is one. Documents confirmed
+    in the 24 h before the deploy show "—" in the six period-end-share rows and a Dividend history
+    line until their next refresh (`financials.md` § Ratio data, Deploy convergence).
+  - **Current price** is the settled lake close, not the header's live quote: the cached body must
+    not change within a session, and the user decision says Statistics uses lake closes.
+  - **SEC lag** (TradingView's latest quarter more than 45 days ahead of SEC's) blanks the
+    SEC-derived Current cells rather than mixing quarters (KO). It fires between an earnings release
+    and the 10-Q reaching companyfacts. A labelled note row needs a drawing first.
+  - **Split window** (MNST, split 2026-08-11 after its last filing): price, share and per-share
+    cells show "—" until the next 10-Q, confirmed by the same quarter's EPS ratio so a stock
+    issuance does not trip it.
+  - **Definition sheet** stays under the header (Back to chart reachable); DESIGN and the specimens
+    were changed to match. Focus that lands under the sheet closes it.
+  - **TSM gallery axis.** The app's span rule (two-significant-digit steps, as TradingView's
+    measured AAOI axis −8…−76 in 17s) wins over the specimen's undrawn-from-capture 34–46%; the
+    specimen was redrawn from the app's render.
+- **Concept-map changes** (ride content revision 2, golden test with expected diffs):
+  - `short-term-investments` also reads `DebtSecuritiesCurrent` (NVDA, partial: its line is a
+    company extension; FY2026 49.67 B against TradingView's 62.56 B).
+  - `intangible-assets` reads `IndefiniteLivedTrademarks` when the indefinite-lived total is
+    untagged (KO: tangible book per share 3.88 → 0.96, TradingView 0.9640).
+- **Reviews.** Round 1: six read-only dimensions (engine, scanner, route and poll, UI and a11y,
+  design, tests), each finding checked by a skeptic: 19 confirmed, all fixed (`cda8cd3f`), among
+  them:
+  - KO's tangible book about 4× too high (above);
+  - one failed background poll replaced a rendered page with the error card;
+  - the poll cap was used up by the Statements wait, so a later prices or refresh reason got no
+    poll;
+  - `SCANNER_FINANCIALS_PRICES_ENABLED` never reached the VM container (compose `environment:`);
+  - the sheet's document-level Escape closed it while another field had focus; focus landed on
+    controls hidden under the sheet; keyboard tab switches from Overview links dropped focus;
+  - card charts exposed no figures to assistive tech;
+  - phone-width overflow in two skeletons and the Ownership legend;
+  - guard tests that took their expected rows from the engine's own flags.
+
+  Round 2 (the fix and parity diffs, two lenses): 2 confirmed and fixed: the sheet closed on a
+  click on its own text at ≤950px, and the Summary donut's name lacked its figures.
+- **Parity** (Playwright, 1916×1038 and 1917, both themes, every specimen; tables in the session
+  scratchpad):
+  - Statistics: every data-independent element within 0.5px with identical computed styles;
+    174/174 skeleton blocks. The 1px right-anchored offset at 1916 is the widget bar's 351px
+    (Phase 2).
+  - Overview: three drifts fixed (section heads 0.58px low, key-fact link width, the Preparing
+    skeleton's title block); the rest within 0.5px.
+  - Selenium on self-contained snapshots: 0.04–0.08% of pixels differ from the live view, all
+    antialiasing; against the gallery only data, scope and the gallery-vs-gallery cases below.
+    The sheet's shadow under the header was settled in the gallery and DESIGN.
+  - Gallery pages disagree with each other (DESIGN silent; the app follows
+    `financials-charts.html`): the empty Statistics chart axis (0–44 drawn, none in the app), the
+    hover band, tooltip height, y-label offset, two-series bar width (67.31 against 66.43),
+    disabled pager opacity, two grid rows 0.5px apart, waterfall connector ends.
+- **Tests.**
+  - Unit: `test:financials-view` 194/194 (17 files), `test:financials-route` 25/25,
+    `test:design-token-parity`, `test:widgetbar-performance-format` 11/11, `test:asset-details`,
+    `test:chart-workspace-store`. Scanner `npm test` 611 pass and 18 skipped without a database;
+    706/706 with a throwaway Postgres (the CI roles and databases). `tsc` clean in the app and the
+    scanner; `next build` passes.
+  - E2E (one spec at a time): `financials` 14/14, `financials-statistics` 11/11,
+    `financials-overview` 13/13; symbol-performance, deep-link-symbol, chart-alerts,
+    drawing-persistence, pane-stale, undo-redo, stock-symbols, opening-bell-freshness,
+    stock-daily-change and watchlist-previous-close pass. Failing exactly as on `f12a77fe`:
+    production-main-page-repairs QA-03, strategy-lab :152 and :240, weekly-price :270,
+    candle-long-idle :193/:251/:292 and 12 signed-out-auth tests (most are `/api/telemetry`
+    answering 503 locally, which zero-console-error specs catch).
+  - Oracles: AAPL Current P/E 38.5909002327 (exact against TradingView's `peRatio`), AAOI P/S
+    6.14 / 4.60 / 5.38 / 12.68 / 20.28, day-weighted Q4 shares, KO tangible book 0.9640.
+- **Production effect on deploy:**
+  - each ready SEC document is downloaded once more at its next refresh (content revision 2),
+    spread over the day at the existing 400 ms SEC spacing;
+  - TradingView documents gain nine scalars at their next refresh and are rewritten daily after;
+  - responses carry about 5 KB of closes; the old app ignores them (the scanner deploys first).
+- **Open, for later phases:**
+  - The definition texts are ours and need the user's approval; without it the help buttons can be
+    hidden.
+  - A labelled note row for the SEC lag and the split window (needs a drawing).
+  - A "Price as of" date on the Current column and Key facts (needs a drawing).
+  - Statements' TradingView tables still show no period dates, while Statistics now does (DESIGN's
+    period cell); align Statements.
+  - NVDA's marketable equity securities and company-extension cash; filers that tag
+    `CommonStockSharesOutstanding` only in 10-Ks (NVDA quarters show "—" in the book-value rows).
+  - The Valuation ratios P/E line, the dot-plot headroom and the percent span rule are fitted to the
+    specimens, not measured on TradingView.
+  - Shift+Tab can land under the sticky table header (Statements and Statistics; predates Phase 3).
+  - Employees print "166.00 K" (TradingView likely "166 K"; unverified).
+  - The Earnings tooltip's Date for older quarters needs per-quarter report dates (Phase 4).
