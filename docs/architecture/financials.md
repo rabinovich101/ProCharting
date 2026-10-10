@@ -155,6 +155,10 @@ order, no clock), so the worker can compare hashes.
   - Short-term investments also read `DebtSecuritiesCurrent` (NVDA from FY2026). NVDA's
     balance-sheet line itself is a company-extension concept, so its cash and short-term
     investments stay under TradingView's ([Known limits](#known-limits-of-the-ratio-tabs)).
+  - The indefinite-lived part of intangible assets reads
+    `IndefiniteLivedIntangibleAssetsExcludingGoodwill`, else `IndefiniteLivedTrademarks` (KO from
+    FY2024), through a hidden helper, so a filer that tags both is counted once. Tangible book
+    value per share needs it (KO FY2025: 0.96, as TradingView).
 - **`sharesOutstanding`** is `dei:EntityCommonStockSharesOutstanding`, summed across classes per
   cover date. It is empty for a multi-class issuer.
 - **Supplementary rows** (`supplementaryRows`, content revision 2). Rows the ratio tabs read and no

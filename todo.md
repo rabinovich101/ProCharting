@@ -3733,6 +3733,19 @@ Data architecture (judge panel: four designs by lens, three judges, one synthesi
     answering 503 locally, which zero-console-error specs catch).
   - Oracles: AAPL Current P/E 38.5909002327 (exact against TradingView's `peRatio`), AAOI P/S
     6.14 / 4.60 / 5.38 / 12.68 / 20.28, day-weighted Q4 shares, KO tangible book 0.9640.
+  - Full app `npm test` chain (CI's admin-security list): exit 0, 1,214 node tests, 0 failures.
+  - verify-procharting proof (a throwaway spec under the repo's Playwright config, deleted after):
+    Metrics → Financials on AAPL opens on Overview (`aria-selected`), Key facts and cards render;
+    the Statistics tab shows the six groups; both in dark and light (`.chart-terminal[data-theme]`
+    after the stored layout and a reload). CDP Runtime and Network: 0 console errors, 0 runtime
+    exceptions, 0 failed requests; `/api/financials` 200 `private, no-store`, all three sections
+    ready, 27 closes, latest 336.64 (2026-10-09). The only HTTP errors are `/api/indicators` and
+    `/api/telemetry` 503s, which have no backend in the e2e environment. The screenshots were shown
+    to the user and removed.
+  - Production cost of the shipped SQL (read-only `EXPLAIN ANALYZE`, 2026-10-11): the documents
+    read with `period_ends` 3.2-3.5 ms warm (2.1 ms without); the prices statement 1.3 ms warm and
+    2.5 ms first for AAPL (76 rows), 2.3 ms for BRK.B, 1.6 ms for TSM's 79 dates, 44.8 ms for MSFT
+    on cold disk reads. The budget is 1,500 ms.
 - **Production effect on deploy:**
   - each ready SEC document is downloaded once more at its next refresh (content revision 2),
     spread over the day at the existing 400 ms SEC spacing;
