@@ -285,9 +285,19 @@ test('a TradingView table for a company without SEC statements (TSM, a 20-F ADR)
       ],
     ],
   );
-  // Static period names, no date line.
+  // Static period names over TradingView's month-anchored period ends; Current has no date line.
   assert.equal(table.columns.at(-2)?.label, '2025');
-  assert.equal(table.columns.at(-2)?.dateLabel, null);
+  assert.equal(table.columns.at(-2)?.dateLabel, 'Dec 2025');
+  assert.equal(table.columns.at(-1)?.dateLabel, null);
+  const quarterly = buildTable(tsm, 'quarterly');
+  assert.deepEqual(
+    quarterly.columns.slice(-3).map(({ label, dateLabel }) => [label, dateLabel]),
+    [
+      ["Q1 '26", 'Mar 2026'],
+      ["Q2 '26", 'Jun 2026'],
+      ['Current', null],
+    ],
+  );
   // Current-only rows: history —, a Current value from TradingView's scalars.
   for (const id of [
     'price-to-book',

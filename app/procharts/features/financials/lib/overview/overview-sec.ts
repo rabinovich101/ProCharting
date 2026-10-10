@@ -467,6 +467,14 @@ export const buildDividendHistoryCard = (
         );
   }
   const periods = inputs.periods.annual;
+  // A filer with quarters only (a recent IPO, a new holding company) has filed no fiscal year yet:
+  // its dividends per share may well be tagged, there is just no annual column to draw.
+  if (periods.length === 0) {
+    return buildUnavailableCard(
+      'not-reported',
+      OVERVIEW_UNAVAILABLE_COPY.dividendHistoryNotStoredYet,
+    );
+  }
   const indexes = listNewestIndexes(periods);
   const perShare = pick(dividends, indexes);
   if (inputs.source === 'sec' && perShare.every((value) => value === null)) {

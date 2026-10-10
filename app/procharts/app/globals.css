@@ -15368,10 +15368,10 @@ button.watchlist-advanced-row:hover {
   grid-column: 1 / -1;
 }
 
-/* The definition sheet: the right half of the view, full height under the header's overhang (the
-   view's padding-top), no scrim, the page tone with a rule-strong shadow. Title 24/28 700, text
-   16/24, inset 40 and 66 from the top; the 34px close button 15px from the top right. Above the
-   table's sticky header and scrollbar. */
+/* The definition sheet: the right half of the view, full height from the 56px header's bottom
+   edge (the view's padding-top), so Back to chart stays reachable; no scrim, the page tone with a
+   rule-strong shadow. Title 24/28 700, text 16/24, inset 40 and 66 from the sheet's top; the 34px
+   close button 15px from its top right. Above the table's sticky header and scrollbar. */
 .fin-sheet {
   background: var(--fin-bg);
   bottom: 0;
@@ -15508,19 +15508,24 @@ button.watchlist-advanced-row:hover {
   margin-top: 24px;
 }
 
+/* The specimen centres a caption bar on the caption's glyph box, not on the row: a 16/22 Rubik 700
+   line under the row's 9px padding has a 19px glyph box, and Chrome sets 1px of the 3px leading
+   above it, so the box spans 10 to 29 and the 16px bar starts at 10 + (19 - 16) / 2. */
 .fin-stat-skel-line.is-caption {
-  align-items: center;
-  padding-left: 20px;
+  align-items: flex-start;
+  padding: 11.5px 0 0 20px;
 }
 
 .fin-stat-skel-group + .fin-stat-skel-group {
   margin-top: 48px;
 }
 
+/* The label column keeps 370px while it fits, and never outgrows the line (360px phones). */
 .fin-stat-skel-lead {
   align-items: center;
   display: flex;
   flex: none;
+  max-width: 100%;
   padding-left: 20px;
   width: 370px;
 }
@@ -15816,9 +15821,12 @@ button.fin-fact-label:focus-visible {
   margin-top: 10px;
 }
 
+/* One definite track, so a line's max-width clamps it to the content box: an auto track would
+   grow to the 743px line and scroll the page sideways in a narrow analysis area. */
 .fin-overview-skel-lines {
   display: grid;
   gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 32px;
 }
 
@@ -15847,7 +15855,8 @@ button.fin-fact-label:focus-visible {
   position: absolute;
 }
 
-/* ≤950: one card column (gap 32) and two facts per row; ≤450: one fact per row. */
+/* ≤950: one card column (gap 32) and two facts per row; ≤450: one fact per row, and a donut's
+   side legend wraps under it at the full card width (beside it, its values run off the card). */
 @container fin-view (max-width: 950px) {
   .fin-cards {
     gap: 32px;
@@ -15862,6 +15871,16 @@ button.fin-fact-label:focus-visible {
 @container fin-view (max-width: 450px) {
   .fin-facts {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fin-donut-row {
+    flex-wrap: wrap;
+  }
+
+  .fin-donut-row > .fin-side-legend,
+  .fin-donut-row.is-stacked > .fin-side-legend {
+    margin: 0;
+    width: 100%;
   }
 }
 

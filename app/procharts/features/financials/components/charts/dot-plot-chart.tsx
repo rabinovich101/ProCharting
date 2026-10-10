@@ -7,6 +7,10 @@ import {
   ChartGrid,
   ValueAxis,
 } from '@/features/financials/components/charts/chart-axes';
+import {
+  describeDotPlotFigures,
+  labelChartWithFigures,
+} from '@/features/financials/components/charts/chart-figure-text';
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import {
   ChartTooltip,
@@ -42,7 +46,8 @@ const LEGEND_ITEMS: readonly ChartLegendItem[] = [
  * The earnings dot plot (financials-charts.html § dot plot): per quarter a hollow estimate ring
  * and, once reported, the actual as a 16px dot over it, in the beat colour when it reaches the
  * estimate and the miss colour otherwise. Zero is the ink baseline with a bold label wherever it
- * falls (tv-08). Hover shows the Date / Actual / Estimate / Surprise list.
+ * falls (tv-08). Hover shows the Date / Actual / Estimate / Surprise list; the accessible name
+ * carries the same lines for every quarter.
  */
 export function DotPlotChart({ title, points, unit }: DotPlotChartProps) {
   const plotBoxRef = useRef<HTMLDivElement>(null);
@@ -92,7 +97,7 @@ export function DotPlotChart({ title, points, unit }: DotPlotChartProps) {
           height={FRAME.height}
           viewBox={hasPlot ? `0 0 ${roundCoordinate(boxWidth)} ${FRAME.height}` : undefined}
           role="img"
-          aria-label={title}
+          aria-label={labelChartWithFigures(title, describeDotPlotFigures(points, unit))}
         >
           {hasPlot ? (
             <>

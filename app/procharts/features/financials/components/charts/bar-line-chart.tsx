@@ -7,6 +7,11 @@ import {
   ChartGrid,
   ValueAxis,
 } from '@/features/financials/components/charts/chart-axes';
+import {
+  describeBarLineFigures,
+  labelChartWithFigures,
+  readSeriesFigure,
+} from '@/features/financials/components/charts/chart-figure-text';
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import {
   ChartTooltip,
@@ -31,9 +36,7 @@ import {
   buildLinePath,
   buildSpanScale,
   buildValueScale,
-  formatChartValue,
   formatScaleTick,
-  hasChartValueUnit,
   layoutBarSlots,
   resolveAxisValueKind,
   roundCoordinate,
@@ -52,7 +55,8 @@ const hasFiniteValue = (entry: CardChartSeries) =>
  * ratios, Performance and Dividend history. `value` series share the right, zero-anchored axis,
  * whose zero is the ink baseline with a bold label; `percent` series read the left span axis,
  * which has no zero. Bars stand on the value axis' zero. With no value on either axis the rules
- * run across the full width with no labels.
+ * run across the full width with no labels. The accessible name carries every column's figures as
+ * the tooltip prints them.
  */
 export function BarLineChart({
   title,
@@ -125,7 +129,10 @@ export function BarLineChart({
           height={FRAME.height}
           viewBox={hasPlot ? `0 0 ${roundCoordinate(boxWidth)} ${FRAME.height}` : undefined}
           role="img"
-          aria-label={title}
+          aria-label={labelChartWithFigures(
+            title,
+            describeBarLineFigures(columns, series, currency),
+          )}
         >
           {hasPlot ? (
             <>
@@ -236,15 +243,14 @@ export function BarLineChart({
           {hoveredSlot === null
             ? null
             : series.map((entry) => {
-                const value = entry.values[hoveredSlot] ?? null;
-                const hasValue = value !== null && Number.isFinite(value);
+                const { text, unit } = readSeriesFigure(entry, hoveredSlot, currency);
                 return (
                   <SeriesTooltipRow
                     key={entry.id}
                     label={entry.tooltipLabel}
                     colorVar={entry.colorVar}
-                    text={formatChartValue(value, entry.valueKind)}
-                    unit={hasValue && hasChartValueUnit(entry.valueKind) ? currency : null}
+                    text={text}
+                    unit={unit}
                   />
                 );
               })}

@@ -251,6 +251,28 @@ test('a revision-1 document: Dividend history is not available yet, or loads whi
   });
 });
 
+test('a filer with quarters only: Dividend history is not available yet, not "untagged"', () => {
+  // KO before its first 10-K (a recent IPO, or XOM's new holding company): dividends per share
+  // tagged in every 10-Q, no fiscal year at all.
+  const ko = structuredClone(loadReadyFixture('ko'));
+  const statements = ko.statements;
+  assert.ok(statements?.supplementaryRows);
+  const dividends = statements.supplementaryRows['dividends-per-share-declared'];
+  assert.ok(dividends?.quarterly.some((value) => value !== null));
+  statements.periods.annual = [];
+  for (const rows of Object.values(statements.statements)) {
+    for (const row of rows) row.annual = [];
+  }
+  for (const row of Object.values(statements.supplementaryRows)) row.annual = [];
+  const context = contextFor(ko);
+  assert.equal(context.statistics?.inputs.source, 'sec');
+  assert.deepEqual(buildDividendHistoryCard(ko, context), {
+    status: 'unavailable',
+    reason: 'not-reported',
+    message: OVERVIEW_UNAVAILABLE_COPY.dividendHistoryNotStoredYet,
+  });
+});
+
 test('a multi-class issuer: Valuation ratios and Dividend history say per class', () => {
   const brk = loadReadyFixture('brk-b');
   const context = contextFor(brk);

@@ -684,7 +684,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     preparing with Retry.
   - **Ready:** keeps polling on the same schedule while the Statements tab's section is pending
     (`isStatementsPending`, uncapped as in Phase 2), and while TradingView or prices is pending or
-    the response is `refreshing`, at most `READY_POLL_LIMIT` (12) ready answers per chain. A
+    the response is `refreshing`, for at most `READY_POLL_LIMIT` (12) ready answers per chain
+    (`countReadyAnswer`: only ready answers that poll for one of these reasons count; neither 202s
+    nor the Statements wait use up the cap). A
     TradingView request that fails as a whole postpones the claim without counting an attempt, so
     its section can stay pending: the cap ends that poll. A stale copy (`x-financials-stale`)
     stops polling.
@@ -694,7 +696,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - **401:** re-reads the session once, then shows the signed-out card.
   - **429:** keeps what is on screen; a first request that is turned away shows Preparing. It
     asks again after `Retry-After`.
-  - **502, 503, network errors:** Failed, with Retry. Nothing polls forever.
+  - **502, 503, network errors:** Failed, with Retry. A poll that fails after a ready answer keeps
+    the document on screen and stops polling (`settleFailedPoll`); its pending sources then read as
+    unavailable. Nothing polls forever.
   - `unavailable` is settled: the "No financials for this symbol" fact.
 - **Statements tab** (`statements-tab.tsx`, `statement-table.tsx`,
   `charts/grouped-bar-chart.tsx`, `lib/statement-view-model.ts`, `lib/yoy.ts`, `lib/scale.ts`).
@@ -729,9 +733,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - The chart pages P/E and P/CF, 7 periods per page, Current excluded, with a unit-less tooltip.
   - The table shares Statements' split head and body through `hooks/use-synced-table-scroll.ts`.
   - Show definition: a help button on each label opens the definition sheet over the right half of
-    the view (full width at ≤950), with no scrim; Esc or Close dismisses it and focus returns to
-    the row's button. The texts are ours, written from the formulas.
-  - A company without SEC statements gets a TradingView table; with neither source the tab shows
+    the view (full width at ≤950), below the header, with no scrim. Close, or an Esc no other
+    control took, dismisses it; focus returns to the row's button only when it was inside the
+    sheet. Focus that lands on a control hidden under the sheet closes it. The texts are ours,
+    written from the formulas.
+  - A company without SEC statements gets a TradingView table, whose period dates are the
+    month-anchored period ends; with neither source the tab shows
     "No financial statements are available for this company."
 - **Overview tab** (`overview-tab.tsx`, `components/overview/`, `lib/overview-view-model.ts`,
   `lib/overview/`). Sections in TradingView's order: Key facts; Valuation (Ownership, Capital
@@ -788,7 +795,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - The scanner's `/health` does not read the financials tables. A missing migration 044 shows
     only as `financials worker iteration failed` in the scanner log, and as failing
     `/financials` requests.
-- **Prices read.** `SCANNER_FINANCIALS_PRICES_ENABLED=0` and a scanner restart stop the lake read
+- **Prices read.** `SCANNER_FINANCIALS_PRICES_ENABLED=0` in `app.env`, then recreating the scanner
+  container (a deploy or `docker compose up`; a plain restart keeps the old environment), stops the
+  lake read
   without an app deploy; the ratio tabs then show their price rows empty.
 - **Queries:**
 

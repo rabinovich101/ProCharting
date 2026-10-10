@@ -58,6 +58,7 @@ function DividendSummaryCard({ card }: { card: OverviewCard<DividendSummaryModel
                   colorVar: RETAINED_COLOR_VAR,
                   share: retainedShare,
                   valueText: model.retainedText,
+                  swatchColorVar: RETAINED_MARK_COLOR_VAR,
                 },
               ]}
               centerText={model.payoutText}

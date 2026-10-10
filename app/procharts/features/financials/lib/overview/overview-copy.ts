@@ -27,7 +27,7 @@ export const OVERVIEW_UNAVAILABLE_COPY = {
   debtCoverageNotReported:
     "Debt and free cash flow can't be derived from this company's SEC statements.",
   dividendHistoryNotReported: "Dividends per share aren't tagged in this company's SEC statements.",
-  /** A document stored before content revision 2, not rebuilt yet (addendum A3). */
+  /** A document stored before content revision 2 (not rebuilt yet), or quarters with no fiscal year. */
   dividendHistoryNotStoredYet: "Dividend history isn't available for this company yet.",
   valuationRatiosPerClass:
     "SEC statements report one share count for the company, so ratios aren't computed for this share class.",

@@ -160,8 +160,8 @@ const buildColumns = (
       id: entry.id,
       kind: 'period',
       label: period === 'annual' ? String(entry.fiscalYear) : formatQuarterLabel(entry),
-      // TradingView's history carries no period end of its own: static names, as on Statements.
-      dateLabel: inputs.source === 'sec' ? formatPeriodEndLabel(entry.end) : null,
+      // A TradingView period's end is month-anchored (listTradingViewPeriodEnds): "Dec 2025" too.
+      dateLabel: formatPeriodEndLabel(entry.end),
     }),
   ),
   CURRENT_COLUMN,

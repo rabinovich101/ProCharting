@@ -51,6 +51,7 @@ function FinancialsViewComponent({
 }: FinancialsViewProps) {
   const idBase = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const isContentTabFocusPendingRef = useRef(false);
   const [selectedTab, setSelectedTab] = useState<FinancialsTabId | null>(null);
   // A fund's Profile loads nothing before Phase 6, and nothing loads before the kind is known;
   // hooks cannot be conditional, so both ask null.
@@ -83,6 +84,23 @@ function FinancialsViewComponent({
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   };
 
+  // A tab opened from the content (a key-fact label, a section chevron) unmounts the button that
+  // opened it. Once the new tab renders, focus moves to its pill, or to the panel when the pill is
+  // hidden in the overflow menu.
+  const handleContentTabSelect = (tab: FinancialsTabId) => {
+    if (tab === activeTab) return;
+    isContentTabFocusPendingRef.current = true;
+    handleTabSelect(tab);
+  };
+
+  useEffect(() => {
+    if (!isContentTabFocusPendingRef.current) return;
+    isContentTabFocusPendingRef.current = false;
+    const pill = document.getElementById(getFinancialsTabElementId(idBase, activeTab));
+    pill?.focus();
+    if (document.activeElement !== pill) scrollRef.current?.focus({ preventScroll: true });
+  }, [activeTab, idBase]);
+
   return (
     <section className="fin-view" aria-label={kind === 'profile' ? 'Fund profile' : 'Financials'}>
       <FinancialsTabs
@@ -101,6 +119,7 @@ function FinancialsViewComponent({
         id={getFinancialsPanelElementId(idBase)}
         role="tabpanel"
         aria-labelledby={getFinancialsTabElementId(idBase, activeTab)}
+        tabIndex={-1}
       >
         <FinancialsBody
           kind={kind}
@@ -113,7 +132,7 @@ function FinancialsViewComponent({
           onRetry={retry}
           onBack={onBack}
           onRequestSignIn={onRequestSignIn}
-          onTabSelect={handleTabSelect}
+          onTabSelect={handleContentTabSelect}
         />
       </div>
     </section>

@@ -14,6 +14,7 @@ import {
 import {
   STATISTICS_ROW_SPECS,
   computeStatistics,
+  type StatisticsValues,
 } from '../features/financials/lib/statistics/statistics-engine.ts';
 import { buildSecStatisticsInputs } from '../features/financials/lib/statistics/statistics-inputs.ts';
 import type { FinancialsReady } from '../types/financials.ts';
@@ -60,6 +61,62 @@ const withTradingViewBasis = (shareRatio: number, epsRatio: number | null, base 
   return response;
 };
 
+/**
+ * The rows each guard blanks or keeps, as literal ids (blueprint § 5.3), never read from the
+ * engine's own flags: a wrong flag must fail here, not move the expectation with it.
+ */
+/** Split window: every price, share and per-share row (rows 1, 5–10 and 26–37). */
+const SPLIT_BLANKED_ROW_IDS = [
+  'total-common-shares-outstanding',
+  'price-to-earnings',
+  'price-to-sales',
+  'price-to-cash-flow',
+  'price-to-book',
+  'enterprise-value',
+  'enterprise-value-to-ebitda',
+  'revenue-per-share',
+  'operating-cash-flow-per-share',
+  'free-cash-flow-per-share',
+  'ebit-per-share',
+  'ebitda-per-share',
+  'book-value-per-share',
+  'total-debt-per-share',
+  'cash-per-share',
+  'net-current-asset-value-per-share',
+  'tangible-book-value-per-share',
+  'working-capital-per-share',
+  'capex-per-share',
+];
+/** Figures in another currency than the price: the six price rows (rows 5–10). */
+const PRICE_ROW_IDS = [
+  'price-to-earnings',
+  'price-to-sales',
+  'price-to-cash-flow',
+  'price-to-book',
+  'enterprise-value',
+  'enterprise-value-to-ebitda',
+];
+/** SEC a quarter behind: only TradingView's own Current values stay (rows 2–4). */
+const TRADINGVIEW_CURRENT_ROW_IDS = ['free-float', 'number-of-employees', 'number-of-shareholders'];
+
+const computeFor = (response: FinancialsReady) => {
+  const inputs = inputsOf(response);
+  return computeStatistics(inputs, {
+    closes: buildPeriodCloseIndex(response.prices),
+    price: resolveLakePrice(response.prices, FIXTURE_NOW_MS),
+    guards: buildStatisticsGuards(response, inputs),
+    tradingview: response.tradingview,
+  });
+};
+
+/** The rows with no value in any column, Annual, Quarterly and Current, in table order. */
+const listBlankRowIds = (values: StatisticsValues) =>
+  STATISTICS_ROW_SPECS.filter((spec) =>
+    [...values.annual[spec.id], ...values.quarterly[spec.id], values.current[spec.id]].every(
+      (cell) => cell === null,
+    ),
+  ).map((spec) => spec.id);
+
 test('MNST split 2-for-1 on 2026-08-11, after its Q2 10-Q: the window opens on the real data', () => {
   const mnst = loadReadyFixture('mnst');
   // TradingView 1,959,050,000 against SEC's last cover count 979,525,882: r = 2.00000.
@@ -71,6 +128,8 @@ test('MNST split 2-for-1 on 2026-08-11, after its Q2 10-Q: the window opens on t
   const tradingViewEps = mnst.tradingview?.quarterly['eps-diluted']?.at(-1);
   assert.ok(typeof tradingViewEps === 'number');
   assert.ok(Math.abs(tradingViewEps / secLatestEps(mnst) - 0.5) < 0.02);
+  // Every price, share and per-share row is blank in every column, and only those.
+  assert.deepEqual(listBlankRowIds(computeFor(mnst)), SPLIT_BLANKED_ROW_IDS);
 });
 
 test('a split window blanks every price, share and per-share cell in every column', () => {
@@ -78,26 +137,8 @@ test('a split window blanks every price, share and per-share cell in every colum
   const inputs = inputsOf(split);
   assert.deepEqual(detectSplitWindow(split, inputs), { factor: 2 });
 
-  const guards = buildStatisticsGuards(split, inputs);
-  const values = computeStatistics(inputs, {
-    closes: buildPeriodCloseIndex(split.prices),
-    price: resolveLakePrice(split.prices, FIXTURE_NOW_MS),
-    guards,
-    tradingview: split.tradingview,
-  });
-  for (const spec of STATISTICS_ROW_SPECS) {
-    const cells = [
-      ...values.annual[spec.id],
-      ...values.quarterly[spec.id],
-      values.current[spec.id],
-    ];
-    if (spec.shareBasis !== null) {
-      assert.ok(
-        cells.every((cell) => cell === null),
-        `${spec.id} should be blank`,
-      );
-    }
-  }
+  const values = computeFor(split);
+  assert.deepEqual(listBlankRowIds(values), SPLIT_BLANKED_ROW_IDS);
   // Share-free rows stay.
   assert.notEqual(values.current['net-margin'], null);
   assert.notEqual(values.current['return-on-assets'], null);
@@ -142,17 +183,11 @@ test('SEC a quarter behind TradingView blanks the SEC-derived Current cells only
   behind.tradingview.scalars.fiscal_period_end_fq = Date.UTC(2026, 8, 27);
   assert.deepEqual(detectSecLag(behind), { secQuarterId: '2026-Q2', lagDays: 89 });
 
-  const inputs = inputsOf(behind);
-  const values = computeStatistics(inputs, {
-    closes: buildPeriodCloseIndex(behind.prices),
-    price: resolveLakePrice(behind.prices, FIXTURE_NOW_MS),
-    guards: buildStatisticsGuards(behind, inputs),
-    tradingview: behind.tradingview,
-  });
-  for (const spec of STATISTICS_ROW_SPECS) {
-    if (spec.isTradingViewCurrent) assert.notEqual(values.current[spec.id], null, spec.id);
-    else assert.equal(values.current[spec.id], null, spec.id);
-  }
+  const values = computeFor(behind);
+  assert.deepEqual(
+    STATISTICS_ROW_SPECS.filter((spec) => values.current[spec.id] !== null).map((spec) => spec.id),
+    TRADINGVIEW_CURRENT_ROW_IDS,
+  );
   // History is untouched.
   assert.notEqual(values.quarterly['price-to-sales'].at(-1), null);
   assert.notEqual(values.annual['return-on-assets'].at(-1), null);
@@ -175,21 +210,8 @@ test('figures in another currency leave the price rows blank', () => {
   const euro = structuredClone(aaoi);
   assert.ok(euro.statements);
   euro.statements.currency = 'EUR';
-  const inputs = inputsOf(euro);
-  const guards = buildStatisticsGuards(euro, inputs);
-  assert.equal(guards.isPriceCurrencyAllowed, false);
-  const values = computeStatistics(inputs, {
-    closes: buildPeriodCloseIndex(euro.prices),
-    price: resolveLakePrice(euro.prices, FIXTURE_NOW_MS),
-    guards,
-    tradingview: euro.tradingview,
-  });
-  for (const spec of STATISTICS_ROW_SPECS.filter((row) => row.isPriceRow)) {
-    assert.ok(
-      values.annual[spec.id].every((cell) => cell === null),
-      spec.id,
-    );
-    assert.equal(values.current[spec.id], null, spec.id);
-  }
+  assert.equal(buildStatisticsGuards(euro, inputsOf(euro)).isPriceCurrencyAllowed, false);
+  const values = computeFor(euro);
+  assert.deepEqual(listBlankRowIds(values), PRICE_ROW_IDS);
   assert.notEqual(values.current['revenue-per-share'], null);
 });

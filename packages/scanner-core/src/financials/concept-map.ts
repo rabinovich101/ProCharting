@@ -405,10 +405,7 @@ const BALANCE_ROWS: readonly StatementRowDefinition[] = [
   defineBalanceRow('intangible-assets', 'Intangible assets, net', 'total-non-current-assets', [
     'us-gaap:IntangibleAssetsNetExcludingGoodwill',
     {
-      formula: [
-        '+us-gaap:FiniteLivedIntangibleAssetsNet?',
-        '+us-gaap:IndefiniteLivedIntangibleAssetsExcludingGoodwill?',
-      ],
+      formula: ['+us-gaap:FiniteLivedIntangibleAssetsNet?', '+indefinite-lived-intangibles?'],
     },
   ]),
   defineBalanceRow('long-term-investments', 'Long term investments', 'total-non-current-assets', [
@@ -836,6 +833,18 @@ const HELPER_ROWS: readonly StatementRowDefinition[] = [
     [
       'us-gaap:MarketableSecuritiesNoncurrent',
       'us-gaap:AvailableForSaleSecuritiesDebtSecuritiesNoncurrent',
+    ],
+    { hidden: true },
+  ),
+  // KO tags its trademarks (12,531M at 2025-12-31) as `IndefiniteLivedTrademarks` and no total.
+  // Trademarks are a part of the total in the taxonomy: a filer tagging both reads the total alone.
+  defineBalanceRow(
+    'indefinite-lived-intangibles',
+    'Indefinite-lived intangible assets',
+    null,
+    [
+      'us-gaap:IndefiniteLivedIntangibleAssetsExcludingGoodwill',
+      'us-gaap:IndefiniteLivedTrademarks',
     ],
     { hidden: true },
   ),

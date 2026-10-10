@@ -53,6 +53,8 @@ configMapGenerator:
       - SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED=0
       - SCANNER_SYMBOL_CLASSIFICATION_WORKER_ENABLED=0
       - SCANNER_FINANCIALS_WORKER_ENABLED=0
+      # The API pods serve `GET /financials`; `0` stops it reading lake closes.
+      - SCANNER_FINANCIALS_PRICES_ENABLED=1
   - name: procharting-scanner-worker-config
     literals:
       - SCANNER_SNAPSHOT_WORKER_ENABLED=1

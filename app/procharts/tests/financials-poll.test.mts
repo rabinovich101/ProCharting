@@ -7,14 +7,18 @@ import {
   READY_POLL_LIMIT,
   STILL_PREPARING_AFTER_MS,
   classifyFinancialsAnswer,
+  countReadyAnswer,
   getFinancialsPollDelayMs,
   hasPendingSection,
   isStatementsPending,
   parseRetryAfterMs,
   readSourceReadiness,
+  settleFailedPoll,
   shouldPollReadyAnswer,
   type FinancialsAnswer,
+  type FinancialsPollStep,
 } from '../features/financials/lib/financials-poll.ts';
+import type { FinancialsDocumentState } from '../features/financials/types.ts';
 import type {
   FinancialsReady,
   FinancialsSectionState,
@@ -59,6 +63,34 @@ const settledSecBody = (overrides: Partial<FinancialsReady> = {}): FinancialsRea
 
 const pricesBody = (prices: FinancialsSectionState): FinancialsReady =>
   settledSecBody({ sections: { statements: 'ready', tradingview: 'ready', prices } });
+
+/** The hook asks again after a 202, a 429 or a ready answer that polls; anything else ends it. */
+const asksAgain = (step: FinancialsPollStep): boolean =>
+  step.kind === 'pending' || step.kind === 'rate-limited' || (step.kind === 'ready' && step.poll);
+
+/**
+ * One request chain as the hook runs it: each answer is classified with the chain's
+ * `readyAnswers`, which `countReadyAnswer` then advances, until a step does not ask again.
+ */
+const runChain = (answers: readonly FinancialsAnswer[]): FinancialsPollStep[] => {
+  const steps: FinancialsPollStep[] = [];
+  let readyAnswers = 0;
+  for (const value of answers) {
+    const step = classify(value, readyAnswers);
+    readyAnswers = countReadyAnswer(step, readyAnswers);
+    steps.push(step);
+    if (!asksAgain(step)) break;
+  }
+  return steps;
+};
+
+const repeat = (count: number, value: FinancialsAnswer): FinancialsAnswer[] =>
+  Array.from({ length: count }, () => value);
+
+const pendingAnswer = answer({
+  status: 202,
+  body: { status: 'pending', symbol: 'AAOI', sections: {}, retryAfterMs: 2_000 },
+});
 
 describe('getFinancialsPollDelayMs', () => {
   test('walks the backoff steps, then waits 15 s for every later poll', () => {
@@ -314,25 +346,65 @@ describe('the Phase 3 poll rule', () => {
     }
   });
 
+  test('countReadyAnswer counts only ready answers that poll for a new reason', () => {
+    const settled = settledSecBody();
+    const steps: [FinancialsPollStep, number][] = [
+      [{ kind: 'pending', retryAfterMs: 2_000 }, 5],
+      [{ kind: 'rate-limited', retryAfterMs: null }, 5],
+      [{ kind: 'unauthorized' }, 5],
+      [{ kind: 'unavailable', reason: 'no-data' }, 5],
+      [{ kind: 'failed' }, 5],
+      // The Statements wait polls uncapped and does not count.
+      [{ kind: 'ready', response: settled, pending: true, poll: true }, 5],
+      // A settled answer ends the chain; there is nothing left to count for.
+      [{ kind: 'ready', response: settled, pending: false, poll: false }, 5],
+      [{ kind: 'ready', response: settled, pending: false, poll: true }, 6],
+    ];
+    for (const [step, expected] of steps) {
+      assert.equal(countReadyAnswer(step, 5), expected, JSON.stringify(step));
+    }
+  });
+
   test('a chain that began with 202s still gets its 12 ready answers', () => {
-    // 202s do not count: the hook passes only the ready answers it has seen.
-    const pendingBody = { status: 'pending', symbol: 'AAOI', sections: {}, retryAfterMs: 2_000 };
-    let readyAnswers = 0;
-    let polls = 0;
-    for (let index = 0; index < 20; index += 1) {
-      const step = classify(answer({ status: 202, body: pendingBody }), readyAnswers);
-      assert.equal(step.kind, 'pending');
-    }
-    const body = settledSecBody({ refreshing: true });
-    for (let index = 0; index < 30; index += 1) {
-      const step = classify(answer({ body }), readyAnswers);
-      assert.equal(step.kind, 'ready');
-      readyAnswers += 1;
-      if (step.kind === 'ready' && step.poll) polls += 1;
-      else break;
-    }
-    assert.equal(polls, READY_POLL_LIMIT);
-    assert.equal(readyAnswers, READY_POLL_LIMIT + 1);
+    const steps = runChain([
+      ...repeat(20, pendingAnswer),
+      ...repeat(30, answer({ body: settledSecBody({ refreshing: true }) })),
+    ]);
+    const ready = steps.filter((step) => step.kind === 'ready');
+    assert.equal(steps.length, 20 + READY_POLL_LIMIT + 1);
+    assert.equal(ready.length, READY_POLL_LIMIT + 1);
+    // The first 12 ready answers ask again, the 13th ends the chain.
+    assert.deepEqual(
+      ready.map((step) => step.poll),
+      [...Array.from({ length: READY_POLL_LIMIT }, () => true), false],
+    );
+  });
+
+  test('a long Statements wait does not use up the polls for prices that appear after it', () => {
+    // A new symbol: TradingView is stored first, SEC lands minutes later on an answer whose price
+    // read ran out of time. The Statements wait polls uncapped and leaves all 12 for prices.
+    const statementsWait = answer({ body: readyBody('pending', 'ready', 'tradingview') });
+    const steps = runChain([
+      ...repeat(3, pendingAnswer),
+      ...repeat(20, statementsWait),
+      ...repeat(30, answer({ body: pricesBody('pending') })),
+    ]);
+    const prices = steps.slice(3 + 20);
+    assert.ok(steps.slice(0, 3 + 20).every(asksAgain));
+    assert.equal(prices.length, READY_POLL_LIMIT + 1);
+    assert.deepEqual(
+      prices.map((step) => step.kind === 'ready' && step.poll),
+      [...Array.from({ length: READY_POLL_LIMIT }, () => true), false],
+    );
+  });
+
+  test('a refresh that appears after the Statements wait still polls', () => {
+    const steps = runChain([
+      ...repeat(15, answer({ body: readyBody('pending', 'ready', 'tradingview') })),
+      answer({ body: settledSecBody({ refreshing: true }) }),
+    ]);
+    assert.equal(steps.length, 16);
+    assert.ok(steps.every(asksAgain));
   });
 
   test('statements pending keeps the Phase 2 rule: polled past the cap', () => {
@@ -402,5 +474,50 @@ describe('the Phase 3 poll rule', () => {
     );
     // A refresh is not a pending section: the stored answer is complete while it runs.
     assert.equal(hasPendingSection(settledSecBody({ refreshing: true })), false);
+  });
+});
+
+describe('settleFailedPoll', () => {
+  const readyState = (response: FinancialsReady, pending = false): FinancialsDocumentState => ({
+    status: 'ready',
+    response,
+    pending,
+    stillPreparing: true,
+    isStale: false,
+    isPolling: true,
+  });
+
+  test('a failure before any ready answer fails the chain', () => {
+    assert.deepEqual(settleFailedPoll({ status: 'loading' }), { status: 'failed' });
+    assert.deepEqual(settleFailedPoll({ status: 'preparing', stillPreparing: false }), {
+      status: 'failed',
+    });
+  });
+
+  test('a document on screen stays and stops polling; its pending sources read unavailable', () => {
+    // A refresh poll of a settled page, and a prices poll: a 503 or a network error keeps the page.
+    for (const response of [settledSecBody({ refreshing: true }), pricesBody('pending')]) {
+      assert.deepEqual(settleFailedPoll(readyState(response)), {
+        ...readyState(response),
+        isPolling: false,
+      });
+    }
+    const next = settleFailedPoll(readyState(pricesBody('pending')));
+    assert.ok(next.status === 'ready');
+    assert.equal(readSourceReadiness(next.response.sections.prices, next.isPolling), 'unavailable');
+  });
+
+  test('a Statements wait shows the stored statements, as a stale copy does', () => {
+    const response = readyBody('pending', 'ready', 'tradingview');
+    assert.deepEqual(settleFailedPoll(readyState(response, true)), {
+      ...readyState(response),
+      pending: false,
+      isPolling: false,
+    });
+  });
+
+  test('a Statements wait with no statements stored fails, so Retry is offered', () => {
+    const response = readyBody('pending', 'pending', null);
+    assert.deepEqual(settleFailedPoll(readyState(response, true)), { status: 'failed' });
   });
 });

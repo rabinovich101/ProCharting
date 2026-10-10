@@ -8,6 +8,11 @@ import {
   ValueAxis,
 } from '@/features/financials/components/charts/chart-axes';
 import {
+  describeWaterfallFigures,
+  labelChartWithFigures,
+  readWaterfallStepFigure,
+} from '@/features/financials/components/charts/chart-figure-text';
+import {
   ChartTooltip,
   SeriesTooltipRow,
 } from '@/features/financials/components/charts/chart-tooltip';
@@ -33,7 +38,6 @@ import {
   roundCoordinate,
 } from '@/features/financials/lib/scale';
 import { WATERFALL_ROLE_COLORS, buildWaterfallSteps } from '@/features/financials/lib/waterfall';
-import { NO_VALUE, formatCompactFigure } from '@/lib/financial-number-format';
 
 /** Waterfall columns: 3px padding, one square 40px bar centred. */
 const WATERFALL_SLOT = { columnPadding: 3, barCap: 40 };
@@ -45,7 +49,8 @@ const HATCH_PERIOD = 12;
  * right value axis with the bold zero baseline and category labels wrapped at the column width;
  * a negative subtotal is crossed by the hatch. `split`: Capital structure, no labels, Debt stacked
  * on Market cap; it fills one column of `.fin-chart-split` beside its `SideLegend`. Dashed
- * connectors carry each column's closing total to the next column, centre to centre.
+ * connectors carry each column's closing total to the next column, centre to centre. A card's
+ * accessible name carries every step's figure; a split's caller names its figures in `title`.
  */
 export function WaterfallChart({ title, variant, steps, currency }: WaterfallChartProps) {
   const frame = variant === 'card' ? CARD_FRAME : SPLIT_FRAME;
@@ -105,7 +110,11 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
         height={height}
         viewBox={hasPlot ? `0 0 ${roundCoordinate(boxWidth)} ${height}` : undefined}
         role="img"
-        aria-label={title}
+        aria-label={
+          variant === 'card'
+            ? labelChartWithFigures(title, describeWaterfallFigures(steps, variant, currency))
+            : title
+        }
       >
         {hasPlot ? (
           <>
@@ -217,17 +226,14 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
         {hoveredSteps.map((step) => {
           const index = steps.indexOf(step);
           const role = layout.placements[index]?.role ?? 'start';
-          const hasValue = step.value !== null && Number.isFinite(step.value);
-          // Revenue to profit prints a decrease signed ("−191.12 M"); Capital structure prints
-          // the cash it subtracts as the amount held ("508.76 M").
-          const value = hasValue && variant === 'split' ? Math.abs(step.value ?? 0) : step.value;
+          const { text, unit } = readWaterfallStepFigure(step, variant, currency);
           return (
             <SeriesTooltipRow
               key={step.id}
               label={step.tooltipLabel}
               colorVar={WATERFALL_ROLE_COLORS[role]}
-              text={hasValue ? formatCompactFigure(value, { fixedSmallFigures: true }) : NO_VALUE}
-              unit={hasValue ? currency : null}
+              text={text}
+              unit={unit}
             />
           );
         })}

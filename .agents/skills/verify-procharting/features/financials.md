@@ -34,12 +34,13 @@ must leave the chart exactly as it was on Back.
   the Segment revenue placeholder.
 - `financials-statistics`: six groups, Annual (37 rows) and Quarterly (34), the Current column,
   the P/E and P/CF chart without a unit, "TV" badges on the Current-only rows and on multi-class
-  per-class rows, the Show definition sheet (Esc and Close return focus), the TradingView table
+  per-class rows, the Show definition sheet (Close, or an Esc no other control took, returns focus
+  from inside the sheet; focusing a control hidden under it closes it), the TradingView table
   with "USD · per ADR" for a company without SEC statements (TSM), the price rows empty when the
   prices section is not ready.
 - `financials-states`: Loading skeleton, Preparing (202) and "Still preparing" with Retry after
-  60 s, ready, the "No financials for this symbol" fact, Failed with Retry, and the signed-out
-  card. Overview and Statistics show per-source loading while TradingView or prices is pending and
+  60 s, ready, the "No financials for this symbol" fact, Failed with Retry (a poll that fails
+  after a ready answer keeps the page), and the signed-out card. Overview and Statistics show per-source loading while TradingView or prices is pending and
   the hook polls (at most 12 ready answers).
 
 ## How to get to it (user POV)

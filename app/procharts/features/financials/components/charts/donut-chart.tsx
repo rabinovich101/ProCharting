@@ -31,8 +31,8 @@ interface DonutHover {
  * A donut (financials-charts.html § donuts): `segments` lays arcs end to end on one ring from 12
  * o'clock (Ownership, Dividend payout); `rings` draws one arc per ring on a wide track (Valuation
  * summary), a negative share running counter-clockwise. Any non-zero share draws at least 1%. The
- * tooltip hangs 4px above the pointer over an arc, or over the track when it has one. The legend
- * beside it is the card's (`SideLegend`, `ChartLegend`).
+ * tooltip hangs 4px above the pointer over an arc (its value, unit and bracketed share), or over
+ * the track when it has one. The legend beside it is the card's (`SideLegend`, `ChartLegend`).
  */
 export function DonutChart({
   title,
@@ -121,16 +121,17 @@ export function DonutChart({
         {hoveredArc ? (
           <SeriesTooltipRow
             label={hoveredArc.label}
-            colorVar={hoveredArc.colorVar}
+            colorVar={hoveredArc.swatchColorVar ?? hoveredArc.colorVar}
             text={hoveredArc.valueText}
-            unit={null}
+            unit={hoveredArc.unit ?? null}
+            shareText={hoveredArc.shareText ?? null}
           />
         ) : hover?.hit.kind === 'track' && track ? (
           <SeriesTooltipRow
             label={track.label}
             colorVar={TRACK_COLOR_VAR}
             text={track.valueText}
-            unit={null}
+            unit={track.unit ?? null}
           />
         ) : null}
       </ChartTooltip>

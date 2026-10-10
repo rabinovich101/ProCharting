@@ -74,10 +74,13 @@ export function StatisticsTab({
     setOpenDefinitionRowId((current) => (current === rowId ? null : rowId));
   }, []);
 
-  const handleDefinitionClose = () => {
+  // Focus returns to the row's button only from inside the sheet; focus elsewhere stays put.
+  const handleDefinitionClose = (restoreFocus: boolean) => {
     if (openDefinitionRowId === null) return;
     setOpenDefinitionRowId(null);
-    document.getElementById(getDefineButtonElementId(idBase, openDefinitionRowId))?.focus();
+    if (restoreFocus) {
+      document.getElementById(getDefineButtonElementId(idBase, openDefinitionRowId))?.focus();
+    }
   };
 
   if (model.kind === 'loading') {

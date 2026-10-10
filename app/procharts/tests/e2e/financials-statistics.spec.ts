@@ -308,6 +308,10 @@ test.describe('signed in', () => {
     await openStatistics(page, 'STOCK:TSM');
 
     await expect(statisticsTable(page)).toContainText('USD · per ADR');
+    // Static period names over TradingView's period ends.
+    await expect(
+      statisticsTable(page).getByRole('columnheader').filter({ hasText: '2025' }),
+    ).toContainText('Dec 2025');
     await expect(statisticsTable(page).locator('.fin-source')).toHaveCount(0);
     await expect(rowByLabel(page, 'Asset turnover')).toBeVisible();
     await expect(rowByLabel(page, 'Return on equity %')).toHaveCount(0);

@@ -3693,7 +3693,7 @@ fill: track < hover < thumb.
     joins it whole; a pill is never clipped. The `•••` pill opens a `menu` of the hidden tabs, 6px
     below it, with the open tab committed; the pill itself is committed while it holds the open
     tab.
-  - ≤450: one fact per row.
+  - ≤450: one fact per row, and a donut card wraps its legend under the donut at full width.
   - Below about 1000px of window: Back to chart becomes icon-only.
 
 **Charts are hand-built SVG.**
@@ -3735,14 +3735,17 @@ fill: track < hover < thumb.
   the glyph to `fin-ink-muted` with no fill and shows a "Show definition" tooltip.
 - The button opens the definition sheet. It is TradingView's Help Center drawer, reduced to what
   we can fill:
-  - right half of the view, full height, no scrim, so the table stays usable beside it;
+  - right half of the view, from the bottom edge of the 56px header to the bottom of the view,
+    no scrim, so the table stays usable beside it and Back to chart stays reachable;
   - the page tone with a `fin-rule-strong` shadow;
   - the metric name as the title (24/28 700) and one or two sentences (16/24), inset 40 and 66
-    from the top;
+    from the sheet's top; the 34px close button 15px from its top right;
   - full width at ≤950.
-- The close button or Esc dismisses it, and focus returns to the row's button. Another row's
-  button swaps the content. While the sheet is open, its row's button stays visible with
-  `aria-expanded="true"`.
+- The close button or Esc dismisses it. Esc counts only when pressed in the view and not already
+  taken by another surface, such as a search field. Focus returns to the row's button when it was
+  inside the sheet. Keyboard focus that lands on a control under the sheet closes it, and focus
+  stays on that control. Another row's button swaps the content. While the sheet is open, its
+  row's button stays visible with `aria-expanded="true"`.
 - Dropped from TradingView, because they need a knowledge base: search, breadcrumbs, the "What is
   …?" subheads, Previous / Next and the resize handle.
 - tv-24, tv-25 and tv-26 come from the public symbol page. The in-chart view is assumed to match.
@@ -3798,8 +3801,8 @@ fill: track < hover < thumb.
     - Financial health, both cards: "This company's balance sheet has no current/non-current
       split, and its debt and free cash flow can't be derived from its SEC statements."
     - Dividend history, dividends per share untagged: "Dividends per share aren't tagged in this
-      company's SEC statements." Before its document is rebuilt: "Dividend history isn't
-      available for this company yet."
+      company's SEC statements." Before its document is rebuilt, or for a filer with quarters and no
+      fiscal year yet: "Dividend history isn't available for this company yet."
     - One share class: Valuation ratios, "SEC statements report one share count for the company,
       so ratios aren't computed for this share class."; Dividend history, "SEC statements report
       dividends per share for the company, not for this share class."

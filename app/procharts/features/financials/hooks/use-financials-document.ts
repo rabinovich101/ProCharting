@@ -6,7 +6,9 @@ import { FINANCIALS_ENDPOINT } from '@/features/chart/lib/symbol-venue';
 import {
   STILL_PREPARING_AFTER_MS,
   classifyFinancialsAnswer,
+  countReadyAnswer,
   getFinancialsPollDelayMs,
+  settleFailedPoll,
 } from '@/features/financials/lib/financials-poll';
 import type {
   FinancialsDocumentResult,
@@ -59,8 +61,8 @@ export function useFinancialsDocument({
     const { signal } = controller;
     const url = `${FINANCIALS_ENDPOINT}?symbol=${encodeURIComponent(chartSymbol)}`;
     let attempt = 0;
-    // 200-ready answers so far: the poll for TradingView, prices or a refresh stops after
-    // READY_POLL_LIMIT of them, however many 202s came first.
+    // Ready answers that polled for TradingView, prices or a refresh: that poll stops after
+    // READY_POLL_LIMIT of them, however many 202s or Statements-wait answers came first.
     let readyAnswers = 0;
     let stillPreparing = false;
     let sessionReread = false;
@@ -103,7 +105,7 @@ export function useFinancialsDocument({
             : undefined;
       } catch {
         // An abort is the chain being replaced, not a failure.
-        if (!signal.aborted) settleState({ status: 'failed' });
+        if (!signal.aborted) updateState(settleFailedPoll);
         return;
       }
       if (signal.aborted) return;
@@ -118,12 +120,12 @@ export function useFinancialsDocument({
         },
         { readyAnswers },
       );
+      readyAnswers = countReadyAnswer(step, readyAnswers);
       // One session re-read per 401: a long poll can outlive one access token.
       if (step.kind !== 'unauthorized') sessionReread = false;
 
       switch (step.kind) {
         case 'ready':
-          readyAnswers += 1;
           settleState({
             status: 'ready',
             response: step.response,
@@ -164,7 +166,8 @@ export function useFinancialsDocument({
           scheduleNextPoll(step.retryAfterMs);
           return;
         case 'failed':
-          settleState({ status: 'failed' });
+          // A document on screen stays; only a chain with nothing to show fails.
+          updateState(settleFailedPoll);
           return;
       }
     };

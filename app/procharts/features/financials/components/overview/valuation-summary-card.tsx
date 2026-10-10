@@ -17,9 +17,9 @@ const REVENUE_COLOR_VAR = '--viz-series-1';
 const NET_INCOME_COLOR_VAR = '--viz-miss';
 const MARKET_CAP_COLOR_VAR = '--viz-estimate-mark';
 
-/** A tooltip figure with its currency, "8.99 B USD", or "—". */
-const formatWithCurrency = (figure: FinancialsFigure, currency: string) =>
-  figure.value === null ? figure.text : `${figure.text} ${currency}`;
+/** A tooltip unit (an arc's or the track's): the currency, or none after "—". */
+const readCurrencyUnit = (figure: FinancialsFigure, currency: string) =>
+  figure.value === null ? null : currency;
 
 /**
  * Summary (TradingView): market cap in the centre of a wide track, TTM revenue and net income as
@@ -42,20 +42,23 @@ export function ValuationSummaryCard({ card }: { card: OverviewCard<ValuationSum
                   label: 'Revenue (TTM)',
                   colorVar: REVENUE_COLOR_VAR,
                   share: model.revenueShare,
-                  valueText: formatWithCurrency(model.revenueTtm, model.currency),
+                  valueText: model.revenueTtm.text,
+                  unit: readCurrencyUnit(model.revenueTtm, model.currency),
                 },
                 {
                   id: 'net-income',
                   label: 'Net income (TTM)',
                   colorVar: NET_INCOME_COLOR_VAR,
                   share: model.netIncomeShare,
-                  valueText: formatWithCurrency(model.netIncomeTtm, model.currency),
+                  valueText: model.netIncomeTtm.text,
+                  unit: readCurrencyUnit(model.netIncomeTtm, model.currency),
                 },
               ]}
               centerText={model.marketCap.text}
               track={{
                 label: 'Market Cap',
-                valueText: formatWithCurrency(model.marketCap, model.currency),
+                valueText: model.marketCap.text,
+                unit: readCurrencyUnit(model.marketCap, model.currency),
               }}
             />
             <SideLegend

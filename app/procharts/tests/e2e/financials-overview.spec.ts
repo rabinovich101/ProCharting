@@ -216,17 +216,20 @@ test.describe('signed in', () => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
 
+    // From the keyboard. The button unmounts with the Overview, so focus moves to the new tab.
     await overviewSection(page, 'Key facts')
       .getByRole('button', { name: 'Basic EPS (TTM)' })
-      .click();
+      .press('Enter');
     await expect(sectionTab(page, 'Statements')).toHaveAttribute('aria-selected', 'true');
+    await expect(sectionTab(page, 'Statements')).toBeFocused();
 
     await sectionTab(page, 'Overview').click();
     await financialsView(page)
       .getByRole('heading', { level: 2, name: 'Valuation' })
       .getByRole('button')
-      .click();
+      .press(' ');
     await expect(sectionTab(page, 'Statistics')).toHaveAttribute('aria-selected', 'true');
+    await expect(sectionTab(page, 'Statistics')).toBeFocused();
   });
 
   test('AAPL pays a dividend: the summary donut and the dividend history', async ({ page }) => {

@@ -8,7 +8,7 @@ import {
 } from '@/features/financials/components/overview/overview-card';
 import type { DonutSegment, OverviewCard, OwnershipModel } from '@/features/financials/types';
 
-/** "80.53 M (94.85%)", or the value alone when the share is not computable. */
+/** For the accessible name: "80.53 M (94.85%)", or the value alone without a computable share. */
 const formatSegmentText = (segment: DonutSegment) =>
   segment.share === null ? segment.valueText : `${segment.valueText} (${segment.shareText})`;
 
@@ -33,7 +33,8 @@ export function OwnershipCard({ card }: { card: OverviewCard<OwnershipModel> }) 
               label: segment.label,
               colorVar: segment.colorVar,
               share: segment.share,
-              valueText: formatSegmentText(segment),
+              valueText: segment.valueText,
+              shareText: segment.share === null ? null : segment.shareText,
             }))}
             centerText={model.totalText}
           />

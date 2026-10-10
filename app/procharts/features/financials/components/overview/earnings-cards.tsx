@@ -25,7 +25,8 @@ export const splitMetaText = (text: string): { key: string; value: string } => {
     : { key: text.slice(0, index + 1), value: text.slice(index + 2) };
 };
 
-const toDotPoint = (point: EarningsPoint): DotPlotPointInput => ({
+/** An earnings point as the dot plot draws it and its tooltip prints it. */
+export const toDotPoint = (point: EarningsPoint): DotPlotPointInput => ({
   id: point.period,
   label: point.label,
   actual: point.actual,

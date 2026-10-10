@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import {
   FINANCIAL_HEALTH_NOT_REPORTED_COPY,
@@ -27,8 +28,21 @@ const { listCardPeriods, resolveCardPeriod } = await import(
 const { listDividendCards } = await import(
   '../features/financials/components/overview/dividends-section.tsx'
 );
-const { splitMetaText } = await import(
+const { splitMetaText, toDotPoint } = await import(
   '../features/financials/components/overview/earnings-cards.tsx'
+);
+const { BarLineChart } = await import(
+  '../features/financials/components/charts/bar-line-chart.tsx'
+);
+const { DotPlotChart } = await import(
+  '../features/financials/components/charts/dot-plot-chart.tsx'
+);
+const { WaterfallChart } = await import(
+  '../features/financials/components/charts/waterfall-chart.tsx'
+);
+const { SideLegend } = await import('../features/financials/components/charts/chart-legend.tsx');
+const { EarningsTooltipList, SeriesTooltipRow } = await import(
+  '../features/financials/components/charts/chart-tooltip.tsx'
 );
 const { listKeyFactSlots } = await import(
   '../features/financials/components/overview/key-facts.tsx'
@@ -159,4 +173,139 @@ test('TradingView pending: its sections load while polling, and say so once sett
     kind: 'line',
     message: TRADINGVIEW_UNAVAILABLE_COPY,
   });
+});
+
+const readyModelOf = <Model,>(card: OverviewCard<Model>): Model => {
+  assert.equal(card.status, 'ready');
+  return (card as { status: 'ready'; model: Model }).model;
+};
+
+/** The chart SVG's accessible name, its narrow spaces read as spaces. */
+const readChartName = (element: React.ReactElement): string => {
+  const name = renderToStaticMarkup(element).match(/role="img" aria-label="([^"]*)"/)?.[1];
+  assert.ok(name !== undefined, 'no role="img" chart');
+  return name.replaceAll('\u202f', ' ').replaceAll('&#x27;', "'").replaceAll('&amp;', '&');
+};
+
+test("card charts name every period's figures as their tooltips print them", () => {
+  // Dividend history and Earnings first: their figures are on no other tab.
+  const dividends = readyModelOf(buildModel(loadReadyFixture('aapl')).dividends);
+  assert.ok(dividends.kind === 'payer');
+  const history = readyModelOf(dividends.history);
+  const historyName = readChartName(
+    React.createElement(BarLineChart, {
+      title: 'Dividend history, annual',
+      columns: history.columns,
+      series: history.series,
+      currency: history.currency,
+    }),
+  );
+  assert.ok(
+    historyName.startsWith(
+      'Dividend history, annual. 2021: Dividends per share (FY) 0.85 USD, Dividend yield (FY) 0.58%; ',
+    ),
+    historyName,
+  );
+  assert.ok(
+    historyName.endsWith('2025: Dividends per share (FY) 1.02 USD, Dividend yield (FY) 0.40%'),
+    historyName,
+  );
+
+  const aaoi = buildModel(loadReadyFixture('aaoi'));
+  const eps = readyModelOf(aaoi.earningsEps);
+  const epsName = readChartName(
+    React.createElement(DotPlotChart, {
+      title: 'Earnings, quarterly, actual against estimate',
+      points: eps.points.map(toDotPoint),
+      unit: eps.currency,
+    }),
+  );
+  assert.ok(
+    epsName.startsWith(
+      "Earnings, quarterly, actual against estimate. Q3 '25: Actual −0.09 USD, Estimate −0.09 USD, Surprise 0.00 USD (2.16%); ",
+    ),
+    epsName,
+  );
+  // A line the tooltip leaves out is left out: the upcoming quarter has its date and estimate.
+  assert.ok(
+    epsName.endsWith(
+      "Q2 '26: Date Aug 6, 2026, Actual 0.06 USD, Estimate 0.02 USD, Surprise 0.04 USD (296.48%); Q3 '26: Date Nov 5, 2026, Estimate 0.14 USD",
+    ),
+    epsName,
+  );
+
+  const conversion = readyModelOf(aaoi.revenueConversion).annual;
+  assert.ok(conversion);
+  const steps = conversion.steps.map((step) => ({ ...step, tooltipLabel: step.label }));
+  assert.equal(
+    readChartName(
+      React.createElement(WaterfallChart, {
+        title: 'Revenue to profit conversion, 2025',
+        variant: 'card',
+        steps,
+        currency: conversion.currency,
+      }),
+    ),
+    'Revenue to profit conversion, 2025. Revenue 455.71 M USD, COGS −318.80 M USD, Gross profit 136.91 M USD, Op expenses −191.51 M USD, Op income −54.60 M USD, Non-Op income/expenses 7.90 M USD, Taxes & Other 8.48 M USD, Net income −38.23 M USD',
+  );
+  // Capital structure's caller already names its figures.
+  assert.equal(
+    readChartName(
+      React.createElement(WaterfallChart, {
+        title: 'Capital structure: market cap 8.99 B',
+        variant: 'split',
+        steps,
+        currency: 'USD',
+      }),
+    ),
+    'Capital structure: market cap 8.99 B',
+  );
+});
+
+test('a bracketed share keeps tabular digits: only the brackets opt out', () => {
+  const paren = (text: string) =>
+    `<span class="fin-paren">(</span>${text}<span class="fin-paren">)</span>`;
+  assert.ok(
+    renderToStaticMarkup(
+      React.createElement(SideLegend, {
+        rows: [
+          {
+            id: 'free-float',
+            label: 'Free Float shares',
+            valueText: '80.53 M',
+            shareText: '94.85%',
+          },
+        ],
+      }),
+    ).includes(`<span class="value">80.53 M ${paren('94.85%')}</span>`),
+  );
+  // A donut segment's tooltip: the value, its unit styled as a unit, then the bracketed share.
+  assert.equal(
+    renderToStaticMarkup(
+      React.createElement(SeriesTooltipRow, {
+        label: 'Free Float shares',
+        colorVar: '--viz-series-12',
+        text: '80.53 M',
+        unit: 'USD',
+        shareText: '94.85%',
+      }),
+    ),
+    '<span class="label"><span class="fin-dot" style="--s:var(--viz-series-12)"></span>Free Float shares</span>' +
+      `<span class="value">80.53 M<span class="fin-unit">USD</span> ${paren('94.85%')}</span>`,
+  );
+  assert.ok(
+    renderToStaticMarkup(
+      React.createElement(EarningsTooltipList, {
+        tooltip: {
+          dateText: null,
+          actualText: '455.71 M',
+          estimateText: '452.67 M',
+          surpriseText: '3.05 M',
+          surprisePercentText: '0.67%',
+          isBeat: true,
+        },
+        unit: 'USD',
+      }),
+    ).includes(`<span class="fin-unit">USD</span> <span class="num">${paren('0.67%')}</span>`),
+  );
 });

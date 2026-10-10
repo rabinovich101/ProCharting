@@ -156,6 +156,8 @@ test('NVDA (January year end) and KO reproduce TradingView `*_fy` to 1e-4', () =
     ['debt-to-equity', 1.4677, null],
     ['debt-to-assets', 0.4504, null],
     ['long-term-debt-to-total-assets', 0.4152, null],
+    // `book_tangible_per_share_fy`: (32,169 − 15,491 goodwill − 12,531 trademarks) M / 4,302 M.
+    ['tangible-book-value-per-share', 0.964, null],
   ]);
 });
 

@@ -72,8 +72,8 @@ export interface DonutChartProps {
   centerText: string;
   /** The `.is-series` centre (Dividend payout: `--viz-beat`). */
   centerColorVar?: string;
-  /** Rings layout: the track's tooltip ("Market Cap", "8.99 B USD"). */
-  track?: { label: string; valueText: string };
+  /** Rings layout: the track's tooltip ("Market Cap", "8.99 B" and the unit "USD"). */
+  track?: { label: string; valueText: string; unit?: string | null };
 }
 
 export interface DotPlotPointInput {

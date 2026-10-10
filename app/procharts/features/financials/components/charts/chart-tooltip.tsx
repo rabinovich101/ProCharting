@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { BracketedFigure } from '@/features/financials/components/charts/chart-legend';
 import type { DotPlotPointInput } from '@/features/financials/components/charts/chart-types';
 import { roundCoordinate } from '@/features/financials/lib/scale';
 
@@ -85,10 +86,18 @@ interface SeriesTooltipRowProps {
   text: string;
   /** "USD" after the figure; `null` prints none (ratios, percents, a missing value). */
   unit: string | null;
+  /** A share after the figure in brackets ("94.85%"), as a donut segment prints it. */
+  shareText?: string | null;
 }
 
-/** One series row: dot and label, then the figure and its unit. */
-export function SeriesTooltipRow({ label, colorVar, text, unit }: SeriesTooltipRowProps) {
+/** One series row: dot and label, then the figure, its unit and its bracketed share. */
+export function SeriesTooltipRow({
+  label,
+  colorVar,
+  text,
+  unit,
+  shareText = null,
+}: SeriesTooltipRowProps) {
   return (
     <>
       <span className="label">
@@ -98,6 +107,12 @@ export function SeriesTooltipRow({ label, colorVar, text, unit }: SeriesTooltipR
       <span className="value">
         {text}
         {unit === null ? null : <span className="fin-unit">{unit}</span>}
+        {shareText === null ? null : (
+          <>
+            {' '}
+            <BracketedFigure text={shareText} />
+          </>
+        )}
       </span>
     </>
   );
@@ -141,7 +156,9 @@ export function EarningsTooltipList({ tooltip, unit }: EarningsTooltipListProps)
           {tooltip.surprisePercentText === null ? null : (
             <>
               {' '}
-              <span className="fin-paren">({tooltip.surprisePercentText})</span>
+              <span className="num">
+                <BracketedFigure text={tooltip.surprisePercentText} />
+              </span>
             </>
           )}
         </span>

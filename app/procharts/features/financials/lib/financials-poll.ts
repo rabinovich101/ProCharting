@@ -8,7 +8,7 @@ import type {
   FinancialsSectionState,
   FinancialsUnavailableReason,
 } from '../../../types/financials.ts';
-import type { FinancialsSourceReadiness } from '../types.ts';
+import type { FinancialsDocumentState, FinancialsSourceReadiness } from '../types.ts';
 
 /** Seconds between polls while the worker prepares a symbol; every later poll waits 15 s. */
 export const FINANCIALS_POLL_BACKOFF_SECONDS: readonly number[] = [2, 2, 3, 5, 8];
@@ -50,13 +50,16 @@ export const isStatementsPending = (response: FinancialsReady): boolean =>
   (response.sections.tradingview === 'pending' &&
     (response.statementSource === null || response.multiClassIssuer));
 
-/** Ready answers a chain may poll after for TradingView, prices or a refresh (≈ 2 min backoff). */
+/**
+ * Ready answers a chain may poll after for TradingView, prices or a refresh (≈ 2 min backoff).
+ * The Statements wait and 202s do not use any of them (`countReadyAnswer`).
+ */
 export const READY_POLL_LIMIT = 12;
 
 export interface FinancialsPollContext {
   /** `x-financials-stale: 1`: the route served its cached copy; no poll can improve it. */
   stale: boolean;
-  /** 200-ready answers this chain saw before this one (202s do not count). */
+  /** Ready answers this chain polled after for a new reason before this one (`countReadyAnswer`). */
   readyAnswers: number;
 }
 
@@ -205,3 +208,22 @@ export const classifyFinancialsAnswer = (
       return { kind: 'failed' };
   }
 };
+
+/**
+ * The chain's `readyAnswers` after one step. Only a ready answer that polls for a new reason
+ * (TradingView, prices or a refresh) counts: a Statements wait polls as long as it lasts and a 202
+ * is not a ready answer, so neither uses up `READY_POLL_LIMIT` before a new reason appears.
+ */
+export const countReadyAnswer = (step: FinancialsPollStep, readyAnswers: number): number =>
+  step.kind === 'ready' && step.poll && !step.pending ? readyAnswers + 1 : readyAnswers;
+
+/**
+ * The state after a poll fails (the request threw, or a `failed` step). A ready document on screen
+ * stays and polling stops, so its pending sources read as unavailable. The Statements wait ends as
+ * it does for a stale copy: the stored statements show, or the chain fails when there are none.
+ * Before any ready answer the chain fails.
+ */
+export const settleFailedPoll = (current: FinancialsDocumentState): FinancialsDocumentState =>
+  current.status === 'ready' && !(current.pending && current.response.statementSource === null)
+    ? { ...current, pending: false, isPolling: false }
+    : { status: 'failed' };

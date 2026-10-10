@@ -5,6 +5,20 @@ import type {
   SideLegendRow,
 } from '@/features/financials/components/charts/chart-types';
 
+/**
+ * A bracketed figure, "(94.85%)": only the brackets opt out of tabular figures (`.fin-paren`), so
+ * the digits keep the tabular set of the value around them.
+ */
+export function BracketedFigure({ text }: { text: string }) {
+  return (
+    <>
+      <span className="fin-paren">(</span>
+      {text}
+      <span className="fin-paren">)</span>
+    </>
+  );
+}
+
 /** The chip row under a chart: an 8px dot and the series label, centred and wrapping. */
 export function ChartLegend({ items }: { items: readonly ChartLegendItem[] }) {
   return (
@@ -52,7 +66,7 @@ export function SideLegend({ rows }: { rows: readonly SideLegendRow[] }) {
               {row.shareText ? (
                 <>
                   {' '}
-                  <span className="fin-paren">({row.shareText})</span>
+                  <BracketedFigure text={row.shareText} />
                 </>
               ) : null}
             </span>

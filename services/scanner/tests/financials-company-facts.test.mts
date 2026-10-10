@@ -833,8 +833,9 @@ test('cover shares sum the classes of one filing and take the latest filing per 
 
 /**
  * The statements every committed fixture gave at 016dc961, before revision 2. Supplementary rows
- * are read apart from the statement map, and the short-term-investments source added for NVDA is
- * in none of these trimmed fixtures, so nothing here may change.
+ * are read apart from the statement map, and neither the short-term-investments source added for
+ * NVDA nor the trademarks source added for KO is in these trimmed fixtures, so nothing here may
+ * change.
  */
 test('golden: revision 2 leaves the periods, statements and cover shares byte for byte', () => {
   const golden = JSON.parse(
@@ -1020,6 +1021,57 @@ test('NVDA: short-term investments read the debt securities its FY2026 filings t
     'net-debt',
   ]);
   assert.equal(readAnnual(before, 'cash-and-short-term-investments', 'FY2026'), 10_605_000_000);
+});
+
+test('KO: intangible assets read the trademarks it tags as its indefinite-lived intangibles', () => {
+  // Expected difference of revision 2: KO tags no intangibles total, and its balance-sheet
+  // "Trademarks" line is `IndefiniteLivedTrademarks`, so the row was the finite-lived part alone,
+  // empty from FY2024. TradingView's 2025 tangible book subtracts the 12,531M. Recaptured
+  // 2026-10-10 with the concept; no golden fixture tags it.
+  const ko = normalizeFixture('ko');
+  // 10-K filed 2026-02-20 (no finite-lived figure), and the 10-Q filed 2026-04-30.
+  assert.equal(readAnnual(ko, 'intangible-assets', 'FY2025'), 12_531_000_000);
+  assert.equal(readQuarter(ko, 'intangible-assets', '2026-Q1').value, 12_463_000_000);
+  // 14,465M of trademarks plus 574M finite-lived (10-K filed 2022-02-22).
+  assert.equal(readAnnual(ko, 'intangible-assets', 'FY2021'), 15_039_000_000);
+  assert.deepEqual(findRow(ko, 'intangible-assets').concepts, [
+    'us-gaap:FiniteLivedIntangibleAssetsNet',
+    'us-gaap:IndefiniteLivedTrademarks',
+  ]);
+
+  // Every row the new source moves: the trademarks leave the other-non-current-assets residual.
+  const body = loadFixture('ko');
+  delete body.facts['us-gaap'].IndefiniteLivedTrademarks;
+  const before = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(before);
+  assert.deepEqual(before.periods, ko.periods);
+  assert.deepEqual(before.supplementaryRows, ko.supplementaryRows);
+  const changed = (['income', 'balance', 'cash-flow'] as const).flatMap((kind) =>
+    ko.statements[kind]
+      .filter(
+        (row, index) => JSON.stringify(row) !== JSON.stringify(before.statements[kind][index]),
+      )
+      .map((row) => row.id),
+  );
+  assert.deepEqual(changed, ['intangible-assets', 'other-non-current-assets']);
+  assert.equal(readAnnual(before, 'intangible-assets', 'FY2025'), null);
+});
+
+test('a filer tagging the indefinite-lived total and its trademarks counts them once', () => {
+  // Trademarks are a part of `IndefiniteLivedIntangibleAssetsExcludingGoodwill` in the taxonomy.
+  const body = loadFixture('jpm');
+  const totalOnly = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(totalOnly);
+  // JPM 2025: 1,300M finite-lived plus 1,300M indefinite-lived.
+  assert.equal(readAnnual(totalOnly, 'intangible-assets', 'FY2025'), 2_600_000_000);
+  const total = body.facts['us-gaap'].IndefiniteLivedIntangibleAssetsExcludingGoodwill;
+  body.facts['us-gaap'].IndefiniteLivedTrademarks = {
+    label: 'Indefinite-Lived Trademarks',
+    units: { USD: total.units.USD.map((fact) => ({ ...fact, val: fact.val / 2 })) },
+  };
+  const both = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(both);
+  assert.deepEqual(both.statements, totalOnly.statements);
 });
 
 test("a multi-class issuer's supplementary rows are all empty", () => {

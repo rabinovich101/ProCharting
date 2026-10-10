@@ -84,7 +84,8 @@ export type FinancialsPeriodMode = 'annual' | 'quarterly';
  *   or a refresh is still pending), so a pending source reads as loading rather than unavailable.
  * - `unavailable`: a settled answer: the symbol has no financials.
  * - `signed-out`: the session is gone (401 after one re-read of the session).
- * - `failed`: the app or the scanner did not answer (502, 503, network). No automatic retry.
+ * - `failed`: the app or the scanner did not answer (502, 503, network) before any stored answer.
+ *   No automatic retry. A poll that fails after a ready answer keeps the document and stops.
  */
 export type FinancialsDocumentState =
   | { status: 'loading' }
