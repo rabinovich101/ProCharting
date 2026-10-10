@@ -3737,7 +3737,8 @@ fill: track < hover < thumb.
   we can fill:
   - right half of the view, from the bottom edge of the 56px header to the bottom of the view,
     no scrim, so the table stays usable beside it and Back to chart stays reachable;
-  - the page tone with a `fin-rule-strong` shadow;
+  - the page tone with a `fin-rule-strong` shadow; the header stays above the sheet, so the
+    shadow stops at its bottom edge;
   - the metric name as the title (24/28 700) and one or two sentences (16/24), inset 40 and 66
     from the sheet's top; the 34px close button 15px from its top right;
   - full width at ≤950.

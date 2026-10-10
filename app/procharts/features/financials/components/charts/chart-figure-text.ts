@@ -6,6 +6,8 @@
 import type {
   CardChartSeries,
   ChartColumn,
+  DonutArcInput,
+  DonutChartProps,
   DotPlotPointInput,
   WaterfallChartProps,
   WaterfallChartStep,
@@ -112,3 +114,18 @@ export const describeWaterfallFigures = (
         `${step.tooltipLabel} ${joinFigure(readWaterfallStepFigure(step, variant, currency))}`,
     )
     .join(', ');
+
+/** A donut arc or track as its tooltip prints it: "Free Float shares 80.53 M (94.85%)". */
+const describeDonutFigure = ({
+  label,
+  valueText,
+  unit,
+  shareText,
+}: Pick<DonutArcInput, 'label' | 'valueText' | 'unit' | 'shareText'>) =>
+  `${label} ${joinFigure({ text: valueText, unit: unit ?? null })}${shareText ? ` (${shareText})` : ''}`;
+
+/** "Market Cap 8.99 B USD, Revenue (TTM) 455.71 M USD, …": the track, then every arc. */
+export const describeDonutFigures = (
+  arcs: readonly DonutArcInput[],
+  track?: DonutChartProps['track'],
+): string => [...(track ? [track] : []), ...arcs].map(describeDonutFigure).join(', ');

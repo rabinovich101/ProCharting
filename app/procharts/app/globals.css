@@ -15603,6 +15603,12 @@ button.watchlist-advanced-row:hover {
   width: 18px;
 }
 
+/* The inline-flex title sits on the head's line box, whose strut is the view's 13/18.59 text:
+   on the baseline that strut hangs 0.58px under the 24px title and pushes the sub line down. */
+.fin-section-head > .fin-h2 {
+  vertical-align: top;
+}
+
 /* Two-card row: TradingView's 711 + 711 with a 64px gutter, fluid. */
 .fin-cards {
   display: grid;
@@ -15722,7 +15728,8 @@ button.watchlist-advanced-row:hover {
   min-height: 24px;
 }
 
-/* A label that opens its tab; hover turns the label and its chevron --fin-link, no underline. */
+/* A label that opens its tab; hover turns the label and its chevron --fin-link, no underline.
+   Like the drawn block link it spans its column (a button would shrink to its text). */
 button.fin-fact-label {
   background: transparent;
   border: 0;
@@ -15732,6 +15739,7 @@ button.fin-fact-label {
   font-family: inherit;
   padding: 0;
   text-align: left;
+  width: 100%;
 }
 
 button.fin-fact-label:hover {
@@ -15819,6 +15827,16 @@ button.fin-fact-label:focus-visible {
 
 .fin-overview-skeleton .fin-facts .skeleton + .skeleton {
   margin-top: 10px;
+}
+
+/* Preparing (financials-view.html, data states): the status line takes the title's place, and
+   the facts sit 20 under it. */
+.fin-status + .fin-overview-skeleton > div > .skeleton:first-child {
+  display: none;
+}
+
+.fin-status + .fin-overview-skeleton .fin-facts {
+  margin-top: 0;
 }
 
 /* One definite track, so a line's max-width clamps it to the content box: an auto track would

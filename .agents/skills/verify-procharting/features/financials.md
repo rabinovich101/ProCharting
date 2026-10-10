@@ -35,7 +35,8 @@ must leave the chart exactly as it was on Back.
 - `financials-statistics`: six groups, Annual (37 rows) and Quarterly (34), the Current column,
   the P/E and P/CF chart without a unit, "TV" badges on the Current-only rows and on multi-class
   per-class rows, the Show definition sheet (Close, or an Esc no other control took, returns focus
-  from inside the sheet; focusing a control hidden under it closes it), the TradingView table
+  from inside the sheet; focusing a control hidden under it closes it; a click on its own text at
+  full width keeps it open), the TradingView table
   with "USD · per ADR" for a company without SEC statements (TSM), the price rows empty when the
   prices section is not ready.
 - `financials-states`: Loading skeleton, Preparing (202) and "Still preparing" with Retry after

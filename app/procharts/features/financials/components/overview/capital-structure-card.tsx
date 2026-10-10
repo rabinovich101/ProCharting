@@ -1,5 +1,9 @@
 'use client';
 
+import {
+  describeWaterfallFigures,
+  labelChartWithFigures,
+} from '@/features/financials/components/charts/chart-figure-text';
 import { SideLegend } from '@/features/financials/components/charts/chart-legend';
 import type { WaterfallChartStep } from '@/features/financials/components/charts/chart-types';
 import { WaterfallChart } from '@/features/financials/components/charts/waterfall-chart';
@@ -46,10 +50,11 @@ const buildSteps = (model: CapitalStructureModel): WaterfallChartStep[] => [
 /**
  * Capital structure (TradingView): the split waterfall from market cap to enterprise value beside
  * its side legend, the amounts unsigned and Enterprise value as the total row. Drawn without a
- * help glyph.
+ * help glyph. The chart's name carries every step as its tooltip prints it.
  */
 export function CapitalStructureCard({ card }: { card: OverviewCard<CapitalStructureModel> }) {
   const model = card.status === 'ready' ? card.model : null;
+  const steps = model ? buildSteps(model) : [];
   return (
     <OverviewCardFrame
       title="Capital structure"
@@ -59,9 +64,12 @@ export function CapitalStructureCard({ card }: { card: OverviewCard<CapitalStruc
       {model ? (
         <div className="fin-chart-split">
           <WaterfallChart
-            title={`Capital structure: market cap ${model.marketCap.text}, debt ${model.debt.text}, cash ${model.cash.text}, enterprise value ${model.enterpriseValue.text}`}
+            title={labelChartWithFigures(
+              'Capital structure',
+              describeWaterfallFigures(steps, 'split', model.currency),
+            )}
             variant="split"
-            steps={buildSteps(model)}
+            steps={steps}
             currency={model.currency}
           />
           <SideLegend

@@ -238,6 +238,27 @@ test.describe('signed in', () => {
         ),
       )
       .toBeCloseTo(1, 2);
+
+    // A press on the sheet's own text keeps it open with focus inside it, though the sheet now
+    // covers the scroller around it, and Esc then returns focus to the row's button.
+    const isScrollerCovered = await page.evaluate(() => {
+      const scroller = document.querySelector('.fin-scroll')!.getBoundingClientRect();
+      const box = document.querySelector('.fin-sheet')!.getBoundingClientRect();
+      return box.left <= scroller.left + 0.5 && box.right >= scroller.right - 0.5;
+    });
+    expect(isScrollerCovered).toBe(true);
+    const fullWidthSheet = financialsView(page).getByRole('dialog', {
+      name: 'Price to sales ratio',
+    });
+    await fullWidthSheet.getByRole('paragraph').click();
+    await expect(fullWidthSheet).toBeVisible();
+    await expect(fullWidthSheet).toBeFocused();
+    expect(await fullWidthSheet.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      false,
+    );
+    await page.keyboard.press('Escape');
+    await expect(financialsView(page).getByRole('dialog')).toHaveCount(0);
+    await expect(defineButton(page, 'Price to sales ratio')).toBeFocused();
   });
 
   test('the header row pins under the tab bar and the view never grows the stage', async ({

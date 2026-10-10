@@ -97,8 +97,17 @@ export function StatisticsDefinitionSheet({ id, rowId, onClose }: StatisticsDefi
     return () => view.removeEventListener('focusin', handleFocusIn);
   }, []);
 
+  // Focusable, so a press on its text keeps focus in the sheet: focus would otherwise move to the
+  // scroller around it, which the sheet covers at ≤950px and which Esc would treat as outside.
   return (
-    <aside ref={sheetRef} id={id} className="fin-sheet" role="dialog" aria-labelledby={titleId}>
+    <aside
+      ref={sheetRef}
+      id={id}
+      className="fin-sheet"
+      role="dialog"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+    >
       <button
         ref={closeRef}
         type="button"

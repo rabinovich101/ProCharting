@@ -6713,6 +6713,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-sheet p { font-size: var(--type-body-lg-size); line-height: var(--type-body-strong-leading); margin: 0 0 12px; }
 .pc-fin-sheet-close { position: absolute; right: 15px; top: 15px; }
+/* The header stays above the sheet, as the app's top bar stays above the view: the sheet's shadow
+   stops at the header's bottom edge. */
+.pc-fin-frame:has(> .pc-fin-sheet) > .pc-fin-header { background: var(--fin-bg); position: relative; z-index: 5; }
 
 /* ---------- dividend payout history (stock Dividends tab, fund Profile) ---------- */
 /* A record list on the statement-table grammar (50px header between two rules, 40px rows,

@@ -47,6 +47,12 @@ const { EarningsTooltipList, SeriesTooltipRow } = await import(
 const { listKeyFactSlots } = await import(
   '../features/financials/components/overview/key-facts.tsx'
 );
+const { ValuationSummaryCard } = await import(
+  '../features/financials/components/overview/valuation-summary-card.tsx'
+);
+const { CapitalStructureCard } = await import(
+  '../features/financials/components/overview/capital-structure-card.tsx'
+);
 
 const buildModel = (response: FinancialsReady, isPolling = false): OverviewModel =>
   buildOverviewModel({
@@ -259,6 +265,42 @@ test("card charts name every period's figures as their tooltips print them", () 
       }),
     ),
     'Capital structure: market cap 8.99 B',
+  );
+});
+
+test('the Summary and Capital structure charts name their figures as their tooltips print them', () => {
+  // The Summary's TTM revenue and net income are printed nowhere else on the Overview.
+  const aaoi = buildModel(loadReadyFixture('aaoi'));
+  assert.equal(
+    readChartName(React.createElement(ValuationSummaryCard, { card: aaoi.valuationSummary })),
+    'Summary. Market Cap 8.99 B USD, Revenue (TTM) 595.97 M USD, Net income (TTM) −57.02 M USD',
+  );
+  // A figure with no value prints "—" and no unit.
+  const summary = readyModelOf(aaoi.valuationSummary);
+  assert.equal(
+    readChartName(
+      React.createElement(ValuationSummaryCard, {
+        card: readyCard({
+          ...summary,
+          netIncomeTtm: { value: null, text: '—' },
+          netIncomeShare: null,
+        }),
+      }),
+    ),
+    'Summary. Market Cap 8.99 B USD, Revenue (TTM) 595.97 M USD, Net income (TTM) —',
+  );
+  assert.equal(
+    readChartName(React.createElement(CapitalStructureCard, { card: aaoi.capitalStructure })),
+    'Capital structure. Market cap 8.99 B USD, Debt 300.14 M USD, Cash & equivalents 508.76 M USD, Enterprise value 8.78 B USD',
+  );
+  // JPM's cash step has no value.
+  assert.equal(
+    readChartName(
+      React.createElement(CapitalStructureCard, {
+        card: buildModel(loadReadyFixture('jpm')).capitalStructure,
+      }),
+    ),
+    'Capital structure. Market cap 885.15 B USD, Debt 1.28 T USD, Cash & equivalents —, Enterprise value 2.14 T USD',
   );
 });
 
