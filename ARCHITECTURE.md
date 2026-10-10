@@ -87,11 +87,13 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    signed-out visitors get the free tier.
    [accounts-and-auth.md](docs/architecture/accounts-and-auth.md)
 8. **Financials.** The app's `/api/financials` (signed-in accounts, Bearer token) reads the
-   scanner's `GET /financials`, which serves stored documents only. The scanner's leader-only
+   scanner's `GET /financials`, which serves stored documents plus the lake closes the ratio tabs
+   need (one read inside the request, never a provider call). The scanner's leader-only
    financials worker (opt-in flag, on for the VM) fetches SEC companyfacts and TradingView statement
    history on demand and for a prewarm list, and stores them in migration 044's tables. The
-   chart's Financials view (the details header's Metrics menu) reads it over the analysis area;
-   Phase 2 ships the shell and the Statements tab. [financials.md](docs/architecture/financials.md)
+   chart's Financials view (the details header's Metrics menu) reads it over the analysis area and
+   computes Statistics and the Overview in the browser; Phases 2-3 ship the shell, Overview,
+   Statements and Statistics. [financials.md](docs/architecture/financials.md)
 
 ## Cross-cutting contracts
 
@@ -123,7 +125,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
 | [quotes-and-symbols.md](docs/architecture/quotes-and-symbols.md) | Instruments, sessions and extended hours, snapshots, price flash, symbol search, market breadth |
 | [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md) | Scanner service, pools and leadership, shared snapshot reads, support diagnostics, refresh queue, sweeps, fundamentals, symbol directory, where the financials worker and `/financials` sit |
-| [financials.md](docs/architecture/financials.md) | SEC statements and TradingView history: sources per view section, identity, normalizers and their known limits, migration 044 storage, worker triggers, provider outages and quiet window, SEC budget, scanner and app API contracts, the Financials view (shell, data hook, Statements tab) |
+| [financials.md](docs/architecture/financials.md) | SEC statements and TradingView history: sources per view section, identity, normalizers and their known limits, migration 044 storage, worker triggers, provider outages and quiet window, SEC budget, scanner and app API contracts, ratio data (lake closes, settled close, the browser ratio engine, guards, known limits), the Financials view (shell, data hook, Overview, Statements and Statistics tabs, chart primitives) |
 | [scanner-fields.md](docs/architecture/scanner-fields.md) | `/scanner` request path, paging, export, filter builder and its typed-value checks, field families, table views, presets |
 | [indicators.md](docs/architecture/indicators.md) | VWAP, MACD divergence, Supertrend, slope, Custom ProScript indicators, community signals, volume studies |
 | [support-resistance.md](docs/architecture/support-resistance.md) | Multi-timeframe SNR, S/R Vol zones, S/R Breaks, and their scanner filters |

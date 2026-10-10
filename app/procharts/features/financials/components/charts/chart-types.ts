@@ -50,8 +50,14 @@ export interface DonutArcInput {
   colorVar: string;
   /** Percent, signed; a non-zero share draws at least 1; a negative one runs counter-clockwise. */
   share: number | null;
-  /** The tooltip value: "595.97 M USD". */
+  /** The tooltip value without its unit or share: "595.97 M". */
   valueText: string;
+  /** The tooltip unit after the value ("USD"), styled as a unit; absent or `null` for counts. */
+  unit?: string | null;
+  /** The share printed in brackets after the value ("94.85%"), with only the brackets un-tabular. */
+  shareText?: string | null;
+  /** The tooltip dot's colour when it differs from the arc's (Dividend payout's retained arc). */
+  swatchColorVar?: string;
 }
 
 export interface DonutChartProps {

@@ -26,9 +26,21 @@ must leave the chart exactly as it was on Back.
     growth".
   - SEC period names link to the filing index; TradingView periods are plain text.
   - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
+- `financials-overview` (the tab the view opens on): Key facts with "Not available yet" for
+  Founded, CEO, Website and About; Ownership and Summary donuts; Capital structure and Revenue to
+  profit waterfalls; Valuation ratios, Performance, Debt level and Financial position cards with
+  Annual/Quarterly toggles (a mode without data disabled); Earnings dot plots (Annual disabled);
+  Dividends summary and history, or the non-payer quiet card; card and section unavailable lines;
+  the Segment revenue placeholder.
+- `financials-statistics`: six groups, Annual (37 rows) and Quarterly (34), the Current column,
+  the P/E and P/CF chart without a unit, "TV" badges on the Current-only rows and on multi-class
+  per-class rows, the Show definition sheet (Esc and Close return focus), the TradingView table
+  with "USD · per ADR" for a company without SEC statements (TSM), the price rows empty when the
+  prices section is not ready.
 - `financials-states`: Loading skeleton, Preparing (202) and "Still preparing" with Retry after
   60 s, ready, the "No financials for this symbol" fact, Failed with Retry, and the signed-out
-  card.
+  card. Overview and Statistics show per-source loading while TradingView or prices is pending and
+  the hook polls (at most 12 ready answers).
 
 ## How to get to it (user POV)
 
@@ -44,17 +56,20 @@ normalizers built (`build-financials-fixtures.mts`). `/api/asset-details` carrie
 for the Metrics gating.
 
 - **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
-  (14 tests).
+  (14 tests), then `financials-statistics.spec.ts` (11) and `financials-overview.spec.ts` (13), one
+  at a time (the e2e server port is fixed).
+- **Clock:** the Phase 3 specs call `installFinancialsFixtureClock(page)`. Without it, a week after
+  the fixtures' latest close the settled close is dropped and the price cells read "—".
 - **Entry and gates:** in `.wb-details`, click `Metrics`, then the `Financials` menuitem. Require:
   - the topbar `.fin-header` heading "Applied Optoelectronics, Inc.• Financials";
   - focus on `Back to chart`;
-  - the `Financials sections` tabs, with Statements selected and Share disabled;
+  - the `Financials sections` tabs, with Overview selected and Share disabled;
   - a hidden `Symbol search` button;
   - `.chart-stage canvas` with a non-zero width and `visibility: hidden`.
 
   Click `Back to chart` and require the canvas visible again.
-- **Statements:** use the filing link on `2025` and the `Show Cost of goods sold breakdown`
-  chevron. Then switch to `Quarterly` (columns "Q2 '26", "YoY growth") and to `Balance sheet`
+- **Statements:** select the `Statements` tab first (the view opens on Overview). Use the filing
+  link on `2025` and the `Show Cost of goods sold breakdown` chevron. Then switch to `Quarterly` (columns "Q2 '26", "YoY growth") and to `Balance sheet`
   (no TTM column).
 - **States:** a 202 followed by ready shows "Preparing financial data for AAOI" and then the
   table. A 503 shows an alert with Retry.
@@ -62,8 +77,9 @@ for the Metrics gating.
 
 ## App ↔ gallery parity
 
-The approved design is `design/gallery/components/financials-statements.html` and
-`financials-view.html`. Compare them with a throwaway spec (`tests/e2e/zz-*.tmp.spec.ts`, deleted
+The approved design is `design/gallery/components/financials-statements.html`,
+`financials-overview.html`, `financials-statistics.html`, `financials-charts.html` and
+`financials-view.html`. Cover every drawn specimen in both themes, not only the default view. Compare them with a throwaway spec (`tests/e2e/zz-*.tmp.spec.ts`, deleted
 afterwards) that does the following:
 - opens the view at a 1916×1038 viewport with a real stored document. AAPL's SEC and TradingView
   documents can be read from production with read-only psql

@@ -356,7 +356,10 @@ export interface StatisticsColumn {
   kind: 'period' | 'current';
   /** "2025", "Q3 '25" (SEC numbering, as Statements), "Current". */
   label: string;
-  /** "Dec 2025"; `null` for Current (the gallery draws no date line) and for TradingView periods. */
+  /**
+   * "Dec 2025" (the period end; month-anchored for a TradingView table); `null` for Current, where
+   * the gallery draws no date line.
+   */
   dateLabel: string | null;
 }
 

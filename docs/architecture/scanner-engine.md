@@ -403,6 +403,11 @@ The full design is in [financials.md](financials.md). What it means for this ser
   - It holds one API-pool connection for the whole request: a transaction of a few primary-key
     reads, plus at most one registry write, with `set local statement_timeout = 5000`. On a worker
     replica that is one of the two request connections.
+  - A ready company answer then reads its period-end and settled closes from `market_candles`, in
+    a savepoint whose timeout is `min(1500, 3000 − elapsed)` ms (about 3 ms warm for AAPL's 74
+    period ends). A timeout leaves the view write committed and answers `sections.prices =
+    'pending'`. `SCANNER_FINANCIALS_PRICES_ENABLED=0` turns the read off
+    ([financials.md](financials.md#ratio-data)).
   - When the client leaves, its reads stop.
   - `jsonText` sends the stored documents spliced in as text.
 - **Health.** `/health` does not read the financials tables. The worker's liveness is
