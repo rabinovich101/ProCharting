@@ -16163,9 +16163,11 @@ button.fin-fact-label:focus-visible {
   color: var(--fin-down);
 }
 
-/* A confirmed session: the 18px muted glyph 4px after the value, whatever the value's ink. */
+/* A confirmed session: the 18px muted glyph 4px after the value, whatever the value's ink. Inline,
+   against the base layer's block svg, so it stays on the value's line. */
 .fin-fact-value > .fin-session {
   color: var(--fin-ink-muted);
+  display: inline;
   height: 18px;
   margin-left: 4px;
   vertical-align: -3px;

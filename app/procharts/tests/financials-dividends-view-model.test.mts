@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
+
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import {
   computePayoutRatio,
+  readDividendsPerShare,
   resolveDividendHistory,
 } from '../features/financials/lib/dividends/dividend-history.ts';
 import {
@@ -22,12 +27,6 @@ import {
   type StatementCardContext,
 } from '../features/financials/lib/overview/overview-sec.ts';
 import {
-  buildBoundedSpanScale,
-  buildBoundedValueScale,
-  formatScaleTick,
-  formatPercentTicks,
-} from '../features/financials/lib/scale.ts';
-import {
   computeAnswerStatistics,
   readRatioSourceReadiness,
 } from '../features/financials/lib/statistics-view-model.ts';
@@ -37,6 +36,25 @@ import {
   loadPrePhase4Fixture,
   loadReadyFixture,
 } from './fixtures/financials/financials-fixtures.mts';
+
+// The axes test reads the labels the large chart draws. A server render never measures the plot
+// box (`usePlotBoxWidth` sets its width in a layout effect), so the chart would draw no axis: the
+// module is replaced by a measured box before the chart loads.
+const PLOT_BOX_WIDTH = 640;
+const require = createRequire(import.meta.url);
+const plotBoxPath = require.resolve('../features/financials/components/charts/use-plot-box.ts');
+require.cache[plotBoxPath] = {
+  id: plotBoxPath,
+  filename: plotBoxPath,
+  loaded: true,
+  exports: { usePlotBoxWidth: () => PLOT_BOX_WIDTH },
+} as NodeJS.Module;
+// The components build JSX when they load. tsx compiles JSX to `React.createElement`, so React is
+// global before they are imported.
+Object.assign(globalThis, { React });
+const { BarLineChart } = await import(
+  '../features/financials/components/charts/bar-line-chart.tsx'
+);
 
 /**
  * Oracles. TradingView's published values: the top stats (its scalars) and the quote websocket's
@@ -218,24 +236,45 @@ test('the chart: DPS bars on the right axis, the FY yield line on the left, as t
 });
 
 test("the chart's axes over every year, as the large chart prints them", () => {
+  // The y labels the chart draws, top rule first: dividends per share right-aligned at the plot
+  // box's edge, the yield right-aligned in the left column (0 wide, since nothing measures it here).
+  const drawnAxesOf = (response: FinancialsReady) => {
+    const history = historyOf(response);
+    const html = renderToStaticMarkup(
+      React.createElement(BarLineChart, {
+        variant: 'large',
+        title: 'Dividend history, annual',
+        columns: history.columns,
+        series: history.series,
+        currency: history.table.currency,
+      }),
+    );
+    assert.match(html, new RegExp(`<svg class="fin-chart is-large" width="${PLOT_BOX_WIDTH}"`));
+    const axisAt = (x: number) =>
+      [
+        ...html.matchAll(
+          /<text(?: class="[^"]*")? x="([\d.]+)" y="[\d.]+" text-anchor="end"[^>]*>([^<]*)<\/text>/g,
+        ),
+      ]
+        .filter(([, labelX]) => Number(labelX) === x)
+        .map(([, , label]) => label);
+    return { perShare: axisAt(PLOT_BOX_WIDTH), yield: axisAt(0) };
+  };
   // The app's AAPL window is FY2020–FY2025. The yield axis has no zero rule (TradingView's
   // `considerZero: false`): FY2025's 0.40% floors to 0.35. TradingView's 2006–2025 window has
   // zero years, so its axis runs 0 … 2.4% (financials-bounded-scale.test.mts).
-  const history = historyOf(loadReadyFixture('aapl'));
-  const valuesOf = (axis: 'value' | 'percent') =>
-    history.series.filter((series) => series.axis === axis).flatMap((series) => series.values);
-  const perShare = buildBoundedValueScale(valuesOf('value'));
-  assert.deepEqual(
-    perShare.ticks.map((tick) => formatScaleTick(tick, 'ratio', perShare.step)),
-    ['1.04', '0.78', '0.52', '0.26', '0.00'],
-  );
-  const yieldScale = buildBoundedSpanScale(valuesOf('percent'));
-  assert.deepEqual(formatPercentTicks(yieldScale.ticks), [
-    '0.75%',
-    '0.65%',
-    '0.55%',
-    '0.45%',
-    '0.35%',
+  assert.deepEqual(drawnAxesOf(loadReadyFixture('aapl')), {
+    perShare: ['1.04', '0.78', '0.52', '0.26', '0.00'],
+    yield: ['0.75%', '0.65%', '0.55%', '0.45%', '0.35%'],
+  });
+  // KO's FY2025 2.04 is where the rules part: TradingView's takes the half step 0.55 (0.60 wastes
+  // 15%), the Phase 2 rule 2.04 over four bands, 0.51.
+  assert.deepEqual(drawnAxesOf(loadReadyFixture('ko')).perShare, [
+    '2.20',
+    '1.65',
+    '1.10',
+    '0.55',
+    '0.00',
   ]);
 });
 
@@ -397,6 +436,51 @@ test('lines in place of the chart and Metrics: the stats and the payout history 
   });
 });
 
+test('guard order: per-class before revision-1, untagged before the split window', () => {
+  const tabLineOf = (response: FinancialsReady, isPolling = false) =>
+    payerOf(buildModel(response, { isPolling })).history;
+  const cardLineOf = (response: FinancialsReady, isPolling = false) =>
+    buildDividendHistoryCard(response, contextFor(response, isPolling));
+
+  // GOOGL stored before content revision 2: a multi-class issuer whose SEC dividends per share are
+  // unread. The per-class line, also while it is rebuilt and the page polls.
+  const googlRevisionOne = structuredClone(loadReadyFixture('googl'));
+  assert.ok(googlRevisionOne.statements);
+  delete googlRevisionOne.statements.contentRevision;
+  delete googlRevisionOne.statements.supplementaryRows;
+  const googlStatistics = contextFor(googlRevisionOne).statistics;
+  assert.ok(googlStatistics);
+  assert.equal(googlStatistics.inputs.shareBasis, 'tradingview-per-class');
+  assert.equal(readDividendsPerShare(googlRevisionOne, googlStatistics), null);
+  const perClass = {
+    status: 'unavailable',
+    message: OVERVIEW_UNAVAILABLE_COPY.dividendHistoryPerClass,
+  };
+  const googlRefreshing = { ...googlRevisionOne, refreshing: true };
+  assert.deepEqual(tabLineOf(googlRevisionOne), perClass);
+  assert.deepEqual(tabLineOf(googlRefreshing, true), perClass);
+  assert.deepEqual(cardLineOf(googlRevisionOne), { ...perClass, reason: 'per-class' });
+  assert.deepEqual(cardLineOf(googlRefreshing, true), { ...perClass, reason: 'per-class' });
+
+  // JPM inside a split window (the AAPL recipe above on JPM's latest quarter): untagged dividends
+  // per share never return with the next filing, so the untagged line wins.
+  const jpmSplit = structuredClone(loadReadyFixture('jpm'));
+  assert.ok(jpmSplit.tradingview && jpmSplit.statements);
+  jpmSplit.tradingview.scalars.total_shares_outstanding_fundamental =
+    (jpmSplit.statements.sharesOutstanding.at(-1)?.value ?? 0) * 2;
+  const jpmQuarterEps = jpmSplit.tradingview.quarterly['eps-diluted'];
+  const jpmLatest = jpmSplit.tradingview.quarterlyPeriods.indexOf('2026-Q2');
+  assert.ok(jpmQuarterEps && jpmLatest !== -1);
+  jpmQuarterEps[jpmLatest] = (jpmQuarterEps[jpmLatest] ?? 0) / 2;
+  assert.deepEqual(contextFor(jpmSplit).statistics?.guards.splitWindow, { factor: 2 });
+  const notReported = {
+    status: 'unavailable',
+    message: OVERVIEW_UNAVAILABLE_COPY.dividendHistoryNotReported,
+  };
+  assert.deepEqual(tabLineOf(jpmSplit), notReported);
+  assert.deepEqual(cardLineOf(jpmSplit), { ...notReported, reason: 'not-reported' });
+});
+
 test('the history loads while statements or prices are pending; the stats do not wait', () => {
   const aapl = loadReadyFixture('aapl');
   for (const section of ['statements', 'prices'] as const) {
@@ -533,6 +617,20 @@ test('payout history source order: quote loading, Yahoo, quote rows, Yahoo loadi
   emptyYahoo.yahooDividends.payouts = [];
   const fromQuote = buildDividendPayouts(emptyYahoo, false);
   assert.equal(fromQuote.status === 'ready' && fromQuote.source, 'tradingview');
+
+  // 3. Quote rows win over a Yahoo source still loading (§B.2 Y3/Y10: a stored quote document
+  // whose rows trail the scan while Yahoo is fetched and the page polls).
+  const quoteRowsYahooPending = {
+    ...withSections(aapl, { yahooDividends: 'pending' }),
+    yahooDividends: null,
+  };
+  const quoteWhileYahooLoads = buildDividendPayouts(quoteRowsYahooPending, true);
+  assert.equal(quoteWhileYahooLoads.status, 'ready');
+  assert.equal(
+    quoteWhileYahooLoads.status === 'ready' && quoteWhileYahooLoads.source,
+    'tradingview',
+  );
+  assert.equal(quoteWhileYahooLoads.status === 'ready' && quoteWhileYahooLoads.rows.length, 28);
 
   // 4. No quote rows and Yahoo still loading: loading rows.
   const yahooPending = {

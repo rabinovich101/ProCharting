@@ -351,7 +351,11 @@ const readFinancialsWorkerStaleness = async (
   return { beatAt: row.beat_at, state: row.state, ageMs: Math.round(Number(row.age_ms)) };
 };
 
-/** A quote or Yahoo outage with no success for this long is an issue. */
+/**
+ * A quote or Yahoo source is in an outage when, within this window, it failed and never succeeded.
+ * An older failure followed by no request is idleness, not an outage: Yahoo is asked only for a
+ * payer the quote document does not cover, so it can go days without a request.
+ */
 const FINANCIALS_SOURCE_OUTAGE_MS = 24 * 3_600_000;
 /** A status row is rewritten with every worker heartbeat. */
 const FINANCIALS_SOURCE_STATUS_STALE_MS = 10 * 60_000;
@@ -369,7 +373,7 @@ interface FinancialsSourceDegradation {
 /**
  * The quote and Yahoo status rows (migration 045) that need a person:
  * - a `protocol` pause, at once: TradingView changed what its quote session answers;
- * - a source failing with no success in the last 24 hours;
+ * - a source that failed within the last 24 hours and has not succeeded within them;
  * - a row older than 10 minutes while the worker's heartbeat is fresh: a worker from before the
  *   sources (a rollback), or a status write that keeps failing.
  * No table, no row and a source switched off are silent.
@@ -385,6 +389,7 @@ const readFinancialsSourceDegradation = async (
     `select source, state, reason, paused_until, last_success_at, last_error,
             coalesce(reason = 'protocol', false) as protocol,
             coalesce(last_failure_at > coalesce(last_success_at, '-infinity'::timestamptz), false)
+              and last_failure_at > clock_timestamp() - make_interval(secs => $1)
               and (last_success_at is null
                    or last_success_at < clock_timestamp() - make_interval(secs => $1)) as outage,
             beat_at < clock_timestamp() - make_interval(secs => $2) as status_stale

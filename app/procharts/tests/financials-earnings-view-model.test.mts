@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
+
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import {
   buildEarningsMetricModel,
@@ -14,13 +18,32 @@ import {
   type EarningsTabModel,
 } from '../features/financials/lib/earnings-view-model.ts';
 import { TRADINGVIEW_UNAVAILABLE_COPY } from '../features/financials/lib/overview/overview-copy.ts';
-import { buildBoundedValueScale, formatScaleTick } from '../features/financials/lib/scale.ts';
+import type { FinancialsPeriodMode } from '../features/financials/types.ts';
 import type { FinancialsReady } from '../types/financials.ts';
 import {
   FIXTURE_NOW_MS,
   loadPrePhase4Fixture,
   loadReadyFixture,
 } from './fixtures/financials/financials-fixtures.mts';
+
+// The axis test reads the labels the block's chart draws. A server render never measures the plot
+// box (`usePlotBoxWidth` sets its width in a layout effect), so the chart would draw no axis: the
+// module is replaced by a measured box before the components load.
+const PLOT_BOX_WIDTH = 640;
+const require = createRequire(import.meta.url);
+const plotBoxPath = require.resolve('../features/financials/components/charts/use-plot-box.ts');
+require.cache[plotBoxPath] = {
+  id: plotBoxPath,
+  filename: plotBoxPath,
+  loaded: true,
+  exports: { usePlotBoxWidth: () => PLOT_BOX_WIDTH },
+} as NodeJS.Module;
+// The components build JSX when they load. tsx compiles JSX to `React.createElement`, so React is
+// global before they are imported.
+Object.assign(globalThis, { React });
+const { EarningsMetricBlock } = await import(
+  '../features/financials/components/earnings-metric-block.tsx'
+);
 
 /**
  * The Earnings tab's view model (design/DESIGN.md § Financials view: Charts, Next report date, Row
@@ -540,11 +563,25 @@ test('Annual: every reported year and at most four forecast years (AAPL, NVDA an
 });
 
 test("the axis over every column the chart holds: TradingView's measured Earnings axes", () => {
-  // The charted series (Reported, Estimate) over the whole window; paging never moves it.
-  const axisOf = (model: EarningsMetricModel) =>
-    buildBoundedValueScale(model.series.flatMap((series) => series.values)).ticks.map((tick) =>
-      legible(formatScaleTick(tick)),
+  // The y labels the block's chart draws (right-aligned at the plot box's edge), top rule first:
+  // the charted series (Reported, Estimate) over the whole window, so paging never moves them.
+  const axisOf = (block: EarningsBlockModel, mode: FinancialsPeriodMode) => {
+    readyMetric(block[mode]);
+    const html = renderToStaticMarkup(
+      React.createElement(EarningsMetricBlock, {
+        block,
+        selectedPeriod: mode,
+        onPeriodChange: () => {},
+      }),
     );
+    assert.match(html, new RegExp(`<svg class="fin-chart is-large" width="${PLOT_BOX_WIDTH}"`));
+    assert.match(html, new RegExp(`aria-label="[^"]*, ${mode}, reported and estimate`));
+    return [
+      ...html.matchAll(/<text x="([\d.]+)" y="[\d.]+" text-anchor="end"[^>]*>([^<]*)<\/text>/g),
+    ]
+      .filter(([, x]) => Number(x) === PLOT_BOX_WIDTH)
+      .map(([, , label]) => legible(label));
+  };
   const expected = {
     aaoi: {
       eps: {
@@ -581,7 +618,7 @@ test("the axis over every column the chart holds: TradingView's measured Earning
       for (const [mode, ticks] of Object.entries(modes)) {
         const block = blocks[metric as 'eps' | 'revenue'];
         assert.deepEqual(
-          axisOf(readyMetric(block[mode as 'annual' | 'quarterly'])),
+          axisOf(block, mode as FinancialsPeriodMode),
           ticks,
           `${symbol} ${metric} ${mode}`,
         );

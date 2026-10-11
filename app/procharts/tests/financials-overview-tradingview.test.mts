@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { test } from 'node:test';
+
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import { TRADINGVIEW_UNAVAILABLE_COPY } from '../features/financials/lib/overview/overview-copy.ts';
 import {
@@ -17,7 +21,6 @@ import {
   type TradingViewCardContext,
 } from '../features/financials/lib/overview/overview-tradingview.ts';
 import { readQuoteDocument } from '../features/financials/lib/quote-document.ts';
-import { buildBoundedValueScale, formatScaleTick } from '../features/financials/lib/scale.ts';
 import { resolveOverviewPrice } from '../features/financials/lib/statistics/price-closes.ts';
 import type {
   EarningsCardModel,
@@ -31,6 +34,28 @@ import {
   loadPrePhase4Fixture,
   loadReadyFixture,
 } from './fixtures/financials/financials-fixtures.mts';
+
+// The Earnings cards' axis pins read the labels the dot plot draws. A server render never measures
+// the plot box (`usePlotBoxWidth` sets its width in a layout effect), so the chart would draw no
+// axis: the module is replaced by a measured box before the components load.
+const PLOT_BOX_WIDTH = 640;
+const require = createRequire(import.meta.url);
+const plotBoxPath = require.resolve('../features/financials/components/charts/use-plot-box.ts');
+require.cache[plotBoxPath] = {
+  id: plotBoxPath,
+  filename: plotBoxPath,
+  loaded: true,
+  exports: { usePlotBoxWidth: () => PLOT_BOX_WIDTH },
+} as NodeJS.Module;
+// The components build JSX when they load. tsx compiles JSX to `React.createElement`, so React is
+// global before they are imported.
+Object.assign(globalThis, { React });
+const { DotPlotChart } = await import(
+  '../features/financials/components/charts/dot-plot-chart.tsx'
+);
+const { toDotPoint } = await import(
+  '../features/financials/components/overview/earnings-cards.tsx'
+);
 
 // Oracles: TradingView's scanner columns captured 2026-10-10 (tv-formulas §8), whose values use
 // the latest close (2026-10-09), and the AAOI Overview frames (gallery, 2026-10-09). The Earnings
@@ -447,11 +472,25 @@ test('Earnings Annual (AAOI): 2022–2025 and the 2026 estimate, dated, as the g
   // The value axes, TradingView's rule over every point (DESIGN § Financials view, Value axes).
   // EPS is the drawn 1.20 … −1.20 and revenue the gallery's 1.20 B … 0.00 (the Phase 3 rule took
   // 270 M for 1.05 B); Quarterly is tv-08's 280 M … 0.00 and 0.16 … −0.16 (the Phase 3 rule took
-  // 0.07 for EPS).
-  const ticksOf = (model: EarningsCardModel) =>
-    buildBoundedValueScale(
-      model.points.flatMap((point) => [point.actual, point.estimate]),
-    ).ticks.map((tick) => legible(formatScaleTick(tick)));
+  // 0.07 for EPS). Read as the card's dot plot draws them (right-aligned at the plot box's edge),
+  // top rule first.
+  const ticksOf = (model: EarningsCardModel) => {
+    const html = renderToStaticMarkup(
+      React.createElement(DotPlotChart, {
+        title: 'Earnings',
+        points: model.points.map(toDotPoint),
+        unit: model.currency,
+      }),
+    );
+    assert.match(html, new RegExp(`<svg class="fin-chart" width="${PLOT_BOX_WIDTH}"`));
+    return [
+      ...html.matchAll(
+        /<text(?: class="[^"]*")? x="([\d.]+)" y="[\d.]+" text-anchor="end"[^>]*>([^<]*)<\/text>/g,
+      ),
+    ]
+      .filter(([, x]) => Number(x) === PLOT_BOX_WIDTH)
+      .map(([, , label]) => legible(label));
+  };
   assert.deepEqual(ticksOf(annualEps), ['1.20', '0.60', '0.00', '−0.60', '−1.20']);
   assert.deepEqual(ticksOf(annualRevenue), ['1.20 B', '900.00 M', '600.00 M', '300.00 M', '0.00']);
   assert.deepEqual(ticksOf(modeOf(revenue, 'quarterly')), [

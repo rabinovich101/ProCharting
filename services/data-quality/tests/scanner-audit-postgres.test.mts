@@ -204,6 +204,25 @@ test(
                 clock_timestamp() - interval '1 day')`);
       assert.deepEqual(await sourceIssues(), [], 'healthy, and a source switched off');
 
+      // Yahoo failed once two days ago and has had no request since: idle, not an outage. A
+      // failure within the day and no success in it is one, `enabled` between circuit openings.
+      await db.query(`update public.financials_source_status
+        set state = 'enabled', last_success_at = clock_timestamp() - interval '3 days',
+            last_failure_at = clock_timestamp() - interval '2 days', beat_at = clock_timestamp()
+        where source = 'yahoo-dividends'`);
+      assert.deepEqual(await sourceIssues(), [], 'a source idle since an old failure');
+      await db.query(`update public.financials_source_status
+        set last_success_at = clock_timestamp() - interval '25 hours',
+            last_failure_at = clock_timestamp() - interval '1 hour',
+            last_error = 'Yahoo answered HTTP 503'
+        where source = 'yahoo-dividends'`);
+      const [yahooOutage] = await sourceIssues();
+      assert.equal(yahooOutage?.key, 'scanner:financials-source:yahoo-dividends');
+      assert.equal(yahooOutage?.details.repair, 'source_outage_review');
+      assert.equal(yahooOutage?.details.state, 'enabled');
+      await db.query(`update public.financials_source_status set state = 'disabled'
+        where source = 'yahoo-dividends'`);
+
       await db.query(`update public.financials_source_status
         set state = 'paused', reason = 'protocol', paused_until = clock_timestamp() + interval '6 hours',
             last_failure_at = clock_timestamp(), last_error = 'earnings fields absent'

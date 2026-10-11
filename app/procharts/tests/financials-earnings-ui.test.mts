@@ -9,7 +9,7 @@ import {
   type EarningsBlockModel,
   type EarningsMetricModel,
 } from '../features/financials/lib/earnings-view-model.ts';
-import type { FinancialsTabBodyProps } from '../features/financials/types.ts';
+import type { FinancialsPeriodMode, FinancialsTabBodyProps } from '../features/financials/types.ts';
 import type { FinancialsReady } from '../types/financials.ts';
 import {
   FIXTURE_NOW_MS,
@@ -20,9 +20,8 @@ import {
 // The components build JSX when they load (the icon map). tsx compiles JSX to
 // `React.createElement`, so React is global before they are imported.
 Object.assign(globalThis, { React });
-const { EarningsMetricBlock, EarningsTooltipRows } = await import(
-  '../features/financials/components/earnings-metric-block.tsx'
-);
+const { DEFAULT_EARNINGS_PERIOD_SELECTION, EarningsMetricBlock, EarningsTooltipRows } =
+  await import('../features/financials/components/earnings-metric-block.tsx');
 const { EarningsTabSkeleton } = await import(
   '../features/financials/components/earnings-tab-skeleton.tsx'
 );
@@ -44,10 +43,25 @@ const blocksOf = (response: FinancialsReady, isPolling = false) => {
   return model.blocks;
 };
 
-const renderBlock = (block: EarningsBlockModel) =>
-  readable(renderToStaticMarkup(React.createElement(EarningsMetricBlock, { block })));
+type EarningsPeriodSelection = typeof DEFAULT_EARNINGS_PERIOD_SELECTION;
+const ignorePeriodChange = () => {};
 
-const renderTab = (response: FinancialsReady, isPolling = false) => {
+const renderBlock = (block: EarningsBlockModel, selectedPeriod: FinancialsPeriodMode = 'annual') =>
+  readable(
+    renderToStaticMarkup(
+      React.createElement(EarningsMetricBlock, {
+        block,
+        selectedPeriod,
+        onPeriodChange: ignorePeriodChange,
+      }),
+    ),
+  );
+
+const renderTab = (
+  response: FinancialsReady,
+  isPolling = false,
+  selectedPeriods: EarningsPeriodSelection = DEFAULT_EARNINGS_PERIOD_SELECTION,
+) => {
   const props: FinancialsTabBodyProps = {
     response,
     isPolling,
@@ -56,7 +70,43 @@ const renderTab = (response: FinancialsReady, isPolling = false) => {
     displaySymbol: response.symbol,
     onRetry: () => {},
   };
-  return readable(renderToStaticMarkup(React.createElement(EarningsTab, props)));
+  return readable(
+    renderToStaticMarkup(
+      React.createElement(EarningsTab, {
+        ...props,
+        selectedPeriods,
+        onPeriodChange: ignorePeriodChange,
+      }),
+    ),
+  );
+};
+
+const renderSkeleton = (
+  selectedPeriods: EarningsPeriodSelection = DEFAULT_EARNINGS_PERIOD_SELECTION,
+) =>
+  readable(
+    renderToStaticMarkup(
+      React.createElement(EarningsTabSkeleton, {
+        selectedPeriods,
+        onPeriodChange: ignorePeriodChange,
+      }),
+    ),
+  );
+
+/** The `onPeriodChange` of every element in a component's returned tree (no hooks, no DOM). */
+const findPeriodHandlers = (
+  node: React.ReactNode,
+): Array<(period: FinancialsPeriodMode) => void> => {
+  if (Array.isArray(node)) return node.flatMap(findPeriodHandlers);
+  if (!React.isValidElement(node)) return [];
+  const props = node.props as {
+    children?: React.ReactNode;
+    onPeriodChange?: (period: FinancialsPeriodMode) => void;
+  };
+  return [
+    ...(typeof props.onPeriodChange === 'function' ? [props.onPeriodChange] : []),
+    ...findPeriodHandlers(props.children),
+  ];
 };
 
 /** The segment's buttons as `label pressed disabled`. */
@@ -79,6 +129,7 @@ test('a ready block: title, the segment on Annual, the chart named for its page,
   );
   assert.deepEqual(readSegment(html), ['Annual pressed', 'Quarterly unpressed']);
   assert.doesNotMatch(html, /aria-busy/);
+  assert.doesNotMatch(html, /role="status"/);
   assert.match(html, /<div class="fin-metric-chart"><div class="fin-paged">/);
   assert.equal(readChartName(html), 'EPS (adjusted), annual, reported and estimate, 2022 to 2028');
   // The legend dots keep the estimate's mark colour; the table is named for the metric.
@@ -115,6 +166,12 @@ test('Annual while the quote document loads: a live segment over the loading sha
   const html = renderBlock(eps);
   assert.deepEqual(readSegment(html), ['Annual pressed', 'Quarterly unpressed']);
   assert.match(html, /^<div class="fin-metric-block" aria-busy="true">/);
+  // The loading shape is hidden from assistive tech; the block announces it (DESIGN.md § Skeleton).
+  assert.match(
+    html,
+    /<\/div><span class="sr-only" role="status">Loading annual EPS \(adjusted\)<\/span><div class="fin-metric-chart">/,
+  );
+  assert.equal([...html.matchAll(/role="status"/g)].length, 1);
   assert.equal(readChartName(html), null);
   assert.match(html, /<svg class="fin-chart is-large is-loading" height="162" aria-hidden="true">/);
   const rules = [...html.matchAll(/<line class="fin-grid" x1="0" x2="100%" y1="([\d.]+)"/g)];
@@ -192,12 +249,23 @@ test('the tooltip rows: Date without a dot, Reported and Estimate, Surprise in i
   ]);
 });
 
-test('the loading frame: real labels and titles, inert, announced once', () => {
-  const html = readable(renderToStaticMarkup(React.createElement(EarningsTabSkeleton)));
+test('the loading frame: real labels and titles, a live segment, the rest inert, announced once', () => {
+  const html = renderSkeleton();
   assert.match(
     html,
-    /^<div class="fin-earnings-skeleton" role="status" aria-busy="true"><span class="sr-only">Loading earnings<\/span><div aria-hidden="true" inert="">/,
+    /^<div class="fin-earnings-skeleton" aria-busy="true"><span class="sr-only" role="status">Loading earnings<\/span><div aria-hidden="true" inert=""><div class="fin-facts fin-tab-facts">/,
   );
+  assert.equal([...html.matchAll(/role="status"/g)].length, 1);
+  // Only the facts and each block's loading shape are inert; the title and segment are not.
+  assert.equal([...html.matchAll(/inert=""/g)].length, 3);
+  for (const title of ['EPS \\(adjusted\\)', 'Revenue']) {
+    assert.match(
+      html,
+      new RegExp(
+        `<div class="fin-metric-block"><div class="fin-tab-head"><h2 class="fin-h3">${title}</h2><div class="fin-segment" role="group" aria-label="Period">(<button [^>]*>\\w+</button>){2}</div></div><div aria-hidden="true" inert=""><div class="fin-metric-chart">`,
+      ),
+    );
+  }
   for (const label of ['Next report date', 'Report period', 'EPS estimate', 'Revenue estimate']) {
     assert.match(html, new RegExp(`>${label}<`));
   }
@@ -212,6 +280,41 @@ test('the loading frame: real labels and titles, inert, announced once', () => {
     'Quarterly unpressed',
   ]);
   assert.equal(html.match(/fin-chart is-large is-loading/g)?.length, 2);
+});
+
+test('the loading frame keeps a switch: each segment shows the mode chosen for its metric and reports a change', () => {
+  assert.deepEqual(readSegment(renderSkeleton({ eps: 'quarterly', revenue: 'annual' })), [
+    'Annual unpressed',
+    'Quarterly pressed',
+    'Annual pressed',
+    'Quarterly unpressed',
+  ]);
+  const changes: string[] = [];
+  const handlers = findPeriodHandlers(
+    EarningsTabSkeleton({
+      selectedPeriods: DEFAULT_EARNINGS_PERIOD_SELECTION,
+      onPeriodChange: (metric, period) => changes.push(`${metric} ${period}`),
+    }),
+  );
+  assert.equal(handlers.length, 2);
+  handlers[0]('quarterly');
+  handlers[1]('quarterly');
+  assert.deepEqual(changes, ['eps quarterly', 'revenue quarterly']);
+});
+
+test('a mode chosen while loading carries into the blocks', () => {
+  const html = renderTab(loadReadyFixture('aaoi'), false, { eps: 'quarterly', revenue: 'annual' });
+  assert.deepEqual(readSegment(html), [
+    'Annual unpressed',
+    'Quarterly pressed',
+    'Annual pressed',
+    'Quarterly unpressed',
+  ]);
+  const [eps] = blocksOf(loadReadyFixture('aaoi'));
+  assert.match(
+    readChartName(renderBlock(eps, 'quarterly')) ?? '',
+    /^EPS \(adjusted\), quarterly, /,
+  );
 });
 
 test('the tab: facts then both blocks; without TradingView, one line', () => {
@@ -230,5 +333,9 @@ test('the tab: facts then both blocks; without TradingView, one line', () => {
   const loading = loadReadyFixture('aaoi');
   loading.sections.tradingview = 'pending';
   loading.tradingview = null;
-  assert.match(renderTab(loading, true), /^<div class="fin-earnings-skeleton" role="status"/);
+  assert.match(renderTab(loading, true), /^<div class="fin-earnings-skeleton" aria-busy="true">/);
+  assert.deepEqual(
+    readSegment(renderTab(loading, true, { eps: 'quarterly', revenue: 'annual' })).slice(0, 2),
+    ['Annual unpressed', 'Quarterly pressed'],
+  );
 });

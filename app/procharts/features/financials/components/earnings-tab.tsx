@@ -2,7 +2,10 @@
 
 import { useMemo } from 'react';
 
-import { EarningsMetricBlock } from '@/features/financials/components/earnings-metric-block';
+import {
+  EarningsMetricBlock,
+  type EarningsPeriodControl,
+} from '@/features/financials/components/earnings-metric-block';
 import { EarningsTabSkeleton } from '@/features/financials/components/earnings-tab-skeleton';
 import { PreparingLine } from '@/features/financials/components/financials-states';
 import { TabKeyFacts } from '@/features/financials/components/tab-key-facts';
@@ -11,6 +14,8 @@ import { hasPendingSection } from '@/features/financials/lib/financials-poll';
 import type { FinancialsTabBodyProps } from '@/features/financials/types';
 
 const HOUR_MS = 3_600_000;
+
+type EarningsTabProps = FinancialsTabBodyProps & EarningsPeriodControl;
 
 /**
  * The Earnings tab (financials-earnings-dividends.html): key facts, then the EPS (adjusted) and
@@ -26,7 +31,9 @@ export function EarningsTab({
   stillPreparing,
   displaySymbol,
   onRetry,
-}: FinancialsTabBodyProps) {
+  selectedPeriods,
+  onPeriodChange,
+}: EarningsTabProps) {
   // Hour precision: the model only counts New York calendar days to the next report date, and New
   // York's midnight falls on the hour.
   const nowHour = Math.floor(Date.now() / HOUR_MS);
@@ -43,7 +50,7 @@ export function EarningsTab({
             <PreparingLine displaySymbol={displaySymbol} stillPreparing onRetry={onRetry} />
           </div>
         ) : null}
-        <EarningsTabSkeleton />
+        <EarningsTabSkeleton selectedPeriods={selectedPeriods} onPeriodChange={onPeriodChange} />
       </>
     );
   }
@@ -56,7 +63,12 @@ export function EarningsTab({
     <>
       <TabKeyFacts facts={model.facts} />
       {model.blocks.map((block) => (
-        <EarningsMetricBlock key={block.metric} block={block} />
+        <EarningsMetricBlock
+          key={block.metric}
+          block={block}
+          selectedPeriod={selectedPeriods[block.metric]}
+          onPeriodChange={(period) => onPeriodChange(block.metric, period)}
+        />
       ))}
     </>
   );

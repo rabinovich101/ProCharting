@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import { SeriesTooltipRow } from '@/features/financials/components/charts/chart-tooltip';
@@ -27,6 +27,24 @@ import { NO_VALUE } from '@/lib/financial-number-format';
 
 /** The loading table's period heads: the drawn frame's twelve, a full Quarterly window. */
 const LOADING_PERIOD_COUNT = EARNINGS_REPORTED_QUARTERS + EARNINGS_FORECAST_QUARTERS;
+
+/** Each metric's chosen mode. */
+export type EarningsPeriodSelection = Readonly<Record<EarningsMetric, FinancialsPeriodMode>>;
+
+/** The tab opens on Annual. */
+export const DEFAULT_EARNINGS_PERIOD_SELECTION: EarningsPeriodSelection = {
+  eps: 'annual',
+  revenue: 'annual',
+};
+
+/**
+ * The view holds the chosen modes above the tab's loading frame, so a switch made there is the
+ * block's mode once the figures arrive.
+ */
+export interface EarningsPeriodControl {
+  selectedPeriods: EarningsPeriodSelection;
+  onPeriodChange: (metric: EarningsMetric, period: FinancialsPeriodMode) => void;
+}
 
 interface EarningsTooltipRowsProps {
   tooltip: EarningsColumnTooltip;
@@ -138,14 +156,25 @@ function EarningsMetricContent({
   );
 }
 
+interface EarningsMetricBlockProps {
+  block: EarningsBlockModel;
+  /** The mode chosen for this metric, held by the view. */
+  selectedPeriod: FinancialsPeriodMode;
+  onPeriodChange: (period: FinancialsPeriodMode) => void;
+}
+
 /**
  * One metric of the Earnings tab: its title and Annual | Quarterly segment, then the chart and the
- * table of the mode shown. The block keeps its own mode and page (the tab opens on Annual); a mode
- * that cannot be shown is disabled and the block shows the other. A mode still loading stays
- * selectable and draws the loading shape. With neither mode, the title keeps one muted line.
+ * table of the mode shown. The block shows the chosen mode (the tab opens on Annual) and keeps its
+ * own page; a mode that cannot be shown is disabled and the block shows the other. A mode still
+ * loading stays selectable and draws the loading shape under an sr-only status. With neither mode,
+ * the title keeps one muted line.
  */
-export function EarningsMetricBlock({ block }: { block: EarningsBlockModel }) {
-  const [selectedPeriod, setSelectedPeriod] = useState<FinancialsPeriodMode>('annual');
+export function EarningsMetricBlock({
+  block,
+  selectedPeriod,
+  onPeriodChange,
+}: EarningsMetricBlockProps) {
   const [chartPage, setChartPage] = useState(0);
   const periods = listEarningsPeriods(block);
   const mode = resolveEarningsPeriod(selectedPeriod, block);
@@ -157,6 +186,24 @@ export function EarningsMetricBlock({ block }: { block: EarningsBlockModel }) {
     setPagedMode(mode);
     setChartPage(0);
   }
+
+  // A segment button disabled under focus (Annual giving way at the poll cap or on a failed quote)
+  // drops focus to the page; hand it to the button now pressed. Its blur, whenever the browser
+  // sends it, does not count as focus leaving the segment.
+  const headRef = useRef<HTMLDivElement>(null);
+  const segmentHasFocusRef = useRef(false);
+  const periodsKey = periods.join(' ');
+  useLayoutEffect(() => {
+    const head = headRef.current;
+    // A block whose segment unmounted holds no focus.
+    if (head === null || !segmentHasFocusRef.current) {
+      segmentHasFocusRef.current = false;
+      return;
+    }
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement && head.contains(active) && !active.disabled) return;
+    head.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
+  }, [periodsKey]);
 
   if (periods.length === 0) {
     return (
@@ -172,9 +219,19 @@ export function EarningsMetricBlock({ block }: { block: EarningsBlockModel }) {
   const state = block[mode];
   return (
     <div className="fin-metric-block" aria-busy={state.status === 'loading' ? true : undefined}>
-      <div className="fin-tab-head">
+      <div
+        ref={headRef}
+        className="fin-tab-head"
+        onFocus={() => {
+          segmentHasFocusRef.current = true;
+        }}
+        onBlur={(event) => {
+          if (event.target instanceof HTMLButtonElement && event.target.disabled) return;
+          segmentHasFocusRef.current = event.currentTarget.contains(event.relatedTarget);
+        }}
+      >
         <h2 className="fin-h3">{block.title}</h2>
-        <PeriodToggle value={mode} availablePeriods={periods} onPeriodChange={setSelectedPeriod} />
+        <PeriodToggle value={mode} availablePeriods={periods} onPeriodChange={onPeriodChange} />
       </div>
       {state.status === 'ready' ? (
         <EarningsMetricContent
@@ -184,7 +241,12 @@ export function EarningsMetricBlock({ block }: { block: EarningsBlockModel }) {
           onPageChange={setChartPage}
         />
       ) : state.status === 'loading' ? (
-        <EarningsMetricLoading metric={block.metric} />
+        <>
+          <span className="sr-only" role="status">
+            {`Loading ${mode} ${block.title}`}
+          </span>
+          <EarningsMetricLoading metric={block.metric} />
+        </>
       ) : null}
     </div>
   );
