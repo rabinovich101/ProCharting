@@ -3984,6 +3984,71 @@ that rule, so the gallery needed no edit.
   Ours shows the Current value with "—" in history (DESIGN § Row sources). Not changed here.
 - Firefox and WebKit were not run; the Playwright config is Chromium only.
 
+# Financials: period dates on Statements' TradingView tables (2026-10-11)
+
+## Ask
+
+On the Statements tab a TradingView-sourced table (no SEC 10-K/10-Q statements: TSM, ASML, OTC
+ADRs) showed period headers with no date line ("2025" only), while Statistics shows the
+month-anchored period end under each TradingView period ("2025" / "Dec 2025"). DESIGN's period
+cell is the year with the period-end date under it; a TradingView source drops only the link and
+the glyph. Closes the Phase 3 open item "Statements' TradingView tables still show no period dates".
+
+## Checklist
+
+- [x] Fresh branch `claude/financials-tv-statement-dates` from origin/main (20fe45b8, Phase 3).
+- [x] Gallery first: `financials-statements.html`, TSM specimen.
+- [x] `design/DESIGN.md` § Financials view, Statement table: the TradingView date line.
+- [x] `statement-view-model.ts`: TradingView `dateLabel` from `listTradingViewPeriodEnds`, TTM
+  stays `null`; `types.ts` comment.
+- [x] Unit tests (`financials-view-model.test.mts`) and e2e (`financials.spec.ts`, TSM).
+- [x] `docs/architecture/financials.md` § The view; verify-procharting `features/financials.md`.
+- [x] Verify: unit suites, financials e2e specs, app-vs-gallery parity probe in both themes
+  (Playwright), Selenium cross-check.
+- [x] Commit, push, PR (the merge is the user's).
+
+## Review
+
+- **Gallery.** The TSM specimen already had the date lines (`Dec 2015`…`Dec 2025`); it was copied
+  from an SEC header. The defect was the 18px document glyph and the missing `is-static` class on
+  its 11 year cells, so the static cell's 9px top inset and zeroed name padding did not apply.
+  Both fixed, and the spec note says the names are static and the dates are the month-anchored
+  period ends. Rendered in dark and light: no glyph, 9px top inset, 50px header.
+- **DESIGN.md.** The period-cell bullet now says a TradingView period keeps the date line (the
+  month-anchored period end, as on Statistics) and TTM has none. No token or frontmatter change.
+- **App.** `buildTradingViewAxis` reads `listTradingViewPeriodEnds(document)[period]` and formats
+  each end with `formatPeriodEndLabel`, the helper Statistics uses. A period whose anchor scalar is
+  missing or whose label cannot be placed keeps `null`, so it renders the name alone. The header
+  cell (`statement-table.tsx`) already drew `.date` when present; no component or CSS change.
+- **Tests.**
+  - `financials-view-model.test.mts`: TSM annual ends `Dec 2006`…`Dec 2025`, quarterly `Sep 2018`…
+    `Jun 2026`, TTM `null`, `filingUrl` `null` everywhere; a new case strips
+    `fiscal_period_end_fy`/`fq` from a clone of `tsm-ready.json` and expects every `dateLabel`
+    `null` with the same labels. The fixture already carried both anchors; it is unchanged.
+  - `financials.spec.ts` (TSM): the `2025` column header contains `Dec 2025`; the TTM header has no
+    `.date`; still no link.
+  - `npm run test:financials-view`: 195/195. `tsc --noEmit`: clean.
+  - `financials.spec.ts`, `financials-statistics.spec.ts`, `financials-overview.spec.ts` alone:
+    38/38. The only server errors are `/api/indicators` 503s (no backend in the e2e environment).
+- **Parity (verify-procharting, a throwaway spec under the app's Playwright config, deleted after).**
+  Signed-in TSM, Metrics → Financials → Statements, 1916×1038, both themes switched through the
+  stored layout and a reload (`.chart-terminal[data-theme]` checked). The 2015, 2024, 2025 and TTM
+  header cells were probed in the app (`.fin-period`) and in the gallery specimen
+  (`.pc-fin-period`): th height 50, padding-top 9px, period/name/date rects relative to the th
+  (name top 10, date top 28.05, right inset 0, name width 34.66, date width 54.27), font size,
+  weight, line height, colour, tabular numerals, no glyph, no link: identical in dark and light.
+  The only difference is how the font-family string is written (next/font's `rubik, "rubik
+  Fallback"` against the gallery's CDN `Rubik`); the measured widths match, so the face is the same.
+  Selenium (headless Chrome) rendered self-contained snapshots of the app in both themes and the
+  gallery page: the same "2015 / Dec 2015" … "2025 / Dec 2025" headers and TTM without a date.
+  Screenshots were inspected and removed with `.next-e2e` and `test-results`.
+- **Noticed, not changed (outside this task):**
+  - The Metrics head's search icon looks fainter in the app than in the gallery specimen.
+  - The TSM specimen draws TTM figures for EBITDA (101.93 B), diluted EPS (13.86), free cash flow
+    (39.90 B) and CapEx (−48.63 B); the app prints "—" there, since the view model reads a TTM
+    scalar only for revenue, gross profit and net income (`TRADINGVIEW_HEADLINE_ROWS`, asserted in
+    the unit test since Phase 2). The specimen or the scalar list should be aligned.
+
 # Financials: guard notes and the price date (2026-10-11)
 
 Phase 3 (#616) left three silent states on the ratio tabs (its Review → Open): the SEC-lag guard

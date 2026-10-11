@@ -403,7 +403,7 @@ test('multi-class issuer: per-share rows from TradingView, joined by fiscal year
   );
 });
 
-test('TradingView-sourced ADR: nine headline rows, static periods, the per-ADR note', () => {
+test('TradingView-sourced ADR: nine headline rows, static dated periods, the per-ADR note', () => {
   assert.deepEqual(listStatementKinds(tsm), ['income']);
   assert.deepEqual(listStatementKinds(aaoi), ['income', 'balance', 'cash-flow']);
   const model = buildModel(tsm, 'income', 'annual', true);
@@ -428,12 +428,17 @@ test('TradingView-sourced ADR: nine headline rows, static periods, the per-ADR n
   assert.ok(
     model.rows.every((row) => row.depth === 0 && !row.hasChildren && row.badgeSource === null),
   );
-  const periodColumns = model.columns.filter((column) => column.kind === 'period');
-  assert.equal(periodColumns.at(-1)?.label, '2025');
-  assert.ok(
-    model.columns.every((column) => column.dateLabel === null && column.filingUrl === null),
+  // Static names (no filing) over the month-anchored period ends; TTM has no date line.
+  assert.deepEqual(
+    model.columns.slice(-3).map(({ id, label, dateLabel }) => [id, label, dateLabel]),
+    [
+      ['FY2024', '2024', 'Dec 2024'],
+      ['FY2025', '2025', 'Dec 2025'],
+      ['ttm', 'TTM', null],
+    ],
   );
-  assert.equal(model.columns.at(-1)?.id, 'ttm');
+  assert.equal(model.columns[0]?.dateLabel, 'Dec 2006');
+  assert.ok(model.columns.every((column) => column.filingUrl === null));
 
   const ttm = (id: string) => {
     const cell = findRow(model, id).cells.at(-1);
@@ -463,19 +468,39 @@ test('TradingView-sourced ADR: nine headline rows, static periods, the per-ADR n
 
   const quarterly = buildModel(tsm, 'income', 'quarterly', true);
   assert.deepEqual(
-    quarterly.columns.slice(-3).map((column) => [column.id, column.label]),
+    quarterly.columns.slice(-3).map(({ id, label, dateLabel }) => [id, label, dateLabel]),
     [
-      ['2026-Q1', "Q1 '26"],
-      ['2026-Q2', "Q2 '26"],
-      ['ttm', 'TTM'],
+      ['2026-Q1', "Q1 '26", 'Mar 2026'],
+      ['2026-Q2', "Q2 '26", 'Jun 2026'],
+      ['ttm', 'TTM', null],
     ],
   );
+  assert.equal(quarterly.columns[0]?.dateLabel, 'Sep 2018');
   const revenue = findRow(quarterly, 'total-revenue');
   const q2Index = quarterly.columns.findIndex((column) => column.id === '2026-Q2');
   const priorIndex = quarterly.columns.findIndex((column) => column.id === '2025-Q2');
   const expected = computeYoy(revenue.cells[q2Index].value, revenue.cells[priorIndex].value);
   assert.deepEqual(revenue.cells[q2Index].yoy, expected);
   assert.notEqual(expected.text, '—');
+});
+
+test('TradingView periods without the period-end scalars keep their names and no date line', () => {
+  assert.ok(tsm.tradingview);
+  const {
+    fiscal_period_end_fy: _yearEnd,
+    fiscal_period_end_fq: _quarterEnd,
+    ...scalars
+  } = tsm.tradingview.scalars;
+  const unanchored: FinancialsReady = { ...tsm, tradingview: { ...tsm.tradingview, scalars } };
+  for (const period of ['annual', 'quarterly'] as const) {
+    const model = buildModel(unanchored, 'income', period, true);
+    assert.ok(model.columns.length > 1);
+    assert.ok(model.columns.every((column) => column.dateLabel === null));
+    assert.deepEqual(
+      model.columns.map((column) => column.label),
+      buildModel(tsm, 'income', period, true).columns.map((column) => column.label),
+    );
+  }
 });
 
 test('value axis: the four statement specimens, from the real AAOI chart series', () => {
