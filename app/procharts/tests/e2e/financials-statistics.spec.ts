@@ -85,7 +85,7 @@ test.describe('signed in', () => {
     const columnHeaders = statisticsTable(page).getByRole('columnheader');
     await expect(columnHeaders.filter({ hasText: '2025' })).toContainText('Dec 2025');
     // Current is dated by the settled close it is priced at.
-    await expect(columnHeaders.last()).toHaveAccessibleName(/^Current ?Price as of Oct 8, 2026$/);
+    await expect(columnHeaders.last()).toHaveAccessibleName('Current Price as of Oct 8, 2026');
     await expect(columnHeaders.last().locator('.date')).toHaveText('Price as of Oct 8, 2026');
     await expect(columnHeaders.last().locator('.date .sr-only')).toHaveText('Price as of');
     await expect(statisticsTable(page).locator('tr.fin-note-row')).toHaveCount(0);

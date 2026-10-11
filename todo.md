@@ -3839,13 +3839,17 @@ Decisions taken in the drawing:
   - Skeleton: Current's date block shares the name's right edge and sits 17.5 below it, as drawn
     (gallery 17.56).
   - Selenium on the gallery's guard section, both themes: the same wraps and layout as Chromium
-    under Playwright.
+    under Playwright. Selenium on self-contained snapshots of the app (KO and MNST Statistics,
+    AAOI Overview, both themes): 0.012-0.056% of the view's pixels differ from Playwright's
+    screenshot, all antialiasing.
 - **Tests.**
   - Unit: `test:financials-view` 202/202 (8 new: KO and MNST notes and values, both guards, a
     yearly filer, every split factor, the period reader, the split cards, the Key facts date), and
     `test:financials-route` 25/25, `test:design-token-parity`. `tsc` clean.
   - E2E (one spec at a time; port 3100 was shared with another worktree's runs, so each waited
     for it): `financials-statistics` 12/12, `financials-overview` 15/15, `financials` 14/14.
+    Current's header has the exact accessible name "Current Price as of Oct 8, 2026" (Chromium
+    puts the space between the blockified name and date).
   - verify-procharting proof (a throwaway spec, deleted): Metrics → Financials on KO and MNST, the
     Key facts meta, the Statistics tab's notes, Current header and P/S, back to Overview's
     Valuation ratios. CDP: 0 runtime exceptions, 0 console errors, `/api/financials` 200 for both;
