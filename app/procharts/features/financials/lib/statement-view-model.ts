@@ -37,6 +37,7 @@ import type {
   TradingViewHistoryDocument,
   TradingViewHistoryField,
 } from '../../../../../packages/scanner-core/src/financials/document.ts';
+import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
 
 export const SEC_STATEMENT_KINDS: readonly StatementKind[] = ['income', 'balance', 'cash-flow'];
 
@@ -477,16 +478,18 @@ const buildTradingViewAxis = (
     period === 'annual'
       ? document.annualPeriods.map((year) => ({ fiscalYear: year, fiscalPeriod: 'FY' }))
       : document.quarterlyPeriods.map(parseQuarterLabel);
+  const ends = listTradingViewPeriodEnds(document)[period];
   const columns = keys.map((key, index): StatementColumn => {
     const id =
       period === 'annual' ? `FY${document.annualPeriods[index]}` : document.quarterlyPeriods[index];
+    const end = ends[index];
     return {
       id,
       kind: 'period',
       label:
         key === null ? id : period === 'annual' ? String(key.fiscalYear) : formatQuarterLabel(key),
-      // Static period names: TradingView's history carries no period end and no filing.
-      dateLabel: null,
+      // The month-anchored period end, as on Statistics; there is no filing to link.
+      dateLabel: end ? formatPeriodEndLabel(end) : null,
       filingUrl: null,
     };
   });

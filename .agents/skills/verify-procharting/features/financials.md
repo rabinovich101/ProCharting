@@ -24,7 +24,8 @@ must leave the chart exactly as it was on Back.
     column and expandable rows.
   - YoY lines are coloured. Charted rows carry the series accent; in Quarterly they add "YoY
     growth".
-  - SEC period names link to the filing index; TradingView periods are plain text.
+  - SEC period names link to the filing index; TradingView periods are plain text over the
+    month-anchored period end (TSM: "2025" / "Dec 2025"). TTM has no date line.
   - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
 - `financials-overview` (the tab the view opens on): Key facts with "Not available yet" for
   Founded, CEO, Website and About; Ownership and Summary donuts; Capital structure and Revenue to

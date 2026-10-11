@@ -3716,7 +3716,8 @@ fill: track < hover < thumb.
 - Header: sticky, 48px plus two rules.
 - Period cell: an 18px document glyph, the year, then the period-end date under it. The period
   name links to that period's SEC filing when the table's source is SEC. When the source is
-  TradingView it is static, with no glyph.
+  TradingView it is static, with no glyph, and the date line is the month-anchored period end, as
+  on Statistics (`financials-statements.html`, TSM). TTM has no date line.
 - Label column: 370px, frozen. Once the table scrolls horizontally, a `fin-seam` shade separates
   it; the seam is a light rule in light and a dark shade in dark.
 - Rows are 40px; a row with a YoY line is 56px. Negative values are signed with U+2212 and never

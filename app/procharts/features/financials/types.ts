@@ -137,7 +137,10 @@ export interface StatementColumn {
   kind: 'period' | 'ttm';
   /** "2025", "Q3 '25" or "TTM". */
   label: string;
-  /** "Dec 2025" under the label, or `null` (TTM, and every TradingView period). */
+  /**
+   * "Dec 2025" under the label, or `null`: TTM, and a TradingView period whose anchor scalar is
+   * missing or whose label cannot be placed (`listTradingViewPeriodEnds`).
+   */
   dateLabel: string | null;
   /** The SEC filing index of the period's figures. `null` unless the table's source is SEC. */
   filingUrl: string | null;
