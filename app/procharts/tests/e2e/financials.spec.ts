@@ -322,6 +322,13 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Capital expenditures')).toBeVisible();
     // TradingView periods are plain text: no SEC filing link.
     await expect(statementTable(page).getByRole('link')).toHaveCount(0);
+    // Static period names over TradingView's period ends; TTM has no date line.
+    await expect(
+      statementTable(page).getByRole('columnheader').filter({ hasText: '2025' }),
+    ).toContainText('Dec 2025');
+    await expect(
+      statementTable(page).getByRole('columnheader', { name: 'TTM' }).locator('.date'),
+    ).toHaveCount(0);
   });
 
   test('a symbol the worker is preparing polls until its statements arrive', async ({ page }) => {

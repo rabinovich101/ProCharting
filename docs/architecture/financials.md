@@ -770,7 +770,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     previous fiscal year. A negative prior with a positive current prints "—", and a value that
     rounds to 0.00% prints unsigned.
   - **Period names.** On an SEC table they link to the filing index on sec.gov; on a TradingView
-    table they are plain text.
+    table they are plain text over the month-anchored period end (`listTradingViewPeriodEnds`, the
+    dates Statistics shows). TTM, and a TradingView period without an anchor, has no date line.
   - **Chart.** A hand-built SVG of 7 periods per page, with five grid rules and zero always on
     one. Bar geometry and ticks match the gallery specimens; the hover tooltip is portalled to
     `.chart-terminal`.
