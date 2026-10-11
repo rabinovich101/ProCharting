@@ -18,12 +18,14 @@ import {
   type FinancialsAnswer,
   type FinancialsPollStep,
 } from '../features/financials/lib/financials-poll.ts';
+import { readQuoteDocument } from '../features/financials/lib/quote-document.ts';
 import type { FinancialsDocumentState } from '../features/financials/types.ts';
 import type {
   FinancialsReady,
   FinancialsSectionState,
   FinancialsStatementSource,
 } from '../types/financials.ts';
+import { loadReadyFixture, stripPhase4Fields } from './fixtures/financials/financials-fixtures.mts';
 
 const readyBody = (
   statements: FinancialsSectionState,
@@ -63,6 +65,17 @@ const settledSecBody = (overrides: Partial<FinancialsReady> = {}): FinancialsRea
 
 const pricesBody = (prices: FinancialsSectionState): FinancialsReady =>
   settledSecBody({ sections: { statements: 'ready', tradingview: 'ready', prices } });
+
+const PHASE_4_SECTIONS = ['quote', 'yahooDividends'] as const;
+
+/** A settled SEC filer whose quote or Yahoo section is `state`, with no refresh under way. */
+const phase4Body = (
+  section: (typeof PHASE_4_SECTIONS)[number],
+  state: FinancialsSectionState | undefined,
+): FinancialsReady =>
+  settledSecBody({
+    sections: { statements: 'ready', tradingview: 'ready', prices: 'ready', [section]: state },
+  });
 
 /** The hook asks again after a 202, a 429 or a ready answer that polls; anything else ends it. */
 const asksAgain = (step: FinancialsPollStep): boolean =>
@@ -326,6 +339,8 @@ describe('the Phase 3 poll rule', () => {
     const bodies = [
       settledSecBody({ sections: { statements: 'ready', tradingview: 'pending' } }),
       pricesBody('pending'),
+      phase4Body('quote', 'pending'),
+      phase4Body('yahooDividends', 'pending'),
       settledSecBody({ refreshing: true }),
     ];
     for (const body of bodies) {
@@ -424,6 +439,8 @@ describe('the Phase 3 poll rule', () => {
       readyBody('pending', 'ready', 'tradingview'),
       settledSecBody({ sections: { statements: 'ready', tradingview: 'pending' } }),
       pricesBody('pending'),
+      phase4Body('quote', 'pending'),
+      phase4Body('yahooDividends', 'pending'),
       settledSecBody({ refreshing: true }),
     ]) {
       assert.equal(shouldPollReadyAnswer(body, stale), false);
@@ -456,7 +473,7 @@ describe('the Phase 3 poll rule', () => {
     ]);
   });
 
-  test('hasPendingSection: any of the three sections pending', () => {
+  test('hasPendingSection: any of the five sections pending', () => {
     assert.equal(hasPendingSection(settledSecBody()), false);
     assert.equal(hasPendingSection(readyBody('pending', 'ready', 'sec')), true);
     assert.equal(hasPendingSection(readyBody('ready', 'pending', 'sec')), true);
@@ -472,8 +489,120 @@ describe('the Phase 3 poll rule', () => {
       ),
       false,
     );
+    for (const section of PHASE_4_SECTIONS) {
+      assert.equal(hasPendingSection(phase4Body(section, 'pending')), true, section);
+      for (const state of ['ready', 'unavailable', 'failed', undefined] as const) {
+        assert.equal(hasPendingSection(phase4Body(section, state)), false, `${section} ${state}`);
+      }
+    }
     // A refresh is not a pending section: the stored answer is complete while it runs.
     assert.equal(hasPendingSection(settledSecBody({ refreshing: true })), false);
+  });
+});
+
+describe('the Phase 4 poll rule', () => {
+  const live = (readyAnswers: number) => ({ stale: false, readyAnswers });
+
+  test('quote or Yahoo pending polls inside the cap; ready, failed, unavailable or absent does not', () => {
+    for (const section of PHASE_4_SECTIONS) {
+      // No refresh flag: the section's own clause decides.
+      const pending = phase4Body(section, 'pending');
+      assert.equal(isStatementsPending(pending), false, section);
+      assert.equal(shouldPollReadyAnswer(pending, live(0)), true, section);
+      assert.equal(shouldPollReadyAnswer(pending, live(READY_POLL_LIMIT - 1)), true, section);
+      assert.equal(shouldPollReadyAnswer(pending, live(READY_POLL_LIMIT)), false, section);
+      for (const state of ['ready', 'failed', 'unavailable', undefined] as const) {
+        const body = phase4Body(section, state);
+        assert.equal(shouldPollReadyAnswer(body, live(0)), false, `${section} ${state}`);
+      }
+    }
+  });
+
+  test('one count serves every capped reason: a section pending after 12 polls gets none', () => {
+    // Prices ran out of time on 12 answers, then the quote went pending: the chain is spent.
+    const steps = runChain([
+      ...repeat(READY_POLL_LIMIT, answer({ body: pricesBody('pending') })),
+      ...repeat(5, answer({ body: phase4Body('quote', 'pending') })),
+    ]);
+    assert.equal(steps.length, READY_POLL_LIMIT + 1);
+    assert.deepEqual(
+      steps.map((step) => step.kind === 'ready' && step.poll),
+      [...Array.from({ length: READY_POLL_LIMIT }, () => true), false],
+    );
+    // The same between the two Phase 4 sections, in either order.
+    for (const [first, second] of [
+      ['quote', 'yahooDividends'],
+      ['yahooDividends', 'quote'],
+    ] as const) {
+      const shared = runChain([
+        ...repeat(7, answer({ body: phase4Body(first, 'pending') })),
+        ...repeat(10, answer({ body: phase4Body(second, 'pending') })),
+      ]);
+      const last = shared.at(-1);
+      assert.equal(shared.length, READY_POLL_LIMIT + 1, `${first} then ${second}`);
+      assert.ok(last?.kind === 'ready');
+      assert.equal(last.poll, false);
+    }
+  });
+
+  test('readiness: what each wire state reads as on screen', () => {
+    // `isPolling` is the last ready step's `poll`; a document counts only when the reader takes it.
+    const readQuote = (response: FinancialsReady, isPolling: boolean) => {
+      const readiness = readSourceReadiness(response.sections.quote, isPolling);
+      return readiness === 'ready' && readQuoteDocument(response, readiness) === null
+        ? 'unavailable'
+        : readiness;
+    };
+    const stepOf = (value: FinancialsAnswer, readyAnswers = 0) => {
+      const step = classify(value, readyAnswers);
+      assert.ok(step.kind === 'ready');
+      return step;
+    };
+    const fixture = loadReadyFixture('aapl');
+    const withQuoteState = (quote: FinancialsSectionState): FinancialsReady => ({
+      ...fixture,
+      sections: { ...fixture.sections, quote },
+      quote: null,
+    });
+    const rejected = {
+      ...fixture,
+      quote: { ...fixture.quote, schemaVersion: 2 },
+    } as unknown as FinancialsReady;
+    const pending = withQuoteState('pending');
+    const rows: [string, FinancialsReady, boolean][] = [
+      ['absent (an older scanner, a pre-deploy copy)', stripPhase4Fields(fixture), false],
+      ['ready with a document the reader takes', fixture, false],
+      ['ready with a document the reader rejects', rejected, false],
+      ['failed', withQuoteState('failed'), false],
+      ['unavailable', withQuoteState('unavailable'), false],
+      ['pending while polling', pending, stepOf(answer({ body: pending })).poll],
+      ['pending past the cap', pending, stepOf(answer({ body: pending }), READY_POLL_LIMIT).poll],
+      ['pending on a stale copy', pending, stepOf(answer({ body: pending, stale: true })).poll],
+    ];
+    assert.deepEqual(
+      rows.map(([name, response, isPolling]) => [name, readQuote(response, isPolling)]),
+      [
+        ['absent (an older scanner, a pre-deploy copy)', 'unavailable'],
+        ['ready with a document the reader takes', 'ready'],
+        ['ready with a document the reader rejects', 'unavailable'],
+        ['failed', 'unavailable'],
+        ['unavailable', 'unavailable'],
+        ['pending while polling', 'loading'],
+        ['pending past the cap', 'unavailable'],
+        ['pending on a stale copy', 'unavailable'],
+      ],
+    );
+    // After a failed poll the page stays and stops polling: the pending quote reads unavailable.
+    const failedPoll = settleFailedPoll({
+      status: 'ready',
+      response: pending,
+      pending: false,
+      stillPreparing: false,
+      isStale: false,
+      isPolling: true,
+    });
+    assert.ok(failedPoll.status === 'ready');
+    assert.equal(readQuote(failedPoll.response, failedPoll.isPolling), 'unavailable');
   });
 });
 

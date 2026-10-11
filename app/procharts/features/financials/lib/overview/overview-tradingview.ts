@@ -1,6 +1,7 @@
 /**
  * The Overview cards TradingView feeds (final-architecture §5.5): Key facts, Ownership, Capital
- * structure, Valuation summary, Earnings and Dividend summary.
+ * structure, Valuation summary, Earnings and Dividend summary. The Earnings cards' Annual mode and
+ * their report dates come from TradingView's quote document.
  *
  * Price-dependent values are re-priced at the page's price (the settled lake close, else the
  * document's capture `close`) on TradingView's own company share basis, `market_cap_basic / close`:
@@ -12,6 +13,7 @@ import {
   buildUnavailableCard,
   TRADINGVIEW_UNAVAILABLE_COPY,
 } from '@/features/financials/lib/overview/overview-copy';
+import { readAnnualEarnings, readReportDates } from '@/features/financials/lib/quote-document';
 import { formatQuarterLabel } from '@/features/financials/lib/statement-view-model';
 import { parseQuarterLabel } from '@/features/financials/lib/yoy';
 import type {
@@ -26,6 +28,7 @@ import type {
   KeyFactsModel,
   OverviewCard,
   OwnershipModel,
+  PeriodModels,
   PriceBasis,
   ValuationSummaryModel,
 } from '@/features/financials/types';
@@ -44,6 +47,7 @@ import type { FinancialsReady } from '@/types/financials';
 import type {
   TradingViewEstimatePoint,
   TradingViewHistoryDocument,
+  TradingViewQuoteDocument,
 } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
 /**
@@ -197,8 +201,7 @@ export const buildKeyFacts = (
         label: 'Dividend yield (indicated)',
         text: formatPercentFigure(indicatedYield),
         unit: null,
-        // The Dividends tab is not built yet: a plain label.
-        linkTab: null,
+        linkTab: 'dividends',
       },
       {
         id: 'price-to-earnings-ttm',
@@ -363,15 +366,23 @@ const buildEarningsPoint = (
   };
 };
 
-/**
- * The last four reported quarters and the first unreported one after them. Only the latest
- * reported and the upcoming quarter carry a date: TradingView stores no per-quarter report date.
- */
+/** One mode of an Earnings card: its series and when each period was or will be reported. */
+interface EarningsCardSource {
+  series: readonly TradingViewEstimatePoint[];
+  /** TradingView label → report date (`readReportDates`). */
+  reportDates: ReadonlyMap<string, number>;
+  /** The newest reported period's date when `reportDates` has none for it. */
+  latestReleaseDate: number | null;
+  /** The upcoming period's date. */
+  nextReleaseDate: number | null;
+}
+
+/** The last four reported periods and the first unreported one after them. */
 const buildEarningsCard = (
   document: TradingViewHistoryDocument,
   metric: 'revenue' | 'eps',
+  { series, reportDates, latestReleaseDate, nextReleaseDate }: EarningsCardSource,
 ): EarningsCardModel => {
-  const series = metric === 'revenue' ? document.revenues : document.earnings;
   const lastReported = series.findLastIndex((point) => point.reported);
   const reported = series
     .slice(0, lastReported + 1)
@@ -382,16 +393,16 @@ const buildEarningsCard = (
   const points = reported.map((point, index) =>
     buildEarningsPoint(
       point,
-      index === reported.length - 1 ? document.earningsReleaseDate : null,
+      reportDates.get(point.period) ?? (index === reported.length - 1 ? latestReleaseDate : null),
       formatValue,
     ),
   );
-  if (upcoming)
-    points.push(buildEarningsPoint(upcoming, document.earningsReleaseNextDate, formatValue));
+  if (upcoming) points.push(buildEarningsPoint(upcoming, nextReleaseDate, formatValue));
   return {
     metric,
     currency: document.currency ?? PRICE_CURRENCY,
     points,
+    // The EPS card's meta, the same in both modes.
     nextReleaseText:
       metric === 'eps' && document.earningsReleaseNextDate !== null
         ? `Next: ${formatEpochDate(document.earningsReleaseNextDate)}`
@@ -399,17 +410,61 @@ const buildEarningsCard = (
   };
 };
 
+/**
+ * Quarterly, from the scan document. With the quote document every reported quarter has its
+ * report date; without it only the latest reported quarter and the upcoming one have a date.
+ */
+const buildQuarterlyEarningsCard = (
+  document: TradingViewHistoryDocument,
+  metric: 'revenue' | 'eps',
+  quote: TradingViewQuoteDocument | null,
+): EarningsCardModel =>
+  buildEarningsCard(document, metric, {
+    series: metric === 'revenue' ? document.revenues : document.earnings,
+    reportDates: readReportDates(quote, 'quarterly'),
+    latestReleaseDate: document.earningsReleaseDate,
+    nextReleaseDate: document.earningsReleaseNextDate,
+  });
+
+/**
+ * Annual, from the quote document: fiscal years labelled as TradingView labels them, dated by
+ * their report dates and the next year's expected release. `null` (the mode disabled) without the
+ * document, without a reported year, or when the quote reports in another currency than the scan
+ * document the card's unit comes from.
+ */
+const buildAnnualEarningsCard = (
+  document: TradingViewHistoryDocument,
+  metric: 'revenue' | 'eps',
+  quote: TradingViewQuoteDocument | null,
+): EarningsCardModel | null => {
+  if (quote === null || quote.currency !== document.currency) return null;
+  const series = readAnnualEarnings(quote, metric);
+  if (!series.some((point) => point.reported)) return null;
+  return buildEarningsCard(document, metric, {
+    series,
+    reportDates: readReportDates(quote, 'annual'),
+    latestReleaseDate: null,
+    nextReleaseDate: quote.nextReport.annualReleasedAt,
+  });
+};
+
+/**
+ * The Revenue and Earnings cards. `quote` is `readQuoteDocument`'s answer: while it is `null`
+ * (pending, unavailable or absent) Annual is disabled and Quarterly is dated as the scan document
+ * alone allows.
+ */
 export const buildEarningsCards = (
   response: FinancialsReady,
   context: TradingViewCardContext,
-): { revenue: OverviewCard<EarningsCardModel>; eps: OverviewCard<EarningsCardModel> } => ({
-  revenue: buildTradingViewCard(response, context, false, (document) =>
-    buildEarningsCard(document, 'revenue'),
-  ),
-  eps: buildTradingViewCard(response, context, false, (document) =>
-    buildEarningsCard(document, 'eps'),
-  ),
-});
+  quote: TradingViewQuoteDocument | null,
+): Record<'revenue' | 'eps', OverviewCard<PeriodModels<EarningsCardModel>>> => {
+  const buildCard = (metric: 'revenue' | 'eps') =>
+    buildTradingViewCard(response, context, false, (document) => ({
+      annual: buildAnnualEarningsCard(document, metric, quote),
+      quarterly: buildQuarterlyEarningsCard(document, metric, quote),
+    }));
+  return { revenue: buildCard('revenue'), eps: buildCard('eps') };
+};
 
 /**
  * A company that never paid and has not announced a dividend: no recent or upcoming amount and
@@ -419,6 +474,28 @@ export const isDividendNonPayer = (document: TradingViewHistoryDocument): boolea
   readScalar(document, 'dividend_amount_recent') === null &&
   readScalar(document, 'dividend_amount_upcoming') === null &&
   (document.annual['dividends-per-share'] ?? []).every((value) => value === null || value === 0);
+
+/**
+ * The non-payer sentence of the Dividends tab and the Overview quiet card. It is bounded by
+ * TradingView's annual history, so it claims nothing outside it: from the first fiscal year with a
+ * dividend per share (0 included) to the newest fiscal year. Without one, no window is named.
+ */
+export const describeDividendNonPayer = (
+  displaySymbol: string,
+  document: TradingViewHistoryDocument,
+): string => {
+  const dividends = document.annual['dividends-per-share'] ?? [];
+  const firstIndex = dividends.findIndex((value) => value !== null);
+  const first = firstIndex < 0 ? undefined : document.annualPeriods[firstIndex];
+  const last = document.annualPeriods.at(-1);
+  if (first === undefined || last === undefined) {
+    return `${displaySymbol} has not announced a dividend.`;
+  }
+  return (
+    `${displaySymbol} paid no dividends in fiscal years ${first} to ${last} ` +
+    'and has not announced one.'
+  );
+};
 
 export const buildDividendSummary = (
   document: TradingViewHistoryDocument,

@@ -2065,6 +2065,9 @@ components-admin:
     valueTypography: "{typography.heading-sm} at weight 400, leading 1.5"
     unit: "{typography.label-dense} caps, 4px after the value"
     grid: "4 columns, gap 16px × 48px"
+    tabInset: "padding 0 20px 24px; the first block of an Earnings or Dividends tab, 24px under the tab bar"
+    soon: "{colors-financials.fin-down} for a Next report date fewer than 7 days out"
+    session: "18px glyph in {colors-financials.fin-ink-muted}, 4px after the value (sun before the open, moon after the close)"
   financials-legend-chip:
     dot: "8px circle, 4px gap"
     typography: "{typography.control-light} at weight 400"
@@ -2136,6 +2139,7 @@ components-admin:
     illustration: 120px
     title: "{typography.title-sm}"
     body: "{typography.body-lg} at leading 1.5"
+    tabOffset: 67px
   financials-quiet-card:
     backgroundColor: "{colors-financials.fin-card-quiet}"
     rounded: "{rounded.md}"
@@ -2143,7 +2147,14 @@ components-admin:
     minHeight: 68px
   financials-forecast:
     hatch: "-45°, 1px every 7px, {colors-financials.fin-fill}"
-    chip: "20px, {typography.micro-cap} caps on {colors-financials.fin-bg}"
+    chip: "20px, {typography.label-dense} at 600 with 0.55px tracking, uppercase, on {colors-financials.fin-bg}, shadow 0 4px 16px + 0 0 2px {colors-financials.fin-rule-strong}"
+  financials-history:
+    title: "{typography.body-strong}, padding 9px 0 9px 20px"
+    typography: "{typography.caption} at leading 18px"
+    row: "40px; head 50px between two 1px {colors-financials.fin-rule}, {colors-financials.fin-ink-muted}"
+    tracks: "20% 20% 20% 13% 9.125% 1fr (Amount right-aligned in track 4, Frequency in track 6)"
+    note: "{typography.body-dense} at leading 18px, {colors-financials.fin-ink-muted}, padding 0 20px 9px"
+    blockGap: 48px
 ---
 
 # ProCharting Design System
@@ -3711,15 +3722,66 @@ fill: track < hover < thumb.
 - Card charts: plot about 130px, five grid rules at rows 7/40/72/105/137, an ink baseline and a
   bold `0.00` wherever zero falls, the Earnings dot plots included (tv-08: the EPS zero in the
   middle is dark and bold). Card line points are r 2.5 with a 1.5 stroke (tv-04).
-- Large charts (Statements, Statistics, Segments, Dividends): every rule in the grid tone and a
-  regular `0.00`, with ‹ › pagers centred on the plot.
+- Large charts (Statements, Statistics, Earnings, Segments, Dividends): every rule in the grid
+  tone and a regular `0.00`, with ‹ › pagers ("Earlier periods", "Later periods") centred on the
+  plot. Seven periods a page; the newest page is the default and its › is `aria-disabled`.
+- Grouped bars: slot = (pitch − 48) / n, inset max(2, slot / 24) a side, cap 80; one rule for
+  every paged chart.
 - Waterfalls join bars with a dashed 3/2 connector. A negative subtotal is hatched −45°.
-- Earnings dots are 16px: `viz-beat` or `viz-miss` filled. Estimates are 1px hollow rings in
-  `fin-ink-muted`.
-- Forecast columns sit under a −45° hatch with a `FORECAST` chip.
-- Hover paints a column band plus the tooltip, which has a 12 × 4 notch:
-  - the series tooltip is two columns with dots;
-  - the earnings tooltip is one list of Date / Actual / Estimate / Surprise.
+- Earnings has two grammars, one per surface:
+  - The Earnings tab is the paged two-series bar chart (tv-22). Each period pairs a reported bar
+    (`viz-reported-eps` / `viz-reported-revenue`) and an estimate bar (`viz-estimate`; its legend
+    swatch and row accent are `viz-estimate-mark`). Forecast periods sit under the hatch with the
+    `FORECAST` chip, and hover shows the two-column series tooltip. Annual shows every reported
+    year and at most three forecast years; Quarterly shows the eight newest reported quarters and
+    the next four. Each metric block has its own segment and pager, and the tab opens on Annual.
+  - The Overview Earnings cards are dot plots in both Quarterly (the default, tv-08) and Annual
+    (the four newest reported years and the next). Actuals are 16px dots filled `viz-beat` or
+    `viz-miss`; estimates are 1px hollow rings in `fin-ink-muted`. Hover shows the one-list
+    tooltip.
+- Forecast columns sit under a −45° hatch from the first unreported period to the page's right
+  edge, with a `FORECAST` chip (11/600, tracked 0.55) centred on the zone 8px above its bottom
+  rule.
+- The Dividends tab chart:
+  - DPS bars in `viz-series-1` on the right axis, one-series cap 80;
+  - the FY yield line in `viz-series-2`, 3px with r 4.5 hollow points, on the left span axis
+    (right-aligned at its width);
+  - no period control: annual only.
+- Hover paints a column band over the whole plot. The tooltip is centred on the column, 4px above
+  the top rule, with a 12 × 4 notch:
+  - The series tooltip (Statements, Statistics, Dividends, the Earnings tab) is two columns with
+    dots. On Dividends the yield row reads "Dividend yield (FY)", without the legend's " %".
+  - On the Earnings tab its rows are:
+    - Date: no dot, shown only when a report date is known;
+    - Reported;
+    - Estimate;
+    - Surprise: no dot, `viz-beat`/`viz-miss`. A positive amount and percent are unsigned, and
+      the percent sits in brackets outside tabular figures.
+  - The Overview Earnings dot plot's tooltip is one list: Date / Actual / Estimate / Surprise.
+  - An upcoming period shows its Date (when known) and its Estimate. A period with no value prints
+    — with no unit.
+  - A Date comes from the quote websocket's report dates (eight per cadence). The first forecast
+    period takes the next report date. Without the websocket, Quarterly dates only the newest
+    reported quarter and the next one.
+
+**Next report date (Earnings key facts)**, as TradingView prints it (measured 2026-10-11 on its
+public earnings pages):
+
+- The publication type marks the value:
+  - 10, not confirmed: "≈ " before it;
+  - 11, confirmed before the open: a sun after it;
+  - 12, confirmed after the close: a crescent moon after it;
+  - 13, confirmed with no time: no mark.
+- The glyph is the 18px session icon in `fin-ink-muted`, 4px after the value. Screen readers hear
+  "approximately …", "…, before market open" or "…, after market close".
+- Distance: fewer than 7 calendar days away, the value is relative ("Tomorrow", "In 4 days") in
+  `fin-down`. Otherwise it is the date ("Nov 5, 2026") in ink. "Today" and a date exactly 7 days
+  out were not observed.
+- The type comes from the quote document. It applies only when that document's next date is the
+  same instant as the scanner's. Otherwise, and while the document is pending, absent or
+  unavailable, the value carries no mark; the distance rule still applies.
+- The Overview "Next:" card meta and every tooltip print the date bare (tv-08). Their near-date
+  form was not captured.
 
 **Statement table**
 
@@ -3800,15 +3862,15 @@ fill: track < hover < thumb.
 | --- | --- | --- |
 | Statements (10-K/10-Q filers) | SEC companyfacts | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged |
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
-| Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows need per-year consensus estimates, so they depend on the websocket decision and are dropped without it |
-| Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
-| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | The Earnings cards' Annual toggle needs annual estimates (websocket); without it the toggle is disabled and the cards stay Quarterly |
+| Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows are TradingView's forward ratios from its quote websocket, badged "TV" ("Forward ratio from TradingView"); history is TradingView's own basis, so the EV rows do not recompose from this table's EV. Current re-prices them at the settled close on TradingView's share count over the websocket's next-twelve-month estimates; Price to earnings forward Current differs from TradingView's, which uses the previous session's close. The rows are present only once the quote document is ready, and absent while it is pending or unavailable |
+| Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others, the six forward rows included, are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
+| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Quarterly (tv-08). The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date |
 | Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
 | Overview and tab: Segment revenue | SEC 10-K segment XBRL | — |
-| Earnings tab | TradingView (`earnings_fq_h`, `revenues_fq_h`) | Annual estimates and 2027–2028: websocket. EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
+| Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (8 reported + 4 forecast quarters) | Annual and its forward years (at most 3), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels (NVDA reads one year behind Statements). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
 | Dividends tab: top stats | TradingView scalars | — |
-| Dividends tab: FY chart and Metrics table | SEC dividends declared per share, SEC EPS, lake closes | — |
-| Dividends tab: payout history | Websocket, or Yahoo events (ex-date and amount only) | Pending decision; omitted without either |
+| Dividends tab: FY chart and Metrics table | SEC dividends declared per share, Statistics' diluted EPS, lake closes at each fiscal-year end; every SEC fiscal year, no cap | Without SEC statements: TradingView's annual DPS and EPS, no badge, the "USD · per ADR" note row for ADRs. One share class, a revision-1 document, quarters only, untagged DPS, the split window: the card line in place of the chart and table. Non-USD statements: yield —. No period control: annual only |
+| Dividends tab: payout history | Quote websocket: the newest 9 distributions, declared ones included | Else Yahoo events (not for depositary receipts): ex-date and amount only; Record date, Payment date and Frequency print —, with a source note under the title. Else omitted. The scanner splices Yahoo in only while the websocket is not covering the payer (no payouts, or not serving and behind the scanner's last ex-date), so Yahoo rows never stand beside fresh websocket rows. Order: quote loading → loading rows; Yahoo present → Yahoo rows; quote rows → quote rows; Yahoo loading → loading rows; otherwise omitted. One source per table, never merged |
 | Fund Profile | TradingView scanner scalars | Holdings, exposure, region, dividend history, AUM and flow history: websocket |
 
 **States**
@@ -3817,6 +3879,16 @@ fill: track < hover < thumb.
   `fin-fill` pair. Overview's is the page skeleton in `financials-view.html`. Statistics has its
   own, in the Statements skeleton's grammar, with every block on a rect of the populated table
   (`financials-statistics.html`).
+  - Earnings and Dividends load inside their own frame (`financials-earnings-dividends.html`,
+    tv-21):
+    - real: labels, card heads, segments, legends and row labels;
+    - skeleton: the figure slots (fact value 120 × 20, Currency line 96 × 12, period head
+      40 × 12, payout-history cell 72 × 12);
+    - each chart is five full-width grid rules, with no pagers, axes or marks.
+  - A block whose source has not arrived keeps that shape while the rest renders (Partial):
+    - the Earnings Annual mode while the quote document is pending;
+    - the Dividends chart and Metrics while statements or prices are pending;
+    - the payout history while the quote document is pending.
 - Preparing: the worker has queued the symbol. The header and tabs are real; the body is
   skeleton plus one status line. After 60 s the line becomes "Still preparing" with Retry.
 - Partial: one section stays skeleton while the others render.
@@ -3852,7 +3924,14 @@ fill: track < hover < thumb.
       2-for-1 split. Ratios return with the next filing."; Dividend history, "SEC filings through
       Q2 '26 predate a 2-for-1 split. Dividend history returns with the next filing."
     - Any TradingView card or section: "TradingView data isn't available for this company right
-      now."
+      now." On the Earnings and Dividends tabs, with no TradingView document, it is the tab's one
+      line, 24 under the tab bar (`.pc-fin-tab-line`).
+    - Earnings, one metric with no figures: "Revenue isn't in this company's TradingView figures."
+      or "Adjusted earnings per share aren't in this company's TradingView figures." The block's
+      head keeps its title without the segment, and the line sits 8 under it.
+    - Dividends tab: the Dividend history copies above, as one line in place of the chart and
+      Metrics table, where the chart block would start (24 into it). The stats and the payout
+      history stay.
 - Not available yet: content a later phase adds (Phase 5: Founded, CEO, Website, About, Segment
   revenue) uses the same muted line with "not available yet" copy, as Phase 2's unbuilt tabs do
   (`financials-overview.html`).
@@ -3862,8 +3941,14 @@ fill: track < hover < thumb.
   - Facts keep their label and slot, so the grid does not move when Phase 5 lands.
 - Failed: `route-error` grammar inside the view, with Retry and Back to chart.
 - "No dividends" is a **settled fact**, not an empty state:
-  - the tab shows TradingView's frameless centred illustration and copy;
+  - the tab shows the frameless centred illustration 67px below the scroller (tv-20);
   - Overview shows a quiet card.
+  - Both say "{SYMBOL} paid no dividends in fiscal years {first} to {last} and has not announced
+    one." {first} is the first TradingView annual period with a dividends-per-share value (AAOI
+    2013), {last} the newest. With no value in any year it reads "{SYMBOL} has not announced a
+    dividend." The window is TradingView's annual history, so the sentence claims nothing outside
+    it. TradingView's "has never paid dividends and has no current plans to do so" claims a past
+    and a plan we cannot source.
 
 **Fund Profile**
 
@@ -3891,6 +3976,14 @@ fill: track < hover < thumb.
 - Additions TradingView does not draw (tv-03, tv-15): the price date under Current, the Key facts
   "Price as of" meta, the Statistics guard notes and the split card copies. Every price-dependent
   number here rests on one settled close, and a guard's blanks or quarter need saying.
+- Earnings and Dividends (Phase 4):
+  - The Earnings segment stays live while its block loads; TradingView mutes it.
+  - Loading figure slots are skeleton where TradingView prints —.
+  - Earnings bars are 67.3 wide on the shared slot rule; TradingView draws 66.7.
+  - The Dividends tab and Overview share one non-payer sentence, bounded by the data window.
+  - Payout history Amount prints three decimals.
+  - Price to earnings forward Current divides the settled close; TradingView uses the previous
+    session's close.
 
 ## Workbench — full-page surfaces
 

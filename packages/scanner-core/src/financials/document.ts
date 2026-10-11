@@ -23,8 +23,21 @@ export const SEC_STATEMENTS_CONTENT_REVISION = 3;
 export const readContentRevision = (document: { contentRevision?: number }): number =>
   document.contentRevision ?? 1;
 
-/** Which provider produced a document. One document per (entity, source). */
-export type FinancialsSource = 'sec-statements' | 'tradingview';
+/**
+ * Which provider produced a document. One document per (entity, source). `tradingview-quote` and
+ * `yahoo-dividends` are symbol-keyed like `tradingview` (migration 045).
+ */
+export type FinancialsSource =
+  | 'sec-statements'
+  | 'tradingview'
+  | 'tradingview-quote'
+  | 'yahoo-dividends';
+
+/**
+ * Additive content level of a quote document, read as `readContentRevision`. Absent means 1. A
+ * ready document below it is due: the worker refetches it at its next pass.
+ */
+export const TRADINGVIEW_QUOTE_CONTENT_REVISION = 1;
 
 // ---------------------------------------------------------------------------------------------
 // SEC statements (keyed by CIK: GOOG and GOOGL share one company and one document)
@@ -129,9 +142,12 @@ export type TradingViewHistoryField =
   | 'total-debt'
   | 'dividends-per-share';
 
-/** One quarter of an estimate series (`earnings_fq_h` / `revenues_fq_h`), forecasts included. */
+/**
+ * One period of an estimate series, forecasts included: a quarter of `earnings_fq_h` /
+ * `revenues_fq_h`, or a fiscal year of the quote document's `earnings_fy_h` / `revenues_fy_h`.
+ */
 export interface TradingViewEstimatePoint {
-  /** `2026-Q3`, TradingView's fiscal label. */
+  /** `2026-Q3` or `2025`, TradingView's fiscal label. */
   period: string;
   actual: number | null;
   estimate: number | null;
@@ -163,4 +179,106 @@ export interface TradingViewHistoryDocument {
   earningsReleaseNextDate: number | null;
 }
 
-export type FinancialsDocument = SecStatementsDocument | TradingViewHistoryDocument;
+// ---------------------------------------------------------------------------------------------
+// TradingView quote (keyed by symbol): the quote websocket's answer for one ticker
+// ---------------------------------------------------------------------------------------------
+
+/** `ok`: published with entries; `none`: published empty; `absent`: the group's key field is missing. */
+export type QuoteGroupStatus = 'ok' | 'none' | 'absent';
+
+/** The field groups of `TRADINGVIEW_QUOTE_GROUP_KEYS`, each judged on its key field. */
+export type TradingViewQuoteGroup = 'earnings' | 'reportDates' | 'forward' | 'dividends';
+
+/** When one period's results were published. */
+export interface TradingViewReportDate {
+  /** TradingView's fiscal label: `2025`, `2026-Q2`, `2026-H1`. */
+  period: string;
+  /** Epoch ms, the exact release timestamp. */
+  releasedAt: number;
+}
+
+/** One distribution from the quote session. */
+export interface TradingViewPayout {
+  /** `YYYY-MM-DD`, the UTC day of TradingView's 11:59Z stamp. */
+  exDate: string;
+  recordDate: string | null;
+  /** `null` on a declared row whose payment date is not set yet (TM). */
+  paymentDate: string | null;
+  /** Per share, split-adjusted, `Number(x.toFixed(6))`. */
+  amount: number;
+  /** `dividend_type_h` as sent: Quarterly | Monthly | Semi-Annual | Annual | Other. */
+  frequency: string | null;
+}
+
+/** TradingView's forward ratios, `*_fwd_fy_h` / `*_fwd_fq_h` (`enterprise_value_sales` is revenue). */
+export type TradingViewForwardRatio =
+  | 'price-to-sales'
+  | 'price-to-earnings'
+  | 'price-to-book'
+  | 'enterprise-value-to-ebitda'
+  | 'enterprise-value-to-ebit'
+  | 'enterprise-value-to-revenue';
+
+/** Next-twelve-months consensus scalars; `book-value-per-share` sums the next four quarters. */
+export type TradingViewNtmEstimate = 'revenue' | 'eps' | 'ebitda' | 'ebit' | 'book-value-per-share';
+
+export interface TradingViewQuoteDocument {
+  schemaVersion: typeof FINANCIALS_SCHEMA_VERSION;
+  source: 'tradingview-quote';
+  /** `TRADINGVIEW_QUOTE_CONTENT_REVISION` when written. */
+  contentRevision: number;
+  /** `EXCHANGE:SYMBOL` as asked (`toTradingViewTicker`). */
+  ticker: string;
+  /** `fundamental_currency_code`. */
+  currency: string | null;
+  groups: Record<TradingViewQuoteGroup, QuoteGroupStatus>;
+  /** `earnings_fy_h`: adjusted EPS, reported years then forecasts, oldest → newest. */
+  annualEarnings: TradingViewEstimatePoint[];
+  /** `revenues_fy_h`, same order. */
+  annualRevenues: TradingViewEstimatePoint[];
+  /** Label-joined, oldest → newest, at most 8 each. */
+  reportDates: { quarterly: TradingViewReportDate[]; annual: TradingViewReportDate[] };
+  nextReport: {
+    /** `earnings_release_next_date`, epoch ms. Read by the "≈" same-date guard. */
+    releasedAt: number | null;
+    /** `earnings_publication_type_next_fq`. 10 = date not confirmed. */
+    publicationType: number | null;
+    /** `earnings_release_next_trading_date_fy`, epoch ms (a 00:00 UTC day stamp). */
+    annualReleasedAt: number | null;
+  };
+  forward: {
+    /** `fiscal_period_fy_h` strings, oldest → newest. */
+    annualPeriods: string[];
+    /** `fiscal_period_fq_h`, oldest → newest; `[]` for half-year reporters. */
+    quarterlyPeriods: string[];
+    /** Aligned to `annualPeriods`; a ratio TradingView does not publish is absent. */
+    annual: Partial<Record<TradingViewForwardRatio, (number | null)[]>>;
+    /** Aligned to `quarterlyPeriods`. */
+    quarterly: Partial<Record<TradingViewForwardRatio, (number | null)[]>>;
+    /** Every key present, in this order; `null` when unpublished. */
+    ntm: Record<TradingViewNtmEstimate, number | null>;
+  };
+  /** Oldest → newest, declared future rows included. `[]` when `groups.dividends` is not `ok`. */
+  dividends: TradingViewPayout[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Yahoo dividends (keyed by symbol): the payout fallback when the quote has none
+// ---------------------------------------------------------------------------------------------
+
+export interface YahooDividendsDocument {
+  schemaVersion: typeof FINANCIALS_SCHEMA_VERSION;
+  source: 'yahoo-dividends';
+  /** The Yahoo spelling that answered (`BRK-B`). */
+  yahooSymbol: string;
+  /** `chart.result[0].meta.currency`. */
+  currency: string | null;
+  /** Oldest → newest. Ex-date is the New York day of Yahoo's `date`; amount `Number(x.toFixed(6))`. */
+  payouts: { exDate: string; amount: number }[];
+}
+
+export type FinancialsDocument =
+  | SecStatementsDocument
+  | TradingViewHistoryDocument
+  | TradingViewQuoteDocument
+  | YahooDividendsDocument;

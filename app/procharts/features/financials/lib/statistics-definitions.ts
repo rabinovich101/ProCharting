@@ -48,6 +48,30 @@ export const STATISTICS_DEFINITIONS: Record<StatisticsRowId, { title: string; te
     title: 'Enterprise value to EBITDA ratio',
     text: 'Enterprise value divided by EBITDA (earnings before interest, taxes, depreciation and amortization) over the fiscal year or the trailing twelve months. The cell stays empty when EBITDA is zero or negative.',
   },
+  'price-to-sales-forward': {
+    title: 'Price to sales forward',
+    text: 'Market capitalization divided by the consensus revenue estimate for the next twelve months, or for the next fiscal year in annual columns.',
+  },
+  'price-to-earnings-forward': {
+    title: 'Price to earnings forward',
+    text: 'Share price divided by the consensus estimate of adjusted earnings per share for the next twelve months, or for the next fiscal year in annual columns.',
+  },
+  'price-to-book-forward': {
+    title: 'Price to book forward',
+    text: 'Share price divided by the consensus estimate of book value per share.',
+  },
+  'enterprise-value-to-ebitda-forward': {
+    title: 'Enterprise value to EBITDA forward',
+    text: 'Enterprise value divided by the consensus EBITDA estimate for the next twelve months, or for the next fiscal year in annual columns.',
+  },
+  'enterprise-value-to-ebit-forward': {
+    title: 'Enterprise value to EBIT forward',
+    text: 'Enterprise value divided by the consensus EBIT estimate for the next twelve months, or for the next fiscal year in annual columns.',
+  },
+  'enterprise-value-to-revenue-forward': {
+    title: 'Enterprise value to revenue forward',
+    text: 'Enterprise value divided by the consensus revenue estimate for the next twelve months, or for the next fiscal year in annual columns.',
+  },
   'return-on-assets': {
     title: 'Return on assets',
     text: 'Net income as a percentage of average total assets, averaging the balance at the end of the period and a year earlier. Quarterly columns and Current use trailing twelve-month net income.',

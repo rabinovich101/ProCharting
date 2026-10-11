@@ -67,6 +67,10 @@ configMapGenerator:
       # SEC statements also need SEC_EDGAR_USER_AGENT (a contact email or URL); without it
       # the worker refreshes TradingView financials only.
       - SCANNER_FINANCIALS_WORKER_ENABLED=1
+      # The quote websocket and the Yahoo payout fallback; `0` switches either off. API pods
+      # read the state from financials_source_status.
+      - SCANNER_FINANCIALS_QUOTE_ENABLED=1
+      - SCANNER_FINANCIALS_YAHOO_ENABLED=1
       - SCANNER_LEADER_HEARTBEAT_INTERVAL_MS=5000
       - SCANNER_LEADER_HEARTBEAT_TIMEOUT_MS=3000
       # Keep active provider calls inside the graceful-shutdown deadline so

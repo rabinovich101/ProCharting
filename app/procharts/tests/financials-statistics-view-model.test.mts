@@ -8,7 +8,11 @@ import type {
   StatisticsTableModel,
 } from '../features/financials/types.ts';
 import type { FinancialsReady, FinancialsSectionState } from '../types/financials.ts';
-import { FIXTURE_NOW_MS, loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
+import {
+  FIXTURE_NOW_MS,
+  loadPrePhase4Fixture,
+  loadReadyFixture,
+} from './fixtures/financials/financials-fixtures.mts';
 
 const aaoi = loadReadyFixture('aaoi');
 
@@ -43,11 +47,20 @@ const texts = (row: StatisticsRow) => row.cells.map((cell) => legible(cell.text)
 const withSections = (
   response: FinancialsReady,
   sections: Partial<
-    Record<'statements' | 'tradingview' | 'prices', FinancialsSectionState | undefined>
+    Record<'statements' | 'tradingview' | 'prices' | 'quote', FinancialsSectionState | undefined>
   >,
 ): FinancialsReady => ({ ...response, sections: { ...response.sections, ...sections } });
 
-test('SEC Annual: 37 rows in six groups, gallery labels verbatim, columns then Current', () => {
+const FORWARD_ROW_IDS = [
+  'price-to-sales-forward',
+  'price-to-earnings-forward',
+  'price-to-book-forward',
+  'enterprise-value-to-ebitda-forward',
+  'enterprise-value-to-ebit-forward',
+  'enterprise-value-to-revenue-forward',
+];
+
+test('SEC Annual: 43 rows in six groups, gallery labels verbatim, columns then Current', () => {
   const table = buildTable(aaoi);
   assert.equal(table.source, 'sec');
   assert.equal(table.currency, 'USD');
@@ -56,17 +69,17 @@ test('SEC Annual: 37 rows in six groups, gallery labels verbatim, columns then C
     table.groups.map((group) => [group.label, group.rows.length]),
     [
       ['Key stats', 4],
-      ['Valuation ratios', 6],
+      ['Valuation ratios', 12],
       ['Profitability ratios', 7],
       ['Liquidity ratios', 4],
       ['Solvency ratios', 4],
       ['Per share metrics', 12],
     ],
   );
-  assert.equal(rowsOf(table).length, 37);
+  assert.equal(rowsOf(table).length, 43);
   assert.deepEqual(
     rowsOf(table)
-      .slice(0, 10)
+      .slice(0, 16)
       .map((row) => row.label),
     [
       'Total common shares outstanding',
@@ -79,6 +92,12 @@ test('SEC Annual: 37 rows in six groups, gallery labels verbatim, columns then C
       'Price to book ratio',
       'Enterprise value',
       'Enterprise value to EBITDA ratio',
+      'Price to sales forward',
+      'Price to earnings forward',
+      'Price to book forward',
+      'Enterprise value to EBITDA forward',
+      'Enterprise value to EBIT forward',
+      'Enterprise value to revenue forward',
     ],
   );
   // FY2014–FY2025, then Current.
@@ -125,16 +144,23 @@ test("head counts drop trailing zeros, as TradingView's do", () => {
   ]);
 });
 
-test('badges: Current-only TradingView rows on an SEC table; none elsewhere', () => {
+test('badges: Current-only TradingView rows and the forward rows on an SEC table; none elsewhere', () => {
   const table = buildTable(aaoi);
   for (const row of rowsOf(table)) {
     const expected = ['free-float', 'number-of-employees', 'number-of-shareholders'].includes(
       row.id,
     )
       ? 'tradingview-current'
-      : null;
+      : FORWARD_ROW_IDS.includes(row.id)
+        ? 'tradingview-forward'
+        : null;
     assert.equal(row.badge, expected, row.id);
   }
+  // A multi-class issuer's forward rows are TradingView's ratios too, never per-class.
+  assert.equal(
+    findRow(buildTable(loadReadyFixture('brk-b')), 'price-to-sales-forward').badge,
+    'tradingview-forward',
+  );
   // A multi-class issuer's weighted-share rows rest on TradingView's per-class figures.
   const brk = buildTable(loadReadyFixture('brk-b'));
   assert.equal(findRow(brk, 'price-to-earnings').badge, 'tradingview-per-class');
@@ -170,10 +196,17 @@ test('the chart: P/E then P/CF over the period columns only; P/S is the row befo
   assert.equal(findRow(table, 'price-to-book').isBeforeCharted, false);
 });
 
-test('Quarterly: 34 rows (Key stats keeps one), quarter labels, the same Current column', () => {
+test('Quarterly: 40 rows (Key stats keeps one), quarter labels, the same Current column', () => {
   const annual = buildTable(aaoi, 'annual');
   const quarterly = buildTable(aaoi, 'quarterly');
-  assert.equal(rowsOf(quarterly).length, 34);
+  assert.equal(rowsOf(quarterly).length, 40);
+  // Every forward row has a Quarterly column.
+  assert.deepEqual(
+    rowsOf(quarterly)
+      .map((row) => row.id)
+      .filter((id) => id.endsWith('-forward')),
+    FORWARD_ROW_IDS,
+  );
   assert.deepEqual(
     quarterly.groups[0].rows.map((row) => row.id),
     ['total-common-shares-outstanding'],
@@ -190,6 +223,33 @@ test('Quarterly: 34 rows (Key stats keeps one), quarter labels, the same Current
     findRow(quarterly, 'price-to-sales').cells.at(-1)?.text,
     findRow(annual, 'price-to-sales').cells.at(-1)?.text,
   );
+});
+
+test('the forward rows: only while the quote document is ready, and the table never waits for it', () => {
+  const counts = (response: FinancialsReady, isPolling = false) =>
+    (['annual', 'quarterly'] as const).map(
+      (period) => rowsOf(buildTable(response, period, { isPolling })).length,
+    );
+  assert.deepEqual(counts(aaoi), [43, 40]);
+  // A scanner older than Phase 4, or a body cached before its deploy: the Phase 3 table.
+  assert.deepEqual(counts(loadPrePhase4Fixture('aaoi')), [37, 34]);
+  // Pending while polling: the table renders at once, without the rows (no skeleton).
+  const pending = { ...withSections(aaoi, { quote: 'pending' }), quote: null };
+  assert.deepEqual(counts(pending, true), [37, 34]);
+  for (const state of ['unavailable', 'failed'] as const) {
+    assert.deepEqual(counts({ ...withSections(aaoi, { quote: state }), quote: null }), [37, 34]);
+  }
+  // A document the reader rejects is no document.
+  const malformed = structuredClone(aaoi);
+  assert.ok(malformed.quote);
+  (malformed.quote as { forward: unknown }).forward = null;
+  assert.deepEqual(counts(malformed), [37, 34]);
+  // A ready section reads ready whether or not the hook still polls another one.
+  assert.deepEqual(counts(aaoi, true), [43, 40]);
+  // The TradingView table (TSM) has none, quote or not.
+  const tsm = buildTable(loadReadyFixture('tsm'), 'annual', { isDepositaryReceipt: true });
+  assert.equal(loadReadyFixture('tsm').sections.quote, 'ready');
+  assert.ok(rowsOf(tsm).every((row) => !row.id.endsWith('-forward')));
 });
 
 test('a mode with no columns falls back to the one that has them', () => {

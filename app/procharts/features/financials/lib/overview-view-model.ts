@@ -6,8 +6,10 @@
  * Each card reads one source and reports its own state: `loading` while that source is still
  * being fetched and the hook polls (the section then shows its skeleton), `unavailable` with the
  * card's line, or `ready`. TradingView feeds Key facts, Ownership, Capital structure, Valuation
- * summary, Earnings and Dividend summary; statements feed the rest.
+ * summary, Earnings and Dividend summary; statements feed the rest. The quote document only adds
+ * the Earnings cards' Annual mode and report dates: no card waits for it.
  */
+import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
 import {
   buildUnavailableCard,
   TRADINGVIEW_UNAVAILABLE_COPY,
@@ -28,9 +30,11 @@ import {
   buildKeyFacts,
   buildOwnership,
   buildValuationSummary,
+  describeDividendNonPayer,
   isDividendNonPayer,
   type TradingViewCardContext,
 } from '@/features/financials/lib/overview/overview-tradingview';
+import { readQuoteDocument } from '@/features/financials/lib/quote-document';
 import { resolveOverviewPrice } from '@/features/financials/lib/statistics/price-closes';
 import {
   computeAnswerStatistics,
@@ -60,10 +64,7 @@ const buildDividendsSection = (
   if (isDividendNonPayer(document)) {
     return {
       status: 'ready',
-      model: {
-        kind: 'non-payer',
-        message: `${displaySymbol} has never paid a dividend and has not announced one.`,
-      },
+      model: { kind: 'non-payer', message: describeDividendNonPayer(displaySymbol, document) },
     };
   }
   return {
@@ -94,7 +95,11 @@ export const buildOverviewModel = ({
     statistics: computeAnswerStatistics(response, readiness, nowMs),
     isPolling,
   };
-  const earnings = buildEarningsCards(response, tradingViewContext);
+  const quote = readQuoteDocument(
+    response,
+    readSourceReadiness(response.sections.quote, isPolling),
+  );
+  const earnings = buildEarningsCards(response, tradingViewContext, quote);
   return {
     keyFacts: buildKeyFacts(response, tradingViewContext),
     ownership: buildOwnership(response, tradingViewContext),

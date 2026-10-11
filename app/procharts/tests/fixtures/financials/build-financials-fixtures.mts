@@ -15,6 +15,15 @@
  * - googl, brk-b: multi-class issuers; per-share figures come per class from TradingView.
  * - tsm: a 20-F ADR; SEC has no us-gaap statements, so its tables are TradingView's.
  * - aaoi-revision-1: AAOI as stored before content revision 2 (no supplementary rows).
+ * - aapl-yahoo-dividends: AAPL whose quote answer has no payout fields (`groups.dividends`
+ *   `absent`), so its payout history comes from Yahoo's document, as the scanner splices it.
+ *
+ * Every response carries the quote document (`sections.quote: 'ready'`): the ticker's answer in
+ * the quote websocket capture (tradingview-quote-frames.json, 2026-10-11), decoded with the
+ * scanner's frame codec, merged and settled as `TradingViewQuoteClient` does, and normalized with
+ * `normalizeTradingViewQuote`. A fixture ticker without an `ok` answer in the capture fails the
+ * build. `yahooDividends` is `null` and its section `unavailable`, except in aapl-yahoo-dividends,
+ * whose Yahoo document is yahoo-dividends-aapl.json's body through `normalizeYahooDividends`.
  *
  * `prices/<symbol>.json` (wire shape `FinancialsPrices`) holds Yahoo's public chart-API daily
  * closes (split-adjusted, not dividend-adjusted: the lake's basis), fetched 2026-10-10, at every
@@ -29,11 +38,19 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import type {
   SecStatementsDocument,
   TradingViewHistoryDocument,
+  TradingViewQuoteDocument,
+  YahooDividendsDocument,
 } from '../../../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeCompanyFacts } from '../../../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
 import { normalizeTradingViewHistory } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-history.ts';
+import { normalizeTradingViewQuote } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
+import { normalizeYahooDividends } from '../../../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
 import { FINANCIALS_HISTORY_COLUMNS } from '../../../../../packages/scanner-core/src/financials/tradingview-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
+import {
+  decodeQuoteFrames,
+  isQuoteHeartbeat,
+} from '../../../../../services/scanner/src/tradingview-quote-frames.ts';
 import type { FinancialsPrices, FinancialsReady } from '../../../types/financials.ts';
 
 const SOURCE_DIRECTORY = new URL(
@@ -66,6 +83,85 @@ const buildSecDocument = (name: string, multiClassIssuer: boolean): SecStatement
   const body = readCompanyFacts(name);
   const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer });
   if (!document) throw new Error(`sec-company-facts-${name}.json normalized to null`);
+  return document;
+};
+
+type QuoteValues = Record<string, unknown>;
+
+type CapturedQuoteAnswer = { kind: 'ok'; values: QuoteValues } | { kind: 'error'; message: string };
+
+/**
+ * Every ticker's answer in the quote capture. Each received message goes through the frame codec
+ * with the previous message's unfinished frame in front; a ticker's `qsd` `ok` values merge field
+ * by field until `quote_completed` settles it, and a `qsd` `error` settles it at once.
+ */
+const readQuoteAnswers = (): Map<string, CapturedQuoteAnswer> => {
+  const { timeline } = readSourceJson<{ timeline: { dir: 'in' | 'out'; text: string }[] }>(
+    'tradingview-quote-frames.json',
+  );
+  const merged = new Map<string, QuoteValues>();
+  const answers = new Map<string, CapturedQuoteAnswer>();
+  let rest = '';
+  for (const entry of timeline) {
+    if (entry.dir !== 'in') continue;
+    const decoded = decodeQuoteFrames(rest + entry.text);
+    rest = decoded.rest;
+    for (const payload of decoded.frames) {
+      if (isQuoteHeartbeat(payload)) continue;
+      const message = JSON.parse(payload) as { m?: unknown; p?: unknown };
+      const body: unknown = Array.isArray(message.p) ? message.p[1] : undefined;
+      if (message.m === 'quote_completed' && typeof body === 'string' && !answers.has(body)) {
+        answers.set(body, { kind: 'ok', values: merged.get(body) ?? Object.create(null) });
+      }
+      if (message.m !== 'qsd' || typeof body !== 'object' || body === null) continue;
+      const { n: ticker, s: status, errmsg, v } = body as Record<string, unknown>;
+      if (typeof ticker !== 'string' || answers.has(ticker)) continue;
+      if (status === 'error') {
+        answers.set(ticker, {
+          kind: 'error',
+          message: typeof errmsg === 'string' ? errmsg : 'error',
+        });
+      } else if (status === 'ok' && typeof v === 'object' && v !== null) {
+        const values: QuoteValues = merged.get(ticker) ?? Object.create(null);
+        for (const [field, value] of Object.entries(v)) values[field] = value;
+        merged.set(ticker, values);
+      }
+    }
+  }
+  if (rest !== '') throw new Error('tradingview-quote-frames.json ends inside a frame');
+  return answers;
+};
+
+const quoteAnswers = readQuoteAnswers();
+
+const readQuoteValues = (ticker: string): QuoteValues => {
+  const answer = quoteAnswers.get(ticker);
+  if (!answer) throw new Error(`${ticker} has no settled answer in tradingview-quote-frames.json`);
+  if (answer.kind === 'error') {
+    throw new Error(`${ticker} answered ${answer.message} in tradingview-quote-frames.json`);
+  }
+  return answer.values;
+};
+
+const buildQuoteDocument = (
+  ticker: string,
+  values: QuoteValues = readQuoteValues(ticker),
+): TradingViewQuoteDocument => {
+  const { document } = normalizeTradingViewQuote(ticker, values);
+  if (!document) throw new Error(`${ticker}'s quote answer normalized to null`);
+  return document;
+};
+
+/** `yahoo-dividends-<file>.json`'s body, with the capture instant as today. */
+const buildYahooDividendsDocument = (file: string, yahooSymbol: string): YahooDividendsDocument => {
+  const capture = readSourceJson<{ capturedAt: string; body: unknown }>(
+    `yahoo-dividends-${file}.json`,
+  );
+  const document = normalizeYahooDividends(capture.body, {
+    yahooSymbol,
+    todayMs: Date.parse(capture.capturedAt),
+  });
+  if (!document) throw new Error(`yahoo-dividends-${file}.json normalized to null`);
   return document;
 };
 
@@ -174,11 +270,19 @@ const buildCompanyResponse = (company: CompanyFixture): FinancialsReady => {
     cik: statements.cik,
     multiClassIssuer: company.multiClassIssuer,
     statementSource: 'sec',
-    sections: { statements: 'ready', tradingview: 'ready', prices: 'ready' },
+    sections: {
+      statements: 'ready',
+      tradingview: 'ready',
+      prices: 'ready',
+      quote: 'ready',
+      yahooDividends: 'unavailable',
+    },
     refreshing: false,
     statements,
     tradingview,
     prices: readPrices(company.file, listPricedEnds(statements, tradingview)),
+    quote: buildQuoteDocument(company.ticker),
+    yahooDividends: null,
   };
 };
 
@@ -223,11 +327,41 @@ attempt('tsm', () => {
     cik: String(tsmCompanyFacts.cik).padStart(10, '0'),
     multiClassIssuer: false,
     statementSource: 'tradingview',
-    sections: { statements: 'unavailable', tradingview: 'ready', prices: 'ready' },
+    sections: {
+      statements: 'unavailable',
+      tradingview: 'ready',
+      prices: 'ready',
+      quote: 'ready',
+      yahooDividends: 'unavailable',
+    },
     refreshing: false,
     statements: null,
     tradingview,
     prices: readPrices('tsm', listPricedEnds(null, tradingview)),
+    quote: buildQuoteDocument('NYSE:TSM'),
+    yahooDividends: null,
+  });
+});
+
+attempt('aapl-yahoo-dividends', () => {
+  const aapl = COMPANIES.find((company) => company.file === 'aapl');
+  if (!aapl) throw new Error('COMPANIES has no aapl');
+  const response = buildCompanyResponse(aapl);
+  // AAPL's answer without its payout fields, as TradingView would send it if it stopped
+  // publishing them: the scanner then splices Yahoo's payouts for this payer.
+  const values: QuoteValues = Object.assign(Object.create(null), readQuoteValues(aapl.ticker));
+  for (const field of Object.keys(values)) {
+    if (field.startsWith('dividend_')) delete values[field];
+  }
+  const quote = buildQuoteDocument(aapl.ticker, values);
+  if (quote.groups.dividends !== 'absent' || quote.dividends.length > 0) {
+    throw new Error(`${aapl.ticker} without its dividend fields still has payouts`);
+  }
+  writeResponse('aapl-yahoo-dividends', {
+    ...response,
+    sections: { ...response.sections, yahooDividends: 'ready' },
+    quote,
+    yahooDividends: buildYahooDividendsDocument('aapl', 'AAPL'),
   });
 });
 

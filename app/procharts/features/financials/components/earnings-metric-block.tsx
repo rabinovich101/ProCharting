@@ -1,0 +1,190 @@
+'use client';
+
+import { useState } from 'react';
+
+import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
+import { SeriesTooltipRow } from '@/features/financials/components/charts/chart-tooltip';
+import { GroupedBarChart } from '@/features/financials/components/charts/grouped-bar-chart';
+import {
+  PeriodMetricsTable,
+  PeriodMetricsTableSkeleton,
+} from '@/features/financials/components/period-metrics-table';
+import { PeriodToggle } from '@/features/financials/components/period-toggle';
+import { LARGE_FRAME } from '@/features/financials/lib/chart-frame';
+import {
+  EARNINGS_FORECAST_QUARTERS,
+  EARNINGS_REPORTED_QUARTERS,
+  listEarningsPeriods,
+  listEarningsRows,
+  resolveEarningsPeriod,
+  type EarningsBlockModel,
+  type EarningsColumnTooltip,
+  type EarningsMetric,
+  type EarningsMetricModel,
+} from '@/features/financials/lib/earnings-view-model';
+import type { FinancialsPeriodMode } from '@/features/financials/types';
+import { NO_VALUE } from '@/lib/financial-number-format';
+
+/** The loading table's period heads: the drawn frame's twelve, a full Quarterly window. */
+const LOADING_PERIOD_COUNT = EARNINGS_REPORTED_QUARTERS + EARNINGS_FORECAST_QUARTERS;
+
+interface EarningsTooltipRowsProps {
+  tooltip: EarningsColumnTooltip;
+  model: EarningsMetricModel;
+}
+
+/**
+ * The hovered column's rows (financials-earnings-dividends.html, interaction states): Date (no dot,
+ * only when a report date is known), Reported and Estimate with their series dots, then Surprise
+ * in the beat or miss colour with its percent in brackets. A missing figure prints — with no unit.
+ */
+export function EarningsTooltipRows({ tooltip, model }: EarningsTooltipRowsProps) {
+  const [reported, estimate] = model.series;
+  const { currency } = model;
+  return (
+    <>
+      {tooltip.dateText === null ? null : (
+        <SeriesTooltipRow label="Date" colorVar={null} text={tooltip.dateText} unit={null} />
+      )}
+      <SeriesTooltipRow
+        label={reported.label}
+        colorVar={reported.colorVar}
+        text={tooltip.reportedText ?? NO_VALUE}
+        unit={tooltip.reportedText === null ? null : currency}
+      />
+      <SeriesTooltipRow
+        label={estimate.label}
+        colorVar={estimate.colorVar}
+        text={tooltip.estimateText ?? NO_VALUE}
+        unit={tooltip.estimateText === null ? null : currency}
+      />
+      {tooltip.surprise === null ? null : (
+        <SeriesTooltipRow
+          label="Surprise"
+          colorVar={null}
+          text={tooltip.surprise.text}
+          unit={currency}
+          shareText={tooltip.surprise.percentText}
+          tone={tooltip.surprise.tone}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * A block whose figures have not arrived (tv-21): the chart's five full-width grid rules with no
+ * pagers, axes or marks, the real legend, and the table frame with its real row labels.
+ */
+export function EarningsMetricLoading({ metric }: { metric: EarningsMetric }) {
+  const rows = listEarningsRows(metric);
+  return (
+    <>
+      <div className="fin-metric-chart">
+        <svg
+          className="fin-chart is-large is-loading"
+          height={LARGE_FRAME.height}
+          aria-hidden="true"
+        >
+          {LARGE_FRAME.gridRows.map((row) => (
+            <line key={row} className="fin-grid" x1="0" x2="100%" y1={row} y2={row} />
+          ))}
+        </svg>
+        <ChartLegend
+          items={rows.flatMap((row) =>
+            row.colorVar === null ? [] : [{ id: row.id, label: row.label, colorVar: row.colorVar }],
+          )}
+        />
+      </div>
+      <PeriodMetricsTableSkeleton rowLabels={rows} columnCount={LOADING_PERIOD_COUNT} />
+    </>
+  );
+}
+
+interface EarningsMetricContentProps {
+  title: string;
+  model: EarningsMetricModel;
+  chartPage: number;
+  onPageChange: (pageFromNewest: number) => void;
+}
+
+/** The paged reported-and-estimate chart under the forecast hatch, then its table. */
+function EarningsMetricContent({
+  title,
+  model,
+  chartPage,
+  onPageChange,
+}: EarningsMetricContentProps) {
+  return (
+    <>
+      <div className="fin-metric-chart">
+        <GroupedBarChart
+          title={`${title}, ${model.mode}, reported and estimate`}
+          columns={model.columns}
+          series={model.series}
+          currency={model.currency}
+          pageFromNewest={chartPage}
+          onPageChange={onPageChange}
+          forecastFromIndex={model.forecastFromIndex}
+          renderTooltip={(columnIndex) => {
+            const tooltip = model.tooltips[columnIndex];
+            return tooltip ? <EarningsTooltipRows tooltip={tooltip} model={model} /> : null;
+          }}
+        />
+      </div>
+      <PeriodMetricsTable table={model.table} resetKey={`${model.mode}|${model.columns.length}`} />
+    </>
+  );
+}
+
+/**
+ * One metric of the Earnings tab: its title and Annual | Quarterly segment, then the chart and the
+ * table of the mode shown. The block keeps its own mode and page (the tab opens on Annual); a mode
+ * that cannot be shown is disabled and the block shows the other. A mode still loading stays
+ * selectable and draws the loading shape. With neither mode, the title keeps one muted line.
+ */
+export function EarningsMetricBlock({ block }: { block: EarningsBlockModel }) {
+  const [selectedPeriod, setSelectedPeriod] = useState<FinancialsPeriodMode>('annual');
+  const [chartPage, setChartPage] = useState(0);
+  const periods = listEarningsPeriods(block);
+  const mode = resolveEarningsPeriod(selectedPeriod, block);
+
+  // Any change of the mode shown, chosen or resolved (Annual arriving or giving way), returns the
+  // chart to its newest page; the table's reset key does the same for its scroll.
+  const [pagedMode, setPagedMode] = useState(mode);
+  if (pagedMode !== mode) {
+    setPagedMode(mode);
+    setChartPage(0);
+  }
+
+  if (periods.length === 0) {
+    return (
+      <div className="fin-metric-block">
+        <div className="fin-tab-head">
+          <h2 className="fin-h3">{block.title}</h2>
+        </div>
+        <p className="fin-unavailable">{block.unavailableMessage}</p>
+      </div>
+    );
+  }
+
+  const state = block[mode];
+  return (
+    <div className="fin-metric-block" aria-busy={state.status === 'loading' ? true : undefined}>
+      <div className="fin-tab-head">
+        <h2 className="fin-h3">{block.title}</h2>
+        <PeriodToggle value={mode} availablePeriods={periods} onPeriodChange={setSelectedPeriod} />
+      </div>
+      {state.status === 'ready' ? (
+        <EarningsMetricContent
+          title={block.title}
+          model={state.model}
+          chartPage={chartPage}
+          onPageChange={setChartPage}
+        />
+      ) : state.status === 'loading' ? (
+        <EarningsMetricLoading metric={block.metric} />
+      ) : null}
+    </div>
+  );
+}

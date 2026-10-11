@@ -4313,3 +4313,150 @@ Branch `ci/app-image-build-worker`, rebased on `49f52e07`.
 - **Not proven locally:** the image's runtime checks (uid 1000, contract mode 0444), the build under
   `--network=none`, and the memory on VM 104. The PR's own app-image job runs all of them on the
   worker-built image.
+
+# Financials Phase 4: Earnings and Dividends tabs (2026-10-11)
+
+The Earnings and Dividends tabs, the TradingView quote-websocket adapter in the scanner's financials
+worker, the Yahoo payout-history fallback, the Overview Earnings Annual toggle with a Date on every
+quarter, and the six Statistics forward rows. Design: `design/DESIGN.md` § Financials view (#613).
+Data: Phase 1 (#614). Shell: Phase 2 (#615). Overview and Statistics: Phase 3 (#616). Follow-ups:
+#617, #618, #619, #620, #621.
+
+Branch `claude/financials-phase4`, from `d89f965f`. #619 (NVDA) merged before this branch, so
+`SEC_STATEMENTS_CONTENT_REVISION` is 3 and any SEC change here takes 4.
+
+Production check before starting (read-only psql and container logs, 2026-10-11 09:30 UTC):
+- `financials_worker_heartbeat` `idle`, 9 s old. Recent `financials_runs` all `succeeded` (last
+  05:52 UTC); no queued requests; no symbol failing.
+- `financials_documents`: 503 TradingView ready; 216 SEC ready and 90 empty.
+- SEC content revision of ready documents: 212 at 1, 4 at 2, none at 3. The scanner runs `8a4cd307`
+  (#619, revision 3), so ready documents move to 3 at their next refresh.
+- Only 4 of 503 TradingView documents carry the Phase 3 scalars: the ones viewed since the Phase 3
+  deploy. A prewarmed document is never refreshed until someone views it (the viewed-stale trigger
+  needs a view in the last 7 days; prewarm raises only symbols with no document). 9 symbols were
+  viewed in the last 7 days.
+- No `/api/financials` errors in `procharts-app-green` (`ebbaea2d`, #620) or `-blue`; no prices-read
+  timeouts (57014) or failures in the scanner log (up 3 h).
+
+Understand (eight agents; two probed the providers):
+- TradingView's quote websocket is the only source of annual EPS and revenue actuals and estimates
+  with forward years (`earnings_fy_h`, `revenues_fy_h`), per-period report dates
+  (`earnings_release_date_fq_h` with `earnings_fiscal_period_fq_h`, 8 deep, and the `_fy_h` pair), and
+  the payout history (`dividend_ex_date_h`, `dividend_record_date_h`, `dividend_payment_date_h`,
+  `dividend_amount_h`, `dividend_type_h`, about 7 years anonymously). `america/scan` returns null for
+  all of them.
+- All 48 AAOI Earnings cells and all 9 AAPL payout rows in the gallery reproduce from those fields.
+  Surprise % is (actual − estimate) / |estimate| on unrounded values.
+- Node 22's built-in WebSocket sends the `Origin` header, so the scanner needs no `ws` dependency.
+- Yahoo's chart API with `period1`/`period2` and `interval=1d` is complete (KO 259 dividends); bodies
+  from 1900 are 0.67–1.34 MB, from 2019 about 45 KB gzip. Yahoo divides O's pre-2021 amounts by 1.032
+  and TSM's are 1.24–1.33× TradingView's.
+- The Dividends tab's DPS and yield match the gallery from SEC `dividends-per-share-declared` and the
+  lake close at the fiscal year end; payout matches on the Statistics engine's unrounded diluted EPS.
+- The Statistics forward rows are TradingView's next-twelve-months ratios; their history needs
+  per-period consensus estimates.
+- Scanner traps: `selectFinancialsDocuments` files every non-SEC row as the TradingView document; the
+  TradingView pause stops the whole worker; any failed part counts an attempt for the whole symbol;
+  CI never runs 044's SQL test.
+
+Data architecture (judge panel: four proposals by lens — minimal, failure isolation, cost, contract —
+three read-only judges, one synthesis; recorded in `docs/architecture/financials.md`):
+- Two symbol-keyed document sources, `tradingview-quote` (the websocket answer: annual EPS and
+  revenue with forecast years, report dates, the next-report codes, TradingView's forward-ratio
+  arrays and NTM estimates, payout history) and `yahoo-dividends` (ex-date and amount). Migration
+  045 widens the source check and adds `financials_source_status` (one row per source, written with
+  every heartbeat), `financials_source_failures` (per-symbol backoff, 30 min to 24 h) and three
+  run counters. No schema bump, no SEC change, no new scan column.
+- Isolation: no quote or Yahoo outcome enters the shared claim's attempts; each step is wrapped
+  whole; the quote step never sets the scan pause and skips a pass whose scan failed; a degraded
+  answer never replaces a ready document; without 045 the worker and endpoint behave as today.
+- Pacing: one socket per pass, 30 s between opens (a wait, never a skip), 9 symbols per add, 60
+  sessions and 600 symbols per rolling hour, circuit 5 min (timeout) or 30 min (refused) doubling to
+  6 h, a 6 h protocol pause on a canary verdict; the pause and counters survive a restart.
+- Yahoo only for a payer whose quote document has no payouts (or a frozen table while the quote is
+  paused), never for a depositary receipt, 60 requests an hour, an 8-year `interval=1d` window.
+- Wire: `sections.quote` / `sections.yahooDividends` on 200 ready answers only; `pending` only
+  while `refreshing` is true, so an old app never caches a pending answer as fresh; the route does
+  not envelope-check the new documents.
+- No prewarm clause: a prewarmed scan document is over 24 h old, so its first view fetches
+  everything in one pass. Viewed symbols refresh daily; the earnings trigger refreshes report day.
+- The forward rows read TradingView's own `*_fwd_fy_h` / `*_fwd_fq_h` arrays (66 of 66 AAOI annual
+  and 11 of 11 quarterly gallery cells); Current re-prices them at the settled close.
+
+Pre-merge checks on TradingView's rendered pages (2026-10-11):
+- AAPL Statistics: Price to book forward Quarterly 7.63 and Current 9.15 (Annual 2025 35.79), the
+  decision's defaults.
+- Next report date: "≈ " only for an unconfirmed date (AAOI "≈ Nov 5, 2026", PGR "≈ Tomorrow");
+  confirmed dates carry a sun (before the open: KO, JPM) or moon (after the close: MSFT) glyph, none
+  without a time (TSM); under 7 days the text is relative and red (JPM "In 2 days", TSM "In 4 days",
+  HDB "In 6 days"; FITB at about 8 days and GE at 9 print the date).
+
+## Checklist — orchestrator
+
+- [x] Production check (above).
+- [x] Understand workflow: eight agents (two provider probes, scanner, app plumbing, UI and gallery,
+  Overview and Statistics, dividend data, tests and infra).
+- [x] Design workflow: four architects, a forward-estimate probe, a UI planner, three read-only
+  judges, a synthesis.
+- [x] Pre-merge data checks on TradingView's pages (above).
+- [x] Wave 0 contracts committed (`4b2b4cb1`).
+- [x] Design-first gallery and DESIGN.md committed (`39fcf0fa`).
+- [x] Wave 1 (scanner adapter, worker, storage, endpoint, app plumbing, fixtures) committed (`e352d223`): scanner 830/830 against Postgres, 044/045 SQL tests run; prewarm claims skip the quote and Yahoo steps (T-R18).
+- [x] Wave 2 (primitives, Earnings, Dividends, Overview and Statistics; serial e2e) committed: tsc clean, `test:financials-view` 328/328, `test:financials-route` 33/33, e2e financials 17/17, statistics 15/15, overview 17/17, earnings 7/7, dividends 7/7.
+- [ ] Adversarial review workflow (read-only reviewers, skeptic verification), fixes.
+- [ ] Parity workflow: Playwright and Selenium against the gallery, both themes, every specimen.
+- [ ] Docs: `financials.md`, `ARCHITECTURE.md`, `scanner-engine.md`, `deploy-and-infra.md`,
+  `observability.md`, the data-quality runbook, `services/scanner/README.md`, the
+  verify-procharting feature map.
+- [ ] verify-procharting proof; one full app `npm test`; `EXPLAIN ANALYZE` on production for the
+  widened documents read.
+- [ ] Commit, push, PR. The merge is the user's.
+
+## Checklist — contracts agent (wave 0)
+
+- [x] Document types, field list, per-source rules and client interfaces, migration 045 (guard text
+  verified in a throwaway Postgres 15), wire types, readers, formats, stubs, dispatch, markers,
+  test placeholders, e2e helpers.
+
+## Checklist — gallery agent G (design-first)
+
+- [x] Every Phase 4 state drawn in both themes; DESIGN.md prose; recipes in `preview.css`.
+
+## Checklist — S1 (adapter, clients, normalizers, captures)
+
+- [ ] Frame codec, `TradingViewQuoteClient`, `YahooDividendsClient`, the two normalizers,
+  `toYahooSymbols`; one websocket capture and three Yahoo captures; client and normalizer tests.
+
+## Checklist — S2 (worker steps, storage, endpoint, migration test, audit)
+
+- [ ] Steps, schema probe, status and failure tables, viewed-stale quote trigger, endpoint sections,
+  045 SQL test wired with 044's, the data-quality audit, env vars in compose and k8s.
+
+## Checklist — P (app plumbing and fixtures)
+
+- [ ] Route optional sections and settled rule, the capped poll clauses, fixtures rebuilt with the
+  quote document, a Yahoo-only variant, verbatim Phase 3 route copies for the skew tests.
+
+## Checklist — S3 (scanner integration)
+
+- [ ] Real clients wired, restore and budget seed, Postgres suites run, a no-network end-to-end.
+
+## Checklist — C, E, D, O (UI) and the integration stage
+
+- [ ] C: forecast zone, paged bar-line chart, metrics table, key facts, pager.
+- [ ] E: Earnings tab. D: Dividends tab and the shared dividend history. O: Overview Annual and
+  the Statistics forward rows.
+- [ ] Integration: tsc, unit suites, the five financials e2e specs one at a time.
+
+Open when work stopped (usage limit, 2026-10-11):
+- Earnings tab y-axis ticks differ from TradingView: AAOI Annual EPS 10.80/7.20/3.60/0/−3.60
+  against 12/8/4/0/−4, Annual revenue 1.30 B steps against 1.50 B, Quarterly EPS 0.34 against 0.35;
+  Quarterly revenue 160 M matches. `roundStepUp` (`lib/scale.ts`) fits Statements; the Earnings rule
+  is not fitted yet. AAPL/NVDA/KO tables were read from TradingView's pages, their axes not yet.
+- The Overview Annual revenue card axis (270 M steps against the gallery's 300 M), same rule.
+- 2023 revenue Surprise prints −9.70 M from unrounded inputs (gallery −9.69 M).
+- Remaining: adversarial review workflow, Playwright and Selenium parity in both themes, docs
+  (`financials.md`, `ARCHITECTURE.md`, `scanner-engine.md`, `deploy-and-infra.md`,
+  `observability.md`, the data-quality runbook, `services/scanner/README.md`, the verify-procharting
+  map), verify-procharting proof, one full app `npm test`, PR.
+- Production `EXPLAIN ANALYZE` of the widened documents read (AAPL): 3.96 ms, primary-key bitmap scans.

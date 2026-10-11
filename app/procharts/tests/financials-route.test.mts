@@ -8,6 +8,12 @@ import type {
   SecStatementsDocument,
   TradingViewHistoryDocument,
 } from '../types/financials.ts';
+import {
+  COMPANY_FIXTURE_NAMES,
+  loadReadyFixture,
+  stripPhase4Fields,
+} from './fixtures/financials/financials-fixtures.mts';
+import * as phase3Route from './fixtures/financials/phase3-route-contract.mts';
 
 // `redis` is imported at module scope by the cache and the admission store. Every handler here
 // gets an in-memory admission store and a Map-backed cache, so the real client is never built.
@@ -622,6 +628,231 @@ test('prices failed, unavailable or absent is settled and cached', async () => {
       await response.arrayBuffer();
     }
     assert.deepEqual(scanner.calls, ['AAOI'], String(prices));
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Phase 4: the quote and Yahoo sections
+// ---------------------------------------------------------------------------------------------
+
+/** Every committed ready body: each carries `sections.quote`, `quote` and `yahooDividends`. */
+const PHASE_4_FIXTURE_NAMES = [...COMPANY_FIXTURE_NAMES, 'aapl-yahoo-dividends'] as const;
+
+/** The chart key the app asks with: `BRK.B` is charted as `STOCK:BRK-B`. */
+const toChartKey = (symbol: string) => `STOCK:${symbol.replace('.', '-')}`;
+
+const PHASE_4_SECTIONS = ['quote', 'yahooDividends'] as const;
+
+/** `fixture` with one Phase 4 section set to `state` and its document to `document`. */
+const withPhase4Section = (
+  fixture: FinancialsReady,
+  section: (typeof PHASE_4_SECTIONS)[number],
+  state: unknown,
+  document: unknown,
+): FinancialsReady =>
+  ({
+    ...fixture,
+    sections: { ...fixture.sections, [section]: state },
+    [section]: document,
+  }) as FinancialsReady;
+
+/** `fixture` as a scanner that does not send that section. */
+const withoutPhase4Section = (
+  fixture: FinancialsReady,
+  section: (typeof PHASE_4_SECTIONS)[number],
+): FinancialsReady => {
+  const sections = { ...fixture.sections };
+  const body: FinancialsReady = { ...fixture, sections };
+  delete sections[section];
+  delete body[section];
+  return body;
+};
+
+test('T-A1: a Phase 4 answer is passed through byte for byte and served fresh', async () => {
+  for (const name of PHASE_4_FIXTURE_NAMES) {
+    const fixture = loadReadyFixture(name);
+    const { handler, scanner, shared } = createHarness(() => scannerJson(fixture));
+    const token = signIn();
+
+    const first = await requestFinancials(handler, toChartKey(fixture.symbol), token);
+    assert.equal(first.status, 200, name);
+    assert.equal(await first.text(), scannerText(fixture), name);
+    const cached = await requestFinancials(handler, toChartKey(fixture.symbol), token);
+    assert.equal(await cached.text(), scannerText(fixture), name);
+    assert.deepEqual(scanner.calls, [fixture.symbol], name);
+    assert.equal(shared.store.size, 1, name);
+  }
+});
+
+test("T-A2: an older scanner's ready answer and every 202 pass without the Phase 4 sections", async () => {
+  const older = stripPhase4Fields(loadReadyFixture('aapl'));
+  const { handler, scanner } = createHarness(() => scannerJson(older));
+  const token = signIn();
+  for (let request = 0; request < 2; request += 1) {
+    const response = await requestFinancials(handler, 'STOCK:AAPL', token);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), scannerText(older));
+  }
+  assert.deepEqual(scanner.calls, ['AAPL']);
+
+  // A Phase 4 scanner's 202 keeps `{statements, tradingview}`; a valid new state would pass too.
+  for (const body of [
+    pendingAnswer('AAPL'),
+    {
+      ...pendingAnswer('AAPL'),
+      sections: { statements: 'pending', tradingview: 'pending', quote: 'pending' },
+    },
+  ]) {
+    const pending = createHarness(() => scannerJson(body, 202, { 'retry-after': '2' }));
+    const response = await requestFinancials(pending.handler, 'STOCK:AAPL', signIn());
+    assert.equal(response.status, 202);
+    assert.equal(await response.text(), scannerText(body));
+    assert.equal(pending.shared.store.size, 0);
+  }
+});
+
+test('T-A3: a quote or Yahoo state outside the four breaks the contract: 502', async () => {
+  const fixture = loadReadyFixture('aapl');
+  for (const section of PHASE_4_SECTIONS) {
+    for (const state of ['loading', null, 1, 'READY']) {
+      const { handler, shared } = createHarness(() =>
+        scannerJson(withPhase4Section(fixture, section, state, null)),
+      );
+      const response = await requestFinancials(handler, 'STOCK:AAPL', signIn());
+      assert.equal(response.status, 502, `${section} ${String(state)}`);
+      assert.equal(shared.store.size, 0);
+    }
+    // A 202 goes through the same section check.
+    const pending = {
+      ...pendingAnswer('AAPL'),
+      sections: { statements: 'pending', tradingview: 'pending', [section]: 'loading' },
+    };
+    const { handler, shared } = createHarness(() => scannerJson(pending, 202));
+    const response = await requestFinancials(handler, 'STOCK:AAPL', signIn());
+    assert.equal(response.status, 502, `202 ${section}`);
+    assert.equal(shared.store.size, 0);
+  }
+});
+
+test('T-A4: a malformed quote or Yahoo document is passed through: the view model rejects it', async () => {
+  const fixture = loadReadyFixture('aapl-yahoo-dividends');
+  const { quote, yahooDividends } = fixture;
+  const cases: [name: string, quote: unknown, yahooDividends: unknown][] = [
+    ['a quote from another source', { ...quote, source: 'tradingview' }, yahooDividends],
+    ['a quote of another schema version', { ...quote, schemaVersion: 2 }, yahooDividends],
+    ['a quote as text', 'no document', yahooDividends],
+    [
+      'a quote without its arrays',
+      { source: 'tradingview-quote', schemaVersion: 1 },
+      yahooDividends,
+    ],
+    ['Yahoo payouts as an object', quote, { ...yahooDividends, payouts: {} }],
+    ['a Yahoo document as an array', quote, [1, 2, 3]],
+  ];
+  for (const [name, quoteDocument, yahooDocument] of cases) {
+    const body = { ...fixture, quote: quoteDocument, yahooDividends: yahooDocument };
+    const { handler, scanner } = createHarness(() => scannerJson(body));
+    const token = signIn();
+    const response = await requestFinancials(handler, 'STOCK:AAPL', token);
+    assert.equal(response.status, 200, name);
+    assert.equal(await response.text(), scannerText(body), name);
+    // Its sections are settled, so it is cached like any other answer.
+    await (await requestFinancials(handler, 'STOCK:AAPL', token)).arrayBuffer();
+    assert.deepEqual(scanner.calls, ['AAPL'], name);
+  }
+});
+
+test('T-A5: a quote or Yahoo section pending is not settled: the next request reaches the scanner', async () => {
+  const settled = loadReadyFixture('aapl-yahoo-dividends');
+  for (const section of PHASE_4_SECTIONS) {
+    // The scanner sends `pending` only with `refreshing: true`; `false` pins the route's clause.
+    for (const refreshing of [true, false]) {
+      let done = false;
+      const { handler, scanner } = createHarness(() =>
+        scannerJson(
+          done
+            ? settled
+            : { ...withPhase4Section(settled, section, 'pending', null), refreshing },
+        ),
+      );
+      const token = signIn();
+      const label = `${section} refreshing ${refreshing}`;
+
+      const partial = (await (
+        await requestFinancials(handler, 'STOCK:AAPL', token)
+      ).json()) as FinancialsReady;
+      assert.equal(partial.sections[section], 'pending', label);
+
+      done = true;
+      const complete = (await (
+        await requestFinancials(handler, 'STOCK:AAPL', token)
+      ).json()) as FinancialsReady;
+      assert.deepEqual(complete[section], settled[section], label);
+      assert.deepEqual(scanner.calls, ['AAPL', 'AAPL'], label);
+
+      // Now settled: the third request is a cache hit.
+      await (await requestFinancials(handler, 'STOCK:AAPL', token)).arrayBuffer();
+      assert.deepEqual(scanner.calls, ['AAPL', 'AAPL'], label);
+    }
+  }
+});
+
+test('T-A6: a quote or Yahoo section failed, unavailable or absent is settled and cached', async () => {
+  const fixture = loadReadyFixture('aapl');
+  for (const section of PHASE_4_SECTIONS) {
+    for (const state of ['failed', 'unavailable', undefined] as const) {
+      const body =
+        state === undefined
+          ? withoutPhase4Section(fixture, section)
+          : withPhase4Section(fixture, section, state, null);
+      const { handler, scanner } = createHarness(() => scannerJson(body));
+      const token = signIn();
+      for (let request = 0; request < 2; request += 1) {
+        const response = await requestFinancials(handler, 'STOCK:AAPL', token);
+        assert.equal(response.status, 200, `${section} ${String(state)}`);
+        await response.arrayBuffer();
+      }
+      assert.deepEqual(scanner.calls, ['AAPL'], `${section} ${String(state)}`);
+    }
+  }
+});
+
+test('T-A9: the route as released before Phase 4 takes Phase 4 bodies and never settles a pending one', () => {
+  for (const name of PHASE_4_FIXTURE_NAMES) {
+    // As the old route sees it: parsed from the scanner's text.
+    const body: unknown = JSON.parse(scannerText(loadReadyFixture(name)));
+    assert.equal(phase3Route.isReadyResponse(body), true, name);
+    assert.equal(phase3Route.isSettledResponse(body as FinancialsReady), true, name);
+  }
+  const aapl = loadReadyFixture('aapl-yahoo-dividends');
+  assert.equal(phase3Route.isDocumentOrNull(aapl.quote, 'tradingview-quote'), true);
+  assert.equal(phase3Route.isDocumentOrNull(aapl.yahooDividends, 'yahoo-dividends'), true);
+  assert.equal(phase3Route.isPendingResponse(JSON.parse(scannerText(pendingAnswer('AAPL')))), true);
+
+  for (const section of PHASE_4_SECTIONS) {
+    // The old rule never reads the new section; `pending` comes only with `refreshing: true`, so
+    // an old app still stores the answer unsettled and never serves it fresh.
+    const pending = { ...withPhase4Section(aapl, section, 'pending', null), refreshing: true };
+    assert.equal(phase3Route.isSections(pending.sections), true, section);
+    assert.equal(phase3Route.isReadyResponse(JSON.parse(scannerText(pending))), true, section);
+    assert.equal(phase3Route.isSettledResponse(pending), false, section);
+    // Without `refreshing` the old rule would cache it fresh: the scanner's invariant is the guard.
+    assert.equal(phase3Route.isSettledResponse({ ...pending, refreshing: false }), true, section);
+  }
+});
+
+test('T-A10: a body without the Phase 4 keys (older scanner, or cached before the deploy) is a settled 200', async () => {
+  for (const name of COMPANY_FIXTURE_NAMES) {
+    const older = stripPhase4Fields(loadReadyFixture(name));
+    assert.equal('quote' in older.sections || 'quote' in older, false, name);
+    const { handler, scanner } = createHarness(() => scannerJson(older));
+    const token = signIn();
+    for (let request = 0; request < 2; request += 1) {
+      const response = await requestFinancials(handler, toChartKey(older.symbol), token);
+      assert.equal(response.status, 200, name);
+      assert.equal(await response.text(), scannerText(older), name);
+    }
+    assert.deepEqual(scanner.calls, [older.symbol], name);
   }
 });
 

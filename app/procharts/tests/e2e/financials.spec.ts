@@ -155,9 +155,9 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Total assets')).toBeVisible();
     await expect(columnHeaders.filter({ hasText: 'TTM' })).toHaveCount(0);
 
-    // A tab that is not built yet says so.
-    await sectionTabs(page).filter({ hasText: 'Dividends' }).click();
-    await expect(financialsView(page)).toContainText('Dividends is not available yet.');
+    // A tab that is not built yet says so. At this width Segments is still a pill.
+    await sectionTabs(page).filter({ hasText: 'Segments' }).click();
+    await expect(financialsView(page)).toContainText('Segments is not available yet.');
   });
 
   test('the statements scroll inside the view under a pinned header row', async ({ page }) => {

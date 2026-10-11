@@ -10,6 +10,7 @@ import {
   round4,
   sumWindow,
 } from '../features/financials/lib/statistics/period-math.ts';
+import type { ForwardRatioInputs } from '../features/financials/lib/statistics/forward-ratios.ts';
 import { buildStatisticsGuards } from '../features/financials/lib/statistics/statistics-guards.ts';
 import {
   STATISTICS_ROW_SPECS,
@@ -381,4 +382,52 @@ test('every cell of every fixture is a finite number or null', () => {
       }
     }
   }
+});
+
+test('the forward rows copy context.forward: each column its own value, Current its own', () => {
+  const inputs = buildSecStatisticsInputs(aaoi);
+  assert.ok(inputs);
+  const forwardIds = STATISTICS_ROW_SPECS.filter((spec) => spec.isForwardRatio).map(
+    (spec) => spec.id,
+  );
+  assert.equal(forwardIds.length, 6);
+  // Distinct markers: the column's index, offset per mode, and one Current value.
+  const forward = Object.fromEntries(
+    (['annual', 'quarterly'] as const).map((mode, offset) => [
+      mode,
+      Object.fromEntries(
+        forwardIds.map((id) => [
+          id,
+          inputs.periods[mode].map((_period, index) => 1000 * (offset + 1) + index),
+        ]),
+      ),
+    ]),
+  );
+  const context = {
+    closes: buildPeriodCloseIndex(aaoi.prices),
+    price: resolveLakePrice(aaoi.prices, FIXTURE_NOW_MS),
+    guards: buildStatisticsGuards(aaoi, inputs),
+    tradingview: aaoi.tradingview,
+  };
+  const values = computeStatistics(inputs, {
+    ...context,
+    forward: {
+      annual: forward.annual,
+      quarterly: forward.quarterly,
+      current: Object.fromEntries(forwardIds.map((id) => [id, 7])),
+    } as ForwardRatioInputs,
+  });
+  for (const id of forwardIds) {
+    assert.deepEqual(values.annual[id], forward.annual[id], id);
+    assert.deepEqual(values.quarterly[id], forward.quarterly[id], id);
+    // Current is computed on the latest quarter's frame, yet reads Current's value.
+    assert.equal(values.current[id], 7, id);
+  }
+  // No forward inputs: every forward cell is null, and nothing else moves.
+  const without = computeStatistics(inputs, context);
+  for (const id of forwardIds) {
+    assert.ok([...without.annual[id], ...without.quarterly[id]].every((cell) => cell === null));
+    assert.equal(without.current[id], null);
+  }
+  assert.deepEqual(without.annual['price-to-sales'], values.annual['price-to-sales']);
 });

@@ -67,13 +67,16 @@ export interface FinancialsPollContext {
 export const hasPendingSection = (response: FinancialsReady): boolean =>
   response.sections.statements === 'pending' ||
   response.sections.tradingview === 'pending' ||
-  response.sections.prices === 'pending';
+  response.sections.prices === 'pending' ||
+  response.sections.quote === 'pending' ||
+  response.sections.yahooDividends === 'pending';
 
 /**
  * Whether a ready answer asks again. The Statements wait polls as long as it lasts, as in Phase 2.
- * Every other reason (TradingView or prices pending, a refresh under way) polls after at most
- * `READY_POLL_LIMIT` ready answers: a TradingView request that fails as a whole hands the claim
- * back without counting an attempt, so its section can stay pending indefinitely.
+ * Every other reason (TradingView, prices, the quote or Yahoo pending, a refresh under way) polls
+ * after at most `READY_POLL_LIMIT` ready answers, one count shared by all of them: a TradingView
+ * request that fails as a whole hands the claim back without counting an attempt, so its section
+ * can stay pending indefinitely.
  */
 export const shouldPollReadyAnswer = (
   response: FinancialsReady,
@@ -84,6 +87,8 @@ export const shouldPollReadyAnswer = (
     (context.readyAnswers < READY_POLL_LIMIT &&
       (response.sections.tradingview === 'pending' ||
         response.sections.prices === 'pending' ||
+        response.sections.quote === 'pending' ||
+        response.sections.yahooDividends === 'pending' ||
         response.refreshing)));
 
 /**

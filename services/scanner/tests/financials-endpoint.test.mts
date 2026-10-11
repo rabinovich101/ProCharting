@@ -13,6 +13,7 @@ import {
   type FinancialsPricesReading,
   type FinancialsReading,
 } from '../src/financials-endpoint.ts';
+import type { FinancialsSourceReading } from '../src/financials-sources-db.ts';
 
 /**
  * The decisions `GET /financials` makes from what it read. The Postgres suite
@@ -63,6 +64,13 @@ const storedDocument = (
   stale: false,
   hasAnnualHistory: documentText !== null,
   periodEnds: null,
+  contentRevision: null,
+  quoteDividendsGroup: null,
+  quoteNewestExDate: null,
+  scanPaysDividends: false,
+  scanHasQuarterlyEstimates: false,
+  scanRecentExDateMs: null,
+  scanLatestReleaseAtMs: null,
   ...overrides,
 });
 
@@ -82,8 +90,12 @@ const reading = (overrides: Partial<FinancialsReading> = {}): FinancialsReading 
   documents: {
     secStatements: storedDocument(SEC_TEXT),
     tradingview: storedDocument(TRADINGVIEW_TEXT),
+    quote: null,
+    yahooDividends: null,
   },
   heartbeat: heartbeat('idle'),
+  // Migration 045 not applied: the quote and Yahoo sections read `unavailable`.
+  sources: null,
   ...overrides,
 });
 
@@ -95,7 +107,8 @@ test('a ready answer carries the stored documents as they were stored', () => {
   // The text is spliced, not re-serialized: the stored spacing survives.
   assert.ok(
     plan.answer.body.endsWith(
-      `"statements":${SEC_TEXT},"tradingview":${TRADINGVIEW_TEXT},"prices":null}`,
+      `"statements":${SEC_TEXT},"tradingview":${TRADINGVIEW_TEXT},"prices":null,` +
+        '"quote":null,"yahooDividends":null}',
     ),
   );
   assert.deepEqual(Object.keys(JSON.parse(plan.answer.body)), [
@@ -111,12 +124,16 @@ test('a ready answer carries the stored documents as they were stored', () => {
     'statements',
     'tradingview',
     'prices',
+    'quote',
+    'yahooDividends',
   ]);
   // Without a prices reading (the Phase 2 call) the section says the closes were not read.
   assert.deepEqual(JSON.parse(plan.answer.body).sections, {
     statements: 'ready',
     tradingview: 'ready',
     prices: 'unavailable',
+    quote: 'unavailable',
+    yahooDividends: 'unavailable',
   });
 });
 
@@ -136,6 +153,8 @@ test('with SEC disabled a known filer stops waiting for its SEC document', () =>
     statements: 'unavailable',
     tradingview: 'ready',
     prices: 'unavailable',
+    quote: 'unavailable',
+    yahooDividends: 'unavailable',
   });
 
   // The same symbol under a worker with SEC on waits for the filing.
@@ -149,6 +168,8 @@ test('with SEC disabled a known filer stops waiting for its SEC document', () =>
     statements: 'pending',
     tradingview: 'ready',
     prices: 'unavailable',
+    quote: 'unavailable',
+    yahooDividends: 'unavailable',
   });
   assert.equal(JSON.parse(waiting.answer.body).refreshing, true);
 });
@@ -172,6 +193,8 @@ test('until the worker resolves the CIK a company waits for SEC statements', () 
     statements: 'pending',
     tradingview: 'ready',
     prices: 'unavailable',
+    quote: 'unavailable',
+    yahooDividends: 'unavailable',
   });
   assert.equal(body.refreshing, true);
 });
@@ -366,11 +389,18 @@ test('a ready answer splices prices after the documents, with its section state'
   const plan = planFinancialsAnswer(reading(), NOON_MS, AAPL_PRICES);
   assert.ok(
     plan.answer.body.endsWith(
-      `"tradingview":${TRADINGVIEW_TEXT},"prices":${JSON.stringify(AAPL_PRICES.prices)}}`,
+      `"tradingview":${TRADINGVIEW_TEXT},"prices":${JSON.stringify(AAPL_PRICES.prices)},` +
+        '"quote":null,"yahooDividends":null}',
     ),
   );
   const body = JSON.parse(plan.answer.body);
-  assert.deepEqual(body.sections, { statements: 'ready', tradingview: 'ready', prices: 'ready' });
+  assert.deepEqual(body.sections, {
+    statements: 'ready',
+    tradingview: 'ready',
+    prices: 'ready',
+    quote: 'unavailable',
+    yahooDividends: 'unavailable',
+  });
   assert.deepEqual(body.prices, AAPL_PRICES.prices);
 
   const pending = JSON.parse(
@@ -405,6 +435,8 @@ interface FakeDatabaseOptions {
   readPrices?: () => Array<Record<string, unknown>>;
   /** Advances the injected clock when the listing is read (time spent before the prices read). */
   onListing?: () => void;
+  /** The quote and Yahoo status rows; absent: migration 045 is not applied. */
+  sourceRows?: Array<Record<string, unknown>>;
 }
 
 /** A pg pool double that answers the endpoint's statements by their text and records them. */
@@ -437,6 +469,13 @@ const createFakeDatabase = (options: FakeDatabaseOptions = {}) => {
       };
     }
     if (text.includes('insert into public.financials_symbols')) return { rows: [], rowCount: 1 };
+    if (text.includes("to_regclass('public.financials_source_status')")) {
+      return { rows: [{ installed: options.sourceRows !== undefined }], rowCount: 1 };
+    }
+    if (text.includes('left join public.financials_source_status')) {
+      if (options.sourceRows === undefined) throw new Error('045 is not applied');
+      return { rows: options.sourceRows, rowCount: options.sourceRows.length };
+    }
     if (text.includes('from public.market_candles')) {
       const rows = options.readPrices?.() ?? [];
       return { rows, rowCount: rows.length };
@@ -693,4 +732,561 @@ test('with no SEC periods the TradingView document gives the dates; with neither
   await requestAapl(unanchored, { now: FRIDAY_EVENING_MS });
   const empty = unanchored.queries.find((query) => query.text.includes('market_candles'))?.values;
   assert.deepEqual(empty?.[1], []);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Quote and Yahoo sections (Phase 4)
+// ---------------------------------------------------------------------------------------------
+
+const QUOTE_TEXT = '{"source": "tradingview-quote", "ticker": "NASDAQ:AAPL"}';
+const YAHOO_TEXT = '{"source": "yahoo-dividends", "yahooSymbol": "AAPL"}';
+/** AAPL's recent ex-date on the scan document (2026-08-10, an 11:59Z stamp). */
+const RECENT_EX_DATE_MS = Date.UTC(2026, 7, 10, 11, 59);
+/** AAPL's last report, 2026-07-30. */
+const LAST_RELEASE_MS = Date.UTC(2026, 6, 30, 20, 30);
+
+/** A paying company's scan document. */
+const payerScan = (overrides: Partial<StoredFinancialsDocument> = {}) =>
+  storedDocument(TRADINGVIEW_TEXT, {
+    scanPaysDividends: true,
+    scanHasQuarterlyEstimates: true,
+    scanRecentExDateMs: RECENT_EX_DATE_MS,
+    scanLatestReleaseAtMs: LAST_RELEASE_MS,
+    ...overrides,
+  });
+
+/** A quote document with payouts up to `newestExDate`, checked an hour ago (after the release). */
+const quoteDocument = (overrides: Partial<StoredFinancialsDocument> = {}) =>
+  storedDocument(QUOTE_TEXT, {
+    contentRevision: 1,
+    quoteDividendsGroup: 'ok',
+    quoteNewestExDate: '2026-08-10',
+    ...overrides,
+  });
+
+const yahooDocument = (overrides: Partial<StoredFinancialsDocument> = {}) =>
+  storedDocument(YAHOO_TEXT, overrides);
+
+type StatusRow = NonNullable<FinancialsSourceReading['quote']>;
+const statusRow = (overrides: Partial<StatusRow> = {}): StatusRow => ({
+  state: 'enabled',
+  paused: false,
+  contentRevision: 1,
+  ageMs: 5_000,
+  backingOff: false,
+  ...overrides,
+});
+
+const sourceReading = (
+  quote: StatusRow | null = statusRow(),
+  yahoo: StatusRow | null = statusRow(),
+): FinancialsSourceReading => ({ nowMs: NOON_MS, quote, yahoo });
+
+/** AAPL, every document fresh, both sources live: nothing to fetch. */
+const sourcesReading = (
+  overrides: {
+    quote?: StoredFinancialsDocument | null;
+    yahoo?: StoredFinancialsDocument | null;
+    scan?: StoredFinancialsDocument | null;
+  } & Partial<Omit<FinancialsReading, 'documents'>> = {},
+): FinancialsReading => {
+  const { quote, yahoo, scan, ...rest } = overrides;
+  return reading({
+    documents: {
+      secStatements: storedDocument(SEC_TEXT),
+      tradingview: scan === undefined ? payerScan() : scan,
+      quote: quote === undefined ? quoteDocument() : quote,
+      yahooDividends: yahoo === undefined ? null : yahoo,
+    },
+    sources: sourceReading(),
+    ...rest,
+  });
+};
+
+const planSources = (input: FinancialsReading) => {
+  const plan = planFinancialsAnswer(input, NOON_MS);
+  const body = JSON.parse(plan.answer.body);
+  return {
+    plan,
+    body,
+    quote: body.sections?.quote,
+    yahoo: body.sections?.yahooDividends,
+    needsRefresh: plan.needsRefresh,
+  };
+};
+
+test('quote section: a stored document is served, and asked for again only when due', () => {
+  // Q2: fresh, current revision, checked after the last report.
+  const fresh = planSources(sourcesReading());
+  assert.deepEqual(
+    [fresh.quote, fresh.needsRefresh, fresh.body.refreshing],
+    ['ready', false, false],
+  );
+  assert.ok(
+    fresh.plan.answer.body.endsWith(`,"quote":${QUOTE_TEXT},"yahooDividends":null}`),
+    'spliced as stored, after prices',
+  );
+
+  const due = (document: StoredFinancialsDocument, sources = sourceReading()) =>
+    planSources(sourcesReading({ quote: document, sources }));
+  // Stale, or below the revision the worker writes, or older than a report already published.
+  for (const [label, outcome] of [
+    ['stale', due(quoteDocument({ stale: true }))],
+    ['old revision', due(quoteDocument(), sourceReading(statusRow({ contentRevision: 2 })))],
+    ['reported since', due(quoteDocument({ checkedAt: new Date(LAST_RELEASE_MS - 60_000) }))],
+  ] as const) {
+    assert.deepEqual(
+      [outcome.quote, outcome.needsRefresh, outcome.body.refreshing],
+      ['ready', true, true],
+      label,
+    );
+  }
+  // A release dated in the future never makes the document due.
+  const future = planSources(
+    sourcesReading({
+      scan: payerScan({ scanLatestReleaseAtMs: NOON_MS + 3_600_000 }),
+      quote: quoteDocument({ checkedAt: new Date(NOON_MS - 7_200_000) }),
+    }),
+  );
+  assert.deepEqual([future.quote, future.needsRefresh], ['ready', false]);
+  // Served whatever its gate: paused, disabled or with no live worker.
+  for (const row of [statusRow({ state: 'paused', paused: true }), statusRow({ ageMs: 180_000 })]) {
+    const served = planSources(
+      sourcesReading({ quote: quoteDocument({ stale: true }), sources: sourceReading(row) }),
+    );
+    assert.deepEqual([served.quote, served.needsRefresh], ['ready', false]);
+  }
+});
+
+test('quote section: every row of the truth table, with what it asks the worker for', () => {
+  // A non-payer, so Yahoo never adds to what the view asks for.
+  const nonPayer = payerScan({ scanPaysDividends: false });
+  const missing = (overrides: Partial<FinancialsReading> = {}) =>
+    planSources(sourcesReading({ quote: null, scan: nonPayer, ...overrides }));
+  const cases: Array<[string, ReturnType<typeof planSources>, string, boolean]> = [
+    // Q1: a fund takes no quote document.
+    [
+      'Q1 fund',
+      planSources(
+        sourcesReading({
+          quote: null,
+          listing: { ...listing('fund'), symbol: 'AAPL' },
+          state: symbolState({ viewKind: 'fund', cik: null }),
+        }),
+      ),
+      'unavailable',
+      false,
+    ],
+    // Q3: settled empty; a day later it is asked again.
+    [
+      'Q3 empty',
+      planSources(sourcesReading({ quote: storedDocument(null), scan: nonPayer })),
+      'unavailable',
+      false,
+    ],
+    [
+      'Q3 empty, stale',
+      planSources(sourcesReading({ quote: storedDocument(null, { stale: true }), scan: nonPayer })),
+      'unavailable',
+      true,
+    ],
+    // Q4: no source tables, no row, a row nobody beats, a switched-off source.
+    ['Q4 not installed', missing({ sources: null }), 'unavailable', false],
+    ['Q4 no row', missing({ sources: sourceReading(null) }), 'unavailable', false],
+    [
+      'Q4 not live',
+      missing({ sources: sourceReading(statusRow({ ageMs: 180_000 })) }),
+      'unavailable',
+      false,
+    ],
+    [
+      'Q4 disabled',
+      missing({ sources: sourceReading(statusRow({ state: 'disabled' })) }),
+      'unavailable',
+      false,
+    ],
+    // Q5: a circuit or the budget.
+    [
+      'Q5 paused',
+      missing({ sources: sourceReading(statusRow({ state: 'paused', paused: true })) }),
+      'unavailable',
+      false,
+    ],
+    // Q6: this symbol backs off.
+    [
+      'Q6 backing off',
+      missing({ sources: sourceReading(statusRow({ backingOff: true })) }),
+      'failed',
+      false,
+    ],
+    // Q7: the request waits for the window end.
+    ['Q7 quiet window', missing({ heartbeat: heartbeat('quiet-window') }), 'unavailable', true],
+    // Q8: the claim backs off after failures.
+    [
+      'Q8 claim backing off',
+      missing({
+        state: symbolState({
+          attempts: 2,
+          lastError: 'SEC: SEC returned HTTP 500.',
+          nextAttemptAt: new Date(NOON_MS + 120_000),
+        }),
+      }),
+      'failed',
+      true,
+    ],
+    [
+      'Q8 gave up',
+      missing({
+        state: symbolState({
+          attempts: 5,
+          lastError: 'x',
+          nextAttemptAt: new Date(NOON_MS + 86_400_000),
+          acceptsRequest: false,
+        }),
+      }),
+      'failed',
+      true,
+    ],
+    // Q9: being fetched.
+    ['Q9 pending', missing(), 'pending', true],
+    // An expired pause is an open gate.
+    [
+      'Q9 pause over',
+      missing({ sources: sourceReading(statusRow({ state: 'paused', paused: false })) }),
+      'pending',
+      true,
+    ],
+  ];
+  for (const [label, outcome, section, needsRefresh] of cases) {
+    assert.equal(outcome.quote, section, label);
+    assert.equal(outcome.needsRefresh, needsRefresh, label);
+    if (section === 'pending') assert.equal(outcome.body.refreshing, true, label);
+    assert.equal(outcome.body.quote, null, label);
+  }
+  // A view that only the quote makes due records a priority-0 request.
+  const pending = missing();
+  assert.equal(pending.plan.recordView, true);
+  // The gave-up claim records nothing: its window has not ended.
+  assert.equal(cases[11][1].plan.recordView, false);
+});
+
+test('Yahoo section: spliced only when the quote does not cover the payouts', () => {
+  const noPayouts = quoteDocument({ quoteDividendsGroup: 'absent', quoteNewestExDate: null });
+  const cases: Array<[string, FinancialsReading, string, boolean]> = [
+    // Y1: a depositary receipt's Yahoo amounts are gross of withholding.
+    [
+      'Y1 DR',
+      sourcesReading({
+        quote: noPayouts,
+        yahoo: yahooDocument(),
+        listing: { ...listing(), instrumentType: 'dr', typespecs: [] },
+      }),
+      'unavailable',
+      false,
+    ],
+    ['Y2 not installed', sourcesReading({ quote: noPayouts, sources: null }), 'unavailable', false],
+    // Y3: a non-payer, no scan document, or a quote with current payouts.
+    [
+      'Y3 non-payer',
+      sourcesReading({ quote: noPayouts, scan: payerScan({ scanPaysDividends: false }) }),
+      'unavailable',
+      false,
+    ],
+    ['Y3 no scan', sourcesReading({ quote: noPayouts, scan: null }), 'unavailable', true],
+    ['Y3 quote covers', sourcesReading({ yahoo: yahooDocument() }), 'unavailable', false],
+    // A healthy socket whose table trails the scan's ex-date by a day still covers.
+    [
+      'Y3 serving, trailing',
+      sourcesReading({ quote: quoteDocument({ quoteNewestExDate: '2026-08-09' }) }),
+      'unavailable',
+      false,
+    ],
+    // Y4: no payouts in the quote.
+    ['Y4 ready', sourcesReading({ quote: noPayouts, yahoo: yahooDocument() }), 'ready', false],
+    ['Y4 no quote', sourcesReading({ quote: null, yahoo: yahooDocument() }), 'ready', true],
+    [
+      'Y4 stale',
+      sourcesReading({ quote: noPayouts, yahoo: yahooDocument({ stale: true }) }),
+      'ready',
+      true,
+    ],
+    // Y4, frozen table: the quote is paused and its newest ex-date trails the scan's.
+    [
+      'Y4 frozen',
+      sourcesReading({
+        quote: quoteDocument({ quoteNewestExDate: '2026-05-11' }),
+        yahoo: yahooDocument(),
+        sources: sourceReading(statusRow({ state: 'paused', paused: true })),
+      }),
+      'ready',
+      false,
+    ],
+    [
+      'Y5 empty',
+      sourcesReading({ quote: noPayouts, yahoo: storedDocument(null) }),
+      'unavailable',
+      false,
+    ],
+    [
+      'Y6 disabled',
+      sourcesReading({
+        quote: noPayouts,
+        sources: sourceReading(statusRow(), statusRow({ state: 'disabled' })),
+      }),
+      'unavailable',
+      false,
+    ],
+    [
+      'Y6 paused',
+      sourcesReading({
+        quote: noPayouts,
+        sources: sourceReading(statusRow(), statusRow({ state: 'paused', paused: true })),
+      }),
+      'unavailable',
+      false,
+    ],
+    [
+      'Y6 not live',
+      sourcesReading({ quote: noPayouts, sources: sourceReading(statusRow(), null) }),
+      'unavailable',
+      false,
+    ],
+    [
+      'Y7 backing off',
+      sourcesReading({
+        quote: noPayouts,
+        sources: sourceReading(statusRow(), statusRow({ backingOff: true })),
+      }),
+      'failed',
+      false,
+    ],
+    [
+      'Y8 quiet window',
+      sourcesReading({ quote: noPayouts, heartbeat: heartbeat('quiet-window') }),
+      'unavailable',
+      true,
+    ],
+    [
+      'Y9 claim backing off',
+      sourcesReading({
+        quote: noPayouts,
+        state: symbolState({
+          attempts: 1,
+          lastError: 'x',
+          nextAttemptAt: new Date(NOON_MS + 120_000),
+        }),
+      }),
+      'failed',
+      true,
+    ],
+    ['Y10 pending', sourcesReading({ quote: noPayouts }), 'pending', true],
+  ];
+  for (const [label, input, section, needsRefresh] of cases) {
+    const outcome = planSources(input);
+    assert.equal(outcome.yahoo, section, label);
+    assert.equal(outcome.needsRefresh, needsRefresh, label);
+    assert.equal(outcome.body.yahooDividends === null, section !== 'ready', label);
+    if (section === 'ready') {
+      assert.ok(outcome.plan.answer.body.endsWith(`,"yahooDividends":${YAHOO_TEXT}}`), label);
+    }
+  }
+});
+
+test('the new sections never decide 202, no-data or 503, and a 202 carries neither', () => {
+  const quoteOnly = sourcesReading({
+    quote: quoteDocument(),
+    yahoo: yahooDocument(),
+    scan: null,
+  });
+  const pending = planSources({
+    ...quoteOnly,
+    documents: { ...quoteOnly.documents, secStatements: null },
+  });
+  assert.equal(pending.plan.answer.status, 202);
+  assert.deepEqual(pending.body.sections, { statements: 'pending', tradingview: 'pending' });
+  assert.equal('quote' in pending.body, false);
+
+  const noData = planSources({
+    ...quoteOnly,
+    documents: {
+      ...quoteOnly.documents,
+      secStatements: storedDocument(null),
+      tradingview: storedDocument(null),
+    },
+  });
+  assert.deepEqual(noData.body, { status: 'unavailable', symbol: 'AAPL', reason: 'no-data' });
+
+  const down = planSources({
+    ...quoteOnly,
+    state: null,
+    documents: { ...quoteOnly.documents, secStatements: null },
+    heartbeat: heartbeat('idle', 180_000),
+  });
+  assert.equal(down.plan.answer.status, 503);
+});
+
+test('the source tables are probed once per pool, and their rows read only once seen', async () => {
+  const rows = [
+    {
+      source: 'tradingview-quote',
+      state: 'enabled',
+      paused: false,
+      content_revision: 1,
+      age_ms: 5_000,
+      backing_off: false,
+      db_now_ms: NOON_MS,
+    },
+  ];
+  const before = createFakeDatabase({ documents: [storedRow('sec-statements', SEC_TEXT, null)] });
+  await requestAapl(before, { now: FRIDAY_EVENING_MS });
+  assert.equal(
+    before.queries.some((query) =>
+      query.text.includes('left join public.financials_source_status'),
+    ),
+    false,
+    'without 045 nothing reads its tables',
+  );
+  const installed = createFakeDatabase({
+    documents: [storedRow('sec-statements', SEC_TEXT, null)],
+    sourceRows: rows,
+  });
+  const body = JSON.parse((await requestAapl(installed, { now: FRIDAY_EVENING_MS })).body);
+  // A company with no quote document and a live quote source: being fetched.
+  assert.equal(body.sections.quote, 'pending');
+  assert.equal(body.refreshing, true);
+  await requestAapl(installed, { now: FRIDAY_EVENING_MS });
+  const probes = installed.queries.filter((query) =>
+    query.text.includes("to_regclass('public.financials_source_status')"),
+  );
+  assert.equal(probes.length, 1, 'sticky once seen');
+  const texts = statementTexts(installed.queries);
+  const at = (fragment: string) =>
+    installed.queries.findIndex((query) => query.text.includes(fragment));
+  const statusRead = at('left join public.financials_source_status');
+  assert.ok(at('financials_worker_heartbeat') < statusRead);
+  assert.ok(statusRead < at('insert into public.financials_symbols'));
+  assert.ok(texts.includes('commit'));
+});
+
+/**
+ * D7: `pending` comes only with `refreshing: true`, so a client never caches a pending answer as
+ * settled. A seeded sample of every dimension the sections read.
+ */
+test('a pending quote or Yahoo section always comes with refreshing (property)', () => {
+  // mulberry32: a fixed seed, so a failure names a sample that reproduces.
+  let seed = 0x2f6b_4a1d;
+  const pick = <T,>(values: readonly T[]): T => {
+    seed = (seed + 0x6d2b_79f5) >>> 0;
+    let mixed = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    const unit = ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+    return values[Math.floor(unit * values.length)];
+  };
+  const quoteDocuments = [
+    null,
+    quoteDocument(),
+    quoteDocument({ quoteNewestExDate: '2026-05-11' }),
+    quoteDocument({ quoteDividendsGroup: 'absent', quoteNewestExDate: null }),
+    quoteDocument({ stale: true }),
+    quoteDocument({ checkedAt: new Date(LAST_RELEASE_MS - 1) }),
+    storedDocument(null),
+    storedDocument(null, { stale: true }),
+  ];
+  const yahooDocuments = [
+    null,
+    yahooDocument(),
+    yahooDocument({ stale: true }),
+    storedDocument(null),
+    storedDocument(null, { stale: true }),
+  ];
+  const scanDocuments = [
+    null,
+    payerScan(),
+    payerScan({ scanPaysDividends: false }),
+    payerScan({ scanLatestReleaseAtMs: NOON_MS + 3_600_000 }),
+    payerScan({ stale: true }),
+    storedDocument(null),
+  ];
+  const secDocuments = [
+    null,
+    storedDocument(SEC_TEXT),
+    storedDocument(null),
+    storedDocument(SEC_TEXT, { stale: true }),
+  ];
+  const rows: Array<StatusRow | null> = [
+    null,
+    statusRow({ ageMs: 180_000 }),
+    statusRow(),
+    statusRow({ state: 'disabled' }),
+    statusRow({ state: 'paused', paused: true }),
+    statusRow({ state: 'paused', paused: false }),
+    statusRow({ contentRevision: 2 }),
+  ];
+  const states = [
+    null,
+    symbolState(),
+    symbolState({ requestedAt: '2026-10-09T11:59:00.000000Z' }),
+    symbolState({ attempts: 2, lastError: 'x', nextAttemptAt: new Date(NOON_MS + 60_000) }),
+    symbolState({ attempts: 1, lastError: 'x', nextAttemptAt: new Date(NOON_MS - 60_000) }),
+    symbolState({
+      attempts: 5,
+      lastError: 'x',
+      acceptsRequest: false,
+      nextAttemptAt: new Date(NOON_MS + 1),
+    }),
+  ];
+  const listings = [
+    listing(),
+    { ...listing(), instrumentType: 'dr', typespecs: [] },
+    listing('fund'),
+  ];
+  const heartbeats = [
+    heartbeat('idle'),
+    heartbeat('quiet-window'),
+    heartbeat('sec-disabled'),
+    null,
+  ];
+  let pendingSeen = 0;
+  for (let sample = 0; sample < 100_000; sample += 1) {
+    const installed = pick([true, true, true, false]);
+    const backingOff = (row: StatusRow | null) =>
+      row === null ? null : { ...row, backingOff: pick([false, false, true]) };
+    const input: FinancialsReading = {
+      symbol: 'AAPL',
+      listing: pick(listings),
+      state: pick(states),
+      documents: {
+        secStatements: pick(secDocuments),
+        tradingview: pick(scanDocuments),
+        quote: pick(quoteDocuments),
+        yahooDividends: pick(yahooDocuments),
+      },
+      heartbeat: pick(heartbeats),
+      sources: installed
+        ? { nowMs: NOON_MS, quote: backingOff(pick(rows)), yahoo: backingOff(pick(rows)) }
+        : null,
+    };
+    const { plan } = planSources(input);
+    const body = JSON.parse(plan.answer.body);
+    if (body.status !== 'ready') {
+      assert.equal(body.sections?.quote, undefined);
+      assert.equal(body.sections?.yahooDividends, undefined);
+      continue;
+    }
+    const { quote, yahooDividends } = body.sections;
+    for (const section of [quote, yahooDividends]) {
+      assert.ok(['ready', 'pending', 'unavailable', 'failed'].includes(section));
+    }
+    if (quote === 'pending' || yahooDividends === 'pending') {
+      pendingSeen += 1;
+      assert.equal(body.refreshing, true, JSON.stringify({ sample, sections: body.sections }));
+    }
+    assert.equal(body.quote !== null, quote === 'ready');
+    assert.equal(body.yahooDividends !== null, yahooDividends === 'ready');
+    if (!installed) {
+      assert.ok(quote === 'unavailable' || quote === 'ready');
+      assert.equal(yahooDividends, 'unavailable');
+    }
+  }
+  assert.ok(pendingSeen > 500, `${pendingSeen} pending answers sampled`);
 });

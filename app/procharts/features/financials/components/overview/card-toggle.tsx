@@ -22,9 +22,12 @@ export const resolveCardPeriod = (
 ): FinancialsPeriodMode =>
   availablePeriods.includes(selected) ? selected : (availablePeriods[0] ?? selected);
 
-/** One card's period: Annual by default, kept per card. */
-export function useCardPeriod<Model>(models: PeriodModels<Model> | null) {
-  const [selectedPeriod, setSelectedPeriod] = useState<FinancialsPeriodMode>('annual');
+/** One card's period, kept per card: Annual by default, Quarterly for the Earnings cards (tv-08). */
+export function useCardPeriod<Model>(
+  models: PeriodModels<Model> | null,
+  defaultPeriod: FinancialsPeriodMode = 'annual',
+) {
+  const [selectedPeriod, setSelectedPeriod] = useState<FinancialsPeriodMode>(defaultPeriod);
   const availablePeriods = listCardPeriods(models);
   const period = resolveCardPeriod(selectedPeriod, availablePeriods);
   return {
@@ -39,8 +42,7 @@ interface CardToggleProps {
   value: FinancialsPeriodMode;
   /** Modes with data; the other button is disabled. */
   availablePeriods: readonly FinancialsPeriodMode[];
-  /** Absent when the card has one mode only (Earnings stays Quarterly until Phase 4). */
-  onPeriodChange?: (period: FinancialsPeriodMode) => void;
+  onPeriodChange: (period: FinancialsPeriodMode) => void;
 }
 
 /** The card-level Annual | Quarterly: two quiet buttons, the committed one filled (.fin-toggle). */
@@ -54,7 +56,7 @@ export function CardToggle({ value, availablePeriods, onPeriodChange }: CardTogg
           className="fin-toggle-btn"
           aria-pressed={option.value === value}
           disabled={!availablePeriods.includes(option.value)}
-          onClick={onPeriodChange ? () => onPeriodChange(option.value) : undefined}
+          onClick={() => onPeriodChange(option.value)}
         >
           {option.label}
         </button>

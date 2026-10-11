@@ -9,6 +9,8 @@ import {
   FINANCIALS_SCHEMA_VERSION,
   type SecStatementsDocument,
   type TradingViewHistoryDocument,
+  type TradingViewQuoteDocument,
+  type YahooDividendsDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import type { Db, DbQueryExecutor } from '../src/db.ts';
 import {
@@ -41,6 +43,18 @@ import {
   type FinancialsClaimOptions,
 } from '../src/financials-db.ts';
 import { answerFinancialsRequest } from '../src/financials-endpoint.ts';
+import {
+  clearSourceFailures,
+  probeFinancialsSourceSchema,
+  readSourceRefreshStates,
+  recordSourceFailures,
+  selectFinancialsSourceReading,
+  selectFinancialsSourceStatus,
+  selectSourceRunCounts,
+  writeFinancialsRunSourceCounts,
+  writeFinancialsSourceStatus,
+} from '../src/financials-sources-db.ts';
+import type { SourceStatusSnapshot } from '../src/financials-sources.ts';
 
 const databaseUrl = process.env.SCANNER_FINANCIALS_TEST_DATABASE_URL;
 const migrationDirectory = new URL('../../../infra/supabase/migrations/', import.meta.url);
@@ -78,6 +92,57 @@ const aaplTradingViewDocument = (): TradingViewHistoryDocument => ({
   scalars: {},
   earningsReleaseDate: 1_785_443_580_000,
   earningsReleaseNextDate: 1_793_655_000_000,
+});
+
+/**
+ * AAPL's quote document, cut to two payouts (ex-dates 2026-05-11 and 2026-08-10, $0.26 and $0.27)
+ * and one reported year.
+ */
+const aaplQuoteDocument = (): TradingViewQuoteDocument => ({
+  schemaVersion: FINANCIALS_SCHEMA_VERSION,
+  source: 'tradingview-quote',
+  contentRevision: 1,
+  ticker: 'NASDAQ:AAPL',
+  currency: 'USD',
+  groups: { earnings: 'ok', reportDates: 'ok', forward: 'none', dividends: 'ok' },
+  annualEarnings: [{ period: '2025', actual: 7.46, estimate: 7.38, reported: true }],
+  annualRevenues: [],
+  reportDates: {
+    quarterly: [{ period: '2026-Q3', releasedAt: 1_785_443_580_000 }],
+    annual: [],
+  },
+  nextReport: { releasedAt: null, publicationType: null, annualReleasedAt: null },
+  forward: {
+    annualPeriods: [],
+    quarterlyPeriods: [],
+    annual: {},
+    quarterly: {},
+    ntm: { revenue: null, eps: null, ebitda: null, ebit: null, 'book-value-per-share': null },
+  },
+  dividends: [
+    {
+      exDate: '2026-05-11',
+      recordDate: '2026-05-11',
+      paymentDate: '2026-05-14',
+      amount: 0.26,
+      frequency: 'Quarterly',
+    },
+    {
+      exDate: '2026-08-10',
+      recordDate: '2026-08-10',
+      paymentDate: '2026-08-13',
+      amount: 0.27,
+      frequency: 'Quarterly',
+    },
+  ],
+});
+
+const aaplYahooDocument = (): YahooDividendsDocument => ({
+  schemaVersion: FINANCIALS_SCHEMA_VERSION,
+  source: 'yahoo-dividends',
+  yahooSymbol: 'AAPL',
+  currency: 'USD',
+  payouts: [{ exDate: '2026-08-10', amount: 0.27 }],
 });
 
 /**
@@ -139,6 +204,8 @@ const DIRECTORY_ROWS: Array<[string, string, string, string[], number | null]> =
 ];
 
 const FINANCIALS_TABLES = [
+  'financials_source_failures',
+  'financials_source_status',
   'financials_symbols',
   'financials_filers',
   'financials_documents',
@@ -176,6 +243,7 @@ await test(
         await db.query(await readMigration(migration));
       }
       const financialsMigration = await readMigration('044_company_financials.sql');
+      const quoteSourcesMigration = await readMigration('045_financials_quote_sources.sql');
 
       const reset = async (): Promise<void> => {
         await db.query(
@@ -207,9 +275,28 @@ await test(
         return result.rows[0].seconds;
       };
 
-      await t.test('migration 044 applies twice', async () => {
+      await t.test('migrations 044 and 045 apply twice', async () => {
         await db.query(financialsMigration);
         await db.query(financialsMigration);
+        assert.equal(await probeFinancialsSourceSchema(db), false, 'before 045');
+        await db.query(quoteSourcesMigration);
+        const readSourceCheck = async () =>
+          (
+            await db.query<{ oid: number; definition: string }>(
+              `select oid, pg_get_constraintdef(oid) as definition from pg_constraint
+                where conrelid = 'public.financials_documents'::regclass
+                  and conname = 'financials_documents_source'`,
+            )
+          ).rows[0];
+        const widened = await readSourceCheck();
+        assert.equal(
+          widened.definition,
+          "CHECK ((source = ANY (ARRAY['sec-statements'::text, 'tradingview'::text, " +
+            "'tradingview-quote'::text, 'yahoo-dividends'::text])))",
+        );
+        await db.query(quoteSourcesMigration);
+        assert.deepEqual(await readSourceCheck(), widened, 'a replay keeps the check it added');
+        assert.equal(await probeFinancialsSourceSchema(db), true);
         const tables = await db.query<{ name: string; reloptions: string[] | null }>(
           `select relname as name, reloptions from pg_class
             where relnamespace = 'public'::regnamespace and relname = any($1::text[])
@@ -707,7 +794,7 @@ await test(
         assert.equal(fund.tradingview?.hasAnnualHistory, false);
         assert.deepEqual(
           await selectFinancialsDocuments(db, { cik: null, symbol: 'NOPE' }, DAY_MS),
-          { secStatements: null, tradingview: null },
+          { secStatements: null, tradingview: null, quote: null, yahooDividends: null },
         );
       });
 
@@ -1378,6 +1465,434 @@ await test(
           assert.equal(body.prices.latest.close, 340.42);
         },
       );
+
+      await t.test("the four sources keep four slots, with the rules' columns", async () => {
+        await reset();
+        const scan: TradingViewHistoryDocument = {
+          ...aaplTradingViewDocument(),
+          earnings: [{ period: '2026-Q3', actual: 1.85, estimate: 1.73, reported: true }],
+          scalars: { dividend_amount_recent: 0.27, dividend_ex_date_recent: 1_786_363_140_000 },
+        };
+        await writeFinancialsDocument(db, {
+          source: 'tradingview',
+          entityKey: 'AAPL',
+          document: scan,
+          asOf: null,
+        });
+        await writeFinancialsDocument(db, {
+          source: 'tradingview-quote',
+          entityKey: 'AAPL',
+          document: aaplQuoteDocument(),
+          asOf: '2026-07-30',
+        });
+        await writeFinancialsDocument(db, {
+          source: 'yahoo-dividends',
+          entityKey: 'AAPL',
+          document: aaplYahooDocument(),
+          asOf: '2026-08-10',
+        });
+        await writeFinancialsDocument(db, {
+          source: 'sec-statements',
+          entityKey: ALPHABET_CIK,
+          document: alphabetSecDocument(),
+          asOf: '2025-12-31',
+        });
+        const stored = await selectFinancialsDocuments(
+          db,
+          { cik: ALPHABET_CIK, symbol: 'AAPL' },
+          DAY_MS,
+        );
+        assert.equal(JSON.parse(stored.tradingview?.documentText ?? '').source, 'tradingview');
+        assert.deepEqual(JSON.parse(stored.quote?.documentText ?? ''), aaplQuoteDocument());
+        assert.deepEqual(
+          JSON.parse(stored.yahooDividends?.documentText ?? ''),
+          aaplYahooDocument(),
+        );
+        assert.equal(JSON.parse(stored.secStatements?.documentText ?? '').source, 'sec-statements');
+        const derived = (document: typeof stored.quote) => ({
+          contentRevision: document?.contentRevision,
+          quoteDividendsGroup: document?.quoteDividendsGroup,
+          quoteNewestExDate: document?.quoteNewestExDate,
+          scanPaysDividends: document?.scanPaysDividends,
+          scanHasQuarterlyEstimates: document?.scanHasQuarterlyEstimates,
+          scanRecentExDateMs: document?.scanRecentExDateMs,
+          scanLatestReleaseAtMs: document?.scanLatestReleaseAtMs,
+        });
+        const none = {
+          contentRevision: null,
+          quoteDividendsGroup: null,
+          quoteNewestExDate: null,
+          scanPaysDividends: false,
+          scanHasQuarterlyEstimates: false,
+          scanRecentExDateMs: null,
+          scanLatestReleaseAtMs: null,
+        };
+        assert.deepEqual(derived(stored.quote), {
+          ...none,
+          contentRevision: 1,
+          quoteDividendsGroup: 'ok',
+          quoteNewestExDate: '2026-08-10',
+        });
+        assert.deepEqual(derived(stored.tradingview), {
+          ...none,
+          scanPaysDividends: true,
+          scanHasQuarterlyEstimates: true,
+          scanRecentExDateMs: 1_786_363_140_000,
+          scanLatestReleaseAtMs: 1_785_443_580_000,
+        });
+        assert.deepEqual(derived(stored.yahooDividends), none);
+        assert.deepEqual(derived(stored.secStatements), none);
+
+        // A quote document written before contentRevision existed reads as revision 1; an empty one
+        // reads no revision; one in another schema version reads as missing.
+        await db.query(
+          `update public.financials_documents set document = document - 'contentRevision'
+            where source = 'tradingview-quote'`,
+        );
+        assert.equal(
+          (await selectFinancialsDocuments(db, { cik: null, symbol: 'AAPL' }, DAY_MS)).quote
+            ?.contentRevision,
+          1,
+        );
+        await writeFinancialsDocument(db, {
+          source: 'tradingview-quote',
+          entityKey: 'AAPL',
+          document: null,
+          asOf: null,
+        });
+        const empty = (await selectFinancialsDocuments(db, { cik: null, symbol: 'AAPL' }, DAY_MS))
+          .quote;
+        assert.equal(empty?.status, 'empty');
+        assert.deepEqual(derived(empty), none);
+        await db.query(
+          `update public.financials_documents set schema_version = $1
+            where source = 'yahoo-dividends'`,
+          [FINANCIALS_SCHEMA_VERSION - 1],
+        );
+        assert.equal(
+          (await selectFinancialsDocuments(db, { cik: null, symbol: 'AAPL' }, DAY_MS))
+            .yahooDividends,
+          null,
+        );
+      });
+
+      await t.test("the worker reads each symbol's sources and backoff in one query", async () => {
+        await reset();
+        await db.query(
+          `insert into public.financials_symbols (symbol) values ('AAPL'), ('MSFT'), ('TSM')`,
+        );
+        await writeFinancialsDocument(db, {
+          source: 'tradingview',
+          entityKey: 'AAPL',
+          document: { ...aaplTradingViewDocument(), scalars: { dividend_amount_upcoming: 0.27 } },
+          asOf: null,
+        });
+        await writeFinancialsDocument(db, {
+          source: 'tradingview-quote',
+          entityKey: 'AAPL',
+          document: aaplQuoteDocument(),
+          asOf: '2026-07-30',
+        });
+        await writeFinancialsDocument(db, {
+          source: 'yahoo-dividends',
+          entityKey: 'AAPL',
+          document: aaplYahooDocument(),
+          asOf: '2026-08-10',
+        });
+        // Yahoo confirmed 23.5 hours ago: stale for the worker (23 h), fresh for a view (24 h).
+        await db.query(
+          `update public.financials_documents set checked_at = now() - interval '23.5 hours'
+            where source = 'yahoo-dividends'`,
+        );
+        await recordSourceFailures(db, 'yahoo-dividends', new Map([['AAPL', 'yahoo: HTTP 500']]));
+        await recordSourceFailures(db, 'tradingview-quote', new Map([['MSFT', 'quote: silent']]));
+        const states = await readSourceRefreshStates(db, ['AAPL', 'MSFT', 'TSM', 'AAPL'], {
+          quote: DAY_MS,
+          yahoo: 23 * HOUR_MS,
+        });
+        assert.deepEqual([...states.keys()].sort(), ['AAPL', 'MSFT', 'TSM']);
+        const apple = states.get('AAPL');
+        assert.ok(apple && Math.abs(apple.nowMs - Date.now()) < 60_000, 'the database clock');
+        assert.equal(apple.scan?.status, 'ready');
+        assert.equal(apple.scan?.scanPaysDividends, true);
+        assert.equal(apple.scan?.scanHasQuarterlyEstimates, false);
+        assert.equal(apple.scan?.scanLatestReleaseAtMs, 1_785_443_580_000);
+        assert.equal(apple.quote?.status, 'ready');
+        assert.equal(apple.quote?.stale, false);
+        assert.ok(apple.quote?.checkedAt instanceof Date);
+        assert.equal(apple.quote?.contentRevision, 1);
+        assert.equal(apple.quote?.quoteDividendsGroup, 'ok');
+        assert.equal(apple.quote?.quoteNewestExDate, '2026-08-10');
+        assert.deepEqual(apple.quoteGroups, aaplQuoteDocument().groups);
+        assert.equal(apple.yahoo?.stale, true);
+        assert.equal(apple.yahooBackingOff, true);
+        assert.equal(apple.quoteBackingOff, false);
+        const microsoft = states.get('MSFT');
+        assert.deepEqual(
+          { scan: microsoft?.scan, quote: microsoft?.quote, yahoo: microsoft?.yahoo },
+          { scan: null, quote: null, yahoo: null },
+        );
+        assert.equal(microsoft?.quoteBackingOff, true);
+        // A failure row whose retry time passed no longer backs off.
+        await db.query(
+          `update public.financials_source_failures set next_attempt_at = now() - interval '1 second'`,
+        );
+        const later = await readSourceRefreshStates(db, ['AAPL', 'MSFT'], {
+          quote: DAY_MS,
+          yahoo: DAY_MS,
+        });
+        assert.equal(later.get('AAPL')?.yahooBackingOff, false);
+        assert.equal(later.get('AAPL')?.yahoo?.stale, false, 'fresh for 24 hours');
+        assert.equal(later.get('MSFT')?.quoteBackingOff, false);
+        assert.equal((await readSourceRefreshStates(db, [], { quote: 1, yahoo: 1 })).size, 0);
+      });
+
+      await t.test('a failing source backs off 30 minutes, doubling to a day', async () => {
+        await reset();
+        await db.query(`insert into public.financials_symbols (symbol) values ('AAPL'), ('KO')`);
+        const read = async () =>
+          (
+            await db.query<{
+              source: string;
+              attempts: number;
+              retry_minutes: number;
+              error: string;
+            }>(
+              `select source, attempts, last_error as error,
+                      round(extract(epoch from (next_attempt_at - now())) / 60)::int as retry_minutes
+                 from public.financials_source_failures where symbol = 'AAPL' order by source`,
+            )
+          ).rows;
+        const schedule: number[] = [];
+        for (let failure = 1; failure <= 8; failure += 1) {
+          await recordSourceFailures(
+            db,
+            'tradingview-quote',
+            new Map([['AAPL', `quote: failure ${failure}`]]),
+          );
+          const [row] = await read();
+          assert.equal(row.attempts, failure);
+          assert.equal(row.error, `quote: failure ${failure}`);
+          schedule.push(row.retry_minutes);
+        }
+        assert.deepEqual(schedule, [30, 60, 120, 240, 480, 960, 1440, 1440]);
+        // Each source keeps its own count.
+        await recordSourceFailures(
+          db,
+          'yahoo-dividends',
+          new Map([['AAPL', 'yahoo: x'.repeat(200)]]),
+        );
+        const rows = await read();
+        assert.deepEqual(
+          rows.map((row) => [row.source, row.attempts, row.retry_minutes, row.error.length]),
+          [
+            ['tradingview-quote', 8, 1440, 'quote: failure 8'.length],
+            ['yahoo-dividends', 1, 30, 500],
+          ],
+        );
+        // A served symbol's row goes; the other source's stays.
+        await clearSourceFailures(db, 'tradingview-quote', ['AAPL', 'KO']);
+        assert.deepEqual(
+          (await read()).map((row) => row.source),
+          ['yahoo-dividends'],
+        );
+        await recordSourceFailures(db, 'yahoo-dividends', new Map());
+        await clearSourceFailures(db, 'yahoo-dividends', []);
+        await assert.rejects(
+          db.query(
+            `insert into public.financials_source_failures
+               (symbol, source, attempts, next_attempt_at, last_error)
+             values ('KO', 'tradingview', 1, now(), 'x')`,
+          ),
+          /financials_source_failures_source/,
+        );
+      });
+
+      await t.test(
+        'a pruned symbol takes its failure rows and source documents along',
+        async () => {
+          await reset();
+          await db.query(
+            `insert into public.financials_symbols (symbol, last_viewed_at)
+           values ('AAOI', now() - interval '100 days'), ('JPM', now())`,
+          );
+          for (const symbol of ['AAOI', 'JPM']) {
+            await writeFinancialsDocument(db, {
+              source: 'tradingview-quote',
+              entityKey: symbol,
+              document: { ...aaplQuoteDocument(), ticker: symbol },
+              asOf: null,
+            });
+            await writeFinancialsDocument(db, {
+              source: 'yahoo-dividends',
+              entityKey: symbol,
+              document: null,
+              asOf: null,
+            });
+            await recordSourceFailures(db, 'tradingview-quote', new Map([[symbol, 'quote: x']]));
+          }
+          assert.deepEqual(
+            await pruneFinancialsEntities(db, { unviewedForMs: 90 * DAY_MS, prewarmCount: 0 }),
+            { symbols: 1, documents: 2, filers: 0 },
+          );
+          const left = await db.query<{ symbol: string }>(
+            `select symbol from public.financials_source_failures
+           union all select entity_key from public.financials_documents order by 1`,
+          );
+          assert.deepEqual(
+            left.rows.map((row) => row.symbol),
+            ['JPM', 'JPM', 'JPM'],
+          );
+        },
+      );
+
+      await t.test('status rows cross between clocks as offsets from now', async () => {
+        await reset();
+        // The worker's clock is two days behind the database's, as in the refresh suite.
+        const workerNow = Date.now() - 2 * DAY_MS;
+        const snapshot = (overrides: Partial<SourceStatusSnapshot>): SourceStatusSnapshot => ({
+          source: 'tradingview-quote',
+          state: 'enabled',
+          reason: null,
+          pausedUntil: null,
+          failures: 0,
+          lastSuccessAt: null,
+          lastFailureAt: null,
+          lastError: null,
+          contentRevision: 1,
+          ...overrides,
+        });
+        await writeFinancialsSourceStatus(
+          db,
+          [
+            snapshot({
+              state: 'paused',
+              reason: 'refused',
+              pausedUntil: workerNow + 30 * 60_000,
+              failures: 2,
+              lastSuccessAt: workerNow - HOUR_MS,
+              lastFailureAt: workerNow - 60_000,
+              lastError: 'x'.repeat(600),
+            }),
+            snapshot({ source: 'yahoo-dividends', state: 'disabled' }),
+          ],
+          workerNow,
+        );
+        const rows = await db.query<Record<string, unknown>>(
+          `select source, state, reason, failures, length(last_error) as error_length,
+                  round(extract(epoch from (paused_until - now())) / 60)::int as paused_minutes,
+                  round(extract(epoch from (now() - last_success_at)) / 60)::int as success_minutes,
+                  round(extract(epoch from (now() - last_failure_at)) / 60)::int as failure_minutes,
+                  extract(epoch from (now() - beat_at)) < 5 as beat_now
+             from public.financials_source_status order by source`,
+        );
+        assert.deepEqual(rows.rows, [
+          {
+            source: 'tradingview-quote',
+            state: 'paused',
+            reason: 'refused',
+            failures: 2,
+            error_length: 500,
+            paused_minutes: 30,
+            success_minutes: 60,
+            failure_minutes: 1,
+            beat_now: true,
+          },
+          {
+            source: 'yahoo-dividends',
+            state: 'disabled',
+            reason: null,
+            failures: 0,
+            error_length: null,
+            paused_minutes: null,
+            success_minutes: null,
+            failure_minutes: null,
+            beat_now: true,
+          },
+        ]);
+
+        // Read back onto another clock: the same offsets.
+        const readerNow = 1_000_000_000_000;
+        const [quote, yahoo] = await selectFinancialsSourceStatus(db, readerNow);
+        assert.equal(quote.source, 'tradingview-quote');
+        assert.ok(Math.abs((quote.pausedUntil ?? 0) - (readerNow + 30 * 60_000)) < 5_000);
+        assert.ok(Math.abs((quote.lastSuccessAt ?? 0) - (readerNow - HOUR_MS)) < 5_000);
+        assert.deepEqual(
+          { ...quote, pausedUntil: null, lastSuccessAt: null, lastFailureAt: null },
+          snapshot({ state: 'paused', reason: 'refused', failures: 2, lastError: 'x'.repeat(500) }),
+        );
+        assert.deepEqual(yahoo, snapshot({ source: 'yahoo-dividends', state: 'disabled' }));
+
+        // The endpoint's read: the live pause and this symbol's backoff, on the database clock.
+        await db.query(`insert into public.financials_symbols (symbol) values ('AAPL')`);
+        await recordSourceFailures(db, 'yahoo-dividends', new Map([['AAPL', 'yahoo: x']]));
+        const reading = await selectFinancialsSourceReading(db, 'AAPL');
+        assert.ok(Math.abs(reading.nowMs - Date.now()) < 60_000);
+        assert.deepEqual(
+          { ...reading.quote, ageMs: 0 },
+          { state: 'paused', paused: true, contentRevision: 1, ageMs: 0, backingOff: false },
+        );
+        assert.ok((reading.quote?.ageMs ?? -1) >= 0 && (reading.quote?.ageMs ?? 0) < 5_000);
+        assert.equal(reading.yahoo?.backingOff, true);
+        assert.equal(reading.yahoo?.paused, false);
+        assert.equal((await selectFinancialsSourceReading(db, 'MSFT')).yahoo?.backingOff, false);
+
+        // An expired pause still reads `paused` with `paused: false`: the gate is open again.
+        await db.query(
+          `update public.financials_source_status set paused_until = now() - interval '1 second'
+            where source = 'tradingview-quote'`,
+        );
+        assert.equal((await selectFinancialsSourceReading(db, 'AAPL')).quote?.paused, false);
+
+        // A paused row without its end is refused.
+        await assert.rejects(
+          db.query(
+            `update public.financials_source_status set paused_until = null
+              where source = 'tradingview-quote'`,
+          ),
+          /financials_source_status_paused/,
+        );
+        await db.query('truncate public.financials_source_status');
+        const nothing = await selectFinancialsSourceReading(db, 'AAPL');
+        assert.deepEqual(
+          { quote: nothing.quote, yahoo: nothing.yahoo },
+          { quote: null, yahoo: null },
+        );
+        assert.ok(Number.isFinite(nothing.nowMs), 'the clock without a row');
+      });
+
+      await t.test('the last hour of runs refills the budgets', async () => {
+        await reset();
+        const counted = await startFinancialsRun(db);
+        await writeFinancialsRunSourceCounts(db, counted.id, {
+          quoteSessions: 1,
+          quoteSymbols: 9,
+          yahooRequests: 2,
+        });
+        const quiet = await startFinancialsRun(db);
+        await db.query(
+          `insert into public.financials_runs (started_at, quote_sessions, quote_symbols)
+           values (now() - interval '61 minutes', 1, 3), (now() - interval '20 minutes', 1, 4)`,
+        );
+        const workerNow = 1_000_000_000_000;
+        const runs = await selectSourceRunCounts(db, workerNow);
+        assert.deepEqual(
+          runs.map((run) => [run.quoteSessions, run.quoteSymbols, run.yahooRequests]),
+          [
+            [1, 4, 0],
+            [1, 9, 2],
+          ],
+        );
+        assert.ok(Math.abs(runs[0].startedAtMs - (workerNow - 20 * 60_000)) < 5_000);
+        assert.ok(Math.abs(runs[1].startedAtMs - workerNow) < 5_000);
+        const defaults = await db.query(
+          'select quote_sessions, quote_symbols, yahoo_requests from public.financials_runs where id = $1',
+          [quiet.id],
+        );
+        assert.deepEqual(defaults.rows, [
+          { quote_sessions: 0, quote_symbols: 0, yahoo_requests: 0 },
+        ]);
+      });
 
       await t.test('directory reads give the view kind and the common share classes', async () => {
         await reset();

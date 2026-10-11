@@ -9,15 +9,15 @@ import {
 } from './db.ts';
 
 /**
- * The one place in the codebase that talks to TradingView.
+ * The TradingView scanner REST client. `tradingview-quote.ts` is the quote websocket client. Both
+ * run only in leader-only workers, never on a user request.
  *
- * It is called only from leader-only background workers, never on a user request. The fundamentals,
- * directory and classification workers run on a fixed cadence. The financials worker is demand
- * driven: it fetches statement history for the symbols users open (plus a prewarm list), batched
- * and paced, and a page view only reads what that worker stored. Everything fetched here is a
- * fundamental, classification, fund NAV or statement field -- figures that cannot be derived from
- * OHLC, which is why they still have an external source while every price, volume and technical
- * value now comes from the local candle lake.
+ * The fundamentals, directory and classification workers run on a fixed cadence. The financials
+ * worker is demand driven: it fetches statement history for the symbols users open (plus a prewarm
+ * list), batched and paced, and a page view only reads what that worker stored. Everything fetched
+ * here is a fundamental, classification, fund NAV or statement field -- figures that cannot be
+ * derived from OHLC, which is why they still have an external source while every price, volume and
+ * technical value now comes from the local candle lake.
  */
 const SCAN_URL = 'https://scanner.tradingview.com/america/scan';
 

@@ -81,25 +81,60 @@ type FixtureBody = Record<string, unknown> & { sections: Record<string, unknown>
 const readFixtureBody = (name: string) => readFinancialsFixture(name) as FixtureBody;
 
 /**
+ * What a Phase 4 scanner adds to a ready body: `sections.<key>` and the top-level `<key>`. The unit
+ * tests' copy is `PHASE_4_RESPONSE_KEYS` in `tests/fixtures/financials/financials-fixtures.mts`, an
+ * ES module this CommonJS-loaded file does not import.
+ */
+const PHASE_4_RESPONSE_KEYS = ['quote', 'yahooDividends'] as const;
+
+/**
  * A committed answer with one section still being fetched, as the scanner sends it then: the
  * section `pending` and its data absent (a TradingView document not stored yet; prices whose read
- * ran out of its time budget).
+ * ran out of its time budget; a quote or Yahoo document the worker has not written yet). The
+ * scanner reports a Phase 4 section `pending` only while the symbol is refreshing, so those two
+ * also set `refreshing: true`.
  */
 export const readPendingFinancialsFixture = (
   name: string,
-  section: 'tradingview' | 'prices',
+  section: 'tradingview' | 'prices' | 'quote' | 'yahooDividends',
 ): FixtureBody => {
   const body = readFixtureBody(name);
-  return { ...body, sections: { ...body.sections, [section]: 'pending' }, [section]: null };
+  const isPhase4Section = (PHASE_4_RESPONSE_KEYS as readonly string[]).includes(section);
+  return {
+    ...body,
+    ...(isPhase4Section ? { refreshing: true } : {}),
+    sections: { ...body.sections, [section]: 'pending' },
+    [section]: null,
+  };
 };
 
-/** A committed answer as a scanner older than Phase 3 sends it: no `sections.prices`, no `prices`. */
+/**
+ * A committed answer as a scanner older than Phase 3 sends it: no `sections.prices`, no `prices`,
+ * and none of the Phase 4 keys either.
+ */
 export const readOldScannerFinancialsFixture = (name: string): FixtureBody => {
   const body = readFixtureBody(name);
   const sections = { ...body.sections };
-  delete sections.prices;
   const oldBody: FixtureBody = { ...body, sections };
-  delete oldBody.prices;
+  for (const key of ['prices', ...PHASE_4_RESPONSE_KEYS]) {
+    delete sections[key];
+    delete oldBody[key];
+  }
+  return oldBody;
+};
+
+/**
+ * A committed answer as a scanner older than Phase 4 sends it, or as cached before its deploy: no
+ * `sections.quote`, `quote`, `sections.yahooDividends` or `yahooDividends`.
+ */
+export const readPrePhase4FinancialsFixture = (name: string): FixtureBody => {
+  const body = readFixtureBody(name);
+  const sections = { ...body.sections };
+  const oldBody: FixtureBody = { ...body, sections };
+  for (const key of PHASE_4_RESPONSE_KEYS) {
+    delete sections[key];
+    delete oldBody[key];
+  }
   return oldBody;
 };
 

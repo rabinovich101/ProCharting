@@ -182,6 +182,61 @@ test(
         set beat_at = clock_timestamp() - interval '9 minutes', state = 'quiet-window'`);
       assert.equal(await financialsIssue(), undefined, 'a beat within 10 minutes is live');
 
+      // The quote and Yahoo status rows (migration 045): silent without the table, without rows
+      // and for a source switched off; an issue for a protocol pause, a day without a success
+      // while failing, or a row nobody rewrites while the worker beats.
+      const sourceIssues = async () =>
+        (await auditScannerReadiness(db, { intervals: ['1d'] })).issues.filter(
+          (issue) => issue.kind === 'financials_source_degraded',
+        );
+      assert.deepEqual(await sourceIssues(), [], 'no status table');
+      await db.query(`create table public.financials_source_status (
+        source text primary key, state text not null, reason text, paused_until timestamptz,
+        failures integer not null default 0, last_success_at timestamptz,
+        last_failure_at timestamptz, last_error text, content_revision smallint not null default 1,
+        beat_at timestamptz not null)`);
+      assert.deepEqual(await sourceIssues(), [], 'no row');
+      await db.query(`insert into public.financials_source_status
+          (source, state, last_success_at, last_failure_at, beat_at)
+        values ('tradingview-quote', 'enabled', clock_timestamp() - interval '1 hour',
+                clock_timestamp() - interval '2 hours', clock_timestamp()),
+               ('yahoo-dividends', 'disabled', null, clock_timestamp() - interval '3 days',
+                clock_timestamp() - interval '1 day')`);
+      assert.deepEqual(await sourceIssues(), [], 'healthy, and a source switched off');
+
+      await db.query(`update public.financials_source_status
+        set state = 'paused', reason = 'protocol', paused_until = clock_timestamp() + interval '6 hours',
+            last_failure_at = clock_timestamp(), last_error = 'earnings fields absent'
+        where source = 'tradingview-quote'`);
+      const [protocol] = await sourceIssues();
+      assert.equal(protocol?.key, 'scanner:financials-source:tradingview-quote');
+      assert.equal(protocol?.details.repair, 'quote_protocol_review');
+      assert.equal(protocol?.details.reason, 'protocol');
+      assert.equal(protocol?.details.lastError, 'earnings fields absent');
+
+      // Refused since a success an hour ago: not yet an outage; a day after one: an outage.
+      await db.query(`update public.financials_source_status
+        set reason = 'refused', paused_until = clock_timestamp() + interval '30 minutes'
+        where source = 'tradingview-quote'`);
+      assert.deepEqual(await sourceIssues(), [], 'it succeeded within a day');
+      await db.query(`update public.financials_source_status
+        set last_success_at = clock_timestamp() - interval '25 hours'
+        where source = 'tradingview-quote'`);
+      assert.equal((await sourceIssues())[0]?.details.repair, 'source_outage_review');
+
+      // Healthy again, but the row stopped moving while the worker beats.
+      await db.query(`update public.financials_source_status
+        set state = 'enabled', reason = null, paused_until = null,
+            last_success_at = clock_timestamp() - interval '11 minutes',
+            beat_at = clock_timestamp() - interval '11 minutes'
+        where source = 'tradingview-quote'`);
+      assert.equal((await sourceIssues())[0]?.details.repair, 'source_status_writer');
+      await db.query(`update public.financials_worker_heartbeat
+        set beat_at = clock_timestamp() - interval '20 minutes'`);
+      assert.deepEqual(await sourceIssues(), [], 'a stopped worker is the heartbeat issue');
+      await db.query(`update public.financials_worker_heartbeat
+        set beat_at = clock_timestamp() - interval '9 minutes'`);
+
       // Model a historical rewrite that leaves latest OHLC unchanged, with a lost queue entry.
       // Its source revision advances before snapshot completion time, defeating timestamp-only checks.
       await db.query(`delete from public.scanner_refresh_queue;

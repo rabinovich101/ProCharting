@@ -26,6 +26,21 @@ import {
   type StoredFinancialsDocuments,
 } from './financials-db.ts';
 import { FINANCIALS_DOCUMENT_STALE_MS } from './financials-refresh.ts';
+import {
+  buildSourceRefreshState,
+  isSourceRefreshDue,
+  readQuoteSection,
+  readYahooDividendsSection,
+  SOURCE_STATUS_NOT_LIVE,
+  type SourceSectionInputs,
+  type SourceStatusView,
+} from './financials-sources.ts';
+import {
+  selectFinancialsSourceReading,
+  selectSourceTablesInstalled,
+  type FinancialsSourceReading,
+  type FinancialsSourceStatusReading,
+} from './financials-sources-db.ts';
 import { getQuietWindowRemainingMs } from './quiet-window.ts';
 
 /**
@@ -36,7 +51,8 @@ import { getQuietWindowRemainingMs } from './quiet-window.ts';
  * A view registers the symbol and asks the worker for a refresh (priority 0) when a document it
  * needs is missing or older than a day. The stored documents are read as text and spliced into
  * the response, so a ~200 KB document is never parsed on the event loop. A company's ready answer
- * also carries lake closes (`prices`) for the ratio tabs, read after the view is written.
+ * also carries lake closes (`prices`) for the ratio tabs, read after the view is written, and the
+ * quote and Yahoo documents (migration 045), which never decide ready, `no-data`, 503 or 202.
  */
 
 export type {
@@ -52,6 +68,10 @@ interface FinancialsSections {
   tradingview: FinancialsSectionState;
   /** Sent with every ready answer; absent from 202 bodies. */
   prices?: FinancialsSectionState;
+  /** Sent with every ready answer; absent from 202 bodies. `pending` only with `refreshing`. */
+  quote?: FinancialsSectionState;
+  /** As `quote`. `ready` only when the quote does not cover the payouts. */
+  yahooDividends?: FinancialsSectionState;
 }
 
 type FinancialsUnavailableReason = 'not-listed' | 'unsupported-instrument' | 'no-data';
@@ -78,6 +98,8 @@ export interface FinancialsReading {
   state: FinancialsSymbolState | null;
   documents: StoredFinancialsDocuments;
   heartbeat: FinancialsHeartbeat | null;
+  /** The quote and Yahoo status rows; `null` while migration 045 is not applied. */
+  sources: FinancialsSourceReading | null;
 }
 
 /** What the prices read produced, before it reaches the wire. */
@@ -103,6 +125,8 @@ export interface FinancialsViewPlan {
   secExpected: boolean;
   /** The answer will be 200 ready for a company: read prices (TSM included, with no ends). */
   readsPrices: boolean;
+  /** The quote and Yahoo sections' inputs, judged by the worker's own rules. */
+  sources: SourceSectionInputs;
 }
 
 export interface FinancialsPlan extends Pick<FinancialsViewPlan, 'recordView' | 'needsRefresh'> {
@@ -185,7 +209,49 @@ const chooseStatementSource = (
   return statements !== null ? 'sec' : null;
 };
 
-/** The `FinancialsReady` envelope with the stored documents spliced in as text, then `prices`. */
+const toSourceStatusView = (row: FinancialsSourceStatusReading | null): SourceStatusView =>
+  row === null
+    ? SOURCE_STATUS_NOT_LIVE
+    : {
+        live: row.ageMs < FINANCIALS_HEARTBEAT_STALE_MS,
+        disabled: row.state === 'disabled',
+        paused: row.paused,
+        contentRevision: row.contentRevision,
+      };
+
+/**
+ * The quote and Yahoo inputs of this view, on the database clock. Without migration 045 every
+ * gate is closed: both sections read `unavailable` and raise nothing.
+ */
+const readSourceInputs = (reading: FinancialsReading, nowMs: number): SourceSectionInputs => {
+  const { documents, state } = reading;
+  const sources = reading.sources ?? null;
+  const dbNowMs = sources?.nowMs ?? nowMs;
+  const nextAttemptAt = state?.nextAttemptAt?.getTime() ?? null;
+  return {
+    installed: sources !== null,
+    state: buildSourceRefreshState(reading.listing, {
+      nowMs: dbNowMs,
+      scan: documents.tradingview,
+      quote: documents.quote ?? null,
+      yahoo: documents.yahooDividends ?? null,
+      quoteBackingOff: sources?.quote?.backingOff ?? false,
+      yahooBackingOff: sources?.yahoo?.backingOff ?? false,
+    }),
+    quote: toSourceStatusView(sources?.quote ?? null),
+    yahoo: toSourceStatusView(sources?.yahoo ?? null),
+    quietWindow: reading.heartbeat?.state === 'quiet-window',
+    claimBlocked:
+      state !== null &&
+      ((state.attempts > 0 && nextAttemptAt !== null && nextAttemptAt > dbNowMs) ||
+        !state.acceptsRequest),
+  };
+};
+
+/**
+ * The `FinancialsReady` envelope with the stored documents spliced in as text, then `prices`, then
+ * the quote and Yahoo documents (each only when its section is `ready`).
+ */
 const buildReadyBody = (
   reading: FinancialsReading,
   sections: FinancialsSections,
@@ -195,6 +261,8 @@ const buildReadyBody = (
   const { documents, listing, state, symbol } = reading;
   const statements = documents.secStatements?.status === 'ready' ? documents.secStatements : null;
   const tradingview = documents.tradingview?.status === 'ready' ? documents.tradingview : null;
+  const quote = sections.quote === 'ready' ? documents.quote : null;
+  const yahooDividends = sections.yahooDividends === 'ready' ? documents.yahooDividends : null;
   const envelope = JSON.stringify({
     status: 'ready',
     symbol,
@@ -208,14 +276,16 @@ const buildReadyBody = (
   });
   return (
     `${envelope.slice(0, -1)},"statements":${statements?.documentText ?? 'null'},` +
-    `"tradingview":${tradingview?.documentText ?? 'null'},"prices":${JSON.stringify(prices)}}`
+    `"tradingview":${tradingview?.documentText ?? 'null'},"prices":${JSON.stringify(prices)},` +
+    `"quote":${quote?.documentText ?? 'null'},` +
+    `"yahooDividends":${yahooDividends?.documentText ?? 'null'}}`
   );
 };
 
 /**
  * - 200 ready: a document is stored (a fund once TradingView has answered at all, so its view
  *   kind reaches the app even though TradingView has no statements for funds), with the prices
- *   read's state in `sections.prices`;
+ *   read's state in `sections.prices` and the quote and Yahoo sections beside it;
  * - 200 unavailable `no-data`: both sources answered and have nothing;
  * - 503: nothing to show and no live worker to fetch it;
  * - 202 pending otherwise.
@@ -237,7 +307,12 @@ export const buildFinancialsAnswer = (
       status: 200,
       body: buildReadyBody(
         reading,
-        { ...sections, prices: prices.state },
+        {
+          ...sections,
+          prices: prices.state,
+          quote: readQuoteSection(plan.sources, plan.refreshing),
+          yahooDividends: readYahooDividendsSection(plan.sources, plan.refreshing),
+        },
         plan.refreshing,
         prices.prices,
       ),
@@ -263,15 +338,23 @@ export const buildFinancialsAnswer = (
   );
 };
 
-/** Pure: whether the view has to be written, and whether the answer reads prices. */
-export const planFinancialsView = (reading: FinancialsReading): FinancialsViewPlan => {
+/**
+ * Pure: whether the view has to be written, and whether the answer reads prices. `nowMs` stands in
+ * for the database clock only while migration 045 is missing, when no source rule can hold.
+ */
+export const planFinancialsView = (
+  reading: FinancialsReading,
+  nowMs: number,
+): FinancialsViewPlan => {
   const { documents, listing, state } = reading;
   const secExpected = expectsSecStatements(reading);
   const isMissingOrStale = (stored: { stale: boolean } | null): boolean =>
     stored === null || stored.stale;
+  const sources = readSourceInputs(reading, nowMs);
   const needsRefresh =
     isMissingOrStale(documents.tradingview) ||
-    (secExpected && isMissingOrStale(documents.secStatements));
+    (secExpected && isMissingOrStale(documents.secStatements)) ||
+    isSourceRefreshDue(sources);
   // A symbol that used up its attempts ignores demands until its give-up window ends.
   const raisesRequest = needsRefresh && (state === null || state.acceptsRequest);
   const recordView =
@@ -282,7 +365,7 @@ export const planFinancialsView = (reading: FinancialsReading): FinancialsViewPl
   const readsPrices =
     listing.viewKind === 'company' &&
     (documents.secStatements?.status === 'ready' || documents.tradingview?.status === 'ready');
-  return { recordView, needsRefresh, refreshing, secExpected, readsPrices };
+  return { recordView, needsRefresh, refreshing, secExpected, readsPrices, sources };
 };
 
 /** Pure: `planFinancialsView` and `buildFinancialsAnswer` in one call. */
@@ -291,7 +374,7 @@ export const planFinancialsAnswer = (
   nowMs: number,
   prices: FinancialsPricesReading = PRICES_NOT_READ,
 ): FinancialsPlan => {
-  const plan = planFinancialsView(reading);
+  const plan = planFinancialsView(reading, nowMs);
   return {
     recordView: plan.recordView,
     needsRefresh: plan.needsRefresh,
@@ -391,6 +474,16 @@ const runOnFinancialsClient = async <T>(
   }
 };
 
+/** Pools whose database has shown migration 045's tables; sticky, so the probe stops once seen. */
+const sourceTablesInstalled = new WeakSet<Db>();
+
+const readSourceTablesInstalled = async (db: Db, client: DbQueryExecutor): Promise<boolean> => {
+  if (sourceTablesInstalled.has(db)) return true;
+  if (!(await selectSourceTablesInstalled(client))) return false;
+  sourceTablesInstalled.add(db);
+  return true;
+};
+
 /** Answers `GET /financials`. `rawSymbol` must already be a directory key (`BRK.B`, not `brk-b`). */
 export const answerFinancialsRequest = async (
   db: Db,
@@ -416,9 +509,12 @@ export const answerFinancialsRequest = async (
       FINANCIALS_DOCUMENT_STALE_MS,
     );
     const heartbeat = await selectFinancialsHeartbeat(client);
+    const sources = (await readSourceTablesInstalled(db, client))
+      ? await selectFinancialsSourceReading(client, symbol)
+      : null;
     signal.throwIfAborted();
-    const reading: FinancialsReading = { symbol, listing, state, documents, heartbeat };
-    const plan = planFinancialsView(reading);
+    const reading: FinancialsReading = { symbol, listing, state, documents, heartbeat, sources };
+    const plan = planFinancialsView(reading, now());
     // Before the prices read: an app-side abort during it must not lose the view or its request.
     if (plan.recordView) {
       await recordFinancialsView(client, {

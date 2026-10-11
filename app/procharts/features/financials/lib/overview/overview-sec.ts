@@ -9,6 +9,7 @@
  * has no cost lines, no current/non-current split and cash only as a current figure, so those
  * cards or series are unavailable for such a company.
  */
+import { resolveDividendHistory } from '@/features/financials/lib/dividends/dividend-history';
 import {
   OVERVIEW_UNAVAILABLE_COPY,
   NO_STATEMENTS_COPY,
@@ -35,8 +36,6 @@ import type {
 } from '@/features/financials/types';
 import { formatCompactFigure } from '@/lib/financial-number-format';
 import type { FinancialsReady } from '@/types/financials';
-
-import { readContentRevision } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
 /** Every card chart shows the five newest periods of its mode. */
 const CARD_PERIOD_COUNT = 5;
@@ -446,70 +445,27 @@ export const buildFinancialPositionCard = (
       );
 };
 
-/** Annual dividends per share: SEC's declared figures, or TradingView's for its own table. */
-const readDividendsPerShare = (
-  response: FinancialsReady,
-  statistics: AnswerStatistics,
-): (number | null)[] | null => {
-  if (statistics.inputs.source === 'tradingview') {
-    const values = response.tradingview?.annual['dividends-per-share'];
-    return statistics.inputs.periods.annual.map((_period, index) => values?.[index] ?? null);
-  }
-  const statements = response.statements;
-  const row = statements?.supplementaryRows?.['dividends-per-share-declared'];
-  return statements && readContentRevision(statements) >= 2 && row ? row.annual : null;
-};
-
 /**
- * Dividends per share (FY) bars and the dividend yield at each fiscal-year-end close. Annual only.
- * A document stored before content revision 2 has no dividends per share yet: the card loads while
- * the document is being rebuilt and the hook polls, and says it is not available yet otherwise.
+ * Dividends per share (FY) bars and the dividend yield at each fiscal-year-end close, for the five
+ * newest fiscal years (`resolveDividendHistory`, shared with the Dividends tab). A document stored
+ * before content revision 2 has no dividends per share yet: the card loads while the document is
+ * being rebuilt and the hook polls, and says it is not available yet otherwise.
  */
 export const buildDividendHistoryCard = (
   response: FinancialsReady,
   context: StatementCardContext,
 ): OverviewCard<CardChartModel> => {
-  const source = resolveCardSource(response, context, ['statements', 'prices', 'tradingview']);
-  if (source.status !== 'ready') return source;
-  const { statistics } = source;
-  const { inputs, closes, guards } = statistics;
-  if (inputs.shareBasis === 'tradingview-per-class') {
-    return buildUnavailableCard('per-class', OVERVIEW_UNAVAILABLE_COPY.dividendHistoryPerClass);
-  }
-  const dividends = readDividendsPerShare(response, statistics);
-  if (dividends === null) {
-    return response.refreshing && context.isPolling
-      ? { status: 'loading' }
-      : buildUnavailableCard(
-          'source-unavailable',
-          OVERVIEW_UNAVAILABLE_COPY.dividendHistoryNotStoredYet,
-        );
-  }
-  const periods = inputs.periods.annual;
-  // A filer with quarters only (a recent IPO, a new holding company) has filed no fiscal year yet:
-  // its dividends per share may well be tagged, there is just no annual column to draw.
-  if (periods.length === 0) {
-    return buildUnavailableCard(
-      'not-reported',
-      OVERVIEW_UNAVAILABLE_COPY.dividendHistoryNotStoredYet,
-    );
-  }
-  const indexes = listNewestIndexes(periods);
-  const perShare = pick(dividends, indexes);
-  if (inputs.source === 'sec' && perShare.every((value) => value === null)) {
-    return buildUnavailableCard(
-      'not-reported',
-      OVERVIEW_UNAVAILABLE_COPY.dividendHistoryNotReported,
-    );
-  }
-  const splitWindowCard = buildSplitWindowCard<CardChartModel>(statistics, 'dividend-history');
-  if (splitWindowCard) return splitWindowCard;
+  const history = resolveDividendHistory(response, context, CARD_PERIOD_COUNT);
+  if (history.status !== 'ready') return history;
+  const { periods } = history;
   // Figures in another currency: the empty grammar.
-  const shown = guards.isPriceCurrencyAllowed ? perShare : perShare.map(() => null);
+  const shown = history.isPriceCurrencyAllowed
+    ? history.dividendsPerShare
+    : history.dividendsPerShare.map(() => null);
   return {
     status: 'ready',
     model: {
-      columns: buildColumns(periods, indexes, 'annual'),
+      columns: buildColumns(periods, listNewestIndexes(periods), 'annual'),
       series: [
         defineSeries(
           {
@@ -533,14 +489,10 @@ export const buildDividendHistoryCard = (
             axis: 'percent',
             valueKind: 'percent',
           },
-          indexes.map((index, slot) => {
-            const close = closes.get(periods[index].end) ?? null;
-            const amount = shown[slot];
-            return amount === null || close === null ? null : (amount / close) * 100;
-          }),
+          history.dividendYield,
         ),
       ],
-      currency: inputs.currency,
+      currency: history.currency,
     },
   };
 };

@@ -16088,3 +16088,245 @@ button.fin-fact-label:focus-visible {
   }
 }
 /* @financials-workspace-end */
+
+/* ---------- Financials: Phase 4 primitives ---------- */
+/* Ported from the .pc-fin-* recipes of financials-charts.html and
+   financials-earnings-dividends.html: the forecast zone, the large line, the open-ended table, the
+   tab key facts with the Next report date marks, and the loading frame's chart and skeleton slots. */
+
+/* Forecast zone: TradingView's −45° hairline hatch in the fill tone. An HTML box under the SVG,
+   over the forecast columns × the 129px plot, so the rules and bars paint over it. */
+.fin-forecast {
+  background: repeating-linear-gradient(-45deg, transparent 0 6px, var(--fin-fill) 6px 7px);
+}
+
+.fin-paged-plot > .fin-forecast {
+  height: 129px;
+  position: absolute;
+  top: 8px;
+}
+
+/* FORECAST chip: 20px, 8px a side, the label tracked 0.55px; centred on the zone 8px above its
+   bottom rule, on top of the SVG. */
+.fin-forecast-chip {
+  background: var(--fin-bg);
+  border-radius: var(--radius-xs);
+  box-shadow:
+    0 4px 16px var(--fin-rule-strong),
+    0 0 2px var(--fin-rule-strong);
+  color: var(--fin-ink);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-heading-sm-weight);
+  height: 20px;
+  letter-spacing: 0.55px;
+  line-height: 20px;
+  padding: 0 8px;
+  text-transform: uppercase;
+}
+
+.fin-paged-plot > .fin-forecast-chip {
+  position: absolute;
+  top: 109px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  z-index: 1;
+}
+
+/* Large charts (the Dividends tab): a 3px line, r 4.5 points with a 3px ring. */
+.fin-chart.is-large .fin-line,
+.fin-chart.is-large .fin-point {
+  stroke-width: 3;
+}
+
+/* Loading (tv-21): the chart is five rules across the full width, with no pagers, axes or marks. */
+.fin-chart.is-loading {
+  height: 162px;
+}
+
+/* A single-body table with no rule under its last row (Earnings, the Dividends Metrics). */
+.fin-table.is-open-end tbody > .fin-row:last-child > * {
+  border-bottom-color: transparent;
+}
+
+/* Tab key facts: the first block of an Earnings or Dividends tab, 24px under the tab bar and 24
+   above the next block. */
+.fin-tab-facts {
+  padding: 0 20px 24px;
+}
+
+.fin-scroll > .fin-tab-facts:first-child {
+  margin-top: 24px;
+}
+
+/* A Next report date fewer than 7 days out ("In 4 days"): the negative ink. */
+.fin-fact-value.is-soon {
+  color: var(--fin-down);
+}
+
+/* A confirmed session: the 18px muted glyph 4px after the value, whatever the value's ink. */
+.fin-fact-value > .fin-session {
+  color: var(--fin-ink-muted);
+  height: 18px;
+  margin-left: 4px;
+  vertical-align: -3px;
+  width: 18px;
+}
+
+/* Skeleton slots of the loading frame, sized inline: a fact value on its 30px line, the Currency
+   line, a period head right-aligned in its cell. */
+.fin-fact-value > .skeleton {
+  margin: 5px 0;
+}
+
+.fin-metrics-head .copy > .skeleton {
+  margin-top: 4px;
+}
+
+.fin-table thead .num > .skeleton {
+  margin-left: auto;
+}
+/* @financials-p4-primitives-end */
+
+/* ---------- Financials: Earnings tab ---------- */
+/* Ported from the .pc-fin-* recipes of financials-earnings-dividends.html. One block per metric
+   (tab head · chart · table), 40 apart; the chart sits 7 under its head and the table follows the
+   legend 24 lower, with no margin of its own. */
+.fin-metric-block + .fin-metric-block {
+  margin-top: 40px;
+}
+
+.fin-metric-chart {
+  padding: 7px 20px 24px;
+}
+
+/* A metric with no figures: the head drops its segment and the line sits 8 under the title (the
+   title's 3 + 5), inset like the title. */
+.fin-metric-block > .fin-tab-head:has(+ .fin-unavailable) {
+  padding-bottom: 5px;
+}
+
+.fin-metric-block > .fin-tab-head + .fin-unavailable {
+  padding: 0 20px;
+}
+
+/* The loading frame opens 24 under the tab bar, as the key facts do. */
+.fin-scroll > .fin-earnings-skeleton:first-child {
+  margin-top: 24px;
+}
+/* @financials-earnings-end */
+
+/* ---------- Financials: Dividends tab ---------- */
+/* Ported from the .pc-fin-* recipes of financials-earnings-dividends.html: the non-payer fact's
+   tab offset, the line in place of a block, the loading frame and the payout history. */
+
+/* The non-payer fact sits 67px below the scroller top on the tab (tv-20); the base rule already
+   pads it 0 20 under 720. */
+.fin-fact-empty.is-tab {
+  margin-top: 67px;
+}
+
+/* A tab, or a block of it, with no source: the muted line where the block would start. */
+.fin-unavailable.fin-tab-line {
+  padding: 24px 20px 0;
+}
+
+/* The loading frame opens 24px under the tab bar, as the key facts do. */
+.fin-scroll > .fin-dividends-skeleton:first-child {
+  margin-top: 24px;
+}
+
+/* Payout history, 48 under the Metrics table (or the line that replaced it). Without a source the
+   whole block goes, gap included. */
+.fin-history-block {
+  margin-top: 48px;
+}
+
+.fin-history-title {
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+  padding: 9px 0 9px 20px;
+}
+
+/* The source note under the title (Yahoo rows): 13/18 muted, inset like the title. */
+.fin-history-note {
+  color: var(--fin-ink-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: 18px;
+  margin: 0;
+  padding: 0 20px 9px;
+}
+
+.fin-history {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-input-leading);
+}
+
+/* The statement table's record grammar: a 50px head between two rules, 40px rows, a 20px lead
+   inset and 16px cell insets, no rule under the last row. TradingView's column edges: 20% / 20% /
+   20% / 13% (Amount, right-aligned to 73%), then Frequency from 82%. */
+.fin-history-row {
+  align-items: center;
+  border-bottom: 1px solid var(--fin-rule);
+  display: grid;
+  grid-template-columns: 20% 20% 20% 13% 9.125% minmax(0, 1fr);
+  height: 40px;
+  padding-right: 20px;
+}
+
+.fin-history-row > * {
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fin-history-row > :first-child {
+  padding-left: 20px;
+}
+
+.fin-history-row > :last-child {
+  grid-column: 6;
+  padding-left: 0;
+}
+
+.fin-history-row > .num {
+  grid-column: 4;
+  text-align: right;
+}
+
+/* Figures only: the dates and the amount. Frequency, the last cell, is a label. */
+.fin-history-row:not(.is-head) > :not(:last-child) {
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-history-row.is-head {
+  align-items: start;
+  border-top: 1px solid var(--fin-rule);
+  color: var(--fin-ink-muted);
+  height: 50px;
+  padding-top: 9px;
+}
+
+.fin-history-row:not(.is-head):hover {
+  background: var(--fin-row-hover);
+}
+
+.fin-history-row:last-child {
+  border-bottom-color: transparent;
+}
+
+/* Loading rows: the amount's skeleton keeps to the right edge, and the rows take no hover. */
+.fin-history-row > .num > .skeleton {
+  margin-left: auto;
+}
+
+.fin-history-row.is-loading:hover {
+  background: transparent;
+}
+/* @financials-dividends-end */
+
+/* ---------- Financials: Phase 4 Overview and Statistics ---------- */
+/* @financials-p4-overview-end */

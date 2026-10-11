@@ -1,0 +1,204 @@
+{
+ "capturedAt": "2026-10-11T11:56:32.704Z",
+ "request": "GET https://query2.finance.yahoo.com/v8/finance/chart/TSM?period1=1514764800&period2=1791719787&interval=1d&events=div%2Csplits&includeAdjustedClose=false User-Agent: Mozilla/5.0 (compatible; ProCharting/1.0)",
+ "provenance": "The v8 chart body Yahoo answered (HTTP 200) to the decision's A.5 request: 1 January eight UTC years back to the capture, interval=1d, events=div,splits, includeAdjustedClose=false. chart.result[0].timestamp and .indicators are removed; meta, events and chart.error, everything the parser reads, are as sent.",
+ "body": {
+  "chart": {
+   "result": [
+    {
+     "meta": {
+      "currency": "USD",
+      "symbol": "TSM",
+      "exchangeName": "NYQ",
+      "fullExchangeName": "NYSE",
+      "instrumentType": "EQUITY",
+      "firstTradeDate": 876403800,
+      "regularMarketTime": 1791576002,
+      "hasPrePostMarketData": true,
+      "gmtoffset": -14400,
+      "timezone": "EDT",
+      "exchangeTimezoneName": "America/New_York",
+      "regularMarketPrice": 453.31,
+      "regularMarketChangePercent": -1.022,
+      "fulldayPrice": 453.31,
+      "fulldayChange": -4.695,
+      "fulldayChangePercent": -1.025,
+      "fiftyTwoWeekHigh": 487.47,
+      "fiftyTwoWeekLow": 266.82,
+      "regularMarketDayHigh": 464.83,
+      "regularMarketDayLow": 449.75,
+      "regularMarketVolume": 9207499,
+      "longName": "Taiwan Semiconductor Manufacturing Company Limited",
+      "shortName": "Taiwan Semiconductor Manufactur",
+      "chartPreviousClose": 39.65,
+      "priceHint": 2,
+      "currentTradingPeriod": {
+       "pre": {
+        "timezone": "EDT",
+        "start": 1791532800,
+        "end": 1791552600,
+        "gmtoffset": -14400
+       },
+       "regular": {
+        "timezone": "EDT",
+        "start": 1791552600,
+        "end": 1791576000,
+        "gmtoffset": -14400
+       },
+       "post": {
+        "timezone": "EDT",
+        "start": 1791576000,
+        "end": 1791590400,
+        "gmtoffset": -14400
+       }
+      },
+      "dataGranularity": "1d",
+      "range": "",
+      "validRanges": [
+       "1d",
+       "5d",
+       "1mo",
+       "3mo",
+       "6mo",
+       "1y",
+       "2y",
+       "5y",
+       "10y",
+       "ytd",
+       "max"
+      ]
+     },
+     "events": {
+      "dividends": {
+       "1529933400": {
+        "amount": 1.345,
+        "date": 1529933400
+       },
+       "1561383000": {
+        "amount": 1.276,
+        "date": 1561383000
+       },
+       "1568899800": {
+        "amount": 0.322,
+        "date": 1568899800
+       },
+       "1576765800": {
+        "amount": 0.41,
+        "date": 1576765800
+       },
+       "1584624600": {
+        "amount": 0.417,
+        "date": 1584624600
+       },
+       "1592487000": {
+        "amount": 0.42,
+        "date": 1592487000
+       },
+       "1600349400": {
+        "amount": 0.427,
+        "date": 1600349400
+       },
+       "1608215400": {
+        "amount": 0.442,
+        "date": 1608215400
+       },
+       "1615987800": {
+        "amount": 0.448,
+        "date": 1615987800
+       },
+       "1623936600": {
+        "amount": 0.451,
+        "date": 1623936600
+       },
+       "1631799000": {
+        "amount": 0.497,
+        "date": 1631799000
+       },
+       "1639665000": {
+        "amount": 0.496,
+        "date": 1639665000
+       },
+       "1647437400": {
+        "amount": 0.49,
+        "date": 1647437400
+       },
+       "1655386200": {
+        "amount": 0.467,
+        "date": 1655386200
+       },
+       "1663248600": {
+        "amount": 0.448,
+        "date": 1663248600
+       },
+       "1671114600": {
+        "amount": 0.451,
+        "date": 1671114600
+       },
+       "1678973400": {
+        "amount": 0.449,
+        "date": 1678973400
+       },
+       "1686835800": {
+        "amount": 0.448,
+        "date": 1686835800
+       },
+       "1694698200": {
+        "amount": 0.471,
+        "date": 1694698200
+       },
+       "1702564200": {
+        "amount": 0.479,
+        "date": 1702564200
+       },
+       "1710768600": {
+        "amount": 0.554,
+        "date": 1710768600
+       },
+       "1718285400": {
+        "amount": 0.544,
+        "date": 1718285400
+       },
+       "1726147800": {
+        "amount": 0.626,
+        "date": 1726147800
+       },
+       "1734013800": {
+        "amount": 0.616,
+        "date": 1734013800
+       },
+       "1742304600": {
+        "amount": 0.684,
+        "date": 1742304600
+       },
+       "1749735000": {
+        "amount": 0.78,
+        "date": 1749735000
+       },
+       "1758029400": {
+        "amount": 0.822,
+        "date": 1758029400
+       },
+       "1765463400": {
+        "amount": 0.835,
+        "date": 1765463400
+       },
+       "1773754200": {
+        "amount": 0.956,
+        "date": 1773754200
+       },
+       "1781184600": {
+        "amount": 0.955,
+        "date": 1781184600
+       },
+       "1789565400": {
+        "amount": 1.107,
+        "date": 1789565400
+       }
+      }
+     }
+    }
+   ],
+   "error": null
+  }
+ }
+}

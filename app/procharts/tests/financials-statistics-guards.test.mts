@@ -114,12 +114,27 @@ const computeFor = (response: FinancialsReady) => {
   });
 };
 
+/**
+ * The six forward rows: their values need the quote document's context (`forward`), which
+ * `computeFor` does not build, so they are blank here whatever the guards decide.
+ */
+const FORWARD_ROW_IDS = [
+  'price-to-sales-forward',
+  'price-to-earnings-forward',
+  'price-to-book-forward',
+  'enterprise-value-to-ebitda-forward',
+  'enterprise-value-to-ebit-forward',
+  'enterprise-value-to-revenue-forward',
+];
+
 /** The rows with no value in any column, Annual, Quarterly and Current, in table order. */
 const listBlankRowIds = (values: StatisticsValues) =>
-  STATISTICS_ROW_SPECS.filter((spec) =>
-    [...values.annual[spec.id], ...values.quarterly[spec.id], values.current[spec.id]].every(
-      (cell) => cell === null,
-    ),
+  STATISTICS_ROW_SPECS.filter(
+    (spec) =>
+      !FORWARD_ROW_IDS.includes(spec.id) &&
+      [...values.annual[spec.id], ...values.quarterly[spec.id], values.current[spec.id]].every(
+        (cell) => cell === null,
+      ),
   ).map((spec) => spec.id);
 
 test('MNST split 2-for-1 on 2026-08-11, after its Q2 10-Q: the window opens on the real data', () => {

@@ -2,6 +2,10 @@
 
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
+import { DividendsTab } from '@/features/financials/components/dividends-tab';
+import { DividendsTabSkeleton } from '@/features/financials/components/dividends-tab-skeleton';
+import { EarningsTab } from '@/features/financials/components/earnings-tab';
+import { EarningsTabSkeleton } from '@/features/financials/components/earnings-tab-skeleton';
 import {
   FailedCard,
   PreparingLine,
@@ -160,6 +164,8 @@ interface FinancialsBodyProps {
 const renderTabSkeleton = (tab: FinancialsTabId) => {
   if (tab === 'overview') return <OverviewSkeleton />;
   if (tab === 'statistics') return <StatisticsSkeleton />;
+  if (tab === 'earnings') return <EarningsTabSkeleton />;
+  if (tab === 'dividends') return <DividendsTabSkeleton />;
   return <StatementsSkeleton />;
 };
 
@@ -194,7 +200,8 @@ function FinancialsBody({
         />
       );
     case 'ready':
-      // Overview and Statistics render what is stored and show their own loading per source.
+      // Overview, Statistics, Earnings and Dividends render what is stored and show their own
+      // loading per source.
       if (activeTab === 'overview') {
         return (
           <OverviewTab
@@ -211,6 +218,30 @@ function FinancialsBody({
       if (activeTab === 'statistics') {
         return (
           <StatisticsTab
+            response={state.response}
+            isPolling={state.isPolling}
+            stillPreparing={state.stillPreparing}
+            isDepositaryReceipt={isDepositaryReceipt}
+            displaySymbol={displaySymbol}
+            onRetry={onRetry}
+          />
+        );
+      }
+      if (activeTab === 'earnings') {
+        return (
+          <EarningsTab
+            response={state.response}
+            isPolling={state.isPolling}
+            stillPreparing={state.stillPreparing}
+            isDepositaryReceipt={isDepositaryReceipt}
+            displaySymbol={displaySymbol}
+            onRetry={onRetry}
+          />
+        );
+      }
+      if (activeTab === 'dividends') {
+        return (
+          <DividendsTab
             response={state.response}
             isPolling={state.isPolling}
             stillPreparing={state.stillPreparing}

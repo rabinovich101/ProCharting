@@ -315,6 +315,14 @@ export const auditScannerReadiness = async (
       details: { ...financialsWorker, repair: 'financials_worker_restart' },
     });
   }
+  for (const degradation of await readFinancialsSourceDegradation(db)) {
+    recordIssue({
+      key: `scanner:financials-source:${degradation.source}`,
+      kind: 'financials_source_degraded',
+      venue: 'stocks',
+      details: { ...degradation },
+    });
+  }
   return { checked, queued, issues: [...issues.values()], complete: recentOnlySecs === null };
 };
 
@@ -341,4 +349,78 @@ const readFinancialsWorkerStaleness = async (
   const row = heartbeat.rows[0];
   if (!row || Number(row.age_ms) <= FINANCIALS_HEARTBEAT_STALE_MS) return null;
   return { beatAt: row.beat_at, state: row.state, ageMs: Math.round(Number(row.age_ms)) };
+};
+
+/** A quote or Yahoo outage with no success for this long is an issue. */
+const FINANCIALS_SOURCE_OUTAGE_MS = 24 * 3_600_000;
+/** A status row is rewritten with every worker heartbeat. */
+const FINANCIALS_SOURCE_STATUS_STALE_MS = 10 * 60_000;
+
+interface FinancialsSourceDegradation {
+  source: string;
+  state: unknown;
+  reason: unknown;
+  pausedUntil: unknown;
+  lastSuccessAt: unknown;
+  lastError: unknown;
+  repair: 'quote_protocol_review' | 'source_outage_review' | 'source_status_writer';
+}
+
+/**
+ * The quote and Yahoo status rows (migration 045) that need a person:
+ * - a `protocol` pause, at once: TradingView changed what its quote session answers;
+ * - a source failing with no success in the last 24 hours;
+ * - a row older than 10 minutes while the worker's heartbeat is fresh: a worker from before the
+ *   sources (a rollback), or a status write that keeps failing.
+ * No table, no row and a source switched off are silent.
+ */
+const readFinancialsSourceDegradation = async (
+  db: ScannerAuditDb,
+): Promise<FinancialsSourceDegradation[]> => {
+  const table = await db.query(
+    "select to_regclass('public.financials_source_status') is not null as present",
+  );
+  if (table.rows[0]?.present !== true) return [];
+  const statuses = await db.query(
+    `select source, state, reason, paused_until, last_success_at, last_error,
+            coalesce(reason = 'protocol', false) as protocol,
+            coalesce(last_failure_at > coalesce(last_success_at, '-infinity'::timestamptz), false)
+              and (last_success_at is null
+                   or last_success_at < clock_timestamp() - make_interval(secs => $1)) as outage,
+            beat_at < clock_timestamp() - make_interval(secs => $2) as status_stale
+       from public.financials_source_status
+      where state <> 'disabled'
+      order by source`,
+    [FINANCIALS_SOURCE_OUTAGE_MS / 1_000, FINANCIALS_SOURCE_STATUS_STALE_MS / 1_000],
+  );
+  if (statuses.rows.length === 0) return [];
+  const heartbeat = await db.query(
+    `select extract(epoch from (clock_timestamp() - beat_at)) * 1000 as age_ms
+       from public.financials_worker_heartbeat where id = 1`,
+  );
+  const workerBeats =
+    heartbeat.rows[0] !== undefined &&
+    Number(heartbeat.rows[0].age_ms) <= FINANCIALS_HEARTBEAT_STALE_MS;
+  return statuses.rows.flatMap((row): FinancialsSourceDegradation[] => {
+    const repair =
+      row.protocol === true
+        ? 'quote_protocol_review'
+        : row.outage === true
+          ? 'source_outage_review'
+          : row.status_stale === true && workerBeats
+            ? 'source_status_writer'
+            : null;
+    if (repair === null) return [];
+    return [
+      {
+        source: String(row.source),
+        state: row.state,
+        reason: row.reason,
+        pausedUntil: row.paused_until,
+        lastSuccessAt: row.last_success_at,
+        lastError: row.last_error,
+        repair,
+      },
+    ];
+  });
 };

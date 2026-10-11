@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+import {
+  buildEarningsTabModel,
+  type EarningsBlockModel,
+  type EarningsMetricModel,
+} from '../features/financials/lib/earnings-view-model.ts';
+import type { FinancialsTabBodyProps } from '../features/financials/types.ts';
+import type { FinancialsReady } from '../types/financials.ts';
+import {
+  FIXTURE_NOW_MS,
+  loadPrePhase4Fixture,
+  loadReadyFixture,
+} from './fixtures/financials/financials-fixtures.mts';
+
+// The components build JSX when they load (the icon map). tsx compiles JSX to
+// `React.createElement`, so React is global before they are imported.
+Object.assign(globalThis, { React });
+const { EarningsMetricBlock, EarningsTooltipRows } = await import(
+  '../features/financials/components/earnings-metric-block.tsx'
+);
+const { EarningsTabSkeleton } = await import(
+  '../features/financials/components/earnings-tab-skeleton.tsx'
+);
+const { EarningsTab } = await import('../features/financials/components/earnings-tab.tsx');
+
+/**
+ * The Earnings tab's markup (financials-earnings-dividends.html): each block's head and segment,
+ * its chart frame, the loading shape, the one-metric line and the tab's line. Server-rendered, so
+ * the plot has no measured width: the bars and the forecast hatch are the e2e spec's.
+ */
+
+/** React escapes the apostrophe in text; the pins read as printed. */
+const readable = (html: string) => html.replaceAll('&#x27;', "'").replaceAll(' ', ' ');
+
+const blocksOf = (response: FinancialsReady, isPolling = false) => {
+  const model = buildEarningsTabModel({ response, isPolling, nowMs: FIXTURE_NOW_MS });
+  assert.equal(model.kind, 'ready');
+  if (model.kind !== 'ready') throw new Error('not ready');
+  return model.blocks;
+};
+
+const renderBlock = (block: EarningsBlockModel) =>
+  readable(renderToStaticMarkup(React.createElement(EarningsMetricBlock, { block })));
+
+const renderTab = (response: FinancialsReady, isPolling = false) => {
+  const props: FinancialsTabBodyProps = {
+    response,
+    isPolling,
+    stillPreparing: false,
+    isDepositaryReceipt: false,
+    displaySymbol: response.symbol,
+    onRetry: () => {},
+  };
+  return readable(renderToStaticMarkup(React.createElement(EarningsTab, props)));
+};
+
+/** The segment's buttons as `label pressed disabled`. */
+const readSegment = (html: string) =>
+  [...html.matchAll(/<button type="button" class="fin-segment-btn"([^>]*)>(\w+)<\/button>/g)].map(
+    ([, attributes, label]) =>
+      `${label} ${attributes.includes('aria-pressed="true"') ? 'pressed' : 'unpressed'}${
+        attributes.includes('disabled') ? ' disabled' : ''
+      }`,
+  );
+
+const readChartName = (html: string) => html.match(/role="img" aria-label="([^"]*)"/)?.[1] ?? null;
+
+test('a ready block: title, the segment on Annual, the chart named for its page, the table', () => {
+  const [eps] = blocksOf(loadReadyFixture('aaoi'));
+  const html = renderBlock(eps);
+  assert.match(
+    html,
+    /^<div class="fin-metric-block"><div class="fin-tab-head"><h2 class="fin-h3">EPS \(adjusted\)<\/h2>/,
+  );
+  assert.deepEqual(readSegment(html), ['Annual pressed', 'Quarterly unpressed']);
+  assert.doesNotMatch(html, /aria-busy/);
+  assert.match(html, /<div class="fin-metric-chart"><div class="fin-paged">/);
+  assert.equal(readChartName(html), 'EPS (adjusted), annual, reported and estimate, 2022 to 2028');
+  // The legend dots keep the estimate's mark colour; the table is named for the metric.
+  assert.match(html, /--s:var\(--viz-reported-eps\)"><\/span>Reported/);
+  assert.match(html, /--s:var\(--viz-estimate-mark\)"><\/span>Estimate/);
+  assert.match(html, /role="table" aria-label="EPS \(adjusted\)"/);
+});
+
+test('without the quote document Annual is disabled and the block shows Quarterly', () => {
+  const [eps, revenue] = blocksOf(loadPrePhase4Fixture('aaoi'));
+  for (const block of [eps, revenue]) {
+    assert.deepEqual(readSegment(renderBlock(block)), [
+      'Annual unpressed disabled',
+      'Quarterly pressed',
+    ]);
+  }
+  assert.equal(
+    readChartName(renderBlock(revenue)),
+    'Revenue, quarterly, reported and estimate, Q4 2025 to Q2 2027',
+  );
+});
+
+test('Annual while the quote document loads: a live segment over the loading shape', () => {
+  const pending = loadReadyFixture('aaoi');
+  pending.sections.quote = 'pending';
+  pending.quote = null;
+  const [eps] = blocksOf(pending, true);
+  const html = renderBlock(eps);
+  assert.deepEqual(readSegment(html), ['Annual pressed', 'Quarterly unpressed']);
+  assert.match(html, /^<div class="fin-metric-block" aria-busy="true">/);
+  assert.equal(readChartName(html), null);
+  assert.match(html, /<svg class="fin-chart is-large is-loading" height="162" aria-hidden="true">/);
+  const rules = [...html.matchAll(/<line class="fin-grid" x1="0" x2="100%" y1="([\d.]+)"/g)];
+  assert.deepEqual(
+    rules.map(([, y]) => y),
+    ['7.5', '40', '72.5', '105', '137.5'],
+  );
+  assert.match(html, /<\/span>Reported<\/span>.*<\/span>Estimate<\/span>/);
+});
+
+test('one metric with no figures: the title and its line, no segment', () => {
+  const noRevenue = loadReadyFixture('aaoi');
+  assert.ok(noRevenue.tradingview && noRevenue.quote);
+  noRevenue.tradingview.revenues = [];
+  noRevenue.quote.annualRevenues = [];
+  const [, revenue] = blocksOf(noRevenue);
+  assert.equal(
+    renderBlock(revenue),
+    '<div class="fin-metric-block"><div class="fin-tab-head"><h2 class="fin-h3">Revenue</h2></div>' +
+      '<p class="fin-unavailable">Revenue isn\'t in this company\'s TradingView figures.</p></div>',
+  );
+});
+
+const readyAnnual = (block: EarningsBlockModel): EarningsMetricModel => {
+  assert.equal(block.annual.status, 'ready');
+  if (block.annual.status !== 'ready') throw new Error('not ready');
+  return block.annual.model;
+};
+
+const renderTooltip = (model: EarningsMetricModel, label: string) => {
+  const index = model.columns.findIndex((column) => column.label === label);
+  return readable(
+    renderToStaticMarkup(
+      React.createElement(EarningsTooltipRows, { tooltip: model.tooltips[index], model }),
+    ),
+  );
+};
+
+/** The tooltip as `label: value` lines, its dots and tones noted. */
+const readTooltipRows = (html: string) =>
+  [
+    ...html.matchAll(
+      /<span class="label( up| down)?">(.*?)<\/span><span class="value(?: up| down)?">(.*?)<\/span>(?=<span class="label|$)/g,
+    ),
+  ].map(
+    ([, tone, label, value]) =>
+      `${label.includes('fin-dot') ? '• ' : ''}${label.replace(/<[^>]+>/g, '')}: ${value
+        .replace(/<span class="fin-unit">(\w+)<\/span>/g, ' $1')
+        .replace(/<[^>]+>/g, '')}${tone ? ` (${tone.trim()})` : ''}`,
+  );
+
+test('the tooltip rows: Date without a dot, Reported and Estimate, Surprise in its tone', () => {
+  const [eps, revenue] = blocksOf(loadReadyFixture('aaoi'));
+  assert.deepEqual(readTooltipRows(renderTooltip(readyAnnual(eps), '2025')), [
+    'Date: Feb 26, 2026',
+    '• Reported: −0.26 USD',
+    '• Estimate: −0.33 USD',
+    'Surprise: 0.07 USD (20.15%) (up)',
+  ]);
+  assert.deepEqual(readTooltipRows(renderTooltip(readyAnnual(revenue), '2023')), [
+    'Date: Feb 22, 2024',
+    '• Reported: 217.65 M USD',
+    '• Estimate: 227.34 M USD',
+    'Surprise: −9.70 M USD (−4.27%) (down)',
+  ]);
+  // The first forecast year: its Date and Estimate; Reported prints — with no unit.
+  assert.deepEqual(readTooltipRows(renderTooltip(readyAnnual(eps), '2026')), [
+    'Date: Feb 25, 2027',
+    '• Reported: —',
+    '• Estimate: 0.74 USD',
+  ]);
+  assert.deepEqual(readTooltipRows(renderTooltip(readyAnnual(eps), '2027')), [
+    '• Reported: —',
+    '• Estimate: 5.55 USD',
+  ]);
+});
+
+test('the loading frame: real labels and titles, inert, announced once', () => {
+  const html = readable(renderToStaticMarkup(React.createElement(EarningsTabSkeleton)));
+  assert.match(
+    html,
+    /^<div class="fin-earnings-skeleton" role="status" aria-busy="true"><span class="sr-only">Loading earnings<\/span><div aria-hidden="true" inert="">/,
+  );
+  for (const label of ['Next report date', 'Report period', 'EPS estimate', 'Revenue estimate']) {
+    assert.match(html, new RegExp(`>${label}<`));
+  }
+  assert.deepEqual(
+    [...html.matchAll(/<h2 class="fin-h3">([^<]*)<\/h2>/g)].map(([, title]) => title),
+    ['EPS (adjusted)', 'Revenue'],
+  );
+  assert.deepEqual(readSegment(html), [
+    'Annual pressed',
+    'Quarterly unpressed',
+    'Annual pressed',
+    'Quarterly unpressed',
+  ]);
+  assert.equal(html.match(/fin-chart is-large is-loading/g)?.length, 2);
+});
+
+test('the tab: facts then both blocks; without TradingView, one line', () => {
+  const html = renderTab(loadReadyFixture('aaoi'));
+  assert.match(html, /^<div class="fin-facts fin-tab-facts">/);
+  assert.equal(html.match(/<div class="fin-metric-block">/g)?.length, 2);
+
+  const absent = loadReadyFixture('aaoi');
+  absent.sections.tradingview = 'unavailable';
+  absent.tradingview = null;
+  assert.equal(
+    renderTab(absent),
+    '<p class="fin-unavailable fin-tab-line">TradingView data isn\'t available for this company right now.</p>',
+  );
+
+  const loading = loadReadyFixture('aaoi');
+  loading.sections.tradingview = 'pending';
+  loading.tradingview = null;
+  assert.match(renderTab(loading, true), /^<div class="fin-earnings-skeleton" role="status"/);
+});

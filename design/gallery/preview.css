@@ -7086,3 +7086,54 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   stroke-linejoin: round;
   stroke-width: 3px;
 }
+
+/* ---------- Financials Phase 4 ---------- */
+/* Earnings and Dividends tab bodies (financials-earnings-dividends.html). The key facts open
+   the tab 24px under the tab bar, as a tab head does on Statistics, and keep 24 under them. */
+.pc-fin-tab-facts { padding: 0 20px 24px; }
+.pc-fin-scroll > .pc-fin-tab-facts:first-child { margin-top: 24px; }
+/* Earnings: one block per metric (tab head · chart · table), 40 apart. The chart sits 7 under
+   its head; the table follows the legend 24 lower, with no margin of its own. */
+.pc-fin-metric-block + .pc-fin-metric-block { margin-top: 40px; }
+.pc-fin-metric-chart { padding: 7px 20px 24px; }
+/* A metric with no figures: the head drops its segment and the line sits 8 under the title
+   (the title's 3 + 5), inset like the title. */
+.pc-fin-tab-head:has(+ .pc-fin-unavailable) { padding-bottom: 5px; }
+.pc-fin-tab-head + .pc-fin-unavailable { margin: 0; padding: 0 20px; }
+/* A tab, or a block of it, with no source: the muted line where the block would start. */
+.pc-fin-unavailable.pc-fin-tab-line { margin: 0; padding: 24px 20px 0; }
+/* Dividends: the payout history 48 under the Metrics table. Without a source the whole block
+   (title, note, list) goes, and so does the gap. */
+.pc-fin-history-block { margin-top: 48px; }
+/* Source note under the history title (Yahoo rows): 13/18 muted, inset like the title. */
+.pc-fin-history-note {
+  color: var(--fin-ink-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: 18px;
+  margin: 0;
+  padding: 0 20px 9px;
+}
+/* The tab's "No dividends" fact: 67px below the scroller top (tv-20), not the view's 48. Its
+   text keeps a 20px inset when the area is narrower than 720 (the app's .fin-fact-empty pads 0 20). */
+.pc-fin-fact-empty.is-tab { margin-top: 67px; max-width: 720px; padding: 0 20px; }
+/* Loading (tv-21): the chart is five full-width grid rules, with no pagers, axes or marks. */
+.pc-fin-chart.is-loading { height: 162px; }
+/* Skeleton slots of the loading frame: a fact value, the Currency line, a period head, a
+   payout-history cell. Loading rows take no hover. */
+.pc-fin-fact-value > .pc-skeleton { height: 20px; margin: 5px 0; width: 120px; }
+.pc-fin-metrics-head .copy > .pc-skeleton { height: 12px; margin-top: 4px; width: 96px; }
+.pc-fin-table thead .num > .pc-skeleton { height: 12px; margin-left: auto; width: 40px; }
+.pc-fin-history-row > * > .pc-skeleton { height: 12px; width: 72px; }
+.pc-fin-history-row > .num > .pc-skeleton { margin-left: auto; }
+.pc-fin-history-row.is-loading:hover { background: transparent; }
+/* A segment mode with no source (Earnings Annual without the quote document): the card toggle's
+   disabled grammar. The app already carries it as .fin-segment-btn:disabled. */
+.pc-fin-segment-btn:disabled, .pc-fin-segment-btn.is-disabled { cursor: default; opacity: 0.45; }
+.pc-fin-segment-btn:disabled:hover, .pc-fin-segment-btn.is-disabled:hover { background: transparent; }
+/* Next report date (Earnings key facts), as TradingView prints it. Fewer than 7 days away the
+   value is relative ("Tomorrow", "In 4 days") in the negative ink. A confirmed session follows the
+   value as an 18px muted glyph, 4px after it (the Website fact's grammar): sun before the open,
+   moon after the close. */
+.pc-fin-fact-value.is-soon { color: var(--fin-down); }
+.pc-fin-fact-value > .pc-fin-session { color: var(--fin-ink-muted); height: 18px; margin-left: 4px; vertical-align: -3px; width: 18px; }
+/* @financials-p4-gallery-end */
