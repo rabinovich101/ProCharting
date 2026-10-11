@@ -79,10 +79,13 @@ Docker state is disposable per job (test: `scripts/tests/github-runner-cleanup.t
 until that keeper is installed on VM 104 (`todo.md`), jobs re-pull 2.7 GB and grow dockerd.
 `infra/github-runner/30-restart.conf` sets `OOMPolicy=continue` (an OOM fails the step, the
 listener survives) and `TimeoutStartSec=200s`, above the startup cleanup's 190 s. Both Playwright
-steps pass `--oom-score-adj=1000` so the container, not the `docker` client, is the victim. Only the
-stale-chip build sets `NEXT_WEBPACK_BUILD_WORKER=1` (`app/procharts/playwright.config.ts`): nextra
-otherwise keeps compile memory in the main process. `memory-report.sh` (same directory) wraps that
-step; measurements are in the README's "What the stale-chip step holds".
+steps pass `--oom-score-adj=1000` so the container, not the `docker` client, is the victim. The image
+build (root `Dockerfile`, so also deploy-vm.yml's production image) and the stale-chip build
+(`app/procharts/playwright.config.ts`) set `NEXT_WEBPACK_BUILD_WORKER=1`: nextra otherwise keeps
+compile memory in the main process, which OOM-killed app-image's buildx client on 2026-10-11 (a bare
+exit 255). `memory-report.sh` (same directory) wraps the stale-chip step and app-image's
+`docker buildx build`, where it samples the BuildKit container; measurements are in the README's
+"What the stale-chip step holds" and "The app-image build".
 
 ## VM deployment
 

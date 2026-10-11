@@ -34,7 +34,10 @@ ARG PROCHARTS_SUPABASE_PROXY_TARGET="http://127.0.0.1:8000"
 ENV PROCHARTS_SUPABASE_PROXY_TARGET=$PROCHARTS_SUPABASE_PROXY_TARGET
 
 # Fonts are bundled with the app; compilation must not depend on external services.
-RUN --network=none npm run build
+# NEXT_WEBPACK_BUILD_WORKER=1 compiles in a child process that exits before the type check
+# (see next.config.ts). Without it the compile's ~1.7 GiB stayed in the main process, and on
+# 2026-10-11 the 3.75 GiB CI runner (VM 104) OOM-killed this build mid type check.
+RUN --network=none NEXT_WEBPACK_BUILD_WORKER=1 npm run build
 
 # `.dockerignore` excludes `.git`; the immutable release contract therefore
 # receives the exact source revision as an explicit release build input. Local

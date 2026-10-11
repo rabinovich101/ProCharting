@@ -324,10 +324,12 @@ and the tests run against `next start`.
 The build needs Next's build worker. nextra adds a custom `webpack` hook to the config,
 and Next then compiles in the build's main process, which keeps its compile memory
 through the type check that follows. `NEXT_WEBPACK_BUILD_WORKER=1`, which the e2e
-webServer sets, turns `experimental.webpackBuildWorker` on in `next.config.ts`. Unset,
-the value stays `undefined`, so the Dockerfile and deploy builds are unchanged. With and
-without the worker, the server output differs only in the per-build salted
-server-action ids.
+webServer and (since 2026-10-11) the root `Dockerfile`'s `npm run build` set, turns
+`experimental.webpackBuildWorker` on in `next.config.ts`. Unset, as in a local
+`npm run build`, the value stays `undefined`. With and without the worker, the output
+differs only in values that also differ between two builds without it, plus
+`webpackBuildWorker: true` in the embedded config (see
+[The app-image build](#the-app-image-build)).
 
 Lab measurements (pinned Playwright image, arm64 Docker Desktop, container anonymous
 memory, largest 1 s sample):
@@ -340,7 +342,9 @@ memory, largest 1 s sample):
 
 The two CPU setups disagree about the build. `next-server` under the quota matches what
 VM 104 recorded for `next dev` (1.36 to 1.69 GiB), and the no-worker `app-image` build
-passes on VM 104 every time, which the pinned figures would not allow. Neither
+passed in 48 of 50 jobs on VM 104 from 2026-10-06 to 2026-10-11, which the pinned figures
+would not allow. One of the two failures was a guest OOM during that build (see
+[The app-image build](#the-app-image-build)). Neither
 `NODE_OPTIONS=--max-old-space-size=1024` nor `webpackMemoryOptimizations` lowered the
 compile worker: over 1 GiB of it is native memory (SWC, buffers) that the V8 heap limit
 does not bound. Under a 2000 MiB container cap, `next dev` lost `next-server` to the OOM
@@ -380,11 +384,78 @@ The production build downloads the Google Fonts that `app/layout.tsx` imports. A
 download fails `next build`, where `next dev` falls back to a system font, so a Google
 Fonts outage fails this step as it already fails `app-image`.
 
+#### The app-image build
+
+`app-image` (ci.yml) and the Deploy VM `build` job build the root `Dockerfile` on this
+runner. Until 2026-10-11 its `npm run build` ran without the build worker. In CI run
+38115022815 (job 114400080267, PR #617) the build compiled in 41 s, printed
+`Linting and checking validity of types ...` at 05:51:43 UTC, and 26 s later the step ended
+with `##[error]Process completed with exit code 255.` and nothing else. The
+`⨯ ESLint must be installed` line before it is printed by every passing build.
+
+The guest kernel log shows a global OOM at 05:52:09. It killed `docker-buildx`
+(`oom_score_adj:500`, the step's own client). At that moment `next build`'s main process
+held about 1721 MiB and its type-check worker about 990 MiB, in a 3845 MiB guest without
+swap. Docker CLI 29.1.3 reports a plugin killed by SIGKILL as exit 255 with an empty
+message. Main's passing `app-image` ran at the same minute-level memory (about 3.6 of
+3.75 GiB), so the margin was close to zero. The guest has 3845 MiB because of the balloon:
+`qm config 104` is memory 8192, balloon 4096, and the host sits above Proxmox's 80% target,
+so the balloon stays at its floor. To read the guest kernel log (read-only; the guest
+journal is UTC):
+
+```bash
+ssh -J proxmox runner@10.10.10.133 'journalctl -k --utc --since "2026-10-11 05:51:30" --until "2026-10-11 05:52:30"'
+```
+
+The Dockerfile now sets `NEXT_WEBPACK_BUILD_WORKER=1` on that one `RUN`. The variable only
+changes how `next build` runs. It is not `NEXT_PUBLIC_`, and the runtime stage never sees
+it. The same Dockerfile serves Deploy VM, `publish-kubernetes-images.yml` and Compose, so
+all of them build with the worker.
+
+Lab comparison, 2026-10-11. These were native macOS arm64 builds of the Dockerfile's build
+context: the files the build stage copies, `npm ci`, `.next` removed before each build, and
+the same `PROCHARTS_SUPABASE_PROXY_TARGET` as `app-image`. They were not image builds: Docker
+Desktop had 2.3 GB free on a disk shared with the local Supabase stack. RSS was sampled every
+1 s on 14 CPUs, so the absolute numbers are not VM 104's:
+
+| | No worker (two builds) | Worker |
+| --- | --- | --- |
+| `next build` main process while compiling | 1965 / 1993 MiB | 207 MiB (compile child 1712 MiB, gone before the type check) |
+| Main process during the type check | 1958 / 1598 MiB | 187 MiB |
+| Type-check worker | 1085 / 1119 MiB | 1256 MiB |
+| Main plus children during the type check | 2685 / 2611 MiB | 1407 MiB |
+| Main plus children, whole build | 3385 / 2803 MiB | 1918 MiB |
+| Build time | 46 / 43 s | 42 s |
+
+Output, compared against the first no-worker build:
+
+- **Byte-identical:** `routes-manifest.json` and the release contract, in all three builds.
+- **Nearly the same set of differing files:** a second no-worker build and the worker build
+  each differ in 98 of 2377 same-named files under `.next/standalone`, `.next/static` and
+  `public/_pagefind`, 96 of them shared. The worker build's other two are `server.js` and
+  `required-server-files.json` (the config key below). The second control's other two are
+  HTML pages that carry its BUILD_ID in a second spelling (`-` written as `_`). Each build
+  renames the same 5 chunks.
+- **What differs, once numbers and hex ids are masked and order is ignored:**
+  - BUILD_ID;
+  - the preview-mode keys in `prerender-manifest.json` and `middleware-manifest.json`;
+  - the server-action encryption key;
+  - for the worker build only, `"webpackBuildWorker":true` in the config embedded in
+    `server.js` and `required-server-files.json`.
+- **The 5 renamed chunks:** in the worker build, every one matches its counterpart under the
+  same masking. In the second no-worker build four do; the fifth, the admin SQL page chunk,
+  has one minifier variable rename (`a` against `i`, same size).
+
+Run 38115022815 had no `memory-report.sh`. `app-image` now wraps its `docker buildx build` in
+it (see the next section), so the next tight run shows its margin in the job log.
+
 #### Reading `memory-report.sh`
 
-`.github/workflows/ci.yml` wraps the step's `docker run` in `memory-report.sh`, which
-samples every 2 s from outside the container and prints, whether or not anything was
-killed:
+`.github/workflows/ci.yml` wraps two commands in `memory-report.sh`: the stale-chip step's
+`docker run`, and `app-image`'s `docker buildx build`. For the build, the step first writes
+the id of the builder's BuildKit container (`buildx_buildkit_<builder>0`) to the cidfile.
+The script samples every 2 s from outside the container and prints, whether or not anything
+was killed:
 
 - a timeline, one row per 10 s, in a collapsed group;
 - the lowest `MemAvailable` on the guest, which decides whether the step is killed;
@@ -396,7 +467,15 @@ killed:
 
 A kill of the `next build` worker fails the step with "Process from config.webServer was
 not able to start" (exit 1), not 137, so check the OOM line before reading a build
-failure as a code problem.
+failure as a code problem. In `app-image` on 2026-10-11 the kernel picked the step's
+`docker-buildx` client (500) over `next build`'s 1721 MiB main process, and the step ended
+in a bare exit 255.
+
+The processes are collected from the container's whole cgroup subtree. BuildKit keeps
+`buildkitd` in an `init` child cgroup and runs each build step in a child of `buildkit`, so
+the container's own `cgroup.procs` is empty. `memory.stat` already includes the children.
+This was checked in a Docker Desktop lab on 2026-10-11: during a build step holding 300 MiB,
+the report showed `container 343 MiB  dd 300 MiB, buildkitd 60 MiB, ...`.
 
 Next to dockerd's RSS, each row and the "Largest dockerd RSS" line give dockerd's Go
 heap from `GET /debug/vars` on the Docker socket, which dockerd serves whatever its

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Usage: memory-report.sh <cidfile> docker run --cidfile <cidfile> ...
+#    or: memory-report.sh <cidfile> docker buildx build ...  (cidfile written beforehand
+#        with the BuildKit container's id)
 #
 # Runs the command and, when it ends, prints how close the runner guest came to an OOM:
 # the lowest MemAvailable, dockerd's largest RSS, the container's largest anonymous memory
@@ -47,10 +49,12 @@ sample_memory() {
     anon_kib=0
     top_processes=''
     # The cgroup disappears when the container exits; a failed read counts as nothing.
+    # memory.stat already counts child cgroups; cgroup.procs does not, and a BuildKit container
+    # runs each build step in a child cgroup, so the processes are collected from the subtree.
     if [[ -n $cgroup_directory ]]; then
       anon_bytes="$(awk '$1 == "anon" {print $2}' "$cgroup_directory/memory.stat" 2>/dev/null)"
       [[ $anon_bytes =~ ^[0-9]+$ ]] && anon_kib="$((anon_bytes / 1024))"
-      top_processes="$({ tr '\n' ',' <"$cgroup_directory/cgroup.procs"; } 2>/dev/null | sed 's/,$//' |
+      top_processes="$(find "$cgroup_directory" -name cgroup.procs -exec cat {} + 2>/dev/null | tr '\n' ',' | sed 's/,$//' |
         xargs -r ps -o rss=,comm= -p 2>/dev/null |
         sort -rn | head -4 | awk '{printf "%s%s %d MiB", (NR > 1 ? ", " : ""), $2, $1 / 1024}')"
     fi

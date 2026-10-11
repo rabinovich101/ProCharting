@@ -47,7 +47,11 @@
    step: 0`. A nonzero OOM count with a "Process from config.webServer was not able to
    start" failure is a build-phase OOM, not a code failure. To reproduce locally, run the
    spec with `E2E_NEXT_SERVER=production` in `app/procharts`; the build takes about a
-   minute.
+   minute. The `app-image` job's build step prints the same report for the builder's
+   BuildKit container after the image build. Its process lists must name `node` (the
+   `next build` processes), and the build log must show `✓ webpackBuildWorker` under
+   `▲ Next.js`. A bare `exit code 255` with a nonzero OOM count is a guest OOM that killed
+   the `docker-buildx` client, not a build error.
 7. After `cleanup.sh` with the Playwright keeper is installed on VM 104, the second CI run
    on VM 104 after that (`CI_RUNNER` not `github-hosted`; hosted runners always pull) must not
    pull the image: the stale-chip and mobile steps start with no

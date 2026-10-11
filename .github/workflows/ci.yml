@@ -553,13 +553,21 @@ jobs:
     # workflow bakes a different PROCHARTS_SUPABASE_PROXY_TARGET, which would
     # otherwise thrash the shared `npm run build` layer.
     - name: Set up Buildx
+      id: buildx
       uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4
 
+    # The build runs inside the builder's BuildKit container, so memory-report.sh samples that
+    # container. On 2026-10-11 a guest OOM during `next build` killed the buildx client and the
+    # step ended in a bare exit 255; the report's OOM line tells that apart from a build error.
     - name: Build production app image and validate immutable contract
+      env:
+        BUILDER_NAME: ${{ steps.buildx.outputs.name }}
       run: |
         set -euo pipefail
         expected_sha=1111111111111111111111111111111111111111
         image=procharting-app:ci
+        docker inspect --format '{{.Id}}' "buildx_buildkit_${BUILDER_NAME}0" >"$RUNNER_TEMP/buildkit.cid"
+        bash infra/github-runner/memory-report.sh "$RUNNER_TEMP/buildkit.cid" \
         docker buildx build \
           --load \
           --cache-from type=gha,scope=ci-app \
