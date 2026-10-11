@@ -3891,6 +3891,99 @@ Branch `claude/financials-nvda-equity-securities`, from `20fe45b8`.
   - The NVDA test pins the `other-current-assets` residual: 3,180M (FY2026) and 3,409M (2027-Q2),
     the 10-Q's "Prepaid expenses and other current assets".
 
+# Financials: focus under the sticky table header, head-count format (2026-10-11)
+
+Closes two open items from the Phase 3 entry above: Shift+Tab can land under the sticky table
+header, and employees print "166.00 K".
+
+- [x] Reproduce the obscured focus in the app: AAOI Statistics (Current ratio, EV/EBITDA) and the
+  Statements chevrons, at 1280 and 1100 wide.
+- [x] Measure the sticky header row: 50px at both widths.
+- [x] Fix with `scroll-margin-top` on the body's row controls, from one `--fin-table-head-height`
+  variable that the header row's height also reads.
+- [x] Playwright tests: red on the old CSS, green on the fix, red on `scroll-padding-top`.
+- [x] Check TradingView's count format (AAPL symbol page and statistics page, INTC statistics page).
+- [x] `formatCompactCount` for employees and shareholders; the shared formatter unchanged.
+- [x] Unit, e2e and verify-procharting runs; DESIGN.md, architecture doc, feature map.
+
+## Review
+
+**Focus under the sticky header (WCAG 2.4.11).** The Statements and Statistics header row is a
+sticky container 50px tall at the top of `.fin-scroll`. When Shift+Tab moves focus onto a row
+button that sits under that header but inside the scroller, Chromium sees the button as visible
+and does not scroll it. Before the fix the focused button was 50px above the header's bottom edge,
+fully hidden.
+
+- `app/globals.css`: `.fin-table-block { --fin-table-head-height: 50px }`. The header row's
+  `height` reads it, and `.fin-table-body :is(a, button)` gets
+  `scroll-margin-top: calc(var(--fin-table-head-height) + 2px)`. The 2px leaves room for the
+  chevron's outset focus ring.
+- Why not `scroll-padding-top` on `.fin-scroll`, the suggested fix: the header's own period links
+  live inside the scroller. With padding, Chromium counts a link in the stuck header as covered,
+  and Shift+Tab from the first chevron onto the newest filing link scrolled the table from 302 to
+  0. The margin applies only to the controls that can go under the header.
+- Chromium aligns a covered control to the margin edge: the control lands 1.97px below the
+  header, with its ring clear. A control that starts above the scroller is centred, as before.
+- Tests: `shiftTabOntoCoveredControl` and `readGapBelowTableHead` in
+  `tests/e2e/support/financials.ts`. They scroll the target wholly under the stuck header, focus
+  the next control with `preventScroll`, press the real Shift+Tab and measure. Statistics checks EV
+  to EBITDA and Current ratio. Statements checks the Operating expenses chevron, then Shift+Tab
+  from the first chevron onto the 2025 filing link with no scroll. Results:
+  - old CSS: both fail, the control 50.05px and 50.03px under the header;
+  - fix: both pass;
+  - `scroll-padding-top` instead of the margin: the Statements test fails, with `scrollTop` going
+    from 302 to 0.
+
+**Head counts.** TradingView, read-only, 2026-10-11:
+
+| Page | Field | Values |
+| --- | --- | --- |
+| AAPL symbol page | Employees (FY) | "166 K", change "+2 K" |
+| AAPL statistics page | Number of employees | "154 K", "164 K", "161 K", "164 K", "166 K" |
+| AAPL statistics page | Number of shareholders | "22.43 K" |
+| INTC statistics page | Number of employees | "121.1 K", "131.9 K", "124.8 K", "108.9 K", "85.1 K" |
+| INTC statistics page | Number of shareholders | "87 K" |
+
+Money keeps both decimals on the same pages ("110.00 B", "674.76 K USD"). So TradingView rounds a
+count to two decimals and drops trailing zeros. The gallery's "4.69 K", "64.89 K" and "58" follow
+that rule, so the gallery needed no edit.
+
+- `lib/financial-number-format.ts`: `formatCompactCount` wraps `formatCompactFigure` and trims
+  the scaled digits, so 166,000 prints "166 K", 121,100 "121.1 K", 100,000 "100 K" and 999,999
+  "1 M". `formatCompactFigure` is untouched. The widget bar's pinned outputs and the legacy
+  byte-identity test still pass, and `formatWbCompact(166000)` is still "166.00 K".
+- Used by Overview Key facts "Employees (FY)" and the Statistics rows Number of employees and
+  Number of shareholders. The Statistics format `'integer'` is renamed `'count'`, and employees
+  moves to it from `'figure'`.
+- Free float, shares outstanding and money rows keep two decimals. TradingView showed no round
+  values for them, so there was nothing to compare.
+
+**Verification.**
+
+- `npm run test:financials-view`: 198/198 (adds `formatCompactCount`, AAPL "166 K" and
+  "22.43 K", KO "65.9 K", Overview AAPL "166 K"). `tsc --noEmit` clean.
+- E2E, one spec at a time: `financials` 15/15, `financials-statistics` 12/12,
+  `financials-overview` 13/13.
+- verify-procharting, a throwaway spec at 1440×900, in light and in dark (theme set through the
+  stored layout and a reload):
+  - Metrics → Financials on AAPL: Key facts reads "166 K"; Statistics reads "166 K" for employees
+    and "22.43 K" for shareholders.
+  - A full Shift+Tab walk up all 37 Show definition buttons: none under the header, smallest gap
+    +1.97px.
+  - The Statements walk up the three chevrons, all rows expanded: none under the header.
+  - Console and Network: the only errors are the `/api/indicators` and `/api/telemetry` 503s,
+    which have no backend in the e2e environment.
+  - The screenshots (Current ratio focused right under the header, its ring visible; Key facts;
+    Key stats) were inspected and removed.
+- DESIGN.md (Typography figures, Statement table header), `docs/architecture/financials.md` and
+  the verify-procharting feature map are updated.
+
+**Left open.**
+
+- TradingView shows employee and shareholder history in the annual columns and "—" in Current.
+  Ours shows the Current value with "—" in history (DESIGN § Row sources). Not changed here.
+- Firefox and WebKit were not run; the Playwright config is Chromium only.
+
 # Financials: guard notes and the price date (2026-10-11)
 
 Phase 3 (#616) left three silent states on the ratio tabs (its Review → Open): the SEC-lag guard

@@ -14611,6 +14611,10 @@ button.watchlist-advanced-row:hover {
   margin-top: 8px;
 }
 
+.fin-table-block {
+  --fin-table-head-height: 50px;
+}
+
 .fin-table-head {
   background: var(--fin-bg);
   overflow: hidden;
@@ -14622,6 +14626,14 @@ button.watchlist-advanced-row:hover {
 .fin-table-body {
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+/* A row control that takes focus under the pinned header row (Shift+Tab up a scrolled table)
+   scrolls clear of it, 2px focus ring included (WCAG 2.4.11). A margin on the controls, not
+   scroll-padding on .fin-scroll: that would count the header's own period links as covered, and
+   focusing one would scroll the table away. */
+.fin-table-body :is(a, button) {
+  scroll-margin-top: calc(var(--fin-table-head-height) + 2px);
 }
 
 .fin-table-body::-webkit-scrollbar {
@@ -14672,7 +14684,7 @@ button.watchlist-advanced-row:hover {
   background: var(--fin-bg);
   border-bottom: 1px solid var(--fin-rule);
   border-top: 1px solid var(--fin-rule);
-  height: 50px;
+  height: var(--fin-table-head-height);
   vertical-align: middle;
 }
 

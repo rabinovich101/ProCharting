@@ -5,6 +5,8 @@ import {
   installFinancialsMocks,
   openMetricsRow,
   readFinancialsFixture,
+  readGapBelowTableHead,
+  shiftTabOntoCoveredControl,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -186,6 +188,49 @@ test.describe('signed in', () => {
         ),
       )
       .toBe(0);
+  });
+
+  test('Shift+Tab up the table never leaves a chevron under the pinned header row', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:AAOI');
+    const chevron = (label: string) =>
+      financialsView(page).getByRole('button', { name: `Show ${label} breakdown` });
+    await expect(chevron('Cost of goods sold')).toBeVisible();
+
+    // A chevron the header covers scrolls clear of it (WCAG 2.4.11).
+    await shiftTabOntoCoveredControl(
+      chevron('Operating expenses (excl. COGS)'),
+      chevron('Non-operating income (total)'),
+    );
+    expect(
+      await readGapBelowTableHead(chevron('Operating expenses (excl. COGS)')),
+    ).toBeGreaterThanOrEqual(0);
+
+    // The header's own filing links are never covered: with the header stuck, Shift+Tab from the
+    // first chevron moves onto the newest filing link without a scroll.
+    const scroller = financialsView(page).locator('.fin-scroll');
+    const readScroll = () =>
+      scroller.evaluate((element) => ({
+        scrollTop: element.scrollTop,
+        headTop:
+          element.querySelector('.fin-table-head')!.getBoundingClientRect().top -
+          element.getBoundingClientRect().top,
+      }));
+    await scroller.evaluate((element) => {
+      const block = element.querySelector('.fin-table-block')!;
+      element.scrollTop += block.getBoundingClientRect().top - element.getBoundingClientRect().top + 10;
+    });
+    await chevron('Cost of goods sold').evaluate((element: HTMLElement) =>
+      element.focus({ preventScroll: true }),
+    );
+    expect(await readGapBelowTableHead(chevron('Cost of goods sold'))).toBeGreaterThanOrEqual(0);
+    const beforeLink = await readScroll();
+    expect(beforeLink.headTop).toBe(0);
+    await page.keyboard.press('Shift+Tab');
+    await expect(statementTable(page).getByRole('link', { name: /2025/ })).toBeFocused();
+    expect(await readScroll()).toEqual(beforeLink);
   });
 
   test('Back repaints a chart resized while the view covered it', async ({ page }) => {

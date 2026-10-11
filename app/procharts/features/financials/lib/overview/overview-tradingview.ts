@@ -32,6 +32,7 @@ import type {
 import {
   NO_VALUE,
   formatCalendarDate,
+  formatCompactCount,
   formatCompactFigure,
   formatEpochDate,
   formatMultiple,
@@ -216,7 +217,7 @@ export const buildKeyFacts = (
       {
         id: 'employees',
         label: 'Employees (FY)',
-        text: formatCompactFigure(employees),
+        text: formatCompactCount(employees),
         unit: null,
         linkTab: 'statistics',
       },

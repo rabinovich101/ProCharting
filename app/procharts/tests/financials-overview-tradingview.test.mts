@@ -150,6 +150,11 @@ test('AAPL P/E, P/S and the indicated yield at the settled close', () => {
   const facts = readyModel(buildKeyFacts(aapl, contextFor(aapl)));
   assert.equal(facts.facts.find((fact) => fact.id === 'dividend-yield-indicated')?.text, '0.32%');
   assert.equal(facts.facts.find((fact) => fact.id === 'price-to-earnings-ttm')?.text, '38.59');
+  // TradingView prints 166,000 as "166 K", not "166.00 K".
+  assert.equal(
+    legible(facts.facts.find((fact) => fact.id === 'employees')?.text ?? ''),
+    '166 K',
+  );
 });
 
 test('the dividend frequency snaps TradingView indicated yield to 1, 2, 4 or 12 payments', () => {

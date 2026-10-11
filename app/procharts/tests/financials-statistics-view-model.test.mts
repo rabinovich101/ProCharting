@@ -110,7 +110,19 @@ test('cells print TradingView figures: compact, two decimals, U+2212, plain inte
   assert.deepEqual(newest('price-to-sales'), ['6.14', '4.60', '14.49']);
   assert.deepEqual(newest('price-to-earnings'), ['—', '—', '—']);
   assert.equal(findRow(table, 'return-on-assets').cells.at(-2)?.text, '−4.46');
-  assert.equal(findRow(table, 'number-of-shareholders').format, 'integer');
+  assert.equal(findRow(table, 'number-of-shareholders').format, 'count');
+});
+
+test("head counts drop trailing zeros, as TradingView's do", () => {
+  const newest = (table: StatisticsTableModel, id: string) => texts(findRow(table, id)).slice(-2);
+  const aapl = buildTable(loadReadyFixture('aapl'));
+  assert.equal(findRow(aapl, 'number-of-employees').format, 'count');
+  assert.deepEqual(newest(aapl, 'number-of-employees'), ['—', '166 K']);
+  assert.deepEqual(newest(aapl, 'number-of-shareholders'), ['—', '22.43 K']);
+  assert.deepEqual(newest(buildTable(loadReadyFixture('ko')), 'number-of-employees'), [
+    '—',
+    '65.9 K',
+  ]);
 });
 
 test('badges: Current-only TradingView rows on an SEC table; none elsewhere', () => {
