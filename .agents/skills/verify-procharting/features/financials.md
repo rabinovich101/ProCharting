@@ -39,11 +39,21 @@ must leave the chart exactly as it was on Back.
   About, and Employees (FY) printed as TradingView prints it ("166 K", not "166.00 K"); Ownership
   and Summary donuts; Capital structure and Revenue to profit waterfalls; Valuation ratios,
   Performance, Debt level and Financial position cards with Annual/Quarterly toggles (a mode
-  without data disabled); Earnings dot plots (Annual disabled); Dividends summary and history, or
-  the non-payer quiet card; card and section unavailable lines, including the split-window line on
-  Valuation ratios (MNST) and Dividend history; the Segment revenue placeholder.
-- `financials-statistics`: six groups, Annual (37 rows) and Quarterly (34), the Current column
-  over its price date (spoken "Price as of"), the guard note rows (KO: "Current uses Q1 '26, the
+  without data disabled); Dividends summary and history, or the non-payer quiet card ("AAOI paid
+  no dividends in fiscal years 2013 to 2025 and has not announced one."); card and section
+  unavailable lines, including the split-window line on Valuation ratios (MNST) and Dividend
+  history; the Segment revenue placeholder.
+  - The Earnings dot plots open on Quarterly, with a Date on every reported quarter from the quote
+    document. Annual shows the quote document's four newest reported years and the next one,
+    dated; it is disabled without the quote document (an older scanner) or in another currency.
+  - "Dividend yield (indicated)" opens Dividends; the Earnings and Dividends section titles carry
+    a chevron to their tabs.
+- `financials-statistics`: six groups, Annual (43 rows) and Quarterly (40) with the quote document
+  ready, 37 and 34 without it (the six forward rows are absent, never skeletons), the Current column
+  over its price date (spoken "Price as of"), the six forward rows after Enterprise value to EBITDA
+  ratio with the "TV" badge titled "Forward ratio from TradingView" (AAOI Current: P/S 4.91,
+  EV/revenue 4.80, EV/EBITDA 26.07, EV/EBIT 32.69, P/B "—", P/E 42.89 where TradingView shows 49.62
+  on the previous session's close), the rows arriving mid-visit when the quote document lands, the guard note rows (KO: "Current uses Q1 '26, the
   latest quarter in SEC filings."; MNST: the 2-for-1 split note over empty share-based cells,
   wrapped to two lines), the P/E and P/CF chart without a unit, "TV" badges on the Current-only
   rows and on multi-class per-class rows, Number of employees and Number of shareholders with
@@ -52,10 +62,48 @@ must leave the chart exactly as it was on Back.
   full width keeps it open), the TradingView table
   with "USD · per ADR" for a company without SEC statements (TSM), the price rows empty when the
   prices section is not ready.
+- `financials-earnings` (the Earnings tab):
+  - Key facts: Next report date, Report period, EPS estimate, Revenue estimate.
+    - The date carries "≈ " (spoken "approximately") for an unconfirmed date (publication type 10),
+      a sun glyph before the open (11), a moon after the close (12), and no mark for 13.
+    - The marks show only when the quote document's next date equals the scan document's.
+    - Under 7 New York calendar days the value is "Today", "Tomorrow" or "In N days", in red.
+  - Two blocks, EPS (adjusted) and Revenue, each with its own Annual | Quarterly segment and page.
+    The tab opens on Annual.
+    - Annual: every reported year and at most 4 forecast years, from the quote document.
+    - Quarterly: every reported quarter and the next 4 forecasts, from the scan document.
+  - The chart pages 7 periods and opens at the newest page, under the forecast hatch and the
+    FORECAST chip centred on it. The table holds every column, scrolled to the newest.
+  - The tooltip: Date, Reported, Estimate, Surprise with its percent. A forecast year has its Date
+    and Estimate; columns older than the 8 report dates have no Date.
+  - Annual: loading shape while the quote document is pending (Quarterly renders), disabled
+    without it.
+  - States: the loading frame (inert), the TradingView-unavailable line, no analyst coverage, one
+    metric missing.
+- `financials-dividends` (the Dividends tab):
+  - A non-payer gets the "No dividends" fact, 67px down, with the shared sentence.
+  - A payer gets:
+    - the top stats (Last ex-dividend date, Last payment date, Dividend amount USD, Dividend yield
+      TTM);
+    - the annual chart (Dividends per share bars, Dividend yield (FY) line) over the Metrics table;
+    - the payout history: every distribution the source holds, newest first, amounts at three
+      decimals.
+  - The payout history's source order:
+    - the quote document loading: skeleton rows;
+    - a Yahoo document: Ex-date and Amount, — elsewhere, under the Yahoo note;
+    - the quote document's rows;
+    - Yahoo loading: skeleton rows;
+    - otherwise the block is omitted.
+  - JPM shows the untagged line in place of the chart and Metrics; TSM's table carries
+    "USD · per ADR".
 - `financials-states`: Loading skeleton, Preparing (202) and "Still preparing" with Retry after
   60 s, ready, the "No financials for this symbol" fact, Failed with Retry (a poll that fails
-  after a ready answer keeps the page), and the signed-out card. Overview and Statistics show per-source loading while TradingView or prices is pending and
-  the hook polls (at most 12 ready answers).
+  after a ready answer keeps the page), and the signed-out card.
+  - Overview, Statistics, Earnings and Dividends show per-source loading while TradingView,
+    prices, the quote or Yahoo dividends is pending and the hook polls. That poll stops after 12
+    ready answers, one count shared by every reason.
+  - An answer without the Phase 4 keys (an older scanner, a pre-deploy cached body) renders as
+    Phase 3 plus the two tabs: Annual disabled, no forward rows, no payout history.
 
 ## How to get to it (user POV)
 
@@ -66,15 +114,33 @@ must leave the chart exactly as it was on Back.
 ## Driving it with Playwright
 
 Preconditions: `signInAsTestUser` plus the mocks in `tests/e2e/support/financials.ts`.
-`/api/financials` answers from `tests/fixtures/financials/*-ready.json`, which Phase 1's real
-normalizers built (`build-financials-fixtures.mts`). `/api/asset-details` carries `instrument`
-for the Metrics gating.
+`/api/asset-details` carries `instrument` for the Metrics gating. `/api/financials` answers from
+`tests/fixtures/financials/*-ready.json`, built by the real normalizers
+(`build-financials-fixtures.mts`).
 
-- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
-  (15 tests), then `financials-statistics.spec.ts` (12) and `financials-overview.spec.ts` (13), one
-  at a time (the e2e server port is fixed).
-- **Clock:** the Phase 3 specs call `installFinancialsFixtureClock(page)`. Without it, a week after
-  the fixtures' latest close the settled close is dropped and the price cells read "—".
+- **The quote document.** Every fixture carries its ticker's quote document from the 2026-10-11
+  websocket capture (`services/scanner/tests/fixtures/financials/tradingview-quote-frames.json`).
+  It has `sections.quote: 'ready'`, `yahooDividends: null` and `sections.yahooDividends:
+  'unavailable'`.
+- **The Yahoo variant.** `aapl-yahoo-dividends-ready.json` is AAPL whose quote answer has no payout
+  fields (`groups.dividends: 'absent'`), with Yahoo's document from `yahoo-dividends-aapl.json`
+  and `sections.yahooDividends: 'ready'`.
+
+The support helpers:
+
+| Helper | Answer |
+| --- | --- |
+| `readPrePhase4FinancialsFixture(name)` | A scanner older than Phase 4, or a body cached before its deploy: no `quote`, `yahooDividends` or their sections |
+| `readOldScannerFinancialsFixture(name)` | A scanner older than Phase 3: no `prices` and no Phase 4 keys either |
+| `readPendingFinancialsFixture(name, section)` | Takes `'tradingview' \| 'prices' \| 'quote' \| 'yahooDividends'`. For `quote` and `yahooDividends` it also sets `refreshing: true`, as the scanner only reports those pending while the symbol refreshes |
+
+- **Run.** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
+  (17 tests), then the next specs one at a time (the e2e server port is fixed):
+  `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (17),
+  `financials-earnings.spec.ts` (7) and `financials-dividends.spec.ts` (7).
+- **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
+  Without it, a week after the fixtures' latest close the settled close is dropped and the price
+  cells read "—", and the Earnings tab's next report distances move.
 - **Entry and gates:** in `.wb-details`, click `Metrics`, then the `Financials` menuitem. Require:
   - the topbar `.fin-header` heading "Applied Optoelectronics, Inc.• Financials";
   - focus on `Back to chart`;
@@ -96,6 +162,32 @@ for the Metrics gating.
   body `scrollLeft` match.
 - **States:** a 202 followed by ready shows "Preparing financial data for AAOI" and then the
   table. A 503 shows an alert with Retry.
+- **Earnings** (`financials-earnings.spec.ts`, AAOI):
+  - Select the `Earnings` tab. Both blocks open on Annual.
+  - The key facts read "≈ Nov 5, 2026" (the "≈" `aria-hidden`).
+  - The hatch starts at 2026, with the FORECAST chip centred on it. The `›` pager is disabled and
+    the table sits at its newest columns.
+  - Hover 2025 and 2026 for the tooltips.
+  - EPS on Quarterly returns to its newest page while Revenue stays on Annual.
+  - `readPrePhase4FinancialsFixture`: Annual is disabled, and there is one request after 3 s.
+  - A pending quote: the Annual loading shape, then it fills with no Retry.
+- **Dividends** (`financials-dividends.spec.ts`):
+  - AAOI's non-payer fact, 67px from the scroller top.
+  - AAPL's stats, the chart named "Dividend history, annual, 2020 to 2025", the Metrics table and
+    the payout rows.
+  - The tooltip above the 2021 column, and a payout row's hover fill.
+  - The Yahoo variant's note and — columns.
+  - JPM's untagged line.
+  - The loading frame, and a pending quote filling the payout history.
+- **Statistics forward rows** (`financials-statistics.spec.ts`):
+  - The AAOI Annual table has 43 rows.
+  - A pending quote shows 37 rows, then 43 once it lands, with no skeleton.
+  - `readPrePhase4FinancialsFixture` shows 37 and 34.
+  - The Shift+Tab pair now runs from "Enterprise value to EBITDA ratio" to "Price to sales
+    forward".
+- **Overview Earnings** (`financials-overview.spec.ts`):
+  - A card switches to Annual: the four newest years and the next, dated.
+  - Without the quote document Annual is disabled and Quarterly is dated as in Phase 3.
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as
   TradingView does.
   - Statements → Balance sheet: click `Show Total assets breakdown`, then `Show Total current
@@ -108,11 +200,30 @@ for the Metrics gating.
     companyfacts.
 - **Proof:** the spec's assertions plus a screenshot of the view in both themes.
 
+## Check by hand
+
+The specs cannot prove these:
+
+- **Axis ticks against TradingView's pages**, in the Earnings charts, the Dividends chart and the
+  Overview Earnings dot plots, which follow TradingView's step rule. For example AAOI Annual EPS
+  reads 12 / 8 / 4 / 0 / −4 on TradingView.
+- **Forecast hatch and chip geometry** in both themes. No unit test can render it: the plot has
+  no measured width server-side.
+- **The session glyphs and the red relative dates.** These are unit-tested only. At the fixture
+  clock, JPM reads "In 3 days" in red with a sun and TSM "In 5 days" in red with no mark. KO's date
+  has a sun and AAPL's a moon.
+- **The forward rows arriving mid-visit** (37 → 43), and their Current against TradingView's
+  Statistics page (P/E forward differs by design).
+- **The Earnings loading frame is `inert`.** A period switch cannot be queued during it.
+- **Live data after a deploy.** Use the first-deploy check in `docs/architecture/financials.md`
+  § Operations: the quote status row, `financials_runs.quote_sessions`, and a ready
+  `tradingview-quote` document for a viewed symbol. The mocks never open a socket or ask Yahoo.
+
 ## App ↔ gallery parity
 
 The approved design is `design/gallery/components/financials-statements.html`,
-`financials-overview.html`, `financials-statistics.html`, `financials-charts.html` and
-`financials-view.html`. Cover every drawn specimen in both themes, not only the default view. Compare them with a throwaway spec (`tests/e2e/zz-*.tmp.spec.ts`, deleted
+`financials-overview.html`, `financials-statistics.html`, `financials-charts.html`,
+`financials-earnings-dividends.html` and `financials-view.html`. Cover every drawn specimen in both themes, not only the default view. Compare them with a throwaway spec (`tests/e2e/zz-*.tmp.spec.ts`, deleted
 afterwards) that does the following:
 - opens the view at a 1916×1038 viewport with a real stored document. AAPL's SEC and TradingView
   documents can be read from production with read-only psql

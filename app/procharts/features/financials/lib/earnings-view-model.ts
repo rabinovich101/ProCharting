@@ -5,10 +5,10 @@
  * - Key facts: the scanner document's next report date and its first forecast quarter. The quote
  *   document's publication type marks the date only when both documents name the same instant.
  * - Two blocks, EPS (adjusted) and Revenue, each with its own Annual | Quarterly mode:
- *   - Quarterly: the scanner document's `earnings` / `revenues`, the 8 newest reported quarters and
- *     the next 4 forecasts.
+ *   - Quarterly: the scanner document's `earnings` / `revenues`, every reported quarter and the
+ *     next 4 forecasts.
  *   - Annual: the quote document's `annualEarnings` / `annualRevenues`, every reported year and at
- *     most 3 forecast years. Loading while the quote document is pending; unavailable without it,
+ *     most 4 forecast years. Loading while the quote document is pending; unavailable without it,
  *     without a reported year, or in another currency than the scanner document's.
  * - Labels are TradingView's fiscal labels (NVDA's "2025" is SEC fiscal 2026), as on the Overview
  *   Earnings cards.
@@ -51,9 +51,14 @@ import type {
 
 import type { TradingViewEstimatePoint } from '../../../../../packages/scanner-core/src/financials/document.ts';
 
+/**
+ * The loading frame's reported quarters: its table draws eight and the four forecasts
+ * (financials-earnings-dividends.html, Earnings loading). The Quarterly window itself holds every
+ * reported quarter.
+ */
 export const EARNINGS_REPORTED_QUARTERS = 8;
 export const EARNINGS_FORECAST_QUARTERS = 4;
-export const EARNINGS_FORECAST_YEARS = 3;
+export const EARNINGS_FORECAST_YEARS = 4;
 
 /** The scanner document's currency when it has none, as on the Overview Earnings cards. */
 const DEFAULT_CURRENCY = 'USD';
@@ -174,13 +179,12 @@ const isForecast = (
   !point.reported && point.estimate !== null;
 
 /**
- * Reported periods (the newest `reportedCount`, or all when `null`) and the first `forecastCount`
- * forecasts after the newest reported period. An unreported period without an estimate is no
- * forecast, so a company without analyst coverage has no forecast columns.
+ * Every reported period and the first `forecastCount` forecasts after the newest reported period.
+ * An unreported period without an estimate is no forecast, so a company without analyst coverage
+ * has no forecast columns.
  */
 const selectWindow = (
   points: readonly TradingViewEstimatePoint[],
-  reportedCount: number | null,
   forecastCount: number,
 ): TradingViewEstimatePoint[] => {
   const lastReportedIndex = points.findLastIndex((point) => point.reported);
@@ -189,19 +193,18 @@ const selectWindow = (
     .slice(lastReportedIndex + 1)
     .filter(isForecast)
     .slice(0, forecastCount);
-  return [...(reportedCount === null ? reported : reported.slice(-reportedCount)), ...forecasts];
+  return [...reported, ...forecasts];
 };
 
-/** Quarterly: the 8 newest reported quarters and the next 4 forecasts (12 columns at most). */
+/** Quarterly: every reported quarter and the next 4 forecasts (AAOI: Q1 '21 to Q2 '27, 22 + 4). */
 export const selectQuarterlyWindow = (
   points: readonly TradingViewEstimatePoint[],
-): TradingViewEstimatePoint[] =>
-  selectWindow(points, EARNINGS_REPORTED_QUARTERS, EARNINGS_FORECAST_QUARTERS);
+): TradingViewEstimatePoint[] => selectWindow(points, EARNINGS_FORECAST_QUARTERS);
 
-/** Annual: every reported year and at most 3 forecast years. */
+/** Annual: every reported year and at most 4 forecast years (AAPL: 2017 to 2029). */
 export const selectAnnualWindow = (
   points: readonly TradingViewEstimatePoint[],
-): TradingViewEstimatePoint[] => selectWindow(points, null, EARNINGS_FORECAST_YEARS);
+): TradingViewEstimatePoint[] => selectWindow(points, EARNINGS_FORECAST_YEARS);
 
 const formatMetricFigure = (metric: EarningsMetric, value: number): string =>
   metric === 'eps'

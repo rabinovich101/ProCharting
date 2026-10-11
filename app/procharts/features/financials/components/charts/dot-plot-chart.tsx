@@ -29,7 +29,11 @@ import {
   resolvePlotSpan,
   valueToY,
 } from '@/features/financials/lib/chart-frame';
-import { buildValueScale, formatScaleTick, roundCoordinate } from '@/features/financials/lib/scale';
+import {
+  buildBoundedValueScale,
+  formatScaleTick,
+  roundCoordinate,
+} from '@/features/financials/lib/scale';
 
 const FRAME = CARD_FRAME;
 /** The estimate ring: 16 outer, a 1px stroke with nothing inside, so the rules show through. */
@@ -45,9 +49,10 @@ const LEGEND_ITEMS: readonly ChartLegendItem[] = [
 /**
  * The earnings dot plot (financials-charts.html § dot plot): per quarter a hollow estimate ring
  * and, once reported, the actual as a 16px dot over it, in the beat colour when it reaches the
- * estimate and the miss colour otherwise. Zero is the ink baseline with a bold label wherever it
- * falls (tv-08). Hover shows the Date / Actual / Estimate / Surprise list; the accessible name
- * carries the same lines for every quarter.
+ * estimate and the miss colour otherwise. The axis is TradingView's (`buildBoundedValueScale`) over
+ * every actual and estimate; zero is the ink baseline with a bold label wherever it falls (tv-08).
+ * Hover shows the Date / Actual / Estimate / Surprise list; the accessible name carries the same
+ * lines for every quarter.
  */
 export function DotPlotChart({ title, points, unit }: DotPlotChartProps) {
   const plotBoxRef = useRef<HTMLDivElement>(null);
@@ -57,7 +62,7 @@ export function DotPlotChart({ title, points, unit }: DotPlotChartProps) {
 
   const values = points.flatMap((point) => [point.actual, point.estimate]);
   const hasValues = values.some((value) => value !== null && Number.isFinite(value));
-  const scale = buildValueScale(values);
+  const scale = buildBoundedValueScale(values);
   const tickLabels = hasValues ? scale.ticks.map((tick) => formatScaleTick(tick)) : [];
   const axisWidth = useAxisWidth(axisRef, tickLabels.join('|'), hasPlot && hasValues);
   const plot = resolvePlotSpan(boxWidth, null, hasValues ? axisWidth : null);

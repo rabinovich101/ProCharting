@@ -1,19 +1,32 @@
-# Financials (SEC statements and TradingView history)
+# Financials (SEC statements, TradingView history and quote, Yahoo payouts)
 
-How company financials reach the app. The scanner's financials worker fetches SEC companyfacts and
-TradingView's statement history and stores one document per entity and source. The scanner serves
-them on `GET /financials`. The app's `GET /api/financials` puts an account check, per-account limits
-and a cache in front, and adds the lake closes the ratio tabs need ([Ratio data](#ratio-data)). The
-Financials view in the chart workspace reads it ([The view](#the-view)). Its design is
-`design/DESIGN.md` § Financials view. Phase 2 built the shell and the Statements tab, Phase 3 the
-Overview and Statistics tabs; the other tabs come in the later phases listed in `todo.md`.
+How company financials reach the app. The scanner's financials worker fetches four sources and
+stores one document per entity and source:
+
+- SEC companyfacts;
+- TradingView's statement history (the `america/scan` REST);
+- TradingView's quote websocket: annual estimates, report dates, forward ratios and payout history;
+- Yahoo's dividend events, the payout fallback.
+
+The scanner serves them on `GET /financials`. The app's `GET /api/financials` puts an account
+check, per-account limits and a cache in front, and adds the lake closes the ratio tabs need
+([Ratio data](#ratio-data)). The Financials view in the chart workspace reads it
+([The view](#the-view)). Its design is `design/DESIGN.md` § Financials view.
+
+- Phase 2 built the shell and the Statements tab.
+- Phase 3 built the Overview and Statistics tabs.
+- Phase 4 built the Earnings and Dividends tabs, the quote and Yahoo sources, the Overview Earnings
+  cards' Annual mode and the Statistics forward rows.
+- Segments and the fund Profile come in the later phases listed in `todo.md`.
 
 ## Data path
 
 ```
-SEC: ticker map, submissions, companyfacts ──┐
-TradingView america/scan history columns ────┴─> financials worker (scanner leader only)
-  -> financials_* tables (migration 044)
+SEC: ticker map, submissions, companyfacts ───────┐
+TradingView america/scan history columns ─────────┤
+TradingView quote websocket (data.tradingview.com) ┼─> financials worker (scanner leader only)
+Yahoo v8 chart dividend events (payout fallback) ──┘
+  -> financials_* tables (migrations 044 and 045)
   -> scanner GET /financials?symbol=BRK.B  (+ period-end and settled closes from market_candles)
   -> app GET /api/financials?symbol=STOCK:BRK-B (Bearer session, admission, memory + Redis cache)
   -> the view computes Statistics and the Overview in the browser (features/financials/lib/)
@@ -26,7 +39,8 @@ TradingView america/scan history columns ────┴─> financials worker (
   - `document.ts`: the stored documents. Series run oldest to newest, and a missing value is `null`,
     never `0`.
   - `identity.ts` and `sec-identity.ts`: identity helpers.
-  - The normalizers, `concept-map.ts`, `period-derivation.ts` and `tradingview-fields.ts`.
+  - The normalizers, `concept-map.ts`, `period-derivation.ts`, `tradingview-fields.ts` and
+    `tradingview-quote-fields.ts`.
 - The wire contract is `app/procharts/types/financials.ts` (`FinancialsResponse`: Ready, Pending or
   Unavailable). `services/scanner/src/financials-endpoint.ts` mirrors those types, because the
   scanner image does not contain the app.
@@ -34,43 +48,48 @@ TradingView america/scan history columns ────┴─> financials worker (
 ## Sources per section
 
 Each table or chart in the view has one source. A row from any other source carries the "TV" badge
-(`design/DESIGN.md` § Financials view, Row sources). The worker stores the SEC statements document
-and the TradingView document today. The other sources come with the phase that needs them.
+(`design/DESIGN.md` § Financials view, Row sources). The worker stores four documents: SEC
+statements, the TradingView scan document, the TradingView quote document and the Yahoo dividends
+document. The other sources come with the phase that needs them.
 
 | Surface | Source | Stored today | Rows that differ, and their treatment |
 | --- | --- | --- | --- |
 | Statements (10-K/10-Q filers) | SEC companyfacts | Yes | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged. The response flags these issuers with `multiClassIssuer`, and their SEC document leaves the per-share and share-count rows empty |
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | Yes | A "USD · per ADR" note row for ADRs |
-| Statistics (10-K/10-Q filers), the Current column included | Computed in the browser: SEC statements, SEC share counts (`supplementaryRows`), lake closes (`prices`) | Inputs | Free float, Number of employees, Number of shareholders: Current only, from the stored TradingView scalars, badged; history shows —. Multi-class issuers: P/E and the weighted per-share rows on TradingView's per-class figures, badged. The six forward rows need per-year consensus estimates from the websocket |
-| Statistics (20-F, ADR, OTC, no CIK) | Computed: TradingView headline history and scalars, lake closes | Inputs | Only the rows that history supports; Current-only rows show — in history; no badges; the "USD · per ADR" note row for ADRs |
-| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView, price values re-priced at the settled close | Scalars and quarterly estimates | The Earnings cards' Annual toggle needs annual estimates from the websocket |
+| Statistics (10-K/10-Q filers), the Current column included | Computed in the browser: SEC statements, SEC share counts (`supplementaryRows`), lake closes (`prices`) | Inputs; the forward rows Yes | Free float, Number of employees, Number of shareholders: Current only, from the stored TradingView scalars, badged; history shows —. Multi-class issuers: P/E and the weighted per-share rows on TradingView's per-class figures, badged. The six forward rows are TradingView's own forward ratios from the quote document, badged; their Current is re-priced at the settled close ([Forward rows](#forward-rows)) |
+| Statistics (20-F, ADR, OTC, no CIK) | Computed: TradingView headline history and scalars, lake closes | Inputs | Only the rows that history supports; Current-only rows show — in history; no forward rows; no badges; the "USD · per ADR" note row for ADRs |
+| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView, price values re-priced at the settled close | Yes | The Earnings cards' Annual mode reads the quote document's annual EPS and revenue; every reported quarter's Date comes from its report dates |
 | Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Yes | A company without SEC statements gets Valuation ratios, Performance, Dividend history and Debt level from TradingView history; the other two cards show the unavailable line |
 | Overview and tab: Segment revenue | SEC 10-K segment XBRL | No | — |
-| Earnings tab | TradingView (`earnings_fq_h`, `revenues_fq_h`) | Yes | Annual estimates and later years: websocket. EPS is adjusted, on a consensus basis, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design |
+| Earnings tab | Quarterly: the scan document (`earnings_fq_h`, `revenues_fq_h`). Annual, forecast years and report dates: the quote document | Yes | EPS is adjusted, on a consensus basis, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design |
 | Dividends tab: top stats | TradingView scalars | Yes | — |
-| Dividends tab: FY chart and Metrics table | SEC dividends declared per share, SEC EPS, lake closes | No | — |
-| Dividends tab: payout history | Websocket, else Yahoo events (ex-date and amount only) | No | — |
-| Fund Profile | TradingView scanner scalars | No | Holdings, exposure, region, dividend history, AUM and flow history: websocket |
+| Dividends tab: FY chart and Metrics table | SEC dividends declared per share, the engine's diluted EPS, lake closes; without SEC statements, TradingView's annual dividends per share and EPS | Yes | — |
+| Dividends tab: payout history | The quote document's payouts, else Yahoo's dividend events (ex-date and amount only) | Yes | One source per table, never merged. Yahoo rows print — for record date, payment date and frequency, under a source note |
+| Fund Profile | TradingView scanner scalars | No | Holdings, exposure, region, dividend history, AUM and flow history: the quote websocket (Phase 6) |
 
 Decisions behind the table:
 
-- **TradingView quote websocket: approved.** It will be a leader-only adapter in the scanner worker,
-  built in Phase 4 (Earnings and Dividends) and Phase 6 (fund view). It is an unofficial protocol.
-- **Yahoo dividend fallback.** Payout history falls back to Yahoo corporate events (ex-date and
-  amount) when the websocket is unavailable.
+- **TradingView quote websocket.** A leader-only adapter in the scanner's financials worker
+  ([TradingView quote websocket](#tradingview-quote-websocket)). Phase 6 reuses the
+  `tradingview-quote` source for funds. It is an unofficial protocol, so it runs paced, budgeted
+  and behind a circuit, outside the claim that TradingView's scan and SEC settle.
+- **Yahoo dividend fallback.** Payout history falls back to Yahoo's dividend events (ex-date and
+  amount) for a payer whose quote document does not cover its payouts, never for a depositary
+  receipt ([Yahoo payout fallback](#yahoo-payout-fallback)).
 - **Entry point: Metrics.** The details-header grid button becomes Metrics, as on TradingView, and
   replaces that button's Advanced view action. Advanced view stays on the watchlist header.
 
 ## Identity
 
-One stock has four spellings (`identity.ts`):
+One stock has five spellings (`identity.ts`):
 
 | Spelling | Example | Used by |
 | --- | --- | --- |
 | Chart key | `STOCK:BRK-B` | The app route's `?symbol=`. Only the `STOCK:` form is a stock: a bare key belongs to another venue (`AAPL` is Binance spot) |
 | Directory key | `BRK.B` | `symbol_directory.symbol` and every financials table; `toFinancialsSymbol` turns a dash class share into it and rejects anything that cannot be one |
 | SEC ticker | `BRK-B` | `company_tickers_exchange.json` (`toSecTicker`) |
-| TradingView ticker | `NYSE:BRK.B` | The scanner request (`toTradingViewTicker`; TradingView accepts the dot form) |
+| TradingView ticker | `NYSE:BRK.B` | The scanner request and the quote session (`toTradingViewTicker`; TradingView accepts the dot form) |
+| Yahoo symbol | `BRK.B`, then `BRK-B` | The Yahoo chart request (`toYahooSymbols`). The directory key is asked first; a dot class share's dash form (`BRK-B`, units `AAC.U` → `AAC-UN`) is asked once, only after Yahoo answered Not Found, because the dot shape is also a Yahoo exchange suffix (`VOD.L`). Ported from the app's `yahooDotSuffixAlternative`, which the scanner image cannot import |
 
 - **View kind** comes from the directory row (`resolveFinancialsViewKind` in `financials-db.ts`):
   - `fund` for ETFs, mutual funds and ETNs. This is `isFundListing`, TradingView's own ETF rule, the
@@ -281,9 +300,318 @@ assets, total debt and free cash flow, five years each):
 - **Keyed by symbol.** The document is keyed by symbol, because per-share figures differ between
   BRK.A and BRK.B.
 
-## Storage (migration 044)
+## TradingView quote websocket
 
-All five tables have RLS on and are granted to `service_role` only. No browser session reaches
+The scanner REST returns `null` for annual estimates with forecast years, per-period report dates,
+forward ratio history and payout history. TradingView's quote websocket publishes all of them to an
+anonymous session. The client is `TradingViewQuoteClient` (`services/scanner/src/tradingview-quote.ts`),
+with the frame codec in `tradingview-quote-frames.ts`. The field list and the normalizer are in
+`packages/scanner-core/src/financials/` (`tradingview-quote-fields.ts`,
+`normalize-tradingview-quote.ts`). Only the leader-only worker builds the client, so an API pod
+never opens a socket.
+
+**Protocol.**
+
+- **Connection.**
+  - URL `wss://data.tradingview.com/socket.io/websocket`, sent with one header,
+    `Origin: https://www.tradingview.com`. The User-Agent is undici's default.
+  - Node 22's global `WebSocket` (undici) takes the non-standard `{ headers }` init, so the scanner
+    has no `ws` dependency.
+  - On a runtime without a global `WebSocket`, the client is built disabled with one warning, and
+    its status row reads `disabled`.
+- **Framing.**
+  - Every payload travels as `~m~<length>~m~<payload>`, several to one websocket message.
+  - The length counts UTF-16 code units (`string.length`): the frame carrying 台積電 declares 471
+    characters for 477 UTF-8 bytes.
+  - The codec carries an unfinished frame over to the next message.
+  - The server's heartbeat payload `~h~<n>` is echoed back framed.
+- **One socket per pass** (`fetchQuotes`):
+  1. Open. One 10 s timer covers the open and the greeting, which is the first message.
+  2. Send `set_auth_token ["unauthorized_user_token"]`, then `quote_create_session ["qs_<12 hex>"]`,
+     then one `quote_set_fields` with the 34 fields below (never empty).
+  3. Send `quote_add_symbols` with at most 9 plain `EXCHANGE:SYMBOL` tickers and arm a 15 s timer
+     for that chunk. Before the next chunk: a heartbeat write, then `quote_remove_symbols` of the
+     previous chunk.
+  4. Close with code 1000.
+- **Answers.**
+  - A `qsd` with `s: 'ok'` merges its `v` field by field. A symbol's answer comes in two frames.
+  - `quote_completed` settles the ticker `ok`. SPY completes with no `qsd`: `ok` with no values.
+  - A `qsd` with `s: 'error'` settles it `error` with `errmsg` (`no_such_symbol`). No completion
+    follows.
+- **Session failures.** Each pauses every session (Pacing below).
+  - `refused`: an error or close before the socket opened, or the socket could not be created. A
+    403 or 429 handshake shows only this way.
+  - `timeout`: no greeting within 10 s, or a chunk's 15 s ran out before any ticker of the session
+    settled `ok`.
+  - `closed`: an error or close after the open, before every ticker settled, or a failed send.
+  - `protocol`: a binary message, an undecodable frame, `critical_error` or `protocol_error`, or an
+    answer longer than `QUOTE_MAX_CHARS_PER_SYMBOL` × tickers characters.
+- **Per-symbol failures.**
+  - A chunk timer that runs out after some ticker of the session settled `ok` leaves the rest
+    `silent`. That is a failure of those symbols, with no circuit.
+  - `timeout` and `closed` charge the tickers that were asked and not settled to
+    `financials_source_failures`, so a ticker TradingView hangs on backs off alone. `refused`,
+    `protocol` and `budget` charge nobody.
+- **Abort.** An abort closes the socket at once. No failure, pause or charge is recorded, but a
+  socket already opened counts toward the hour's budget.
+
+**Fields and groups** (`TRADINGVIEW_QUOTE_FIELDS`). The list is appended to, never reordered: its
+order is the request text, and tests pin it. It holds 34 names.
+
+| Group | Fields | Feeds |
+| --- | --- | --- |
+| none (identity) | `fundamental_currency_code` | `currency`: the unit check against the scan document's currency |
+| `earnings` | `earnings_fy_h`, `revenues_fy_h` | Earnings tab Annual and its forecast years; Overview Earnings Annual |
+| `reportDates` | `earnings_release_date_fq_h`, `earnings_fiscal_period_fq_h`, `earnings_release_date_fy_h`, `earnings_fiscal_period_fy_h` | Tooltip Dates, 8 periods deep each |
+| `reportDates` (next report) | `earnings_release_next_date`, `earnings_publication_type_next_fq`, `earnings_release_next_trading_date_fy` | The Next report date marks; the first forecast year's Date |
+| `forward` | `fiscal_period_fy_h`, `fiscal_period_fq_h`, and `{price_sales, price_earnings, price_book, enterprise_value_ebitda, enterprise_value_ebit, enterprise_value_sales}_fwd_{fy_h, fq_h}` (12 arrays) | Statistics forward rows, Annual and Quarterly |
+| `forward` (NTM) | `revenue_estimate_ntm`, `eps_estimate_ntm`, `ebitda_estimate_ntm`, `ebit_estimate_ntm`, `book_value_per_share_estimates_fq_h` | The forward rows' Current |
+| `dividends` | `dividend_ex_date_h`, `dividend_record_date_h`, `dividend_payment_date_h`, `dividend_amount_h`, `dividend_type_h` | Payout history |
+
+- **Group status.** Each group is judged on its key fields (`TRADINGVIEW_QUOTE_GROUP_KEYS`):
+  `earnings_fy_h` or `revenues_fy_h` for `earnings`, `earnings_release_date_fq_h` for
+  `reportDates`, `fiscal_period_fy_h` for `forward`, `dividend_ex_date_h` for `dividends`.
+  - `ok` when a key field has entries.
+  - `none` when a key field is published and every one is empty.
+  - `absent` when every key field is missing.
+
+  A renamed field leaves its group `absent`. The session canary catches that for the earnings and
+  dividend groups.
+- **Not requested on purpose.**
+  - `earnings_fq_h`, `revenues_fq_h` and `earnings_release_date` repeat the scan document.
+    Quarterly stays on the scan document, so a socket outage leaves it whole.
+  - The `*_fh_h` pairs: RIO's `earnings_fq_h` already equals `earnings_fh_h`, with H labels.
+  - `eps_estimates_*` and `revenue_estimates_*`: their average is the Estimate in `*_fy_h`.
+  - `*_fwd_current`: a second price clock, and the hash would change every day. Current is
+    re-priced instead ([Forward rows](#forward-rows)).
+  - `dividends_availability`.
+  - Price fields (`lp`, `ch`), which stream after completion and would change the hash.
+- **Size.** An answer is about 10–20 KB per symbol on the wire. AAPL's stored document is about
+  14 KB.
+
+**Normalization and hashing.** `normalizeTradingViewQuote(ticker, values)` returns
+`{ document, groups }`. It is pure, and the app's fixture builder runs it too.
+
+- `document` is `null` when no group is `ok`.
+- Every object is built as a literal in the interface's key order, and the merged `v` is never
+  spread. How TradingView splits an answer across `qsd` frames, or orders its keys, cannot change
+  the text.
+- **Annual estimates.**
+  - An entry whose `FiscalPeriod` is not a string is dropped.
+  - Each entry maps to `{period, actual, estimate, reported: IsReported === true}`. Finite numbers
+    are kept as published, anything else is `null`.
+  - Entries sort by label: `YYYY`, `YYYY-Qn` and `YYYY-Hn` sort correctly as text.
+- **Report dates.**
+  - `earnings_fiscal_period_*_h[i]` is joined with `earnings_release_date_*_h[i]`; both come
+    newest first.
+  - A non-string label or a non-finite date is dropped, and seconds become ms.
+  - A label listed twice keeps its newest date.
+  - The result sorts oldest first. Readers join by label, never by index.
+- **Next report.** `releasedAt` and `annualReleasedAt` (a 00:00 UTC day stamp) in ms;
+  `publicationType` as sent: 10 is a date not confirmed, 11 before the open, 12 after the close,
+  13 a confirmed date with no time.
+- **Forward ratios.**
+  - Labels and ratio arrays are reversed to oldest first. A label array with a non-label entry
+    reads `[]`.
+  - A ratio array is kept only when its length equals its labels'.
+  - Elements are a finite number as published, else `null`.
+  - Field names become kebab keys (`enterprise_value_sales` → `enterprise-value-to-revenue`).
+- **NTM.**
+  - `revenue`, `eps`, `ebitda` and `ebit` are the four scalars.
+  - `book-value-per-share` is the sum of the first four unreported quarters' `Estimate.average` in
+    `book_value_per_share_estimates_fq_h`, as `Number(sum.toFixed(6))`. It is `null` unless all
+    four are finite. AAPL: 7.808211 + 9.063365 + 9.971307 + 10.36794 = 37.210823, TradingView's
+    Current P/B forward basis.
+  - Nothing else of that estimate family is stored.
+- **Payouts** (only when `groups.dividends` is `ok`).
+  - The five arrays are zipped by index. Arrays that are missing or of unequal length throw: a
+    per-symbol failure, and the stored document stays.
+  - A row without a finite ex-date or amount is dropped.
+  - Dates are the UTC day of TradingView's 11:59Z stamp. Amounts are `Number(x.toFixed(6))`.
+  - Exact duplicates collapse, and rows sort by `(exDate, amount)`.
+  - Declared future rows are kept. `paymentDate` is `null` on a declared row whose payment date is
+    not set (TM). `frequency` is `dividend_type_h` as sent: Quarterly, Monthly, Semi-Annual, Annual
+    or Other.
+- **Never stored:**
+  - the consensus `date`, `est_num`, `median`, `high` and `low`;
+  - each point's `Type`;
+  - session ids, `release` and capture times.
+- **Hash.** `content_hash` is the SHA-256 of the JSON text, as for every document, so the
+  change-only write moves only `checked_at` when nothing changed. The hash is taken before
+  storage; the `jsonb` column reorders keys on the wire.
+- **`as_of`.** The UTC day of the newest quarterly report date, else the newest annual one, else
+  `null`.
+- **`contentRevision`.** `TRADINGVIEW_QUOTE_CONTENT_REVISION` (1); absent reads as 1. A ready
+  document below the writer's revision is due.
+
+**Pacing, budget and circuit.** These are constants, not environment variables.
+
+| Constant | Value | Why |
+| --- | --- | --- |
+| `QUOTE_CONNECT_TIMEOUT_MS` | 10 000 | The open and the greeting; both took 0.9–1.2 s in the probes |
+| `QUOTE_ANSWER_TIMEOUT_MS` | 15 000 per chunk | 9 symbols answered within 1.2 s; two server heartbeats fit |
+| `QUOTE_SYMBOLS_PER_ADD` | 9 | The most tested in one add |
+| `QUOTE_SESSION_SPACING_MS` | 30 000 | The floor between socket opens |
+| `QUOTE_SESSIONS_PER_HOUR` | 60, rolling | One page view is one pass and one socket; at 20, one person reading 20 company pages in an hour would pause the source |
+| `QUOTE_SYMBOLS_PER_HOUR` | 600, rolling | Above the earnings-season peak (about 80 symbols a day) |
+| `QUOTE_MAX_CHARS_PER_SYMBOL` | 100 000 | About 5× the largest real answer (MAIN, about 20 KB). A session that ignored the field list (276 KB for one symbol) fails as `protocol` |
+| `QUOTE_REFUSED_PAUSE_MS` | 30 min, doubling | 30, 60, 120, 240, then 360 min |
+| `QUOTE_FAILURE_PAUSE_MS` | 5 min, doubling | `timeout` and `closed` |
+| `QUOTE_PROTOCOL_PAUSE_MS` | 6 h, fixed | Logged with `console.error` |
+| `QUOTE_MAX_PAUSE_MS` | 6 h | The cap of every escalation |
+
+- **Spacing is a wait, never a skip.** `fetchQuotes` sleeps until 30 s after the last open, with a
+  heartbeat write before and after the sleep.
+- **Budget.**
+  - A socket counts at its open, whether it is refused or not: it anchors the spacing and spends the
+    budget.
+  - While the rolling hour holds 60 sessions or 600 symbols, the client reads `paused` with reason
+    `budget`, until the oldest entry leaves the hour.
+  - A session whose symbols would pass 600 is refused and sets the same pause.
+  - The budget never escalates and is never waited on.
+- **Circuit.**
+  - Consecutive session failures double the pause, one count for every reason, capped at 6 h.
+  - A session with an `ok` answer resets the count. A session that served a ticker before it
+    failed starts the escalation over.
+- **Session canary** (`judgeQuoteSession`). It runs on every answered session. A verdict sets the
+  6 h `protocol` pause; nothing is written and nobody is charged, since the fields are wrong, not
+  the symbols.
+  - At least 2 answered symbols whose scan document has quarterly estimates, and none with
+    `groups.earnings` `ok`: `earnings fields absent`.
+  - At least 2 answered payers (by the scan document), and every one with `groups.dividends`
+    `absent`: `dividend fields absent`.
+  - At least 3 due symbols, and every answer `error`: `every symbol refused`.
+- **Logs.** The client logs one line per opening:
+  `[scanner] TradingView quote <reason>; no session for N s. <message>`. It is a warning, or an
+  error for `protocol`. Sessions refused while the pause runs log nothing.
+- **Heartbeat.** The worker writes its heartbeat, and so both status rows:
+  - before and after the spacing wait;
+  - between chunks;
+  - after a circuit opens;
+  - before each SEC filer and each Yahoo request.
+
+  No silent stretch passes about 30 s, inside the endpoint's 2-minute heartbeat rule. A pass's
+  worst case is about 290 s plus SEC, inside the 10-minute lease: the scan 20 s, spacing 30 s,
+  connect 10 s, 6 chunks × 15 s at a batch of 50, and Yahoo 10 × (2 s + 12 s). In practice Yahoo's
+  first timeout opens its circuit and stops the step.
+
+**Kill switch.** `SCANNER_FINANCIALS_QUOTE_ENABLED`, on unless exactly `0`.
+
+- Off, the client is built disabled and its status row reads `disabled`. No socket opens.
+- Stored quote documents are still served: the endpoint splices a ready document whatever the gate.
+- The value is read once at start, so it takes effect when the scanner container is recreated
+  ([Operations](#operations)).
+
+**Restart memory.** The VM reboots daily at 08:00, and leadership moves on a failover. A new leader
+takes over its predecessor's state once per process: on the first iteration that finds migration
+045, before its first status write.
+
+- **Pauses.** A stored status row whose pause is still running gives the client its pause, reason
+  and failure count. The last success, failure and error always come back.
+- **Budgets.** The last hour's `financials_runs` rows with `quote_sessions > 0 or yahoo_requests >
+  0` refill both rolling budgets, each run counted at its `started_at`. A pass killed mid-flight
+  never wrote its counts.
+- **Failure.** A failed restore read is logged. The sources wait for the next probe (10 minutes)
+  while TradingView and SEC run on.
+
+## Yahoo payout fallback
+
+`YahooDividendsClient` (`services/scanner/src/yahoo-dividends.ts`) and `normalizeYahooDividends`
+(`packages/scanner-core/src/financials/normalize-yahoo-dividends.ts`). It is built only in the
+leader-only worker. The app's `parseYahooCorporateEvents` is not reused: it keeps dates only, and
+the scanner image cannot import the app.
+
+- **When** (`isYahooDue`). Only in a worker pass, never on a page view, and only when all of these
+  hold:
+  - the symbol is a company that is not a depositary receipt;
+  - its scan document says it pays (`dividend_amount_recent` or `dividend_amount_upcoming` is set);
+  - the quote does not cover it. Either the quote document has no payout rows (not ready, or
+    `groups.dividends` is not `ok`), or the quote is not serving (gate closed, the symbol backing
+    off, or the document stale) and its newest ex-date is older than the scan's
+    `dividend_ex_date_recent` (UTC day);
+  - Yahoo's document is missing or stale: 23 h in the worker (`YAHOO_WORKER_STALE_MS`), 24 h at the
+    endpoint;
+  - the symbol is not backing off for Yahoo, and Yahoo's gate is open.
+
+  A serving quote makes Yahoo irrelevant even when its newest ex-date trails the scan's, so a
+  healthy socket never sends traffic to Yahoo.
+- **Request.**
+  `GET https://query2.finance.yahoo.com/v8/finance/chart/<symbol>?period1=<1 January of (UTC year − 8)>&period2=<now>&interval=1d&events=div,splits&includeAdjustedClose=false`,
+  with `User-Agent: Mozilla/5.0 (compatible; ProCharting/1.0)`.
+  - `interval=1d` over an explicit window is the only form proven complete; `range=max` and monthly
+    bars drop events.
+  - The body is about 45–55 KB gzipped.
+  - Splits are ignored: Yahoo's amounts are already split-adjusted.
+- **Spellings.** The directory key is asked first, then its dash form, once, after a 404 or a
+  `Not Found` chart error ([Identity](#identity)).
+- **No document.** When neither spelling exists, or the body has a chart error or no payout left,
+  a stored ready document is confirmed (only `checked_at` moves); otherwise `empty` is written.
+- **Client limits.**
+
+  | Constant | Value |
+  | --- | --- |
+  | `YAHOO_TIMEOUT_MS` | 12 000, a plain timer kept armed through `response.json()` |
+  | `YAHOO_SPACING_MS` | 2 000 between requests |
+  | `YAHOO_REQUESTS_PER_HOUR` | 60, rolling; both spellings count; seeded from the runs at start |
+  | `YAHOO_MAX_REQUESTS_PER_PASS` | 10 symbols |
+  | `YAHOO_HISTORY_YEARS` | 8 |
+
+- **Circuit.**
+  - **403, 429 and 503** (`rate-limited`): `Retry-After`, else 30 minutes doubling, capped at 6 h.
+    Nobody is charged, and the step stops.
+  - **Another 5xx, a timeout or a network error** (`server-error`): 5 minutes doubling, capped at
+    1 h. That request fails as its symbol's, so a symbol whose request always fails backs off on
+    its own. The rest of the step stops.
+  - **A spent hour** (`budget`): the step stops.
+  - **Another 4xx, or a body that is not JSON**: that symbol's failure, with no circuit.
+- **Parser.**
+  - It reads only the values of `chart.result[0].events.dividends`: each event's `date` and
+    `amount`, never the map key. KO's 2001-09-12 dividend sits under the 2001-09-10 bar.
+  - The ex-date is the New York calendar day of `date`.
+  - It drops a non-finite or non-positive amount and an event after today (New York).
+  - Amounts are `Number(x.toFixed(6))`. Exact duplicates collapse, and rows sort oldest first.
+  - It returns `null` on a chart error or when no row is left. A body with no `chart` or no
+    `chart.result[0]` throws, which is the symbol's failure.
+  - The window start is not stored, so the hash changes only when an event enters or leaves the
+    window.
+- **Storage.** Its own `yahoo-dividends` document: `yahooSymbol` (the spelling that answered),
+  `currency` (`meta.currency`) and `payouts` (`{exDate, amount}`). `as_of` is the newest ex-date.
+  The quote document is never rewritten because Yahoo answered.
+- **Kill switch.** `SCANNER_FINANCIALS_YAHOO_ENABLED`, on unless exactly `0`. Off, the status row
+  reads `disabled` and no request is sent. A stored Yahoo document is still spliced while the quote
+  does not cover the payer.
+
+### Known limits of the quote and Yahoo sources
+
+- **Report dates are 8 deep.** TradingView sends 8 quarterly and 8 annual report dates. Older
+  columns have no tooltip Date.
+- **Payout history.** The anonymous quote session covers about 7 years of payouts; Yahoo's window
+  is 8 years.
+- **Depositary receipts never fall back to Yahoo.** TSM's Yahoo amounts are 1.24–1.33×
+  TradingView's (gross against net of withholding, inferred). They would contradict the Dividend
+  amount stat beside the table. During a quote outage a depositary receipt's payout history is
+  omitted.
+- **Yahoo's amounts differ from TradingView's.** O's amounts before 2021-11-15 are TradingView's
+  divided by 1.032, and later ones are rounded to 3 decimals. The payout history lists every row,
+  so these show when O falls back to Yahoo. Yahoo has no declared future rows, and no record date,
+  payment date or frequency.
+- **Rewrites.** TradingView's forward ratio history changes within a day, so quote documents are
+  rewritten (a new hash and `fetched_at`) more often than daily.
+- **The quiet window is checked when the quote step starts.** The spacing wait (up to 30 s) can
+  open a socket just after 07:55. The Yahoo step checks before each request.
+- **Burst views.** Sockets open 30 s apart, and a pass's SEC part waits behind its socket. The
+  third distinct symbol viewed in a burst waited about 50 s for its socket (test clock). The app's
+  capped poll (12 ready answers at 2, 2, 3, 5, 8, then 15 s) lasts about 125 s, so a burst of up to
+  about four new symbols still fills within one visit; a longer burst's last symbols read the quote
+  and Yahoo sections as unavailable until the next view.
+- **Sticky probe.** The endpoint's migration 045 flag never resets per database pool. If 045's
+  tables went away, `GET /financials` would fail until the scanner restarts.
+- **Lost counts.** A pass that throws loses its run counts, so a new leader's budgets are short by
+  them.
+
+## Storage (migrations 044 and 045)
+
+All seven tables have RLS on and are granted to `service_role` only. No browser session reaches
 them.
 
 - **`financials_symbols`**:
@@ -300,19 +628,43 @@ them.
 - **`financials_filers`**: per CIK, the newest 10-K/10-Q accession that the stored document is
   known to reflect (see One pass below).
 - **`financials_documents`**: keyed by `(entity_kind, entity_key, source)`.
-  - SEC documents are keyed by CIK, so GOOG and GOOGL share one. TradingView documents are keyed by
-    symbol.
+  - Sources: `sec-statements`, `tradingview`, `tradingview-quote` and `yahoo-dividends`
+    (`financials_documents_source`, widened by 045).
+  - SEC documents are keyed by CIK, so GOOG and GOOGL share one. The other three are keyed by
+    symbol (`financials_documents_source_entity` is unchanged).
   - `status = 'empty'` is a settled answer: the source has nothing for this entity, so it is not
     refetched every pass.
   - `content_hash` is the SHA-256 of the exact JSON text written. `checked_at` moves on every
     confirmation; `fetched_at` and `content_hash` move only when the content changes.
 - **`financials_runs`**: one row per worker pass that claimed work, kept 30 days.
+  - 045 adds `quote_sessions`, `quote_symbols` and `yahoo_requests` (`not null default 0`). These
+    are the sockets opened, the tickers asked and the Yahoo chart requests sent in the pass.
+  - The worker writes them after the run finishes, only when one is above 0.
+  - `tradingview_requests` still counts scan POSTs only.
 - **`financials_worker_heartbeat`**: one row, rewritten on every loop iteration. Its state is
   `working`, `idle`, `quiet-window` or `sec-disabled`.
+- **`financials_source_status`** (045): one row per source, `tradingview-quote` and
+  `yahoo-dividends`.
+  - Columns: `state` (`enabled`, `disabled` or `paused`), `reason`, `paused_until` (set exactly
+    when paused, a CHECK), `failures` (the escalation count), `last_success_at`,
+    `last_failure_at`, `last_error` (at most 500 characters), `content_revision` (the document
+    revision this worker writes) and `beat_at`.
+  - Both rows are upserted in one `unnest` statement with every heartbeat write, including every
+    `beat()` inside a pass.
+  - The worker's clock and the database's can differ, so each instant crosses as an offset from
+    `now()`.
+- **`financials_source_failures`** (045): one row per `(symbol, source)` while that source keeps
+  failing for the symbol.
+  - Columns: `attempts` (above 0), `next_attempt_at`, `last_error` and `failed_at`. The row cascades
+    with its `financials_symbols` row.
+  - The retry is `now() + least(2^attempts × 15 min, 24 h)` with this failure counted: 30 min,
+    1 h, 2 h, and so on up to 24 h.
+  - There is no give-up. The row is deleted on a success or a settled `empty`.
+  - It never touches `financials_symbols.attempts`, `next_attempt_at` or `last_error`.
 
 Liveness is the heartbeat, not the runs table: a healthy worker with nothing due writes no runs.
-Every time comparison in `financials-db.ts` uses the database clock, so the API process, the
-worker and the prune agree on leases, backoffs and view stamps.
+Every time comparison in `financials-db.ts` and `financials-sources-db.ts` uses the database clock,
+so the API process, the worker and the prune agree on leases, backoffs and view stamps.
 
 `FINANCIALS_SCHEMA_VERSION` is stored per document, and a document in another version reads as
 missing:
@@ -321,19 +673,59 @@ missing:
 - the viewed-stale and prewarm triggers raise it too;
 - the SEC rebuild downloads companyfacts even though the accession is unchanged.
 
-The app route rejects a response whose documents carry another version, and its cache key carries
-the version.
+The app route rejects a response whose SEC or scan document carries another version, and its cache
+key carries the version. The view's readers reject a quote or Yahoo document in another version.
+
+**Migration 045** (`045_financials_quote_sources.sql`).
+
+- Nothing in it touches `financials_symbols`' columns or the heartbeat. A scanner older or newer
+  than the file runs against it unchanged. There is no schema version bump, no SEC change and no
+  new scan column.
+- **Replay-safe.** Every change is guarded by the catalog. The source-check guard reads
+  `pg_get_constraintdef`'s rendering, `CHECK ((source = ANY (ARRAY['sec-statements'::text, …])))`,
+  and the SQL test asserts that exact text.
+- **Locks.** The live worker and endpoint hold these tables, so the DDL runs with
+  `lock_timeout = '2s'` and retries up to 60 times, also on `deadlock_detected`. It takes locks in
+  the endpoint's order: `financials_symbols` (for the foreign key), `financials_documents`, then
+  `financials_runs`. `statement_timeout` is 240 s.
+- **Cost.** Validating the widened check scans about 1,000 rows of `source`. The new run columns
+  are catalog-only defaults.
+- **Deploy order.** On the VM, migrations run before the scanner is replaced, so the old scanner
+  runs against 045 for a while. It touches no new object, the new check is a superset, and the run
+  defaults fill.
+- **Prune.** The daily prune deletes the quote and Yahoo documents with their symbol, as it does
+  the scan document.
+
+**Schema probe.** Without 045, TradingView and SEC behave statement for statement as before 045.
+
+- **Worker.** It probes on the first iteration, then every 10 minutes (`SOURCE_SCHEMA_PROBE_MS`)
+  while the answer is false. Once the probe holds, it stops probing.
+  - The probe checks that both new tables exist, that `financials_runs.yahoo_requests` exists, and
+    that `financials_documents_source` names `yahoo-dividends`.
+  - While it is false, the worker logs `[scanner] financials: migration 045 is not applied; the
+    quote and Yahoo sources are off` once per probe and runs no source statement.
+  - A `42P01` or `42703` from any source statement turns the sources off and starts the probe
+    again.
+- **Endpoint.** It runs `select to_regclass('public.financials_source_status') is not null` inside
+  the request transaction until it once sees the table (sticky per database pool). Until then both
+  new sections read `unavailable` and raise nothing.
 
 ## Worker
 
-`FinancialsWorker` (`financials-worker.ts`, `financials-refresh.ts`) runs on the scanner leader only.
-Unlike the other workers it is opt-in: `SCANNER_FINANCIALS_WORKER_ENABLED=1`. The service default is
-off, so an API pod or a local run never calls SEC or TradingView unasked. The VM's compose file
-defaults it to `1`, so a VM deploy starts ingestion
-([deploy-and-infra.md](deploy-and-infra.md#runtime-configuration)).
+`FinancialsWorker` (`financials-worker.ts`, `financials-refresh.ts`, `financials-sources.ts`) runs on
+the scanner leader only. Unlike the other workers it is opt-in: `SCANNER_FINANCIALS_WORKER_ENABLED=1`.
+The service default is off, so an API pod or a local run never calls SEC, TradingView or Yahoo
+unasked. The VM's compose file defaults it to `1`, so a VM deploy starts ingestion
+([deploy-and-infra.md](deploy-and-infra.md#runtime-configuration)). `createFinancialsWorker` builds
+the SEC, quote and Yahoo clients only for an enabled worker. A switched-off quote or Yahoo client is
+still built, disabled, so its status row reads `disabled`.
 
 Each loop iteration:
 
+0. Until migration 045 has been seen: probe for it (at most every 10 minutes) and, the first time it
+   holds, restore the stored pauses and budgets ([Restart memory](#tradingview-quote-websocket)).
+   From then on every heartbeat write also upserts both `financials_source_status` rows. A failing
+   status write never fails the heartbeat; it is logged at most every 10 minutes.
 1. In the quiet window: write the heartbeat as `quiet-window` and sleep at most a minute.
 2. During a TradingView pause (Failures below): write the heartbeat as `idle` and sleep at most a
    minute. Nothing is claimed until the pause ends.
@@ -352,10 +744,10 @@ claimable. A 500-symbol prewarm therefore takes about 50 minutes.
 
 | Priority | Raised by | When |
 | --- | --- | --- |
-| 0 | A view (`GET /financials`) | A document the view needs is missing or was last confirmed more than 24 h ago |
-| 1 | Earnings trigger | The company reported since TradingView was last asked. For a stock that is `scanner_fundamentals.earnings_date`; for anything else, the release date its stored TradingView document announced |
-| 2 | Viewed-stale trigger | Viewed in the last 7 days, and its TradingView document is missing, in another schema version or unconfirmed for 24 h. While SEC is enabled, the same for a company's SEC document, and a company whose CIK was never looked up |
-| 3 | Prewarm trigger | One of the `SCANNER_FINANCIALS_PREWARM_COUNT` (500) largest directory stocks and depositary receipts by market cap, excluding preferred, ETF and fund typespecs, with no TradingView document in the current schema version. While SEC is enabled, also one whose CIK was never looked up (it was prewarmed while SEC was disabled). A count of 0 prewarms nothing |
+| 0 | A view (`GET /financials`) | A document the view needs is missing or was last confirmed more than 24 h ago, or the quote or Yahoo document is due by the shared rules ([Quote and Yahoo steps](#quote-and-yahoo-steps)) |
+| 1 | Earnings trigger | The company reported since TradingView was last asked. For a stock that is `scanner_fundamentals.earnings_date`; for anything else, the release date its stored TradingView document announced. No quote clause: the pass refetches the scan document first, and the quote's "reported since" rule then makes the quote document due in the same pass |
+| 2 | Viewed-stale trigger | Viewed in the last 7 days, and its TradingView document is missing, in another schema version or unconfirmed for 24 h. While SEC is enabled, the same for a company's SEC document, and a company whose CIK was never looked up. With 045, a company whose quote document is due (the quote clause below) |
+| 3 | Prewarm trigger | One of the `SCANNER_FINANCIALS_PREWARM_COUNT` (500) largest directory stocks and depositary receipts by market cap, excluding preferred, ETF and fund typespecs, with no TradingView document in the current schema version. While SEC is enabled, also one whose CIK was never looked up (it was prewarmed while SEC was disabled). A count of 0 prewarms nothing. A prewarm claim never fetches the quote or Yahoo |
 
 The triggers run at most every 10 minutes, and only when nothing is claimable. The earnings and
 viewed-stale triggers raise only a symbol that is still in the directory with a view kind other
@@ -363,12 +755,44 @@ than `none`: a pass skips any other, so its documents would never become fresh a
 would raise it again every cycle. For the same reason the viewed-stale trigger leaves SEC documents
 alone while SEC is disabled.
 
+**The viewed-stale quote clause** (`enqueueFinancialsQuoteViewedRefresh`, priority 2).
+
+- It runs after the other three triggers, only while 045 holds and the quote client's gate is open
+  (a closed gate would leave every raised request unserved). It has its own try/catch, and it
+  counts toward the triggers' total.
+- It raises a symbol that meets all of these:
+  - `view_kind = 'company'`, viewed in the last 7 days, still listed, and accepting a request;
+  - not backing off for the quote;
+  - no quote document in the current schema version that is all of: confirmed within 24 h,
+    `empty` or at the writer's content revision, and (when ready) confirmed after the scan
+    document's `earningsReleaseDate` or that date is still in the future.
+- That is `isQuoteDue` in SQL, and a refresh-suite test holds the two equal over a matrix of
+  registry and document states.
+- The text avoids the fake-DB markers the worker tests key on. For example it writes
+  `now() - … < s.last_viewed_at`, never `s.last_viewed_at > now()`.
+
+There is no prewarm clause and no Yahoo clause.
+
+- **Prewarm.** A prewarmed symbol has no quote document, so its first view raises priority 0 and
+  that pass fetches it, with the scan document when that is over 24 h old. A prewarm burst would
+  cost about 50 sockets from an IP that had never opened `data.tradingview.com`, and would spend
+  most of the hour's budget that views need.
+- **Yahoo.** The view rule covers the user who is looking, and the daily refresh rides the scan
+  document's viewed-stale claim. The worker's Yahoo freshness is 23 h, under the endpoint's 24 h,
+  so every viewed-stale claim of a payer in fallback finds Yahoo due. A viewed payer in fallback is
+  at most about 24 h plus the trigger interval old.
+
 **One pass** (`refreshFinancialsBatch`):
 
 1. **Identity.** Exchange and view kind come from the directory; the CIK and share classes come
    from the ticker map.
 2. **TradingView.** One request covers every claim.
-3. **SEC.** Each distinct CIK is handled once, in claim order, through the client's gate:
+3. **Quote** (with 045). After the scan write, so the "reported since" rule reads the release date
+   this pass just stored: one state read for the batch's claims below priority 3, then one socket
+   for the due ones ([Quote and Yahoo steps](#quote-and-yahoo-steps)). It runs before SEC because
+   a session takes 1–3 s and fills the Earnings tab within the client's poll, while SEC is the
+   long pole.
+4. **SEC.** Each distinct CIK is handled once, in claim order, through the client's gate:
    - one submissions request names the newest 10-K/10-Q;
    - companyfacts is downloaded only when that accession differs from `financials_filers`, the
      stored document has another schema version, or a ready document is below
@@ -381,7 +805,14 @@ alone while SEC is disabled.
      at peak filing times. Until it catches up the previous accession stays, so the next refresh
      downloads companyfacts again instead of taking a stale document as current. The week covers a
      filing that never reaches the statements, such as a 10-K/A that only adds Part III.
-4. **Settle.** Every claim is completed, released as a failure, or handed back.
+5. **Yahoo** (with 045). After SEC, so a slow Yahoo never delays Statements: payers the quote does
+   not cover, at most 10 a pass.
+6. **Settle.** Every claim is completed, released as a failure, or handed back. The quote and Yahoo
+   steps take no part in it.
+
+After the run row is finished, the worker writes the pass's `quote_sessions`, `quote_symbols` and
+`yahoo_requests` to it (only when one is above 0). It logs one warning per pass that had per-symbol
+source failures, with their count and the first error.
 
 **Writes.**
 
@@ -426,6 +857,8 @@ alone while SEC is disabled.
   symbols at the head of the queue give up one by one. A filer whose own request always fails runs
   out of attempts instead of being retried forever.
 - TradingView never waits on SEC. With SEC disabled, a claim completes on TradingView alone.
+- No quote or Yahoo outcome completes, fails or postpones a claim; they back off per symbol in
+  `financials_source_failures` instead.
 
 **Retention.** Once a day the prune deletes symbol rows that meet all three conditions:
 
@@ -436,6 +869,129 @@ alone while SEC is disabled.
 It then deletes the documents and filer rows that no remaining symbol maps to. A CIK's document
 stays while any of its share classes remains. Run rows older than 30 days are deleted at the same
 time.
+
+### Quote and Yahoo steps
+
+The steps and the pure rules are in `financials-sources.ts`. Every statement that touches 045's
+objects is in `financials-sources-db.ts`. It imports the jsonb fragments and the request helpers
+from `financials-db.ts`, never the other way round: a cycle would leave module-scope SQL reading
+uninitialized bindings.
+
+**Invariants.**
+
+- **I1.** No quote or Yahoo outcome enters the claim's outcome. None writes
+  `financials_symbols.attempts`, `next_attempt_at` or `last_error`.
+- **I2.** Each step is wrapped whole. An error is logged and never reaches the pass.
+- **I3.** What a view or the trigger asks for, the pass fetches. The endpoint and the worker build
+  the same state (`buildSourceRefreshState`) from the same SQL fragments, on the database clock.
+- **I4.** Without 045, TradingView and SEC behave as before.
+- **I5.** Only a status row whose `beat_at` is under 2 minutes old opens the endpoint's gate, so an
+  older worker's heartbeat never makes a source look live.
+- **I6.** The quote step never sets the scan pause, and it skips a pass whose scan request failed
+  as a whole.
+- **I7.** A degraded answer never replaces a ready document.
+
+**Shared rules.** One symbol's state is read in one query: the scan, quote and Yahoo documents and
+both failure rows.
+
+- **`isQuoteServing`.** The gate is open, the symbol is not backing off, and the quote document is
+  ready and not stale.
+- **`isQuoteDue`.** The gate is open, the symbol is a company that is not backing off, and the quote
+  document is one of:
+  - missing;
+  - stale (24 h);
+  - ready below the writer's content revision;
+  - ready and confirmed before a report already published.
+
+  The last case is the "reported since" term: the scan document's `earningsReleaseDate` is later
+  than the quote's `checked_at` and not in the future. A future date would make every pass due.
+- **`isYahooRelevant` and `isYahooDue`.** See [Yahoo payout fallback](#yahoo-payout-fallback).
+  Relevance also decides the endpoint's splice. Due-ness never depends on content.
+- **Gates.**
+  - The worker builds its due set with the gate open whenever the client is enabled. It checks the
+    pause and the budget afterwards, so a closed gate is published rather than silently skipped.
+  - The endpoint's gate is open when the status row is live, not `disabled`, and not paused
+    (`paused_until > now()`).
+  - The endpoint compares stored documents with the row's `content_revision`, never its own
+    constant. New API pods beside an older worker then never ask for a revision it cannot write.
+
+**The quote step** (`refreshQuoteDocuments`).
+
+1. It does nothing when 045 is missing, the client is disabled, the state read failed, or no claim
+   below priority 3 is due.
+2. When the scan request failed as a whole in this pass, it returns. TradingView's own outcome
+   postpones those claims (I6).
+3. When the quiet window has begun (a pass that straddles 07:55), it returns without connecting.
+   The quote stays due for after the window.
+4. When the client is paused or the hour is spent, it writes the heartbeat, so the status row reads
+   `paused` before the next view, and returns.
+5. `fetchQuotes` asks for the due tickers.
+   - A session failure charges `chargedTickers` (`timeout`, `closed`), writes the heartbeat and
+     returns.
+   - An abort returns and records nothing.
+6. Each `ok` answer is normalized, then the canary judges the session. A verdict sets the protocol
+   pause, writes the heartbeat and returns.
+7. Each answer is stored (`storeQuoteAnswer`), yielding to the event loop between symbols. Then the
+   served symbols' failure rows are deleted and the failures are charged.
+
+| Answer | Stored before | Result |
+| --- | --- | --- |
+| `ok` with at least one group `ok`, and no group that is `ok` in the stored document now `absent` | any | Change-only write; served |
+| `ok`, and a group stored `ok` now reads `absent` | ready | Failure `quote: <group> fields missing`; the document stays (I7) |
+| `ok`, with no group `ok` | ready | Failure `quote: answer has no data`; the document stays |
+| `ok`, with no group `ok` | none or empty | `empty` written; served |
+| `error` `no_such_symbol` | ready | Failure; the document stays |
+| `error` `no_such_symbol` | none or empty | `empty` written; served |
+| `error`, any other message | any | Failure `quote: <errmsg>` |
+| `silent` | any | Failure `quote: no answer within 15 s` |
+| The normalizer or the write throws | any | Failure `quote: <message>` |
+
+**The Yahoo step** (`refreshYahooDividends`).
+
+- **States.** It reads the states again in one query, so it sees what the quote step just wrote.
+- **Quote gate.** It takes the quote client's state at that moment. A session that failed in this
+  pass has closed the gate, so the quote is not serving.
+- **Due set.** The claims for which `isYahooDue` holds, the first 10 of them.
+- **Before each request.** It stops on an abort or the quiet window. Then it writes the heartbeat,
+  and stops if the client's gate has closed.
+- **Store.** A document is written `ready`. No document confirms a ready row, else writes `empty`.
+  A served symbol's failure row is deleted.
+- **Errors.**
+  - `YahooUnavailableError` (the gate closed, or a 403, 429 or 503): the step writes the heartbeat
+    and stops. Nobody is charged.
+  - Any other error is the symbol's failure. When that request opened the circuit, the step writes
+    the heartbeat and stops.
+
+**Busy-loop audit.** Every outcome turns the next view's raise off:
+
+- a success or a settled `empty`: `checked_at` is fresh;
+- a per-symbol failure: the failure row backs off;
+- a session failure, a spent hour, a pause found at the step's start or a canary verdict: the status
+  row is written `paused` at once. `timeout` and `closed` also charge their own tickers, so a poison
+  ticker backs off alone and cannot reopen the shared circuit at each view;
+- spacing: a wait, never a skip. A skip would complete the claim while the row reads open, and each
+  view would raise priority 0 again;
+- a scan pause in this pass: the claim is postponed by TradingView's outcome, not completed;
+- the quiet window: the worker claims nothing in it, and a view's raise is one request served after
+  it;
+- a source switched off, 045 missing, or an ineligible listing (a fund, view kind `none`,
+  delisted; a depositary receipt for Yahoo): no open gate, or not eligible, on both sides.
+
+### Convergence after deploy
+
+Production on 2026-10-11 held 503 scan documents and 216 SEC documents. 9 symbols had been viewed in
+the last 7 days.
+
+| Group | When | Load |
+| --- | --- | --- |
+| Symbols viewed in the last 7 days | The first viewed-stale cycle, at most 10 minutes after the worker idles | One pass for 9 symbols: 1 scan POST, 1 socket (one add of 9), SEC for those symbols |
+| A symbol opened after the deploy | That view: the 200 answer reads `quote: 'pending'` with `refreshing: true` | One socket per pass; filled in about 3–35 s, spacing included |
+| About 500 prewarmed, unviewed symbols | Their report day (the earnings trigger's priority-1 pass fetches the quote document) or a first view | At most about 10 passes on a peak day of the season that starts 2026-10-13 |
+
+- The expected first-hour load is at most 2 sockets and 2 scan POSTs, plus views.
+- With no prewarm clause there is no burst of sockets or companyfacts rebuilds.
+- Outside report days only a view refreshes a prewarmed document. The viewed-stale triggers need a
+  view in the last 7 days, and prewarm raises only symbols with no scan document.
 
 ## Quiet window
 
@@ -448,7 +1004,13 @@ with daylight saving time.
 - **Worker.** It makes no upstream calls in the window and beats at least once a minute.
 - **SEC loop.** It checks the window before each filer and hands the remaining claims back until
   the window ends.
-- **Endpoint.** Its 202 asks pollers to come back when the window ends, capped at 10 minutes.
+- **Quote step.** It checks the window once, when it starts, and opens no socket inside it; the
+  quote stays due. The spacing wait that follows that check can still open a socket just after
+  07:55.
+- **Yahoo step.** It checks the window before each request.
+- **Endpoint.** Its 202 asks pollers to come back when the window ends, capped at 10 minutes. While
+  the heartbeat reads `quiet-window`, a quote or Yahoo section with no stored document reads
+  `unavailable`, and a due document still raises the one request that waits for the window's end.
 
 ## SEC budget
 
@@ -488,11 +1050,27 @@ with daylight saving time.
   missing from `symbol_directory` is 200 `unavailable` `not-listed`. A view kind of `none` is
   `unsupported-instrument`.
 - **Connection.** It uses one API-pool connection for the whole request, in a transaction with a
-  5 s `statement_timeout`. It reads the directory row, the registry row, both documents and the
-  heartbeat in turn.
+  5 s `statement_timeout`. It reads these in turn:
+  - the directory row and the registry row;
+  - the documents in one statement: SEC by CIK; the scan, quote and Yahoo documents by symbol;
+  - the heartbeat;
+  - with 045, both status rows with this symbol's failure rows (`selectFinancialsSourceReading`).
+    That read always returns the database clock, even with no status row.
+
   When the client leaves, the reads stop.
+- **Documents read.** `selectFinancialsDocuments` has one explicit branch per source, so a row of a
+  source it does not know is never filed under another. It also returns the derived columns the
+  shared rules read, `null` or `false` for a source they do not apply to:
+  - for the quote document: `contentRevision`, `quoteDividendsGroup` and `quoteNewestExDate`;
+  - for the scan document: `scanPaysDividends`, `scanHasQuarterlyEstimates`, `scanRecentExDateMs`
+    and `scanLatestReleaseAtMs`.
+
+  It names no 045 object, so it runs before 045. On production (2026-10-11) the widened read took
+  3.96 ms for AAPL, on primary-key bitmap scans.
 - **Recording the view.** It writes only when something changes: no row yet, a view stamp more than
-  an hour old, or a priority-0 request to raise.
+  an hour old, or a priority-0 request to raise. A priority-0 request is raised when the scan or
+  SEC document is missing or stale, or when the quote or Yahoo document is due by the worker's own
+  rules (`isQuoteDue`, `isYahooDue`) under the endpoint's gates.
 - **Splicing.** Documents are read as text and spliced into the response, so a document of about
   200 KB is never parsed on the event loop. The SEC document's period ends come out of Postgres
   (`period_ends`); only a company without SEC periods has its TradingView document (about 20 KB)
@@ -500,15 +1078,22 @@ with daylight saving time.
 - **Prices.** After the view write, a company answer that will be 200 `ready` reads the lake closes
   in a savepoint ([Ratio data](#ratio-data)). `sections.prices` and `prices` join the body.
 - **Answers:**
-  - **200 `ready`** when either section is `ready`, or for a fund once TradingView has answered at
-    all. It carries `viewKind`, `cik`, `multiClassIssuer`, `statementSource`, `sections`,
-    `refreshing`, both documents and `prices` (`null` unless `sections.prices` is `ready`).
+  - **200 `ready`** when either the statements or the TradingView section is `ready`, or for a fund
+    once TradingView has answered at all. It carries:
+    - `viewKind`, `cik`, `multiClassIssuer`, `statementSource`, `sections` and `refreshing`;
+    - the SEC and scan documents;
+    - `prices`, `null` unless `sections.prices` is `ready`;
+    - `quote` and `yahooDividends`, each spliced as text after `prices`, and each `null` unless
+      its section is `ready`.
   - **200 `unavailable` `no-data`** when both sources answered with nothing.
   - **503 with `retry-after: 30`** only when nothing is stored and the heartbeat is missing or more
     than 2 minutes old. A live idle worker and the quiet window both keep the heartbeat fresh.
   - **202 `pending`** otherwise. `retry-after` is 2 s; until the window ends when the heartbeat says
     `quiet-window`; and until the next attempt while the symbol backs off. It is capped at 10
-    minutes.
+    minutes. A 202 body keeps `sections = {statements, tradingview}` and has no Phase 3 or Phase 4
+    key.
+  - The quote and Yahoo sections never decide ready, `no-data`, 503 or 202. They are added only on
+    the 200 ready path, beside `prices`.
 - **`statementSource`** is the document with fiscal years, SEC first:
   - `sec` when the ready SEC document has fiscal years;
   - else `tradingview` when the ready TradingView document has annual history;
@@ -522,6 +1107,31 @@ with daylight saving time.
   - `unavailable`: settled empty, or SEC is not expected (a fund, no CIK, SEC disabled);
   - `failed`: attempts are failing and nothing is stored;
   - `pending`.
+- **`sections.quote`** (`readQuoteSection`). The first matching row wins:
+  1. The view kind is not `company`: `unavailable`.
+  2. A stored ready quote document: `ready`, whatever the gate.
+  3. A stored `empty` one: `unavailable`.
+  4. 045 missing, or no live status row, or the source `disabled` or paused: `unavailable`.
+  5. This symbol's quote failure row is backing off: `failed`.
+  6. The heartbeat reads `quiet-window`: `unavailable`.
+  7. The claim is blocked (`attempts > 0` and still backing off, or it gave up): `failed`.
+  8. Otherwise `pending` while `refreshing`, else `unavailable`.
+- **`sections.yahooDividends`** (`readYahooDividendsSection`). The first matching row wins:
+  1. Not a company, a depositary receipt, or 045 missing: `unavailable`.
+  2. Yahoo is not relevant (no scan document, a non-payer, or a quote that covers the payouts; a
+     quote row that is not live closes the quote gate, so the quote is not serving): `unavailable`,
+     not spliced.
+  3. A stored ready Yahoo document: `ready`, spliced.
+  4. A stored `empty` one: `unavailable`.
+  5. No live status row, or `disabled`, or paused: `unavailable`.
+  6. This symbol's Yahoo failure row is backing off: `failed`.
+  7. The quiet window: `unavailable`.
+  8. The claim is blocked: `failed`.
+  9. `pending` while `refreshing` and Yahoo is due, else `unavailable`.
+- **`pending ⇒ refreshing`.** A new section is `pending` only while `refreshing` is true. An app
+  that caches only settled answers (`!refreshing`) never stores a pending one as fresh. A property
+  test holds it over 100,000 seeded combinations of stored documents, status rows, failure rows,
+  request state, the quiet window, view kind and depositary receipts.
 - **Caching.** Responses are `Cache-Control: private, no-store`.
 
 ### App route
@@ -547,17 +1157,21 @@ with daylight saving time.
     `not-listed`.
   - A missing or over-64-character `symbol` is 400.
 - **Scanner.** `SCANNER_URL`, a 4 s timeout, and a strict check of the response shape. The echoed
-  symbol must match, and the documents must carry the current schema version.
+  symbol must match, and the SEC and scan documents must carry the current schema version.
 - **Cache.**
   - A 64-entry in-process map sits in front of Redis
     (`financials:v<FINANCIALS_SCHEMA_VERSION>:<symbol>`), so after a schema bump no old-shape body
     is served, fresh or stale.
   - A settled answer is fresh for 10 minutes. Settled means `unavailable`, or `ready` with nothing
-    pending (statements, TradingView or prices) and nothing refreshing. A `prices: 'pending'` answer
-    (the read ran out of time) is therefore never fresh; `failed` is settled, so a persistent fault
-    causes no retry storm.
-  - The shape check accepts `sections.prices` absent (a scanner older than Phase 3) or a valid
-    state; the `prices` body itself passes through unchecked and the view reads it defensively.
+    pending (statements, TradingView, prices, quote or Yahoo dividends) and nothing refreshing. A
+    `prices: 'pending'` answer (the read ran out of time) is therefore never fresh; `failed` is
+    settled, so a persistent fault causes no retry storm.
+  - The shape check (`isOptionalSectionState`) accepts `sections.prices`, `sections.quote` and
+    `sections.yahooDividends` absent (an older scanner, a 202) or one of the four states. Any other
+    state is a 502. The `prices`, `quote` and `yahooDividends` bodies pass through unchecked, so a
+    malformed optional document cannot 502 an answer whose SEC and TradingView parts are good. The
+    view reads them defensively (`features/financials/lib/quote-document.ts` for the two Phase 4
+    documents).
   - Every 200 is kept for 7 days. When the scanner fails or times out, the cached copy is served
     with `x-financials-stale: 1`.
   - A 202 is never cached.
@@ -571,6 +1185,24 @@ with daylight saving time.
     down.
 
   Every one is `Cache-Control: private, no-store`, so Cloudflare never keeps account-gated data.
+
+### Version skew
+
+The VM's blue-green release, rollbacks and Kubernetes ordering run old and new code side by side.
+Phase 4's contract holds in each case:
+
+| Skew | Behaviour |
+| --- | --- |
+| New scanner, old app | The old shape check reads three section keys and ignores the rest, and the old ready check ignores extra top-level keys: 200, no 502. A new section is `pending` only with `refreshing: true`, which the old settled rule already refuses, so no pending answer is cached fresh. A test runs the d89f965f validators verbatim (`tests/fixtures/financials/phase3-route-contract.mts`) over Phase 4 bodies |
+| Old scanner, new app; bodies cached before the deploy | The new sections and documents are absent, read as `unavailable`, and the answer is settled: the Phase 3 view plus the two tabs. A cached body lasts at most 10 minutes fresh, 7 days stale |
+| New endpoint, old worker | No status row, or a row older than 2 minutes: a section with no stored document reads `unavailable`, and nothing is raised (I5) |
+| Old endpoint, new worker | The old document read names two sources and never sees the new rows. The new trigger raises quote work the new worker serves |
+| 045 applied, old scanner running | The old SQL touches no new object, the new check is a superset, and the run columns default to 0 |
+| New scanner without 045 | The probe is false: TradingView and SEC as before, both sections `unavailable`, one log line per 10 minutes |
+| App rolled back after Phase 4 bodies were cached | An answer settled under the stricter rule is settled under the old one; the old view ignores the new keys |
+| A section state outside the four | 502, nothing stored, the stale copy served. A malformed quote or Yahoo document is a 200, read as `unavailable` |
+| A quote content revision bump next to an older worker | The endpoint compares against the worker's published `content_revision` |
+| A leader failover over 2 minutes | The status rows go stale: a section with no stored document reads `unavailable` until the new leader beats. The new leader restores the stored pauses and the last hour's budget |
 
 ## Ratio data
 
@@ -657,6 +1289,76 @@ price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials
   Revision 3 converges the same way. Until NVDA's document reaches it, its cash rows show the
   revision it has (revision 2: debt securities only, revision 1: cash only).
 
+### Forward rows
+
+The six Statistics forward rows sit in Valuation, after Enterprise value to EBITDA ratio. Their
+values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) through
+`StatisticsContext.forward`, never from the engine's formulas.
+
+| Row | Quote document key | TradingView arrays |
+| --- | --- | --- |
+| Price to sales forward | `price-to-sales` | `price_sales_fwd_fy_h`, `price_sales_fwd_fq_h` |
+| Price to earnings forward | `price-to-earnings` | `price_earnings_fwd_fy_h`, `price_earnings_fwd_fq_h` |
+| Price to book forward | `price-to-book` | `price_book_fwd_fy_h`, `price_book_fwd_fq_h` |
+| Enterprise value to EBITDA forward | `enterprise-value-to-ebitda` | `enterprise_value_ebitda_fwd_fy_h`, `enterprise_value_ebitda_fwd_fq_h` |
+| Enterprise value to EBIT forward | `enterprise-value-to-ebit` | `enterprise_value_ebit_fwd_fy_h`, `enterprise_value_ebit_fwd_fq_h` |
+| Enterprise value to revenue forward | `enterprise-value-to-revenue` | `enterprise_value_sales_fwd_fy_h`, `enterprise_value_sales_fwd_fq_h` |
+
+- **Source.** TradingView's own forward ratios, built on consensus estimates and kept point by
+  point.
+  - AAOI matches 66 of 66 Annual cells (2015–2025) and 11 of 11 Quarterly P/S cells.
+  - No formula could rebuild the 2015–2022 P/B, EV/EBITDA and EV/EBIT history: the estimate
+    families start in 2024.
+- **Annual.** SEC fiscal year N reads the array at TradingView's label N − shift
+  (`findTradingViewYearShift`: TradingView year = SEC fiscal year − shift). The array at label y
+  is already TradingView's FY-y forward ratio. NVDA's SEC FY2026 reads label "2025".
+- **Quarterly.** SEC fiscal year Y, quarter k reads label `${Y − shift}-Qk`. Joins are by label,
+  never by index.
+- **Current.** The Current column's price `P` (`resolveLakePrice`: the settled close; one more than
+  7 days old prints "—") is re-priced on two TradingView values from the scan document's scalars.
+  `S` is TradingView's share count, `market_cap_basic / close`. The EV rows add
+  `sum_for_enterprise_value`.
+  - P/S = P × S ÷ NTM revenue; P/E = P ÷ NTM EPS; P/B = P ÷ the sum of the next four quarterly
+    book value per share estimates.
+  - EV/EBITDA, EV/EBIT and EV/revenue = (P × S + `sum_for_enterprise_value`) ÷ the NTM EBITDA,
+    EBIT or revenue.
+  - A null or non-positive denominator prints "—" (`divide`).
+  - Current is "—" when the quote document's currency is not USD: the NTM estimates are in the
+    reporting currency and the close in USD. The Annual and Quarterly cells are
+    TradingView-converted ratios and stay.
+  - AAOI at 105.90: P/S 4.91, EV/revenue 4.80, EV/EBITDA 26.07 and EV/EBIT 32.69 match
+    TradingView. P/B is "—" (fewer than four quarterly book value estimates). P/E is 42.89 against
+    TradingView's 49.62, because TradingView divides the previous session's close.
+  - AAPL on TradingView: P/B forward Quarterly 7.63 and Current 9.15 (the four-quarter book value
+    basis), against Annual 35.79. The app copies those as published.
+- **Basis.** History is TradingView's own basis, verbatim. P/S history uses the weighted diluted
+  market cap. The EV rows use TradingView's EV (AAOI 2024: 1.64 B against the engine's 1.50 B), so
+  they do not recompose from the table's own EV row.
+- **Badge.** `tradingview-forward`, titled "Forward ratio from TradingView", on all six rows of an
+  SEC table.
+- **Guards.** The rows have no share basis, so the split-window guard never blanks them. They are
+  not price rows, so the engine's currency guard leaves their cells; Current applies its own
+  currency rule above. Current has no split-basis check.
+- **Presence.**
+  - The rows exist only on an SEC table, and only while the quote readiness is `ready` and
+    `readQuoteDocument` accepts the document. That gives Annual 43 rows and Quarterly 40.
+  - Loading or unavailable, the rows are absent and the table is exactly Phase 3's: 37 and 34. They
+    are absent from a TradingView-only table (TSM).
+  - The quote document is not a ratio source (`RatioSourceReadiness`), so Statistics and the
+    Overview's SEC cards never wait or show a skeleton for it. When the document lands mid-visit,
+    the six rows are inserted.
+- **Cells that print "—".**
+  - TradingView's own null: AAOI P/E forward 2018–2025 and every AAOI quarter; JPM EV/EBITDA
+    except 2006–07; BRK.B's EV rows after 2022; AAOI's quarterly P/B except the Q4s.
+  - An SEC period older than TradingView's labels: up to 20 annual labels (AAOI's start in 2010)
+    and 32 quarterly ones (from 2018-Q3 for most).
+  - A ratio TradingView does not publish, or whose array length did not match its labels.
+  - Current without a price, without the scan document's `close`, `market_cap_basic` or (for EV)
+    `sum_for_enterprise_value`, or over a null or non-positive estimate.
+- **Definitions.** Five read "… for the next twelve months, or for the next fiscal year in annual
+  columns". Price to book forward reads "Share price divided by the consensus estimate of book
+  value per share."
+
 ### Known limits of the ratio tabs
 
 - Q4 shares are day-weighted; quarter-mean filers (AAPL FY2023, JPM FY2024) differ by up to 0.07%,
@@ -708,16 +1410,31 @@ price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials
 - Unverified inferences: Quarterly margins single-quarter and per-share rows TTM; the ROA
   numerator; P/B and P/S with non-positive denominators; the indicated yield when the upcoming
   dividend differs from the recent one.
-- Column labels follow SEC numbering, as Statements does, while the Earnings cards use TradingView's
-  labels: NVDA's columns read one year ahead of its Earnings quarters.
-- The Earnings tooltip shows a Date only for the latest reported and the upcoming quarter (no stored
-  per-quarter report date).
-- The non-payer copy ("has never paid a dividend") covers TradingView's history window (BRK paid in
-  1967).
+- Column labels follow SEC numbering, as Statements and Statistics do, while the Earnings tab and
+  the Overview Earnings cards use TradingView's labels. For a fiscal year ending 8 January to
+  31 May, TradingView's label is one year behind SEC's: NVDA's SEC FY2026 is TradingView's "2025",
+  so its Statements columns read one year ahead of its Earnings columns.
+- Tooltip Dates come from the quote document's report dates, 8 quarters and 8 years deep. Older
+  columns have no Date. Without the quote document, only the latest reported and the upcoming
+  quarter carry one.
+- The non-payer sentence ("AAOI paid no dividends in fiscal years 2013 to 2025 and has not
+  announced one.") names only TradingView's annual history window, from its first fiscal year with
+  a dividends-per-share value. BRK paid in 1967, outside that window.
+- Price to earnings forward Current is re-priced at the settled close; TradingView's divides the
+  previous session's close (AAOI 42.89 against 49.62). Current has no split-basis check, so a split
+  between the quote capture and the close would mis-price it until the next refresh.
+- The forward rows' history is TradingView's basis, so the EV rows do not recompose from the
+  table's EV row ([Forward rows](#forward-rows)).
 - TradingView-only Statistics: month-anchored period ends (52/53-week filers are approximate), no
-  minority-interest or preferred term in Current EV, Return on equity hidden (no average equity).
-- The percent axis span rule, the dot-plot headroom and the empty Statistics chart axis are fitted
-  to the drawn specimens, not measured on TradingView.
+  minority-interest or preferred term in Current EV, Return on equity hidden (no average equity),
+  no forward rows.
+- The value axis of the Earnings and Dividends tab charts and the Overview Earnings dot plots
+  follows TradingView's rule ([The view](#the-view)). Statements, Statistics and the other Overview
+  cards keep their own step rule, so their ticks can differ from TradingView's (a follow-up task
+  covers them). The percent axis span rule and the empty Statistics chart axis are fitted to the
+  drawn specimens, not measured on TradingView.
+- Earnings Surprise is computed on unrounded figures: AAOI's 2023 revenue Surprise prints −9.70 M,
+  where the gallery's −9.69 M subtracted the rounded cells.
 
 ## The view
 
@@ -736,12 +1453,13 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       fits. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
       which pills wrapped, so a pill is shown whole or listed in the menu.
   - A fund's Profile has two tabs and no search or Share.
-  - Overview, Statements and Statistics are built (`FINANCIALS_TABS[].built`); the view opens on
-    Overview, as TradingView's does. Dividends, Earnings and Segments show "<Tab> is not available
+  - Overview, Statements, Statistics, Dividends and Earnings are built (`FINANCIALS_TABS[].built`);
+    the view opens on Overview, as TradingView's does. Segments shows "Segments is not available
     yet."
   - While the document loads or is prepared, each built tab shows its own skeleton under the
-    status line. On a ready answer Overview and Statistics render what is stored and show loading
-    per source; Statements keeps its Phase 2 rule (preparing while its section is pending).
+    status line. On a ready answer Overview, Statistics, Earnings and Dividends render what is
+    stored and show loading per source; Statements keeps its Phase 2 rule (preparing while its
+    section is pending).
   - The breakpoints follow the analysis-area width through container queries on `.fin-view` and
     `.fin-header`.
 - **Data hook** (`hooks/use-financials-document.ts`, `lib/financials-poll.ts`).
@@ -751,16 +1469,33 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     server's `Retry-After` or `retryAfterMs`. The state is Preparing; after 60 s it becomes Still
     preparing with Retry.
   - **Ready:** keeps polling on the same schedule while the Statements tab's section is pending
-    (`isStatementsPending`, uncapped as in Phase 2), and while TradingView or prices is pending or
-    the response is `refreshing`, for at most `READY_POLL_LIMIT` (12) ready answers per chain
-    (`countReadyAnswer`: only ready answers that poll for one of these reasons count; neither 202s
-    nor the Statements wait use up the cap). A
-    TradingView request that fails as a whole postpones the claim without counting an attempt, so
-    its section can stay pending: the cap ends that poll. A stale copy (`x-financials-stale`)
-    stops polling.
+    (`isStatementsPending`, uncapped as in Phase 2). It also polls while TradingView, prices, the
+    quote or Yahoo dividends is pending or the response is `refreshing`, for at most
+    `READY_POLL_LIMIT` (12) ready answers per chain, one count shared by all of these reasons
+    (`countReadyAnswer`: only ready answers that poll for one of them count; neither 202s nor the
+    Statements wait use up the cap). A TradingView request that fails as a whole postpones the
+    claim without counting an attempt, so its section can stay pending: the cap ends that poll. A
+    stale copy (`x-financials-stale`) stops polling.
   - The ready state carries `isStale` and `isPolling`. A source reads as loading only while it is
     pending and the hook still polls (`readSourceReadiness`); afterwards it reads as unavailable,
     so no skeleton waits forever.
+  - **The Phase 4 sections.** The quote and Yahoo sections are never part of
+    `RatioSourceReadiness`; one loading source would otherwise skeleton all of Statistics and the
+    Overview's SEC cards. The Earnings and Dividends tabs, the Overview Earnings cards and the
+    forward rows each read `readSourceReadiness(sections.quote | sections.yahooDividends,
+    isPolling)` and the document through `readQuoteDocument` / `readYahooDividendsDocument`
+    (`lib/quote-document.ts`). Those readers check the source, the schema version, every array a
+    reader touches and the readiness; anything else reads as `null`, so a malformed document never
+    throws in a render.
+
+    | Wire | Readiness |
+    | --- | --- |
+    | Absent (an older scanner, a pre-deploy cached body, a 202) | `unavailable` |
+    | `ready` with a document the reader accepts | `ready` |
+    | `ready` with a document the reader rejects | `unavailable` |
+    | `pending` while the hook polls, not a stale copy | `loading` |
+    | `pending` past the poll cap, on a stale copy, or after a failed poll | `unavailable` |
+    | `failed` or `unavailable` | `unavailable` |
   - **401:** re-reads the session once, then shows the signed-out card.
   - **429:** keeps what is on screen; a first request that is turned away shows Preparing. It
     asks again after `Retry-After`.
@@ -810,9 +1545,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
 - **Statistics tab** (`statistics-tab.tsx`, `statistics-table.tsx`,
   `statistics-definition-sheet.tsx`, `lib/statistics-view-model.ts`, `lib/statistics/`,
   `lib/statistics-definitions.ts`).
-  - Six groups: Key stats, Valuation, Profitability, Liquidity, Solvency and Per share ratios. An
-    SEC table has 37 rows in Annual and 34 in Quarterly (the three TradingView Current-only rows are
-    Annual only). Every row stays visible, all-"—" rows included. Cells carry no unit.
+  - Six groups: Key stats, Valuation, Profitability, Liquidity, Solvency and Per share ratios.
+    - An SEC table has 37 rows in Annual and 34 in Quarterly; the three TradingView Current-only
+      rows are Annual only.
+    - With the quote document ready it adds the six forward rows: 43 and 40
+      ([Forward rows](#forward-rows)).
+    - Every row stays visible, all-"—" rows included. Cells carry no unit.
   - Annual and Quarterly period columns, then Current over its price date
     ([Ratio data](#ratio-data)). The table opens at the newest columns.
   - Note rows under the header, in the frozen column: the ADR unit note on a TradingView table, the
@@ -830,42 +1568,169 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
 - **Overview tab** (`overview-tab.tsx`, `components/overview/`, `lib/overview-view-model.ts`,
   `lib/overview/`). Sections in TradingView's order: Key facts; Valuation (Ownership, Capital
   structure, the Summary donut, Valuation ratios); Growth and Profitability (Performance, Revenue to
-  profit conversion); Segment revenue; Earnings (Revenue and EPS dot plots, Quarterly; Annual
-  disabled until Phase 4); Dividends (the summary and history, or the non-payer quiet card);
-  Financial health (Debt level and coverage, Financial position analysis).
-  - Cards with an Annual/Quarterly toggle default to Annual; a mode without data is disabled.
+  profit conversion); Segment revenue; Earnings (Revenue and EPS dot plots); Dividends (the summary
+  and history, or the non-payer quiet card); Financial health (Debt level and coverage, Financial
+  position analysis).
+  - Cards with an Annual/Quarterly toggle default to Annual, except the two Earnings cards, which
+    open on Quarterly as TradingView's do. A mode without data is disabled.
+  - **Earnings cards.**
+    - Quarterly: the scan document's four newest reported quarters and the next one. With the quote
+      document every reported quarter has its report Date; without it only the latest reported and
+      the upcoming quarter do.
+    - Annual: the quote document's four newest reported fiscal years and the next forecast year,
+      under TradingView's labels. Dates come from the annual report dates, and the forecast year's
+      from `earnings_release_next_trading_date_fy`.
+    - Annual is disabled while the quote document is pending, unavailable or absent, when no year
+      is reported, or when its currency differs from the scan document's. No card waits for the
+      quote document.
+    - The accessible name is `${title}, ${mode}, actual against estimate`. The EPS card's "Next:"
+      meta is the same in both modes.
   - A card with no source shows the unavailable line under its head; when no card of a section has
     a source the section shows one line. While a card is loading its section shows the Partial
     skeleton.
   - Key facts' head carries "Price as of {date}" for a lake-settled price (`KeyFactsModel.priceDateLabel`).
   - Founded, CEO, Website, About and Segment revenue show "not available yet" (Phase 5).
-  - Key-fact links and section chevrons open only built tabs.
+  - Key-fact links and section chevrons open only built tabs. "Dividend yield (indicated)" links to
+    Dividends. The Earnings and Dividends section titles carry a chevron to their tab when their
+    TradingView cards are ready.
+  - A non-payer's quiet card and the Dividends tab share one sentence (`describeDividendNonPayer`),
+    bounded by TradingView's annual history: "AAOI paid no dividends in fiscal years 2013 to 2025
+    and has not announced one." Without a dividend-per-share value in that history: "AAOI has not
+    announced a dividend."
+- **Earnings tab** (`earnings-tab.tsx`, `earnings-metric-block.tsx`, `earnings-tab-skeleton.tsx`,
+  `lib/earnings-view-model.ts`).
+  - **Key facts** (`tab-key-facts.tsx`): Next report date, Report period ("Q3 2026"), EPS estimate
+    and Revenue estimate. All four come from the scan document's next date and its first forecast
+    quarter.
+  - **Next report date**, as TradingView prints it:
+    - It is marked from the quote document's `publicationType`: 10 (not confirmed) prints "≈ "
+      before the date, spoken "approximately"; 11 adds a sun glyph (before the open); 12 a moon
+      (after the close); 13 no mark.
+    - The marks show only when the quote document's next date is the same instant as the scan
+      document's.
+    - Under 7 calendar days away the value prints relative and in the negative ink: "Today",
+      "Tomorrow", "In N days". Days count from New York's date now to the report's UTC day.
+  - **Blocks.** Two, EPS (adjusted) and Revenue. Each has its own Annual | Quarterly segment, its
+    own page and a chart over its table. The tab opens both on Annual.
+    - Quarterly: the scan document's every reported quarter and the next 4 forecasts.
+    - Annual: the quote document's every reported year and at most 4 forecast years.
+    - A forecast is an unreported period with an estimate, so a company without analyst coverage
+      has none.
+  - **Chart.** Reported and Estimate bars, 7 periods a page, opening at the newest page. A −45°
+    hatch and the FORECAST chip start at the first forecast column (`lib/forecast-zone.ts`). Any
+    change of the mode shown returns the chart to its newest page.
+  - **Table** (`period-metrics-table.tsx`). Reported, Estimate and Surprise. It holds every column,
+    opens scrolled to the newest, and returns there on a mode change. Surprise is reported less
+    estimate over the estimate's magnitude, on unrounded figures, coloured as a beat or a miss
+    ("0.00%" and "—" uncoloured).
+  - **Tooltip.**
+    - Rows: Date, Reported, Estimate, then Surprise with its percent in the beat or miss colour.
+    - A reported column's Date is its report date by label. The newest reported quarter falls back
+      to the scan document's own date.
+    - The first forecast column's Date is the scan document's next date (Quarterly) or the quote
+      document's `annualReleasedAt` (Annual). Other columns have no Date.
+  - **Annual availability.**
+    - Loading while the quote readiness is `loading`: the block keeps the drawn loading shape and
+      its segment stays live; Quarterly renders at once.
+    - Disabled, with the block on Quarterly, when the document is unavailable or absent, has no
+      reported year, or has a null currency or one that differs from the scan document's.
+  - **States.**
+    - TradingView loading: the tab's loading frame, with real labels and titles. That frame is
+      `inert`, so a period switch cannot be queued during it.
+    - No scan document: one line, even with the quote ready.
+    - A metric with neither mode: the title and one muted line.
+- **Dividends tab** (`dividends-tab.tsx`, `dividend-payout-history.tsx`, `dividends-tab-skeleton.tsx`,
+  `lib/dividends-view-model.ts`, `lib/dividends/dividend-history.ts`).
+  - **Payer or non-payer** comes from TradingView, as on the Overview.
+    - A non-payer gets the settled fact "No dividends" with the shared sentence, 67px below the
+      scroller top, and nothing else.
+    - Without the scan document the tab is one line.
+  - **Top stats** (TradingView scalars): Last ex-dividend date, Last payment date, Dividend amount
+    (USD) and Dividend yield TTM.
+  - **Dividend history.**
+    - A paged chart, annual only with no period control. Dividends per share (FY) bars and the
+      Dividend yield (FY) line, 7 years a page, opening at the newest.
+    - Over it, the Metrics table: Dividends per share (FY), Dividend yield (FY) % and Payout
+      ratio (FY) %.
+    - `resolveDividendHistory` is shared with the Overview's Dividend history card, which shows the
+      newest 5 years; the tab shows every fiscal year.
+    - Inputs: SEC dividends declared per share with the engine's unrounded diluted EPS; yield at
+      the fiscal-year-end lake close (7-day rule); payout "—" when EPS ≤ 0. Without SEC
+      statements: TradingView's annual dividends per share and EPS, with "USD · per ADR" on a
+      depositary receipt's table.
+    - The guards and their lines are the card's: per-class issuer, revision 1, quarters only, no
+      tagged year, split window, and currency (yield "—").
+  - **Payout history.** Ex-dividend date, Record date, Payment date, Amount (three decimals,
+    "0.270") and Frequency, newest first. It lists every distribution the source holds: about
+    7 years from the quote document, Yahoo's 8-year window. One source per table, decided in this
+    order:
+    1. The quote document loading: the head and 3 skeleton rows, so the table never flips from
+       Yahoo to TradingView on one visit.
+    2. A Yahoo document (the scanner splices it only while the quote does not cover the payer):
+       Ex-date and Amount, with — in the other three columns, under the note "Ex-dividend dates
+       and amounts from Yahoo Finance. Record and payment dates and the frequency aren't available
+       from this source."
+    3. The quote document's payouts, declared rows included.
+    4. Yahoo loading: the skeleton rows.
+    5. Otherwise the block is omitted: no title, no gap.
+  - **Loading.** TradingView loading: the full loading frame. Statements or prices loading: the
+    chart-and-table loading shape. Each block keeps its own loading shape while its source loads.
+- **Value axis** (`lib/scale.ts`). The Earnings tab charts, the Dividends tab chart and the
+  Overview Earnings dot plots follow TradingView's own rule (`buildBoundedValueScale`). The
+  Dividends yield axis has no zero rule, as TradingView's `considerZero: false`
+  (`buildBoundedSpanScale`): its lowest value, floored to half of its second digit, is the bottom
+  rule (AAPL FY2020–FY2025: 0.35 … 0.75% by 0.1), and percent rules print at the decimals the
+  rules need.
+  - Five rules, four bands. The step is the coarsest of four candidates that leaves less than 15%
+    of the axis unused: one significant digit, half steps, two significant digits, half of the
+    second digit. When none does, the finest stands.
+  - Zero is always on a rule.
+  - With mixed signs, the four bands are split by the larger side's share of the range.
+  - The axis is computed over every column the chart holds, not per page, so paging never moves
+    it. AAOI Annual EPS reads 12 / 8 / 4 / 0 / −4, as on TradingView.
+  - Statements, Statistics and the other Overview cards keep their Phase 2/3 rule.
 - **Charts** (`components/charts/`): hand-built SVG primitives with one tooltip portal into
-  `.chart-terminal`, shared axes, legends and hover hooks: the large grouped bars (Statements and
-  Statistics), card bars and lines on two axes, the two waterfalls (Revenue to profit with a hatched
-  negative subtotal; Capital structure with no axis), the donuts (segments and rings) and the
-  earnings dot plot. Geometry is in `lib/chart-frame.ts`, `lib/scale.ts`, `lib/waterfall.ts` and
-  `lib/donut.ts`; pattern ids come from `useId()`.
-- **Number format.** `app/procharts/lib/financial-number-format.ts`, shared with the widget bar,
-  prints "189.90 M" with U+202F, U+2212 for minus, "0.00" under 1,000 and "+45.58%". Phase 3 adds
-  multiples ("16.77x"), percents ("94.85%") and calendar dates ("Aug 13, 2026").
-  `formatCompactCount` prints employees and shareholders as TradingView does, with trailing zeros
-  dropped ("166 K", "108.9 K"). It wraps `formatCompactFigure`, whose output, and so the widget
-  bar's, is unchanged.
+  `.chart-terminal`, shared axes, legends and hover hooks.
+  - The primitives:
+    - the large grouped bars (Statements, Statistics, and Earnings with its forecast hatch);
+    - card bars and lines on two axes, also the Dividends tab's large paged chart;
+    - the two waterfalls (Revenue to profit with a hatched negative subtotal; Capital structure
+      with no axis);
+    - the donuts (segments and rings) and the earnings dot plot.
+  - Geometry is in `lib/chart-frame.ts`, `lib/scale.ts`, `lib/page-window.ts` (7 periods a page
+    from the newest, the oldest page filled from the oldest period), `lib/forecast-zone.ts`,
+    `lib/waterfall.ts` and `lib/donut.ts`. Pattern ids come from `useId()`.
+- **Number format.** `app/procharts/lib/financial-number-format.ts`, shared with the widget bar.
+  - It prints "189.90 M" with U+202F, U+2212 for minus, "0.00" under 1,000 and "+45.58%".
+  - Phase 3 adds multiples ("16.77x"), percents ("94.85%") and calendar dates ("Aug 13, 2026").
+  - Phase 4 adds payout amounts at three decimals (`formatPayoutAmount`: "0.270", float noise
+    dropped first) and TradingView period names (`formatFiscalPeriodName`: "2026-Q3" → "Q3 2026").
+  - `formatCompactCount` prints employees and shareholders as TradingView does, with trailing zeros
+    dropped ("166 K", "108.9 K"). It wraps `formatCompactFigure`, whose output, and so the widget
+    bar's, is unchanged.
 - **Styles.** The `.fin-*` sections at the end of `app/globals.css` port the gallery's `.pc-fin-*`
   recipes. The `--fin-*` and `--viz-*` tokens on `.chart-terminal` mirror `design/tokens.css`, and
   `test:design-token-parity` asserts the mirror value for value.
 - **Tests.**
-  - `npm run test:financials-view`: the number format, the statement view model, the poll plan,
-    the Metrics gating, and Phase 3's engine, guards, view models and chart geometry. The fixtures
-    are built by the real normalizers (`tests/fixtures/financials/build-financials-fixtures.mts`)
+  - `npm run test:financials-view` covers:
+    - the number format, the statement view model, the poll plan and the Metrics gating;
+    - Phase 3's engine, guards, view models and chart geometry;
+    - Phase 4's page window, period metrics table, Earnings and Dividends view models and markup,
+      forward rows and quote-document readers.
+  - **Fixtures.** The real normalizers build them (`tests/fixtures/financials/build-financials-fixtures.mts`)
     from public provider captures: AAOI (FY2014 on), AAPL, NVDA, KO, MNST, GOOGL, JPM, BRK.B, TSM,
-    plus a revision-1 AAOI. `prices/<symbol>.json` holds Yahoo's public daily closes (the lake's
-    basis) in the wire shape.
-  - `tests/e2e/financials.spec.ts` (the Metrics menu, the gates, Statements, the data states,
-    Profile, the crypto button), `financials-statistics.spec.ts` and `financials-overview.spec.ts`.
-    The Phase 3 specs pin the browser date (`installFinancialsFixtureClock`), because the settled
-    close is dropped after 7 days.
+    plus a revision-1 AAOI.
+    - Every fixture carries the ticker's quote document from the 2026-10-11 websocket capture.
+      The builder decodes it with the scanner's frame codec, merges and settles it as the client
+      does, and normalizes it with `normalizeTradingViewQuote`.
+    - `aapl-yahoo-dividends` is AAPL's answer without the payout fields
+      (`groups.dividends: 'absent'`), with Yahoo's document from `yahoo-dividends-aapl.json`.
+    - `prices/<symbol>.json` holds Yahoo's public daily closes (the lake's basis) in the wire shape.
+  - **e2e.** `tests/e2e/financials.spec.ts` (the Metrics menu, the gates, Statements, the data
+    states, Profile, the crypto button), `financials-statistics.spec.ts`,
+    `financials-overview.spec.ts`, `financials-earnings.spec.ts` and `financials-dividends.spec.ts`.
+    The specs from Phase 3 on pin the browser date (`installFinancialsFixtureClock`), because the
+    settled close is dropped after 7 days.
   - The verification map is `.agents/skills/verify-procharting/features/financials.md`.
 
 ## Operations
@@ -879,17 +1744,55 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     manual step is needed.
   - On the VM, `SEC_EDGAR_USER_AGENT` comes from `/etc/procharts/app.env`
     ([deploy-and-infra.md](deploy-and-infra.md#runtime-configuration)).
+  - `SCANNER_FINANCIALS_QUOTE_ENABLED` and `SCANNER_FINANCIALS_YAHOO_ENABLED` are on unless exactly
+    `0`. The VM's compose file passes both from `app.env` (empty keeps them on), and the Kubernetes
+    worker ConfigMap sets both to `1`. API pods need neither: they read each source's state from
+    `financials_source_status`.
+- **Applying a scanner switch on the VM.** The scanner reads its variables once at start, so a
+  changed value in `app.env` applies when the scanner container is recreated.
+  - The next deploy recreates it, as does a deploy dispatched with the running `image_tag`: the value
+    changes the compose config hash ([deploy-and-infra.md](deploy-and-infra.md#runtime-configuration)).
+  - A `docker restart` keeps the old environment.
+  - Run by hand, compose interpolates from the calling shell. `deploy-vm.sh` sources `app.env` with
+    `set -a` and passes the Supabase runtime `.env` as `--env-file` with `SCANNER_IMAGE` and
+    `SCANNER_PORT` set. A bare `docker compose up -d scanner` from an ordinary shell interpolates
+    every `${…}` from that shell: the image falls back to `procharting-scanner:local`, the settings
+    to their compose defaults, and `SEC_EDGAR_USER_AGENT` to empty.
+- **Runbook.**
+  - **Stop the websocket.** Set `SCANNER_FINANCIALS_QUOTE_ENABLED=0` and recreate the scanner. The
+    status row reads `disabled`, no socket opens, and stored quote documents keep being served.
+  - **Hide the quote documents as well.**
+    `delete from public.financials_documents where source = 'tradingview-quote';`. Earnings Annual
+    is then disabled and the forward rows are absent. The payout history falls back to Yahoo for
+    payers that are not depositary receipts. With the source still on, the next view fetches them
+    again.
+  - **Stop Yahoo.** Set `SCANNER_FINANCIALS_YAHOO_ENABLED=0` and recreate the scanner.
+  - **A protocol pause** (6 h, `console.error`) ends by itself. If it recurs, TradingView changed
+    what its quote session answers: compare a live answer with
+    `services/scanner/tests/fixtures/financials/tradingview-quote-frames.json` and append or rename
+    fields in `tradingview-quote-fields.ts`.
 - **Liveness.** The data-quality audit `financials_worker_stale` opens an issue when the heartbeat
   is more than 10 minutes old ([observability.md](observability.md#durable-collection-and-incidents)).
   - It is silent when the heartbeat row does not exist (the worker was never enabled) or the table
     is missing.
   - The scanner's `/health` does not read the financials tables. A missing migration 044 shows
     only as `financials worker iteration failed` in the scanner log, and as failing
-    `/financials` requests.
+    `/financials` requests. A missing 045 shows only as the worker's once-per-probe log line.
+- **Source health.** The data-quality audit `financials_source_degraded` reads
+  `financials_source_status`. Its issue key is `scanner:financials-source:<source>`, venue
+  `stocks`.
+  - It raises an issue for a source when one of these holds, in this order:
+    1. `reason = 'protocol'`. The repair detail is `quote_protocol_review`.
+    2. The state is `enabled` or `paused`, `last_failure_at` is newer than `last_success_at`, and
+       there has been no success in 24 hours. The repair detail is `source_outage_review`.
+    3. `beat_at` is more than 10 minutes old while the worker's heartbeat is fresh. That is a
+       worker from before the sources (a rollback), or a status write that keeps failing. The
+       repair detail is `source_status_writer`.
+  - It is silent when the table is missing, a row is missing, or the source is `disabled`.
+  - Data-quality repairs nothing here; the repair detail names the operator's action.
 - **Prices read.** `SCANNER_FINANCIALS_PRICES_ENABLED=0` in `app.env`, then recreating the scanner
-  container (a deploy or `docker compose up`; a plain restart keeps the old environment), stops the
-  lake read
-  without an app deploy; the ratio tabs then show their price rows empty.
+  container as above, stops the lake read without an app deploy; the ratio tabs then show their
+  price rows empty.
 - **Queries:**
 
 ```sql
@@ -901,6 +1804,38 @@ select priority, count(*), min(requested_at) from public.financials_symbols
  where requested_at is not null group by priority order by priority;
 select status, symbols_processed, sec_requests, tradingview_requests, error
   from public.financials_runs order by started_at desc limit 20;
+-- The quote and Yahoo sources (migration 045).
+select source, state, reason, paused_until, failures, last_success_at, last_failure_at, last_error,
+       now() - beat_at as age from public.financials_source_status;
+select source, count(*), min(next_attempt_at), max(attempts)
+  from public.financials_source_failures group by 1;
+select source, status, count(*), max(checked_at) from public.financials_documents
+ where source in ('tradingview-quote', 'yahoo-dividends') group by 1, 2;
+select date_trunc('hour', started_at), sum(quote_sessions), sum(quote_symbols), sum(yahoo_requests),
+       sum(tradingview_requests) from public.financials_runs
+ where started_at > now() - interval '2 days' group by 1 order by 1;
+```
+
+- **First-deploy check.** The VM's IP had never opened `data.tradingview.com` before Phase 4. This
+  check uses read-only `ssh procharts` and `psql`.
+  - Within 15 minutes of the deploy:
+    - the `tradingview-quote` status row reads `enabled` with a `last_success_at`;
+    - some `financials_runs.quote_sessions` is above 0;
+    - one viewed symbol has a ready `tradingview-quote` document.
+  - The expected first-hour load is at most 2 sockets and 2 scan POSTs, plus views
+    ([Convergence after deploy](#convergence-after-deploy)).
+  - Run an `EXPLAIN ANALYZE` of the endpoint's status read on production. It cannot be measured
+    before 045 exists there. The widened documents read measured 3.96 ms for AAPL.
+
+```sql
+explain analyze
+select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
+       st.content_revision, extract(epoch from (now() - st.beat_at)) * 1000 as age_ms,
+       coalesce(f.next_attempt_at > now(), false) as backing_off,
+       extract(epoch from now()) * 1000 as db_now_ms
+  from (select 1) as clock
+  left join public.financials_source_status as st on true
+  left join public.financials_source_failures as f on f.source = st.source and f.symbol = 'AAPL';
 ```
 
 ## Tests
@@ -913,21 +1848,74 @@ select status, symbols_processed, sec_requests, tradingview_requests, error
   - `financials-closes` (the settled-close rule across both DST changes, the budget);
   - `financials-tradingview`;
   - `financials-db`;
-  - `financials-endpoint`;
-  - `financials-worker`;
+  - `financials-endpoint`: every `sections.quote` and `sections.yahooDividends` row with its raise,
+    the 202, `no-data` and 503 answers unchanged, the splice, the probe, and the
+    `pending ⇒ refreshing` property test (100,000 seeded samples);
+  - `financials-worker`: the probe (no source statement without 045), the status rows per beat,
+    restore and the budget seed (once per process), the quote trigger after the other three, the
+    run counts, the switches, and `createFinancialsWorker` with a socket replaying the capture;
+  - `financials-sources`: the canary, every `storeQuoteAnswer` row, the Yahoo cap and circuit, the
+    depositary-receipt and serving-quote cases;
+  - `tradingview-quote-frames`: several frames to a message, UTF-16 lengths, a frame split across
+    messages, the heartbeat, an oversized declared length;
+  - `tradingview-quote`: the sent sequence and field list, the two-`qsd` merge,
+    `no_such_symbol`, SPY with no `qsd`, refused (30 then 60 minutes), timeout, closed, a silent
+    ticker, `critical_error`, the size cap, 9 per add with remove and add, the 30 s spacing wait,
+    the hourly budgets, reset on success, `restore()` and abort;
+  - `financials-tradingview-quote`: the normalizer over the capture. It covers:
+    - the 48 AAOI Earnings cells, 8 + 8 report dates, NVDA's labels, RIO's H labels;
+    - AAPL's payouts, O monthly, TM's null payment date, MSFT's declared row;
+    - the AAOI forward cells and AAPL's 37.210823;
+    - the group statuses, misaligned payout arrays, determinism and golden hashes;
+  - `financials-yahoo-dividends` (the parser) and `yahoo-dividends` (the URL and parameters, the
+    second spelling, 429 with `Retry-After`, the 5xx charge rule, spacing, the hourly budget, the
+    12 s timeout);
   - `quiet-window` (both DST changes);
   - `sec-edgar` (gate, circuit, User-Agent, multi-class);
   - `server`.
+
+  The provider captures are in `tests/fixtures/financials/`:
+  - `tradingview-quote-frames.json`: one live session on 2026-10-11, every websocket message
+    verbatim. It asks for AAOI, AAPL, NVDA, KO, TSM, GOOGL, JPM, MNST and BRK.B, then MSFT, O,
+    RIO, BH and `NASDAQ:ZZZZQX` in a second add.
+  - `yahoo-dividends-{aapl,o,tsm}.json`: the 8-year `interval=1d` window, with the price arrays
+    removed.
 - **Postgres suites.** Each needs an empty database of its own:
-  - `financials-storage-postgres` reads `SCANNER_FINANCIALS_TEST_DATABASE_URL`;
-  - `financials-refresh-postgres` reads `SCANNER_FINANCIALS_WORKER_TEST_DATABASE_URL`. It covers
-    the provider outages (a TradingView outage over five passes, a 30-minute SEC outage, an
-    unreadable ticker map), the companyfacts lag and the switch from SEC disabled to enabled.
+  - `financials-storage-postgres` reads `SCANNER_FINANCIALS_TEST_DATABASE_URL`. It covers 044 and
+    045 applied twice, the four sources in four slots, the derived columns, the worker's state
+    read, the 30-minute to 24-hour backoff, the cascade on prune, status rows across clocks and the
+    run-count seed.
+  - `financials-refresh-postgres` reads `SCANNER_FINANCIALS_WORKER_TEST_DATABASE_URL`.
+    - It covers the provider outages (a TradingView outage over five passes, a 30-minute SEC
+      outage, an unreadable ticker map), the companyfacts lag and the switch from SEC disabled to
+      enabled.
+    - T-R1 to T-R18 cover the quote and Yahoo steps: a normal pass, a refused socket and the busy
+      loop, a normalizer failure, the protocol canary, the quote switched off, earnings day, a stop
+      mid-session, the quiet window, a poison ticker, the four Yahoo relevance cases, a
+      depositary receipt, the budget, the spacing, the trigger's parity with `isQuoteDue`, and a
+      prewarm claim.
+    - Seven of them run again with the real clients over a stub socket and a stubbed `fetch`.
 
   CI's scanner job creates both.
-- **App.** `npm run test:financials-route` and `npm run test:financials-view`, both in the
-  admin-security list, and `tests/e2e/financials.spec.ts` ([The view](#the-view)).
-- **data-quality.** `scanner-audit` and `scanner-audit-postgres` cover `financials_worker_stale`.
-- **Migration.** `infra/supabase/tests/044_company_financials.test.sql`.
+- **App.**
+  - `npm run test:financials-route` and `npm run test:financials-view`, both in the admin-security
+    list.
+  - The route suite runs Phase 4 bodies through the d89f965f validators, copied verbatim into
+    `tests/fixtures/financials/phase3-route-contract.mts`. It also covers an unknown section state
+    (502), a malformed quote document (200), a pending quote (not fresh) and stripped Phase 4 keys
+    (settled).
+  - The e2e specs are listed under [The view](#the-view).
+- **data-quality.** `scanner-audit` and `scanner-audit-postgres` cover `financials_worker_stale`
+  and `financials_source_degraded`: each of its three rules, and silence without the table, without
+  a row, and for a `disabled` source.
+- **Migrations.** `infra/supabase/tests/044_company_financials.test.sql` and
+  `045_financials_quote_sources.test.sql`. `scripts/tests/supabase-migrations.test.sh` runs each in
+  a database of its own, because both migrations commit their tables. That script runs in CI's
+  `market-data` job, which runs on a change under `infra/supabase/` or `scripts/`. The 045 test
+  checks:
+  - the constraint's oid survives two replays;
+  - the constraint text;
+  - exactly 6 check violations;
+  - the cascade, the run-column defaults, RLS and grants.
 
 Open items are in `todo.md`, "Financials".

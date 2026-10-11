@@ -18,6 +18,7 @@ import {
 } from '../features/financials/lib/donut.ts';
 import {
   buildBarPath,
+  buildBoundedValueScale,
   buildLinePath,
   buildSpanScale,
   buildValueScale,
@@ -103,6 +104,18 @@ test('value rows: P/S 6.15 on a 1.6 step, net margin −8.39% on the span axis',
   const span = buildSpanScale([-74.88, -8.39]);
   assert.equal(round(spanValueToY(CARD_FRAME, span, -8.39)), 8.25);
   assert.equal(round(spanValueToY(CARD_FRAME, span, -76)), 137.5);
+});
+
+test('value rows on a bounded axis: zero on its rule, every column on the same scale', () => {
+  // AAOI Annual EPS on the Earnings tab: 12 / 8 / 4 / 0 / −4, zero on the 4th rule (105).
+  const eps = buildBoundedValueScale([10.67, -1.116233]);
+  assert.equal(round(valueToY(LARGE_FRAME, eps, 0)), 105);
+  assert.equal(round(valueToY(LARGE_FRAME, eps, 10.67)), 18.31);
+  assert.equal(round(valueToY(LARGE_FRAME, eps, -1.116233)), 114.07);
+  // The AAPL Dividends yield line: 0.8 … 0 by 0.2, zero on the bottom rule; FY2020's 0.71.
+  const yieldScale = buildBoundedValueScale([0.708051300320627, 0.399279730681907]);
+  assert.equal(round(valueToY(LARGE_FRAME, yieldScale, 0.708051300320627)), 22.44);
+  assert.equal(round(valueToY(LARGE_FRAME, yieldScale, 0)), 137.5);
 });
 
 test('frames: card rules on pixel rows, the large frame as Statements draws it', () => {

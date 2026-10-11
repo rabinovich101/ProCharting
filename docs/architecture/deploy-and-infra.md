@@ -272,6 +272,17 @@ So a scanner setting in `app.env` reaches the scanner, while the rest of `app.en
   ([financials.md](financials.md)). Empty or unset keeps the read on. It needs no new build, but
   like any scanner value it applies only once the scanner container is recreated, by the next
   deploy (below) or a compose up of the scanner; a `docker restart` keeps the old environment.
+- **`SCANNER_FINANCIALS_QUOTE_ENABLED=0`** in `app.env` stops the financials worker's TradingView
+  quote websocket. Stored quote documents are still served, and the source's
+  `financials_source_status` row reads `disabled`
+  ([financials.md](financials.md#tradingview-quote-websocket)).
+- **`SCANNER_FINANCIALS_YAHOO_ENABLED=0`** in `app.env` stops its Yahoo dividend requests, the
+  payout fallback ([financials.md](financials.md#yahoo-payout-fallback)).
+- Both switches are on unless the value is exactly `0`. The compose `environment:` block passes
+  each as `'${NAME:-}'`, so empty or unset keeps the source on. Both apply only when the scanner
+  container is recreated, as above. Run by hand, the compose up needs the deploy's environment:
+  `app.env` sourced with `set -a`, the Supabase runtime `.env` as `--env-file`, and `SCANNER_IMAGE`
+  and `SCANNER_PORT` set (`scanner_compose` in `scripts/deploy-vm.sh`).
 - **A changed scanner value in `app.env`** takes effect at the next deploy, even one that keeps the
   same image (an `image_tag` dispatch). The value changes the compose config hash, so the deploy
   recreates the scanner instead of reusing it. Until then the running scanner keeps the old value.
@@ -462,6 +473,12 @@ Tests: `scripts/tests/kubernetes-manifests.test.sh`, `scripts/validate-kubernete
   managed HA Redis, not a PVC, to survive a Redis restart.
 - Scanner worker flags: the API ConfigMap sets every one to `0`, the classification and financials
   flags included; the worker ConfigMap sets them to `1`.
+  - The worker ConfigMap (`procharting-scanner-worker-config`) also sets
+    `SCANNER_FINANCIALS_QUOTE_ENABLED=1` and `SCANNER_FINANCIALS_YAHOO_ENABLED=1`. The API
+    ConfigMap carries neither: API pods never open a socket or ask Yahoo, and they read each
+    source's state from `financials_source_status`.
+  - The scanner reads both at start. `configMapGenerator` names the ConfigMap by its content hash,
+    so applying a changed value rolls the worker pod.
   - Nothing in the manifests supplies `SEC_EDGAR_USER_AGENT`, so the cluster's financials worker
     would refresh TradingView history only. Its heartbeat would read `sec-disabled`, and SEC
     filers' statements would come from TradingView.

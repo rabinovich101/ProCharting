@@ -25,7 +25,8 @@ export interface BarLineChartProps {
   hasCategoryColumns?: boolean;
   /**
    * Default `card` (output unchanged). `large`: the large frame paged seven periods from the
-   * newest between two pagers, scaled over the visible page, the tooltip above the top rule.
+   * newest between two pagers, both axes on TradingView's rule over every column, the tooltip above
+   * the top rule.
    */
   variant?: 'card' | 'large';
   /** `large` only, required there: 0 is the newest page. */

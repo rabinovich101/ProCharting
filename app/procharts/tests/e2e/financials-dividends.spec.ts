@@ -86,7 +86,7 @@ test.describe('signed in', () => {
     await expect(financialsView(page).locator('.fin-tab-facts')).toHaveCount(0);
   });
 
-  test('AAPL, a payer: stats, the annual chart, the Metrics table and nine payouts', async ({
+  test('AAPL, a payer: stats, the annual chart, the Metrics table and every payout', async ({
     page,
   }) => {
     await installFinancialsMocks(page);
@@ -108,6 +108,20 @@ test.describe('signed in', () => {
       'aria-disabled',
       'true',
     );
+    // Both axes over every year: DPS zero-based on the right, then the yield on the left with no
+    // zero rule, floored at FY2025's 0.40% (the app's FY2020–2025 window).
+    await expect(chart.locator('svg.fin-chart text[text-anchor="end"]')).toHaveText([
+      '1.04',
+      '0.78',
+      '0.52',
+      '0.26',
+      '0.00',
+      '0.75%',
+      '0.65%',
+      '0.55%',
+      '0.45%',
+      '0.35%',
+    ]);
 
     await expect(metricsTable(page)).toContainText('Currency: USD');
     expect(await readMetricsRow(page, 'Dividends per share (FY)')).toEqual([
@@ -138,13 +152,18 @@ test.describe('signed in', () => {
     await expect(
       financialsView(page).getByRole('heading', { level: 2, name: 'Dividend payout history' }),
     ).toBeVisible();
-    await expect(payoutRows(page)).toHaveCount(9);
+    // Every distribution the quote document holds, newest first, with no "Show more".
+    await expect(payoutRows(page)).toHaveCount(28);
     expect(await readPayoutRow(page, 0)).toBe(
       'Aug 10, 2026 | Aug 10, 2026 | Aug 13, 2026 | 0.270 | Quarterly',
     );
     expect(await readPayoutRow(page, 7)).toBe(
       'Nov 8, 2024 | Nov 11, 2024 | Nov 14, 2024 | 0.250 | Quarterly',
     );
+    expect(await readPayoutRow(page, 27)).toBe(
+      'Nov 7, 2019 | Nov 11, 2019 | Nov 14, 2019 | 0.193 | Quarterly',
+    );
+    await expect(financialsView(page).getByRole('button', { name: /show more/i })).toHaveCount(0);
     await expect(financialsView(page).locator('.fin-history-note')).toHaveCount(0);
   });
 
@@ -193,8 +212,10 @@ test.describe('signed in', () => {
     await expect(financialsView(page).locator('.fin-history-note')).toHaveText(
       "Ex-dividend dates and amounts from Yahoo Finance. Record and payment dates and the frequency aren't available from this source.",
     );
-    await expect(payoutRows(page)).toHaveCount(9);
+    // Every row of Yahoo's 8-year window.
+    await expect(payoutRows(page)).toHaveCount(35);
     expect(await readPayoutRow(page, 0)).toBe(`Aug 10, 2026 | ${DASH} | ${DASH} | 0.270 | ${DASH}`);
+    expect(await readPayoutRow(page, 34)).toBe(`Feb 9, 2018 | ${DASH} | ${DASH} | 0.158 | ${DASH}`);
   });
 
   test('JPM: the untagged line in place of the chart and Metrics; stats and payouts stay', async ({
@@ -209,7 +230,7 @@ test.describe('signed in', () => {
     await expect(factValue(page, 'Last ex-dividend date')).toHaveText('Oct 6, 2026');
     await expect(financialsView(page).locator('.fin-paged-chart')).toHaveCount(0);
     await expect(metricsTable(page)).toHaveCount(0);
-    await expect(payoutRows(page)).toHaveCount(9);
+    await expect(payoutRows(page)).toHaveCount(28);
   });
 
   test('TradingView still being fetched: the loading frame, then the tab fills', async ({
@@ -240,7 +261,7 @@ test.describe('signed in', () => {
     await expect(frame.locator('.fin-history-row.is-loading')).toHaveCount(3);
     isTradingViewDone = true;
     // The poll backs off 2, 2, 3, 5, 8 s.
-    await expect(payoutRows(page)).toHaveCount(9, { timeout: 15_000 });
+    await expect(payoutRows(page)).toHaveCount(28, { timeout: 15_000 });
     await expect(frame).toHaveCount(0);
     await expect(financialsView(page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
   });
@@ -264,7 +285,7 @@ test.describe('signed in', () => {
     await expect(payoutHistory(page).locator('.fin-history-row.is-loading')).toHaveCount(3);
     await expect(metricsTable(page)).toBeVisible();
     isQuoteDone = true;
-    await expect(payoutRows(page)).toHaveCount(9, { timeout: 15_000 });
+    await expect(payoutRows(page)).toHaveCount(28, { timeout: 15_000 });
     await expect(payoutHistory(page)).not.toHaveAttribute('aria-busy', 'true');
   });
 });

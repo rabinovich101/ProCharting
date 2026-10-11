@@ -4,6 +4,10 @@ import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { DividendsTab } from '@/features/financials/components/dividends-tab';
 import { DividendsTabSkeleton } from '@/features/financials/components/dividends-tab-skeleton';
+import {
+  DEFAULT_EARNINGS_PERIOD_SELECTION,
+  type EarningsPeriodControl,
+} from '@/features/financials/components/earnings-metric-block';
 import { EarningsTab } from '@/features/financials/components/earnings-tab';
 import { EarningsTabSkeleton } from '@/features/financials/components/earnings-tab-skeleton';
 import {
@@ -82,9 +86,25 @@ function FinancialsViewComponent({
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [chartSymbol]);
 
+  // The Earnings blocks' modes, held above the tab's loading frame so a switch made there carries
+  // into the blocks. A new symbol or a tab change opens Earnings on Annual again.
+  const [earningsPeriods, setEarningsPeriods] = useState(DEFAULT_EARNINGS_PERIOD_SELECTION);
+  const [earningsPeriodsSymbol, setEarningsPeriodsSymbol] = useState(chartSymbol);
+  if (earningsPeriodsSymbol !== chartSymbol) {
+    setEarningsPeriodsSymbol(chartSymbol);
+    setEarningsPeriods(DEFAULT_EARNINGS_PERIOD_SELECTION);
+  }
+  const earningsPeriodControl: EarningsPeriodControl = {
+    selectedPeriods: earningsPeriods,
+    onPeriodChange: (metric, period) => {
+      setEarningsPeriods((current) => ({ ...current, [metric]: period }));
+    },
+  };
+
   const handleTabSelect = (tab: FinancialsTabId) => {
     if (tab === activeTab) return;
     setSelectedTab(tab);
+    setEarningsPeriods(DEFAULT_EARNINGS_PERIOD_SELECTION);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   };
 
@@ -133,6 +153,7 @@ function FinancialsViewComponent({
           state={state}
           displaySymbol={displaySymbol}
           isDepositaryReceipt={isDepositaryReceipt}
+          earningsPeriodControl={earningsPeriodControl}
           onRetry={retry}
           onBack={onBack}
           onRequestSignIn={onRequestSignIn}
@@ -154,6 +175,7 @@ interface FinancialsBodyProps {
   state: FinancialsDocumentState;
   displaySymbol: string;
   isDepositaryReceipt: boolean;
+  earningsPeriodControl: EarningsPeriodControl;
   onRetry: () => void;
   onBack: () => void;
   onRequestSignIn: () => void;
@@ -161,10 +183,10 @@ interface FinancialsBodyProps {
 }
 
 /** The loading shape of a built tab. */
-const renderTabSkeleton = (tab: FinancialsTabId) => {
+const renderTabSkeleton = (tab: FinancialsTabId, earningsPeriodControl: EarningsPeriodControl) => {
   if (tab === 'overview') return <OverviewSkeleton />;
   if (tab === 'statistics') return <StatisticsSkeleton />;
-  if (tab === 'earnings') return <EarningsTabSkeleton />;
+  if (tab === 'earnings') return <EarningsTabSkeleton {...earningsPeriodControl} />;
   if (tab === 'dividends') return <DividendsTabSkeleton />;
   return <StatementsSkeleton />;
 };
@@ -177,6 +199,7 @@ function FinancialsBody({
   state,
   displaySymbol,
   isDepositaryReceipt,
+  earningsPeriodControl,
   onRetry,
   onBack,
   onRequestSignIn,
@@ -189,14 +212,14 @@ function FinancialsBody({
 
   switch (state.status) {
     case 'loading':
-      return renderTabSkeleton(activeTab);
+      return renderTabSkeleton(activeTab, earningsPeriodControl);
     case 'preparing':
       return (
         <PreparingTab
           displaySymbol={displaySymbol}
           stillPreparing={state.stillPreparing}
           onRetry={onRetry}
-          skeleton={renderTabSkeleton(activeTab)}
+          skeleton={renderTabSkeleton(activeTab, earningsPeriodControl)}
         />
       );
     case 'ready':
@@ -236,6 +259,7 @@ function FinancialsBody({
             isDepositaryReceipt={isDepositaryReceipt}
             displaySymbol={displaySymbol}
             onRetry={onRetry}
+            {...earningsPeriodControl}
           />
         );
       }

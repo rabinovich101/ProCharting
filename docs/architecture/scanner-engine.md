@@ -8,15 +8,24 @@ financials worker and `/financials` live in [financials.md](financials.md).
 
 A Dockerized Node 22 service (`node:http` and `pg` only; `tsc` for Docker,
 `node --experimental-strip-types` for dev and tests) on the Supabase Postgres the lake writes to.
-No user request waits on a third party. TradingView is called only from leader-only workers:
-fundamentals every 60 s, symbol directory every 6 h, classification every 48 h, and the financials
-worker on demand. The financials worker is also the only caller of SEC.
+No user request waits on a third party. Outbound providers are called only from leader-only
+workers:
+
+- TradingView's scanner REST: fundamentals every 60 s, symbol directory every 6 h, classification
+  every 48 h, and the financials worker on demand (`tradingview.ts`).
+- TradingView's quote websocket (`wss://data.tradingview.com/socket.io/websocket`,
+  `tradingview-quote.ts`): the financials worker only, one paced socket per pass.
+- SEC EDGAR (`sec-edgar.ts`) and Yahoo's v8 chart dividend events (`yahoo-dividends.ts`, the payout
+  fallback): the financials worker only.
+
+An API pod builds none of the financials clients.
 
 - Migrations (`infra/supabase/migrations/`, RLS on, `service_role` only): `019` `scanner_metrics`
   (one row per `(venue, symbol, interval)` at the latest settled candle); `020`/`039`
   `scanner_fundamentals` and its runs; `021` `scanner_refresh_queue` (triggers on `market_candles`);
   registries `scanner_trendline_settings` (031/032), `scanner_proscript_signals` (035),
-  `scanner_volume_zone_settings` (036); `044` the `financials_*` tables.
+  `scanner_volume_zone_settings` (036); `044` the `financials_*` tables; `045` the quote and Yahoo
+  sources (`financials_source_status`, `financials_source_failures`, three run counters).
 - Endpoints (`server.ts`): dependency-free `/live`, `/health` (schema and leadership),
   `/coverage?venue=`, `POST /scan`, `/symbols`, `/symbols/classification`, `/financials?symbol=`.
   The browser service keeps cancelled or malformed responses out of React row updates; malformed
@@ -398,6 +407,21 @@ The full design is in [financials.md](financials.md). What it means for this ser
   above; it leases no client, so none of its writes can bypass that admission. It parses one SEC
   companyfacts body at a time and yields between symbols, so the leadership heartbeat keeps
   running.
+- **Quote websocket and Yahoo.**
+  - Each pass runs two more steps beside the claim: one quote socket after the scan write, and
+    Yahoo after SEC.
+  - Their outcomes never complete, fail or postpone a claim. A failing symbol backs off in
+    `financials_source_failures`.
+  - Each source's state is a `financials_source_status` row, written with every heartbeat.
+  - Both clients are built only in `createFinancialsWorker`, which runs only while this process
+    leads and `SCANNER_FINANCIALS_WORKER_ENABLED=1`.
+  - The quote client needs Node 22's global `WebSocket` and no `ws` dependency.
+  - `SCANNER_FINANCIALS_QUOTE_ENABLED` and `SCANNER_FINANCIALS_YAHOO_ENABLED` (on unless `0`)
+    switch them off.
+  - The pacing, budgets and circuits are constants in `tradingview-quote.ts` and
+    `yahoo-dividends.ts`, kept across a leadership change through the status rows and the last
+    hour's `financials_runs` ([financials.md](financials.md#tradingview-quote-websocket)).
+  - Without migration 045 the worker probes every 10 minutes and runs neither step.
 - **`GET /financials`.**
   - It sits outside `/scan` admission, like `/symbols`.
   - It holds one API-pool connection for the whole request: a transaction of a few primary-key
@@ -409,9 +433,15 @@ The full design is in [financials.md](financials.md). What it means for this ser
     'pending'`. `SCANNER_FINANCIALS_PRICES_ENABLED=0` turns the read off
     ([financials.md](financials.md#ratio-data)).
   - When the client leaves, its reads stop.
-  - `jsonText` sends the stored documents spliced in as text.
+  - `jsonText` sends the stored documents spliced in as text: the SEC, scan, quote and Yahoo
+    documents, the last two only when their sections are `ready`.
+  - With migration 045 it also reads both status rows and the symbol's failure rows, after the
+    heartbeat. It decides the quote and Yahoo sections with the worker's own due rules
+    (`financials-sources.ts`).
 - **Health.** `/health` does not read the financials tables. The worker's liveness is
-  `financials_worker_heartbeat`, which the data-quality audit `financials_worker_stale` reads.
+  `financials_worker_heartbeat`, which the data-quality audit `financials_worker_stale` reads. The
+  sources' health is `financials_source_status`, which `financials_source_degraded` reads
+  ([observability.md](observability.md#durable-collection-and-incidents)).
 
 ## Freshness and storage
 
