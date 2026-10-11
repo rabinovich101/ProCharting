@@ -14,9 +14,13 @@ import {
   readYahooDividendsDocument,
 } from '../features/financials/lib/quote-document.ts';
 import type { FinancialsReady } from '../types/financials.ts';
-import { loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
+import {
+  COMPANY_FIXTURE_NAMES,
+  loadPrePhase4Fixture,
+  loadReadyFixture,
+} from './fixtures/financials/financials-fixtures.mts';
 
-// The committed fixtures predate Phase 4, so the documents are built here in the stored shape.
+// Hand-built documents in the stored shape, so each mutation below breaks exactly one part.
 const buildQuote = (): TradingViewQuoteDocument => ({
   schemaVersion: 1,
   source: 'tradingview-quote',
@@ -99,7 +103,7 @@ describe('readQuoteDocument', () => {
     assert.equal(readQuoteDocument(response, 'unavailable'), null);
     assert.equal(readQuoteDocument(withDocuments(null), 'ready'), null);
     // A body from a scanner older than Phase 4 has no `quote` key at all.
-    assert.equal(readQuoteDocument(loadReadyFixture('aapl'), 'ready'), null);
+    assert.equal(readQuoteDocument(loadPrePhase4Fixture('aapl'), 'ready'), null);
   });
 
   const mutations: ReadonlyArray<readonly [string, (quote: Record<string, any>) => void]> = [
@@ -183,7 +187,7 @@ describe('readYahooDividendsDocument', () => {
     const response = withDocuments(null, yahoo);
     assert.equal(readYahooDividendsDocument(response, 'ready'), yahoo);
     assert.equal(readYahooDividendsDocument(response, 'loading'), null);
-    assert.equal(readYahooDividendsDocument(loadReadyFixture('aapl'), 'ready'), null);
+    assert.equal(readYahooDividendsDocument(loadPrePhase4Fixture('aapl'), 'ready'), null);
   });
 
   test('rejects another source, a malformed payout, or payouts that are not an array', () => {
@@ -200,5 +204,34 @@ describe('readYahooDividendsDocument', () => {
       mutate(yahoo);
       assert.equal(readYahooDividendsDocument(withDocuments(null, yahoo), 'ready'), null);
     }
+  });
+});
+
+describe('the committed fixtures', () => {
+  // Built by tests/fixtures/financials/build-financials-fixtures.mts from the provider captures
+  // through the scanner's normalizers: the readers must take what the scanner stores.
+  test('every quote document passes readQuoteDocument', () => {
+    for (const name of [...COMPANY_FIXTURE_NAMES, 'aapl-yahoo-dividends']) {
+      const fixture = loadReadyFixture(name);
+      assert.equal(fixture.sections.quote, 'ready', name);
+      assert.ok(fixture.quote, name);
+      assert.equal(readQuoteDocument(fixture, 'ready'), fixture.quote, name);
+      assert.equal(readYahooDividendsDocument(fixture, 'ready'), fixture.yahooDividends ?? null);
+    }
+  });
+
+  test("aapl-yahoo-dividends: no quote payouts, so the payout rows are Yahoo's", () => {
+    const fixture = loadReadyFixture('aapl-yahoo-dividends');
+    const quote = readQuoteDocument(fixture, 'ready');
+    assert.equal(quote?.groups.dividends, 'absent');
+    assert.equal(readQuotePayouts(quote), null);
+    const yahoo = readYahooDividendsDocument(fixture, 'ready');
+    assert.equal(yahoo?.yahooSymbol, 'AAPL');
+    assert.equal(yahoo?.payouts.length, 35);
+    // The same symbol's own fixture keeps TradingView's payouts and no Yahoo document.
+    const aapl = loadReadyFixture('aapl');
+    assert.ok((readQuotePayouts(readQuoteDocument(aapl, 'ready'))?.length ?? 0) > 0);
+    assert.equal(aapl.sections.yahooDividends, 'unavailable');
+    assert.equal(readYahooDividendsDocument(aapl, 'ready'), null);
   });
 });

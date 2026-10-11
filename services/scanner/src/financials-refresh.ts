@@ -26,6 +26,14 @@ import {
   type FinancialsIdentity,
   type FinancialsListing,
 } from './financials-db.ts';
+import {
+  readSourceStates,
+  refreshQuoteDocuments,
+  refreshYahooDividends,
+  type FinancialsSourcesContext,
+  type SourceStepContext,
+  type SourceWork,
+} from './financials-sources.ts';
 import { getQuietWindowRemainingMs, isInQuietWindow } from './quiet-window.ts';
 import {
   findSecListing,
@@ -51,6 +59,10 @@ import { TradingViewRequestError } from './tradingview.ts';
  *    the newest 10-K/10-Q; companyfacts is downloaded only when that filing is not the one the
  *    stored document was built from.
  * 4. Every claim is completed, released as a failure, or handed back for later.
+ *
+ * TradingView's quote websocket (after the scan write, before SEC) and Yahoo's dividends (after
+ * SEC) run beside the claim: their outcomes never complete, fail or postpone it
+ * (`financials-sources.ts`).
  *
  * A source that cannot be asked for a reason that is not the symbol's (the worker is stopping,
  * SEC's circuit is open, SEC's ticker map cannot be read, a TradingView request failed as a whole,
@@ -78,6 +90,9 @@ const TRADINGVIEW_MAX_PAUSE_MS = 3_600_000;
  */
 export const SEC_COMPANY_FACTS_LAG_LIMIT_MS = 7 * 24 * 3_600_000;
 
+/** The prewarm trigger's priority; a view lowers a pending request below it. */
+const PREWARM_PRIORITY = 3;
+
 export type FinancialsSecClient = Pick<
   SecEdgarClient,
   'enabled' | 'requestsSent' | 'getTickerMap' | 'fetchFilerSummary' | 'fetchCompanyFacts'
@@ -97,6 +112,8 @@ export interface FinancialsRefreshContext {
   now: () => number;
   /** Called before each SEC filer, so a pass slowed by SEC keeps the worker's heartbeat fresh. */
   beat: () => Promise<void>;
+  /** The quote and Yahoo sources; absent or `null` while migration 045 is missing. */
+  sources?: FinancialsSourcesContext | null;
 }
 
 export interface TradingViewPause {
@@ -114,6 +131,13 @@ export interface FinancialsBatchSummary {
   tradingviewPause: TradingViewPause | null;
   /** The first failure, for the run row. */
   firstError: string | null;
+  /** Quote sockets opened and tickers asked, and Yahoo chart requests, in this pass. */
+  quoteSessions: number;
+  quoteSymbols: number;
+  yahooRequests: number;
+  /** Per-symbol quote and Yahoo failures (outside the claim), and the first of them. */
+  sourceFailures: number;
+  firstSourceError: string | null;
 }
 
 interface SecFiler {
@@ -528,7 +552,7 @@ const combineOutcomes = (parts: readonly PartOutcome[]): PartOutcome => {
 const settleClaims = async (
   db: Db,
   works: readonly ClaimWork[],
-): Promise<Omit<FinancialsBatchSummary, 'tradingviewRequests' | 'tradingviewPause'>> => {
+): Promise<Pick<FinancialsBatchSummary, 'completed' | 'failed' | 'postponed' | 'firstError'>> => {
   const completed: FinancialsClaim[] = [];
   const failures = new Map<string, FinancialsClaim[]>();
   const postponements = new Map<number, string[]>();
@@ -559,6 +583,9 @@ const settleClaims = async (
   };
 };
 
+const NO_QUOTE_STEP = { sessions: 0, symbols: 0, failed: 0, firstError: null };
+const NO_YAHOO_STEP = { requests: 0, failed: 0, firstError: null };
+
 /** Refreshes one claimed batch end to end and settles every claim in it. */
 export const refreshFinancialsBatch = async (
   context: FinancialsRefreshContext,
@@ -566,10 +593,54 @@ export const refreshFinancialsBatch = async (
 ): Promise<FinancialsBatchSummary> => {
   const works = await resolveClaimIdentities(context, claims);
   const tradingview = await refreshTradingView(context, works);
+  const sources = context.sources ?? null;
+  const sourceContext: SourceStepContext | null =
+    sources === null
+      ? null
+      : {
+          db: context.db,
+          signal: context.signal,
+          now: context.now,
+          beat: context.beat,
+          sources,
+          documentStaleMs: FINANCIALS_DOCUMENT_STALE_MS,
+        };
+  // A prewarm claim (priority 3) refreshes the scan and SEC documents only: a prewarmed symbol's
+  // first view is over a day after its scan document, so it fetches the quote then, and a burst
+  // of prewarm passes never spends the quote socket's hourly budget.
+  const sourceWorks = works
+    .filter((work) => work.claim.priority < PREWARM_PRIORITY)
+    .map(
+      (work): SourceWork => ({
+        symbol: work.claim.symbol,
+        ticker: work.ticker,
+        listing: work.listing,
+      }),
+    );
+  // After the scan write, so the quote step reads the release date this pass just stored.
+  const quote =
+    sourceContext === null
+      ? NO_QUOTE_STEP
+      : await refreshQuoteDocuments(
+          sourceContext,
+          sourceWorks,
+          await readSourceStates(sourceContext, sourceWorks),
+          { scanPaused: tradingview.pause !== null },
+        );
   await refreshSecFilers(context, works);
+  // After SEC: a slow Yahoo never delays Statements.
+  const yahoo =
+    sourceContext === null
+      ? NO_YAHOO_STEP
+      : await refreshYahooDividends(sourceContext, sourceWorks);
   return {
     ...(await settleClaims(context.db, works)),
     tradingviewRequests: tradingview.requests,
     tradingviewPause: tradingview.pause,
+    quoteSessions: quote.sessions,
+    quoteSymbols: quote.symbols,
+    yahooRequests: yahoo.requests,
+    sourceFailures: quote.failed + yahoo.failed,
+    firstSourceError: quote.firstError ?? yahoo.firstError,
   };
 };

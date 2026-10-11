@@ -145,12 +145,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isMember = (allowed: ReadonlySet<string>, value: unknown): boolean =>
   typeof value === 'string' && allowed.has(value);
 
-/** `prices` is absent from a scanner older than Phase 3. */
+/**
+ * `prices` (Phase 3) and the Phase 4 sections are absent from an older scanner and from 202 bodies.
+ */
+const isOptionalSectionState = (value: unknown): boolean =>
+  value === undefined || isMember(SECTION_STATES, value);
+
 const isSections = (value: unknown): value is FinancialsSections =>
   isRecord(value) &&
   isMember(SECTION_STATES, value.statements) &&
   isMember(SECTION_STATES, value.tradingview) &&
-  (value.prices === undefined || isMember(SECTION_STATES, value.prices));
+  isOptionalSectionState(value.prices) &&
+  isOptionalSectionState(value.quote) &&
+  isOptionalSectionState(value.yahooDividends);
 
 /** Only the envelope: the scanner built the series, and the UI reads them defensively. */
 const isDocumentOrNull = (value: unknown, source: string): boolean =>
@@ -212,7 +219,9 @@ const isSettledResponse = (response: FinancialsResponse): boolean =>
     !response.refreshing &&
     response.sections.statements !== 'pending' &&
     response.sections.tradingview !== 'pending' &&
-    response.sections.prices !== 'pending');
+    response.sections.prices !== 'pending' &&
+    response.sections.quote !== 'pending' &&
+    response.sections.yahooDividends !== 'pending');
 
 // ---------------------------------------------------------------------------------------------
 // Scanner client

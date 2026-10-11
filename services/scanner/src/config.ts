@@ -130,6 +130,12 @@ export const config = {
   // effect when the scanner container is recreated (on the VM, the next deploy or a compose up);
   // a plain restart keeps the old environment.
   financialsPricesEnabled: process.env.SCANNER_FINANCIALS_PRICES_ENABLED?.trim() !== '0',
+  // The worker asks TradingView's quote websocket for annual estimates, report dates, forward
+  // ratios and payout history unless set to 0. Off, the stored quote documents are still served
+  // and the source's status row reads `disabled`. Read once at start, as the prices switch is.
+  financialsQuoteEnabled: process.env.SCANNER_FINANCIALS_QUOTE_ENABLED?.trim() !== '0',
+  // The worker asks Yahoo for a payer's dividend events when the quote has none, unless set to 0.
+  financialsYahooEnabled: process.env.SCANNER_FINANCIALS_YAHOO_ENABLED?.trim() !== '0',
 
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),

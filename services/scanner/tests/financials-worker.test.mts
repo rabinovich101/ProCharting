@@ -1,13 +1,30 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { FINANCIALS_SCHEMA_VERSION } from '../../../packages/scanner-core/src/financials/document.ts';
+import {
+  FINANCIALS_SCHEMA_VERSION,
+  TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  type TradingViewQuoteDocument,
+} from '../../../packages/scanner-core/src/financials/document.ts';
 import {
   TRADINGVIEW_FAILURE_PAUSE_MS,
   type FinancialsSecClient,
 } from '../src/financials-refresh.ts';
-import { createFinancialsWorker, FinancialsWorker } from '../src/financials-worker.ts';
+import type {
+  FinancialsQuoteClient,
+  SourceRunCounts,
+  SourceStatusSnapshot,
+} from '../src/financials-sources.ts';
+import {
+  createFinancialsWorker,
+  FinancialsWorker,
+  type FinancialsWorkerSettings,
+} from '../src/financials-worker.ts';
 import { TradingViewRequestError } from '../src/tradingview.ts';
+import type { QuoteSocketEvent, QuoteSocketFactory } from '../src/tradingview-quote.ts';
+import { decodeQuoteFrames, encodeQuoteFrame } from '../src/tradingview-quote-frames.ts';
+import { YAHOO_CHART_BASE } from '../src/yahoo-dividends.ts';
 
 /** 2026-10-09 12:00 UTC is 15:00 in Jerusalem, outside the quiet window. */
 const NOON_MS = Date.UTC(2026, 9, 9, 12);
@@ -33,6 +50,14 @@ const disabledSec = (): FinancialsSecClient => ({
 interface FakeDbOptions {
   /** Rows for a claim of priorities `[min, max]`; called once per claim query. */
   claim?: (minPriority: number, maxPriority: number) => Record<string, unknown>[];
+  /** Migration 045 is applied; its stored status rows, last-hour runs and per-symbol states. */
+  sources?: {
+    statusRows?: Record<string, unknown>[];
+    runRows?: Record<string, unknown>[];
+    stateRows?: (symbols: string[]) => Record<string, unknown>[];
+    /** Thrown by the next status write. */
+    statusWriteError?: Error | null;
+  };
 }
 
 /**
@@ -61,6 +86,29 @@ const createFakeDb = (options: FakeDbOptions = {}) => {
     }
     if (text.includes('insert into public.financials_runs')) {
       return { rows: [{ id: statements.length, started_at: new Date(NOON_MS) }], rowCount: 1 };
+    }
+    const sources = options.sources;
+    if (text.includes("pg_get_constraintdef(oid) like '%''yahoo-dividends''%'")) {
+      return { rows: sources ? [{ ready: true }] : [], rowCount: sources ? 1 : 0 };
+    }
+    if (sources && text.includes('from public.financials_source_status')) {
+      return { rows: sources.statusRows ?? [], rowCount: sources.statusRows?.length ?? 0 };
+    }
+    if (
+      sources &&
+      text.includes('quote_symbols, yahoo_requests\n       from public.financials_runs')
+    ) {
+      return { rows: sources.runRows ?? [], rowCount: sources.runRows?.length ?? 0 };
+    }
+    if (sources && text.includes('insert into public.financials_source_status')) {
+      const error = sources.statusWriteError ?? null;
+      sources.statusWriteError = null;
+      if (error !== null) throw error;
+      return { rows: [], rowCount: 2 };
+    }
+    if (sources && text.includes('as wanted(symbol)')) {
+      const rows = sources.stateRows?.(params[0] as string[]) ?? [];
+      return { rows, rowCount: rows.length };
     }
     return { rows: [], rowCount: 0 };
   };
@@ -459,4 +507,747 @@ test('SCANNER_FINANCIALS_WORKER_ENABLED is off unless it is exactly 1', async ()
     if (original === undefined) delete process.env.SCANNER_FINANCIALS_WORKER_ENABLED;
     else process.env.SCANNER_FINANCIALS_WORKER_ENABLED = original;
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Quote and Yahoo sources (Phase 4)
+// ---------------------------------------------------------------------------------------------
+
+const SOURCE_TABLE_FRAGMENTS = [
+  'financials_source_status',
+  'financials_source_failures',
+  'quote_sessions',
+  'tradingview-quote',
+  'yahoo-dividends',
+];
+const isProbe = (text: string): boolean =>
+  text.includes("pg_get_constraintdef(oid) like '%''yahoo-dividends''%'");
+
+const quoteSnapshot = (nowMs: number, overrides: Partial<SourceStatusSnapshot> = {}) => ({
+  source: 'tradingview-quote' as const,
+  state: 'enabled' as const,
+  reason: null,
+  pausedUntil: null,
+  failures: 0,
+  lastSuccessAt: nowMs,
+  lastFailureAt: null,
+  lastError: null,
+  contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  ...overrides,
+});
+
+/** A quote client double: every ticker answers `ok`; `available` is its gate. */
+const createQuoteClientDouble = () => {
+  const restores: Array<{
+    status: SourceStatusSnapshot | null;
+    runs: readonly SourceRunCounts[];
+    nowMs: number;
+  }> = [];
+  const sessions: string[][] = [];
+  const client = {
+    enabled: true,
+    sessionsSent: 0,
+    symbolsSent: 0,
+    available: true,
+    isAvailable: () => client.available,
+    fetchQuotes: async (
+      tickers: readonly string[],
+      _signal: AbortSignal,
+      beat: () => Promise<void>,
+    ) => {
+      await beat();
+      client.sessionsSent += 1;
+      client.symbolsSent += tickers.length;
+      sessions.push([...tickers]);
+      await beat();
+      return new Map(
+        tickers.map((ticker) => [ticker, { kind: 'ok' as const, values: { ticker } }]),
+      );
+    },
+    reportProtocolFailure: () => assert.fail('no canary verdict here'),
+    snapshot: (nowMs: number) => quoteSnapshot(nowMs),
+    restore: (
+      status: SourceStatusSnapshot | null,
+      runs: readonly SourceRunCounts[],
+      nowMs: number,
+    ) => {
+      restores.push({ status, runs, nowMs });
+    },
+  };
+  return { client: client as typeof client & FinancialsQuoteClient, restores, sessions };
+};
+
+const quoteDocumentFor = (ticker: string): TradingViewQuoteDocument => ({
+  schemaVersion: FINANCIALS_SCHEMA_VERSION,
+  source: 'tradingview-quote',
+  contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  ticker,
+  currency: 'USD',
+  groups: { earnings: 'ok', reportDates: 'none', forward: 'none', dividends: 'none' },
+  annualEarnings: [{ period: '2025', actual: 7.46, estimate: 7.38, reported: true }],
+  annualRevenues: [],
+  reportDates: { quarterly: [], annual: [] },
+  nextReport: { releasedAt: null, publicationType: null, annualReleasedAt: null },
+  forward: {
+    annualPeriods: [],
+    quarterlyPeriods: [],
+    annual: {},
+    quarterly: {},
+    ntm: { revenue: null, eps: null, ebitda: null, ebit: null, 'book-value-per-share': null },
+  },
+  dividends: [],
+});
+
+test('without migration 045 the worker sends no source statement and probes every 10 minutes', async () => {
+  const logs: unknown[] = [];
+  const originalLog = console.log;
+  console.log = (...args: unknown[]) => {
+    logs.push(args[0]);
+  };
+  const fake = createFakeDb();
+  const quote = createQuoteClientDouble();
+  try {
+    await runOnFakeClock(
+      NOON_MS,
+      (clock) =>
+        new FinancialsWorker(fake.db, OPTIONS, {
+          sec: { ...disabledSec(), enabled: true },
+          quoteClient: quote.client,
+          ...clock,
+        }),
+      () => fake.heartbeats.length >= 81,
+    );
+  } finally {
+    console.log = originalLog;
+  }
+  // 20 minutes: the probe at 0, 10 and 20 minutes, and nothing else of 045's.
+  assert.equal(fake.statements.filter((statement) => isProbe(statement.text)).length, 3);
+  const sourceStatements = fake.statements.filter(
+    (statement) =>
+      !isProbe(statement.text) &&
+      SOURCE_TABLE_FRAGMENTS.some((fragment) => statement.text.includes(fragment)),
+  );
+  assert.deepEqual(sourceStatements, []);
+  assert.equal(
+    logs.filter((line) => String(line).includes('migration 045 is not applied')).length,
+    3,
+  );
+  assert.deepEqual(quote.restores, [], 'nothing restored before the tables exist');
+});
+
+test('with 045 the worker restores the stored pause first, then writes the status rows at every beat', async () => {
+  const fake = createFakeDb({
+    sources: {
+      statusRows: [
+        {
+          source: 'tradingview-quote',
+          state: 'paused',
+          reason: 'refused',
+          failures: 2,
+          last_error: 'refused',
+          content_revision: 1,
+          paused_offset_ms: 600_000,
+          success_offset_ms: -3_600_000,
+          failure_offset_ms: -60_000,
+        },
+      ],
+      runRows: [
+        { started_offset_ms: -120_000, quote_sessions: 2, quote_symbols: 11, yahoo_requests: 3 },
+      ],
+    },
+  });
+  const quote = createQuoteClientDouble();
+  await runOnFakeClock(
+    NOON_MS,
+    (clock) =>
+      new FinancialsWorker(fake.db, OPTIONS, {
+        sec: { ...disabledSec(), enabled: true },
+        quoteClient: quote.client,
+        ...clock,
+      }),
+    () => fake.heartbeats.length >= 41,
+  );
+  // The probe ran once and holds.
+  assert.equal(fake.statements.filter((statement) => isProbe(statement.text)).length, 1);
+  assert.deepEqual(quote.restores, [
+    {
+      status: {
+        source: 'tradingview-quote',
+        state: 'paused',
+        reason: 'refused',
+        pausedUntil: NOON_MS + 600_000,
+        failures: 2,
+        lastSuccessAt: NOON_MS - 3_600_000,
+        lastFailureAt: NOON_MS - 60_000,
+        lastError: 'refused',
+        contentRevision: 1,
+      },
+      runs: [
+        { startedAtMs: NOON_MS - 120_000, quoteSessions: 2, quoteSymbols: 11, yahooRequests: 3 },
+      ],
+      nowMs: NOON_MS,
+    },
+  ]);
+  const texts = fake.statements.map((statement) => statement.text);
+  const firstStatusWrite = texts.findIndex((text) =>
+    text.includes('insert into public.financials_source_status'),
+  );
+  const statusRead = texts.findIndex(
+    (text) =>
+      text.includes('from public.financials_source_status') && !text.includes('insert into'),
+  );
+  assert.ok(statusRead >= 0 && statusRead < firstStatusWrite, 'restored before the first write');
+  // One status write beside every heartbeat: the quote client's row and a disabled Yahoo row.
+  const statusWrites = fake.statements.filter((statement) =>
+    statement.text.includes('insert into public.financials_source_status'),
+  );
+  assert.equal(statusWrites.length, fake.heartbeats.length);
+  const [sources, states, reasons, pausedOffsets] = statusWrites[0].params as unknown[][];
+  assert.deepEqual(sources, ['tradingview-quote', 'yahoo-dividends']);
+  assert.deepEqual(states, ['enabled', 'disabled']);
+  assert.deepEqual(reasons, [null, null]);
+  assert.deepEqual(pausedOffsets, [null, null]);
+  assert.deepEqual(statusWrites[0].params[8], [TRADINGVIEW_QUOTE_CONTENT_REVISION, 1]);
+
+  // The quote trigger runs after the other three, every 10 minutes, while the gate is open.
+  const triggerAt = (fragment: string) => texts.findIndex((text) => text.includes(fragment));
+  const quoteTrigger = 'now() - make_interval(secs => $1::double precision) < s.last_viewed_at';
+  assert.ok(triggerAt("'-infinity', now(), 3") < triggerAt(quoteTrigger));
+  assert.equal(fake.countStatements(quoteTrigger), 2, 'at 0 and 10 minutes');
+  const trigger = fake.statements.find((statement) => statement.text.includes(quoteTrigger));
+  assert.deepEqual(trigger?.params, [
+    7 * 24 * 3_600,
+    24 * 3_600,
+    FINANCIALS_SCHEMA_VERSION,
+    TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  ]);
+});
+
+test('a closed quote gate raises no viewed-stale quote request', async () => {
+  const fake = createFakeDb({ sources: {} });
+  const quote = createQuoteClientDouble();
+  quote.client.available = false;
+  await runOnFakeClock(
+    NOON_MS,
+    (clock) =>
+      new FinancialsWorker(fake.db, OPTIONS, {
+        sec: disabledSec(),
+        quoteClient: quote.client,
+        ...clock,
+      }),
+    () => fake.countStatements("'-infinity', now(), 3") >= 2,
+  );
+  assert.equal(fake.countStatements('< s.last_viewed_at'), 0);
+});
+
+test('a pass with 045 fetches the quote before SEC and records its counts on the run', async () => {
+  let claims = 0;
+  const fake = createFakeDb({
+    claim: (minPriority) => (minPriority === 0 && claims++ === 0 ? [claimRow('AAPL', 0)] : []),
+    sources: {
+      stateRows: (symbols) =>
+        symbols.map((symbol) => ({
+          symbol,
+          now_ms: NOON_MS,
+          scan_status: 'ready',
+          pays_dividends: false,
+          has_quarterly_estimates: true,
+          recent_ex_date_ms: null,
+          latest_release_ms: null,
+          quote_status: null,
+          yahoo_status: null,
+          quote_backing_off: false,
+          yahoo_backing_off: false,
+        })),
+    },
+  });
+  const quote = createQuoteClientDouble();
+  await runOnFakeClock(
+    NOON_MS,
+    (clock) =>
+      new FinancialsWorker(fake.db, OPTIONS, {
+        sec: disabledSec(),
+        fetchHistory: async () => new Map(),
+        quoteClient: quote.client,
+        normalizeQuote: (ticker) => ({
+          document: quoteDocumentFor(ticker),
+          groups: quoteDocumentFor(ticker).groups,
+        }),
+        ...clock,
+      }),
+    () => fake.countStatements('set quote_sessions = $2') > 0,
+  );
+  assert.deepEqual(quote.sessions, [['NYSE:AAPL']]);
+  const texts = fake.statements.map((statement) => statement.text);
+  const at = (fragment: string) => texts.findIndex((text) => text.includes(fragment));
+  // The quote document is written and the symbol's backoff cleared before the claim settles.
+  const quoteWrite = fake.statements.findIndex(
+    (statement) =>
+      statement.text.includes('insert into public.financials_documents') &&
+      statement.params[2] === 'tradingview-quote',
+  );
+  assert.ok(quoteWrite >= 0, 'the quote document was written');
+  assert.equal(JSON.parse(String(fake.statements[quoteWrite].params[6])).ticker, 'NYSE:AAPL');
+  assert.ok(quoteWrite < at('delete from public.financials_source_failures'));
+  assert.ok(
+    at('delete from public.financials_source_failures') <
+      at('locked_until = null,\n            attempts = 0'),
+  );
+  const counts = fake.statements.find((statement) =>
+    statement.text.includes('set quote_sessions = $2'),
+  );
+  assert.ok(at('finished_at = now()') < texts.indexOf(counts?.text ?? ''));
+  assert.deepEqual(counts?.params.slice(1), [1, 1, 0]);
+  // The claim completed on TradingView alone: no attempt counted for anything the quote did.
+  assert.equal(fake.countStatements('attempts = failed.attempts'), 0);
+});
+
+test('an undefined-table error on a status write turns the sources off until the next probe', async () => {
+  const errors: unknown[] = [];
+  const originalError = console.error;
+  const originalWarn = console.warn;
+  console.error = (...args: unknown[]) => errors.push(args[0]);
+  console.warn = (...args: unknown[]) => errors.push(args[0]);
+  const fake = createFakeDb({
+    sources: {
+      statusWriteError: Object.assign(new Error('relation does not exist'), { code: '42P01' }),
+    },
+  });
+  try {
+    await runOnFakeClock(
+      NOON_MS,
+      (clock) => new FinancialsWorker(fake.db, OPTIONS, { sec: disabledSec(), ...clock }),
+      () => fake.heartbeats.length >= 45,
+    );
+  } finally {
+    console.error = originalError;
+    console.warn = originalWarn;
+  }
+  // The first write failed: no status write again until the probe 10 minutes later holds.
+  assert.equal(fake.statements.filter((statement) => isProbe(statement.text)).length, 2);
+  const writes = fake.statements.filter((statement) =>
+    statement.text.includes('insert into public.financials_source_status'),
+  );
+  assert.equal(writes.length, fake.heartbeats.length - 40 + 1);
+  assert.ok(errors.some((line) => String(line).includes('source status write failed')));
+});
+
+test('SCANNER_FINANCIALS_QUOTE_ENABLED and _YAHOO_ENABLED are on unless exactly 0', async () => {
+  const names = ['SCANNER_FINANCIALS_QUOTE_ENABLED', 'SCANNER_FINANCIALS_YAHOO_ENABLED'] as const;
+  const originals = names.map((name) => process.env[name]);
+  try {
+    const cases: Array<[string | undefined, boolean]> = [
+      [undefined, true],
+      ['', true],
+      ['1', true],
+      ['0', false],
+      [' 0 ', false],
+      ['false', true],
+    ];
+    for (const [index, [value, expected]] of cases.entries()) {
+      for (const name of names) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      const { config } = (await import(`../src/config.ts?financials-sources=${index}`)) as {
+        config: { financialsQuoteEnabled: boolean; financialsYahooEnabled: boolean };
+      };
+      assert.equal(config.financialsQuoteEnabled, expected, JSON.stringify(value));
+      assert.equal(config.financialsYahooEnabled, expected, JSON.stringify(value));
+    }
+  } finally {
+    names.forEach((name, index) => {
+      const original = originals[index];
+      if (original === undefined) delete process.env[name];
+      else process.env[name] = original;
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// createFinancialsWorker with the real quote and Yahoo clients (stubbed socket and fetch)
+// ---------------------------------------------------------------------------------------------
+
+/** The live quote session of 2026-10-11 (`provenance` in the file). */
+const quoteCapture = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/financials/tradingview-quote-frames.json', import.meta.url),
+    'utf8',
+  ),
+) as { timeline: { dir: 'in' | 'out'; text: string }[] };
+const readCapturedPayloads = (dir: 'in' | 'out'): string[] =>
+  quoteCapture.timeline
+    .filter((entry) => entry.dir === dir)
+    .flatMap((entry) => decodeQuoteFrames(entry.text).frames);
+const capturedSessionId = (JSON.parse(readCapturedPayloads('out')[1]) as { p: [string] }).p[0];
+const [capturedGreeting, ...capturedAnswers] = readCapturedPayloads('in');
+const capturedFramesByTicker = new Map<string, string[]>();
+for (const payload of capturedAnswers) {
+  const message = JSON.parse(payload) as { p: [string, { n: string } | string] };
+  const ticker = typeof message.p[1] === 'string' ? message.p[1] : message.p[1].n;
+  capturedFramesByTicker.set(ticker, [...(capturedFramesByTicker.get(ticker) ?? []), payload]);
+}
+
+/**
+ * TradingView as captured: each socket opens, greets, and answers every added ticker with the
+ * frames sent for it, under the asking session's id; a ticker the capture lacks is
+ * `no_such_symbol`. Records each socket's headers, the tickers it was asked, and when it opened.
+ */
+const createCapturedQuoteSockets = (now: () => number) => {
+  const sockets: Array<{
+    atMs: number;
+    headers: Readonly<Record<string, string>>;
+    asked: string[];
+  }> = [];
+  const factory: QuoteSocketFactory = (_url, headers) => {
+    const listeners = new Map<string, Array<(event: QuoteSocketEvent) => void>>();
+    const emit = (type: string, event: QuoteSocketEvent = {}): void => {
+      for (const listener of listeners.get(type) ?? []) listener(event);
+    };
+    const socket = { atMs: now(), headers, asked: [] as string[] };
+    sockets.push(socket);
+    setImmediate(() => {
+      emit('open');
+      emit('message', { data: encodeQuoteFrame(capturedGreeting) });
+    });
+    return {
+      addEventListener: (type, listener) => {
+        listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+      },
+      close: () => {},
+      send: (data) => {
+        for (const payload of decodeQuoteFrames(data).frames) {
+          if (payload.startsWith('~h~')) continue;
+          const message = JSON.parse(payload) as { m: string; p: string[] };
+          if (message.m !== 'quote_add_symbols') continue;
+          const [sessionId, ...tickers] = message.p;
+          socket.asked.push(...tickers);
+          const frames = tickers.flatMap(
+            (ticker) =>
+              capturedFramesByTicker
+                .get(ticker)
+                ?.map((frame) => frame.replaceAll(capturedSessionId, sessionId)) ?? [
+                JSON.stringify({
+                  m: 'qsd',
+                  p: [sessionId, { n: ticker, s: 'error', errmsg: 'no_such_symbol', v: {} }],
+                }),
+              ],
+          );
+          setImmediate(() => emit('message', { data: frames.map(encodeQuoteFrame).join('') }));
+        }
+      },
+    };
+  };
+  return { factory, sockets };
+};
+
+const yahooAppleBody = (
+  JSON.parse(
+    readFileSync(
+      new URL('./fixtures/financials/yahoo-dividends-aapl.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { body: unknown }
+).body;
+
+/** A stubbed Yahoo: every symbol answers AAPL's captured chart. Records each URL. */
+const createYahooFetchStub = () => {
+  const urls: string[] = [];
+  const fetchStub = (async (input: string | URL | Request) => {
+    urls.push(String(input));
+    return new Response(JSON.stringify(yahooAppleBody), {
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+  return { fetch: fetchStub, urls };
+};
+
+const workerSettings = (
+  overrides: Partial<FinancialsWorkerSettings> = {},
+): FinancialsWorkerSettings => ({
+  ...OPTIONS,
+  enabled: true,
+  // No User-Agent: SEC stays disabled, so nothing reaches it.
+  secUserAgent: undefined,
+  secSpacingMs: 400,
+  secTimeoutMs: 20_000,
+  quoteEnabled: true,
+  yahooEnabled: true,
+  ...overrides,
+});
+
+/** Runs `body` with console.warn and console.error collected instead of printed. */
+const collectingWarnings = async (body: () => Promise<unknown>): Promise<string[]> => {
+  const lines: string[] = [];
+  const originalWarn = console.warn;
+  const originalError = console.error;
+  console.warn = (...args: unknown[]) => lines.push(String(args[0]));
+  console.error = (...args: unknown[]) => lines.push(String(args[0]));
+  try {
+    await body();
+    return lines;
+  } finally {
+    console.warn = originalWarn;
+    console.error = originalError;
+  }
+};
+
+/** A payer the scan document covers, with no quote or Yahoo document yet. */
+const payerStateRow = (symbol: string) => ({
+  symbol,
+  now_ms: NOON_MS,
+  scan_status: 'ready',
+  pays_dividends: true,
+  has_quarterly_estimates: true,
+  recent_ex_date_ms: Date.UTC(2026, 7, 10, 11, 59),
+  latest_release_ms: null,
+  quote_status: null,
+  yahoo_status: null,
+  quote_backing_off: false,
+  yahoo_backing_off: false,
+});
+
+const statusWrites = (fake: ReturnType<typeof createFakeDb>) =>
+  fake.statements.filter((statement) =>
+    statement.text.includes('insert into public.financials_source_status'),
+  );
+
+test('createFinancialsWorker builds both clients, disabled when switched off or without a WebSocket', async () => {
+  const cases: Array<{
+    settings: Partial<FinancialsWorkerSettings>;
+    quoteSocketFactory: QuoteSocketFactory | null;
+    states: string[];
+    webSocketWarnings: number;
+  }> = [
+    {
+      settings: { quoteEnabled: false, yahooEnabled: false },
+      quoteSocketFactory: () => assert.fail('a switched-off quote client opened a socket'),
+      states: ['disabled', 'disabled'],
+      webSocketWarnings: 0,
+    },
+    {
+      settings: { quoteEnabled: true, yahooEnabled: true },
+      quoteSocketFactory: null,
+      states: ['disabled', 'enabled'],
+      webSocketWarnings: 1,
+    },
+  ];
+  for (const { settings, quoteSocketFactory, states, webSocketWarnings } of cases) {
+    const fake = createFakeDb({ sources: {} });
+    const lines = await collectingWarnings(() =>
+      runOnFakeClock(
+        NOON_MS,
+        (clock) => {
+          const worker = createFinancialsWorker(fake.db, workerSettings(settings), {
+            fetchHistory: async () => new Map(),
+            quoteSocketFactory,
+            yahooFetch: (async () => assert.fail('Yahoo was asked')) as typeof fetch,
+            ...clock,
+          });
+          assert.ok(worker instanceof FinancialsWorker);
+          return worker;
+        },
+        () => fake.heartbeats.length >= 2,
+      ),
+    );
+    const written = statusWrites(fake);
+    assert.ok(written.length >= 2);
+    for (const statement of written) {
+      assert.deepEqual(statement.params[0], ['tradingview-quote', 'yahoo-dividends']);
+      assert.deepEqual(statement.params[1], states);
+    }
+    assert.equal(
+      lines.filter((line) => line.includes('no global WebSocket')).length,
+      webSocketWarnings,
+    );
+  }
+});
+
+test('a pass of createFinancialsWorker opens one socket for the batch and asks Yahoo for the uncovered payer', async () => {
+  let claims = 0;
+  let fake: ReturnType<typeof createFakeDb>;
+  /** The quote document this pass wrote for `symbol`, as the state read would find it. */
+  const writtenQuote = (symbol: string) => {
+    const write = fake.statements.find(
+      (statement) =>
+        statement.text.includes('insert into public.financials_documents') &&
+        statement.params[1] === symbol &&
+        statement.params[2] === 'tradingview-quote',
+    );
+    if (write === undefined) return null;
+    const document =
+      write.params[6] === null
+        ? null
+        : (JSON.parse(String(write.params[6])) as TradingViewQuoteDocument);
+    return {
+      quote_status: write.params[4],
+      quote_checked_at: new Date(NOON_MS),
+      quote_stale: false,
+      content_revision: document === null ? null : document.contentRevision,
+      dividends_group: document?.groups.dividends ?? null,
+      newest_ex_date: document?.dividends.at(-1)?.exDate ?? null,
+      quote_groups: document?.groups ?? null,
+    };
+  };
+  fake = createFakeDb({
+    claim: (minPriority) =>
+      minPriority === 0 && claims++ === 0 ? [claimRow('KO', 0), claimRow('DAL', 0)] : [],
+    sources: {
+      stateRows: (symbols) =>
+        symbols.map((symbol) => ({ ...payerStateRow(symbol), ...writtenQuote(symbol) })),
+    },
+  });
+  const yahoo = createYahooFetchStub();
+  let sockets: ReturnType<typeof createCapturedQuoteSockets>['sockets'] = [];
+  await collectingWarnings(() =>
+    runOnFakeClock(
+      NOON_MS,
+      (clock) => {
+        const tradingView = createCapturedQuoteSockets(clock.now);
+        sockets = tradingView.sockets;
+        return createFinancialsWorker(fake.db, workerSettings(), {
+          fetchHistory: async () => new Map(),
+          quoteSocketFactory: tradingView.factory,
+          yahooFetch: yahoo.fetch,
+          ...clock,
+        })!;
+      },
+      () => fake.countStatements('set quote_sessions = $2') > 0,
+    ),
+  );
+  // One socket, the Origin header, both tickers in one add.
+  assert.deepEqual(
+    sockets.map((socket) => ({ headers: socket.headers, asked: socket.asked })),
+    [{ headers: { Origin: 'https://www.tradingview.com' }, asked: ['NYSE:KO', 'NYSE:DAL'] }],
+  );
+  // KO's real document; DAL, unknown to TradingView, settles as empty.
+  const ko = writtenQuote('KO');
+  assert.equal(ko?.quote_status, 'ready');
+  assert.equal(ko?.dividends_group, 'ok');
+  assert.equal(ko?.newest_ex_date, '2026-09-15');
+  assert.equal(writtenQuote('DAL')?.quote_status, 'empty');
+  // KO's payouts are covered by the serving quote; only DAL goes to Yahoo, over the 8-year window.
+  assert.equal(yahoo.urls.length, 1);
+  const url = new URL(yahoo.urls[0]);
+  assert.equal(`${url.origin}${url.pathname}`, `${YAHOO_CHART_BASE}/DAL`);
+  assert.equal(url.searchParams.get('period1'), String(Date.UTC(2018, 0, 1) / 1_000));
+  assert.equal(url.searchParams.get('interval'), '1d');
+  const yahooWrite = fake.statements.find(
+    (statement) =>
+      statement.text.includes('insert into public.financials_documents') &&
+      statement.params[2] === 'yahoo-dividends',
+  );
+  assert.equal(yahooWrite?.params[1], 'DAL');
+  assert.equal(JSON.parse(String(yahooWrite?.params[6])).yahooSymbol, 'DAL');
+  // The run row: one socket, two tickers, one Yahoo request.
+  const counts = fake.statements.find((statement) =>
+    statement.text.includes('set quote_sessions = $2'),
+  );
+  assert.deepEqual(counts?.params.slice(1), [1, 2, 1]);
+  assert.deepEqual(statusWrites(fake).at(-1)?.params[1], ['enabled', 'enabled']);
+  // Nothing the sources did touched the claim.
+  assert.equal(fake.countStatements('attempts = failed.attempts'), 0);
+});
+
+test('a new leader with the real clients keeps the stored quote pause and the seeded Yahoo hour', async () => {
+  const fake = createFakeDb({
+    claim: (minPriority) => (minPriority === 0 ? [claimRow('KO', 0)] : []),
+    sources: {
+      statusRows: [
+        {
+          source: 'tradingview-quote',
+          state: 'paused',
+          reason: 'refused',
+          failures: 2,
+          last_error: 'the socket failed before it opened',
+          content_revision: 1,
+          paused_offset_ms: 600_000,
+          success_offset_ms: -3_600_000,
+          failure_offset_ms: -60_000,
+        },
+        {
+          source: 'yahoo-dividends',
+          state: 'enabled',
+          reason: null,
+          failures: 0,
+          last_error: null,
+          content_revision: 1,
+          paused_offset_ms: null,
+          success_offset_ms: -600_000,
+          failure_offset_ms: null,
+        },
+      ],
+      // The previous leader spent Yahoo's hour two minutes ago.
+      runRows: [
+        { started_offset_ms: -120_000, quote_sessions: 0, quote_symbols: 0, yahoo_requests: 60 },
+      ],
+      stateRows: (symbols) => symbols.map(payerStateRow),
+    },
+  });
+  const yahoo = createYahooFetchStub();
+  let sockets: ReturnType<typeof createCapturedQuoteSockets>['sockets'] = [];
+  await collectingWarnings(() =>
+    runOnFakeClock(
+      NOON_MS,
+      (clock) => {
+        const tradingView = createCapturedQuoteSockets(clock.now);
+        sockets = tradingView.sockets;
+        return createFinancialsWorker(fake.db, workerSettings(), {
+          fetchHistory: async () => new Map(),
+          quoteSocketFactory: tradingView.factory,
+          yahooFetch: yahoo.fetch,
+          ...clock,
+        })!;
+      },
+      () => sockets.length > 0,
+    ),
+  );
+  // The first status write already carries both pauses.
+  const [first] = statusWrites(fake);
+  assert.deepEqual(first.params[1], ['paused', 'paused']);
+  assert.deepEqual(first.params[2], ['refused', 'budget']);
+  assert.deepEqual(first.params[3], [600_000, 3_600_000 - 120_000]);
+  assert.deepEqual(first.params[4], [2, 0]);
+  assert.deepEqual(first.params[5], [-3_600_000, -600_000]);
+  // KO was claimed every 5 s throughout; the socket opened only once the stored pause ended.
+  assert.equal(sockets.length, 1);
+  assert.ok(
+    sockets[0].atMs >= NOON_MS + 600_000 && sockets[0].atMs <= NOON_MS + 610_000,
+    `${(sockets[0].atMs - NOON_MS) / 1_000} s`,
+  );
+  assert.ok(fake.countStatements('for update skip locked') > 100);
+  // Yahoo's hour is still spent: no request.
+  assert.deepEqual(yahoo.urls, []);
+});
+
+test('the sources coming back after a missing-table error never refill the hour twice', async () => {
+  const fake = createFakeDb({
+    sources: {
+      // The previous leader's last hour: 31 sessions and 31 Yahoo requests.
+      runRows: [
+        { started_offset_ms: -120_000, quote_sessions: 31, quote_symbols: 31, yahoo_requests: 31 },
+      ],
+      statusWriteError: Object.assign(new Error('relation does not exist'), { code: '42P01' }),
+    },
+  });
+  await collectingWarnings(() =>
+    runOnFakeClock(
+      NOON_MS,
+      (clock) =>
+        createFinancialsWorker(fake.db, workerSettings(), {
+          fetchHistory: async () => new Map(),
+          quoteSocketFactory: () => assert.fail('nothing was due'),
+          yahooFetch: (async () => assert.fail('nothing was due')) as typeof fetch,
+          ...clock,
+        })!,
+      () => statusWrites(fake).length >= 3,
+    ),
+  );
+  // The probe ran again after the error and holds; the runs were read once, so 31 stay 31.
+  assert.equal(fake.statements.filter((statement) => isProbe(statement.text)).length, 2);
+  assert.equal(
+    fake.countStatements('quote_symbols, yahoo_requests\n       from public.financials_runs'),
+    1,
+  );
+  assert.deepEqual(statusWrites(fake).at(-1)?.params[1], ['enabled', 'enabled']);
 });

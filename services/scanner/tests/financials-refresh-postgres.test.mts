@@ -5,24 +5,62 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import pg from 'pg';
 
-import { FINANCIALS_SCHEMA_VERSION } from '../../../packages/scanner-core/src/financials/document.ts';
+import {
+  FINANCIALS_SCHEMA_VERSION,
+  TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  type QuoteGroupStatus,
+  type TradingViewQuoteDocument,
+  type TradingViewQuoteGroup,
+} from '../../../packages/scanner-core/src/financials/document.ts';
+import { normalizeTradingViewQuote } from '../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
+import { normalizeYahooDividends } from '../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
 import { FINANCIALS_HISTORY_COLUMNS } from '../../../packages/scanner-core/src/financials/tradingview-fields.ts';
 import {
   claimFinancialsRefresh,
+  enqueueEarningsRefresh,
   FINANCIALS_MAX_ATTEMPTS,
   recordFinancialsView,
   selectFinancialsHeartbeat,
+  selectFinancialsListing,
   selectFinancialsSymbol,
   writeFinancialsHeartbeat,
 } from '../src/financials-db.ts';
 import {
+  FINANCIALS_DOCUMENT_STALE_MS,
   refreshFinancialsBatch,
   type FinancialsRefreshContext,
 } from '../src/financials-refresh.ts';
+import {
+  buildSourceRefreshState,
+  isQuoteDue,
+  QuoteUnavailableError,
+  YahooUnavailableError,
+  type NormalizeTradingViewQuote,
+  type NormalizeYahooDividends,
+  type QuotePauseReason,
+  type QuoteSymbolAnswer,
+  type SourceRunCounts,
+  type SourceStatusSnapshot,
+  type YahooPauseReason,
+} from '../src/financials-sources.ts';
+import {
+  enqueueFinancialsQuoteViewedRefresh,
+  readSourceRefreshStates,
+  selectFinancialsSourceStatus,
+  selectSourceRunCounts,
+  writeFinancialsSourceStatus,
+} from '../src/financials-sources-db.ts';
 import { FinancialsWorker } from '../src/financials-worker.ts';
 import { SecEdgarClient } from '../src/sec-edgar.ts';
 import { createServer } from '../src/server.ts';
 import { TradingViewRequestError } from '../src/tradingview.ts';
+import {
+  TradingViewQuoteClient,
+  type QuoteSocketEvent,
+  type QuoteSocketFactory,
+} from '../src/tradingview-quote.ts';
+import { decodeQuoteFrames, encodeQuoteFrame } from '../src/tradingview-quote-frames.ts';
+import { YAHOO_CHART_BASE, YahooDividendsClient } from '../src/yahoo-dividends.ts';
 
 /**
  * The financials worker's pass and `GET /financials` against a real database, with SEC and
@@ -94,7 +132,14 @@ const createSecStub = () => {
       now,
       warn: () => {},
     });
-  return { requests, statusOverrides, bodyOverrides, textOverrides, createClient };
+  return {
+    requests,
+    statusOverrides,
+    bodyOverrides,
+    textOverrides,
+    createClient,
+    fetch: fetchStub,
+  };
 };
 
 /**
@@ -160,6 +205,8 @@ const DIRECTORY_ROWS: Array<[string, string, string, string[], number | null]> =
 ];
 
 const FINANCIALS_TABLES = [
+  'financials_source_failures',
+  'financials_source_status',
   'financials_symbols',
   'financials_filers',
   'financials_documents',
@@ -193,6 +240,452 @@ const SERVER_OPTIONS = {
 type Row = Record<string, unknown>;
 type StatementRowBody = { id: string; annual: (number | null)[] };
 
+// ---------------------------------------------------------------------------------------------
+// Quote and Yahoo source doubles (Phase 4)
+// ---------------------------------------------------------------------------------------------
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
+
+/**
+ * The sources' clock: pauses, budgets and the quote spacing wait run on it, never on the wall
+ * clock. A wait runs every hook that falls inside it, in time order, at its own instant.
+ */
+const createSourceClock = (startMs: number) => {
+  const hooks: Array<{ atMs: number; run: () => Promise<void> }> = [];
+  const time = {
+    nowMs: startMs,
+    now: (): number => time.nowMs,
+    wait: async (ms: number): Promise<void> => {
+      const until = time.nowMs + Math.max(0, ms);
+      for (;;) {
+        const next = hooks
+          .filter((hook) => hook.atMs <= until)
+          .sort((left, right) => left.atMs - right.atMs)[0];
+        if (next === undefined) break;
+        hooks.splice(hooks.indexOf(next), 1);
+        time.nowMs = Math.max(time.nowMs, next.atMs);
+        await next.run();
+      }
+      time.nowMs = Math.max(time.nowMs, until);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    },
+    at: (atMs: number, run: () => Promise<void>): void => {
+      hooks.push({ atMs, run });
+    },
+  };
+  return time;
+};
+type SourceClock = ReturnType<typeof createSourceClock>;
+
+/** The quote client's contract (F.1) on the source clock, with the decision's constants. */
+const QUOTE_SPACING_MS = 30_000;
+const QUOTE_SESSIONS_PER_HOUR = 60;
+const QUOTE_SYMBOLS_PER_HOUR = 600;
+
+type QuoteBehaviour = 'answer' | 'refused' | 'timeout' | 'hang';
+
+/** What the normalizer double turns an `ok` answer into. */
+interface QuoteContent {
+  groups?: Partial<Record<TradingViewQuoteGroup, QuoteGroupStatus>>;
+  exDates?: string[];
+  throws?: string;
+}
+
+const createQuoteClientDouble = (time: SourceClock, enabled = true) => {
+  const opens: Array<{ atMs: number; symbols: number }> = [];
+  const state = {
+    behaviour: 'answer' as QuoteBehaviour,
+    content: new Map<string, QuoteContent>(),
+    pausedUntil: Number.NEGATIVE_INFINITY,
+    reason: null as QuotePauseReason | null,
+    failures: 0,
+    lastSuccessAt: null as number | null,
+    lastFailureAt: null as number | null,
+    lastError: null as string | null,
+    lastOpenAt: Number.NEGATIVE_INFINITY,
+    sessions: [] as Array<{ atMs: number; tickers: string[] }>,
+    onHang: (): void => {},
+  };
+  const recent = (nowMs: number) => opens.filter((open) => open.atMs > nowMs - HOUR_MS);
+  const budgetSpent = (nowMs: number, symbols = 0): boolean => {
+    const hour = recent(nowMs);
+    return (
+      hour.length >= QUOTE_SESSIONS_PER_HOUR ||
+      hour.reduce((total, open) => total + open.symbols, 0) + symbols > QUOTE_SYMBOLS_PER_HOUR
+    );
+  };
+  const budgetEndsAt = (nowMs: number): number =>
+    Math.min(...recent(nowMs).map((open) => open.atMs)) + HOUR_MS;
+  const fail = (
+    reason: QuotePauseReason,
+    baseMs: number,
+    message: string,
+    chargedTickers: readonly string[] = [],
+  ): never => {
+    const nowMs = time.now();
+    state.failures += 1;
+    state.pausedUntil = nowMs + Math.min(baseMs * 2 ** (state.failures - 1), 6 * HOUR_MS);
+    state.reason = reason;
+    state.lastFailureAt = nowMs;
+    state.lastError = message;
+    throw new QuoteUnavailableError(reason, state.pausedUntil, message, chargedTickers);
+  };
+  const client = {
+    enabled,
+    sessionsSent: 0,
+    symbolsSent: 0,
+    state,
+    isAvailable: (nowMs: number): boolean =>
+      enabled && nowMs >= state.pausedUntil && !budgetSpent(nowMs),
+    fetchQuotes: async (
+      tickers: readonly string[],
+      signal: AbortSignal,
+      beat: () => Promise<void>,
+    ): Promise<Map<string, QuoteSymbolAnswer>> => {
+      await beat();
+      // Spacing is a wait, never a skip.
+      await time.wait(state.lastOpenAt + QUOTE_SPACING_MS - time.now());
+      await beat();
+      signal.throwIfAborted();
+      const nowMs = time.now();
+      if (budgetSpent(nowMs, tickers.length)) {
+        throw new QuoteUnavailableError('budget', budgetEndsAt(nowMs), 'TradingView quote budget');
+      }
+      state.lastOpenAt = nowMs;
+      client.sessionsSent += 1;
+      client.symbolsSent += tickers.length;
+      opens.push({ atMs: nowMs, symbols: tickers.length });
+      state.sessions.push({ atMs: nowMs, tickers: [...tickers] });
+      if (state.behaviour === 'refused') {
+        return fail('refused', 30 * MINUTE_MS, 'TradingView quote socket refused');
+      }
+      if (state.behaviour === 'timeout') {
+        return fail('timeout', 5 * MINUTE_MS, 'TradingView quote timeout', tickers);
+      }
+      if (state.behaviour === 'hang') {
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          state.onHang();
+        });
+      }
+      state.failures = 0;
+      state.lastSuccessAt = nowMs;
+      return new Map(
+        tickers.map((ticker) => [
+          ticker,
+          { kind: 'ok' as const, values: { ...(state.content.get(ticker) ?? {}) } },
+        ]),
+      );
+    },
+    reportProtocolFailure: (message: string): void => {
+      const nowMs = time.now();
+      state.pausedUntil = nowMs + 6 * HOUR_MS;
+      state.reason = 'protocol';
+      state.lastFailureAt = nowMs;
+      state.lastError = message;
+    },
+    snapshot: (nowMs: number): SourceStatusSnapshot => {
+      const paused = nowMs < state.pausedUntil;
+      const spent = !paused && budgetSpent(nowMs);
+      return {
+        source: 'tradingview-quote',
+        state: !enabled ? 'disabled' : paused || spent ? 'paused' : 'enabled',
+        reason: !enabled ? null : paused ? state.reason : spent ? 'budget' : null,
+        pausedUntil: !enabled
+          ? null
+          : paused
+            ? state.pausedUntil
+            : spent
+              ? budgetEndsAt(nowMs)
+              : null,
+        failures: state.failures,
+        lastSuccessAt: state.lastSuccessAt,
+        lastFailureAt: state.lastFailureAt,
+        lastError: state.lastError,
+        contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
+      };
+    },
+    restore: (
+      status: SourceStatusSnapshot | null,
+      runs: readonly SourceRunCounts[],
+      nowMs: number,
+    ): void => {
+      if (status?.pausedUntil != null && status.pausedUntil > nowMs && status.reason !== 'budget') {
+        state.pausedUntil = status.pausedUntil;
+        state.reason = status.reason as QuotePauseReason;
+        state.failures = status.failures;
+        state.lastSuccessAt = status.lastSuccessAt;
+        state.lastFailureAt = status.lastFailureAt;
+        state.lastError = status.lastError;
+      }
+      for (const run of runs) {
+        for (let session = 0; session < run.quoteSessions; session += 1) {
+          opens.push({ atMs: run.startedAtMs, symbols: session === 0 ? run.quoteSymbols : 0 });
+        }
+      }
+    },
+  };
+  return client;
+};
+type QuoteClientDouble = ReturnType<typeof createQuoteClientDouble>;
+
+type YahooBehaviour = 'answer' | 'server-error' | 'rate-limited' | 'missing';
+
+const createYahooClientDouble = (time: SourceClock, enabled = true) => {
+  const requests: Array<{ atMs: number; symbol: string }> = [];
+  const state = {
+    behaviour: new Map<string, YahooBehaviour>(),
+    payouts: new Map<string, Array<{ exDate: string; amount: number }>>(),
+    pausedUntil: Number.NEGATIVE_INFINITY,
+    reason: null as YahooPauseReason | null,
+    failures: 0,
+    lastSuccessAt: null as number | null,
+    lastFailureAt: null as number | null,
+    lastError: null as string | null,
+    requests,
+  };
+  const pause = (reason: YahooPauseReason, baseMs: number, message: string): void => {
+    const nowMs = time.now();
+    state.failures += 1;
+    state.pausedUntil = nowMs + Math.min(baseMs * 2 ** (state.failures - 1), 6 * HOUR_MS);
+    state.reason = reason;
+    state.lastFailureAt = nowMs;
+    state.lastError = message;
+  };
+  const client = {
+    enabled,
+    requestsSent: 0,
+    state,
+    isAvailable: (nowMs: number): boolean =>
+      enabled &&
+      nowMs >= state.pausedUntil &&
+      requests.filter((request) => request.atMs > nowMs - HOUR_MS).length < 60,
+    fetchDividends: async (symbol: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      const nowMs = time.now();
+      if (!client.isAvailable(nowMs)) {
+        throw new YahooUnavailableError(state.reason ?? 'budget', state.pausedUntil, 'Yahoo gate');
+      }
+      client.requestsSent += 1;
+      requests.push({ atMs: nowMs, symbol });
+      const behaviour = state.behaviour.get(symbol) ?? 'answer';
+      if (behaviour === 'server-error') {
+        pause('server-error', 5 * MINUTE_MS, 'Yahoo returned HTTP 502.');
+        throw new Error('Yahoo returned HTTP 502.');
+      }
+      if (behaviour === 'rate-limited') {
+        pause('rate-limited', 30 * MINUTE_MS, 'Yahoo returned HTTP 429.');
+        throw new YahooUnavailableError(
+          'rate-limited',
+          state.pausedUntil,
+          'Yahoo returned HTTP 429.',
+        );
+      }
+      if (behaviour === 'missing') return null;
+      state.failures = 0;
+      state.lastSuccessAt = nowMs;
+      return {
+        yahooSymbol: symbol.replace('.', '-'),
+        body: { payouts: state.payouts.get(symbol) ?? [{ exDate: '2026-08-10', amount: 0.27 }] },
+      };
+    },
+    snapshot: (nowMs: number): SourceStatusSnapshot => {
+      const paused = enabled && nowMs < state.pausedUntil;
+      return {
+        source: 'yahoo-dividends',
+        state: !enabled ? 'disabled' : paused ? 'paused' : 'enabled',
+        reason: paused ? state.reason : null,
+        pausedUntil: paused ? state.pausedUntil : null,
+        failures: state.failures,
+        lastSuccessAt: state.lastSuccessAt,
+        lastFailureAt: state.lastFailureAt,
+        lastError: state.lastError,
+        contentRevision: 1,
+      };
+    },
+    restore: (): void => {},
+  };
+  return client;
+};
+type YahooClientDouble = ReturnType<typeof createYahooClientDouble>;
+
+/** A quote document with the asked groups; dividends from `exDates` (amount 0.27 each). */
+const buildQuoteDocument = (
+  ticker: string,
+  groups: Record<TradingViewQuoteGroup, QuoteGroupStatus>,
+  exDates: readonly string[],
+): TradingViewQuoteDocument => ({
+  schemaVersion: FINANCIALS_SCHEMA_VERSION,
+  source: 'tradingview-quote',
+  contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  ticker,
+  currency: 'USD',
+  groups,
+  annualEarnings:
+    groups.earnings === 'ok'
+      ? [{ period: '2025', actual: 7.46, estimate: 7.38, reported: true }]
+      : [],
+  annualRevenues: [],
+  reportDates: {
+    quarterly:
+      groups.reportDates === 'ok' ? [{ period: '2026-Q3', releasedAt: Date.UTC(2026, 6, 30) }] : [],
+    annual: [],
+  },
+  nextReport: { releasedAt: null, publicationType: null, annualReleasedAt: null },
+  forward: {
+    annualPeriods: [],
+    quarterlyPeriods: [],
+    annual: {},
+    quarterly: {},
+    ntm: { revenue: null, eps: null, ebitda: null, ebit: null, 'book-value-per-share': null },
+  },
+  dividends:
+    groups.dividends === 'ok'
+      ? exDates.map((exDate) => ({
+          exDate,
+          recordDate: exDate,
+          paymentDate: null,
+          amount: 0.27,
+          frequency: 'Quarterly',
+        }))
+      : [],
+});
+
+/** Stands in for `normalizeTradingViewQuote`: reads the double's `QuoteContent`. */
+const normalizeQuoteDouble: NormalizeTradingViewQuote = (ticker, values) => {
+  const content = values as QuoteContent;
+  if (content.throws !== undefined) throw new Error(content.throws);
+  const groups: Record<TradingViewQuoteGroup, QuoteGroupStatus> = {
+    earnings: 'ok',
+    reportDates: 'ok',
+    forward: 'none',
+    dividends: (content.exDates?.length ?? 0) > 0 ? 'ok' : 'none',
+    ...content.groups,
+  };
+  const answered = Object.values(groups).some((status) => status === 'ok');
+  return {
+    document: answered ? buildQuoteDocument(ticker, groups, content.exDates ?? []) : null,
+    groups,
+  };
+};
+
+/** Stands in for `normalizeYahooDividends`: the double's body is the payouts. */
+const normalizeYahooDouble: NormalizeYahooDividends = (body, options) => {
+  const payouts = (body as { payouts: Array<{ exDate: string; amount: number }> }).payouts;
+  if (payouts.length === 0) return null;
+  return {
+    schemaVersion: FINANCIALS_SCHEMA_VERSION,
+    source: 'yahoo-dividends',
+    yahooSymbol: options.yahooSymbol,
+    currency: 'USD',
+    payouts,
+  };
+};
+
+const disabledStatus = (source: 'tradingview-quote' | 'yahoo-dividends'): SourceStatusSnapshot => ({
+  source,
+  state: 'disabled',
+  reason: null,
+  pausedUntil: null,
+  failures: 0,
+  lastSuccessAt: null,
+  lastFailureAt: null,
+  lastError: null,
+  contentRevision: source === 'tradingview-quote' ? TRADINGVIEW_QUOTE_CONTENT_REVISION : 1,
+});
+
+// ---------------------------------------------------------------------------------------------
+// TradingView's quote socket as captured, for S1's real client
+// ---------------------------------------------------------------------------------------------
+
+/** The live quote session of 2026-10-11 (`provenance` in the file). */
+const quoteCapture = JSON.parse(readFixtureText('tradingview-quote-frames.json')) as {
+  timeline: { dir: 'in' | 'out'; text: string }[];
+};
+const readCapturedPayloads = (dir: 'in' | 'out'): string[] =>
+  quoteCapture.timeline
+    .filter((entry) => entry.dir === dir)
+    .flatMap((entry) => decodeQuoteFrames(entry.text).frames);
+const capturedSessionId = (JSON.parse(readCapturedPayloads('out')[1]) as { p: [string] }).p[0];
+const [capturedGreeting, ...capturedAnswers] = readCapturedPayloads('in');
+const capturedFramesByTicker = new Map<string, string[]>();
+for (const payload of capturedAnswers) {
+  const message = JSON.parse(payload) as { p: [string, { n: string } | string] };
+  const ticker = typeof message.p[1] === 'string' ? message.p[1] : message.p[1].n;
+  capturedFramesByTicker.set(ticker, [...(capturedFramesByTicker.get(ticker) ?? []), payload]);
+}
+
+/**
+ * - `answer`: opens, greets, and answers every added ticker with the frames captured for it,
+ *   under the asking session's id; a ticker the capture lacks gets nothing.
+ * - `refuse`: fails and closes (1006) before it opens, as a 403 or 429 handshake shows.
+ * - `mute`: opens and greets, then answers nothing.
+ */
+type CapturedTradingViewMode = 'answer' | 'refuse' | 'mute';
+
+/** A socket factory standing in for TradingView. Records each socket and when it opened. */
+const createCapturedQuoteSockets = (now: () => number) => {
+  const state = {
+    mode: 'answer' as CapturedTradingViewMode,
+    /** Runs when a `quote_add_symbols` arrives, before any answer. */
+    onAdd: (): void => {},
+    sockets: [] as Array<{
+      atMs: number;
+      headers: Readonly<Record<string, string>>;
+      asked: string[];
+    }>,
+  };
+  const factory: QuoteSocketFactory = (_url, headers) => {
+    const mode = state.mode;
+    const listeners = new Map<string, Array<(event: QuoteSocketEvent) => void>>();
+    const emit = (type: string, event: QuoteSocketEvent = {}): void => {
+      for (const listener of listeners.get(type) ?? []) listener(event);
+    };
+    const socket = { atMs: now(), headers, asked: [] as string[] };
+    state.sockets.push(socket);
+    setImmediate(() => {
+      if (mode === 'refuse') {
+        emit('error');
+        emit('close', { code: 1006 });
+        return;
+      }
+      emit('open');
+      emit('message', { data: encodeQuoteFrame(capturedGreeting) });
+    });
+    return {
+      addEventListener: (type, listener) => {
+        listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+      },
+      close: () => {},
+      send: (data) => {
+        for (const payload of decodeQuoteFrames(data).frames) {
+          if (payload.startsWith('~h~')) continue;
+          const message = JSON.parse(payload) as { m: string; p: string[] };
+          if (message.m !== 'quote_add_symbols') continue;
+          const [sessionId, ...tickers] = message.p;
+          socket.asked.push(...tickers);
+          state.onAdd();
+          if (mode === 'mute') continue;
+          const frames = tickers.flatMap(
+            (ticker) =>
+              capturedFramesByTicker
+                .get(ticker)
+                ?.map((frame) => frame.replaceAll(capturedSessionId, sessionId)) ?? [],
+          );
+          if (frames.length === 0) continue;
+          setImmediate(() => emit('message', { data: frames.map(encodeQuoteFrame).join('') }));
+        }
+      },
+    };
+  };
+  return { state, factory };
+};
+
+const yahooAppleBody = (
+  JSON.parse(readFixtureText('yahoo-dividends-aapl.json')) as { body: unknown }
+).body;
+
 await test(
   'financials worker pass and GET /financials against PostgreSQL',
   { skip: !databaseUrl, timeout: 120_000 },
@@ -221,6 +714,7 @@ await test(
         '022_symbol_directory.sql',
         '041_symbol_directory_fund_details.sql',
         '044_company_financials.sql',
+        '045_financials_quote_sources.sql',
       ]) {
         await db.query(await readMigration(migration));
       }
@@ -390,6 +884,11 @@ await test(
           tradingviewRequests: 1,
           tradingviewPause: null,
           firstError: null,
+          quoteSessions: 0,
+          quoteSymbols: 0,
+          yahooRequests: 0,
+          sourceFailures: 0,
+          firstSourceError: null,
         });
         assert.deepEqual(tradingView.requests, [
           [
@@ -482,6 +981,7 @@ await test(
         assert.equal(apple.response.headers.get('cache-control'), 'private, no-store');
         assert.equal(apple.response.headers.get('content-type'), 'application/json; charset=utf-8');
         const { statements, tradingview, prices, ...envelope } = apple.body;
+        // No worker has written a quote or Yahoo status row: both read `unavailable`.
         assert.deepEqual(envelope, {
           status: 'ready',
           symbol: 'AAPL',
@@ -490,8 +990,16 @@ await test(
           cik: APPLE_CIK,
           multiClassIssuer: false,
           statementSource: 'sec',
-          sections: { statements: 'ready', tradingview: 'ready', prices: 'ready' },
+          sections: {
+            statements: 'ready',
+            tradingview: 'ready',
+            prices: 'ready',
+            quote: 'unavailable',
+            yahooDividends: 'unavailable',
+          },
           refreshing: false,
+          quote: null,
+          yahooDividends: null,
         });
         // Closes at the SEC document's period ends: none before the first bar, Friday's close for a
         // Saturday end, the newest bar as the settled close.
@@ -548,6 +1056,8 @@ await test(
           statements: 'ready',
           tradingview: 'unavailable',
           prices: 'ready',
+          quote: 'unavailable',
+          yahooDividends: 'unavailable',
         });
 
         // TSM files a 20-F: the Statements tab reads TradingView.
@@ -558,6 +1068,8 @@ await test(
           statements: 'unavailable',
           tradingview: 'ready',
           prices: 'ready',
+          quote: 'unavailable',
+          yahooDividends: 'unavailable',
         });
         // No SEC periods: the TradingView document's period ends; the lake has no TSM bars here.
         assert.deepEqual(tsmc.prices, { symbol: 'TSM', closes: [], latest: null });
@@ -578,11 +1090,15 @@ await test(
             statements: 'unavailable',
             tradingview: 'unavailable',
             prices: 'unavailable',
+            quote: 'unavailable',
+            yahooDividends: 'unavailable',
           },
           refreshing: false,
           statements: null,
           tradingview: null,
           prices: null,
+          quote: null,
+          yahooDividends: null,
         });
 
         const { response: jpmResponse, body: jpm } = await getFinancials('JPM');
@@ -797,6 +1313,8 @@ await test(
           statements: 'unavailable',
           tradingview: 'ready',
           prices: 'ready',
+          quote: 'unavailable',
+          yahooDividends: 'unavailable',
         });
         assert.equal(body.refreshing, false);
         assert.equal(body.tradingview.annual['total-revenue'].at(-1), 63_364_000_000);
@@ -814,6 +1332,8 @@ await test(
             statements: 'pending',
             tradingview: 'ready',
             prices: 'ready',
+            quote: 'unavailable',
+            yahooDividends: 'unavailable',
           });
           assert.equal(body.refreshing, true);
           const requested = await symbolRow('DAL');
@@ -829,6 +1349,8 @@ await test(
             statements: 'unavailable',
             tradingview: 'ready',
             prices: 'ready',
+            quote: 'unavailable',
+            yahooDividends: 'unavailable',
           });
           assert.equal(settled.body.refreshing, false);
         },
@@ -1255,6 +1777,1493 @@ await test(
           { status: 'succeeded', symbols_processed: 1, tradingview_requests: 1, finished: true },
         ]);
       });
+
+      // -------------------------------------------------------------------------------------
+      // Quote and Yahoo sources (Phase 4). The two clients are doubles of their F.1 contract on
+      // their own clock; the pass, the storage and GET /financials are the real ones.
+      // -------------------------------------------------------------------------------------
+
+      const statementErrors: unknown[] = [];
+      const createSources = (
+        options: { quote?: boolean; yahoo?: boolean; startMs?: number } = {},
+      ) => {
+        const time = createSourceClock(options.startMs ?? NOON_MS);
+        const quote: QuoteClientDouble | null =
+          options.quote === false ? null : createQuoteClientDouble(time);
+        const yahoo: YahooClientDouble | null =
+          options.yahoo === false ? null : createYahooClientDouble(time);
+        /** The worker's heartbeat: the status rows, on the sources' clock. */
+        const publish = async (): Promise<void> => {
+          await writeFinancialsHeartbeat(db, 'working');
+          await writeFinancialsSourceStatus(
+            db,
+            [
+              quote?.snapshot(time.now()) ?? disabledStatus('tradingview-quote'),
+              yahoo?.snapshot(time.now()) ?? disabledStatus('yahoo-dividends'),
+            ],
+            time.now(),
+          );
+        };
+        const sourcesContext = {
+          quote,
+          yahoo,
+          normalizeQuote: normalizeQuoteDouble,
+          normalizeYahoo: normalizeYahooDouble,
+          onStatementError: (error: unknown) => statementErrors.push(error),
+        };
+        const pass = (overrides: Partial<FinancialsRefreshContext> = {}) =>
+          runPass({ now: time.now, beat: publish, sources: sourcesContext, ...overrides });
+        return { time, quote, yahoo, publish, pass, sourcesContext };
+      };
+      /** Nothing requested, every stored document fresh, no quote or Yahoo state at all. */
+      const resetSources = async (): Promise<void> => {
+        await clearRequests();
+        await db.query('delete from public.financials_source_failures');
+        await db.query('truncate public.financials_source_status');
+        await db.query(
+          `delete from public.financials_documents
+            where source in ('tradingview-quote', 'yahoo-dividends')`,
+        );
+        await db.query('update public.financials_documents set checked_at = now()');
+        await writeFinancialsHeartbeat(db, 'idle');
+        statementErrors.length = 0;
+      };
+      const failureRow = async (source: string, symbol: string): Promise<Row | undefined> =>
+        (
+          await db.query(
+            `select attempts, last_error,
+                    round(extract(epoch from (next_attempt_at - now())) / 60)::int as retry_minutes
+               from public.financials_source_failures where source = $1 and symbol = $2`,
+            [source, symbol],
+          )
+        ).rows[0] as Row | undefined;
+      const sourceStatusRow = async (source: string): Promise<Row | undefined> =>
+        (
+          await db.query(
+            `select state, reason, failures,
+                    round(extract(epoch from (paused_until - now())) / 60)::int as paused_minutes
+               from public.financials_source_status where source = $1`,
+            [source],
+          )
+        ).rows[0] as Row | undefined;
+      const sourceDocument = async (source: string, symbol: string): Promise<Row | undefined> =>
+        (
+          await db.query(
+            `select status, content_hash, fetched_at, checked_at, document
+               from public.financials_documents where source = $1 and entity_key = $2`,
+            [source, symbol],
+          )
+        ).rows[0] as Row | undefined;
+      const dbNowMs = async (): Promise<number> =>
+        Number(
+          (await db.query('select extract(epoch from now()) * 1000 as now_ms')).rows[0].now_ms,
+        );
+      const AAPL_PAYOUTS = ['2026-05-11', '2026-08-10'];
+
+      await t.test(
+        'T-R1: a pass writes the scan, quote and SEC documents and completes',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAPL', { exDates: AAPL_PAYOUTS });
+          await sources.publish();
+          for (const symbol of ['AAPL', 'AAOI', 'BRK.B']) {
+            const { body } = await getFinancials(symbol);
+            assert.equal(body.sections.quote, 'pending', symbol);
+            assert.equal(body.refreshing, true, symbol);
+          }
+          const secBefore = await documentRow('sec-statements', APPLE_CIK);
+          const historyBefore = await documentRow('tradingview', 'AAPL');
+          const { claims, summary } = await sources.pass();
+          assert.deepEqual(
+            claims.map((claim) => claim.symbol),
+            ['AAPL', 'AAOI', 'BRK.B'],
+          );
+          assert.deepEqual(summary, {
+            completed: 3,
+            failed: 0,
+            postponed: 0,
+            tradingviewRequests: 1,
+            tradingviewPause: null,
+            firstError: null,
+            quoteSessions: 1,
+            quoteSymbols: 3,
+            yahooRequests: 0,
+            sourceFailures: 0,
+            firstSourceError: null,
+          });
+          assert.deepEqual(
+            sources.quote?.state.sessions.map((session) => session.tickers),
+            [['NASDAQ:AAPL', 'NASDAQ:AAOI', 'NYSE:BRK.B']],
+          );
+          assert.ok(
+            ((await documentRow('sec-statements', APPLE_CIK))?.checked_at as Date) >
+              (secBefore?.checked_at as Date),
+          );
+          assert.ok(
+            ((await documentRow('tradingview', 'AAPL'))?.checked_at as Date) >
+              (historyBefore?.checked_at as Date),
+          );
+          for (const symbol of ['AAPL', 'AAOI', 'BRK.B']) {
+            assert.equal((await sourceDocument('tradingview-quote', symbol))?.status, 'ready');
+            const row = await symbolRow(symbol);
+            assert.equal(row.requested_at, null, symbol);
+            assert.equal(row.attempts, 0, symbol);
+          }
+          assert.equal(statementErrors.length, 0);
+
+          const apple = (await getFinancials('AAPL')).body;
+          assert.deepEqual(apple.sections, {
+            statements: 'ready',
+            tradingview: 'ready',
+            prices: 'ready',
+            quote: 'ready',
+            // AAPL's payouts reach the scan's latest ex-date: Yahoo is not asked and not sent.
+            yahooDividends: 'unavailable',
+          });
+          assert.equal(apple.refreshing, false);
+          assert.equal(apple.quote.ticker, 'NASDAQ:AAPL');
+          assert.deepEqual(
+            apple.quote.dividends.map((payout: { exDate: string }) => payout.exDate),
+            AAPL_PAYOUTS,
+          );
+          assert.equal(apple.yahooDividends, null);
+        },
+      );
+
+      await t.test(
+        'T-R18: a prewarm claim refreshes the scan document without a socket; the first view fetches the quote',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          await sources.publish();
+          await db.query(
+            "update public.financials_symbols set requested_at = now(), priority = 3 where symbol = 'AAOI'",
+          );
+          const prewarm = await sources.pass();
+          assert.deepEqual(
+            prewarm.claims.map((claim) => [claim.symbol, claim.priority]),
+            [['AAOI', 3]],
+          );
+          assert.equal(prewarm.summary.completed, 1);
+          assert.equal(prewarm.summary.quoteSessions, 0);
+          assert.equal(prewarm.summary.yahooRequests, 0);
+          assert.deepEqual(sources.quote?.state.sessions, []);
+          assert.equal(await sourceDocument('tradingview-quote', 'AAOI'), undefined);
+
+          const { body } = await getFinancials('AAOI');
+          assert.equal(body.sections.quote, 'pending');
+          assert.equal(body.refreshing, true);
+          const viewed = await sources.pass();
+          assert.deepEqual(
+            viewed.claims.map((claim) => [claim.symbol, claim.priority]),
+            [['AAOI', 0]],
+          );
+          assert.equal(viewed.summary.quoteSessions, 1);
+          assert.equal((await sourceDocument('tradingview-quote', 'AAOI'))?.status, 'ready');
+        },
+      );
+
+      await t.test(
+        'T-R2: a refused socket pauses the quote source and leaves the claim alone',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          if (sources.quote) sources.quote.state.behaviour = 'refused';
+          await sources.publish();
+          await getFinancials('AAOI');
+          const { summary } = await sources.pass();
+          assert.deepEqual(
+            {
+              completed: summary.completed,
+              failed: summary.failed,
+              postponed: summary.postponed,
+              quoteSessions: summary.quoteSessions,
+              sourceFailures: summary.sourceFailures,
+              tradingviewPause: summary.tradingviewPause,
+            },
+            {
+              completed: 1,
+              failed: 0,
+              postponed: 0,
+              quoteSessions: 1,
+              sourceFailures: 0,
+              tradingviewPause: null,
+            },
+          );
+          const row = await symbolRow('AAOI');
+          assert.equal(row.attempts, 0);
+          assert.equal(row.last_error, null);
+          assert.equal(row.requested_at, null);
+          // The step's own beat published the pause before the pass ended.
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'paused',
+            reason: 'refused',
+            failures: 1,
+            paused_minutes: 30,
+          });
+          assert.equal(await failureRow('tradingview-quote', 'AAOI'), undefined, 'nobody charged');
+          const { body } = await getFinancials('AAOI');
+          assert.equal(body.sections.quote, 'unavailable');
+          assert.equal(body.refreshing, false);
+          assert.equal((await symbolRow('AAOI')).requested_at, null, 'the view raised nothing');
+        },
+      );
+
+      await t.test('T-R3: views during a refused pause cost one scan request in all', async () => {
+        await resetSources();
+        const sources = createSources();
+        if (sources.quote) sources.quote.state.behaviour = 'refused';
+        await sources.publish();
+        tradingView.requests.length = 0;
+        for (let pass = 1; pass <= 5; pass += 1) {
+          await getFinancials('AAOI');
+          await sources.pass();
+        }
+        assert.equal(tradingView.requests.length, 1);
+        assert.equal(sources.quote?.state.sessions.length, 1);
+        assert.equal(sources.quote?.state.failures, 1, 'the circuit was not reopened');
+        const row = await symbolRow('AAOI');
+        assert.equal(row.attempts, 0);
+        assert.equal(row.requested_at, null);
+      });
+
+      await t.test(
+        'T-R4: a normalizer failure backs the symbol off and never touches the claim',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAOI', {
+            throws: 'Dividend arrays for NASDAQ:AAOI have 3, 3, 2, 3 and 3 entries.',
+          });
+          await sources.publish();
+          await getFinancials('AAOI');
+          const { summary } = await sources.pass();
+          assert.equal(summary.completed, 1);
+          assert.equal(summary.sourceFailures, 1);
+          assert.match(String(summary.firstSourceError), /^quote: Dividend arrays/);
+          assert.deepEqual(await failureRow('tradingview-quote', 'AAOI'), {
+            attempts: 1,
+            last_error: 'quote: Dividend arrays for NASDAQ:AAOI have 3, 3, 2, 3 and 3 entries.',
+            retry_minutes: 30,
+          });
+          const row = await symbolRow('AAOI');
+          assert.equal(row.attempts, 0);
+          assert.equal(row.last_error, null);
+          const { body } = await getFinancials('AAOI');
+          assert.deepEqual(
+            [body.sections.statements, body.sections.tradingview, body.sections.quote],
+            ['ready', 'ready', 'failed'],
+          );
+          assert.equal(body.refreshing, false);
+          assert.equal((await symbolRow('AAOI')).requested_at, null, 'no raise while it backs off');
+        },
+      );
+
+      await t.test(
+        'T-R5: a session that lost the fields everywhere pauses 6 hours and writes nothing',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAPL', { exDates: AAPL_PAYOUTS });
+          await sources.publish();
+          for (const symbol of ['AAPL', 'AAOI', 'BRK.B']) await getFinancials(symbol);
+          await sources.pass();
+          await db.query(
+            `update public.financials_documents set checked_at = now() - interval '25 hours'
+              where source = 'tradingview-quote'`,
+          );
+          const before = await Promise.all(
+            ['AAPL', 'AAOI', 'BRK.B'].map((symbol) => sourceDocument('tradingview-quote', symbol)),
+          );
+          // TradingView stops honouring the field list: no earnings, no dividends, for everyone.
+          for (const ticker of ['NASDAQ:AAPL', 'NASDAQ:AAOI', 'NYSE:BRK.B']) {
+            sources.quote?.state.content.set(ticker, {
+              groups: { earnings: 'absent', dividends: 'absent' },
+            });
+          }
+          sources.time.nowMs += QUOTE_SPACING_MS;
+          for (const symbol of ['AAPL', 'AAOI', 'BRK.B']) {
+            assert.equal((await getFinancials(symbol)).body.refreshing, true, symbol);
+          }
+          const { summary } = await sources.pass();
+          assert.equal(summary.quoteSessions, 1);
+          assert.equal(summary.sourceFailures, 0, 'nobody is charged');
+          assert.equal(sources.quote?.state.reason, 'protocol');
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'paused',
+            reason: 'protocol',
+            failures: 0,
+            paused_minutes: 360,
+          });
+          const after = await Promise.all(
+            ['AAPL', 'AAOI', 'BRK.B'].map((symbol) => sourceDocument('tradingview-quote', symbol)),
+          );
+          assert.deepEqual(after, before, 'the ready documents are untouched');
+          const failures = await db.query('select 1 from public.financials_source_failures');
+          assert.equal(failures.rowCount, 0);
+          // The stale documents are still served, and asked for again only after the pause.
+          const { body } = await getFinancials('AAOI');
+          assert.equal(body.sections.quote, 'ready');
+          assert.equal(body.refreshing, false);
+        },
+      );
+
+      await t.test(
+        'T-R6: with the quote switched off, a payer gets Yahoo once and then rests',
+        async () => {
+          await resetSources();
+          const sources = createSources({ quote: false });
+          await sources.publish();
+          const first = (await getFinancials('AAPL')).body;
+          assert.equal(first.sections.quote, 'unavailable');
+          assert.equal(first.sections.yahooDividends, 'pending');
+          assert.equal(first.refreshing, true);
+          const { summary } = await sources.pass();
+          assert.equal(summary.yahooRequests, 1);
+          assert.equal(summary.quoteSessions, 0);
+          assert.deepEqual(
+            sources.yahoo?.state.requests.map((request) => request.symbol),
+            ['AAPL'],
+          );
+          assert.equal((await documentRow('yahoo-dividends', 'AAPL'))?.as_of, '2026-08-10');
+          const second = (await getFinancials('AAPL')).body;
+          assert.equal(second.sections.yahooDividends, 'ready');
+          assert.deepEqual(second.yahooDividends.payouts, [{ exDate: '2026-08-10', amount: 0.27 }]);
+          assert.equal(second.refreshing, false);
+          assert.equal((await symbolRow('AAPL')).requested_at, null);
+          assert.equal((await sourceStatusRow('tradingview-quote'))?.state, 'disabled');
+        },
+      );
+
+      await t.test(
+        'T-R7: on earnings day the pass refreshes the quote; a release in the future does not',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAPL', { exDates: AAPL_PAYOUTS });
+          await sources.publish();
+          await getFinancials('AAPL');
+          await sources.pass();
+          const apple = tradingViewRows['NASDAQ:AAPL'];
+          const fixtureRelease = apple.earnings_release_date;
+          const releasedAtS = Math.floor((await dbNowMs()) / 1_000) - 3_600;
+          try {
+            // AAPL reported an hour ago: the scan knows, the quote was confirmed two hours ago.
+            apple.earnings_release_date = releasedAtS;
+            await db.query(
+              `update public.financials_documents
+                  set document = jsonb_set(jsonb_set(document, '{earningsReleaseNextDate}', $1::jsonb),
+                                           '{earningsReleaseDate}', $1::jsonb)
+                where source = 'tradingview' and entity_key = 'AAPL'`,
+              [JSON.stringify(releasedAtS * 1_000)],
+            );
+            await db.query(
+              `update public.financials_documents set checked_at = now() - interval '2 hours'
+                where source = 'tradingview-quote' and entity_key = 'AAPL'`,
+            );
+            await db.query(
+              `update public.financials_symbols set tradingview_checked_at = now() - interval '2 hours'
+                where symbol = 'AAPL'`,
+            );
+            assert.equal(await enqueueEarningsRefresh(db), 1);
+            assert.equal((await symbolRow('AAPL')).priority, 1);
+            const { body } = await getFinancials('AAPL');
+            assert.equal(body.sections.quote, 'ready');
+            assert.equal(body.refreshing, true);
+            assert.equal((await symbolRow('AAPL')).priority, 0, 'the view lowered it');
+            sources.time.nowMs += QUOTE_SPACING_MS;
+            const { summary } = await sources.pass();
+            assert.equal(summary.quoteSessions, 1, 'reported since its last check');
+            const after = (await getFinancials('AAPL')).body;
+            assert.equal(after.tradingview.earningsReleaseDate, releasedAtS * 1_000);
+            assert.equal(after.refreshing, false);
+
+            // A release dated tomorrow never makes the quote due.
+            const tomorrowMs = (await dbNowMs()) + 24 * HOUR_MS;
+            await db.query(
+              `update public.financials_documents
+                  set document = jsonb_set(document, '{earningsReleaseDate}', $1::jsonb)
+                where source = 'tradingview' and entity_key = 'AAPL'`,
+              [JSON.stringify(tomorrowMs)],
+            );
+            await db.query(
+              `update public.financials_documents set checked_at = now() - interval '2 hours'
+                where source = 'tradingview-quote' and entity_key = 'AAPL'`,
+            );
+            const future = (await getFinancials('AAPL')).body;
+            assert.equal(future.refreshing, false);
+            assert.equal((await symbolRow('AAPL')).requested_at, null);
+          } finally {
+            apple.earnings_release_date = fixtureRelease;
+          }
+          // The fixture's scan document again, for what follows.
+          await requestRefresh('AAPL', 'NASDAQ');
+          sources.time.nowMs += QUOTE_SPACING_MS;
+          await sources.pass();
+        },
+      );
+
+      await t.test(
+        'T-R8: a stop mid-session records nothing and hands the claim back',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          const stopped = new AbortController();
+          if (sources.quote) {
+            sources.quote.state.behaviour = 'hang';
+            sources.quote.state.onHang = () =>
+              stopped.abort(new Error('Financials worker is stopped.'));
+          }
+          await sources.publish();
+          await getFinancials('AAOI');
+          const { summary } = await sources.pass({ signal: stopped.signal });
+          assert.deepEqual(
+            { completed: summary.completed, failed: summary.failed, postponed: summary.postponed },
+            { completed: 0, failed: 0, postponed: 1 },
+          );
+          const row = await symbolRow('AAOI');
+          assert.equal(row.attempts, 0);
+          assert.equal(row.locked_until, null);
+          assert.ok(row.requested_at instanceof Date);
+          assert.ok(Number(row.retry_in_seconds) <= 0, 'claimable again at once');
+          assert.equal(await sourceDocument('tradingview-quote', 'AAOI'), undefined);
+          assert.equal(await failureRow('tradingview-quote', 'AAOI'), undefined);
+          assert.equal(sources.quote?.state.failures, 0);
+          await clearRequests();
+        },
+      );
+
+      await t.test(
+        'T-R9: a pass that crosses into the quiet window opens no socket; the quote waits',
+        async () => {
+          await resetSources();
+          // 07:54:58 in Jerusalem (UTC+3): the scan request carries the pass past 07:55.
+          const sources = createSources({ startMs: Date.UTC(2026, 9, 9, 4, 54, 58) });
+          await sources.publish();
+          await getFinancials('AAOI');
+          const scanAcrossTheWindow = async (tickers: string[]) => {
+            sources.time.nowMs += 5_000;
+            return tradingView.fetchHistory(tickers);
+          };
+          const { summary } = await sources.pass({ fetchHistory: scanAcrossTheWindow });
+          assert.equal(summary.quoteSessions, 0);
+          assert.equal(summary.completed, 0, 'SEC postponed itself to the window end');
+          assert.equal(summary.postponed, 1);
+          assert.equal((await symbolRow('AAOI')).attempts, 0);
+          assert.equal(await sourceDocument('tradingview-quote', 'AAOI'), undefined);
+          // After the window the quote is still due, and the next pass fetches it.
+          sources.time.nowMs = Date.UTC(2026, 9, 9, 5, 50, 1);
+          await passTime('1 hour');
+          await sources.publish();
+          const after = await sources.pass();
+          assert.equal(after.summary.completed, 1);
+          assert.equal(after.summary.quoteSessions, 1);
+          assert.equal((await sourceDocument('tradingview-quote', 'AAOI'))?.status, 'ready');
+        },
+      );
+
+      await t.test(
+        'T-R10: a poison ticker backs off alone and never reopens the shared circuit',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          if (sources.quote) sources.quote.state.behaviour = 'timeout';
+          await sources.publish();
+          await getFinancials('AAOI');
+          await sources.pass();
+          assert.deepEqual(await failureRow('tradingview-quote', 'AAOI'), {
+            attempts: 1,
+            last_error: 'quote: TradingView quote timeout',
+            retry_minutes: 30,
+          });
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'paused',
+            reason: 'timeout',
+            failures: 1,
+            paused_minutes: 5,
+          });
+          // The circuit ends; the ticker still backs off: views raise nothing, no socket opens.
+          sources.time.nowMs += 6 * MINUTE_MS;
+          await sources.publish();
+          assert.equal((await sourceStatusRow('tradingview-quote'))?.state, 'enabled');
+          for (let view = 1; view <= 3; view += 1) {
+            const { body } = await getFinancials('AAOI');
+            assert.equal(body.sections.quote, 'failed');
+            assert.equal(body.refreshing, false);
+            assert.equal((await symbolRow('AAOI')).requested_at, null);
+            await sources.pass();
+          }
+          assert.equal(sources.quote?.state.sessions.length, 1);
+          assert.equal(sources.quote?.state.failures, 1, 'no escalation past the first pause');
+
+          // A Yahoo symbol answering 5xx every time: the same.
+          await resetSources();
+          const yahooOnly = createSources({ quote: false });
+          yahooOnly.yahoo?.state.behaviour.set('AAPL', 'server-error');
+          await yahooOnly.publish();
+          assert.equal((await getFinancials('AAPL')).body.sections.yahooDividends, 'pending');
+          await yahooOnly.pass();
+          assert.deepEqual(await failureRow('yahoo-dividends', 'AAPL'), {
+            attempts: 1,
+            last_error: 'yahoo: Yahoo returned HTTP 502.',
+            retry_minutes: 30,
+          });
+          assert.deepEqual(await sourceStatusRow('yahoo-dividends'), {
+            state: 'paused',
+            reason: 'server-error',
+            failures: 1,
+            paused_minutes: 5,
+          });
+          yahooOnly.time.nowMs += 6 * MINUTE_MS;
+          await yahooOnly.publish();
+          for (let view = 1; view <= 3; view += 1) {
+            const { body } = await getFinancials('AAPL');
+            assert.equal(body.sections.yahooDividends, 'failed');
+            assert.equal((await symbolRow('AAPL')).requested_at, null);
+            await yahooOnly.pass();
+          }
+          assert.equal(yahooOnly.yahoo?.state.requests.length, 1);
+          assert.equal(yahooOnly.yahoo?.state.failures, 1);
+        },
+      );
+
+      await t.test(
+        'T-R11: a paused quote whose payouts are current sends nobody to Yahoo',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAPL', { exDates: AAPL_PAYOUTS });
+          await sources.publish();
+          await getFinancials('AAPL');
+          await sources.pass();
+          sources.quote?.reportProtocolFailure('a pause from another pass');
+          await sources.publish();
+          const { body } = await getFinancials('AAPL');
+          assert.equal(body.sections.quote, 'ready');
+          assert.equal(body.sections.yahooDividends, 'unavailable');
+          assert.equal(body.yahooDividends, null);
+          assert.equal(body.refreshing, false);
+          await requestRefresh('AAPL', 'NASDAQ');
+          const { summary } = await sources.pass();
+          assert.equal(summary.yahooRequests, 0);
+        },
+      );
+
+      await t.test(
+        'T-R12: a healthy socket one ex-date behind the scan still keeps Yahoo out',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAPL', {
+            exDates: ['2026-05-11', '2026-08-09'],
+          });
+          await sources.publish();
+          await getFinancials('AAPL');
+          await sources.pass();
+          const { body } = await getFinancials('AAPL');
+          assert.equal(body.sections.yahooDividends, 'unavailable');
+          assert.equal(body.yahooDividends, null);
+          await requestRefresh('AAPL', 'NASDAQ');
+          const { summary } = await sources.pass();
+          assert.equal(summary.yahooRequests, 0);
+          assert.deepEqual(sources.yahoo?.state.requests, []);
+        },
+      );
+
+      await t.test(
+        'T-R13: a frozen payout table is covered by Yahoo until the quote serves again',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAPL', {
+            exDates: ['2026-02-09', '2026-05-11'],
+          });
+          await sources.publish();
+          await getFinancials('AAPL');
+          await sources.pass();
+          // Paused for hours, while the scan names a distribution the quote has not seen.
+          sources.quote?.reportProtocolFailure('paused for hours');
+          await sources.publish();
+          const frozen = (await getFinancials('AAPL')).body;
+          assert.equal(frozen.sections.yahooDividends, 'pending');
+          assert.equal(frozen.refreshing, true);
+          const { summary } = await sources.pass();
+          assert.equal(summary.yahooRequests, 1);
+          const covered = (await getFinancials('AAPL')).body;
+          assert.equal(covered.sections.quote, 'ready');
+          assert.equal(covered.sections.yahooDividends, 'ready');
+          assert.equal(covered.yahooDividends.source, 'yahoo-dividends');
+
+          // Recovery: the pause ends and a served pass brings the payouts up to date.
+          sources.time.nowMs += 6 * HOUR_MS + MINUTE_MS;
+          sources.quote?.state.content.set('NASDAQ:AAPL', { exDates: AAPL_PAYOUTS });
+          await sources.publish();
+          await db.query(
+            `update public.financials_documents set checked_at = now() - interval '25 hours'
+              where source = 'tradingview-quote' and entity_key = 'AAPL'`,
+          );
+          assert.equal((await getFinancials('AAPL')).body.refreshing, true);
+          const served = await sources.pass();
+          assert.equal(served.summary.quoteSessions, 1);
+          assert.equal(served.summary.yahooRequests, 0);
+          const recovered = (await getFinancials('AAPL')).body;
+          assert.equal(recovered.sections.yahooDividends, 'unavailable');
+          assert.equal(recovered.yahooDividends, null);
+        },
+      );
+
+      await t.test('T-R14: a depositary receipt never falls back to Yahoo', async () => {
+        await resetSources();
+        const sources = createSources({ quote: false });
+        await sources.publish();
+        const { body } = await getFinancials('TSM');
+        assert.equal(body.sections.quote, 'unavailable');
+        assert.equal(body.sections.yahooDividends, 'unavailable');
+        assert.equal(body.refreshing, false);
+        await requestRefresh('TSM', 'NYSE');
+        const { summary } = await sources.pass();
+        assert.equal(summary.yahooRequests, 0);
+      });
+
+      await t.test(
+        'T-R15: a spent hour publishes `budget` from the step and clears without escalating',
+        async () => {
+          await resetSources();
+          await db.query('truncate public.financials_runs');
+          // 59 sessions in the last hour, as a new leader reads them from the runs.
+          await db.query(
+            `insert into public.financials_runs (started_at, status, quote_sessions, quote_symbols)
+             select now() - make_interval(secs => 50 * 60 - i * 30), 'succeeded', 1, 1
+               from generate_series(1, 59) as i`,
+          );
+          const sources = createSources();
+          sources.quote?.restore(
+            null,
+            await selectSourceRunCounts(db, sources.time.now()),
+            sources.time.now(),
+          );
+          await sources.publish();
+          assert.equal((await sourceStatusRow('tradingview-quote'))?.state, 'enabled');
+          const noSec = { sec: sec.createClient(undefined) };
+          // The 60th session.
+          await getFinancials('AAOI');
+          assert.equal((await sources.pass(noSec)).summary.quoteSessions, 1);
+          // A view in that instant still raises; the 61st step finds the hour spent and
+          // publishes `paused` before returning.
+          assert.equal((await getFinancials('BRK.B')).body.sections.quote, 'pending');
+          sources.time.nowMs += QUOTE_SPACING_MS;
+          const { summary } = await sources.pass(noSec);
+          assert.equal(summary.quoteSessions, 0);
+          assert.equal(summary.completed, 1);
+          const paused = await sourceStatusRow('tradingview-quote');
+          assert.equal(paused?.state, 'paused');
+          assert.equal(paused?.reason, 'budget');
+          assert.equal(paused?.failures, 0, 'a budget pause never escalates');
+          assert.ok(Number(paused?.paused_minutes) >= 9 && Number(paused?.paused_minutes) <= 11);
+          const quiet = (await getFinancials('BRK.B')).body;
+          assert.equal(quiet.sections.quote, 'unavailable');
+          assert.equal((await symbolRow('BRK.B')).requested_at, null);
+
+          // A restart keeps the count: the 60th run is on record, and a new client is spent too.
+          await db.query(
+            `insert into public.financials_runs (status, quote_sessions, quote_symbols)
+             values ('succeeded', 1, 1)`,
+          );
+          const restarted = createQuoteClientDouble(sources.time);
+          const nowMs = sources.time.now();
+          restarted.restore(
+            (await selectFinancialsSourceStatus(db, nowMs)).find(
+              (status) => status.source === 'tradingview-quote',
+            ) ?? null,
+            await selectSourceRunCounts(db, nowMs),
+            nowMs,
+          );
+          assert.equal(restarted.isAvailable(nowMs), false);
+
+          // Once the oldest session leaves the hour, the gate opens with no escalation.
+          sources.time.nowMs += 11 * MINUTE_MS;
+          await sources.publish();
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'enabled',
+            reason: null,
+            failures: 0,
+            paused_minutes: null,
+          });
+          assert.equal((await getFinancials('BRK.B')).body.sections.quote, 'pending');
+          assert.equal((await sources.pass(noSec)).summary.quoteSessions, 1);
+          assert.equal((await sourceDocument('tradingview-quote', 'BRK.B'))?.status, 'ready');
+          await db.query('truncate public.financials_runs');
+        },
+      );
+
+      await t.test(
+        'T-R16: spacing is a wait; views during it share the next socket (worker loop)',
+        async () => {
+          await resetSources();
+          await db.query('truncate public.financials_runs');
+          const time = createSourceClock(NOON_MS);
+          const quote = createQuoteClientDouble(time);
+          const scans: Array<{ atMs: number; tickers: string[] }> = [];
+          const secRequests: Array<{ atMs: number; url: string }> = [];
+          const views: Array<{ atMs: number; symbol: string }> = [];
+          const view = async (symbol: string): Promise<void> => {
+            views.push({ atMs: time.now(), symbol });
+            assert.equal((await getFinancials(symbol)).body.sections.quote, 'pending', symbol);
+          };
+          const worker = new FinancialsWorker(
+            db,
+            { batchSize: 10, idlePollMs: 15_000, prewarmCount: 0, tradingviewTimeoutMs: 5_000 },
+            {
+              sec: new SecEdgarClient({
+                userAgent: CONTACT_USER_AGENT,
+                spacingMs: 0,
+                timeoutMs: 5_000,
+                fetch: (async (input: string | URL | Request) => {
+                  secRequests.push({ atMs: time.now(), url: String(input) });
+                  return sec.fetch(input);
+                }) as typeof fetch,
+                now: time.now,
+                warn: () => {},
+              }),
+              fetchHistory: (tickers) => {
+                scans.push({ atMs: time.now(), tickers: [...tickers] });
+                return tradingView.fetchHistory(tickers);
+              },
+              now: time.now,
+              wait: time.wait,
+              quoteClient: quote,
+              normalizeQuote: normalizeQuoteDouble,
+              normalizeYahoo: normalizeYahooDouble,
+            },
+          );
+          // The status rows a running worker has published, then A at 0 s, B 5 s later, and C
+          // and D during B's wait for its socket slot.
+          await writeFinancialsSourceStatus(
+            db,
+            [quote.snapshot(time.now()), disabledStatus('yahoo-dividends')],
+            time.now(),
+          );
+          await view('AAOI');
+          time.at(NOON_MS + 5_000, () => view('BRK.B'));
+          time.at(NOON_MS + 10_000, () => view('AAPL'));
+          time.at(NOON_MS + 15_000, () => view('DAL'));
+          worker.start();
+          try {
+            const deadline = Date.now() + 20_000;
+            while (quote.state.sessions.length < 3) {
+              if (Date.now() > deadline) assert.fail('the worker never opened the third socket');
+              await new Promise((resolve) => setTimeout(resolve, 5));
+            }
+            while ((await sourceDocument('tradingview-quote', 'DAL')) === undefined) {
+              if (Date.now() > deadline) assert.fail('the third pass never stored');
+              await new Promise((resolve) => setTimeout(resolve, 5));
+            }
+          } finally {
+            await worker.stop();
+          }
+          const seconds = (atMs: number) => (atMs - NOON_MS) / 1_000;
+          assert.deepEqual(
+            scans.slice(0, 3).map((scan) => [seconds(scan.atMs), scan.tickers]),
+            [
+              [0, ['NASDAQ:AAOI']],
+              [5, ['NYSE:BRK.B']],
+              [35, ['NASDAQ:AAPL', 'NYSE:DAL']],
+            ],
+          );
+          assert.deepEqual(
+            quote.state.sessions
+              .slice(0, 3)
+              .map((session) => [seconds(session.atMs), session.tickers]),
+            [
+              [0, ['NASDAQ:AAOI']],
+              // B's pass waited 25 s for the slot instead of skipping.
+              [30, ['NYSE:BRK.B']],
+              // C and D, viewed during that wait, were claimed together and shared one socket.
+              [60, ['NASDAQ:AAPL', 'NYSE:DAL']],
+            ],
+          );
+          // SEC for the third batch starts once its socket is done, 25 s after its claim.
+          const appleSec = secRequests.find((request) => request.url.includes(APPLE_CIK));
+          assert.equal(seconds(appleSec?.atMs ?? Number.NaN), 60);
+          assert.deepEqual(
+            views.map((entry) => [seconds(entry.atMs), entry.symbol]),
+            [
+              [0, 'AAOI'],
+              [5, 'BRK.B'],
+              [10, 'AAPL'],
+              [15, 'DAL'],
+            ],
+          );
+          // Never re-raised: B was served by its own pass.
+          assert.equal((await symbolRow('BRK.B')).requested_at, null);
+          assert.equal((await getFinancials('BRK.B')).body.sections.quote, 'ready');
+          // One socket per pass on the run rows, with the tickers it asked.
+          const runs = await db.query(
+            `select quote_sessions, quote_symbols from public.financials_runs
+              where quote_sessions > 0 order by started_at limit 3`,
+          );
+          assert.deepEqual(runs.rows, [
+            { quote_sessions: 1, quote_symbols: 1 },
+            { quote_sessions: 1, quote_symbols: 1 },
+            { quote_sessions: 1, quote_symbols: 2 },
+          ]);
+          await clearRequests();
+        },
+      );
+
+      await t.test(
+        'T-R17: the viewed-stale quote trigger raises exactly the symbols isQuoteDue names',
+        async () => {
+          await resetSources();
+          const quoteStates = [
+            'none',
+            'ready',
+            'ready-stale',
+            'empty',
+            'empty-stale',
+            'ready-other-schema',
+            'ready-old-revision',
+            'ready-reported-since',
+            'ready-release-future',
+          ] as const;
+          const failureStates = ['none', 'backing-off', 'expired'] as const;
+          const symbols: string[] = [];
+          const nowMs = await dbNowMs();
+          let index = 0;
+          for (const quoteState of quoteStates) {
+            for (const failureState of failureStates) {
+              for (const viewKind of ['company', 'fund'] as const) {
+                index += 1;
+                const symbol = `P${String(index).padStart(3, '0')}`;
+                symbols.push(symbol);
+                await db.query(
+                  `insert into public.symbol_directory
+                     (symbol, name, exchange, instrument_type, instrument_typespecs, source_version)
+                   values ($1, $1, 'NYSE', $2, $3, 'test')`,
+                  [
+                    symbol,
+                    viewKind === 'fund' ? 'fund' : 'stock',
+                    viewKind === 'fund' ? ['etf'] : ['common'],
+                  ],
+                );
+                await db.query(
+                  `insert into public.financials_symbols (symbol, exchange, view_kind, last_viewed_at)
+                   values ($1, 'NYSE', $2, now())`,
+                  [symbol, viewKind],
+                );
+                const release =
+                  quoteState === 'ready-reported-since'
+                    ? nowMs - HOUR_MS
+                    : quoteState === 'ready-release-future'
+                      ? nowMs + 24 * HOUR_MS
+                      : Date.UTC(2026, 6, 30);
+                await db.query(
+                  `insert into public.financials_documents
+                     (entity_kind, entity_key, source, schema_version, status, content_hash, document)
+                   values ('symbol', $1, 'tradingview', $2, 'ready', repeat('a', 64), $3::jsonb)`,
+                  [
+                    symbol,
+                    FINANCIALS_SCHEMA_VERSION,
+                    JSON.stringify({ earningsReleaseDate: release }),
+                  ],
+                );
+                if (quoteState !== 'none') {
+                  const empty = quoteState.startsWith('empty');
+                  const document = empty
+                    ? null
+                    : {
+                        ...buildQuoteDocument(
+                          `NYSE:${symbol}`,
+                          {
+                            earnings: 'ok',
+                            reportDates: 'none',
+                            forward: 'none',
+                            dividends: 'none',
+                          },
+                          [],
+                        ),
+                        contentRevision: quoteState === 'ready-old-revision' ? 0 : 1,
+                      };
+                  await db.query(
+                    `insert into public.financials_documents
+                       (entity_kind, entity_key, source, schema_version, status, content_hash,
+                        document, checked_at)
+                     values ('symbol', $1, 'tradingview-quote', $2, $3, $4, $5::jsonb,
+                             now() - make_interval(secs => $6::double precision))`,
+                    [
+                      symbol,
+                      quoteState === 'ready-other-schema'
+                        ? FINANCIALS_SCHEMA_VERSION - 1
+                        : FINANCIALS_SCHEMA_VERSION,
+                      empty ? 'empty' : 'ready',
+                      empty ? null : 'b'.repeat(64),
+                      document === null ? null : JSON.stringify(document),
+                      quoteState.endsWith('stale')
+                        ? 25 * 3_600
+                        : quoteState.startsWith('ready-re')
+                          ? 2 * 3_600
+                          : 60,
+                    ],
+                  );
+                }
+                if (failureState !== 'none') {
+                  await db.query(
+                    `insert into public.financials_source_failures
+                       (symbol, source, attempts, next_attempt_at, last_error)
+                     values ($1, 'tradingview-quote', 1,
+                             now() + case when $2 then interval '20 minutes' else interval '-1 minute' end,
+                             'quote: x')`,
+                    [symbol, failureState === 'backing-off'],
+                  );
+                }
+              }
+            }
+          }
+          const states = await readSourceRefreshStates(db, symbols, {
+            quote: FINANCIALS_DOCUMENT_STALE_MS,
+            yahoo: FINANCIALS_DOCUMENT_STALE_MS,
+          });
+          const expected: string[] = [];
+          for (const symbol of symbols) {
+            const listing = await selectFinancialsListing(db, symbol);
+            const stored = states.get(symbol);
+            assert.ok(stored, symbol);
+            const due = isQuoteDue(buildSourceRefreshState(listing, stored), {
+              open: true,
+              contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
+            });
+            if (due) expected.push(symbol);
+          }
+          // Every other registered symbol already waits in the queue, so only the matrix counts.
+          await db.query(
+            `update public.financials_symbols set requested_at = now(), priority = 0
+              where not (symbol = any($1::text[]))`,
+            [symbols],
+          );
+          const raised = await enqueueFinancialsQuoteViewedRefresh(db, {
+            viewedWithinMs: 7 * 24 * HOUR_MS,
+            staleAfterMs: FINANCIALS_DOCUMENT_STALE_MS,
+          });
+          const requested = await db.query<{ symbol: string }>(
+            `select symbol from public.financials_symbols
+              where symbol = any($1::text[]) and requested_at is not null and priority = 2
+              order by symbol`,
+            [symbols],
+          );
+          assert.deepEqual(
+            requested.rows.map((row) => row.symbol),
+            expected,
+          );
+          assert.equal(raised, expected.length);
+          // Every due row is a company not backing off; the matrix holds both answers.
+          assert.ok(
+            expected.length >= 10 && expected.length < symbols.length / 2,
+            `${expected.length}`,
+          );
+          await db.query(
+            'delete from public.financials_documents where entity_key = any($1::text[])',
+            [symbols],
+          );
+          await db.query('delete from public.financials_symbols where symbol = any($1::text[])', [
+            symbols,
+          ]);
+          await db.query('delete from public.symbol_directory where symbol = any($1::text[])', [
+            symbols,
+          ]);
+          await clearRequests();
+        },
+      );
+
+      // -------------------------------------------------------------------------------------
+      // The passes whose outcome S1's real clients decide, run with them: the quote client over
+      // a socket replaying the captured session, the Yahoo client over a stubbed fetch, both on
+      // the sources' clock, and the real normalizers.
+      // -------------------------------------------------------------------------------------
+
+      const createRealSources = (options: { quote?: boolean; startMs?: number } = {}) => {
+        const time = createSourceClock(options.startMs ?? NOON_MS);
+        const sleep = async (ms: number, signal?: AbortSignal): Promise<void> => {
+          signal?.throwIfAborted();
+          await time.wait(ms);
+        };
+        const socket = createCapturedQuoteSockets(time.now);
+        const yahooRequests: string[] = [];
+        /** Each Yahoo spelling's answer; any other is a 404. */
+        const yahooAnswers = new Map<string, () => Response>();
+        const quote = new TradingViewQuoteClient({
+          enabled: options.quote !== false,
+          socketFactory: socket.factory,
+          now: time.now,
+          sleep,
+          warn: () => {},
+          error: () => {},
+          connectTimeoutMs: 40,
+          answerTimeoutMs: 40,
+        });
+        const yahoo = new YahooDividendsClient({
+          enabled: true,
+          fetch: (async (input: string | URL | Request) => {
+            yahooRequests.push(String(input));
+            const spelling = decodeURIComponent(new URL(String(input)).pathname.split('/').at(-1)!);
+            return yahooAnswers.get(spelling)?.() ?? new Response('', { status: 404 });
+          }) as typeof fetch,
+          now: time.now,
+          sleep,
+          warn: () => {},
+        });
+        const beats: number[] = [];
+        /** The worker's heartbeat: both clients' status rows, on the sources' clock. */
+        const publish = async (): Promise<void> => {
+          beats.push(time.now());
+          await writeFinancialsHeartbeat(db, 'working');
+          await writeFinancialsSourceStatus(
+            db,
+            [quote.snapshot(time.now()), yahoo.snapshot(time.now())],
+            time.now(),
+          );
+        };
+        const sourcesContext = {
+          quote,
+          yahoo,
+          normalizeQuote: normalizeTradingViewQuote,
+          normalizeYahoo: normalizeYahooDividends,
+          onStatementError: (error: unknown) => statementErrors.push(error),
+        };
+        const pass = (overrides: Partial<FinancialsRefreshContext> = {}) =>
+          runPass({ now: time.now, beat: publish, sources: sourcesContext, ...overrides });
+        return {
+          time,
+          quote,
+          yahoo,
+          socket: socket.state,
+          yahooRequests,
+          yahooAnswers,
+          beats,
+          publish,
+          pass,
+        };
+      };
+      const secondsAfterNoon = (atMs: number): number => (atMs - NOON_MS) / 1_000;
+      const noSec = () => ({ sec: sec.createClient(undefined) });
+
+      await t.test(
+        'T-R1 with the real clients: the captured session fills the quote documents once',
+        async () => {
+          await resetSources();
+          const sources = createRealSources();
+          await sources.publish();
+          for (const symbol of ['AAPL', 'AAOI', 'BRK.B']) {
+            assert.equal((await getFinancials(symbol)).body.sections.quote, 'pending', symbol);
+          }
+          const { claims, summary } = await sources.pass();
+          assert.deepEqual(
+            claims.map((claim) => claim.symbol),
+            ['AAPL', 'AAOI', 'BRK.B'],
+          );
+          assert.deepEqual(
+            {
+              completed: summary.completed,
+              quoteSessions: summary.quoteSessions,
+              quoteSymbols: summary.quoteSymbols,
+              yahooRequests: summary.yahooRequests,
+              sourceFailures: summary.sourceFailures,
+            },
+            {
+              completed: 3,
+              quoteSessions: 1,
+              quoteSymbols: 3,
+              yahooRequests: 0,
+              sourceFailures: 0,
+            },
+          );
+          assert.deepEqual(
+            sources.socket.sockets.map((socket) => ({
+              headers: socket.headers,
+              asked: socket.asked,
+            })),
+            [
+              {
+                headers: { Origin: 'https://www.tradingview.com' },
+                asked: ['NASDAQ:AAPL', 'NASDAQ:AAOI', 'NYSE:BRK.B'],
+              },
+            ],
+          );
+          const apple = (await getFinancials('AAPL')).body;
+          assert.equal(apple.sections.quote, 'ready');
+          // The serving quote covers AAPL's payouts: Yahoo is neither asked nor spliced.
+          assert.equal(apple.sections.yahooDividends, 'unavailable');
+          assert.equal(apple.refreshing, false);
+          assert.equal(apple.quote.ticker, 'NASDAQ:AAPL');
+          assert.deepEqual(apple.quote.groups, {
+            earnings: 'ok',
+            reportDates: 'ok',
+            forward: 'ok',
+            dividends: 'ok',
+          });
+          assert.equal(apple.quote.forward.ntm['book-value-per-share'], 37.210823);
+          assert.equal(apple.quote.dividends.at(-1).exDate, '2026-08-10');
+          assert.deepEqual(sources.yahooRequests, []);
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'enabled',
+            reason: null,
+            failures: 0,
+            paused_minutes: null,
+          });
+
+          // A day later another session (another id) answers the same: only checked_at moves.
+          const before = await sourceDocument('tradingview-quote', 'AAPL');
+          await db.query(
+            `update public.financials_documents set checked_at = now() - interval '25 hours'
+              where source = 'tradingview-quote' and entity_key = 'AAPL'`,
+          );
+          assert.equal((await getFinancials('AAPL')).body.refreshing, true);
+          assert.equal((await sources.pass()).summary.quoteSessions, 1);
+          const after = await sourceDocument('tradingview-quote', 'AAPL');
+          assert.equal(after?.content_hash, before?.content_hash);
+          assert.deepEqual(after?.fetched_at, before?.fetched_at);
+          assert.ok((after?.checked_at as Date) > (before?.checked_at as Date));
+          assert.equal(sources.socket.sockets.length, 2);
+          assert.equal(statementErrors.length, 0);
+        },
+      );
+
+      await t.test(
+        'T-R2 and T-R3 with the real clients: a refused handshake pauses the source, views cost nothing',
+        async () => {
+          await resetSources();
+          const sources = createRealSources();
+          sources.socket.mode = 'refuse';
+          await sources.publish();
+          tradingView.requests.length = 0;
+          await getFinancials('AAOI');
+          const { summary } = await sources.pass();
+          assert.deepEqual(
+            {
+              completed: summary.completed,
+              failed: summary.failed,
+              postponed: summary.postponed,
+              quoteSessions: summary.quoteSessions,
+              sourceFailures: summary.sourceFailures,
+              tradingviewPause: summary.tradingviewPause,
+            },
+            {
+              completed: 1,
+              failed: 0,
+              postponed: 0,
+              quoteSessions: 1,
+              sourceFailures: 0,
+              tradingviewPause: null,
+            },
+          );
+          const row = await symbolRow('AAOI');
+          assert.equal(row.attempts, 0);
+          assert.equal(row.last_error, null);
+          assert.equal(row.requested_at, null);
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'paused',
+            reason: 'refused',
+            failures: 1,
+            paused_minutes: 30,
+          });
+          assert.equal(await failureRow('tradingview-quote', 'AAOI'), undefined, 'nobody charged');
+          for (let view = 1; view <= 4; view += 1) {
+            const { body } = await getFinancials('AAOI');
+            assert.equal(body.sections.quote, 'unavailable');
+            assert.equal(body.refreshing, false);
+            await sources.pass();
+          }
+          assert.equal(tradingView.requests.length, 1, 'one scan request in all');
+          assert.equal(sources.socket.sockets.length, 1);
+          // The next refusal, once the pause is over, doubles it.
+          sources.time.nowMs += 31 * MINUTE_MS;
+          await sources.publish();
+          assert.equal((await getFinancials('AAOI')).body.sections.quote, 'pending');
+          await sources.pass();
+          assert.equal(sources.socket.sockets.length, 2);
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'paused',
+            reason: 'refused',
+            failures: 2,
+            paused_minutes: 60,
+          });
+        },
+      );
+
+      await t.test(
+        'T-R8 with the real client: a stop mid-session closes the socket and hands the claim back',
+        async () => {
+          await resetSources();
+          const sources = createRealSources();
+          const stopped = new AbortController();
+          sources.socket.mode = 'mute';
+          sources.socket.onAdd = () => stopped.abort(new Error('Financials worker is stopped.'));
+          await sources.publish();
+          await getFinancials('AAOI');
+          const { summary } = await sources.pass({ signal: stopped.signal });
+          assert.deepEqual(
+            { completed: summary.completed, failed: summary.failed, postponed: summary.postponed },
+            { completed: 0, failed: 0, postponed: 1 },
+          );
+          // The socket had opened, so it is on the budget; nothing else is recorded.
+          assert.equal(summary.quoteSessions, 1);
+          const row = await symbolRow('AAOI');
+          assert.equal(row.attempts, 0);
+          assert.equal(row.locked_until, null);
+          assert.ok(Number(row.retry_in_seconds) <= 0, 'claimable again at once');
+          assert.equal(await sourceDocument('tradingview-quote', 'AAOI'), undefined);
+          assert.equal(await failureRow('tradingview-quote', 'AAOI'), undefined);
+          const snapshot = sources.quote.snapshot(sources.time.now());
+          assert.equal(snapshot.state, 'enabled');
+          assert.equal(snapshot.failures, 0);
+          await clearRequests();
+        },
+      );
+
+      await t.test(
+        'T-R10 with the real clients: an unanswered ticker backs off alone; so does a Yahoo 5xx',
+        async () => {
+          await resetSources();
+          const sources = createRealSources();
+          // Alone in its session nothing settles: the session times out and charges it.
+          sources.socket.mode = 'mute';
+          await sources.publish();
+          await getFinancials('AAOI');
+          await sources.pass();
+          assert.deepEqual(await failureRow('tradingview-quote', 'AAOI'), {
+            attempts: 1,
+            last_error: 'quote: TradingView quote session failed (timeout): no answer within 40 ms',
+            retry_minutes: 30,
+          });
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'paused',
+            reason: 'timeout',
+            failures: 1,
+            paused_minutes: 5,
+          });
+          // After the circuit, views of it raise nothing and open nothing.
+          sources.socket.mode = 'answer';
+          sources.time.nowMs += 6 * MINUTE_MS;
+          await sources.publish();
+          for (let view = 1; view <= 3; view += 1) {
+            const { body } = await getFinancials('AAOI');
+            assert.equal(body.sections.quote, 'failed');
+            assert.equal(body.refreshing, false);
+            assert.equal((await symbolRow('AAOI')).requested_at, null);
+            await sources.pass();
+          }
+          assert.equal(sources.socket.sockets.length, 1);
+          // Beside an answered ticker, an unanswered one (DAL is not in the capture) is its own
+          // failure: no circuit, and the escalation count starts over.
+          await getFinancials('AAPL');
+          await getFinancials('DAL');
+          await sources.pass();
+          assert.deepEqual(sources.socket.sockets[1]?.asked, ['NASDAQ:AAPL', 'NYSE:DAL']);
+          assert.equal((await sourceDocument('tradingview-quote', 'AAPL'))?.status, 'ready');
+          assert.deepEqual(await failureRow('tradingview-quote', 'DAL'), {
+            attempts: 1,
+            last_error: 'quote: no answer within 15 s',
+            retry_minutes: 30,
+          });
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'enabled',
+            reason: null,
+            failures: 0,
+            paused_minutes: null,
+          });
+
+          // A Yahoo symbol answering 502 every time: charged, one 5-minute circuit, then it rests.
+          await resetSources();
+          const yahooOnly = createRealSources({ quote: false });
+          yahooOnly.yahooAnswers.set('AAPL', () => new Response('', { status: 502 }));
+          await yahooOnly.publish();
+          assert.equal((await getFinancials('AAPL')).body.sections.yahooDividends, 'pending');
+          await yahooOnly.pass();
+          assert.deepEqual(await failureRow('yahoo-dividends', 'AAPL'), {
+            attempts: 1,
+            last_error: 'yahoo: Yahoo returned HTTP 502.',
+            retry_minutes: 30,
+          });
+          assert.deepEqual(await sourceStatusRow('yahoo-dividends'), {
+            state: 'paused',
+            reason: 'server-error',
+            failures: 1,
+            paused_minutes: 5,
+          });
+          yahooOnly.time.nowMs += 6 * MINUTE_MS;
+          await yahooOnly.publish();
+          for (let view = 1; view <= 3; view += 1) {
+            const { body } = await getFinancials('AAPL');
+            assert.equal(body.sections.yahooDividends, 'failed');
+            assert.equal((await symbolRow('AAPL')).requested_at, null);
+            await yahooOnly.pass();
+          }
+          assert.equal(yahooOnly.yahooRequests.length, 1);
+          assert.equal(yahooOnly.yahoo.snapshot(yahooOnly.time.now()).failures, 1);
+        },
+      );
+
+      await t.test(
+        'T-R6 with the real clients: with the quote off, AAPL gets its captured Yahoo events once',
+        async () => {
+          await resetSources();
+          const sources = createRealSources({ quote: false });
+          sources.yahooAnswers.set(
+            'AAPL',
+            () =>
+              new Response(JSON.stringify(yahooAppleBody), {
+                headers: { 'content-type': 'application/json' },
+              }),
+          );
+          await sources.publish();
+          const first = (await getFinancials('AAPL')).body;
+          assert.equal(first.sections.quote, 'unavailable');
+          assert.equal(first.sections.yahooDividends, 'pending');
+          const { summary } = await sources.pass();
+          assert.equal(summary.yahooRequests, 1);
+          assert.equal(summary.quoteSessions, 0);
+          const url = new URL(sources.yahooRequests[0]);
+          assert.equal(`${url.origin}${url.pathname}`, `${YAHOO_CHART_BASE}/AAPL`);
+          assert.equal(url.searchParams.get('period1'), String(Date.UTC(2018, 0, 1) / 1_000));
+          assert.equal((await documentRow('yahoo-dividends', 'AAPL'))?.as_of, '2026-08-10');
+          const second = (await getFinancials('AAPL')).body;
+          assert.equal(second.sections.yahooDividends, 'ready');
+          assert.equal(second.refreshing, false);
+          assert.equal(second.yahooDividends.yahooSymbol, 'AAPL');
+          assert.equal(second.yahooDividends.payouts.length, 35);
+          assert.deepEqual(second.yahooDividends.payouts.at(-1), {
+            exDate: '2026-08-10',
+            amount: 0.27,
+          });
+          assert.equal((await symbolRow('AAPL')).requested_at, null);
+          assert.equal((await sourceStatusRow('tradingview-quote'))?.state, 'disabled');
+        },
+      );
+
+      await t.test(
+        'T-R15 with the real client: a seeded hour and the symbol edge both publish `budget`',
+        async () => {
+          await resetSources();
+          await db.query('truncate public.financials_runs');
+          // 59 sessions in the last hour, as a new leader reads them from the runs.
+          await db.query(
+            `insert into public.financials_runs (started_at, status, quote_sessions, quote_symbols)
+             select now() - make_interval(secs => 50 * 60 - i * 30), 'succeeded', 1, 1
+               from generate_series(1, 59) as i`,
+          );
+          const sources = createRealSources();
+          sources.quote.restore(
+            null,
+            await selectSourceRunCounts(db, sources.time.now()),
+            sources.time.now(),
+          );
+          await sources.publish();
+          assert.equal((await sourceStatusRow('tradingview-quote'))?.state, 'enabled');
+          // The 60th session spends the hour, and no beat follows it.
+          await getFinancials('AAOI');
+          assert.equal((await sources.pass(noSec())).summary.quoteSessions, 1);
+          assert.equal((await getFinancials('BRK.B')).body.sections.quote, 'pending');
+          // The next step finds the gate shut and publishes `paused` before it returns.
+          const { summary } = await sources.pass(noSec());
+          assert.equal(summary.quoteSessions, 0);
+          assert.equal(summary.completed, 1);
+          const paused = await sourceStatusRow('tradingview-quote');
+          assert.equal(paused?.state, 'paused');
+          assert.equal(paused?.reason, 'budget');
+          assert.equal(paused?.failures, 0, 'a budget pause never escalates');
+          assert.ok(Number(paused?.paused_minutes) >= 10 && Number(paused?.paused_minutes) <= 11);
+          assert.equal((await getFinancials('BRK.B')).body.sections.quote, 'unavailable');
+          assert.equal((await symbolRow('BRK.B')).requested_at, null);
+          // A restart keeps the count: the 60th run is on record, and a new client is spent too.
+          await db.query(
+            `insert into public.financials_runs (status, quote_sessions, quote_symbols)
+             values ('succeeded', 1, 1)`,
+          );
+          const nowMs = sources.time.now();
+          const restarted = new TradingViewQuoteClient({
+            enabled: true,
+            socketFactory: () => assert.fail('a spent client opened a socket'),
+            now: sources.time.now,
+            warn: () => {},
+          });
+          restarted.restore(
+            (await selectFinancialsSourceStatus(db, nowMs)).find(
+              (status) => status.source === 'tradingview-quote',
+            ) ?? null,
+            await selectSourceRunCounts(db, nowMs),
+            nowMs,
+          );
+          assert.equal(restarted.isAvailable(nowMs), false);
+          assert.equal(restarted.snapshot(nowMs).reason, 'budget');
+
+          // The symbol edge: 598 of 600 asked. The gate reads open, the session for three more
+          // tickers is refused, and the step publishes the pause.
+          await resetSources();
+          await db.query('truncate public.financials_runs');
+          const edge = createRealSources();
+          edge.quote.restore(
+            null,
+            [
+              {
+                startedAtMs: edge.time.now() - 10 * MINUTE_MS,
+                quoteSessions: 1,
+                quoteSymbols: 598,
+                yahooRequests: 0,
+              },
+            ],
+            edge.time.now(),
+          );
+          assert.equal(edge.quote.isAvailable(edge.time.now()), true);
+          await edge.publish();
+          for (const symbol of ['AAPL', 'AAOI', 'BRK.B']) {
+            assert.equal((await getFinancials(symbol)).body.sections.quote, 'pending', symbol);
+          }
+          const refused = (await edge.pass(noSec())).summary;
+          assert.equal(refused.completed, 3);
+          assert.equal(refused.quoteSessions, 0);
+          assert.equal(refused.sourceFailures, 0);
+          assert.equal(edge.socket.sockets.length, 0);
+          assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
+            state: 'paused',
+            reason: 'budget',
+            failures: 0,
+            paused_minutes: 50,
+          });
+          for (const symbol of ['AAPL', 'AAOI', 'BRK.B']) {
+            assert.equal(await failureRow('tradingview-quote', symbol), undefined, symbol);
+            const { body } = await getFinancials(symbol);
+            assert.equal(body.sections.quote, 'unavailable', symbol);
+            assert.equal(body.refreshing, false, symbol);
+          }
+          await clearRequests();
+        },
+      );
+
+      await t.test(
+        'T-R16 with the real client: the next socket waits out the spacing, a beat on each side',
+        async () => {
+          await resetSources();
+          const sources = createRealSources();
+          await sources.publish();
+          await getFinancials('AAOI');
+          await sources.pass();
+          sources.time.nowMs += 5_000;
+          await getFinancials('BRK.B');
+          sources.beats.length = 0;
+          await sources.pass(noSec());
+          assert.deepEqual(
+            sources.socket.sockets.map((socket) => [secondsAfterNoon(socket.atMs), socket.asked]),
+            [
+              [0, ['NASDAQ:AAOI']],
+              [30, ['NYSE:BRK.B']],
+            ],
+          );
+          // No skip and no silent stretch: a beat before the 25 s wait and one after it.
+          assert.deepEqual(sources.beats.map(secondsAfterNoon), [5, 30]);
+          assert.equal((await sourceDocument('tradingview-quote', 'BRK.B'))?.status, 'ready');
+          assert.equal((await symbolRow('BRK.B')).requested_at, null);
+        },
+      );
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

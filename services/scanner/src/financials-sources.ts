@@ -1,4 +1,31 @@
-import type { QuoteGroupStatus } from '../../../packages/scanner-core/src/financials/document.ts';
+import {
+  TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  type QuoteGroupStatus,
+  type TradingViewQuoteDocument,
+  type TradingViewQuoteGroup,
+  type YahooDividendsDocument,
+} from '../../../packages/scanner-core/src/financials/document.ts';
+import {
+  readTradingViewQuoteAsOf,
+  type NormalizedTradingViewQuote,
+  type TradingViewQuoteValues,
+} from '../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
+import type { NormalizeYahooDividendsOptions } from '../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
+import { TRADINGVIEW_QUOTE_GROUP_KEYS } from '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
+
+import type { DbQueryExecutor } from './db.ts';
+import {
+  confirmReadyFinancialsDocument,
+  writeFinancialsDocument,
+  type FinancialsListing,
+  type StoredFinancialsDocument,
+} from './financials-db.ts';
+import {
+  clearSourceFailures,
+  readSourceRefreshStates,
+  recordSourceFailures,
+} from './financials-sources-db.ts';
+import { isInQuietWindow } from './quiet-window.ts';
 
 /**
  * TradingView's quote websocket and Yahoo's dividend events inside the financials worker's pass,
@@ -136,7 +163,8 @@ export interface FinancialsQuoteClient {
    * chunks, so no stretch without a heartbeat outlasts the endpoint's 2-minute rule. Every ticker
    * asked has an answer in the map.
    * @throws QuoteUnavailableError when the session failed as a whole or the hour is spent.
-   * @throws `signal.reason` when the signal aborts: the socket closes at once and nothing counts.
+   * @throws `signal.reason` when the signal aborts: the socket closes at once. A socket already
+   *   opened still counts toward the hourly budget; no failure, pause or charge is recorded.
    */
   fetchQuotes(
     tickers: readonly string[],
@@ -290,8 +318,617 @@ export const isYahooDue = (s: SourceRefreshState, quote: SourceGate, yahoo: Sour
   (s.yahoo.status === null || s.yahoo.stale);
 
 // ---------------------------------------------------------------------------------------------
+// One symbol's state, as both sides build it
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What the rules read from one stored document: `selectFinancialsDocuments` fills it for the
+ * endpoint, `readSourceRefreshStates` for the worker. A field that does not apply to the
+ * document's source keeps its `null` or `false`.
+ */
+export type SourceDocumentFacts = Pick<
+  StoredFinancialsDocument,
+  | 'status'
+  | 'stale'
+  | 'contentRevision'
+  | 'quoteDividendsGroup'
+  | 'quoteNewestExDate'
+  | 'scanPaysDividends'
+  | 'scanHasQuarterlyEstimates'
+  | 'scanRecentExDateMs'
+  | 'scanLatestReleaseAtMs'
+> & { checkedAt: Date | null };
+
+/** One symbol's stored scan, quote and Yahoo documents and its backoff, on the database clock. */
+export interface StoredSourceDocuments {
+  nowMs: number;
+  scan: SourceDocumentFacts | null;
+  quote: SourceDocumentFacts | null;
+  yahoo: SourceDocumentFacts | null;
+  quoteBackingOff: boolean;
+  yahooBackingOff: boolean;
+  /** The worker's read only: a ready quote document's `groups`, for I7. */
+  quoteGroups?: Partial<Record<TradingViewQuoteGroup, QuoteGroupStatus>> | null;
+}
+
+/** The listing fields eligibility reads; `null` when the directory no longer lists the symbol. */
+export type SourceListing = Pick<FinancialsListing, 'viewKind' | 'instrumentType'> | null;
+
+/**
+ * The one construction of `SourceRefreshState`. The endpoint and the worker both build it here,
+ * so what a view asks for is what the pass fetches.
+ */
+export const buildSourceRefreshState = (
+  listing: SourceListing,
+  stored: StoredSourceDocuments,
+): SourceRefreshState => {
+  const company = listing?.viewKind === 'company';
+  const { quote, yahoo, scan } = stored;
+  return {
+    nowMs: stored.nowMs,
+    eligibleQuote: company,
+    eligibleYahoo: company && listing?.instrumentType !== 'dr',
+    quote: {
+      status: quote?.status ?? null,
+      stale: quote?.stale ?? false,
+      revision: quote?.contentRevision ?? 1,
+      checkedAtMs: quote?.checkedAt?.getTime() ?? null,
+      dividendsGroup: quote?.quoteDividendsGroup ?? null,
+      newestExDate: quote?.quoteNewestExDate ?? null,
+    },
+    yahoo: { status: yahoo?.status ?? null, stale: yahoo?.stale ?? false },
+    quoteBackingOff: stored.quoteBackingOff,
+    yahooBackingOff: stored.yahooBackingOff,
+    scan: {
+      ready: scan?.status === 'ready',
+      paysDividends: scan?.scanPaysDividends ?? false,
+      hasQuarterlyEstimates: scan?.scanHasQuarterlyEstimates ?? false,
+      recentExDateMs: scan?.scanRecentExDateMs ?? null,
+      latestReleaseAtMs: scan?.scanLatestReleaseAtMs ?? null,
+    },
+  };
+};
+
+// ---------------------------------------------------------------------------------------------
+// GET /financials sections (the first matching row wins)
+// ---------------------------------------------------------------------------------------------
+
+export type SourceSectionState = 'ready' | 'pending' | 'unavailable' | 'failed';
+
+/** A source's status row as the endpoint judges it. */
+export interface SourceStatusView {
+  /** The row exists and its `beat_at` is under 2 minutes old. */
+  live: boolean;
+  disabled: boolean;
+  /** `state = 'paused'` and `paused_until > now()`. */
+  paused: boolean;
+  /** The revision the worker writes. */
+  contentRevision: number;
+}
+
+/** No row, a row nobody beats any more, or migration 045 not applied. */
+export const SOURCE_STATUS_NOT_LIVE: SourceStatusView = {
+  live: false,
+  disabled: false,
+  paused: false,
+  contentRevision: 1,
+};
+
+/** The endpoint's gate: the row is live and neither disabled nor paused. */
+export const readEndpointGate = (view: SourceStatusView): SourceGate => ({
+  open: view.live && !view.disabled && !view.paused,
+  contentRevision: view.contentRevision,
+});
+
+export interface SourceSectionInputs {
+  /** Migration 045 is applied (the endpoint's probe). */
+  installed: boolean;
+  state: SourceRefreshState;
+  quote: SourceStatusView;
+  yahoo: SourceStatusView;
+  /** The worker's heartbeat reads `quiet-window`. */
+  quietWindow: boolean;
+  /** The claim backs off after failures (`attempts > 0`, `next_attempt_at > now`) or gave up. */
+  claimBlocked: boolean;
+}
+
+/** What a view adds to `needsRefresh`: either source is due by the worker's own rules. */
+export const isSourceRefreshDue = (inputs: SourceSectionInputs): boolean => {
+  if (!inputs.installed) return false;
+  const quoteGate = readEndpointGate(inputs.quote);
+  return (
+    isQuoteDue(inputs.state, quoteGate) ||
+    isYahooDue(inputs.state, quoteGate, readEndpointGate(inputs.yahoo))
+  );
+};
+
+/** `sections.quote`. `pending` comes only from `refreshing`. */
+export const readQuoteSection = (
+  inputs: SourceSectionInputs,
+  refreshing: boolean,
+): SourceSectionState => {
+  const { state, quote } = inputs;
+  if (!state.eligibleQuote) return 'unavailable';
+  if (state.quote.status === 'ready') return 'ready';
+  if (state.quote.status === 'empty') return 'unavailable';
+  if (!inputs.installed || !quote.live || quote.disabled || quote.paused) return 'unavailable';
+  if (state.quoteBackingOff) return 'failed';
+  // The request waits for the window end.
+  if (inputs.quietWindow) return 'unavailable';
+  if (inputs.claimBlocked) return 'failed';
+  return refreshing ? 'pending' : 'unavailable';
+};
+
+/**
+ * `sections.yahooDividends`: spliced only when the quote does not cover this payer's payouts, so
+ * the app never chooses between two payout sources. `pending` comes only from `refreshing`.
+ */
+export const readYahooDividendsSection = (
+  inputs: SourceSectionInputs,
+  refreshing: boolean,
+): SourceSectionState => {
+  const { state, yahoo } = inputs;
+  const quoteGate = readEndpointGate(inputs.quote);
+  if (!state.eligibleYahoo || !inputs.installed) return 'unavailable';
+  if (!isYahooRelevant(state, quoteGate)) return 'unavailable';
+  if (state.yahoo.status === 'ready') return 'ready';
+  if (state.yahoo.status === 'empty') return 'unavailable';
+  if (!yahoo.live || yahoo.disabled || yahoo.paused) return 'unavailable';
+  if (state.yahooBackingOff) return 'failed';
+  if (inputs.quietWindow) return 'unavailable';
+  if (inputs.claimBlocked) return 'failed';
+  return refreshing && isYahooDue(state, quoteGate, readEndpointGate(yahoo))
+    ? 'pending'
+    : 'unavailable';
+};
+
+// ---------------------------------------------------------------------------------------------
 // In-pass steps
 // ---------------------------------------------------------------------------------------------
 
-// S2 adds the steps here: `refreshQuoteDocuments` (with `judgeQuoteSession` and
-// `storeQuoteAnswer`) after the TradingView write, and `refreshYahooDividends` after SEC.
+/** Yahoo's freshness in the worker: under the endpoint's 24 h, since Yahoo is written after SEC. */
+export const YAHOO_WORKER_STALE_MS = 23 * 3_600_000;
+/** Yahoo symbols asked in one pass. */
+export const YAHOO_MAX_REQUESTS_PER_PASS = 10;
+
+/** `normalizeTradingViewQuote`, injected so tests can stand in for it. */
+export type NormalizeTradingViewQuote = (
+  ticker: string,
+  values: TradingViewQuoteValues,
+) => NormalizedTradingViewQuote;
+
+/** `normalizeYahooDividends`: `null` on a chart error or no payouts. */
+export type NormalizeYahooDividends = (
+  body: unknown,
+  options: NormalizeYahooDividendsOptions,
+) => YahooDividendsDocument | null;
+
+/** The two sources in a pass; the pass has none while migration 045 is missing. */
+export interface FinancialsSourcesContext {
+  /** `null` while `SCANNER_FINANCIALS_QUOTE_ENABLED=0`: its status row reads `disabled`. */
+  quote: FinancialsQuoteClient | null;
+  /** `null` while `SCANNER_FINANCIALS_YAHOO_ENABLED=0`. */
+  yahoo: FinancialsYahooClient | null;
+  normalizeQuote: NormalizeTradingViewQuote;
+  normalizeYahoo: NormalizeYahooDividends;
+  /** Every error a source statement threw: 42P01 or 42703 turns the sources off. */
+  onStatementError: (error: unknown) => void;
+}
+
+export interface SourceStepContext {
+  db: DbQueryExecutor;
+  signal: AbortSignal;
+  now: () => number;
+  /** The worker's heartbeat; it also publishes both status rows. */
+  beat: () => Promise<void>;
+  sources: FinancialsSourcesContext;
+  /** The quote document's freshness, `FINANCIALS_DOCUMENT_STALE_MS`. */
+  documentStaleMs: number;
+}
+
+/** One claimed symbol as the source steps see it. */
+export interface SourceWork {
+  symbol: string;
+  /** `EXCHANGE:SYMBOL`, as the scan request asked. */
+  ticker: string;
+  listing: SourceListing;
+}
+
+export interface QuoteStepSummary {
+  /** Sockets this step opened (`sessionsSent` before and after). */
+  sessions: number;
+  /** Tickers it asked (`symbolsSent` before and after). */
+  symbols: number;
+  /** Per-symbol failures written to `financials_source_failures`. */
+  failed: number;
+  firstError: string | null;
+}
+
+export interface YahooStepSummary {
+  /** Chart requests this step sent (`requestsSent` before and after). */
+  requests: number;
+  failed: number;
+  firstError: string | null;
+}
+
+/** A source step's per-symbol results: the symbols it answered and the failures it charges. */
+interface SourceOutcomes {
+  served: string[];
+  failures: Map<string, string>;
+}
+
+/** The worker's due gate: due-ness reads the switch only; pause and budget are checked after. */
+const WORKER_QUOTE_DUE_GATE: SourceGate = {
+  open: true,
+  contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
+};
+const WORKER_YAHOO_DUE_GATE: SourceGate = { open: true, contentRevision: 1 };
+
+const QUOTE_GROUPS = Object.keys(TRADINGVIEW_QUOTE_GROUP_KEYS) as TradingViewQuoteGroup[];
+const SILENT_ANSWER: QuoteSymbolAnswer = { kind: 'silent' };
+
+const readErrorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+const yieldToEventLoop = (): Promise<void> =>
+  new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+
+/** Steps never throw into the pass (I2): an error is logged and handed to the worker. */
+const reportStepError = (context: SourceStepContext, step: string, error: unknown): void => {
+  console.error(`[scanner] financials ${step} failed:`, error);
+  context.sources.onStatementError(error);
+};
+
+/** Clears the served symbols' backoff and charges the failures, each in its own statement. */
+const settleSourceOutcomes = async (
+  context: SourceStepContext,
+  source: GatedSource,
+  outcomes: SourceOutcomes,
+): Promise<{ failed: number; firstError: string | null }> => {
+  try {
+    await clearSourceFailures(context.db, source, outcomes.served);
+  } catch (error) {
+    reportStepError(context, `${source} backoff clear`, error);
+  }
+  try {
+    await recordSourceFailures(context.db, source, outcomes.failures);
+  } catch (error) {
+    reportStepError(context, `${source} failure write`, error);
+  }
+  return {
+    failed: outcomes.failures.size,
+    firstError: outcomes.failures.values().next().value ?? null,
+  };
+};
+
+/**
+ * The pass's first state read, after the scan write. A failed read is logged and leaves the quote
+ * step without states: nothing is fetched, and the claim settles on TradingView and SEC as usual.
+ */
+export const readSourceStates = async (
+  context: SourceStepContext,
+  works: readonly SourceWork[],
+): Promise<Map<string, StoredSourceDocuments> | null> => {
+  try {
+    return await readSourceRefreshStates(
+      context.db,
+      works.map((work) => work.symbol),
+      { quote: context.documentStaleMs, yahoo: YAHOO_WORKER_STALE_MS },
+    );
+  } catch (error) {
+    reportStepError(context, 'source state read', error);
+    return null;
+  }
+};
+
+export interface QuoteSessionEntry {
+  state: SourceRefreshState;
+  answer: QuoteSymbolAnswer;
+  /** The normalizer's groups for an `ok` answer it could read; `null` otherwise. */
+  groups: Record<TradingViewQuoteGroup, QuoteGroupStatus> | null;
+}
+
+/**
+ * The session canary: a field list TradingView stopped honouring looks like every symbol at once
+ * losing a group the scan document says it has. It reads only `ok` answers, except the last rule.
+ * @returns the verdict, or `null` when the session looks sound.
+ */
+export const judgeQuoteSession = (entries: readonly QuoteSessionEntry[]): string | null => {
+  const answered = entries.flatMap((entry) =>
+    entry.answer.kind === 'ok' && entry.groups !== null ? [{ ...entry, groups: entry.groups }] : [],
+  );
+  const covered = answered.filter((entry) => entry.state.scan.hasQuarterlyEstimates);
+  if (covered.length >= 2 && covered.every((entry) => entry.groups.earnings !== 'ok')) {
+    return 'earnings fields absent';
+  }
+  const payers = answered.filter((entry) => entry.state.scan.paysDividends);
+  if (payers.length >= 2 && payers.every((entry) => entry.groups.dividends === 'absent')) {
+    return 'dividend fields absent';
+  }
+  if (entries.length >= 3 && entries.every((entry) => entry.answer.kind === 'error')) {
+    return 'every symbol refused';
+  }
+  return null;
+};
+
+/**
+ * Stores one ticker's answer. A degraded answer never replaces a ready document (I7): it is the
+ * symbol's failure and the stored document stays.
+ * @returns `null` when the symbol was served (written, or settled as empty), else its failure.
+ */
+export const storeQuoteAnswer = async (
+  db: DbQueryExecutor,
+  work: SourceWork,
+  answer: QuoteSymbolAnswer,
+  normalized: NormalizedTradingViewQuote | Error | undefined,
+  stored: StoredSourceDocuments,
+): Promise<string | null> => {
+  const storedReady = stored.quote?.status === 'ready';
+  const write = (document: TradingViewQuoteDocument | null) =>
+    writeFinancialsDocument(db, {
+      source: 'tradingview-quote',
+      entityKey: work.symbol,
+      document,
+      asOf: document === null ? null : readTradingViewQuoteAsOf(document),
+    });
+  try {
+    if (answer.kind === 'silent') return 'quote: no answer within 15 s';
+    if (answer.kind === 'error') {
+      if (answer.message !== 'no_such_symbol' || storedReady) return `quote: ${answer.message}`;
+      await write(null);
+      return null;
+    }
+    if (normalized instanceof Error) return `quote: ${normalized.message}`;
+    if (normalized === undefined) return 'quote: the answer was not normalized';
+    const { document, groups } = normalized;
+    if (document === null || !QUOTE_GROUPS.some((group) => groups[group] === 'ok')) {
+      if (storedReady) return 'quote: answer has no data';
+      await write(null);
+      return null;
+    }
+    const lost = storedReady
+      ? QUOTE_GROUPS.find(
+          (group) => stored.quoteGroups?.[group] === 'ok' && groups[group] === 'absent',
+        )
+      : undefined;
+    if (lost !== undefined) return `quote: ${lost} fields missing`;
+    await write(document);
+    return null;
+  } catch (error) {
+    return `quote: ${readErrorMessage(error)}`;
+  }
+};
+
+const runQuoteSession = async (
+  context: SourceStepContext,
+  client: FinancialsQuoteClient,
+  works: readonly SourceWork[],
+  states: ReadonlyMap<string, StoredSourceDocuments>,
+  options: { scanPaused: boolean },
+): Promise<SourceOutcomes> => {
+  const outcomes: SourceOutcomes = { served: [], failures: new Map() };
+  const due = works.flatMap((work) => {
+    const stored = states.get(work.symbol);
+    if (stored === undefined) return [];
+    const state = buildSourceRefreshState(work.listing, stored);
+    return isQuoteDue(state, WORKER_QUOTE_DUE_GATE) ? [{ work, stored, state }] : [];
+  });
+  if (due.length === 0 || context.signal.aborted) return outcomes;
+  // I6: TradingView's own outcome postpones these claims; nothing completes.
+  if (options.scanPaused) return outcomes;
+  // Only a pass that straddles the window start gets here: the quote stays due for after it.
+  if (isInQuietWindow(context.now())) return outcomes;
+  if (!client.isAvailable(context.now())) {
+    // Circuit or budget: the status row says `paused` before the next view reads it.
+    await context.beat();
+    return outcomes;
+  }
+
+  let answers: Map<string, QuoteSymbolAnswer>;
+  try {
+    answers = await client.fetchQuotes(
+      due.map(({ work }) => work.ticker),
+      context.signal,
+      context.beat,
+    );
+  } catch (error) {
+    if (context.signal.aborted) return outcomes;
+    if (!(error instanceof QuoteUnavailableError)) throw error;
+    // `timeout` and `closed` charge the unsettled tickers, so a poison ticker backs off alone.
+    const charged = new Set(error.chargedTickers);
+    for (const { work } of due) {
+      if (charged.has(work.ticker)) outcomes.failures.set(work.symbol, `quote: ${error.message}`);
+    }
+    await context.beat();
+    return outcomes;
+  }
+
+  const normalized = new Map<string, NormalizedTradingViewQuote | Error>();
+  for (const { work } of due) {
+    const answer = answers.get(work.ticker);
+    if (answer?.kind !== 'ok') continue;
+    try {
+      normalized.set(work.ticker, context.sources.normalizeQuote(work.ticker, answer.values));
+    } catch (error) {
+      normalized.set(work.ticker, error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+  const verdict = judgeQuoteSession(
+    due.map(({ work, state }) => {
+      const read = normalized.get(work.ticker);
+      return {
+        state,
+        answer: answers.get(work.ticker) ?? SILENT_ANSWER,
+        groups: read === undefined || read instanceof Error ? null : read.groups,
+      };
+    }),
+  );
+  if (verdict !== null) {
+    // Nothing is written and nobody is charged: the fields, not the symbols, are wrong.
+    client.reportProtocolFailure(`TradingView quote session: ${verdict}`);
+    await context.beat();
+    return outcomes;
+  }
+
+  for (const { work, stored } of due) {
+    if (context.signal.aborted) break;
+    const failure = await storeQuoteAnswer(
+      context.db,
+      work,
+      answers.get(work.ticker) ?? SILENT_ANSWER,
+      normalized.get(work.ticker),
+      stored,
+    );
+    if (failure === null) outcomes.served.push(work.symbol);
+    else outcomes.failures.set(work.symbol, failure);
+    await yieldToEventLoop();
+  }
+  return outcomes;
+};
+
+/**
+ * The quote step, after the scan write and before SEC: one socket for every due symbol of the
+ * batch. Its outcomes stay outside the claim (I1), and nothing it does escapes into the pass (I2).
+ * Spacing is never a reason to skip: `fetchQuotes` waits for its slot.
+ */
+export const refreshQuoteDocuments = async (
+  context: SourceStepContext,
+  works: readonly SourceWork[],
+  states: ReadonlyMap<string, StoredSourceDocuments> | null,
+  options: { scanPaused: boolean },
+): Promise<QuoteStepSummary> => {
+  const summary: QuoteStepSummary = { sessions: 0, symbols: 0, failed: 0, firstError: null };
+  const client = context.sources.quote;
+  if (client === null || !client.enabled || states === null) return summary;
+  const sessionsBefore = client.sessionsSent;
+  const symbolsBefore = client.symbolsSent;
+  try {
+    const outcomes = await runQuoteSession(context, client, works, states, options);
+    Object.assign(summary, await settleSourceOutcomes(context, 'tradingview-quote', outcomes));
+  } catch (error) {
+    reportStepError(context, 'quote step', error);
+  }
+  summary.sessions = client.sessionsSent - sessionsBefore;
+  summary.symbols = client.symbolsSent - symbolsBefore;
+  return summary;
+};
+
+/** Stores one Yahoo answer. Nothing never replaces a ready document: it is confirmed instead. */
+const storeYahooAnswer = async (
+  context: SourceStepContext,
+  work: SourceWork,
+  answer: YahooChartAnswer | null,
+): Promise<string | null> => {
+  try {
+    const document =
+      answer === null
+        ? null
+        : context.sources.normalizeYahoo(answer.body, {
+            yahooSymbol: answer.yahooSymbol,
+            todayMs: context.now(),
+          });
+    if (
+      document === null &&
+      (await confirmReadyFinancialsDocument(context.db, 'yahoo-dividends', work.symbol))
+    ) {
+      return null;
+    }
+    await writeFinancialsDocument(context.db, {
+      source: 'yahoo-dividends',
+      entityKey: work.symbol,
+      document,
+      asOf: document?.payouts.at(-1)?.exDate ?? null,
+    });
+    return null;
+  } catch (error) {
+    return `yahoo: ${readErrorMessage(error)}`;
+  }
+};
+
+const runYahooRequests = async (
+  context: SourceStepContext,
+  client: FinancialsYahooClient,
+  works: readonly SourceWork[],
+): Promise<SourceOutcomes> => {
+  const outcomes: SourceOutcomes = { served: [], failures: new Map() };
+  if (context.signal.aborted || isInQuietWindow(context.now())) return outcomes;
+  // Read again: the quote step may just have written the payouts that make Yahoo irrelevant.
+  const states = await readSourceRefreshStates(
+    context.db,
+    works.map((work) => work.symbol),
+    { quote: context.documentStaleMs, yahoo: YAHOO_WORKER_STALE_MS },
+  );
+  // A session that failed in this pass has closed the quote gate: the quote is not serving.
+  const quote = context.sources.quote;
+  const quoteGate: SourceGate = {
+    open: quote !== null && quote.enabled && quote.isAvailable(context.now()),
+    contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  };
+  const due = works
+    .filter((work) => {
+      const stored = states.get(work.symbol);
+      return (
+        stored !== undefined &&
+        isYahooDue(buildSourceRefreshState(work.listing, stored), quoteGate, WORKER_YAHOO_DUE_GATE)
+      );
+    })
+    .slice(0, YAHOO_MAX_REQUESTS_PER_PASS);
+  if (due.length === 0) return outcomes;
+  if (!client.isAvailable(context.now())) {
+    await context.beat();
+    return outcomes;
+  }
+  for (const work of due) {
+    if (context.signal.aborted || isInQuietWindow(context.now())) break;
+    await context.beat();
+    if (!client.isAvailable(context.now())) break;
+    let answer: YahooChartAnswer | null;
+    try {
+      answer = await client.fetchDividends(work.symbol, context.signal);
+    } catch (error) {
+      if (context.signal.aborted) break;
+      if (error instanceof YahooUnavailableError) {
+        // Not the symbol's: nobody is charged, and the row says `paused` before the next view.
+        await context.beat();
+        break;
+      }
+      outcomes.failures.set(work.symbol, `yahoo: ${readErrorMessage(error)}`);
+      // The request that opened the circuit is the symbol's; the row says `paused` at once.
+      if (!client.isAvailable(context.now())) {
+        await context.beat();
+        break;
+      }
+      continue;
+    }
+    const failure = await storeYahooAnswer(context, work, answer);
+    if (failure === null) outcomes.served.push(work.symbol);
+    else outcomes.failures.set(work.symbol, failure);
+    await yieldToEventLoop();
+  }
+  return outcomes;
+};
+
+/**
+ * The Yahoo step, after SEC so a slow Yahoo never delays Statements: payers the quote does not
+ * cover, at most `YAHOO_MAX_REQUESTS_PER_PASS`. Outside the claim, and wrapped whole, as the quote
+ * step is.
+ */
+export const refreshYahooDividends = async (
+  context: SourceStepContext,
+  works: readonly SourceWork[],
+): Promise<YahooStepSummary> => {
+  const summary: YahooStepSummary = { requests: 0, failed: 0, firstError: null };
+  const client = context.sources.yahoo;
+  if (client === null || !client.enabled) return summary;
+  const requestsBefore = client.requestsSent;
+  try {
+    const outcomes = await runYahooRequests(context, client, works);
+    Object.assign(summary, await settleSourceOutcomes(context, 'yahoo-dividends', outcomes));
+  } catch (error) {
+    reportStepError(context, 'Yahoo step', error);
+  }
+  summary.requests = client.requestsSent - requestsBefore;
+  return summary;
+};

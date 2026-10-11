@@ -42,6 +42,8 @@ const fixture = (rows: Array<Record<string, unknown>>) => {
     queueStatements: [] as string[],
     /** `null`: migration 044 not applied. An empty array: the worker never beat. */
     financialsHeartbeat: null as Array<Record<string, unknown>> | null,
+    /** `null`: migration 045 not applied. Rows as the status query computes them. */
+    financialsSources: null as Array<Record<string, unknown>> | null,
   };
   const db: ScannerAuditDb = {
     async query(sql, params = []) {
@@ -77,6 +79,15 @@ const fixture = (rows: Array<Record<string, unknown>>) => {
       }
       if (sql.includes('from public.financials_worker_heartbeat')) {
         return { rows: state.financialsHeartbeat ?? [] };
+      }
+      if (sql.includes("to_regclass('public.financials_source_status')")) {
+        return { rows: [{ present: state.financialsSources !== null }] };
+      }
+      if (sql.includes('from public.financials_source_status')) {
+        // The query leaves out switched-off sources.
+        return {
+          rows: (state.financialsSources ?? []).filter((row) => row.state !== 'disabled'),
+        };
       }
       throw new Error(`Unexpected query: ${sql}`);
     },
@@ -190,6 +201,84 @@ test('a financials heartbeat older than 10 minutes is an issue; no heartbeat is 
     repair: 'financials_worker_restart',
     count: 1,
   });
+});
+
+test('a degraded quote or Yahoo source is an issue; no table, no row or off is silent', async () => {
+  const { db, state } = fixture([snapshot('AAPL')]);
+  const sourceIssues = async () =>
+    (await auditScannerReadiness(db, { intervals: ['1d'] })).issues.filter(
+      (issue) => issue.kind === 'financials_source_degraded',
+    );
+  const healthy = {
+    source: 'tradingview-quote',
+    state: 'enabled',
+    reason: null,
+    paused_until: null,
+    last_success_at: '2026-10-11T09:00:00Z',
+    last_error: null,
+    protocol: false,
+    outage: false,
+    status_stale: false,
+  };
+  assert.deepEqual(await sourceIssues(), [], 'migration 045 not applied');
+  state.financialsSources = [];
+  assert.deepEqual(await sourceIssues(), [], 'no worker wrote a row yet');
+  state.financialsSources = [
+    { ...healthy, source: 'yahoo-dividends', state: 'disabled', outage: true },
+  ];
+  assert.deepEqual(await sourceIssues(), [], 'a switched-off source');
+  state.financialsHeartbeat = [{ beat_at: '2026-10-11T09:59:50Z', state: 'idle', age_ms: 10_000 }];
+  state.financialsSources = [healthy];
+  assert.deepEqual(await sourceIssues(), []);
+
+  // 1. TradingView changed its answer: at once.
+  state.financialsSources = [
+    {
+      ...healthy,
+      state: 'paused',
+      reason: 'protocol',
+      paused_until: '2026-10-11T16:00:00Z',
+      last_error: 'TradingView quote session: earnings fields absent',
+      protocol: true,
+    },
+  ];
+  const [protocol] = await sourceIssues();
+  assert.equal(protocol?.key, 'scanner:financials-source:tradingview-quote');
+  assert.equal(protocol?.venue, 'stocks');
+  assert.deepEqual(protocol?.details, {
+    source: 'tradingview-quote',
+    state: 'paused',
+    reason: 'protocol',
+    pausedUntil: '2026-10-11T16:00:00Z',
+    lastSuccessAt: '2026-10-11T09:00:00Z',
+    lastError: 'TradingView quote session: earnings fields absent',
+    repair: 'quote_protocol_review',
+    count: 1,
+  });
+
+  // 2. Failing with no success for a day.
+  state.financialsSources = [
+    {
+      ...healthy,
+      source: 'yahoo-dividends',
+      last_success_at: null,
+      last_error: 'HTTP 429',
+      outage: true,
+    },
+  ];
+  const [outage] = await sourceIssues();
+  assert.equal(outage?.key, 'scanner:financials-source:yahoo-dividends');
+  assert.equal(outage?.details.repair, 'source_outage_review');
+
+  // 3. A row nobody rewrites while the worker beats; silent while the worker is down too.
+  state.financialsSources = [{ ...healthy, status_stale: true }];
+  assert.equal((await sourceIssues())[0]?.details.repair, 'source_status_writer');
+  state.financialsHeartbeat = [
+    { beat_at: '2026-10-11T09:00:00Z', state: 'idle', age_ms: 3_600_000 },
+  ];
+  assert.deepEqual(await sourceIssues(), [], 'the worker-stale issue covers it');
+  state.financialsHeartbeat = [];
+  assert.deepEqual(await sourceIssues(), []);
 });
 
 test('known-empty candle series do not create an impossible snapshot repair loop', async () => {

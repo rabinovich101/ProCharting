@@ -4,6 +4,7 @@ import {
   FINANCIALS_SCHEMA_VERSION,
   type FinancialsDocument,
   type FinancialsSource,
+  type QuoteGroupStatus,
   type SecStatementsDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import { isFundListing } from '../../../packages/scanner-core/src/financials/identity.ts';
@@ -91,14 +92,14 @@ export const resolveFinancialsViewKind = (
 const REQUEST_STAMP = `to_char(s.requested_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /** A row accepts a demand unless it used up its attempts and the give-up window is still open. */
-const ACCEPTS_REQUEST = `(s.attempts < ${FINANCIALS_MAX_ATTEMPTS}
+export const ACCEPTS_REQUEST = `(s.attempts < ${FINANCIALS_MAX_ATTEMPTS}
   or s.next_attempt_at is null or s.next_attempt_at <= now())`;
 
 /**
  * Raises a request at `priority` on row `s` when it accepts one. A pending request keeps its
  * generation and takes the more urgent priority; a row past its give-up window starts over.
  */
-const raiseRequestAssignments = (priority: string, condition: string): string => `
+export const raiseRequestAssignments = (priority: string, condition: string): string => `
   requested_at = case when ${condition} then coalesce(s.requested_at, now()) else s.requested_at end,
   priority = case
     when not (${condition}) then s.priority
@@ -557,17 +558,62 @@ export interface StoredFinancialsDocument {
    * parsed here. `null` except for a ready SEC document.
    */
   periodEnds: string[] | null;
+  /** A ready quote document's `contentRevision` (absent reads as 1); `null` for any other. */
+  contentRevision: number | null;
+  /** A ready quote document's `groups.dividends`; `null` for any other. */
+  quoteDividendsGroup: QuoteGroupStatus | null;
+  /** A ready quote document's last payout `exDate` (`YYYY-MM-DD`); `null` for any other. */
+  quoteNewestExDate: string | null;
+  /** A ready scan document names a recent or upcoming dividend amount; `false` for any other. */
+  scanPaysDividends: boolean;
+  /** A ready scan document has quarterly estimates (`earnings`); `false` for any other. */
+  scanHasQuarterlyEstimates: boolean;
+  /** A ready scan document's `dividend_ex_date_recent` (epoch ms); `null` for any other. */
+  scanRecentExDateMs: number | null;
+  /** A ready scan document's `earningsReleaseDate` (epoch ms); `null` for any other. */
+  scanLatestReleaseAtMs: number | null;
 }
 
 export interface StoredFinancialsDocuments {
   secStatements: StoredFinancialsDocument | null;
   tradingview: StoredFinancialsDocument | null;
+  quote: StoredFinancialsDocument | null;
+  yahooDividends: StoredFinancialsDocument | null;
 }
 
 /**
- * Both documents for a symbol in one read; `cik` is null for a symbol with no SEC filer. A
- * document stored in another schema version reads as missing: the app would reject it, and a
- * missing document makes the view ask the worker for a rebuild.
+ * The jsonb expressions behind the due and relevance rules (`financials-sources.ts`). They read the
+ * unqualified `document` column of one `financials_documents` row: the quote fragments a
+ * `tradingview-quote` row, the scan fragments a `tradingview` row. The endpoint reads them here and
+ * the worker in `readSourceRefreshStates`, so both sides judge the same expressions.
+ */
+export const QUOTE_REVISION_SQL = `coalesce((document ->> 'contentRevision')::int, 1)`;
+export const QUOTE_DIVIDENDS_GROUP_SQL = `document -> 'groups' ->> 'dividends'`;
+export const QUOTE_NEWEST_EX_DATE_SQL = `document -> 'dividends' -> -1 ->> 'exDate'`;
+export const SCAN_PAYS_DIVIDENDS_SQL = `(
+  (document -> 'scalars' ->> 'dividend_amount_recent') is not null
+  or (document -> 'scalars' ->> 'dividend_amount_upcoming') is not null)`;
+/** Epoch ms, an 11:59Z stamp. */
+export const SCAN_RECENT_EX_DATE_MS_SQL = `(
+  document -> 'scalars' ->> 'dividend_ex_date_recent')::double precision`;
+/** Epoch ms. */
+export const SCAN_LATEST_RELEASE_MS_SQL = `(document ->> 'earningsReleaseDate')::double precision`;
+export const SCAN_HAS_QUARTERLY_ESTIMATES_SQL = `case
+  when jsonb_typeof(document -> 'earnings') = 'array'
+    then jsonb_array_length(document -> 'earnings') > 0
+  else false end`;
+
+const readNumber = (value: unknown): number | null =>
+  value === null || value === undefined ? null : Number(value);
+
+const readQuoteGroupStatus = (value: unknown): QuoteGroupStatus | null =>
+  value === 'ok' || value === 'none' || value === 'absent' ? value : null;
+
+/**
+ * Every document for a symbol in one read: SEC statements by CIK (null for a symbol with no SEC
+ * filer), and the scan, quote and Yahoo documents by symbol. A document stored in another schema
+ * version reads as missing: the app would reject it, and a missing document makes the view ask the
+ * worker for a rebuild. The statement names no table of migration 045, so it runs before 045.
  */
 export const selectFinancialsDocuments = async (
   db: DbQueryExecutor,
@@ -592,14 +638,35 @@ export const selectFinancialsDocuments = async (
                 from jsonb_array_elements(
                        coalesce(document -> 'periods' -> 'annual', '[]'::jsonb) ||
                        coalesce(document -> 'periods' -> 'quarterly', '[]'::jsonb)) as period
-            ) end as period_ends
+            ) end as period_ends,
+            case when source = 'tradingview-quote' and status = 'ready'
+              then ${QUOTE_REVISION_SQL} end as content_revision,
+            case when source = 'tradingview-quote' and status = 'ready'
+              then ${QUOTE_DIVIDENDS_GROUP_SQL} end as quote_dividends_group,
+            case when source = 'tradingview-quote' and status = 'ready'
+              then ${QUOTE_NEWEST_EX_DATE_SQL} end as quote_newest_ex_date,
+            coalesce(source = 'tradingview' and status = 'ready' and ${SCAN_PAYS_DIVIDENDS_SQL},
+                     false) as scan_pays_dividends,
+            coalesce(source = 'tradingview' and status = 'ready'
+                       and (${SCAN_HAS_QUARTERLY_ESTIMATES_SQL}), false)
+              as scan_has_quarterly_estimates,
+            case when source = 'tradingview' and status = 'ready'
+              then ${SCAN_RECENT_EX_DATE_MS_SQL} end as scan_recent_ex_date_ms,
+            case when source = 'tradingview' and status = 'ready'
+              then ${SCAN_LATEST_RELEASE_MS_SQL} end as scan_latest_release_ms
        from public.financials_documents
       where ((entity_kind = 'cik' and entity_key = $1 and source = 'sec-statements')
-          or (entity_kind = 'symbol' and entity_key = $2 and source = 'tradingview'))
+          or (entity_kind = 'symbol' and entity_key = $2
+              and source in ('tradingview', 'tradingview-quote', 'yahoo-dividends')))
         and schema_version = $4`,
     [keys.cik, keys.symbol, staleAfterMs / 1_000, FINANCIALS_SCHEMA_VERSION],
   );
-  const documents: StoredFinancialsDocuments = { secStatements: null, tradingview: null };
+  const documents: StoredFinancialsDocuments = {
+    secStatements: null,
+    tradingview: null,
+    quote: null,
+    yahooDividends: null,
+  };
   for (const row of result.rows as Array<Record<string, unknown>>) {
     const stored: StoredFinancialsDocument = {
       status: row.status === 'ready' ? 'ready' : 'empty',
@@ -610,9 +677,20 @@ export const selectFinancialsDocuments = async (
       stale: Boolean(row.stale),
       hasAnnualHistory: Boolean(row.has_annual_history),
       periodEnds: Array.isArray(row.period_ends) ? row.period_ends.map(String) : null,
+      contentRevision: readNumber(row.content_revision),
+      quoteDividendsGroup: readQuoteGroupStatus(row.quote_dividends_group),
+      quoteNewestExDate:
+        typeof row.quote_newest_ex_date === 'string' ? row.quote_newest_ex_date : null,
+      scanPaysDividends: row.scan_pays_dividends === true,
+      scanHasQuarterlyEstimates: row.scan_has_quarterly_estimates === true,
+      scanRecentExDateMs: readNumber(row.scan_recent_ex_date_ms),
+      scanLatestReleaseAtMs: readNumber(row.scan_latest_release_ms),
     };
+    // One branch per source: a row this read does not know is never filed under another source.
     if (row.source === 'sec-statements') documents.secStatements = stored;
-    else documents.tradingview = stored;
+    else if (row.source === 'tradingview') documents.tradingview = stored;
+    else if (row.source === 'tradingview-quote') documents.quote = stored;
+    else if (row.source === 'yahoo-dividends') documents.yahooDividends = stored;
   }
   return documents;
 };
@@ -920,7 +998,7 @@ export const deleteOldFinancialsRuns = async (
  * instrument with no financials view, is skipped by the worker's pass, so its documents never
  * become fresh: a trigger that raised it would raise it again every cycle.
  */
-const REFRESHABLE_LISTING = `s.view_kind <> 'none'
+export const REFRESHABLE_LISTING = `s.view_kind <> 'none'
   and exists (select 1 from public.symbol_directory as directory where directory.symbol = s.symbol)`;
 
 /**
