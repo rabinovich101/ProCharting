@@ -280,4 +280,9 @@ test('percent labels print at the decimals their rules need', () => {
   ]);
   assert.deepEqual(formatPercentTicks([12, 9, 6, 3, 0]), ['12%', '9%', '6%', '3%', '0%']);
   assert.deepEqual(formatPercentTicks([0, -0.6, -1.2]), ['0.0%', '−0.6%', '−1.2%']);
+  // At most two decimals, as TradingView counts them after `toFixed(2)`: a 0.075 step.
+  const fine = formatPercentTicks([0.3, 0.225, 0.15, 0.075, 0]);
+  assert.equal(fine.length, 5);
+  for (const label of fine) assert.match(label, /^\d+\.\d{2}%$/);
+  assert.deepEqual(fine.slice(0, 3), ['0.30%', '0.23%', '0.15%']);
 });

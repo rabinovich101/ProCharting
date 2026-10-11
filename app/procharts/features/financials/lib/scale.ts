@@ -277,10 +277,14 @@ const countStepDecimals = (step: number): number => {
 /**
  * A percent axis' rules at the decimals its rules need, as TradingView prints them: "2.4%" …
  * "0.0%" on the Dividends tab's 0 … 2.4 by 0.6 (AAPL), "0.35%" … "0.63%" on the Overview's
- * Dividend history. A rule is never rounded to fewer decimals than it has (0.75 stays "0.75%").
+ * Dividend history. Each rule counts its decimals after rounding to two (TradingView's
+ * `toFixed(2)`), so 0.75 stays "0.75%" and no axis prints more than two.
  */
 export const formatPercentTicks = (ticks: readonly number[]): string[] => {
-  const fractionDigits = Math.max(0, ...ticks.map(countStepDecimals));
+  const fractionDigits = Math.max(
+    0,
+    ...ticks.map((tick) => countStepDecimals(Number(tick.toFixed(2)))),
+  );
   return ticks.map((tick) => formatPercentTick(tick, fractionDigits));
 };
 

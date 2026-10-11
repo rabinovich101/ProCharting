@@ -3759,7 +3759,8 @@ fill: track < hover < thumb.
     Annual, and the AAPL Dividends tab (DPS 0–1.04 by 0.26, yield 0.0–2.4% by 0.6). It also gives
     the gallery's Overview Annual revenue axis (1.20 B by 300 M).
   - Percent rules print at the decimals the rules need: "0.0%, 0.6% … 2.4%", "0.35% … 0.63%",
-    "0.35% … 0.75%". A rule is never rounded to fewer decimals than it has.
+    "0.35% … 0.75%". Each rule counts its decimals after rounding to two, so an axis never
+    prints more than two and a rule is never shown with fewer decimals than it has.
 - Waterfalls join bars with a dashed 3/2 connector. A negative subtotal is hatched −45°.
 - Earnings has two grammars, one per surface:
   - The Earnings tab is the paged two-series bar chart (tv-22). Each period pairs a reported bar
