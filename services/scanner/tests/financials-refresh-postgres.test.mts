@@ -2555,8 +2555,16 @@ await test(
               if (Date.now() > deadline) assert.fail('the worker never opened the third socket');
               await new Promise((resolve) => setTimeout(resolve, 5));
             }
-            while ((await sourceDocument('tradingview-quote', 'DAL')) === undefined) {
-              if (Date.now() > deadline) assert.fail('the third pass never stored');
+            // A pass's last write is its run row's quote counts. Stopping once the third pass has
+            // stored its quote documents can abort it before its SEC step asks for Apple.
+            const finishedQuotePasses = async (): Promise<number> =>
+              (
+                await db.query<{ n: number }>(
+                  `select count(*)::int as n from public.financials_runs where quote_sessions > 0`,
+                )
+              ).rows[0].n;
+            while ((await finishedQuotePasses()) < 3) {
+              if (Date.now() > deadline) assert.fail('the third pass never finished');
               await new Promise((resolve) => setTimeout(resolve, 5));
             }
           } finally {
