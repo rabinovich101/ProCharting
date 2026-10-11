@@ -6,6 +6,7 @@ import {
   openMetricsRow,
   readFinancialsFixture,
   readGapBelowTableHead,
+  readGapRightOfLabelColumn,
   shiftTabOntoCoveredControl,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
@@ -232,6 +233,48 @@ test.describe('signed in', () => {
     await expect(statementTable(page).getByRole('link', { name: /2025/ })).toBeFocused();
     expect(await readScroll()).toEqual(beforeLink);
   });
+
+  // At 1100 the header is narrower than two label columns, so a link that Chromium centres on Tab
+  // lands under the label cell.
+  for (const width of [1280, 1100]) {
+    test(`Tab along the header never leaves a filing link under the frozen Metrics cell at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 720 });
+      await installFinancialsMocks(page);
+      await openStatements(page, 'STOCK:AAOI');
+      const links = statementTable(page).locator('.fin-table-head a.name');
+      await expect(links.last()).toHaveText('2025');
+      const linkCount = await links.count();
+      const readScrollLefts = () =>
+        statementTable(page).evaluate((block) => ({
+          head: block.querySelector('.fin-table-head')!.scrollLeft,
+          body: block.querySelector('.fin-table-body')!.scrollLeft,
+        }));
+      const opening = await readScrollLefts();
+
+      // Every link takes focus in view and clear of the label column, 2px focus ring included
+      // (WCAG 2.4.11), and the body follows the header.
+      const pressOntoLink = async (key: 'Tab' | 'Shift+Tab', index: number) => {
+        await page.keyboard.press(key);
+        const link = links.nth(index);
+        await expect(link).toBeFocused();
+        await expect(link).toBeInViewport();
+        expect(await readGapRightOfLabelColumn(link)).toBeGreaterThanOrEqual(2);
+        const { head } = await readScrollLefts();
+        await expect.poll(readScrollLefts).toEqual({ head, body: head });
+      };
+      await links.last().evaluate((element: HTMLElement) => element.focus({ preventScroll: true }));
+      for (let index = linkCount - 2; index >= 0; index -= 1) {
+        await pressOntoLink('Shift+Tab', index);
+      }
+      // The walk passed under the frozen column: the header scrolled toward the oldest years.
+      expect((await readScrollLefts()).head).toBeLessThan(opening.head);
+      for (let index = 1; index < linkCount; index += 1) {
+        await pressOntoLink('Tab', index);
+      }
+    });
+  }
 
   test('Back repaints a chart resized while the view covered it', async ({ page }) => {
     await installFinancialsMocks(page);

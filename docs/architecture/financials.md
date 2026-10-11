@@ -782,6 +782,18 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       plus the 2px focus ring, so focus never lands under the pinned header (WCAG 2.4.11).
       `scroll-padding-top` on `.fin-scroll` is the wrong tool: it counts the header's own period
       links as covered, and focusing one scrolls the table to the top.
+    - A period-cell control that takes keyboard focus (`:focus-visible`) under the frozen label
+      column scrolls the table sideways until it clears the column plus the 2px ring (WCAG
+      2.4.11). A `focusin` handler in `hooks/use-synced-table-scroll.ts` writes the body's
+      `scrollLeft` and syncs the header at once.
+      - CSS cannot do this in Chromium. Its focus scroll moves an element sideways only when none
+        of it is inside the scrollport (with `scroll-padding`, the padded region), and the label
+        cell covers the first 370px. `scroll-margin-left` only widens the box it tests, and
+        `scroll-padding-left` leaves a link with any part past the column where it is.
+      - Chromium's focus scroll runs before `focusin` and can move the header, which the body
+        follows only on the header's next scroll event. The handler therefore starts from the
+        target container's `scrollLeft`.
+      - Pointer focus is left alone: a link that moves between press and release loses the click.
 - **Statistics tab** (`statistics-tab.tsx`, `statistics-table.tsx`,
   `statistics-definition-sheet.tsx`, `lib/statistics-view-model.ts`, `lib/statistics/`,
   `lib/statistics-definitions.ts`).
