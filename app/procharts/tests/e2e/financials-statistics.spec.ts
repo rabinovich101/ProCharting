@@ -9,6 +9,7 @@ import {
   readGapBelowTableHead,
   readOldScannerFinancialsFixture,
   readPendingFinancialsFixture,
+  readPrePhase4FinancialsFixture,
   shiftTabOntoCoveredControl,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
@@ -42,6 +43,20 @@ const readRowTexts = async (page: Page, label: string) => {
 };
 const defineButton = (page: Page, label: string) =>
   financialsView(page).getByRole('button', { name: `Show definition: ${label}` });
+/** The Valuation ratios group's body rows. */
+const valuationRows = (page: Page) =>
+  statisticsTable(page)
+    .locator('tbody')
+    .filter({ has: page.locator('tr.fin-group th', { hasText: 'Valuation ratios' }) })
+    .locator('tr.fin-row');
+const FORWARD_LABELS = [
+  'Price to sales forward',
+  'Price to earnings forward',
+  'Price to book forward',
+  'Enterprise value to EBITDA forward',
+  'Enterprise value to EBIT forward',
+  'Enterprise value to revenue forward',
+];
 
 const openStatistics = async (page: Page, chartKey: string) => {
   await installFinancialsFixtureClock(page);
@@ -82,7 +97,7 @@ test.describe('signed in', () => {
       'Solvency ratios',
       'Per share metrics',
     ]);
-    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(37);
+    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(43);
 
     const columnHeaders = statisticsTable(page).getByRole('columnheader');
     await expect(columnHeaders.filter({ hasText: '2025' })).toContainText('Dec 2025');
@@ -119,12 +134,38 @@ test.describe('signed in', () => {
       await expect(badge).toHaveAttribute('title', 'Current value from TradingView');
     }
     expect((await readRowTexts(page, 'Number of shareholders')).slice(-2)).toEqual([DASH, '58']);
+
+    // The six forward rows: TradingView's forward ratios, badged, after the EV to EBITDA ratio.
+    await expect(valuationRows(page).locator('th.lead')).toHaveText([
+      'Price to earnings ratio',
+      'Price to sales ratio',
+      'Price to cash flow ratio',
+      'Price to book ratio',
+      'Enterprise value',
+      'Enterprise value to EBITDA ratio',
+      ...FORWARD_LABELS.map((label) => `${label}TV`),
+    ]);
+    for (const label of FORWARD_LABELS) {
+      await expect(
+        rowByLabel(page, label).getByRole('img', { name: 'Forward ratio from TradingView' }),
+      ).toHaveAttribute('title', 'Forward ratio from TradingView');
+    }
+    expect((await readRowTexts(page, 'Price to sales forward')).slice(-3)).toEqual([
+      '3.38',
+      '2.00',
+      '4.91',
+    ]);
+    expect((await readRowTexts(page, 'Price to earnings forward')).slice(-3)).toEqual([
+      DASH,
+      DASH,
+      '42.89',
+    ]);
     await expect(statisticsTable(page).getByRole('img', { name: /from TradingView/ })).toHaveCount(
-      3,
+      9,
     );
   });
 
-  test('Quarterly: 34 rows, quarter columns, and the table back at its newest columns', async ({
+  test('Quarterly: 40 rows, quarter columns, and the table back at its newest columns', async ({
     page,
   }) => {
     await installFinancialsMocks(page);
@@ -137,7 +178,7 @@ test.describe('signed in', () => {
     });
     await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
 
-    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(34);
+    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(40);
     await expect(
       statisticsTable(page).locator('tbody').first().locator('tr.fin-row th'),
     ).toHaveText(['Total common shares outstanding']);
@@ -149,6 +190,12 @@ test.describe('signed in', () => {
       '12.68',
       '20.28',
       '14.49',
+    ]);
+    expect((await readRowTexts(page, 'Price to sales forward')).slice(-4)).toEqual([
+      '2.35',
+      '4.57',
+      '6.60',
+      '4.91',
     ]);
     await expect
       .poll(() =>
@@ -303,7 +350,7 @@ test.describe('signed in', () => {
 
     // The two rows the header was seen covering, each reached from the row after it (WCAG 2.4.11).
     for (const [label, nextLabel] of [
-      ['Enterprise value to EBITDA ratio', 'Return on assets %'],
+      ['Enterprise value to EBITDA ratio', 'Price to sales forward'],
       ['Current ratio', 'Inventory turnover'],
     ]) {
       await shiftTabOntoCoveredControl(defineButton(page, label), defineButton(page, nextLabel));
@@ -450,6 +497,46 @@ test.describe('signed in', () => {
     expect((await readRowTexts(page, 'Price to sales ratio')).at(-1)).toBe('14.49');
     await expect(financialsView(page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
     expect(log.financialsRequests.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('the forward rows need the quote document; the table never waits for it', async ({
+    page,
+  }) => {
+    // Pending until the table has been seen without them.
+    let isQuoteDone = false;
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(
+          route,
+          isQuoteDone
+            ? readFinancialsFixture('aaoi')
+            : readPendingFinancialsFixture('aaoi', 'quote'),
+        ),
+    });
+    await openStatistics(page, 'STOCK:AAOI');
+
+    // No skeleton: the Phase 3 table, then the six rows once the document lands.
+    await expect(valuationRows(page)).toHaveCount(6);
+    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(37);
+    isQuoteDone = true;
+    // The poll backs off 2, 2, 3, 5, 8 s.
+    await expect(valuationRows(page)).toHaveCount(12, { timeout: 15_000 });
+    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(43);
+  });
+
+  test('a scanner older than Phase 4: the Phase 3 table, 37 and 34 rows', async ({ page }) => {
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, readPrePhase4FinancialsFixture('aaoi')),
+    });
+    await openStatistics(page, 'STOCK:AAOI');
+
+    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(37);
+    await expect(rowByLabel(page, 'Price to sales forward')).toHaveCount(0);
+    await expect(statisticsTable(page).getByRole('img', { name: /from TradingView/ })).toHaveCount(
+      3,
+    );
+    await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
+    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(34);
   });
 
   test('an older scanner without prices prints — in the price rows and does not poll', async ({

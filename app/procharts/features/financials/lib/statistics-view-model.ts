@@ -4,12 +4,14 @@
  *
  * - SEC 10-K/10-Q filers: computed from SEC statements, SEC share counts and lake closes. Free
  *   float, employees and shareholders are TradingView's Current values, badged; a multi-class
- *   issuer's weighted-share rows rest on TradingView's per-class figures, badged.
+ *   issuer's weighted-share rows rest on TradingView's per-class figures, badged. The six forward
+ *   rows are TradingView's forward ratios, badged, present only while the quote document is ready.
  * - Companies without SEC statements: TradingView's headline history, one source, no badges, only
  *   the rows its figures support.
  * - Neither: unavailable. While a source the table needs is still loading: the tab skeleton.
  */
 import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
+import { readQuoteDocument } from '@/features/financials/lib/quote-document';
 import {
   formatPeriodEndLabel,
   formatQuarterLabel,
@@ -19,6 +21,10 @@ import {
   buildSplitWindowNote,
   readLatestSecPeriod,
 } from '@/features/financials/lib/statistics/guard-notes';
+import {
+  buildForwardRatioInputs,
+  type ForwardRatioInputs,
+} from '@/features/financials/lib/statistics/forward-ratios';
 import {
   buildPeriodCloseIndex,
   resolveLakePrice,
@@ -93,6 +99,7 @@ const resolveBadge = (
 ): StatisticsBadge | null => {
   if (inputs.source === 'tradingview') return null;
   if (spec.isTradingViewCurrent) return 'tradingview-current';
+  if (spec.isForwardRatio) return 'tradingview-forward';
   return inputs.shareBasis === 'tradingview-per-class' && spec.shareBasis === 'weighted'
     ? 'tradingview-per-class'
     : null;
@@ -114,20 +121,21 @@ const readRowValues = (
 
 const isRowShown = (
   spec: StatisticsRowSpec,
-  inputs: StatisticsInputs,
+  statistics: AnswerStatistics,
   period: FinancialsPeriodMode,
 ) =>
   (period === 'annual' || spec.isQuarterly) &&
-  (inputs.source === 'sec' || spec.tradingviewAvailability !== 'hidden');
+  (statistics.inputs.source === 'sec' || spec.tradingviewAvailability !== 'hidden') &&
+  (!spec.isForwardRatio || statistics.forward !== null);
 
 const buildGroups = (
-  inputs: StatisticsInputs,
-  values: StatisticsValues,
+  statistics: AnswerStatistics,
   period: FinancialsPeriodMode,
 ): StatisticsGroup[] => {
+  const { inputs, values } = statistics;
   const groups: StatisticsGroup[] = [];
   for (const spec of STATISTICS_ROW_SPECS) {
-    if (!isRowShown(spec, inputs, period)) continue;
+    if (!isRowShown(spec, statistics, period)) continue;
     let group = groups.at(-1);
     if (group?.id !== spec.group) {
       group = { id: spec.group, label: GROUP_LABELS[spec.group], rows: [] };
@@ -205,6 +213,8 @@ export const readRatioSourceReadiness = (
 export interface AnswerStatistics {
   inputs: StatisticsInputs;
   values: StatisticsValues;
+  /** The forward rows' values; `null` hides the rows (no quote document, or no SEC table). */
+  forward: ForwardRatioInputs | null;
   /** The Current column's price. */
   price: PriceBasis | null;
   /** The period-end closes the history columns were priced at. */
@@ -218,11 +228,16 @@ export interface AnswerStatistics {
  * TradingView's history when it is ready; `null` with neither. TradingView's figures, cells and
  * guards count only when its section is ready: past the poll cap or on a stale copy the numbers
  * are computed without them (documented). The Overview's ratio cards read the same numbers.
+ *
+ * The forward rows need the quote document: an SEC table gets them when `quoteReadiness` is
+ * `ready`. The quote is not a ratio source: the table never waits for it. The Overview's callers
+ * pass nothing.
  */
 export const computeAnswerStatistics = (
   response: FinancialsReady,
   readiness: RatioSourceReadiness,
   nowMs: number,
+  quoteReadiness: FinancialsSourceReadiness = 'unavailable',
 ): AnswerStatistics | null => {
   const tradingview = readiness.tradingview === 'ready' ? response.tradingview : null;
   const sourced = { ...response, tradingview };
@@ -234,8 +249,17 @@ export const computeAnswerStatistics = (
   const price = resolveLakePrice(prices, nowMs);
   const closes = buildPeriodCloseIndex(prices);
   const guards = buildStatisticsGuards(sourced, inputs);
-  const values = computeStatistics(inputs, { closes, price, guards, tradingview });
-  return { inputs, values, price, closes, guards };
+  const forward =
+    inputs.source === 'sec' && response.statements
+      ? buildForwardRatioInputs({
+          statements: response.statements,
+          quote: readQuoteDocument(response, quoteReadiness),
+          tradingview,
+          price,
+        })
+      : null;
+  const values = computeStatistics(inputs, { closes, price, guards, tradingview, forward });
+  return { inputs, values, forward, price, closes, guards };
 };
 
 /**
@@ -251,14 +275,19 @@ export const buildStatisticsTabModel = ({
 }: StatisticsViewModelInput): StatisticsTabModel => {
   const readiness = readRatioSourceReadiness(response, isPolling);
   if (Object.values(readiness).includes('loading')) return { kind: 'loading' };
-  const statistics = computeAnswerStatistics(response, readiness, nowMs);
+  const statistics = computeAnswerStatistics(
+    response,
+    readiness,
+    nowMs,
+    readSourceReadiness(response.sections.quote, isPolling),
+  );
   if (!statistics) return { kind: 'unavailable', reason: 'no-statements' };
-  const { inputs, values, price, guards } = statistics;
+  const { inputs, price, guards } = statistics;
 
   const availablePeriods = listAvailablePeriods(inputs);
   const activePeriod = availablePeriods.includes(period) ? period : availablePeriods[0];
   const columns = buildColumns(inputs, activePeriod, price);
-  const groups = buildGroups(inputs, values, activePeriod);
+  const groups = buildGroups(statistics, activePeriod);
   const periodColumns = columns.filter((column) => column.kind === 'period');
   const chartRows = groups
     .flatMap((group) => group.rows)

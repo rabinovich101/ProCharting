@@ -29,6 +29,9 @@ import {
   roundCoordinate,
 } from '../features/financials/lib/scale.ts';
 import { buildWaterfallSteps } from '../features/financials/lib/waterfall.ts';
+import { resolveForecastZone } from '../features/financials/lib/forecast-zone.ts';
+import { PERIODS_PER_PAGE, resolvePageWindow } from '../features/financials/lib/page-window.ts';
+import { loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
 
 // Geometry of the Phase 3 chart primitives against design/gallery/components/financials-charts.html
 // and financials-overview.html. Values are the specimens' (AAOI, 2026-10-09 captures).
@@ -379,4 +382,135 @@ test('donut hits: the arc under the pointer, the track, or nothing', () => {
   assert.equal(hitId(findDonutHit(summary, 'rings', rings, 30, -65, true)), 'track');
   assert.equal(hitId(findDonutHit(summary, 'rings', rings, 30, -65, false)), null);
   assert.equal(hitId(findDonutHit(summary, 'rings', rings, -3, -56, true)), 'net-income');
+});
+
+// Phase 4: the Earnings tab's bars and forecast zone (financials-earnings-dividends.html and
+// financials-charts.html "estimate bars with forecast hatch"). TradingView oracle: its EPS plot is
+// 1364.2 wide (a 33.8 y column), a 194.89 pitch, and its bars measure 66.7. The zone and chip pins
+// are the gallery's, drawn at that plot; the column layouts come from aaoi-ready.json.
+
+/** AAOI's EPS plot, as TradingView draws it and the gallery's Annual specimen keeps it. */
+const AAOI_EPS_PLOT = 1364.2;
+
+test('bar slots at the Earnings pitch keep the slot / 24 inset (67.32, not 66.7)', () => {
+  const rounded = (slots: { x: number; width: number }[]) =>
+    slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
+  // DESIGN's one rule for every paged chart. TradingView's 66.7 and the gallery's 66.84 paths are
+  // narrower; the rule is kept so the Statements pins (66 and 43.66) stay matched.
+  assert.deepEqual(rounded(layoutBarSlots(194.89, 2)), [
+    { x: 27.06, width: 67.32 },
+    { x: 100.51, width: 67.32 },
+  ]);
+  assert.equal(round(AAOI_EPS_PLOT / PERIODS_PER_PAGE), 194.89);
+});
+
+const roundZone = (zone: ReturnType<typeof resolveForecastZone>) =>
+  zone && { left: round(zone.left), width: round(zone.width), chipLeft: round(zone.chipLeft) };
+
+test('forecast zone: AAOI Annual, every reported year and three forecast years', () => {
+  const quote = loadReadyFixture('aaoi').quote;
+  assert.ok(quote);
+  // Fixture-derived layout: 2017–2028, the first forecast year (2026) at index 9.
+  const periods = quote.annualEarnings.map((point) => point.period);
+  const forecastFromIndex = quote.annualEarnings.findIndex((point) => !point.reported);
+  assert.equal(periods.length, 12);
+  assert.deepEqual(
+    [periods[0], periods[forecastFromIndex], periods.at(-1)],
+    ['2017', '2026', '2028'],
+  );
+  assert.equal(forecastFromIndex, 9);
+
+  // The newest page, 2022–2028: the hatch over 2026–2028, the chip on 2027's centre.
+  const newest = resolvePageWindow(periods.length, 0);
+  assert.deepEqual(
+    roundZone(
+      resolveForecastZone({
+        pageWindow: newest,
+        forecastFromIndex,
+        pitch: AAOI_EPS_PLOT / PERIODS_PER_PAGE,
+      }),
+    ),
+    { left: 779.54, width: 584.66, chipLeft: 1071.87 },
+  );
+  // Revenue's plot is 1362.2 in the gallery (its y labels are wider).
+  assert.deepEqual(
+    roundZone(
+      resolveForecastZone({
+        pageWindow: newest,
+        forecastFromIndex,
+        pitch: 1362.2 / PERIODS_PER_PAGE,
+      }),
+    ),
+    { left: 778.4, width: 583.8, chipLeft: 1070.3 },
+  );
+  // The older page, 2017–2023, shows no forecast year.
+  assert.equal(
+    resolveForecastZone({
+      pageWindow: resolvePageWindow(periods.length, 1),
+      forecastFromIndex,
+      pitch: AAOI_EPS_PLOT / PERIODS_PER_PAGE,
+    }),
+    null,
+  );
+});
+
+test('forecast zone: AAOI Quarterly, the eight newest reported quarters and the next four', () => {
+  const tradingview = loadReadyFixture('aaoi').tradingview;
+  assert.ok(tradingview);
+  // Fixture-derived layout: Q3 '24 … Q2 '26 reported, Q3 '26 … Q2 '27 forecast.
+  const reported = tradingview.earnings.filter((point) => point.reported).slice(-8);
+  const forecast = tradingview.earnings.filter((point) => !point.reported).slice(0, 4);
+  assert.deepEqual(
+    [reported[0].period, forecast[0].period, forecast.at(-1)?.period],
+    ['2024-Q3', '2026-Q3', '2027-Q2'],
+  );
+  const columnCount = reported.length + forecast.length;
+  assert.equal(columnCount, 12);
+
+  // The newest page, Q4 '25 … Q2 '27: the hatch over the last four columns.
+  const pageWindow = resolvePageWindow(columnCount, 0);
+  assert.deepEqual(
+    roundZone(
+      resolveForecastZone({
+        pageWindow,
+        forecastFromIndex: reported.length,
+        pitch: AAOI_EPS_PLOT / PERIODS_PER_PAGE,
+      }),
+    ),
+    { left: 584.66, width: 779.54, chipLeft: 974.43 },
+  );
+  // The gallery's quarterly Revenue plot is 1344.5.
+  assert.deepEqual(
+    roundZone(
+      resolveForecastZone({
+        pageWindow,
+        forecastFromIndex: reported.length,
+        pitch: 1344.5 / PERIODS_PER_PAGE,
+      }),
+    ),
+    { left: 576.21, width: 768.29, chipLeft: 960.36 },
+  );
+});
+
+test('forecast zone: none without a forecast; the whole page when it is all forecast', () => {
+  const pitch = 200;
+  assert.equal(
+    resolveForecastZone({ pageWindow: resolvePageWindow(12, 0), forecastFromIndex: null, pitch }),
+    null,
+  );
+  // Index 12 is past the last column: nothing to hatch.
+  assert.equal(
+    resolveForecastZone({ pageWindow: resolvePageWindow(12, 0), forecastFromIndex: 12, pitch }),
+    null,
+  );
+  // A page that starts after the first forecast column is hatched from its first slot.
+  assert.deepEqual(
+    resolveForecastZone({ pageWindow: resolvePageWindow(20, 0), forecastFromIndex: 10, pitch }),
+    { left: 0, width: 1400, chipLeft: 700 },
+  );
+  // A history shorter than a page sits at the right end: 3 columns from slot 4, forecast from 2.
+  assert.deepEqual(
+    resolveForecastZone({ pageWindow: resolvePageWindow(3, 0), forecastFromIndex: 2, pitch }),
+    { left: 1200, width: 200, chipLeft: 1300 },
+  );
 });

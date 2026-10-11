@@ -12,7 +12,10 @@ import {
 import { createPortal } from 'react-dom';
 
 import { BracketedFigure } from '@/features/financials/components/charts/chart-legend';
-import type { DotPlotPointInput } from '@/features/financials/components/charts/chart-types';
+import type {
+  DotPlotPointInput,
+  SeriesTooltipRowProps,
+} from '@/features/financials/components/charts/chart-types';
 import { roundCoordinate } from '@/features/financials/lib/scale';
 
 /**
@@ -79,32 +82,27 @@ export function ChartTooltip({ boxRef, anchor, isList = false, children }: Chart
   );
 }
 
-interface SeriesTooltipRowProps {
-  label: string;
-  colorVar: string;
-  /** The printed figure, "—" when missing. */
-  text: string;
-  /** "USD" after the figure; `null` prints none (ratios, percents, a missing value). */
-  unit: string | null;
-  /** A share after the figure in brackets ("94.85%"), as a donut segment prints it. */
-  shareText?: string | null;
-}
-
-/** One series row: dot and label, then the figure, its unit and its bracketed share. */
+/**
+ * One series row: dot and label, then the figure, its unit and its bracketed share. A row with
+ * no dot (the Earnings tab's Date and Surprise) and a beat or miss tone are the Earnings rows.
+ */
 export function SeriesTooltipRow({
   label,
   colorVar,
   text,
   unit,
   shareText = null,
+  tone = null,
 }: SeriesTooltipRowProps) {
   return (
     <>
-      <span className="label">
-        <span className="fin-dot" style={{ '--s': `var(${colorVar})` } as CSSProperties} />
+      <span className={tone ? `label ${tone}` : 'label'}>
+        {colorVar === null ? null : (
+          <span className="fin-dot" style={{ '--s': `var(${colorVar})` } as CSSProperties} />
+        )}
         {label}
       </span>
-      <span className="value">
+      <span className={tone ? `value ${tone}` : 'value'}>
         {text}
         {unit === null ? null : <span className="fin-unit">{unit}</span>}
         {shareText === null ? null : (

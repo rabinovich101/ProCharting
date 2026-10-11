@@ -33,7 +33,9 @@ export type FinancialsIconName =
   | 'bonds'
   | 'etfs'
   | 'profile'
-  | 'no-dividends';
+  | 'no-dividends'
+  | 'before-open'
+  | 'after-close';
 
 const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: ReactNode }> = {
   back: {
@@ -358,6 +360,35 @@ const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: Reac
         />
         <path stroke="currentColor" strokeLinecap="round" strokeWidth="2" d="M24 96 96 24" />
       </>
+    ),
+  },
+  // Next report date sessions (financials-earnings-dividends.html): a sun before the open.
+  'before-open': {
+    viewBox: '0 0 18 18',
+    body: (
+      <>
+        <circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeWidth="1.4"
+          d="M9 2.5V4M9 14v1.5M2.5 9H4M14 9h1.5M4.4 4.4l1.06 1.06M12.54 12.54l1.06 1.06M4.4 13.6l1.06-1.06M12.54 5.46l1.06-1.06"
+        />
+      </>
+    ),
+  },
+  // A crescent moon after the close.
+  'after-close': {
+    viewBox: '0 0 18 18',
+    body: (
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.4"
+        d="M14.5 11.4A6 6 0 0 1 6.6 3.5a6 6 0 1 0 7.9 7.9Z"
+      />
     ),
   },
 };

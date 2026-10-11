@@ -90,23 +90,36 @@ const PHASE_4_RESPONSE_KEYS = ['quote', 'yahooDividends'] as const;
 /**
  * A committed answer with one section still being fetched, as the scanner sends it then: the
  * section `pending` and its data absent (a TradingView document not stored yet; prices whose read
- * ran out of its time budget; a quote or Yahoo document the worker has not written yet).
+ * ran out of its time budget; a quote or Yahoo document the worker has not written yet). The
+ * scanner reports a Phase 4 section `pending` only while the symbol is refreshing, so those two
+ * also set `refreshing: true`.
  */
 export const readPendingFinancialsFixture = (
   name: string,
   section: 'tradingview' | 'prices' | 'quote' | 'yahooDividends',
 ): FixtureBody => {
   const body = readFixtureBody(name);
-  return { ...body, sections: { ...body.sections, [section]: 'pending' }, [section]: null };
+  const isPhase4Section = (PHASE_4_RESPONSE_KEYS as readonly string[]).includes(section);
+  return {
+    ...body,
+    ...(isPhase4Section ? { refreshing: true } : {}),
+    sections: { ...body.sections, [section]: 'pending' },
+    [section]: null,
+  };
 };
 
-/** A committed answer as a scanner older than Phase 3 sends it: no `sections.prices`, no `prices`. */
+/**
+ * A committed answer as a scanner older than Phase 3 sends it: no `sections.prices`, no `prices`,
+ * and none of the Phase 4 keys either.
+ */
 export const readOldScannerFinancialsFixture = (name: string): FixtureBody => {
   const body = readFixtureBody(name);
   const sections = { ...body.sections };
-  delete sections.prices;
   const oldBody: FixtureBody = { ...body, sections };
-  delete oldBody.prices;
+  for (const key of ['prices', ...PHASE_4_RESPONSE_KEYS]) {
+    delete sections[key];
+    delete oldBody[key];
+  }
   return oldBody;
 };
 

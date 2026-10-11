@@ -2,7 +2,7 @@
 
 import type { DotPlotPointInput } from '@/features/financials/components/charts/chart-types';
 import { DotPlotChart } from '@/features/financials/components/charts/dot-plot-chart';
-import { CardToggle } from '@/features/financials/components/overview/card-toggle';
+import { CardToggle, useCardPeriod } from '@/features/financials/components/overview/card-toggle';
 import {
   OverviewCardFrame,
   readCardMessage,
@@ -10,13 +10,9 @@ import {
 import type {
   EarningsCardModel,
   EarningsPoint,
-  FinancialsPeriodMode,
   OverviewCard,
   PeriodModels,
 } from '@/features/financials/types';
-
-/** Annual needs per-year consensus estimates (TradingView's quote websocket, Phase 4). */
-const EARNINGS_PERIODS: readonly FinancialsPeriodMode[] = ['quarterly'];
 
 /** "Next: Nov 5, 2026" → the muted key "Next:" and the ink value "Nov 5, 2026". */
 export const splitMetaText = (text: string): { key: string; value: string } => {
@@ -59,21 +55,31 @@ interface EarningsCardProps {
 }
 
 /**
- * One Earnings card (TradingView): the last four reported quarters and the next one as actual dots
- * over hollow estimate rings. Quarterly only, its Annual button disabled.
+ * One Earnings card (TradingView): the last four reported periods and the next one as actual dots
+ * over hollow estimate rings. It opens on Quarterly; Annual is disabled until the quote document
+ * gives it a reported year.
  */
 function EarningsCard({ title, card }: EarningsCardProps) {
-  const model = card.status === 'ready' ? card.model.quarterly : null;
+  const { period, availablePeriods, model, handlePeriodChange } = useCardPeriod(
+    card.status === 'ready' ? card.model : null,
+    'quarterly',
+  );
   return (
     <OverviewCardFrame
       title={title}
       unavailableMessage={readCardMessage(card)}
       meta={model?.nextReleaseText ? <CardMeta text={model.nextReleaseText} /> : null}
-      toggle={<CardToggle value="quarterly" availablePeriods={EARNINGS_PERIODS} />}
+      toggle={
+        <CardToggle
+          value={period}
+          availablePeriods={availablePeriods}
+          onPeriodChange={handlePeriodChange}
+        />
+      }
     >
       {model ? (
         <DotPlotChart
-          title={`${title}, quarterly, actual against estimate`}
+          title={`${title}, ${period}, actual against estimate`}
           points={model.points.map(toDotPoint)}
           unit={model.currency}
         />

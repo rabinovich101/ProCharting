@@ -16,7 +16,11 @@ import type {
   PeriodModels,
 } from '../features/financials/types.ts';
 import type { FinancialsReady } from '../types/financials.ts';
-import { FIXTURE_NOW_MS, loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
+import {
+  FIXTURE_NOW_MS,
+  loadPrePhase4Fixture,
+  loadReadyFixture,
+} from './fixtures/financials/financials-fixtures.mts';
 
 // The helpers live beside their components, whose modules build JSX when they load (the icon
 // map). tsx compiles JSX to `React.createElement`, so React is global before they are imported.
@@ -28,7 +32,7 @@ const { listCardPeriods, resolveCardPeriod } = await import(
 const { listDividendCards } = await import(
   '../features/financials/components/overview/dividends-section.tsx'
 );
-const { splitMetaText, toDotPoint } = await import(
+const { EarningsCards, splitMetaText, toDotPoint } = await import(
   '../features/financials/components/overview/earnings-cards.tsx'
 );
 const { BarLineChart } = await import(
@@ -79,6 +83,54 @@ test('a card keeps its mode while it has it, else falls back to the one it has',
   assert.equal(resolveCardPeriod('annual', ['quarterly']), 'quarterly');
   assert.equal(resolveCardPeriod('quarterly', ['annual']), 'annual');
   assert.equal(resolveCardPeriod('annual', []), 'annual');
+  // The Earnings cards start on Quarterly, and keep it when Annual arrives with the quote.
+  assert.equal(resolveCardPeriod('quarterly', ['quarterly']), 'quarterly');
+  assert.equal(resolveCardPeriod('quarterly', ['annual', 'quarterly']), 'quarterly');
+});
+
+/** Each Earnings card's toggle buttons and chart name, as rendered. */
+const readEarningsCards = (model: OverviewModel) => {
+  const markup = renderToStaticMarkup(
+    React.createElement(EarningsCards, { revenue: model.earningsRevenue, eps: model.earningsEps }),
+  );
+  return {
+    buttons: [...markup.matchAll(/<button[^>]*class="fin-toggle-btn"[^>]*>(\w+)<\/button>/g)].map(
+      ([button, label]) =>
+        [
+          label,
+          button.includes('disabled=""') && 'disabled',
+          button.includes('aria-pressed="true"') && 'pressed',
+        ]
+          .filter(Boolean)
+          .join(' '),
+    ),
+    chartNames: [...markup.matchAll(/role="img" aria-label="([^".]*)/g)].map(([, name]) => name),
+  };
+};
+
+test('Earnings cards open on Quarterly; Annual is live only with the quote document', () => {
+  assert.deepEqual(readEarningsCards(buildModel(loadReadyFixture('aaoi'))), {
+    buttons: ['Annual', 'Quarterly pressed', 'Annual', 'Quarterly pressed'],
+    chartNames: [
+      'Revenue, quarterly, actual against estimate',
+      'Earnings, quarterly, actual against estimate',
+    ],
+  });
+  assert.deepEqual(readEarningsCards(buildModel(loadPrePhase4Fixture('aaoi'))).buttons, [
+    'Annual disabled',
+    'Quarterly pressed',
+    'Annual disabled',
+    'Quarterly pressed',
+  ]);
+  // Still being fetched: the cards do not wait for it, and Annual stays disabled.
+  const pending: FinancialsReady = {
+    ...loadReadyFixture('aaoi'),
+    sections: { ...loadReadyFixture('aaoi').sections, quote: 'pending' },
+    quote: null,
+  };
+  const polling = buildModel(pending, true);
+  assert.equal(polling.earningsRevenue.status, 'ready');
+  assert.equal(readEarningsCards(polling).buttons[0], 'Annual disabled');
 });
 
 test("key facts: the Phase 5 slots sit at TradingView's places in the grid", () => {
@@ -108,6 +160,17 @@ test("key facts: the Phase 5 slots sit at TradingView's places in the grid", () 
 test('the card meta splits into its muted key and its value', () => {
   assert.deepEqual(splitMetaText('Next: Nov 5, 2026'), { key: 'Next:', value: 'Nov 5, 2026' });
   assert.deepEqual(splitMetaText('Nov 5, 2026'), { key: '', value: 'Nov 5, 2026' });
+});
+
+test('the non-payer quiet card names the years TradingView covers', () => {
+  const dividends = buildModel(loadReadyFixture('aaoi')).dividends;
+  assert.deepEqual(dividends, {
+    status: 'ready',
+    model: {
+      kind: 'non-payer',
+      message: 'AAOI paid no dividends in fiscal years 2013 to 2025 and has not announced one.',
+    },
+  });
 });
 
 test("a payer's Dividends section is judged on its summary and history cards", () => {
@@ -228,7 +291,7 @@ test("card charts name every period's figures as their tooltips print them", () 
   );
   assert.ok(
     epsName.startsWith(
-      "Earnings, quarterly, actual against estimate. Q3 '25: Actual −0.09 USD, Estimate −0.09 USD, Surprise 0.00 USD (2.16%); ",
+      "Earnings, quarterly, actual against estimate. Q3 '25: Date Nov 6, 2025, Actual −0.09 USD, Estimate −0.09 USD, Surprise 0.00 USD (2.16%); ",
     ),
     epsName,
   );
@@ -238,6 +301,21 @@ test("card charts name every period's figures as their tooltips print them", () 
       "Q2 '26: Date Aug 6, 2026, Actual 0.06 USD, Estimate 0.02 USD, Surprise 0.04 USD (296.48%); Q3 '26: Date Nov 5, 2026, Estimate 0.14 USD",
     ),
     epsName,
+  );
+  // Annual: the gallery's tooltips for 2025 and the 2026 estimate.
+  const revenue = readyModelOf(aaoi.earningsRevenue).annual!;
+  const revenueName = readChartName(
+    React.createElement(DotPlotChart, {
+      title: 'Revenue, annual, actual against estimate',
+      points: revenue.points.map(toDotPoint),
+      unit: revenue.currency,
+    }),
+  );
+  assert.ok(
+    revenueName.endsWith(
+      '2025: Date Feb 26, 2026, Actual 455.71 M USD, Estimate 452.67 M USD, Surprise 3.05 M USD (0.67%); 2026: Date Feb 25, 2027, Estimate 1.05 B USD',
+    ),
+    revenueName,
   );
 
   const conversion = readyModelOf(aaoi.revenueConversion).annual;

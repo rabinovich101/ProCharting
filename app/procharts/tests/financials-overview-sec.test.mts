@@ -409,7 +409,7 @@ test('buildOverviewModel: AAOI cards, the non-payer quiet card, section lines', 
   });
   assert.deepEqual(readyModel(model.dividends), {
     kind: 'non-payer',
-    message: 'AAOI has never paid a dividend and has not announced one.',
+    message: 'AAOI paid no dividends in fiscal years 2013 to 2025 and has not announced one.',
   });
   for (const key of [
     'keyFacts',

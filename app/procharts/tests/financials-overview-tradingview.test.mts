@@ -10,18 +10,32 @@ import {
   buildKeyFacts,
   buildOwnership,
   buildValuationSummary,
+  describeDividendNonPayer,
   inferDividendFrequency,
   isDividendNonPayer,
   readTradingViewShareBasis,
   type TradingViewCardContext,
 } from '../features/financials/lib/overview/overview-tradingview.ts';
+import { readQuoteDocument } from '../features/financials/lib/quote-document.ts';
+import { buildValueScale, formatScaleTick } from '../features/financials/lib/scale.ts';
 import { resolveOverviewPrice } from '../features/financials/lib/statistics/price-closes.ts';
-import type { OverviewCard, PriceBasis } from '../features/financials/types.ts';
+import type {
+  EarningsCardModel,
+  OverviewCard,
+  PeriodModels,
+  PriceBasis,
+} from '../features/financials/types.ts';
 import type { FinancialsReady } from '../types/financials.ts';
-import { FIXTURE_NOW_MS, loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
+import {
+  FIXTURE_NOW_MS,
+  loadPrePhase4Fixture,
+  loadReadyFixture,
+} from './fixtures/financials/financials-fixtures.mts';
 
 // Oracles: TradingView's scanner columns captured 2026-10-10 (tv-formulas §8), whose values use
-// the latest close (2026-10-09), and the AAOI Overview frames (gallery, 2026-10-09).
+// the latest close (2026-10-09), and the AAOI Overview frames (gallery, 2026-10-09). The Earnings
+// cards' report dates and Annual mode are fixture-derived: the gallery drew them from the same
+// quote capture (financials-overview.html, "Earnings cards · Annual").
 
 const aaoi = loadReadyFixture('aaoi');
 const aapl = loadReadyFixture('aapl');
@@ -113,7 +127,7 @@ test('AAOI Key facts: TradingView labels verbatim, re-priced values, links to bu
         label: 'Dividend yield (indicated)',
         text: '—',
         unit: null,
-        linkTab: null,
+        linkTab: 'dividends',
       },
       {
         id: 'price-to-earnings-ttm',
@@ -269,9 +283,28 @@ test('AAOI Valuation summary: revenue and net income shares of market cap, signe
   assert.equal(summary.priceToSales.text, '14.49x');
 });
 
+/** Both cards, the quote document read as the Overview reads it. */
+const buildCards = (response: FinancialsReady) =>
+  buildEarningsCards(
+    response,
+    contextFor(response),
+    readQuoteDocument(response, response.sections.quote === 'ready' ? 'ready' : 'unavailable'),
+  );
+
+const modeOf = (
+  card: OverviewCard<PeriodModels<EarningsCardModel>>,
+  mode: 'annual' | 'quarterly',
+): EarningsCardModel => {
+  const model = readyModel(card)[mode];
+  assert.ok(model, `no ${mode} model`);
+  return model;
+};
+
 test('Earnings: the last four reported quarters and the next one, surprise from unrounded inputs', () => {
-  const { revenue, eps } = buildEarningsCards(aaoi, contextFor(aaoi));
-  const revenueCard = readyModel(revenue);
+  // Without the quote document: only the latest reported quarter and the next one are dated.
+  const { revenue, eps } = buildCards(loadPrePhase4Fixture('aaoi'));
+  assert.equal(readyModel(revenue).annual, null);
+  const revenueCard = modeOf(revenue, 'quarterly');
   assert.deepEqual(
     revenueCard.points.map((point) => point.label),
     ["Q3 '25", "Q4 '25", "Q1 '26", "Q2 '26", "Q3 '26"],
@@ -294,12 +327,173 @@ test('Earnings: the last four reported quarters and the next one, surprise from 
   assert.equal(upcoming.surprise, null);
   assert.equal(revenueCard.nextReleaseText, null);
 
-  const epsCard = readyModel(eps);
+  const epsCard = modeOf(eps, 'quarterly');
   assert.equal(epsCard.nextReleaseText, 'Next: Nov 5, 2026');
   assert.equal(epsCard.points[3].actualText, '0.06');
   // 0.06 − 0.015133 over |0.015133|.
   assert.equal(epsCard.points[3].surprisePercent?.text, '296.48%');
   assert.equal(epsCard.points[2].surprisePercent?.text, '−42.85%');
+});
+
+test('Earnings Quarterly with the quote document: a Date on every quarter', () => {
+  const { revenue, eps } = buildCards(aaoi);
+  for (const card of [revenue, eps]) {
+    assert.deepEqual(
+      modeOf(card, 'quarterly').points.map((point) => [point.label, point.dateText]),
+      [
+        ["Q3 '25", 'Nov 6, 2025'],
+        ["Q4 '25", 'Feb 26, 2026'],
+        ["Q1 '26", 'May 7, 2026'],
+        ["Q2 '26", 'Aug 6, 2026'],
+        // The upcoming quarter: the scan document's next report date.
+        ["Q3 '26", 'Nov 5, 2026'],
+      ],
+    );
+  }
+  // The gallery's older-quarter tooltip (Q4 '25 EPS).
+  const olderQuarter = modeOf(eps, 'quarterly').points[1];
+  assert.deepEqual(
+    [
+      olderQuarter.actualText,
+      olderQuarter.estimateText,
+      olderQuarter.surprise?.text,
+      olderQuarter.surprisePercent?.text,
+      olderQuarter.isBeat,
+    ],
+    ['−0.01', '−0.11', '0.10', '90.83%', true],
+  );
+});
+
+test('Earnings Annual (AAOI): 2022–2025 and the 2026 estimate, dated, as the gallery draws them', () => {
+  const { revenue, eps } = buildCards(aaoi);
+  const annualRevenue = modeOf(revenue, 'annual');
+  assert.equal(annualRevenue.currency, 'USD');
+  assert.equal(annualRevenue.nextReleaseText, null);
+  assert.deepEqual(
+    annualRevenue.points.map((point) => ({
+      label: point.label,
+      dateText: point.dateText,
+      actualText: legible(point.actualText ?? '—'),
+      estimateText: legible(point.estimateText ?? '—'),
+      surprise: point.surprise === null ? null : legible(point.surprise.text),
+      surprisePercent: point.surprisePercent?.text ?? null,
+      isBeat: point.isBeat,
+    })),
+    [
+      {
+        label: '2022',
+        dateText: 'Feb 23, 2023',
+        actualText: '222.82 M',
+        estimateText: '222.51 M',
+        surprise: '312.70 K',
+        surprisePercent: '0.14%',
+        isBeat: true,
+      },
+      {
+        label: '2023',
+        dateText: 'Feb 22, 2024',
+        actualText: '217.65 M',
+        estimateText: '227.34 M',
+        // The gallery prints −9.69 M, the difference of the rounded figures; the rule is the
+        // unrounded difference, −9,697,420 (as 2025's 3.05 M, not 3.04 M).
+        surprise: '−9.70 M',
+        surprisePercent: '−4.27%',
+        isBeat: false,
+      },
+      {
+        label: '2024',
+        dateText: 'Feb 26, 2025',
+        actualText: '249.37 M',
+        estimateText: '249.24 M',
+        surprise: '126.43 K',
+        surprisePercent: '0.05%',
+        isBeat: true,
+      },
+      {
+        label: '2025',
+        dateText: 'Feb 26, 2026',
+        actualText: '455.71 M',
+        estimateText: '452.67 M',
+        surprise: '3.05 M',
+        surprisePercent: '0.67%',
+        isBeat: true,
+      },
+      {
+        // The first forecast year: the expected release of fiscal 2026.
+        label: '2026',
+        dateText: 'Feb 25, 2027',
+        actualText: '—',
+        estimateText: '1.05 B',
+        surprise: null,
+        surprisePercent: null,
+        isBeat: null,
+      },
+    ],
+  );
+  const annualEps = modeOf(eps, 'annual');
+  // The EPS card keeps its meta in both modes.
+  assert.equal(annualEps.nextReleaseText, 'Next: Nov 5, 2026');
+  assert.deepEqual(
+    annualEps.points.map((point) => [point.label, point.actualText, point.estimateText]),
+    [
+      ['2022', '−1.01', '−1.12'],
+      ['2023', '−0.42', '−0.49'],
+      ['2024', '−0.79', '−0.81'],
+      ['2025', '−0.26', '−0.33'],
+      ['2026', null, '0.74'],
+    ],
+  );
+  assert.ok(annualEps.points.slice(0, 4).every((point) => point.isBeat === true));
+  // The value axes. EPS is the drawn 1.20 … −1.20. The gallery draws revenue on 1.20 B … 0.00;
+  // the shared step rule (roundStepUp) takes 270 M for 1.05 B over four bands, since 300 M would
+  // cost more than 10%.
+  const ticksOf = (model: EarningsCardModel) =>
+    buildValueScale(model.points.flatMap((point) => [point.actual, point.estimate])).ticks.map(
+      (tick) => legible(formatScaleTick(tick)),
+    );
+  assert.deepEqual(ticksOf(annualEps), ['1.20', '0.60', '0.00', '−0.60', '−1.20']);
+  assert.deepEqual(ticksOf(annualRevenue), ['1.08 B', '810.00 M', '540.00 M', '270.00 M', '0.00']);
+});
+
+test('Earnings Annual is disabled without the quote document, a reported year or one currency', () => {
+  // A scanner older than Phase 4, or a body cached before its deploy.
+  for (const card of Object.values(buildCards(loadPrePhase4Fixture('aaoi')))) {
+    assert.equal(readyModel(card).annual, null);
+    assert.notEqual(readyModel(card).quarterly, null);
+  }
+  // Pending (even while polling), failed or unavailable: the reader passes nothing.
+  for (const state of ['pending', 'failed', 'unavailable'] as const) {
+    const response = { ...aaoi, sections: { ...aaoi.sections, quote: state } };
+    assert.equal(readyModel(buildCards(response).revenue).annual, null, state);
+  }
+  // Ready, but no reported year (BH stores an empty series).
+  const unreported = structuredClone(aaoi);
+  assert.ok(unreported.quote);
+  unreported.quote.annualRevenues = unreported.quote.annualRevenues.map((point) => ({
+    ...point,
+    reported: false,
+  }));
+  const { revenue, eps } = buildCards(unreported);
+  assert.equal(readyModel(revenue).annual, null);
+  assert.notEqual(readyModel(eps).annual, null);
+  // Ready, but in another currency than the scan document's.
+  const otherCurrency = structuredClone(aaoi);
+  assert.ok(otherCurrency.quote);
+  otherCurrency.quote.currency = 'TWD';
+  assert.ok(Object.values(buildCards(otherCurrency)).every((card) => !readyModel(card).annual));
+});
+
+test('the non-payer sentence is bounded by TradingView annual history', () => {
+  assert.ok(aaoi.tradingview);
+  assert.equal(
+    describeDividendNonPayer('AAOI', aaoi.tradingview),
+    'AAOI paid no dividends in fiscal years 2013 to 2025 and has not announced one.',
+  );
+  const noHistory = {
+    ...aaoi.tradingview,
+    annual: { ...aaoi.tradingview.annual, 'dividends-per-share': undefined },
+  };
+  assert.equal(describeDividendNonPayer('AAOI', noHistory), 'AAOI has not announced a dividend.');
 });
 
 test('dividends: AAOI never paid; AAPL and TSM are payers; the AAPL summary texts', () => {

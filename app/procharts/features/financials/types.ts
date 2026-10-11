@@ -743,6 +743,13 @@ export interface TabFact {
    * before `text`, and screen readers hear this in its place. `null`: no mark.
    */
   srPrefix: string | null;
+  /** A Next report date fewer than 7 days out ("In 4 days"): the value in the negative ink. */
+  isSoon?: boolean;
+  /**
+   * A confirmed report session: the 18px glyph after the value (a sun before the open, a moon
+   * after the close), spoken ", before market open" / ", after market close". Absent: no glyph.
+   */
+  session?: 'before-open' | 'after-close' | null;
 }
 
 /** A period column of `PeriodMetricsTable`: `FY2025` / "2025", `2025-Q3` / "Q3 '25". */

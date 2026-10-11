@@ -14,8 +14,14 @@
  *
  * A missing input is never 0, except four line items whose absence means the line is absent:
  * minority interest, goodwill, intangible assets and inventory. Every output is finite or `null`.
+ *
+ * The six forward rows are not computed here: their values come in through `context.forward`.
  */
 import { findPriorYearIndexes } from '@/features/financials/lib/yoy';
+import type {
+  ForwardRatioInputs,
+  ForwardRatioRowId,
+} from '@/features/financials/lib/statistics/forward-ratios';
 import {
   listTrailingWindows,
   round4,
@@ -51,6 +57,8 @@ export interface StatisticsRowSpec {
   shareBasis: 'weighted' | 'period-end' | null;
   /** A Current-only TradingView value on an SEC table (the "TV" badge). */
   isTradingViewCurrent: boolean;
+  /** One of the six forward rows: TradingView's forward ratios (`StatisticsContext.forward`). */
+  isForwardRatio: boolean;
   tradingviewAvailability: StatisticsRowAvailability;
 }
 
@@ -68,6 +76,7 @@ const defineRow = (
   isPriceRow: false,
   shareBasis: null,
   isTradingViewCurrent: false,
+  isForwardRatio: false,
   tradingviewAvailability: 'history',
   ...options,
 });
@@ -78,7 +87,16 @@ const TRADINGVIEW_CURRENT = {
   tradingviewAvailability: 'current',
 } as const;
 
-/** Gallery order and labels, verbatim (financials-statistics.html); forward rows dropped. */
+/**
+ * The forward rows: TradingView's own values, so no share basis for a split window to blank and no
+ * price currency guard (`forward-ratios.ts` applies its own to Current). An SEC table only.
+ */
+const FORWARD_RATIO = {
+  isForwardRatio: true,
+  tradingviewAvailability: 'hidden',
+} as const;
+
+/** Gallery order and labels, verbatim (financials-statistics.html). */
 export const STATISTICS_ROW_SPECS: readonly StatisticsRowSpec[] = [
   defineRow('total-common-shares-outstanding', 'key-stats', 'Total common shares outstanding', {
     shareBasis: 'period-end',
@@ -120,6 +138,27 @@ export const STATISTICS_ROW_SPECS: readonly StatisticsRowSpec[] = [
     shareBasis: 'weighted',
     tradingviewAvailability: 'current',
   }),
+  defineRow('price-to-sales-forward', 'valuation', 'Price to sales forward', FORWARD_RATIO),
+  defineRow('price-to-earnings-forward', 'valuation', 'Price to earnings forward', FORWARD_RATIO),
+  defineRow('price-to-book-forward', 'valuation', 'Price to book forward', FORWARD_RATIO),
+  defineRow(
+    'enterprise-value-to-ebitda-forward',
+    'valuation',
+    'Enterprise value to EBITDA forward',
+    FORWARD_RATIO,
+  ),
+  defineRow(
+    'enterprise-value-to-ebit-forward',
+    'valuation',
+    'Enterprise value to EBIT forward',
+    FORWARD_RATIO,
+  ),
+  defineRow(
+    'enterprise-value-to-revenue-forward',
+    'valuation',
+    'Enterprise value to revenue forward',
+    FORWARD_RATIO,
+  ),
   defineRow('return-on-assets', 'profitability', 'Return on assets %'),
   defineRow('return-on-equity', 'profitability', 'Return on equity %', {
     tradingviewAvailability: 'hidden',
@@ -201,6 +240,8 @@ export interface StatisticsContext {
   guards: StatisticsGuards;
   /** Free float, employees and shareholders; `null` when TradingView is not ready. */
   tradingview: TradingViewHistoryDocument | null;
+  /** The six forward rows' values (`buildForwardRatioInputs`); absent or `null` leaves them —. */
+  forward?: ForwardRatioInputs | null;
 }
 
 export const toFiniteOrNull = (value: number): number | null =>
@@ -209,7 +250,7 @@ export const toFiniteOrNull = (value: number): number | null =>
 type Figure = number | null;
 
 /** `n / d` for a multiple or a turnover: `null` when the denominator is not positive. */
-const divide = (numerator: Figure, denominator: Figure): Figure =>
+export const divide = (numerator: Figure, denominator: Figure): Figure =>
   numerator === null || denominator === null || denominator <= 0 ? null : numerator / denominator;
 
 /** `n / d` shown signed (returns, ratios, per-share): `null` only for a zero denominator. */
@@ -238,6 +279,7 @@ const buildRowValues = (
   inputs: StatisticsInputs,
   frame: ColumnFrame,
   tradingview: TradingViewHistoryDocument | null,
+  forward: ForwardRatioInputs | null,
 ): Record<StatisticsRowId, Figure> => {
   const { mode, index, priorIndex, window, price, isCurrent } = frame;
   const at = (series: PeriodSeries | null, slot: number | null): Figure =>
@@ -298,6 +340,9 @@ const buildRowValues = (
       : commonEquity - (balance('goodwill') ?? 0) - (balance('intangible-assets') ?? 0);
   const scalar = (key: string): Figure =>
     isCurrent && tradingview ? (tradingview.scalars[key] ?? null) : null;
+  // Current's frame is the latest quarter's, so it reads its own value, not the quarter's.
+  const forwardRatio = (id: ForwardRatioRowId): Figure =>
+    forward === null ? null : isCurrent ? forward.current[id] : (forward[mode][id][index] ?? null);
 
   return {
     'total-common-shares-outstanding': periodEndShares,
@@ -310,13 +355,13 @@ const buildRowValues = (
     'price-to-book': divide(price, divide(commonEquity, periodEndShares)),
     'enterprise-value': enterpriseValue,
     'enterprise-value-to-ebitda': divide(enterpriseValue, ebitda),
-    // The forward rows come from the quote document (lib/statistics/forward-ratios.ts), not from a formula.
-    'price-to-sales-forward': null,
-    'price-to-earnings-forward': null,
-    'price-to-book-forward': null,
-    'enterprise-value-to-ebitda-forward': null,
-    'enterprise-value-to-ebit-forward': null,
-    'enterprise-value-to-revenue-forward': null,
+    // TradingView's published ratios, read as they are (lib/statistics/forward-ratios.ts).
+    'price-to-sales-forward': forwardRatio('price-to-sales-forward'),
+    'price-to-earnings-forward': forwardRatio('price-to-earnings-forward'),
+    'price-to-book-forward': forwardRatio('price-to-book-forward'),
+    'enterprise-value-to-ebitda-forward': forwardRatio('enterprise-value-to-ebitda-forward'),
+    'enterprise-value-to-ebit-forward': forwardRatio('enterprise-value-to-ebit-forward'),
+    'enterprise-value-to-revenue-forward': forwardRatio('enterprise-value-to-revenue-forward'),
     'return-on-assets': percent(divideSigned(flow('net-income'), averageBalance(totalAssets))),
     'return-on-equity': percent(divideSigned(flow('net-income'), averageBalance(parentEquityAt))),
     'return-on-invested-capital': percent(
@@ -407,8 +452,9 @@ export const computeStatistics = (
   const windows = listTrailingWindows(quarterly);
   const closeAt = (end: string): Figure => context.closes.get(end) ?? null;
 
+  const forward = context.forward ?? null;
   const computeColumn = (frame: ColumnFrame) =>
-    applyGuards(buildRowValues(inputs, frame, context.tradingview), context.guards);
+    applyGuards(buildRowValues(inputs, frame, context.tradingview, forward), context.guards);
 
   const annualColumns = annual.map((period, index) =>
     computeColumn({

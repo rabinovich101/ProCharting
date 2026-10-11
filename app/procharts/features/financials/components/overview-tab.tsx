@@ -120,6 +120,11 @@ export function OverviewTab({
     model.valuationRatios.status === 'unavailable' &&
     model.valuationRatios.reason === 'no-statements'
   );
+  const { dividends } = model;
+  // The Earnings and Dividends tabs need TradingView's document, as these two sections do.
+  const earningsLink: FinancialsTabId | null =
+    model.earningsRevenue.status === 'ready' ? 'earnings' : null;
+  const dividendsLink: FinancialsTabId | null = dividends.status === 'ready' ? 'dividends' : null;
   const isStillPreparing = stillPreparing && isPolling && hasPendingSection(response);
 
   const keyFactsView = resolveSectionView('key-facts', [
@@ -127,7 +132,6 @@ export function OverviewTab({
     model.ownership,
     model.capitalStructure,
   ]);
-  const { dividends } = model;
   const priceDateLabel =
     model.keyFacts.status === 'ready' ? model.keyFacts.model.priceDateLabel : null;
 
@@ -188,7 +192,7 @@ export function OverviewTab({
       <OverviewSection
         title="Earnings"
         sub="Revenue and Earnings forecasts and estimates accuracy"
-        linkTab={null}
+        linkTab={earningsLink}
         view={resolveSectionView('earnings', [model.earningsRevenue, model.earningsEps])}
         onTabSelect={onTabSelect}
       >
@@ -197,7 +201,7 @@ export function OverviewTab({
       <OverviewSection
         title="Dividends"
         sub="Dividend yield, history and sustainability"
-        linkTab={null}
+        linkTab={dividendsLink}
         view={resolveSectionView('dividends', listDividendCards(dividends))}
         onTabSelect={onTabSelect}
       >

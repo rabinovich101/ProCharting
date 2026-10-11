@@ -1,0 +1,270 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import {
+  fulfilFinancialsJson,
+  installFinancialsFixtureClock,
+  installFinancialsMocks,
+  openMetricsRow,
+  readFinancialsFixture,
+  readPendingFinancialsFixture,
+} from './support/financials';
+import { signInAsTestUser } from './support/session';
+
+/**
+ * The Financials view's Dividends tab (design/DESIGN.md § Financials view;
+ * design/gallery/components/financials-earnings-dividends.html, Dividends): the non-payer fact, a
+ * payer's top stats, annual chart, Metrics table and payout history, and the source states.
+ * `/api/financials` answers from the committed fixtures, whose closes are settled on 2026-10-08/09,
+ * so the page clock is pinned to the day after. Values are the view model's, which
+ * `tests/financials-dividends-view-model.test.mts` pins.
+ */
+
+const DASH = '—';
+
+const financialsView = (page: Page) => page.locator('section.fin-view');
+const metricsTable = (page: Page) =>
+  financialsView(page).getByRole('table', { name: 'Dividend metrics' });
+const payoutHistory = (page: Page) =>
+  financialsView(page).getByRole('table', { name: 'Dividend payout history' });
+const payoutRows = (page: Page) => payoutHistory(page).locator('.fin-history-row:not(.is-head)');
+const factValue = (page: Page, label: string) =>
+  financialsView(page)
+    .locator('.fin-tab-facts > div')
+    .filter({ has: page.locator('.fin-fact-label', { hasText: label }) })
+    .locator('.fin-fact-value');
+
+/** A Metrics row's printed cells, oldest year first. */
+const readMetricsRow = async (page: Page, label: string) => {
+  const row = metricsTable(page)
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: label, exact: true }) });
+  await expect(row).toBeVisible();
+  return row.getByRole('cell').allInnerTexts();
+};
+
+/** A payout row's five cells as one line: "Aug 10, 2026 | … | Quarterly". */
+const readPayoutRow = async (page: Page, index: number) =>
+  (await payoutRows(page).nth(index).getByRole('cell').allInnerTexts()).join(' | ');
+
+const openDividends = async (page: Page, chartKey: string) => {
+  await installFinancialsFixtureClock(page);
+  await page.goto(`/?symbol=${chartKey}`);
+  await expect(page.locator('.wb-details')).toBeVisible();
+  await openMetricsRow(page, 'Financials');
+  await expect(financialsView(page)).toBeVisible();
+  // The view opens on Overview.
+  await financialsView(page)
+    .getByRole('navigation', { name: 'Financials sections' })
+    .getByRole('tab', { name: 'Dividends' })
+    .click();
+};
+
+test.describe('signed in', () => {
+  test.beforeEach(async ({ page }) => {
+    await signInAsTestUser(page);
+  });
+
+  test('AAOI, a non-payer: the settled fact, with no stats, chart or tables', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openDividends(page, 'STOCK:AAOI');
+
+    const fact = financialsView(page).locator('.fin-fact-empty.is-tab');
+    await expect(fact).toBeVisible();
+    await expect(fact.locator('svg')).toBeVisible();
+    await expect(fact.locator('strong')).toHaveText('No dividends');
+    await expect(fact.locator('p')).toHaveText(
+      'AAOI paid no dividends in fiscal years 2013 to 2025 and has not announced one.',
+    );
+    // 67px below the scroller top (tv-20).
+    const offset = await fact.evaluate(
+      (element) =>
+        element.getBoundingClientRect().top -
+        element.closest('.fin-scroll')!.getBoundingClientRect().top,
+    );
+    expect(Math.round(offset)).toBe(67);
+    await expect(financialsView(page).getByRole('table')).toHaveCount(0);
+    await expect(financialsView(page).locator('.fin-tab-facts')).toHaveCount(0);
+  });
+
+  test('AAPL, a payer: stats, the annual chart, the Metrics table and nine payouts', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openDividends(page, 'STOCK:AAPL');
+
+    await expect(factValue(page, 'Last ex-dividend date')).toHaveText('Aug 10, 2026');
+    await expect(factValue(page, 'Last payment date')).toHaveText('Aug 13, 2026');
+    await expect(factValue(page, 'Dividend amount')).toHaveText('0.27USD');
+    await expect(factValue(page, 'Dividend yield TTM')).toHaveText('0.31%');
+
+    const chart = financialsView(page).locator('.fin-paged-chart');
+    await expect(
+      chart.getByRole('img', { name: 'Dividend history, annual, 2020 to 2025' }),
+    ).toBeVisible();
+    await expect(chart.locator('.fin-legend')).toHaveText(
+      /Dividends per share \(FY\)\s*Dividend yield \(FY\) %/,
+    );
+    await expect(chart.getByRole('button', { name: 'Later periods' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    await expect(metricsTable(page)).toContainText('Currency: USD');
+    expect(await readMetricsRow(page, 'Dividends per share (FY)')).toEqual([
+      '0.80',
+      '0.85',
+      '0.90',
+      '0.94',
+      '0.98',
+      '1.02',
+    ]);
+    expect(await readMetricsRow(page, 'Dividend yield (FY) %')).toEqual([
+      '0.71',
+      '0.58',
+      '0.60',
+      '0.55',
+      '0.43',
+      '0.40',
+    ]);
+    expect(await readMetricsRow(page, 'Payout ratio (FY) %')).toEqual([
+      '24.27',
+      '15.14',
+      '14.72',
+      '15.32',
+      '16.11',
+      '13.66',
+    ]);
+
+    await expect(
+      financialsView(page).getByRole('heading', { level: 2, name: 'Dividend payout history' }),
+    ).toBeVisible();
+    await expect(payoutRows(page)).toHaveCount(9);
+    expect(await readPayoutRow(page, 0)).toBe(
+      'Aug 10, 2026 | Aug 10, 2026 | Aug 13, 2026 | 0.270 | Quarterly',
+    );
+    expect(await readPayoutRow(page, 7)).toBe(
+      'Nov 8, 2024 | Nov 11, 2024 | Nov 14, 2024 | 0.250 | Quarterly',
+    );
+    await expect(financialsView(page).locator('.fin-history-note')).toHaveCount(0);
+  });
+
+  test('chart hover: the tooltip sits above the column; a payout row takes the hover fill', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openDividends(page, 'STOCK:AAPL');
+
+    const chart = financialsView(page).locator('.fin-paged-chart');
+    const label = chart.locator('svg text', { hasText: /^2021$/ });
+    await label.hover();
+    const tooltip = page.getByRole('tooltip');
+    await expect(tooltip).toContainText('Dividends per share (FY)');
+    await expect(tooltip).toContainText('0.85');
+    await expect(tooltip).toContainText('Dividend yield (FY)');
+    await expect(tooltip).toContainText('0.58%');
+    await expect(tooltip).not.toContainText('Dividend yield (FY) %');
+    const tooltipBox = await tooltip.boundingBox();
+    const labelBox = await label.boundingBox();
+    const plotBox = await chart.locator('svg.fin-chart').boundingBox();
+    expect(tooltipBox && labelBox && plotBox).toBeTruthy();
+    if (!tooltipBox || !labelBox || !plotBox) return;
+    // Centred on the column, its box ending above the top rule (7.5 into the plot).
+    expect(
+      Math.abs(tooltipBox.x + tooltipBox.width / 2 - (labelBox.x + labelBox.width / 2)),
+    ).toBeLessThanOrEqual(2);
+    expect(tooltipBox.y + tooltipBox.height).toBeLessThanOrEqual(plotBox.y + 7.5);
+
+    const row = payoutRows(page).nth(1);
+    const readFill = () => row.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(await readFill()).toBe('rgba(0, 0, 0, 0)');
+    await row.hover();
+    await expect.poll(readFill).not.toBe('rgba(0, 0, 0, 0)');
+  });
+
+  test('Yahoo rows when the quote websocket has none: the source note and — columns', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(route, readFinancialsFixture('aapl-yahoo-dividends')),
+    });
+    await openDividends(page, 'STOCK:AAPL');
+
+    await expect(financialsView(page).locator('.fin-history-note')).toHaveText(
+      "Ex-dividend dates and amounts from Yahoo Finance. Record and payment dates and the frequency aren't available from this source.",
+    );
+    await expect(payoutRows(page)).toHaveCount(9);
+    expect(await readPayoutRow(page, 0)).toBe(`Aug 10, 2026 | ${DASH} | ${DASH} | 0.270 | ${DASH}`);
+  });
+
+  test('JPM: the untagged line in place of the chart and Metrics; stats and payouts stay', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openDividends(page, 'STOCK:JPM');
+
+    await expect(financialsView(page).locator('.fin-tab-line')).toHaveText(
+      "Dividends per share aren't tagged in this company's SEC statements.",
+    );
+    await expect(factValue(page, 'Last ex-dividend date')).toHaveText('Oct 6, 2026');
+    await expect(financialsView(page).locator('.fin-paged-chart')).toHaveCount(0);
+    await expect(metricsTable(page)).toHaveCount(0);
+    await expect(payoutRows(page)).toHaveCount(9);
+  });
+
+  test('TradingView still being fetched: the loading frame, then the tab fills', async ({
+    page,
+  }) => {
+    // Pending until the frame has been seen, so a slow page load cannot skip it.
+    let isTradingViewDone = false;
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(
+          route,
+          isTradingViewDone
+            ? readFinancialsFixture('aapl')
+            : readPendingFinancialsFixture('aapl', 'tradingview'),
+        ),
+    });
+    await openDividends(page, 'STOCK:AAPL');
+
+    const frame = financialsView(page).getByRole('status').filter({ hasText: 'Loading dividends' });
+    await expect(frame).toBeVisible();
+    await expect(frame.locator('.fin-fact-label')).toHaveText([
+      'Last ex-dividend date',
+      'Last payment date',
+      'Dividend amount',
+      'Dividend yield TTM',
+    ]);
+    await expect(frame.locator('.fin-chart.is-loading line')).toHaveCount(5);
+    await expect(frame.locator('.fin-history-row.is-loading')).toHaveCount(3);
+    isTradingViewDone = true;
+    // The poll backs off 2, 2, 3, 5, 8 s.
+    await expect(payoutRows(page)).toHaveCount(9, { timeout: 15_000 });
+    await expect(frame).toHaveCount(0);
+    await expect(financialsView(page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  });
+
+  test('the quote document still being fetched: the payout history loads, the rest renders', async ({
+    page,
+  }) => {
+    let isQuoteDone = false;
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(
+          route,
+          isQuoteDone
+            ? readFinancialsFixture('aapl')
+            : readPendingFinancialsFixture('aapl', 'quote'),
+        ),
+    });
+    await openDividends(page, 'STOCK:AAPL');
+
+    await expect(payoutHistory(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(payoutHistory(page).locator('.fin-history-row.is-loading')).toHaveCount(3);
+    await expect(metricsTable(page)).toBeVisible();
+    isQuoteDone = true;
+    await expect(payoutRows(page)).toHaveCount(9, { timeout: 15_000 });
+    await expect(payoutHistory(page)).not.toHaveAttribute('aria-busy', 'true');
+  });
+});

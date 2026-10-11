@@ -8,6 +8,7 @@ import {
   ValueAxis,
 } from '@/features/financials/components/charts/chart-axes';
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
+import { ChartPager } from '@/features/financials/components/charts/chart-pager';
 import {
   ChartTooltip,
   SeriesTooltipRow,
@@ -16,8 +17,14 @@ import type { GroupedBarChartFormatProps } from '@/features/financials/component
 import { useCanvasAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
-import { FinancialsIcon } from '@/features/financials/components/financials-icons';
 import { AXIS_GAP, LARGE_FRAME, TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
+import { resolveForecastZone } from '@/features/financials/lib/forecast-zone';
+import {
+  describePeriodRange,
+  PERIODS_PER_PAGE,
+  resolveFirstSlot,
+  resolvePageWindow,
+} from '@/features/financials/lib/page-window';
 import {
   buildBarPath,
   buildValueScale,
@@ -27,9 +34,6 @@ import {
 } from '@/features/financials/lib/scale';
 import type { ChartColumn, StatementChartSeries } from '@/features/financials/types';
 import { NO_VALUE, formatCompactFigure } from '@/lib/financial-number-format';
-
-/** Periods per page; the plot always holds seven column slots. */
-export const PERIODS_PER_PAGE = 7;
 
 // Geometry of the large chart (financials-statements.html, LARGE_FRAME): a 162px SVG, five rules
 // 32.5 apart, x labels centred 16 under the bottom rule, the y labels right-aligned 16 off the plot.
@@ -55,41 +59,12 @@ interface GroupedBarChartProps extends GroupedBarChartFormatProps {
   onPageChange: (pageFromNewest: number) => void;
 }
 
-const FISCAL_YEAR_ID = /^FY(\d{4})$/;
-const QUARTER_ID = /^(\d{4})-(Q[1-4])$/;
-
-/** "2025" for `FY2025`, "Q3 2025" for `2025-Q3`: the period range in the accessible name. */
-const describePeriod = (column: ChartColumn): string => {
-  const fiscalYear = column.id.match(FISCAL_YEAR_ID);
-  if (fiscalYear) return fiscalYear[1];
-  const quarter = column.id.match(QUARTER_ID);
-  return quarter ? `${quarter[2]} ${quarter[1]}` : column.label;
-};
-
-interface PageWindow {
-  /** The page shown, clamped to the pages there are; 0 is the newest. */
-  page: number;
-  start: number;
-  end: number;
-  hasEarlier: boolean;
-  hasLater: boolean;
-}
-
-/** Pages of seven from the newest; the oldest page is filled from the oldest period. */
-const resolvePageWindow = (columnCount: number, pageFromNewest: number): PageWindow => {
-  const pageCount = Math.max(1, Math.ceil(columnCount / PERIODS_PER_PAGE));
-  const page = Math.min(Math.max(pageFromNewest, 0), pageCount - 1);
-  const pageEnd = columnCount - page * PERIODS_PER_PAGE;
-  const start = Math.max(0, pageEnd - PERIODS_PER_PAGE);
-  const end = start === 0 ? Math.min(columnCount, PERIODS_PER_PAGE) : pageEnd;
-  return { page, start, end, hasEarlier: start > 0, hasLater: page > 0 };
-};
-
 /**
  * The paged grouped bar chart above the statement table (financials-statements.html,
  * financials-charts.html "grouped bars — large"). Hand-built SVG at 1 unit per CSS pixel, so the
  * 12px axis text never scales: the plot is the measured width less the y label column. Statistics
- * passes its ratio format and no unit; the defaults are the statement figures in `currency`.
+ * passes its ratio format and no unit; the defaults are the statement figures in `currency`. The
+ * Earnings tab adds the forecast hatch and chip, its estimate bar fill and its own tooltip rows.
  */
 export function GroupedBarChart({
   title,
@@ -100,6 +75,8 @@ export function GroupedBarChart({
   onPageChange,
   formatValue = formatStatementFigure,
   unit,
+  forecastFromIndex = null,
+  renderTooltip,
 }: GroupedBarChartProps) {
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const axisSampleRef = useRef<SVGTextElement>(null);
@@ -108,7 +85,7 @@ export function GroupedBarChart({
 
   const pageWindow = resolvePageWindow(columns.length, pageFromNewest);
   const visibleColumns = columns.slice(pageWindow.start, pageWindow.end);
-  const firstSlot = PERIODS_PER_PAGE - visibleColumns.length;
+  const firstSlot = resolveFirstSlot(pageWindow);
   const pageValues = series.flatMap((entry) =>
     entry.values.slice(pageWindow.start, pageWindow.end),
   );
@@ -124,6 +101,9 @@ export function GroupedBarChart({
   const zeroY = RULE_ROWS[scale.zeroIndex];
   const pixelsPerUnit = FRAME.bandHeight / scale.step;
   const barSlots = layoutBarSlots(pitch, series.length);
+  // An empty plot draws its rules alone (financials-charts.html, the empty specimen).
+  const forecastZone =
+    hasPlot && hasValues ? resolveForecastZone({ pageWindow, forecastFromIndex, pitch }) : null;
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
     pitch,
     plotLeft: 0,
@@ -134,33 +114,29 @@ export function GroupedBarChart({
   const hoveredIndex = hoveredSlot === null ? null : pageWindow.start + hoveredSlot - firstSlot;
   const hoveredColumn = hoveredIndex === null ? null : columns[hoveredIndex];
 
-  const firstColumn = visibleColumns[0];
-  const lastColumn = visibleColumns.at(-1);
-  const ariaLabel =
-    firstColumn && lastColumn
-      ? `${title}, ${describePeriod(firstColumn)} to ${describePeriod(lastColumn)}`
-      : title;
+  const periodRange = describePeriodRange(visibleColumns);
+  const ariaLabel = periodRange ? `${title}, ${periodRange}` : title;
 
   return (
     <>
-      <div className="fin-paged">
-        <button
-          type="button"
-          className="fin-pager"
-          aria-label="Earlier periods"
-          aria-disabled={!pageWindow.hasEarlier}
-          onClick={() => {
-            if (pageWindow.hasEarlier) onPageChange(pageWindow.page + 1);
-          }}
-        >
-          <FinancialsIcon name="prev" />
-        </button>
+      <ChartPager pageWindow={pageWindow} onPageChange={onPageChange}>
         <div
           ref={plotBoxRef}
           className="fin-paged-plot"
           onPointerMove={handlePointerMove}
           onPointerLeave={handlePointerLeave}
         >
+          {/* HTML under the SVG: the hatch is a CSS background the rules and bars paint over. */}
+          {forecastZone ? (
+            <div
+              className="fin-forecast"
+              aria-hidden="true"
+              style={{
+                left: roundCoordinate(forecastZone.left),
+                width: roundCoordinate(forecastZone.width),
+              }}
+            />
+          ) : null}
           <svg
             className="fin-chart is-large"
             width={hasPlot ? roundCoordinate(boxWidth) : undefined}
@@ -199,7 +175,11 @@ export function GroupedBarChart({
                           <path
                             key={`${column.id}:${entry.rowId}`}
                             className="fin-mark"
-                            style={{ '--s': `var(${entry.colorVar})` } as CSSProperties}
+                            style={
+                              {
+                                '--s': `var(${entry.barColorVar ?? entry.colorVar})`,
+                              } as CSSProperties
+                            }
                             d={path}
                           />
                         ) : null;
@@ -226,6 +206,15 @@ export function GroupedBarChart({
               </>
             ) : null}
           </svg>
+          {forecastZone ? (
+            <span
+              className="fin-forecast-chip"
+              aria-hidden="true"
+              style={{ left: roundCoordinate(forecastZone.chipLeft) }}
+            >
+              Forecast
+            </span>
+          ) : null}
           <ChartTooltip
             boxRef={plotBoxRef}
             anchor={
@@ -235,33 +224,24 @@ export function GroupedBarChart({
             }
           >
             {hoveredIndex !== null && hoveredColumn
-              ? series.map((entry) => {
-                  const value = entry.values[hoveredIndex] ?? null;
-                  return (
-                    <SeriesTooltipRow
-                      key={entry.rowId}
-                      label={entry.label}
-                      colorVar={entry.colorVar}
-                      text={value === null ? NO_VALUE : formatValue(value)}
-                      unit={value === null ? null : tooltipUnit}
-                    />
-                  );
-                })
+              ? renderTooltip
+                ? renderTooltip(hoveredIndex)
+                : series.map((entry) => {
+                    const value = entry.values[hoveredIndex] ?? null;
+                    return (
+                      <SeriesTooltipRow
+                        key={entry.rowId}
+                        label={entry.label}
+                        colorVar={entry.colorVar}
+                        text={value === null ? NO_VALUE : formatValue(value)}
+                        unit={value === null ? null : tooltipUnit}
+                      />
+                    );
+                  })
               : null}
           </ChartTooltip>
         </div>
-        <button
-          type="button"
-          className="fin-pager"
-          aria-label="Later periods"
-          aria-disabled={!pageWindow.hasLater}
-          onClick={() => {
-            if (pageWindow.hasLater) onPageChange(pageWindow.page - 1);
-          }}
-        >
-          <FinancialsIcon name="next" />
-        </button>
-      </div>
+      </ChartPager>
       <ChartLegend
         items={series.map((entry) => ({
           id: entry.rowId,
