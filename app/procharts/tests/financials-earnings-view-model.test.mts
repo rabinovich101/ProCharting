@@ -14,6 +14,7 @@ import {
   type EarningsTabModel,
 } from '../features/financials/lib/earnings-view-model.ts';
 import { TRADINGVIEW_UNAVAILABLE_COPY } from '../features/financials/lib/overview/overview-copy.ts';
+import { buildBoundedValueScale, formatScaleTick } from '../features/financials/lib/scale.ts';
 import type { FinancialsReady } from '../types/financials.ts';
 import {
   FIXTURE_NOW_MS,
@@ -107,20 +108,12 @@ const AAOI_YEARS = [
   '2027',
   '2028',
 ];
-const AAOI_QUARTERS = [
-  "Q3 '24",
-  "Q4 '24",
-  "Q1 '25",
-  "Q2 '25",
-  "Q3 '25",
-  "Q4 '25",
-  "Q1 '26",
-  "Q2 '26",
-  "Q3 '26",
-  "Q4 '26",
-  "Q1 '27",
-  "Q2 '27",
-];
+/** AAOI Quarterly: every reported quarter (Q1 '21 to Q2 '26, 22) and the next 4. */
+const AAOI_QUARTERS = ['21', '22', '23', '24', '25', '26', '27']
+  .flatMap((year) => ['Q1', 'Q2', 'Q3', 'Q4'].map((quarter) => `${quarter} '${year}`))
+  .slice(0, 26);
+/** The gallery's TradingView cells are the newest 12 columns (Q3 '24 to Q2 '27). */
+const GALLERY_QUARTER_COUNT = 12;
 
 test('AAOI Annual EPS: every reported year and three forecast years, the gallery table', () => {
   const eps = readyMetric(blocksOf(loadReadyFixture('aaoi')).eps.annual);
@@ -262,7 +255,7 @@ test('AAOI Annual Revenue: the gallery table', () => {
   assert.equal(revenue.table.rows[0].colorVar, '--viz-reported-revenue');
 });
 
-test('AAOI Quarterly: the 8 newest reported quarters and the next 4, the gallery tables', () => {
+test('AAOI Quarterly: every reported quarter and the next 4; the newest 12 are the gallery tables', () => {
   const { eps: epsBlock, revenue: revenueBlock } = blocksOf(loadReadyFixture('aaoi'));
   const eps = readyMetric(epsBlock.quarterly);
   const revenue = readyMetric(revenueBlock.quarterly);
@@ -272,10 +265,14 @@ test('AAOI Quarterly: the 8 newest reported quarters and the next 4, the gallery
       model.columns.map((column) => column.label),
       AAOI_QUARTERS,
     );
-    assert.equal(model.columns[0].id, '2024-Q3');
-    assert.equal(model.forecastFromIndex, 8);
+    assert.equal(model.columns[0].id, '2021-Q1');
+    assert.equal(model.columns.length, 22 + 4);
+    assert.equal(model.forecastFromIndex, 22);
+    assert.ok(model.table.rows.every((row) => row.cells.length === model.columns.length));
   }
-  assert.deepEqual(rowTexts(eps, 'reported'), [
+  const newestRowTexts = (model: EarningsMetricModel, rowId: string) =>
+    rowTexts(model, rowId)?.slice(-GALLERY_QUARTER_COUNT);
+  assert.deepEqual(newestRowTexts(eps, 'reported'), [
     `${MINUS}0.21`,
     `${MINUS}0.02`,
     `${MINUS}0.02`,
@@ -289,7 +286,7 @@ test('AAOI Quarterly: the 8 newest reported quarters and the next 4, the gallery
     DASH,
     DASH,
   ]);
-  assert.deepEqual(rowTexts(eps, 'estimate'), [
+  assert.deepEqual(newestRowTexts(eps, 'estimate'), [
     `${MINUS}0.17`,
     `${MINUS}0.02`,
     `${MINUS}0.04`,
@@ -303,7 +300,7 @@ test('AAOI Quarterly: the 8 newest reported quarters and the next 4, the gallery
     '0.77',
     '1.00',
   ]);
-  assert.deepEqual(rowTexts(eps, 'surprise'), [
+  assert.deepEqual(newestRowTexts(eps, 'surprise'), [
     `${MINUS}24.91%`,
     `${MINUS}10.50%`,
     '+49.20%',
@@ -317,7 +314,7 @@ test('AAOI Quarterly: the 8 newest reported quarters and the next 4, the gallery
     DASH,
     DASH,
   ]);
-  assert.deepEqual(rowTexts(revenue, 'reported'), [
+  assert.deepEqual(newestRowTexts(revenue, 'reported'), [
     '65.15 M',
     '100.27 M',
     '99.86 M',
@@ -331,7 +328,7 @@ test('AAOI Quarterly: the 8 newest reported quarters and the next 4, the gallery
     DASH,
     DASH,
   ]);
-  assert.deepEqual(rowTexts(revenue, 'estimate'), [
+  assert.deepEqual(newestRowTexts(revenue, 'estimate'), [
     '62.60 M',
     '99.98 M',
     '99.36 M',
@@ -345,7 +342,7 @@ test('AAOI Quarterly: the 8 newest reported quarters and the next 4, the gallery
     '520.15 M',
     '614.57 M',
   ]);
-  assert.deepEqual(rowTexts(revenue, 'surprise'), [
+  assert.deepEqual(newestRowTexts(revenue, 'surprise'), [
     '+4.08%',
     '+0.29%',
     '+0.50%',
@@ -400,10 +397,12 @@ test('AAOI tooltips: a Date for every stored report date and the first forecast,
   assert.equal(tooltipAt(revenue, '2025').surprise?.text, '3.05 M');
   assert.equal(tooltipAt(revenue, '2025').surprise?.percentText, '0.67%');
 
+  // The quote document stores 8 quarterly report dates: the 14 older quarters have no Date.
   const quarterly = readyMetric(epsBlock.quarterly);
   assert.deepEqual(
     quarterly.tooltips.map((tooltip) => tooltip.dateText),
     [
+      ...Array(14).fill(null),
       'Nov 7, 2024',
       'Feb 26, 2025',
       'May 8, 2025',
@@ -425,11 +424,11 @@ test('without the quote document Quarterly dates the newest reported quarter and
   const quarterly = readyMetric(blocksOf(loadPrePhase4Fixture('aaoi')).eps.quarterly);
   assert.deepEqual(
     quarterly.tooltips.map((tooltip) => tooltip.dateText),
-    [null, null, null, null, null, null, null, 'Aug 6, 2026', 'Nov 5, 2026', null, null, null],
+    [...Array(21).fill(null), 'Aug 6, 2026', 'Nov 5, 2026', null, null, null],
   );
 });
 
-test("NVDA: TradingView's fiscal labels, the annual window cut at three forecast years", () => {
+test("NVDA: TradingView's fiscal labels, the annual window cut at four forecast years", () => {
   const response = loadReadyFixture('nvda');
   assert.equal(
     response.quote?.annualEarnings.filter((point) => !point.reported).length,
@@ -455,13 +454,15 @@ test("NVDA: TradingView's fiscal labels, the annual window cut at three forecast
       '2026',
       '2027',
       '2028',
+      '2029',
     ],
   );
   assert.equal(annual.forecastFromIndex, 10);
-  assert.equal(readyMetric(revenue.annual).columns.at(-1)?.label, '2028');
+  assert.equal(readyMetric(revenue.annual).columns.at(-1)?.label, '2029');
+  // Every reported quarter (Q4 '20 to Q2 '26, 23) and the next 4.
   const quarterly = readyMetric(eps.quarterly);
-  assert.equal(quarterly.columns.length, 12);
-  assert.equal(quarterly.columns[0].label, "Q3 '24");
+  assert.equal(quarterly.columns.length, 23 + 4);
+  assert.equal(quarterly.columns[0].label, "Q4 '20");
   assert.equal(quarterly.columns.at(-1)?.label, "Q2 '27");
 });
 
@@ -484,7 +485,7 @@ test('windows: reported periods, then forecasts after the newest reported one', 
   ];
   assert.deepEqual(
     selectAnnualWindow(years).map((entry) => entry.period),
-    ['2020', '2021', '2022', '2023', '2024', '2025'],
+    ['2020', '2021', '2022', '2023', '2024', '2025', '2026'],
   );
   // An unreported year without an estimate is no forecast.
   const uncovered = [point('2022', true), point('2023', false, null), point('2024', false, null)];
@@ -496,25 +497,97 @@ test('windows: reported periods, then forecasts after the newest reported one', 
   assert.ok(aaoi);
   assert.equal(aaoi.earnings.length, 32);
   const quarters = selectQuarterlyWindow(aaoi.earnings);
+  assert.equal(quarters.length, 22 + 4);
+  assert.equal(quarters[0].period, '2021-Q1');
   assert.deepEqual(
-    quarters.map((entry) => entry.period),
-    [
-      '2024-Q3',
-      '2024-Q4',
-      '2025-Q1',
-      '2025-Q2',
-      '2025-Q3',
-      '2025-Q4',
-      '2026-Q1',
-      '2026-Q2',
-      '2026-Q3',
-      '2026-Q4',
-      '2027-Q1',
-      '2027-Q2',
-    ],
+    quarters.slice(-6).map((entry) => entry.period),
+    ['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4', '2027-Q1', '2027-Q2'],
   );
-  // Fewer than 8 reported quarters: all of them.
+  // A shorter history: every reported quarter still.
   assert.equal(selectQuarterlyWindow(aaoi.earnings.slice(18)).length, 4 + 4);
+  // AAPL: Q2 '21 to Q3 '26 reported (22), then Q4 '26 to Q3 '27.
+  const aapl = loadReadyFixture('aapl').tradingview;
+  assert.ok(aapl);
+  const aaplQuarters = selectQuarterlyWindow(aapl.earnings);
+  assert.deepEqual(
+    [aaplQuarters.length, aaplQuarters[0].period, aaplQuarters.at(-1)?.period],
+    [22 + 4, '2021-Q2', '2027-Q3'],
+  );
+});
+
+test('Annual: every reported year and at most four forecast years (AAPL, NVDA and KO hold five)', () => {
+  for (const [symbol, first] of [
+    ['aapl', '2017'],
+    ['nvda', '2016'],
+    ['ko', '2017'],
+  ] as const) {
+    const response = loadReadyFixture(symbol);
+    assert.equal(
+      response.quote?.annualEarnings.filter((point) => !point.reported).length,
+      5,
+      `${symbol} publishes five forecast years`,
+    );
+    for (const block of Object.values(blocksOf(response))) {
+      const annual = readyMetric(block.annual);
+      assert.equal(annual.columns[0].label, first, symbol);
+      assert.equal(annual.columns.at(-1)?.label, '2029', symbol);
+      assert.equal(annual.columns.length - (annual.forecastFromIndex ?? 0), 4, symbol);
+    }
+  }
+  // AAOI holds three and shows them.
+  const aaoi = readyMetric(blocksOf(loadReadyFixture('aaoi')).eps.annual);
+  assert.equal(aaoi.columns.at(-1)?.label, '2028');
+});
+
+test("the axis over every column the chart holds: TradingView's measured Earnings axes", () => {
+  // The charted series (Reported, Estimate) over the whole window; paging never moves it.
+  const axisOf = (model: EarningsMetricModel) =>
+    buildBoundedValueScale(model.series.flatMap((series) => series.values)).ticks.map((tick) =>
+      legible(formatScaleTick(tick)),
+    );
+  const expected = {
+    aaoi: {
+      eps: {
+        annual: ['12.00', '8.00', '4.00', '0.00', `${MINUS}4.00`],
+        quarterly: ['1.05', '0.70', '0.35', '0.00', `${MINUS}0.35`],
+      },
+      revenue: {
+        annual: ['6.00 B', '4.50 B', '3.00 B', '1.50 B', '0.00'],
+        quarterly: ['640.00 M', '480.00 M', '320.00 M', '160.00 M', '0.00'],
+      },
+    },
+    aapl: {
+      eps: {
+        annual: ['14.00', '10.50', '7.00', '3.50', '0.00'],
+        quarterly: ['3.20', '2.40', '1.60', '0.80', '0.00'],
+      },
+      revenue: {
+        annual: ['640.00 B', '480.00 B', '320.00 B', '160.00 B', '0.00'],
+        quarterly: ['160.00 B', '120.00 B', '80.00 B', '40.00 B', '0.00'],
+      },
+    },
+    nvda: {
+      eps: { annual: ['28.00', '21.00', '14.00', '7.00', '0.00'] },
+      revenue: { annual: ['1.20 T', '900.00 B', '600.00 B', '300.00 B', '0.00'] },
+    },
+    ko: {
+      eps: { annual: ['4.40', '3.30', '2.20', '1.10', '0.00'] },
+      revenue: { annual: ['60.00 B', '45.00 B', '30.00 B', '15.00 B', '0.00'] },
+    },
+  } as const;
+  for (const [symbol, metrics] of Object.entries(expected)) {
+    const blocks = blocksOf(loadReadyFixture(symbol as keyof typeof expected));
+    for (const [metric, modes] of Object.entries(metrics)) {
+      for (const [mode, ticks] of Object.entries(modes)) {
+        const block = blocks[metric as 'eps' | 'revenue'];
+        assert.deepEqual(
+          axisOf(readyMetric(block[mode as 'annual' | 'quarterly'])),
+          ticks,
+          `${symbol} ${metric} ${mode}`,
+        );
+      }
+    }
+  }
 });
 
 test('key facts: AAOI projected (≈), the first forecast quarter and its estimates', () => {
@@ -715,7 +788,8 @@ test('an unreported quarter before the newest reported one is no forecast, in th
   }
   const model = buildTab(gap);
   const quarterly = readyMetric(readyTab(model).blocks[0].quarterly);
-  assert.equal(quarterly.columns[0].label, "Q2 '24");
+  assert.equal(quarterly.columns.length, 21 + 4);
+  assert.ok(!quarterly.columns.some((column) => column.label === "Q2 '25"));
   assert.equal(quarterly.columns[quarterly.forecastFromIndex ?? -1]?.label, "Q3 '26");
   assert.deepEqual(factTexts(model).slice(1), [
     ['Report period', 'Q3 2026', null],

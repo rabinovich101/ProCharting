@@ -31,6 +31,12 @@ const metricBlock = (page: Page, title: 'EPS (adjusted)' | 'Revenue') =>
 const segmentButton = (block: Locator, label: 'Annual' | 'Quarterly') =>
   block.getByRole('button', { name: label, exact: true });
 const chartOf = (block: Locator) => block.getByRole('img');
+/** The value axis' five labels, top rule first (the x labels are centred, not end-anchored). */
+const valueAxisLabels = (block: Locator) => chartOf(block).locator('text[text-anchor="end"]');
+
+/** TradingView's AAOI axes over every column the chart holds, measured 2026-10-11. */
+const AAOI_ANNUAL_EPS_AXIS = ['12.00', '8.00', '4.00', '0.00', `${MINUS}4.00`];
+const AAOI_QUARTERLY_EPS_AXIS = ['1.05', '0.70', '0.35', '0.00', `${MINUS}0.35`];
 
 const openEarnings = async (page: Page, chartKey: string) => {
   await installFinancialsFixtureClock(page);
@@ -98,6 +104,15 @@ test.describe('signed in', () => {
 
     // The hatch runs from the first forecast year (2026) to the plot's right edge, the chip on it.
     const eps = metricBlock(page, 'EPS (adjusted)');
+    // The value axes cover every column, not the page: 2017's 4.62 and 2028's 10.67 count.
+    await expect(valueAxisLabels(eps)).toHaveText(AAOI_ANNUAL_EPS_AXIS);
+    await expect(valueAxisLabels(metricBlock(page, 'Revenue'))).toHaveText([
+      /^6\.00\sB$/,
+      /^4\.50\sB$/,
+      /^3\.00\sB$/,
+      /^1\.50\sB$/,
+      '0.00',
+    ]);
     const hatch = eps.locator('.fin-forecast');
     await expect(hatch).toBeVisible();
     await expect(eps.locator('.fin-forecast-chip')).toHaveText(/^forecast$/i);
@@ -110,7 +125,7 @@ test.describe('signed in', () => {
       Math.abs((await readCenterX(eps.locator('.fin-forecast-chip'))) - (await readCenterX(hatch))),
     ).toBeLessThanOrEqual(1);
 
-    // The table: every reported year and three forecast years, opened at the newest columns.
+    // The table: every reported year and AAOI's three forecast years, opened at the newest columns.
     const table = eps.getByRole('table', { name: 'EPS (adjusted)' });
     await expect(table.getByRole('columnheader')).toHaveText([
       /Metrics\s*Currency: USD/,
@@ -183,17 +198,35 @@ test.describe('signed in', () => {
     await expect(chartOf(eps)).toHaveAccessibleName(
       'EPS (adjusted), annual, reported and estimate, 2017 to 2023',
     );
+    // Paging never moves the axis.
+    await expect(valueAxisLabels(eps)).toHaveText(AAOI_ANNUAL_EPS_AXIS);
 
     await segmentButton(eps, 'Quarterly').click();
     await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
     await expect(chartOf(eps)).toHaveAccessibleName(
       'EPS (adjusted), quarterly, reported and estimate, Q4 2025 to Q2 2027',
     );
+    await expect(valueAxisLabels(eps)).toHaveText(AAOI_QUARTERLY_EPS_AXIS);
+    // Every reported quarter (Q1 '21 to Q2 '26) and the next 4, opened at the newest.
     const heads = eps.getByRole('table', { name: 'EPS (adjusted)' }).getByRole('columnheader');
-    await expect(heads).toHaveCount(13);
-    await expect(heads.nth(1)).toHaveText("Q3 '24");
+    await expect(heads).toHaveCount(1 + 22 + 4);
+    await expect(heads.nth(1)).toHaveText("Q1 '21");
     await expect(heads.last()).toHaveText("Q2 '27");
+    const body = eps.locator('.fin-table-body');
+    await expect
+      .poll(() =>
+        body.evaluate((element) => element.scrollWidth - element.clientWidth - element.scrollLeft),
+      )
+      .toBeLessThanOrEqual(1);
     await expect(eps.locator('.fin-forecast')).toBeVisible();
+    // The oldest page: the same axis, Q1 '21 to Q3 '22.
+    for (let click = 0; click < 3; click += 1) {
+      await eps.getByRole('button', { name: 'Earlier periods' }).click();
+    }
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), quarterly, reported and estimate, Q1 2021 to Q3 2022',
+    );
+    await expect(valueAxisLabels(eps)).toHaveText(AAOI_QUARTERLY_EPS_AXIS);
 
     await expect(segmentButton(revenue, 'Annual')).toHaveAttribute('aria-pressed', 'true');
     await expect(chartOf(revenue)).toHaveAccessibleName(

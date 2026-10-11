@@ -2095,6 +2095,7 @@ components-admin:
     grid: "1px {colors-financials.fin-rule}, 5 bands, rows 7/40/72/105/137 on a 130px plot"
     baseline: "1px {colors-financials.fin-ink-muted} (card only)"
     hoverBand: "{colors-financials.fin-hover-band}"
+    valueAxis: "Earnings tab, Dividends tab (DPS zero-based, yield floored at its lowest value) and Overview Earnings dot plots: five rules over every column the chart holds; the step rounds up to one digit, half steps, two digits or half the second digit, the first wasting under 15% (Financials view, Value axes). Other charts keep the Phase 2/3 axis"
   financials-tooltip:
     backgroundColor: "{colors-financials.fin-tooltip-bg}"
     textColor: "{colors-financials.fin-tooltip-ink}"
@@ -2153,6 +2154,7 @@ components-admin:
     typography: "{typography.caption} at leading 18px"
     row: "40px; head 50px between two 1px {colors-financials.fin-rule}, {colors-financials.fin-ink-muted}"
     tracks: "20% 20% 20% 13% 9.125% 1fr (Amount right-aligned in track 4, Frequency in track 6)"
+    rows: "every distribution of the source, newest first, no Show more"
     note: "{typography.body-dense} at leading 18px, {colors-financials.fin-ink-muted}, padding 0 20px 9px"
     blockGap: 48px
 ---
@@ -3727,14 +3729,48 @@ fill: track < hover < thumb.
   plot. Seven periods a page; the newest page is the default and its › is `aria-disabled`.
 - Grouped bars: slot = (pitch − 48) / n, inset max(2, slot / 24) a side, cap 80; one rule for
   every paged chart.
+- Value axes. The Earnings tab charts, the Dividends tab chart (both axes) and the Overview
+  Earnings dot plots take TradingView's axis rule, measured 2026-10-11 from its page bundle.
+  Statements, Statistics and the other Overview cards keep their Phase 2/3 axis for now; a
+  follow-up moves them.
+  - Five rules, four bands, zero always on a rule except on an axis without zero (below). The
+    axis covers every value of every series in every column the chart holds, not the visible
+    page, so paging never changes it.
+  - One sign: zero is the bottom rule (all values positive) or the top rule (all negative), and
+    the step is the largest magnitude over four bands.
+  - Both signs: the larger side takes two or three of the four bands, ⌈3 × its share of the
+    span⌉, and the smaller side the rest. Each side computes its own step. The axis takes the
+    smaller step when it reaches both extremes, or when the two are equal; otherwise the larger.
+  - A step is the range over its bands, rounded up. The candidates, in order: one significant
+    digit, half steps of the first digit, two significant digits, half steps of the second digit.
+    The first that wastes less than 15% of the axis wins (bands × step − range < 0.15 × bands ×
+    step); if none does, the last stands. Digits count from the units place, so every raw step
+    from 0.01 up to 1 starts at tenths: 0.071 → 0.1, 0.1, then 0.08.
+  - Rule values are multiples of the step from zero, rounded to 12 significant digits.
+  - An axis without zero (TradingView's `considerZero: false`, read from its chart props): the
+    Dividends tab's yield. The value nearest zero, floored to half of its second digit, is the
+    bottom rule (the top when all are negative), and the step spans the rest over four bands by
+    the rule above. Values of both signs keep zero on a rule. AAPL's FY2020–FY2025 yields
+    (0.71 … 0.40%) give 0.35 / 0.45 / 0.55 / 0.65 / 0.75%; TradingView's 2006–2025 window, which
+    has zero years, gives 0.0 … 2.4% by 0.6, and its Overview Dividend history card over 2021–2025
+    0.35 … 0.63% by 0.07.
+  - It reproduces TradingView's axes for AAOI (Annual EPS 12/8/4/0/−4, revenue 0–6 B by 1.5 B;
+    Quarterly EPS 1.05/0.70/0.35/0/−0.35, revenue 0–640 M by 160 M), AAPL, NVDA, MSFT and KO
+    Annual, and the AAPL Dividends tab (DPS 0–1.04 by 0.26, yield 0.0–2.4% by 0.6). It also gives
+    the gallery's Overview Annual revenue axis (1.20 B by 300 M).
+  - Percent rules print at the decimals the rules need: "0.0%, 0.6% … 2.4%", "0.35% … 0.63%",
+    "0.35% … 0.75%". A rule is never rounded to fewer decimals than it has.
 - Waterfalls join bars with a dashed 3/2 connector. A negative subtotal is hatched −45°.
 - Earnings has two grammars, one per surface:
   - The Earnings tab is the paged two-series bar chart (tv-22). Each period pairs a reported bar
     (`viz-reported-eps` / `viz-reported-revenue`) and an estimate bar (`viz-estimate`; its legend
     swatch and row accent are `viz-estimate-mark`). Forecast periods sit under the hatch with the
     `FORECAST` chip, and hover shows the two-column series tooltip. Annual shows every reported
-    year and at most three forecast years; Quarterly shows the eight newest reported quarters and
-    the next four. Each metric block has its own segment and pager, and the tab opens on Annual.
+    year and at most four forecast years (AAPL, NVDA and KO show four of the five the quote
+    document holds; AAOI its three). Quarterly shows every reported quarter in the scanner's
+    earnings history and the next four (AAOI: Q1 '21 to Q2 '27, 22 + 4). The chart pages seven
+    columns and opens on the newest page; the table holds every column and opens scrolled to the
+    newest. Each metric block has its own segment and pager, and the tab opens on Annual.
   - The Overview Earnings cards are dot plots in both Quarterly (the default, tv-08) and Annual
     (the four newest reported years and the next). Actuals are 16px dots filled `viz-beat` or
     `viz-miss`; estimates are 1px hollow rings in `fin-ink-muted`. Hover shows the one-list
@@ -3744,8 +3780,10 @@ fill: track < hover < thumb.
   rule.
 - The Dividends tab chart:
   - DPS bars in `viz-series-1` on the right axis, one-series cap 80;
-  - the FY yield line in `viz-series-2`, 3px with r 4.5 hollow points, on the left span axis
+  - the FY yield line in `viz-series-2`, 3px with r 4.5 hollow points, on the left axis
     (right-aligned at its width);
+  - each axis over every year the chart holds, the DPS axis zero-based and the yield axis
+    floored at its lowest value (Value axes above);
   - no period control: annual only.
 - Hover paints a column band over the whole plot. The tooltip is centred on the column, 4px above
   the top rule, with a 12 × 4 notch:
@@ -3760,9 +3798,9 @@ fill: track < hover < thumb.
   - The Overview Earnings dot plot's tooltip is one list: Date / Actual / Estimate / Surprise.
   - An upcoming period shows its Date (when known) and its Estimate. A period with no value prints
     — with no unit.
-  - A Date comes from the quote websocket's report dates (eight per cadence). The first forecast
-    period takes the next report date. Without the websocket, Quarterly dates only the newest
-    reported quarter and the next one.
+  - A Date comes from the quote websocket's report dates (eight per cadence), so a period older
+    than the newest eight has no Date row. The first forecast period takes the next report date.
+    Without the websocket, Quarterly dates only the newest reported quarter and the next one.
 
 **Next report date (Earnings key facts)**, as TradingView prints it (measured 2026-10-11 on its
 public earnings pages):
@@ -3867,10 +3905,10 @@ public earnings pages):
 | Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Quarterly (tv-08). The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date |
 | Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
 | Overview and tab: Segment revenue | SEC 10-K segment XBRL | — |
-| Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (8 reported + 4 forecast quarters) | Annual and its forward years (at most 3), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels (NVDA reads one year behind Statements). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
+| Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (every reported quarter + the next 4 forecast quarters) | Annual and its forward years (at most 4), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels (NVDA reads one year behind Statements). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
 | Dividends tab: top stats | TradingView scalars | — |
 | Dividends tab: FY chart and Metrics table | SEC dividends declared per share, Statistics' diluted EPS, lake closes at each fiscal-year end; every SEC fiscal year, no cap | Without SEC statements: TradingView's annual DPS and EPS, no badge, the "USD · per ADR" note row for ADRs. One share class, a revision-1 document, quarters only, untagged DPS, the split window: the card line in place of the chart and table. Non-USD statements: yield —. No period control: annual only |
-| Dividends tab: payout history | Quote websocket: the newest 9 distributions, declared ones included | Else Yahoo events (not for depositary receipts): ex-date and amount only; Record date, Payment date and Frequency print —, with a source note under the title. Else omitted. The scanner splices Yahoo in only while the websocket is not covering the payer (no payouts, or not serving and behind the scanner's last ex-date), so Yahoo rows never stand beside fresh websocket rows. Order: quote loading → loading rows; Yahoo present → Yahoo rows; quote rows → quote rows; Yahoo loading → loading rows; otherwise omitted. One source per table, never merged |
+| Dividends tab: payout history | Quote websocket: every distribution it holds, declared ones included, newest first, with no "Show more" (AAPL: 28) | Else Yahoo events (not for depositary receipts), every row of their 8-year window: ex-date and amount only; Record date, Payment date and Frequency print —, with a source note under the title. Else omitted. The scanner splices Yahoo in only while the websocket is not covering the payer (no payouts, or not serving and behind the scanner's last ex-date), so Yahoo rows never stand beside fresh websocket rows. Order: quote loading → loading rows; Yahoo present → Yahoo rows; quote rows → quote rows; Yahoo loading → loading rows; otherwise omitted. One source per table, never merged |
 | Fund Profile | TradingView scanner scalars | Holdings, exposure, region, dividend history, AUM and flow history: websocket |
 
 **States**

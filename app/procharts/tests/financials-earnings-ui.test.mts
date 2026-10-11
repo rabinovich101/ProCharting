@@ -99,6 +99,12 @@ test('without the quote document Annual is disabled and the block shows Quarterl
     readChartName(renderBlock(revenue)),
     'Revenue, quarterly, reported and estimate, Q4 2025 to Q2 2027',
   );
+  // The chart pages seven columns; the table holds every reported quarter and the next four.
+  const heads = [...renderBlock(revenue).matchAll(/<span class="name">([^<]*)<\/span>/g)].map(
+    ([, label]) => label,
+  );
+  assert.equal(heads.length, 22 + 4);
+  assert.deepEqual([heads[0], heads.at(-1)], ["Q1 '21", "Q2 '27"]);
 });
 
 test('Annual while the quote document loads: a live segment over the loading shape', () => {

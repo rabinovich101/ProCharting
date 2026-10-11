@@ -61,10 +61,11 @@ test('payout history: a table of rows and cells, the amount right-aligned, no no
   );
   assert.ok(!markup.includes('aria-busy'));
   assert.ok(!markup.includes('fin-history-note'));
-  // The head row, then the nine newest distributions.
-  assert.equal(count(markup, /role="row"/g), 10);
+  // The head row, then every distribution the quote document holds (28), with no "Show more".
+  assert.equal(count(markup, /role="row"/g), 1 + 28);
   assert.equal(count(markup, /role="columnheader"/g), 5);
-  assert.equal(count(markup, /role="cell"/g), 45);
+  assert.equal(count(markup, /role="cell"/g), 28 * 5);
+  assert.ok(!/show more/i.test(markup));
   assert.match(
     markup,
     /<div class="fin-history-row is-head" role="row"><span role="columnheader">Ex-dividend date<\/span><span role="columnheader">Record date<\/span><span role="columnheader">Payment date<\/span><span class="num" role="columnheader">Amount<\/span><span role="columnheader">Frequency<\/span><\/div>/,
@@ -72,6 +73,12 @@ test('payout history: a table of rows and cells, the amount right-aligned, no no
   assert.ok(
     markup.includes(
       '<div class="fin-history-row" role="row"><span role="cell">Nov 8, 2024</span><span role="cell">Nov 11, 2024</span><span role="cell">Nov 14, 2024</span><span class="num" role="cell">0.250</span><span role="cell">Quarterly</span></div>',
+    ),
+  );
+  // The oldest row closes the table.
+  assert.ok(
+    markup.endsWith(
+      '<div class="fin-history-row" role="row"><span role="cell">Nov 7, 2019</span><span role="cell">Nov 11, 2019</span><span role="cell">Nov 14, 2019</span><span class="num" role="cell">0.193</span><span role="cell">Quarterly</span></div></div></div>',
     ),
   );
 });
@@ -175,7 +182,7 @@ test('partial: the history loads while prices are pending, announced, beside the
   assert.ok(markup.includes('<span class="sr-only" role="status">Loading dividend history</span>'));
   assert.ok(markup.includes('class="fin-chart is-large is-loading"'));
   assert.ok(markup.includes('Aug 10, 2026'));
-  assert.equal(count(markup, /class="fin-history-row" role="row"/g), 9);
+  assert.equal(count(markup, /class="fin-history-row" role="row"/g), 28);
 });
 
 test('no payout source: the history block is omitted, title and gap included', () => {

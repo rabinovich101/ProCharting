@@ -17,7 +17,7 @@ import {
   type TradingViewCardContext,
 } from '../features/financials/lib/overview/overview-tradingview.ts';
 import { readQuoteDocument } from '../features/financials/lib/quote-document.ts';
-import { buildValueScale, formatScaleTick } from '../features/financials/lib/scale.ts';
+import { buildBoundedValueScale, formatScaleTick } from '../features/financials/lib/scale.ts';
 import { resolveOverviewPrice } from '../features/financials/lib/statistics/price-closes.ts';
 import type {
   EarningsCardModel,
@@ -444,15 +444,24 @@ test('Earnings Annual (AAOI): 2022–2025 and the 2026 estimate, dated, as the g
     ],
   );
   assert.ok(annualEps.points.slice(0, 4).every((point) => point.isBeat === true));
-  // The value axes. EPS is the drawn 1.20 … −1.20. The gallery draws revenue on 1.20 B … 0.00;
-  // the shared step rule (roundStepUp) takes 270 M for 1.05 B over four bands, since 300 M would
-  // cost more than 10%.
+  // The value axes, TradingView's rule over every point (DESIGN § Financials view, Value axes).
+  // EPS is the drawn 1.20 … −1.20 and revenue the gallery's 1.20 B … 0.00 (the Phase 3 rule took
+  // 270 M for 1.05 B); Quarterly is tv-08's 280 M … 0.00 and 0.16 … −0.16 (the Phase 3 rule took
+  // 0.07 for EPS).
   const ticksOf = (model: EarningsCardModel) =>
-    buildValueScale(model.points.flatMap((point) => [point.actual, point.estimate])).ticks.map(
-      (tick) => legible(formatScaleTick(tick)),
-    );
+    buildBoundedValueScale(
+      model.points.flatMap((point) => [point.actual, point.estimate]),
+    ).ticks.map((tick) => legible(formatScaleTick(tick)));
   assert.deepEqual(ticksOf(annualEps), ['1.20', '0.60', '0.00', '−0.60', '−1.20']);
-  assert.deepEqual(ticksOf(annualRevenue), ['1.08 B', '810.00 M', '540.00 M', '270.00 M', '0.00']);
+  assert.deepEqual(ticksOf(annualRevenue), ['1.20 B', '900.00 M', '600.00 M', '300.00 M', '0.00']);
+  assert.deepEqual(ticksOf(modeOf(revenue, 'quarterly')), [
+    '280.00 M',
+    '210.00 M',
+    '140.00 M',
+    '70.00 M',
+    '0.00',
+  ]);
+  assert.deepEqual(ticksOf(modeOf(eps, 'quarterly')), ['0.16', '0.08', '0.00', '−0.08', '−0.16']);
 });
 
 test('Earnings Annual is disabled without the quote document, a reported year or one currency', () => {

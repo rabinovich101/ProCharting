@@ -76,8 +76,147 @@ export const buildValueScale = (values: Iterable<number | null | undefined>): Va
   return { step, ticks, zeroIndex };
 };
 
+/**
+ * Integer digits of a magnitude, truncated toward zero: 640 → 3, 3.5 → 1, 0.35 → 0, 0.005 → −1.
+ * TradingView's own arithmetic (`log × LOG10E`, not `log10`): it counts 0.01 as 0 digits, like
+ * every value from there up to 1.
+ */
+const countIntegerDigits = (value: number): number =>
+  Math.trunc(Math.log(Math.abs(value)) * Math.LOG10E + 1);
+
+/**
+ * `value` rounded up at one of TradingView's four precisions: level 0 one significant digit,
+ * 1 half steps of it, 2 two significant digits, 3 half steps of the second. Digits count from
+ * the units place, so 0.071 rounds at tenths (0.1, 0.1, 0.08, 0.075).
+ */
+const roundUpAtLevel = (value: number, level: number): number => {
+  const base = level % 2 === 0 ? 1 : 5;
+  const place = Math.floor((level + 1) / 2) + 1;
+  const unit = base * 10 ** (countIntegerDigits(value) - place);
+  return Math.ceil(value / unit) * unit;
+};
+
+const BOUNDED_STEP_LEVELS = 4;
+/** A step wins once it wastes less than this share of the axis it spans. */
+const BOUNDED_STEP_SLACK = 0.15;
+
+/**
+ * The step that spans `range` in `bands`: the first level whose axis wastes less than 15%
+ * (bands × step − range < 0.15 × bands × step); if none does, the last stands.
+ */
+const resolveBoundedStep = (range: number, bands: number): number => {
+  const raw = range / bands;
+  let step = roundUpAtLevel(raw, 0);
+  for (
+    let level = 1;
+    level < BOUNDED_STEP_LEVELS && step * bands - range >= BOUNDED_STEP_SLACK * bands * step;
+    level += 1
+  ) {
+    step = roundUpAtLevel(raw, level);
+  }
+  return step;
+};
+
+/**
+ * TradingView's financials value axis (its page bundle's `getBoundingParams`, measured
+ * 2026-10-11; DESIGN § Financials view, Value axes), over every value the chart holds. Five
+ * rules, zero on one. One sign: zero is the bottom rule (or the top, all negative) and the step
+ * spans the largest magnitude in four bands. Both signs: the larger side takes ⌈3 × its share⌉
+ * bands and the smaller side the rest; the smaller of the two side steps wins when it reaches
+ * both ends (or the two are equal), else the larger. AAOI Annual EPS 10.67 … −1.12 gives
+ * 12 / 8 / 4 / 0 / −4; AAPL Annual revenue to 618.06 B gives 640 B … 0 by 160 B. Missing values
+ * are skipped; with nothing finite (or only zeros) the axis is 4/3/2/1/0 in units of 1.
+ */
+export const buildBoundedValueScale = (values: Iterable<number | null | undefined>): ValueScale => {
+  let highest = 0;
+  let lowest = 0;
+  for (const value of values) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    if (value > highest) highest = value;
+    if (value < lowest) lowest = value;
+  }
+  let rawStep = 1;
+  let zeroIndex = VALUE_BAND_COUNT;
+  if (highest > 0 && lowest < 0) {
+    const below = -lowest;
+    const larger = Math.max(highest, below);
+    const smaller = Math.min(highest, below);
+    const largerBands = Math.ceil((larger / (highest + below)) * (VALUE_BAND_COUNT - 1));
+    const smallerBands = VALUE_BAND_COUNT - largerBands;
+    const largerStep = resolveBoundedStep(larger, largerBands);
+    const smallerStep = resolveBoundedStep(smaller, smallerBands);
+    const finer = Math.min(largerStep, smallerStep);
+    const reachesBothEnds = finer * largerBands > larger && finer * smallerBands > smaller;
+    rawStep =
+      largerStep === smallerStep || reachesBothEnds ? finer : Math.max(largerStep, smallerStep);
+    zeroIndex = highest > below ? largerBands : smallerBands;
+  } else if (highest > 0) {
+    rawStep = resolveBoundedStep(highest, VALUE_BAND_COUNT);
+  } else if (lowest < 0) {
+    rawStep = resolveBoundedStep(-lowest, VALUE_BAND_COUNT);
+    zeroIndex = 0;
+  }
+  // toPrecision drops float noise (0.35000000000000003); `+ 0` turns −0 into 0.
+  const step = Number(rawStep.toPrecision(12));
+  const ticks = Array.from(
+    { length: VALUE_BAND_COUNT + 1 },
+    (_, index) => Number((step * (zeroIndex - index)).toPrecision(12)) + 0,
+  );
+  return { step, ticks, zeroIndex };
+};
+
+/**
+ * `value` floored to half of its second digit, TradingView's lowest rule for an axis without zero:
+ * 0.3993 → 0.35, 20.4 → 20, 0 → 0.
+ */
+const floorToHalfSecondDigit = (value: number): number => {
+  if (value === 0) return 0;
+  const unit = 5 * 10 ** (countIntegerDigits(value) - 2);
+  return Math.floor(value / unit) * unit;
+};
+
+/**
+ * TradingView's value axis without zero (`considerZero: false`, the Dividends tab's yield): the
+ * nearest value to zero floored to half of its second digit is the bottom rule (the top, all
+ * negative), and the step spans the rest in four bands on `buildBoundedValueScale`'s rule. Values
+ * of both signs keep zero on a rule, as TradingView does. AAPL's FY2020–FY2025 yields 0.71 …
+ * 0.40% give 0.75 / 0.65 / 0.55 / 0.45 / 0.35; with a zero year (2006–2025) 2.4 … 0.0 by 0.6.
+ * One repeated value has no span and falls back to the zero-based axis.
+ */
+export const buildBoundedSpanScale = (values: Iterable<number | null | undefined>): SpanScale => {
+  const finite: number[] = [];
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value)) finite.push(value);
+  }
+  const highest = finite.length > 0 ? Math.max(...finite) : 0;
+  const lowest = finite.length > 0 ? Math.min(...finite) : 0;
+  const allNegative = highest <= 0 && lowest < 0;
+  const farthest = allNegative ? -lowest : highest;
+  const base = floorToHalfSecondDigit(allNegative ? -highest : lowest);
+  if ((highest > 0 && lowest < 0) || !(farthest > base)) {
+    const { step, ticks } = buildBoundedValueScale(finite);
+    return { step, ticks };
+  }
+  const step = Number(resolveBoundedStep(farthest - base, VALUE_BAND_COUNT).toPrecision(12));
+  const ticks = Array.from({ length: VALUE_BAND_COUNT + 1 }, (_, index) => {
+    const rule = allNegative ? -base - step * index : base + step * (VALUE_BAND_COUNT - index);
+    return Number(rule.toPrecision(12)) + 0;
+  });
+  return { step, ticks };
+};
+
 /** How a value axis prints its rules: "600.00 M", a ratio's "6.40", a percent's "−8%". */
 export type AxisValueKind = 'figure' | 'ratio' | 'percent';
+
+/** A percent rule at a fixed precision; a value that prints as zero takes no sign. */
+const formatPercentTick = (value: number, fractionDigits: number): string => {
+  const digits = Math.abs(value).toLocaleString('en-US', {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+  const isZero = Number(Math.abs(value).toFixed(fractionDigits)) === 0;
+  return `${value < 0 && !isZero ? MINUS_SIGN : ''}${digits}%`;
+};
 
 /**
  * A rule label: "600.00 M", "0.00", "−200.00 M". A ratio axis prints two decimals without a
@@ -90,15 +229,7 @@ export const formatScaleTick = (
   step = 1,
 ): string => {
   if (kind === 'ratio') return formatPerShareFigure(value);
-  if (kind === 'percent') {
-    const fractionDigits = Number.isInteger(step) ? 0 : 2;
-    const digits = Math.abs(value).toLocaleString('en-US', {
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    });
-    const isZero = Number(Math.abs(value).toFixed(fractionDigits)) === 0;
-    return `${value < 0 && !isZero ? MINUS_SIGN : ''}${digits}%`;
-  }
+  if (kind === 'percent') return formatPercentTick(value, Number.isInteger(step) ? 0 : 2);
   return formatCompactFigure(value, { fixedSmallFigures: true });
 };
 
@@ -141,6 +272,16 @@ const countStepDecimals = (step: number): number => {
     decimals += 1;
   }
   return decimals;
+};
+
+/**
+ * A percent axis' rules at the decimals its rules need, as TradingView prints them: "2.4%" …
+ * "0.0%" on the Dividends tab's 0 … 2.4 by 0.6 (AAPL), "0.35%" … "0.63%" on the Overview's
+ * Dividend history. A rule is never rounded to fewer decimals than it has (0.75 stays "0.75%").
+ */
+export const formatPercentTicks = (ticks: readonly number[]): string[] => {
+  const fractionDigits = Math.max(0, ...ticks.map(countStepDecimals));
+  return ticks.map((tick) => formatPercentTick(tick, fractionDigits));
 };
 
 /**

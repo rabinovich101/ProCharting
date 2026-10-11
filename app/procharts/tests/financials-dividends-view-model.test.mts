@@ -6,7 +6,6 @@ import {
   resolveDividendHistory,
 } from '../features/financials/lib/dividends/dividend-history.ts';
 import {
-  DIVIDEND_PAYOUT_ROW_COUNT,
   YAHOO_PAYOUTS_NOTE,
   buildDividendPayouts,
   buildDividendsTabModel,
@@ -22,6 +21,12 @@ import {
   buildDividendHistoryCard,
   type StatementCardContext,
 } from '../features/financials/lib/overview/overview-sec.ts';
+import {
+  buildBoundedSpanScale,
+  buildBoundedValueScale,
+  formatScaleTick,
+  formatPercentTicks,
+} from '../features/financials/lib/scale.ts';
 import {
   computeAnswerStatistics,
   readRatioSourceReadiness,
@@ -104,7 +109,7 @@ const contextFor = (response: FinancialsReady, isPolling = false): StatementCard
   };
 };
 
-/** AAPL's quote rows, newest first, as the gallery's payer specimen draws them. */
+/** AAPL's newest nine quote rows, newest first, as the gallery's payer specimen draws them. */
 const AAPL_QUOTE_ROWS = [
   'Aug 10, 2026 | Aug 10, 2026 | Aug 13, 2026 | 0.270 | Quarterly',
   'May 11, 2026 | May 11, 2026 | May 14, 2026 | 0.270 | Quarterly',
@@ -211,6 +216,29 @@ test('the chart: DPS bars on the right axis, the FY yield line on the left, as t
   assert.equal(history.series[0].values.at(-1), 1.02);
   assert.equal(Math.round((history.series[1].values.at(-1) ?? 0) * 1e4) / 1e4, 0.3993);
 });
+
+test("the chart's axes over every year, as the large chart prints them", () => {
+  // The app's AAPL window is FY2020–FY2025. The yield axis has no zero rule (TradingView's
+  // `considerZero: false`): FY2025's 0.40% floors to 0.35. TradingView's 2006–2025 window has
+  // zero years, so its axis runs 0 … 2.4% (financials-bounded-scale.test.mts).
+  const history = historyOf(loadReadyFixture('aapl'));
+  const valuesOf = (axis: 'value' | 'percent') =>
+    history.series.filter((series) => series.axis === axis).flatMap((series) => series.values);
+  const perShare = buildBoundedValueScale(valuesOf('value'));
+  assert.deepEqual(
+    perShare.ticks.map((tick) => formatScaleTick(tick, 'ratio', perShare.step)),
+    ['1.04', '0.78', '0.52', '0.26', '0.00'],
+  );
+  const yieldScale = buildBoundedSpanScale(valuesOf('percent'));
+  assert.deepEqual(formatPercentTicks(yieldScale.ticks), [
+    '0.75%',
+    '0.65%',
+    '0.55%',
+    '0.45%',
+    '0.35%',
+  ]);
+});
+
 
 test('KO: payout over the engine EPS for every SEC year', () => {
   assert.deepEqual(readRows(loadReadyFixture('ko')), {
@@ -432,23 +460,25 @@ test('TradingView: loading while it is fetched and polled, else the tab is one l
   });
 });
 
-test('payout history: the quote websocket rows, newest first, the newest nine', () => {
+test('payout history: every quote websocket row, newest first (AAPL: 28, as TradingView lists)', () => {
   const payouts = buildDividendPayouts(loadReadyFixture('aapl'), false);
   assert.equal(payouts.status, 'ready');
   if (payouts.status !== 'ready') return;
   assert.equal(payouts.source, 'tradingview');
   assert.equal(payouts.note, null);
-  assert.equal(payouts.rows.length, DIVIDEND_PAYOUT_ROW_COUNT);
-  assert.deepEqual(printRows(payouts.rows), AAPL_QUOTE_ROWS);
+  assert.equal(payouts.rows.length, 28);
+  const printed = printRows(payouts.rows);
+  assert.deepEqual(printed.slice(0, AAPL_QUOTE_ROWS.length), AAPL_QUOTE_ROWS);
+  assert.equal(printed.at(-1), 'Nov 7, 2019 | Nov 11, 2019 | Nov 14, 2019 | 0.193 | Quarterly');
   assert.equal(new Set(payouts.rows.map((row) => row.id)).size, payouts.rows.length);
 
-  // A declared row (ex-date ahead of the fixture clock) sits first and counts toward the nine.
+  // A declared row (ex-date ahead of the fixture clock) sits first, and every row follows.
   const tsm = buildDividendPayouts(loadReadyFixture('tsm'), false);
   assert.equal(
     tsm.status === 'ready' && printRows(tsm.rows)[0],
     'Dec 10, 2026 | Dec 10, 2026 | Jan 7, 2027 | 0.857 | Quarterly',
   );
-  assert.equal(tsm.status === 'ready' && tsm.rows.length, DIVIDEND_PAYOUT_ROW_COUNT);
+  assert.equal(tsm.status === 'ready' && tsm.rows.length, 29);
 });
 
 test('payout history: a row without a payment date or a type prints —', () => {
@@ -471,7 +501,11 @@ test('payout history: Yahoo rows when the quote websocket has none, with the sou
   if (payouts.status !== 'ready') return;
   assert.equal(payouts.source, 'yahoo');
   assert.equal(payouts.note, YAHOO_PAYOUTS_NOTE);
-  assert.deepEqual(printRows(payouts.rows), AAPL_YAHOO_ROWS);
+  // Every row of Yahoo's 8-year window.
+  assert.equal(payouts.rows.length, 35);
+  const printed = printRows(payouts.rows);
+  assert.deepEqual(printed.slice(0, AAPL_YAHOO_ROWS.length), AAPL_YAHOO_ROWS);
+  assert.equal(printed.at(-1), `Feb 9, 2018 | ${DASH} | ${DASH} | 0.158 | ${DASH}`);
 });
 
 test('payout history source order: quote loading, Yahoo, quote rows, Yahoo loading, omitted', () => {

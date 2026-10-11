@@ -125,6 +125,7 @@ function EarningsMetricContent({
           currency={model.currency}
           pageFromNewest={chartPage}
           onPageChange={onPageChange}
+          valueAxis="bounded"
           forecastFromIndex={model.forecastFromIndex}
           renderTooltip={(columnIndex) => {
             const tooltip = model.tooltips[columnIndex];

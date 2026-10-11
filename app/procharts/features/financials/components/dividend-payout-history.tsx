@@ -24,8 +24,9 @@ interface DividendPayoutHistoryProps {
 }
 
 /**
- * The Dividends tab's payout history (`.fin-history`): the newest distributions, newest first, on
- * TradingView's column edges (20% / 20% / 20% / 13% with Amount right-aligned, then Frequency).
+ * The Dividends tab's payout history (`.fin-history`): every distribution the source holds, newest
+ * first, with no "Show more", on TradingView's column edges (20% / 20% / 20% / 13% with Amount
+ * right-aligned, then Frequency).
  * Yahoo rows carry the source note under the title. Loading keeps the title and the head row and
  * draws three skeleton rows.
  */

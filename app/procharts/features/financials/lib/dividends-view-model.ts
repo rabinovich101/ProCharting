@@ -2,7 +2,8 @@
  * The Dividends tab (financials-earnings-dividends.html, Dividends). TradingView decides payer or
  * non-payer, as on the Overview. A payer shows TradingView's top stats, the annual dividend history
  * over every fiscal year (`resolveDividendHistory`, the Overview Dividend history card's
- * computation) as a paged chart above its Metrics table, and the payout history.
+ * computation) as a paged chart above its Metrics table, and the payout history: every
+ * distribution its source holds, newest first (AAPL's quote document: 28).
  *
  * The payout history has one source per table, never merged, decided in this order: the quote
  * document still loading → loading rows (so the table never flips from Yahoo to TradingView on one
@@ -42,9 +43,6 @@ import {
 import type { FinancialsReady } from '@/types/financials';
 
 import type { TradingViewHistoryDocument } from '../../../../../packages/scanner-core/src/financials/document.ts';
-
-/** The payout history lists the newest nine distributions, declared ones included. */
-export const DIVIDEND_PAYOUT_ROW_COUNT = 9;
 
 export const YAHOO_PAYOUTS_NOTE =
   "Ex-dividend dates and amounts from Yahoo Finance. Record and payment dates and the frequency aren't available from this source.";
@@ -110,7 +108,7 @@ export type DividendPayoutsState =
       source: 'tradingview' | 'yahoo';
       /** The source note under the title (Yahoo rows), else `null`. */
       note: string | null;
-      /** Newest first, at most `DIVIDEND_PAYOUT_ROW_COUNT`. */
+      /** Every distribution the source holds, declared ones included, newest first. */
       rows: DividendPayoutRow[];
     };
 
@@ -170,9 +168,8 @@ export const buildDividendsFacts = (document: TradingViewHistoryDocument): TabFa
   }));
 };
 
-/** The newest rows of an oldest → newest list, newest first. */
-const takeNewest = <Row>(rows: readonly Row[]): Row[] =>
-  rows.slice(-DIVIDEND_PAYOUT_ROW_COUNT).reverse();
+/** An oldest → newest list, newest first. */
+const listNewestFirst = <Row>(rows: readonly Row[]): Row[] => [...rows].reverse();
 
 const formatOptionalDate = (isoDate: string | null) =>
   isoDate === null ? NO_VALUE : formatCalendarDate(isoDate);
@@ -190,7 +187,7 @@ export const buildDividendPayouts = (
       status: 'ready',
       source: 'yahoo',
       note: YAHOO_PAYOUTS_NOTE,
-      rows: takeNewest(yahoo.payouts).map((payout, index) => ({
+      rows: listNewestFirst(yahoo.payouts).map((payout, index) => ({
         // A special and a regular payout can share an ex-date.
         id: `${payout.exDate}:${index}`,
         exDateText: formatCalendarDate(payout.exDate),
@@ -207,7 +204,7 @@ export const buildDividendPayouts = (
       status: 'ready',
       source: 'tradingview',
       note: null,
-      rows: takeNewest(payouts).map((payout, index) => ({
+      rows: listNewestFirst(payouts).map((payout, index) => ({
         id: `${payout.exDate}:${index}`,
         exDateText: formatCalendarDate(payout.exDate),
         recordDateText: formatOptionalDate(payout.recordDate),
