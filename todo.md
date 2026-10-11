@@ -3799,7 +3799,7 @@ Decisions taken in the drawing:
   financials-overview.spec.ts.
 - [x] Playwright app-vs-gallery parity in both themes; Selenium cross-check.
 - [x] Docs: financials.md, the verify-procharting feature map, the ARCHITECTURE.md index row.
-- [ ] Commit, push, PR. The merge is the user's.
+- [x] Commit, push, PR (#620). The merge is the user's.
 
 ## Review
 
