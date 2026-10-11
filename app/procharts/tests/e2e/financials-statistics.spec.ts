@@ -86,7 +86,11 @@ test.describe('signed in', () => {
 
     const columnHeaders = statisticsTable(page).getByRole('columnheader');
     await expect(columnHeaders.filter({ hasText: '2025' })).toContainText('Dec 2025');
-    await expect(columnHeaders.last()).toHaveText('Current');
+    // Current is dated by the settled close it is priced at.
+    await expect(columnHeaders.last()).toHaveAccessibleName('Current Price as of Oct 8, 2026');
+    await expect(columnHeaders.last().locator('.date')).toHaveText('Price as of Oct 8, 2026');
+    await expect(columnHeaders.last().locator('.date .sr-only')).toHaveText('Price as of');
+    await expect(statisticsTable(page).locator('tr.fin-note-row')).toHaveCount(0);
     // Statistics periods are static: no SEC filing links.
     await expect(statisticsTable(page).getByRole('link')).toHaveCount(0);
 
@@ -328,17 +332,47 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Return on equity %').getByRole('img')).toHaveCount(0);
   });
 
-  test("a filer more than 45 days late leaves Current's SEC cells empty", async ({ page }) => {
+  test('a filer more than 45 days late: Current keeps its latest SEC quarter, and says so', async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openStatistics(page, 'STOCK:KO');
 
-    expect((await readRowTexts(page, 'Price to sales ratio')).at(-1)).toBe(DASH);
-    expect((await readRowTexts(page, 'Total common shares outstanding')).at(-1)).toBe(DASH);
-    expect((await readRowTexts(page, 'Price to sales ratio')).at(-2)).toBe('6.29');
-    // TradingView's own Current values stay.
+    const notes = statisticsTable(page).locator('tr.fin-note-row');
+    await expect(notes).toHaveText(["Current uses Q1 '26, the latest quarter in SEC filings."]);
+    // Q1 '26's TTM at the 88.05 close of Oct 9.
+    expect((await readRowTexts(page, 'Price to sales ratio')).slice(-2)).toEqual(['6.29', '7.71']);
+    expect((await readRowTexts(page, 'Total common shares outstanding')).at(-1)).toMatch(
+      /^4\.30\sB$/,
+    );
     expect((await readRowTexts(page, 'Free float')).at(-1)).toMatch(/^4\.27\sB$/);
     // A head count drops its trailing zero, as TradingView prints it: 65,900 is "65.9 K".
     expect((await readRowTexts(page, 'Number of employees')).at(-1)).toMatch(/^65\.9\sK$/);
+    // The note stays in Quarterly, beside the Q1 '26 column it names.
+    await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
+    await expect(notes).toHaveText(["Current uses Q1 '26, the latest quarter in SEC filings."]);
+    expect((await readRowTexts(page, 'Return on assets %')).slice(-2)).toEqual(['13.31', '13.31']);
+  });
+
+  test('a split after the last 10-Q keeps share-based cells empty under a note naming it', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:MNST');
+
+    const note = statisticsTable(page).locator('tr.fin-note-row');
+    await expect(note).toHaveText([
+      "SEC filings through Q2 '26 predate a 2-for-1 split. Share-based figures show — until the next filing.",
+    ]);
+    // The note wraps in the frozen column, never an ellipsis: two 18px lines make the 32px row
+    // 50, plus its 1px rule.
+    await expect
+      .poll(() => note.locator('th').evaluate((cell) => cell.getBoundingClientRect().height))
+      .toBe(51);
+    expect(await readRowTexts(page, 'Price to sales ratio')).toEqual(
+      Array.from({ length: 8 }, () => DASH),
+    );
+    expect((await readRowTexts(page, 'Return on assets %')).at(-1)).toBe('21.16');
   });
 
   test('a company without SEC statements gets the TradingView table, unbadged, per ADR', async ({

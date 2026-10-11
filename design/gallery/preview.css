@@ -6544,6 +6544,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    Last in the head it sits at the right edge, 4px down; before a toggle it follows the title. */
 .pc-fin-meta > .value { color: var(--fin-ink); font-variant-numeric: tabular-nums; }
 .pc-fin-card-head > .pc-fin-meta:last-child { align-self: flex-start; margin-left: auto; margin-top: 4px; }
+/* Key facts head: "Price as of Oct 9, 2026" at the right edge. 5px down puts its baseline on the
+   20px title's (within 0.1px) and its 18.59px line inside the 24px title row, so nothing under the
+   head moves. */
+.pc-fin-section-head.has-meta { align-items: flex-start; display: flex; gap: 8px; }
+.pc-fin-section-head.has-meta > .pc-fin-meta { margin-left: auto; margin-top: 5px; }
 /* External-link glyph (Website fact, fund Home page): 18px in the muted ink. In a key-fact
    value the link keeps the value ink and the glyph follows it 4px later. */
 .pc-fin-ext { color: var(--fin-ink-muted); flex: none; height: 18px; width: 18px; }
@@ -6639,6 +6644,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* Unit note under the header row (ADR tables: "USD · per ADR"), held in the frozen column. */
 .pc-fin-table tbody .pc-fin-note-row > * { height: 32px; line-height: 18px; padding-bottom: 7px; padding-top: 7px; }
 .pc-fin-table .pc-fin-note-row .pc-fin-note { line-height: 18px; }
+/* Guard notes (Statistics: the SEC lag, the split window) take the same row. A long note wraps
+   inside the frozen column in 18px lines, so the row grows from 32 to 50; it is never ellipsed. */
+.pc-fin-table tbody .pc-fin-note-row > .lead { white-space: normal; }
 /* Period head without a filing link (TTM, Current, a year with no filing, and every period on
    Statistics, Segments and Earnings): plain text, no hover pill. Name and date hang 9px from
    the top of the cell. */

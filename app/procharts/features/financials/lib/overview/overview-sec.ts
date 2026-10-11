@@ -12,9 +12,11 @@
 import {
   OVERVIEW_UNAVAILABLE_COPY,
   NO_STATEMENTS_COPY,
+  buildSplitWindowCopy,
   buildUnavailableCard,
 } from '@/features/financials/lib/overview/overview-copy';
 import { formatQuarterLabel } from '@/features/financials/lib/statement-view-model';
+import { readLatestSecPeriod } from '@/features/financials/lib/statistics/guard-notes';
 import type {
   AnswerStatistics,
   RatioSourceReadiness,
@@ -108,6 +110,18 @@ const defineSeries = (
   values: (number | null)[],
 ): CardChartSeries => ({ ...series, values });
 
+/** The split window's unavailable line for a card priced on SEC's share basis, else `null`. */
+const buildSplitWindowCard = <Model>(
+  statistics: AnswerStatistics,
+  card: 'valuation-ratios' | 'dividend-history',
+): OverviewCard<Model> | null => {
+  const { splitWindow } = statistics.guards;
+  const period = readLatestSecPeriod(statistics.inputs);
+  return splitWindow && period
+    ? buildUnavailableCard('split-window', buildSplitWindowCopy(card, splitWindow.factor, period))
+    : null;
+};
+
 export const buildValuationRatiosCard = (
   response: FinancialsReady,
   context: StatementCardContext,
@@ -118,7 +132,12 @@ export const buildValuationRatiosCard = (
   if (inputs.shareBasis === 'tradingview-per-class') {
     return buildUnavailableCard('per-class', OVERVIEW_UNAVAILABLE_COPY.valuationRatiosPerClass);
   }
-  // A split window, another currency or missing closes leave the values null: the empty grammar.
+  const splitWindowCard = buildSplitWindowCard<PeriodModels<CardChartModel>>(
+    source.statistics,
+    'valuation-ratios',
+  );
+  if (splitWindowCard) return splitWindowCard;
+  // Another currency or missing closes leave the values null: the empty grammar.
   return {
     status: 'ready',
     model: buildPeriodModels((mode) => {
@@ -483,9 +502,10 @@ export const buildDividendHistoryCard = (
       OVERVIEW_UNAVAILABLE_COPY.dividendHistoryNotReported,
     );
   }
-  // A split since the latest filing or figures in another currency: the empty grammar.
-  const isPriced = guards.splitWindow === null && guards.isPriceCurrencyAllowed;
-  const shown = isPriced ? perShare : perShare.map(() => null);
+  const splitWindowCard = buildSplitWindowCard<CardChartModel>(statistics, 'dividend-history');
+  if (splitWindowCard) return splitWindowCard;
+  // Figures in another currency: the empty grammar.
+  const shown = guards.isPriceCurrencyAllowed ? perShare : perShare.map(() => null);
   return {
     status: 'ready',
     model: {

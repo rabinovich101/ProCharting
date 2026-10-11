@@ -2053,6 +2053,7 @@ components-admin:
   financials-section-title:
     typography: "{typography.heading-sm} at leading 1.2"
     subtitle: "{typography.body-lg} at leading 1.5, 4px below"
+    meta: "{typography.body-dense}, key {colors-financials.fin-ink-muted}, value {colors-financials.fin-ink}; right edge, 5px down (Key facts: Price as of)"
     marginBottom: 16px
   financials-card-head:
     typography: "{typography.body-strong}"
@@ -2102,6 +2103,7 @@ components-admin:
     height: 50px
     rule: "1px {colors-financials.fin-rule} top and bottom"
     period: "18px doc glyph + 4px + {typography.caption}, over {typography.control-light} date, {colors-financials.fin-ink-muted}"
+    current: "Current over the settled close's date, {typography.control-light}; none without a price"
   financials-table-row:
     height: "40px; 56px with a YoY line"
     labelColumn: "370px frozen, text at 20px"
@@ -2118,6 +2120,11 @@ components-admin:
     typography: "{typography.body-dense} at leading 18px"
     up: "{colors-financials.fin-up}"
     down: "{colors-financials.fin-down}"
+  financials-note-row:
+    height: "32px; 50px when the note wraps"
+    typography: "{typography.body-dense} at leading 18px"
+    textColor: "{colors-financials.fin-ink-muted}"
+    placement: "frozen column, first under the header; wraps, never ellipsed"
   financials-seam:
     shadow: "6px 0 6px -6px {colors-financials.fin-seam}, once scrolled"
   financials-source-badge:
@@ -3758,6 +3765,32 @@ fill: track < hover < thumb.
 - tv-24, tv-25 and tv-26 come from the public symbol page. The in-chart view is assumed to match.
   The definition texts in the gallery are placeholders.
 
+**Guard notes and the price date (Statistics, Overview)** — drawn in `financials-statistics.html`
+(guard notes) and `financials-overview.html` (Key facts, card copies).
+
+- A guard that changes what Statistics shows says so in a note row, the ADR note's grammar: 13/18
+  muted, in the frozen column, first under the header and ahead of the Key stats caption, in both
+  period modes. A note longer than the column's 338px of text wraps in 18px lines (the row grows
+  from 32 to 50); it is never ellipsed. With both guards the split note comes first. A TradingView
+  table has neither guard.
+  - SEC lag (TradingView's latest quarter ends more than 45 days after SEC's): Current is computed
+    as always, from the latest SEC quarter at the settled close, and the note names that quarter:
+    "Current uses Q1 '26, the latest quarter in SEC filings." A filer with no quarters: "Current
+    uses 2025, the latest fiscal year in SEC filings."
+  - Split window (a split after the latest SEC filing): every cell that uses a share count stays —
+    in every column, and the note reads "SEC filings through Q2 '26 predate a 2-for-1 split.
+    Share-based figures show — until the next filing." The factor prints as "3-for-2", "2-for-1"
+    or "1-for-10"; the guard knows no split date.
+- Under the split, Overview's Valuation ratios and Dividend history take the card-unavailable
+  line with the same facts (States, the copies).
+- Every Statistics table, the TradingView one included, puts the settled close's New York trading
+  date under Current ("Oct 9, 2026", the period dates' 12/18), spoken "Price as of Oct 9, 2026".
+  Without a price there is no date line. The Statistics skeleton has a date block there.
+- Key facts carries "Price as of Oct 9, 2026" in its head, as a card meta: muted key, ink value, at
+  the right edge, 5px down, inside the 24px title row. A TradingView capture close has no date, so
+  the meta is absent then, and with no price at all. The Overview skeleton draws no block for it,
+  as for card metas.
+
 **Row sources.** Each table or chart has one source. A row from any other source carries the
 "TV" `financials-source-badge` on its label. Phase 1's document schema is built from this list.
 
@@ -3813,6 +3846,9 @@ fill: track < hover < thumb.
     - One share class: Valuation ratios, "SEC statements report one share count for the company,
       so ratios aren't computed for this share class."; Dividend history, "SEC statements report
       dividends per share for the company, not for this share class."
+    - A split after the latest SEC filing: Valuation ratios, "SEC filings through Q2 '26 predate a
+      2-for-1 split. Ratios return with the next filing."; Dividend history, "SEC filings through
+      Q2 '26 predate a 2-for-1 split. Dividend history returns with the next filing."
     - Any TradingView card or section: "TradingView data isn't available for this company right
       now."
 - Not available yet: content a later phase adds (Phase 5: Founded, CEO, Website, About, Segment
@@ -3850,6 +3886,9 @@ fill: track < hover < thumb.
   uses `viz-estimate-mark` (TradingView `#9c9c9c`).
 - Values replace TradingView's logged-out lock cells, because this product has no tier lock on
   this data.
+- Additions TradingView does not draw (tv-03, tv-15): the price date under Current, the Key facts
+  "Price as of" meta, the Statistics guard notes and the split card copies. Every price-dependent
+  number here rests on one settled close, and a guard's blanks or quarter need saying.
 
 ## Workbench — full-page surfaces
 

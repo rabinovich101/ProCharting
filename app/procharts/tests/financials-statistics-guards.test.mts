@@ -6,7 +6,14 @@ import {
   resolveLakePrice,
 } from '../features/financials/lib/statistics/price-closes.ts';
 import {
+  buildSecLagNote,
+  buildSplitWindowNote,
+  formatSplitFactor,
+  readLatestSecPeriod,
+} from '../features/financials/lib/statistics/guard-notes.ts';
+import {
   SEC_LAG_DAYS,
+  SPLIT_FACTORS,
   buildStatisticsGuards,
   detectSecLag,
   detectSplitWindow,
@@ -96,8 +103,6 @@ const PRICE_ROW_IDS = [
   'enterprise-value',
   'enterprise-value-to-ebitda',
 ];
-/** SEC a quarter behind: only TradingView's own Current values stay (rows 2–4). */
-const TRADINGVIEW_CURRENT_ROW_IDS = ['free-float', 'number-of-employees', 'number-of-shareholders'];
 
 const computeFor = (response: FinancialsReady) => {
   const inputs = inputsOf(response);
@@ -176,21 +181,20 @@ test('KO: SEC a quarter behind TradingView (its latest SEC quarter ends 2026-04-
   assert.deepEqual(detectSecLag(loadReadyFixture('ko')), { secQuarterId: '2026-Q1', lagDays: 88 });
 });
 
-test('SEC a quarter behind TradingView blanks the SEC-derived Current cells only', () => {
+test("SEC a quarter behind TradingView changes no value: Current keeps SEC's latest quarter", () => {
   const behind = structuredClone(aaoi);
   assert.ok(behind.tradingview);
   // SEC's latest quarter ends 2026-06-30; TradingView already has 2026-09-27.
   behind.tradingview.scalars.fiscal_period_end_fq = Date.UTC(2026, 8, 27);
   assert.deepEqual(detectSecLag(behind), { secQuarterId: '2026-Q2', lagDays: 89 });
 
+  // The lag is a note (statistics-view-model), never a blank: every cell, Current included, is
+  // what the same answer computes without it.
   const values = computeFor(behind);
-  assert.deepEqual(
-    STATISTICS_ROW_SPECS.filter((spec) => values.current[spec.id] !== null).map((spec) => spec.id),
-    TRADINGVIEW_CURRENT_ROW_IDS,
-  );
-  // History is untouched.
-  assert.notEqual(values.quarterly['price-to-sales'].at(-1), null);
-  assert.notEqual(values.annual['return-on-assets'].at(-1), null);
+  assert.deepEqual(values, computeFor(aaoi));
+  assert.notEqual(values.current['price-to-sales'], null);
+  assert.notEqual(values.current['total-common-shares-outstanding'], null);
+  assert.equal(values.current['return-on-assets'], values.quarterly['return-on-assets'].at(-1));
 });
 
 test('a matched quarter (month-end normalisation) is no lag, and no TradingView means no check', () => {
@@ -214,4 +218,53 @@ test('figures in another currency leave the price rows blank', () => {
   const values = computeFor(euro);
   assert.deepEqual(listBlankRowIds(values), PRICE_ROW_IDS);
   assert.notEqual(values.current['revenue-per-share'], null);
+});
+
+test('every split factor prints as a whole-number ratio', () => {
+  assert.deepEqual(SPLIT_FACTORS.map(formatSplitFactor), [
+    '3-for-2',
+    '2-for-1',
+    '3-for-1',
+    '4-for-1',
+    '5-for-1',
+    '6-for-1',
+    '7-for-1',
+    '8-for-1',
+    '10-for-1',
+    '15-for-1',
+    '20-for-1',
+    '1-for-2',
+    '1-for-3',
+    '1-for-4',
+    '1-for-5',
+    '1-for-6',
+    '1-for-8',
+    '1-for-10',
+    '1-for-12',
+    '1-for-15',
+    '1-for-20',
+    '1-for-25',
+    '1-for-30',
+    '1-for-40',
+    '1-for-50',
+    '1-for-100',
+  ]);
+});
+
+test("the notes name the period Current is computed from: a quarter, or a filer's fiscal year", () => {
+  const ko = inputsOf(loadReadyFixture('ko'));
+  assert.deepEqual(readLatestSecPeriod(ko), { label: "Q1 '26", noun: 'quarter' });
+  assert.equal(
+    buildSecLagNote({ label: "Q1 '26", noun: 'quarter' }),
+    "Current uses Q1 '26, the latest quarter in SEC filings.",
+  );
+  assert.deepEqual(readLatestSecPeriod({ ...ko, periods: { ...ko.periods, quarterly: [] } }), {
+    label: '2025',
+    noun: 'fiscal year',
+  });
+  assert.equal(readLatestSecPeriod({ ...ko, periods: { annual: [], quarterly: [] } }), null);
+  assert.equal(
+    buildSplitWindowNote(1 / 10, { label: '2025', noun: 'fiscal year' }),
+    'SEC filings through 2025 predate a 1-for-10 split. Share-based figures show — until the next filing.',
+  );
 });
