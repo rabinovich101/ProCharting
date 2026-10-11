@@ -143,6 +143,9 @@ test('NVDA (January year end) and KO reproduce TradingView `*_fy` to 1e-4', () =
     ['current-ratio', 3.9053, 4.5889],
     ['debt-to-equity', 0.0726, 0.1697],
     ['long-term-debt-to-total-assets', 0.0486, 0.1166],
+    // Content revision 3 adds the marketable equity securities: `cash_per_share_fy` 62,556M /
+    // 24,514M diluted and `_fq` 99,369M / 24,285M (captured 2026-10-11).
+    ['cash-per-share', 2.5518, 4.0918],
   ]);
   // TradingView reads NVDA's reported Q4 count; ours is day-weighted: 28.9835 against 28.9839.
   assertClose(computeFor(nvda).current['price-to-earnings'], 28.9839, 1e-3, 'NVDA Current P/E');

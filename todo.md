@@ -3765,3 +3765,127 @@ Data architecture (judge panel: four designs by lens, three judges, one synthesi
   - Shift+Tab can land under the sticky table header (Statements and Statistics; predates Phase 3).
   - Employees print "166.00 K" (TradingView likely "166 K"; unverified).
   - The Earnings tooltip's Date for older quarters needs per-quarter report dates (Phase 4).
+# Financials: NVDA cash and quarterly share counts (2026-10-11)
+
+Phase 3 (#616) left two gaps open in the SEC companyfacts normalizer:
+
+- NVDA's cash and short-term investments sat below TradingView's: FY2026 49.67 B against 62.56 B,
+  2027-Q2 56.59 B against 99.37 B.
+- Filers like NVDA had no quarterly period-end share count.
+
+Branch `claude/financials-nvda-equity-securities`, from `20fe45b8`.
+
+## Checklist
+
+- [x] Read `financials.md` (SEC statements, Ratio data, Known limits) and the Phase 3 entry.
+- [x] SEC evidence, from a scratch script outside the repo. The User-Agent was set only through
+  `SEC_EDGAR_USER_AGENT`, with requests at least 450 ms apart: 37 in all.
+  - companyfacts for NVDA, Alset, NHC and Xencor;
+  - NVDA's 10-Q filing summary and its balance-sheet, equity-statement and securities R pages;
+  - frames at 2022-12-31, 2024-12-31 and 2026-06-30;
+  - the ticker map.
+- [x] TradingView oracles from the public scan endpoint: `cash_n_short_term_invest_fy`/`_fq`,
+  `net_debt_fy`/`_fq`, `cash_per_share_fy`/`_fq` and `book_value_per_share_fq`.
+- [x] Gap 1: a `sameFiling` formula option, and `DebtSecuritiesCurrent` + `EquitySecuritiesFvNi?` in
+  short-term investments.
+- [x] Gap 2: decided with evidence; no supplementary-row change.
+- [x] Fixtures:
+  - NVDA gains `EquitySecuritiesFvNi`; the trimmer reproduces the committed fixture byte for byte;
+  - Alset and Xencor are new trimmed captures;
+  - the golden file pins 46 variants, with revision 3's expected diffs listed;
+  - the app fixtures are regenerated.
+- [x] `SEC_STATEMENTS_CONTENT_REVISION` 3. The Postgres refresh test covers a ready document stamped
+  revision 2.
+- [x] Docs: `docs/architecture/financials.md` (concept map, supplementary rows, golden test, content
+  revision, both Known limits sections, deploy convergence, tests) and the verify-procharting
+  feature map. `ARCHITECTURE.md` (an index) needs no change.
+- [x] Verification: unit suites, Postgres suites, e2e, browser proof.
+- [ ] Commit, push, PR. The merge is the user's.
+
+## Review
+
+- **Gap 1, found and fixed.**
+  - What NVDA tags: its 10-Qs from FY2027 Q1 show "Marketable debt securities"
+    (`us-gaap:DebtSecuritiesCurrent`) and "Marketable equity securities"
+    (`us-gaap:EquitySecuritiesFvNi`) as two current lines. In the taxonomy, `EquitySecuritiesFvNi`
+    is the current part (R4's own definition says so). Both 10-Qs restate 2026-01-25 the same way.
+    Only the FY2026 10-K used a company-extension line, so the brief's "company extension" holds for
+    the 10-K alone.
+  - TradingView's figure is cash + debt + equity securities:
+    - NVDA FY2026: 10,605 + 39,065 + 12,886 = 62,556M;
+    - NVDA 2027-Q2: 22,443 + 34,143 + 42,783 = 99,369M.
+  - The fix: the helper reads `DebtSecuritiesCurrent` + `EquitySecuritiesFvNi?` after the totals
+    (`ShortTermInvestments`, `MarketableSecuritiesCurrent`, AFS debt current, other short-term
+    investments), because those can include equity securities. NVDA at 2021-05-02 keeps
+    `MarketableSecuritiesCurrent` and does not add its 133M of equity securities.
+  - Double counting:
+    - The frames list every filer the term can reach: NVDA, IDT, XNCR, CTRM, NHC, Alset and LGHL (a
+      20-F filer, never read).
+    - The debt-plus-equity part equals TradingView's short-term investments for NVDA, IDT, XNCR and
+      CTRM. IDT's total stays under TradingView's because of its cash line.
+    - Alset is a real double count without a guard. Its 10-K filed 2023 tags 6,288,236 of debt
+      securities at 2022-12-31; its 10-K filed 2024 tags the same amount as equity securities. Hence
+      `sameFiling`: an optional term counts only when its figure comes from the required terms'
+      filing. Alset FY2022 stays 24,115,619, unchanged from revision 2.
+    - Of the 214 SEC filers stored in production, NVDA is the only one in those frames.
+  - Not done: `EquitySecuritiesFvNi` with no debt line. 157 filers at 2026-06-30 tag it with no
+    other short-term investment concept. They are unaudited, and the case is recorded as a known
+    limit.
+- **Gap 2: kept "—", with evidence.**
+  - NVDA's 10-Q count exists only in the equity statement's Common Stock column, a dimensional fact:
+    24,147M at 2026-07-26. TradingView's `book_value_per_share_fq` 9.48292 is 228,984M / 24,147M.
+  - None of companyfacts' share-unit concepts gives it:
+    - the 10-Qs tag no issued count;
+    - repurchases alone give 24,101M;
+    - the cover count is rounded (24,100M).
+  - The "issued without a treasury tag" basis fails across filers: 71 of 2,689 frames filers with
+    issued, outstanding and no treasury tags differ (KLA, VeriSign).
+  - About 61 of the 214 stored filers lack a non-dimensional quarter-end count (Meta, Visa, Walmart,
+    Lilly, Pfizer…). This is a frames estimate.
+  - The real fix reads each filing's XBRL instance, a new SEC source and budget: left to the user.
+- **Production** (read-only, 2026-10-11 05:41–05:50 UTC):
+  - `sha-20fe45b8` (Phase 3) was deployed at 05:28 UTC; the worker was in the quiet window;
+  - all 214 ready SEC documents are still revision 1;
+  - NVDA's stored FY2026 cash and short-term investments read 10,605M (cash only).
+  - On deploy, every ready SEC document downloads companyfacts once more at its next refresh (the
+    path Phase 3 used). A document still at revision 1 goes straight to 3.
+- **Tests.**
+  - Scanner `npm test` against a throwaway `postgres:15-alpine` with CI's roles and 11 databases:
+    708 tests, 707 pass, 1 skipped (S/R Vol zone registry), 0 fail. Without databases: 631 tests,
+    613 pass, 18 skipped. `npm run build` clean; it caught a second `combineSeries` call that the
+    strip-types tests do not type-check.
+  - App: `test:financials-view` 195/195, `test:financials-route` 25/25, `tsc --noEmit` clean. The
+    full `npm test` chain exits 0: 1,215 node tests, 0 failures, 3 real-Redis skips.
+  - E2E, one spec at a time: `financials` 14/14, `financials-statistics` 11/11,
+    `financials-overview` 13/13.
+  - Oracles, all TradingView captured 2026-10-11:
+    - NVDA cash and short-term investments 62,556M / 99,369M;
+    - NVDA net debt −51,144M / −60,509M;
+    - NVDA cash per share 2.5518 / 4.0918;
+    - Xencor cash and short-term investments 547.733M / 456.452M, net debt −359.986M / −286.345M.
+  - Golden: every variant outside the listed diffs is byte-identical to revision 2, and
+    supplementary rows are unchanged for all 46.
+  - verify-procharting proof (a throwaway spec, deleted afterwards). NVDA → Metrics → Financials in
+    dark and light:
+    - Balance sheet 62.56 B (2026) and 99.37 B (Q2 '27), net debt −51.14 B / −60.51 B;
+    - Statistics "Cash per share" 2.55, Current 4.09;
+    - the Overview Debt level card's chart name lists "Cash & equivalents 62.56 B USD";
+    - quarterly book-value rows "—" outside Q4.
+    - CDP-level listeners recorded 0 page errors. `/api/financials` answered 200
+      `private, no-store`. The 14 console errors are the 14 local `/api/indicators` and
+      `/api/telemetry` 503s, and the aborted requests come from the theme reloads.
+    - The screenshots were inspected and removed; `.next-e2e` and `test-results` were deleted;
+      `tsconfig.json` is unchanged.
+- **Open:**
+  - The user's decision on reading dimensional XBRL facts for quarterly share counts (about 61 of
+    214 filers).
+  - `EquitySecuritiesFvNi` without a debt line (157 filers), if it should be audited against
+    TradingView.
+- **Second review, docs and one test:**
+  - LGHL's frames facts are 20-F and 6-K (one more companyfacts request, 38 in all), so it is never
+    read. It tags one amount under both concepts in one filing, and a 10-K filer doing that would be
+    counted twice: a known limit.
+  - Known limit: from NVDA's FY2026 10-K (2026-02-25) to the first 10-Q restating 2026-01-25
+    (2026-05-20), the FY2026 column held cash alone, and Current read it.
+  - The NVDA test pins the `other-current-assets` residual: 3,180M (FY2026) and 3,409M (2027-Q2),
+    the 10-Q's "Prepaid expenses and other current assets".

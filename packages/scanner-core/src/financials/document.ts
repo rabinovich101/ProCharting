@@ -15,8 +15,10 @@ export const FINANCIALS_SCHEMA_VERSION = 1;
  * content revision marks optional fields readers may use but must not require: an older document
  * stays valid, and the worker downloads companyfacts again at its next refresh of a ready document
  * below this revision. Absent means 1. TradingView documents need none: every claim refetches them.
+ * 2 added `supplementaryRows`; 3 changed no shape, it rebuilds the documents for a concept-map
+ * change (short-term investments add current equity securities filed beside the debt ones).
  */
-export const SEC_STATEMENTS_CONTENT_REVISION = 2;
+export const SEC_STATEMENTS_CONTENT_REVISION = 3;
 
 export const readContentRevision = (document: { contentRevision?: number }): number =>
   document.contentRevision ?? 1;

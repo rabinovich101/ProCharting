@@ -28,6 +28,14 @@ export type FormulaTerm = `${'+' | '-'}${string}`;
 
 export interface RowFormula {
   formula: readonly FormulaTerm[];
+  /**
+   * An optional term counts only when its figure comes from the filing the required terms' figures
+   * come from. Each concept takes its latest filing on its own, so two concepts can come from
+   * filings that tagged one amount under each: Alset's 2022-12-31 securities are 6,288,236 of
+   * `DebtSecuritiesCurrent` in its 10-K filed 2023 and the same 6,288,236 of `EquitySecuritiesFvNi`
+   * in the 10-K filed 2024. Needs a required term.
+   */
+  sameFiling?: true;
 }
 
 /**
@@ -819,10 +827,15 @@ const HELPER_ROWS: readonly StatementRowDefinition[] = [
       'us-gaap:MarketableSecuritiesCurrent',
       'us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent',
       'us-gaap:OtherShortTermInvestments',
-      // NVDA from FY2026: its balance-sheet "Marketable securities" line is a company extension,
-      // which companyfacts does not carry. Its 10-Qs tag the debt part with this concept (39,065M
-      // at 2026-01-25); the marketable equity securities (12,886M) stay out of the row.
-      'us-gaap:DebtSecuritiesCurrent',
+      // Debt and equity securities as two current lines (NVDA's 10-Qs from FY2027 Q1: 34,143M and
+      // 42,783M at 2026-07-26). `EquitySecuritiesFvNi` is the current part in the taxonomy and
+      // holds no debt securities, so adding it counts nothing twice. Read only after the totals
+      // above, which can include the equity part. As TradingView: NVDA's cash and short-term
+      // investments 62,556M (FY2026) and 99,369M (2027-Q2), Xencor's 547.733M and 456.452M.
+      {
+        formula: ['+us-gaap:DebtSecuritiesCurrent', '+us-gaap:EquitySecuritiesFvNi?'],
+        sameFiling: true,
+      },
     ],
     { hidden: true },
   ),
