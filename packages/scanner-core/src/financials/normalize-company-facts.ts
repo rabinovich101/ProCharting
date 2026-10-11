@@ -713,7 +713,18 @@ const combineCells = <Key>(
   inputs: readonly FormulaInput[],
   pick: (series: Series) => Map<Key, Cell>,
   key: Key,
+  sameFiling: boolean,
 ): Cell | null => {
+  // `RowFormula.sameFiling`: the accessions behind the required terms' figures.
+  const requiredAccessions = new Set<string>();
+  if (sameFiling) {
+    for (const input of inputs) {
+      if (!input.required) continue;
+      pick(input.series)
+        .get(key)
+        ?.facts.forEach((fact) => requiredAccessions.add(fact.accession));
+    }
+  }
   let value = 0;
   let derivation: PeriodDerivation = 'reported';
   let found = false;
@@ -723,6 +734,13 @@ const combineCells = <Key>(
     const cell = pick(input.series).get(key);
     if (!cell) {
       if (input.required) return null;
+      continue;
+    }
+    if (
+      sameFiling &&
+      !input.required &&
+      !cell.facts.every((fact) => requiredAccessions.has(fact.accession))
+    ) {
       continue;
     }
     found = true;
@@ -735,16 +753,16 @@ const combineCells = <Key>(
   return found ? { value: value === 0 ? 0 : value, derivation, concepts, facts } : null;
 };
 
-const combineSeries = (inputs: readonly FormulaInput[]): Series => {
+const combineSeries = (inputs: readonly FormulaInput[], sameFiling: boolean): Series => {
   const series = createSeries();
   const annualKeys = new Set(inputs.flatMap((input) => [...input.series.annual.keys()]));
   const quarterlyKeys = new Set(inputs.flatMap((input) => [...input.series.quarterly.keys()]));
   for (const key of annualKeys) {
-    const cell = combineCells(inputs, (input) => input.annual, key);
+    const cell = combineCells(inputs, (input) => input.annual, key, sameFiling);
     if (cell) series.annual.set(key, cell);
   }
   for (const key of quarterlyKeys) {
-    const cell = combineCells(inputs, (input) => input.quarterly, key);
+    const cell = combineCells(inputs, (input) => input.quarterly, key, sameFiling);
     if (cell) series.quarterly.set(key, cell);
   }
   return series;
@@ -812,6 +830,7 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
           : resolveRow(source);
         return { series: scaleSeries(series, factor), required };
       }),
+      formula.sameFiling === true,
     );
 
   /**
@@ -1175,6 +1194,7 @@ const buildSupplementaryRows = (
         const { source: concept, factor, required } = parseFormulaTerm(term);
         return { series: scaleSeries(readConcept(concept, row), factor), required };
       }),
+      source.sameFiling === true,
     );
   };
 
