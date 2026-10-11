@@ -23,6 +23,36 @@ export const FINANCIALS_SYMBOLS: Record<string, FinancialsSymbolFixture> = {
     exchange: 'NASDAQ',
     instrument: { type: 'stock', typespecs: ['common'] },
   },
+  AAPL: {
+    name: 'Apple Inc.',
+    exchange: 'NASDAQ',
+    instrument: { type: 'stock', typespecs: ['common'] },
+  },
+  NVDA: {
+    name: 'NVIDIA Corporation',
+    exchange: 'NASDAQ',
+    instrument: { type: 'stock', typespecs: ['common'] },
+  },
+  KO: {
+    name: 'The Coca-Cola Company',
+    exchange: 'NYSE',
+    instrument: { type: 'stock', typespecs: ['common'] },
+  },
+  JPM: {
+    name: 'JPMorgan Chase & Co.',
+    exchange: 'NYSE',
+    instrument: { type: 'stock', typespecs: ['common'] },
+  },
+  MNST: {
+    name: 'Monster Beverage Corporation',
+    exchange: 'NASDAQ',
+    instrument: { type: 'stock', typespecs: ['common'] },
+  },
+  GOOGL: {
+    name: 'Alphabet Inc.',
+    exchange: 'NASDAQ',
+    instrument: { type: 'stock', typespecs: ['common'] },
+  },
   'BRK.B': {
     name: 'Berkshire Hathaway Inc.',
     exchange: 'NYSE',
@@ -45,6 +75,33 @@ const FIXTURE_DIRECTORY = path.join(__dirname, '..', '..', 'fixtures', 'financia
 /** A committed FinancialsReady answer, e.g. `aaoi` → `aaoi-ready.json`. */
 export const readFinancialsFixture = (name: string): unknown =>
   JSON.parse(readFileSync(path.join(FIXTURE_DIRECTORY, `${name}-ready.json`), 'utf8'));
+
+type FixtureBody = Record<string, unknown> & { sections: Record<string, unknown> };
+
+const readFixtureBody = (name: string) => readFinancialsFixture(name) as FixtureBody;
+
+/**
+ * A committed answer with one section still being fetched, as the scanner sends it then: the
+ * section `pending` and its data absent (a TradingView document not stored yet; prices whose read
+ * ran out of its time budget).
+ */
+export const readPendingFinancialsFixture = (
+  name: string,
+  section: 'tradingview' | 'prices',
+): FixtureBody => {
+  const body = readFixtureBody(name);
+  return { ...body, sections: { ...body.sections, [section]: 'pending' }, [section]: null };
+};
+
+/** A committed answer as a scanner older than Phase 3 sends it: no `sections.prices`, no `prices`. */
+export const readOldScannerFinancialsFixture = (name: string): FixtureBody => {
+  const body = readFixtureBody(name);
+  const sections = { ...body.sections };
+  delete sections.prices;
+  const oldBody: FixtureBody = { ...body, sections };
+  delete oldBody.prices;
+  return oldBody;
+};
 
 const fulfilJson = (route: Route, body: unknown, headers?: Record<string, string>, status = 200) =>
   route.fulfill({ body: JSON.stringify(body), contentType: 'application/json', headers, status });
@@ -74,7 +131,17 @@ export interface FinancialsMockLog {
   financialsRequests: Array<{ symbol: string; authorization: string | null }>;
 }
 
-const FIXTURE_BY_SYMBOL: Record<string, string> = { AAOI: 'aaoi', 'BRK.B': 'brk-b', TSM: 'tsm' };
+const FIXTURE_BY_SYMBOL: Record<string, string> = {
+  AAOI: 'aaoi',
+  AAPL: 'aapl',
+  NVDA: 'nvda',
+  KO: 'ko',
+  JPM: 'jpm',
+  MNST: 'mnst',
+  GOOGL: 'googl',
+  'BRK.B': 'brk-b',
+  TSM: 'tsm',
+};
 
 /** Installs the chart's market mocks plus the Financials route. */
 export const installFinancialsMocks = async (
@@ -226,6 +293,41 @@ export const installFinancialsMocks = async (
   );
 
   return log;
+};
+
+/** The fixtures' "now": the day after their latest settled closes (2026-10-08 and 2026-10-09). */
+export const FINANCIALS_FIXTURE_NOW = '2026-10-10T12:00:00Z';
+
+/**
+ * Pins the page's `Date` to the fixtures' "now", so their settled closes stay inside the 7-day
+ * window the Current price allows whatever day the suite runs (a later run would print — in every
+ * Statistics price cell and re-price the Overview at TradingView's capture close). Timers keep
+ * running, so polls and "Still preparing" behave as without it. Every Overview and Statistics spec
+ * calls it before opening the view; the Statements specs do not need it.
+ */
+export const installFinancialsFixtureClock = (page: Page) =>
+  page.clock.setFixedTime(new Date(FINANCIALS_FIXTURE_NOW));
+
+/** One `/api/financials` answer of a sequence; `status` defaults to 200. */
+export interface FinancialsSequenceStep {
+  body: unknown;
+  status?: number;
+}
+
+/**
+ * Answers `/api/financials` with each step in turn, then keeps answering the last one: a pending
+ * section that becomes ready on a later poll, a 202 before the first stored answer.
+ */
+export const createFinancialsSequence = (
+  steps: readonly FinancialsSequenceStep[],
+): FinancialsHandler => {
+  let answered = 0;
+  return (route) => {
+    const step = steps[Math.min(answered, steps.length - 1)];
+    answered += 1;
+    const headers = { 'cache-control': 'private, no-store' };
+    return fulfilJson(route, step.body, headers, step.status ?? 200);
+  };
 };
 
 /** Opens the details header's Metrics menu and picks a row (Financials or Profile). */

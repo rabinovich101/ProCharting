@@ -3,9 +3,10 @@
 How company financials reach the app. The scanner's financials worker fetches SEC companyfacts and
 TradingView's statement history and stores one document per entity and source. The scanner serves
 them on `GET /financials`. The app's `GET /api/financials` puts an account check, per-account limits
-and a cache in front. The Financials view in the chart workspace reads it ([The view](#the-view)).
-Its design is `design/DESIGN.md` § Financials view. Phase 2 built the shell and the Statements tab;
-the other tabs come in the later phases listed in `todo.md`.
+and a cache in front, and adds the lake closes the ratio tabs need ([Ratio data](#ratio-data)). The
+Financials view in the chart workspace reads it ([The view](#the-view)). Its design is
+`design/DESIGN.md` § Financials view. Phase 2 built the shell and the Statements tab, Phase 3 the
+Overview and Statistics tabs; the other tabs come in the later phases listed in `todo.md`.
 
 ## Data path
 
@@ -13,8 +14,9 @@ the other tabs come in the later phases listed in `todo.md`.
 SEC: ticker map, submissions, companyfacts ──┐
 TradingView america/scan history columns ────┴─> financials worker (scanner leader only)
   -> financials_* tables (migration 044)
-  -> scanner GET /financials?symbol=BRK.B
+  -> scanner GET /financials?symbol=BRK.B  (+ period-end and settled closes from market_candles)
   -> app GET /api/financials?symbol=STOCK:BRK-B (Bearer session, admission, memory + Redis cache)
+  -> the view computes Statistics and the Overview in the browser (features/financials/lib/)
 ```
 
 - A page view never calls a provider. It reads what is stored. When a document it needs is missing
@@ -39,9 +41,10 @@ and the TradingView document today. The other sources come with the phase that n
 | --- | --- | --- | --- |
 | Statements (10-K/10-Q filers) | SEC companyfacts | Yes | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged. The response flags these issuers with `multiClassIssuer`, and their SEC document leaves the per-share and share-count rows empty |
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | Yes | A "USD · per ADR" note row for ADRs |
-| Statistics, the Current column included | Computed: SEC statements, SEC share counts, lake closes | Inputs only | Free float, Number of employees, Number of shareholders: Current only, from the stored TradingView scalars, badged; history shows —. The six forward rows need per-year consensus estimates from the websocket |
-| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Scalars and quarterly estimates | The Earnings cards' Annual toggle needs annual estimates from the websocket |
-| Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | SEC part | — |
+| Statistics (10-K/10-Q filers), the Current column included | Computed in the browser: SEC statements, SEC share counts (`supplementaryRows`), lake closes (`prices`) | Inputs | Free float, Number of employees, Number of shareholders: Current only, from the stored TradingView scalars, badged; history shows —. Multi-class issuers: P/E and the weighted per-share rows on TradingView's per-class figures, badged. The six forward rows need per-year consensus estimates from the websocket |
+| Statistics (20-F, ADR, OTC, no CIK) | Computed: TradingView headline history and scalars, lake closes | Inputs | Only the rows that history supports; Current-only rows show — in history; no badges; the "USD · per ADR" note row for ADRs |
+| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView, price values re-priced at the settled close | Scalars and quarterly estimates | The Earnings cards' Annual toggle needs annual estimates from the websocket |
+| Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Yes | A company without SEC statements gets Valuation ratios, Performance, Dividend history and Debt level from TradingView history; the other two cards show the unavailable line |
 | Overview and tab: Segment revenue | SEC 10-K segment XBRL | No | — |
 | Earnings tab | TradingView (`earnings_fq_h`, `revenues_fq_h`) | Yes | Annual estimates and later years: websocket. EPS is adjusted, on a consensus basis, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design |
 | Dividends tab: top stats | TradingView scalars | Yes | — |
@@ -149,8 +152,31 @@ order, no clock), so the worker can compare hashes.
   - Dividends paid also reads `PaymentsOfOrdinaryDividends` (GE, and DUK from FY2023).
   - Total assets falls back to `LiabilitiesAndStockholdersEquity` (LEN's latest 10-Q tags only
     that).
+  - Short-term investments also read `DebtSecuritiesCurrent` (NVDA from FY2026). NVDA's
+    balance-sheet line itself is a company-extension concept, so its cash and short-term
+    investments stay under TradingView's ([Known limits](#known-limits-of-the-ratio-tabs)).
+  - The indefinite-lived part of intangible assets reads
+    `IndefiniteLivedIntangibleAssetsExcludingGoodwill`, else `IndefiniteLivedTrademarks` (KO from
+    FY2024), through a hidden helper, so a filer that tags both is counted once. Tangible book
+    value per share needs it (KO FY2025: 0.96, as TradingView).
 - **`sharesOutstanding`** is `dei:EntityCommonStockSharesOutstanding`, summed across classes per
   cover date. It is empty for a multi-class issuer.
+- **Supplementary rows** (`supplementaryRows`, content revision 2). Rows the ratio tabs read and no
+  statement table renders:
+  - `common-shares-outstanding`: `CommonStockSharesOutstanding` at each period end, else issued
+    minus treasury (`TreasuryStockCommonShares`, else `TreasuryStockShares`). Treasury is required:
+    issued shares alone would give KO 7.04 B instead of 4.3 B. Q4 is the FY instant.
+  - `dividends-per-share-declared`: `CommonStockDividendsPerShareDeclared`, else
+    `CommonStockDividendsPerShareCashPaid`; reported periods only.
+
+  They are built with the statement rows' slots and splits but kept out of the row list, so they
+  never vote in the fiscal calendar, split detection or Statements. A golden test pins `periods`,
+  `statements` and `sharesOutstanding` for every companyfacts fixture
+  (`sec-statements-golden.json`). Both rows are all null for a multi-class issuer.
+- **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (2) is stamped on each document. It marks
+  optional fields: an older document stays valid, and the worker downloads companyfacts once more at
+  the next refresh of a ready document below it ([One pass](#worker)). A schema bump would have made
+  every document read as missing and rotated the app cache.
 
 ### Known limits
 
@@ -193,7 +219,13 @@ assets, total debt and free cash flow, five years each):
     free cash flow, capex, EPS, total assets, total debt and dividends per share;
   - the earnings and revenue estimate series;
   - the latest-period scalars: currency, release dates, TTM figures, share counts, employees,
-    shareholders, balance-sheet totals, enterprise value and dividends.
+    shareholders, balance-sheet totals, enterprise value and dividends;
+  - for the Overview (Phase 3, appended because the normalizer reads a row by position): `close`,
+    `market_cap_basic`, `earnings_per_share_diluted_ttm`, `revenue_per_share_ttm`,
+    `sum_for_enterprise_value`, `dividends_yield` (the indicated yield, used to infer the payment
+    frequency), `dividends_yield_current`, `dividend_payout_ratio_ttm` and
+    `dividend_payment_date_recent`. They need no schema bump: every claim refetches TradingView and
+    the hash-driven write stores the new content.
 
   Every name was checked against TradingView's `metainfo`. A name the scanner does not know comes
   back `null` for every symbol, so a renamed column fails silently.
@@ -303,8 +335,11 @@ alone while SEC is disabled.
 2. **TradingView.** One request covers every claim.
 3. **SEC.** Each distinct CIK is handled once, in claim order, through the client's gate:
    - one submissions request names the newest 10-K/10-Q;
-   - companyfacts is downloaded only when that accession differs from `financials_filers`, or the
-     stored document has another schema version;
+   - companyfacts is downloaded only when that accession differs from `financials_filers`, the
+     stored document has another schema version, or a ready document is below
+     `SEC_STATEMENTS_CONTENT_REVISION`. An empty document stores no body, so it is never
+     re-downloaded for the revision, and a filer whose companyfacts now normalize to nothing keeps
+     its ready document and is retried at most at its daily refresh;
    - the accession stored with the rebuilt document is the newest filing once the document cites
      it (a period's `accession`), or once that filing is a week old
      (`SEC_COMPANY_FACTS_LAG_LIMIT_MS`). companyfacts can lag the submissions file by hours, longer
@@ -424,11 +459,15 @@ with daylight saving time.
 - **Recording the view.** It writes only when something changes: no row yet, a view stamp more than
   an hour old, or a priority-0 request to raise.
 - **Splicing.** Documents are read as text and spliced into the response, so a document of about
-  200 KB is never parsed on the event loop.
+  200 KB is never parsed on the event loop. The SEC document's period ends come out of Postgres
+  (`period_ends`); only a company without SEC periods has its TradingView document (about 20 KB)
+  parsed, for `listTradingViewPeriodEnds`.
+- **Prices.** After the view write, a company answer that will be 200 `ready` reads the lake closes
+  in a savepoint ([Ratio data](#ratio-data)). `sections.prices` and `prices` join the body.
 - **Answers:**
   - **200 `ready`** when either section is `ready`, or for a fund once TradingView has answered at
     all. It carries `viewKind`, `cik`, `multiClassIssuer`, `statementSource`, `sections`,
-    `refreshing` and both documents.
+    `refreshing`, both documents and `prices` (`null` unless `sections.prices` is `ready`).
   - **200 `unavailable` `no-data`** when both sources answered with nothing.
   - **503 with `retry-after: 30`** only when nothing is stored and the heartbeat is missing or more
     than 2 minutes old. A live idle worker and the quiet window both keep the heartbeat fresh.
@@ -479,7 +518,11 @@ with daylight saving time.
     (`financials:v<FINANCIALS_SCHEMA_VERSION>:<symbol>`), so after a schema bump no old-shape body
     is served, fresh or stale.
   - A settled answer is fresh for 10 minutes. Settled means `unavailable`, or `ready` with nothing
-    pending and nothing refreshing.
+    pending (statements, TradingView or prices) and nothing refreshing. A `prices: 'pending'` answer
+    (the read ran out of time) is therefore never fresh; `failed` is settled, so a persistent fault
+    causes no retry storm.
+  - The shape check accepts `sections.prices` absent (a scanner older than Phase 3) or a valid
+    state; the `prices` body itself passes through unchecked and the view reads it defensively.
   - Every 200 is kept for 7 days. When the scanner fails or times out, the cached copy is served
     with `x-financials-stale: 1`.
   - A 202 is never cached.
@@ -493,6 +536,124 @@ with daylight saving time.
     down.
 
   Every one is `Cache-Control: private, no-store`, so Cloudflare never keeps account-gated data.
+
+## Ratio data
+
+Statistics and the Overview's ratio cards need the close at every fiscal period end and a current
+price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials Phase 3):
+
+| Site | Verdict |
+| --- | --- |
+| Scanner `GET /financials`, at request time | **Chosen.** The only site with SQL access to the lake and no provider path. It picks up a lake restatement (MNST's split was rewritten in place) at the next cache miss. One statement, about 3 ms for AAPL's 74 period ends |
+| A stored statistics document from the worker | Rejected: stale after a restatement, which nothing signals (`ingested_at` is insert-only), and a daily close defeats change-only writes |
+| The app route, through the lake's `GET /candles` | Rejected: a read can plan Yahoo or Alpaca fetches (`gapfill.ts`), so a page view would call a provider, and the route would have to parse the SEC document |
+| The client, from the chart's candles | Rejected: a pane holds 300–900 bars on its own interval, against 4,700+ daily bars back to the first SEC year |
+
+- **Period closes.** `selectFinancialsPrices` (`financials-db.ts`) returns, for each period end,
+  the latest 1d bar whose New York trading date is on or before it. A 1d key sits at 13:30Z or
+  14:30Z on its trading date, so "on or before D" is `time < D + 1 day, 00:00Z`; AAPL's Saturday
+  year end resolves to the Friday. The view treats a bar more than 7 days before its period end as
+  no close, and a period end before the first bar has none (a recent IPO).
+- **Settled close.** The same statement returns the two newest bars; `chooseSettledClose`
+  (`financials-closes.ts`) takes today's only when it is the `alpaca_sip` row and New York time is
+  16:30 or later (the SIP daily bar is written 15 minutes after the close), else the previous
+  session. The body therefore changes at most once a session, and the ETag, the 10-minute settled
+  window and the 7-day stale copy keep working. No live quote is used. The view drops a settled
+  close more than 7 days old.
+- **Budget.** The read runs after the view write, inside a savepoint with `statement_timeout =
+  min(1500, 3000 − elapsed)` ms, and is skipped below 300 ms. A timeout answers
+  `sections.prices = 'pending'` (unsettled: the route does not cache it as fresh, the view polls);
+  any other error answers `failed`; neither rolls back the view write.
+  `SCANNER_FINANCIALS_PRICES_ENABLED=0` stops the read (`unavailable`, price rows empty).
+- **Basis.** Lake closes are split-adjusted to today's basis and not dividend-adjusted; SIP rows
+  (2020-07-27 on) are also spin-off adjusted. SEC per-share and share figures are put on today's
+  basis by the normalizer once a later filing restates them.
+- **The math runs in the browser** (`features/financials/lib/statistics/`, a pure engine with the
+  clock injected). Cached bodies hold inputs, so a formula fix ships with the app alone.
+  - EPS = diluted net income available to common ÷ diluted weighted shares, to four decimals; TTM
+    EPS is the sum of four quarterly EPS.
+  - Q4 weighted shares are day-weighted: (FY shares × FY days − Σ Q1–Q3 shares × days) ÷ Q4 days.
+  - A ratio's market cap = the period's close × that period's weighted diluted shares. Book-value
+    rows divide by the period-end count (`supplementaryRows`).
+  - Quarterly and Current flows are TTM over four consecutive quarters; margins are the single
+    quarter; returns and turnovers use the two-point average balance (the period end and a year
+    earlier).
+  - Current = the latest quarter's column at the settled close.
+  - Price ratios show "—" for a non-positive denominator. No input becomes 0 except minority
+    interest, goodwill, intangibles and inventory, whose absence means the line is absent.
+- **Guards.**
+  - Split after the latest filing (MNST, 2026-08): TradingView's share count ÷ SEC's latest cover
+    count near a clean factor, confirmed by the same quarter's EPS ratio. Price, share and per-share
+    cells show "—" until the next filing restates SEC.
+  - SEC lag: TradingView's latest quarter ends more than 45 days after SEC's (KO). The SEC-derived
+    Current cells show "—"; history and the TradingView Current cells stay.
+  - Price rows need USD statements.
+- **Multi-class issuers** (BRK.B, GOOGL). Share-free rows come from SEC. P/E uses TradingView's
+  per-class EPS, and the weighted per-share rows use TradingView's implied class shares (net income
+  ÷ diluted EPS, joined with `findTradingViewYearShift`); both carry the "TV" badge. Period-end-share
+  rows show "—". Valuation ratios and Dividend history show the per-class unavailable line.
+- **Companies without SEC statements** (the user's decision: a TradingView table). Statistics
+  computes what TradingView's headline history supports, with implied shares and operating cash
+  flow = free cash flow − capex, and the Current-only rows from the scalars. TradingView period ends
+  are anchored on `fiscal_period_end_fy`/`_fq` and step back whole years or three months
+  (`listTradingViewPeriodEnds`).
+- **TradingView Overview values.** Market cap, P/E, P/S, the indicated yield and EV are re-priced at
+  the settled close on TradingView's own share basis (`market_cap_basic ÷ close`), so every
+  price-dependent number on the page rests on one dated price. When the settled close ÷ the
+  captured close is outside [0.6, 1.67] (a split between capture and view) they show "—". The
+  indicated yield is the payment frequency (snapped to 1, 2, 4 or 12 from `dividends_yield`) × the
+  latest amount ÷ price. Capital structure's EV = market cap + `sum_for_enterprise_value`.
+  `scanner_fundamentals` is not used: it has no depositary-receipt rows and changes every minute.
+- **Deploy convergence.** SEC documents confirmed in the 24 h before the Phase 3 deploy keep
+  revision 1 until their next refresh. Meanwhile the six period-end-share rows show "—" and Dividend
+  history shows "Dividend history isn't available for this company yet." Older documents rebuild on
+  their first view (the 24 h view raise), and the view's capped `refreshing` poll picks them up.
+
+### Known limits of the ratio tabs
+
+- Q4 shares are day-weighted; quarter-mean filers (AAPL FY2023, JPM FY2024) differ by up to 0.07%,
+  and TradingView reads company-reported Q4 counts where they exist. P/E residuals sit in the fourth
+  decimal.
+- SEC inputs differ from TradingView's for some filers (AAOI's extension-namespace debt,
+  TradingView's capex, cash and gross profit; bank revenue). EV, debt, cash, FCF, capex, ROIC, the
+  long-term debt rows and gross margin are not TradingView oracles there.
+- NVDA's cash and short-term investments stay low (FY2026 49.67 B against TradingView's 62.56 B):
+  its balance-sheet line is a company extension, and TradingView also counts marketable equity
+  securities. Cash per share, Current EV and the Financial health cash bars follow.
+- Filers that tag `CommonStockSharesOutstanding` only in 10-Ks and have no treasury tag (NVDA) have
+  no quarterly period-end count, so Total common shares outstanding and the book-value rows show
+  "—" in Quarterly and Current.
+- Spin-off bias: SIP closes from 2020-07-27 are spin-off adjusted and SEC per-share figures are not;
+  the Yahoo/SIP seam at 2020-07-27 can step a series (AMC 1.632×). History before such events reads
+  low.
+- A split after the latest filing blanks price, share and per-share cells until the next 10-Q,
+  because the lake's restatement path is unknown. A 3-for-2 split between a TradingView capture and
+  a view passes the [0.6, 1.67] basis check for up to a day.
+- The Current price is the settled close; a lagging tail (BRK.B, swept under `BRK-B`; AAOI) puts
+  Current a session behind TradingView. The date is carried, not shown.
+- SEC-lag blanking fires routinely between an earnings release and the 10-Q reaching companyfacts.
+  It needs the TradingView document; without it (unavailable, failed, stale, or still pending past
+  the poll cap) Statistics renders without the split and lag guards.
+- TradingView values are re-priced on a fetch-time share basis, so multi-class and ADR market caps
+  drift with the class spread or the ADR premium between refreshes. BRK.B's market-cap basis
+  (≈1,942 M) and EPS basis (2,157 M) never reconcile inside TradingView. "Dividend yield TTM" is
+  TradingView's captured value.
+- Current EV (the settled close × the latest quarter's diluted shares + debt + minority interest +
+  preferred − cash) and Current NCAV per share are our definitions; TradingView's are not
+  reproducible and are not test oracles.
+- Unverified inferences: Quarterly margins single-quarter and per-share rows TTM; the ROA
+  numerator; P/B and P/S with non-positive denominators; the indicated yield when the upcoming
+  dividend differs from the recent one.
+- Column labels follow SEC numbering, as Statements does, while the Earnings cards use TradingView's
+  labels: NVDA's columns read one year ahead of its Earnings quarters.
+- The Earnings tooltip shows a Date only for the latest reported and the upcoming quarter (no stored
+  per-quarter report date).
+- The non-payer copy ("has never paid a dividend") covers TradingView's history window (BRK paid in
+  1967).
+- TradingView-only Statistics: month-anchored period ends (52/53-week filers are approximate), no
+  minority-interest or preferred term in Current EV, Return on equity hidden (no average equity).
+- The percent axis span rule, the dot-plot headroom and the empty Statistics chart axis are fitted
+  to the drawn specimens, not measured on TradingView.
 
 ## The view
 
@@ -511,7 +672,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       fits. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
       which pills wrapped, so a pill is shown whole or listed in the menu.
   - A fund's Profile has two tabs and no search or Share.
-  - Only Statements is built. The other tabs show "<Tab> is not available yet."
+  - Overview, Statements and Statistics are built (`FINANCIALS_TABS[].built`); the view opens on
+    Overview, as TradingView's does. Dividends, Earnings and Segments show "<Tab> is not available
+    yet."
+  - While the document loads or is prepared, each built tab shows its own skeleton under the
+    status line. On a ready answer Overview and Statistics render what is stored and show loading
+    per source; Statements keeps its Phase 2 rule (preparing while its section is pending).
   - The breakpoints follow the analysis-area width through container queries on `.fin-view` and
     `.fin-header`.
 - **Data hook** (`hooks/use-financials-document.ts`, `lib/financials-poll.ts`).
@@ -521,11 +687,22 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     server's `Retry-After` or `retryAfterMs`. The state is Preparing; after 60 s it becomes Still
     preparing with Retry.
   - **Ready:** keeps polling on the same schedule while the Statements tab's section is pending
-    (`isStatementsPending`). A stale copy (`x-financials-stale`) stops polling.
+    (`isStatementsPending`, uncapped as in Phase 2), and while TradingView or prices is pending or
+    the response is `refreshing`, for at most `READY_POLL_LIMIT` (12) ready answers per chain
+    (`countReadyAnswer`: only ready answers that poll for one of these reasons count; neither 202s
+    nor the Statements wait use up the cap). A
+    TradingView request that fails as a whole postpones the claim without counting an attempt, so
+    its section can stay pending: the cap ends that poll. A stale copy (`x-financials-stale`)
+    stops polling.
+  - The ready state carries `isStale` and `isPolling`. A source reads as loading only while it is
+    pending and the hook still polls (`readSourceReadiness`); afterwards it reads as unavailable,
+    so no skeleton waits forever.
   - **401:** re-reads the session once, then shows the signed-out card.
   - **429:** keeps what is on screen; a first request that is turned away shows Preparing. It
     asks again after `Retry-After`.
-  - **502, 503, network errors:** Failed, with Retry. Nothing polls forever.
+  - **502, 503, network errors:** Failed, with Retry. A poll that fails after a ready answer keeps
+    the document on screen and stops polling (`settleFailedPoll`); its pending sources then read as
+    unavailable. Nothing polls forever.
   - `unavailable` is settled: the "No financials for this symbol" fact.
 - **Statements tab** (`statements-tab.tsx`, `statement-table.tsx`,
   `charts/grouped-bar-chart.tsx`, `lib/statement-view-model.ts`, `lib/yoy.ts`, `lib/scale.ts`).
@@ -549,17 +726,59 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     header row can stick to the top of `.fin-scroll`.
     - Scroll sync and the overlay thumb use direct DOM writes.
     - The table opens at the newest columns, and each period or statement switch returns there.
+- **Statistics tab** (`statistics-tab.tsx`, `statistics-table.tsx`,
+  `statistics-definition-sheet.tsx`, `lib/statistics-view-model.ts`, `lib/statistics/`,
+  `lib/statistics-definitions.ts`).
+  - Six groups: Key stats, Valuation, Profitability, Liquidity, Solvency and Per share ratios. An
+    SEC table has 37 rows in Annual and 34 in Quarterly (the three TradingView Current-only rows are
+    Annual only). Every row stays visible, all-"—" rows included. Cells carry no unit.
+  - Annual and Quarterly period columns, then Current ([Ratio data](#ratio-data)). The table opens
+    at the newest columns.
+  - The chart pages P/E and P/CF, 7 periods per page, Current excluded, with a unit-less tooltip.
+  - The table shares Statements' split head and body through `hooks/use-synced-table-scroll.ts`.
+  - Show definition: a help button on each label opens the definition sheet over the right half of
+    the view (full width at ≤950), below the header, with no scrim. Close, or an Esc no other
+    control took, dismisses it; focus returns to the row's button only when it was inside the
+    sheet. Focus that lands on a control hidden under the sheet closes it. The texts are ours,
+    written from the formulas.
+  - A company without SEC statements gets a TradingView table, whose period dates are the
+    month-anchored period ends; with neither source the tab shows
+    "No financial statements are available for this company."
+- **Overview tab** (`overview-tab.tsx`, `components/overview/`, `lib/overview-view-model.ts`,
+  `lib/overview/`). Sections in TradingView's order: Key facts; Valuation (Ownership, Capital
+  structure, the Summary donut, Valuation ratios); Growth and Profitability (Performance, Revenue to
+  profit conversion); Segment revenue; Earnings (Revenue and EPS dot plots, Quarterly; Annual
+  disabled until Phase 4); Dividends (the summary and history, or the non-payer quiet card);
+  Financial health (Debt level and coverage, Financial position analysis).
+  - Cards with an Annual/Quarterly toggle default to Annual; a mode without data is disabled.
+  - A card with no source shows the unavailable line under its head; when no card of a section has
+    a source the section shows one line. While a card is loading its section shows the Partial
+    skeleton.
+  - Founded, CEO, Website, About and Segment revenue show "not available yet" (Phase 5).
+  - Key-fact links and section chevrons open only built tabs.
+- **Charts** (`components/charts/`): hand-built SVG primitives with one tooltip portal into
+  `.chart-terminal`, shared axes, legends and hover hooks: the large grouped bars (Statements and
+  Statistics), card bars and lines on two axes, the two waterfalls (Revenue to profit with a hatched
+  negative subtotal; Capital structure with no axis), the donuts (segments and rings) and the
+  earnings dot plot. Geometry is in `lib/chart-frame.ts`, `lib/scale.ts`, `lib/waterfall.ts` and
+  `lib/donut.ts`; pattern ids come from `useId()`.
 - **Number format.** `app/procharts/lib/financial-number-format.ts`, shared with the widget bar,
-  prints "189.90 M" with U+202F, U+2212 for minus, "0.00" under 1,000 and "+45.58%".
+  prints "189.90 M" with U+202F, U+2212 for minus, "0.00" under 1,000 and "+45.58%". Phase 3 adds
+  multiples ("16.77x"), percents ("94.85%") and calendar dates ("Aug 13, 2026").
 - **Styles.** The `.fin-*` sections at the end of `app/globals.css` port the gallery's `.pc-fin-*`
   recipes. The `--fin-*` and `--viz-*` tokens on `.chart-terminal` mirror `design/tokens.css`, and
   `test:design-token-parity` asserts the mirror value for value.
 - **Tests.**
-  - `npm run test:financials-view`: the number format, the view model on fixtures Phase 1's real
-    normalizers built (`tests/fixtures/financials/build-financials-fixtures.mts`: AAOI, BRK.B,
-    TSM), the poll plan and the Metrics gating.
-  - `tests/e2e/financials.spec.ts`: the Metrics menu, the gates, Statements, the data states,
-    Profile and the crypto button.
+  - `npm run test:financials-view`: the number format, the statement view model, the poll plan,
+    the Metrics gating, and Phase 3's engine, guards, view models and chart geometry. The fixtures
+    are built by the real normalizers (`tests/fixtures/financials/build-financials-fixtures.mts`)
+    from public provider captures: AAOI (FY2014 on), AAPL, NVDA, KO, MNST, GOOGL, JPM, BRK.B, TSM,
+    plus a revision-1 AAOI. `prices/<symbol>.json` holds Yahoo's public daily closes (the lake's
+    basis) in the wire shape.
+  - `tests/e2e/financials.spec.ts` (the Metrics menu, the gates, Statements, the data states,
+    Profile, the crypto button), `financials-statistics.spec.ts` and `financials-overview.spec.ts`.
+    The Phase 3 specs pin the browser date (`installFinancialsFixtureClock`), because the settled
+    close is dropped after 7 days.
   - The verification map is `.agents/skills/verify-procharting/features/financials.md`.
 
 ## Operations
@@ -580,9 +799,16 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - The scanner's `/health` does not read the financials tables. A missing migration 044 shows
     only as `financials worker iteration failed` in the scanner log, and as failing
     `/financials` requests.
+- **Prices read.** `SCANNER_FINANCIALS_PRICES_ENABLED=0` in `app.env`, then recreating the scanner
+  container (a deploy or `docker compose up`; a plain restart keeps the old environment), stops the
+  lake read
+  without an app deploy; the ratio tabs then show their price rows empty.
 - **Queries:**
 
 ```sql
+select coalesce((document->>'contentRevision')::int, 1) as revision, count(*)
+  from public.financials_documents
+ where source = 'sec-statements' and status = 'ready' group by 1;
 select state, now() - beat_at as age from public.financials_worker_heartbeat;
 select priority, count(*), min(requested_at) from public.financials_symbols
  where requested_at is not null group by priority order by priority;
@@ -594,7 +820,10 @@ select status, symbols_processed, sec_requests, tradingview_requests, error
 
 - **Scanner** (`services/scanner/tests/`):
   - `financials-company-facts` (trimmed real companyfacts under `fixtures/financials/`: AAOI,
-    AAPL, MSFT, JPM, BRK, WMT, TSM, GE, META, BF, LEN and ExxonMobil Holdings);
+    AAPL, MSFT, JPM, BRK, WMT, TSM, GE, META, BF, LEN, ExxonMobil Holdings, and for Phase 3 deeper
+    AAOI and AAPL captures plus NVDA, KO, MNST and Alphabet; the golden hashes pin the statement
+    output);
+  - `financials-closes` (the settled-close rule across both DST changes, the budget);
   - `financials-tradingview`;
   - `financials-db`;
   - `financials-endpoint`;

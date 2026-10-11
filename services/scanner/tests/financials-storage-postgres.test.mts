@@ -29,7 +29,9 @@ import {
   selectFinancialsFiler,
   selectFinancialsHeartbeat,
   selectFinancialsListing,
+  selectFinancialsPrices,
   selectFinancialsSymbol,
+  selectSecFilerRefreshState,
   startFinancialsRun,
   stampTradingViewChecked,
   updateFinancialsIdentity,
@@ -38,6 +40,7 @@ import {
   writeSecFilerDocument,
   type FinancialsClaimOptions,
 } from '../src/financials-db.ts';
+import { answerFinancialsRequest } from '../src/financials-endpoint.ts';
 
 const databaseUrl = process.env.SCANNER_FINANCIALS_TEST_DATABASE_URL;
 const migrationDirectory = new URL('../../../infra/supabase/migrations/', import.meta.url);
@@ -164,6 +167,8 @@ await test(
       }
       ownsTables = true;
       for (const migration of [
+        '006_market_data_candles.sql',
+        '017_market_candle_provenance.sql',
         '020_scanner_fundamentals.sql',
         '022_symbol_directory.sql',
         '041_symbol_directory_fund_details.sql',
@@ -1141,6 +1146,239 @@ await test(
         assert.deepEqual(await keys('financials_filers', 'cik'), []);
       });
 
+      await t.test('an SEC document reads its distinct period ends; others read none', async () => {
+        await reset();
+        const statements = alphabetSecDocument();
+        const quarter = (id: string, end: string) => ({
+          ...statements.periods.annual[1],
+          id,
+          fiscalPeriod: id.endsWith('Q4') ? ('Q4' as const) : ('Q1' as const),
+          start: end,
+          end,
+        });
+        // The Q4 end repeats the fiscal year's: read once.
+        const withQuarters: SecStatementsDocument = {
+          ...statements,
+          periods: {
+            annual: statements.periods.annual,
+            quarterly: [quarter('2025-Q4', '2025-12-31'), quarter('2026-Q1', '2026-03-31')],
+          },
+          statements: {
+            ...statements.statements,
+            income: statements.statements.income.map((row) => ({
+              ...row,
+              quarterly: [null, null],
+              quarterlyDerivation: [null, null],
+            })),
+          },
+        };
+        await writeFinancialsDocument(db, {
+          source: 'sec-statements',
+          entityKey: ALPHABET_CIK,
+          document: withQuarters,
+          asOf: '2026-03-31',
+        });
+        await writeFinancialsDocument(db, {
+          source: 'tradingview',
+          entityKey: 'GOOGL',
+          document: { ...aaplTradingViewDocument(), ticker: 'NASDAQ:GOOGL' },
+          asOf: '2025-12-31',
+        });
+        const stored = await selectFinancialsDocuments(
+          db,
+          { cik: ALPHABET_CIK, symbol: 'GOOGL' },
+          DAY_MS,
+        );
+        assert.deepEqual(stored.secStatements?.periodEnds, [
+          '2024-12-31',
+          '2025-12-31',
+          '2026-03-31',
+        ]);
+        assert.equal(stored.tradingview?.periodEnds, null);
+
+        await writeFinancialsDocument(db, {
+          source: 'sec-statements',
+          entityKey: ALPHABET_CIK,
+          document: null,
+          asOf: null,
+        });
+        const empty = await selectFinancialsDocuments(
+          db,
+          { cik: ALPHABET_CIK, symbol: 'GOOGL' },
+          DAY_MS,
+        );
+        assert.equal(empty.secStatements?.status, 'empty');
+        assert.equal(empty.secStatements?.periodEnds, null);
+      });
+
+      await t.test('the refresh state reads a ready document content revision only', async () => {
+        await reset();
+        assert.equal(
+          (await selectSecFilerRefreshState(db, ALPHABET_CIK)).documentContentRevision,
+          null,
+        );
+        await writeSecFilerDocument(db, {
+          cik: ALPHABET_CIK,
+          latestPeriodicAccession: '0001652044-26-000018',
+          document: alphabetSecDocument(),
+          asOf: '2025-12-31',
+        });
+        // Written before revision 2: no `contentRevision` key.
+        assert.equal(
+          (await selectSecFilerRefreshState(db, ALPHABET_CIK)).documentContentRevision,
+          1,
+        );
+        await writeSecFilerDocument(db, {
+          cik: ALPHABET_CIK,
+          latestPeriodicAccession: '0001652044-26-000018',
+          document: { ...alphabetSecDocument(), contentRevision: 2 },
+          asOf: '2025-12-31',
+        });
+        const current = await selectSecFilerRefreshState(db, ALPHABET_CIK);
+        assert.equal(current.documentContentRevision, 2);
+        assert.equal(current.documentStatus, 'ready');
+        await writeSecFilerDocument(db, {
+          cik: ALPHABET_CIK,
+          latestPeriodicAccession: null,
+          document: null,
+          asOf: null,
+        });
+        const empty = await selectSecFilerRefreshState(db, ALPHABET_CIK);
+        assert.equal(empty.documentStatus, 'empty');
+        assert.equal(empty.documentContentRevision, null);
+      });
+
+      /** A 1d key at the New York session open: 13:30Z under EDT, 14:30Z under EST. */
+      const dailyKey = (date: string, winter = false) =>
+        Date.parse(`${date}T${winter ? '14' : '13'}:30:00Z`);
+      const seedCandles = async (
+        rows: Array<
+          [symbol: string, interval: string, time: number, close: number, source: string]
+        >,
+      ) => {
+        await db.query('truncate public.market_candles');
+        for (const [symbol, interval, time, close, source] of rows) {
+          await db.query(
+            `insert into public.market_candles
+               (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+             values ('stocks', $1, $2, $3, $4, $4, $4, $4, 1000, $5)`,
+            [symbol, interval, time, close, source],
+          );
+        }
+      };
+
+      await t.test(
+        'the prices read: the last bar on or before each end, and the tail',
+        async () => {
+          // Seeded bars; AAPL 2024-09-27 is its real lake close (227.79).
+          await seedCandles([
+            ['AAPL', '1d', dailyKey('2020-07-27'), 95.48, 'alpaca_sip'],
+            ['AAPL', '1d', dailyKey('2024-07-03'), 221.55, 'alpaca_sip'],
+            ['AAPL', '1d', dailyKey('2024-09-26'), 227.52, 'alpaca_sip'],
+            ['AAPL', '1d', dailyKey('2024-09-27'), 227.79, 'alpaca_sip'],
+            ['AAPL', '1d', dailyKey('2026-10-08'), 340.42, 'yahoo'],
+            ['AAPL', '1d', dailyKey('2026-10-09'), 336.64, 'alpaca_sip'],
+            // Other intervals and series never answer for the daily AAPL read.
+            ['AAPL', '1w', dailyKey('2026-10-05'), 999, 'yahoo'],
+            ['BRK-B', '1d', dailyKey('2026-10-08'), 1, 'yahoo'],
+            ['BRK.B', '1d', dailyKey('2026-10-08'), 511.05, 'yahoo'],
+          ]);
+          const rows = await selectFinancialsPrices(db, {
+            symbol: 'AAPL',
+            ends: [
+              // Before the first bar: no entry.
+              '2010-01-02',
+              // Independence Day 2024, a Thursday: the session before.
+              '2024-07-04',
+              // AAPL's FY2024 ended on a Saturday: Friday's close.
+              '2024-09-28',
+              // Today: period probes stop before today's bar.
+              '2026-10-09',
+            ],
+            todayStartMs: Date.UTC(2026, 9, 9),
+            tomorrowStartMs: Date.UTC(2026, 9, 10),
+          });
+          assert.deepEqual(rows.closes, [
+            { asOf: '2024-07-04', date: '2024-07-03', close: 221.55 },
+            { asOf: '2024-09-28', date: '2024-09-27', close: 227.79 },
+            { asOf: '2026-10-09', date: '2026-10-08', close: 340.42 },
+          ]);
+          assert.deepEqual(rows.latestCandidates, [
+            { date: '2026-10-09', close: 336.64, sourceProvider: 'alpaca_sip' },
+            { date: '2026-10-08', close: 340.42, sourceProvider: 'yahoo' },
+          ]);
+
+          // Latest only, as for a company with no period ends; the dot-form series only.
+          const berkshire = await selectFinancialsPrices(db, {
+            symbol: 'BRK.B',
+            ends: [],
+            todayStartMs: Date.UTC(2026, 9, 9),
+            tomorrowStartMs: Date.UTC(2026, 9, 10),
+          });
+          assert.deepEqual(berkshire, {
+            closes: [],
+            latestCandidates: [{ date: '2026-10-08', close: 511.05, sourceProvider: 'yahoo' }],
+          });
+          // A winter key keeps its New York date.
+          await seedCandles([['KO', '1d', dailyKey('2026-01-02', true), 70.1, 'alpaca_sip']]);
+          const winter = await selectFinancialsPrices(db, {
+            symbol: 'KO',
+            ends: ['2026-01-02'],
+            todayStartMs: Date.UTC(2026, 9, 9),
+            tomorrowStartMs: Date.UTC(2026, 9, 10),
+          });
+          assert.deepEqual(winter.closes, [
+            { asOf: '2026-01-02', date: '2026-01-02', close: 70.1 },
+          ]);
+        },
+      );
+
+      await t.test(
+        'a prices read that runs out of time answers pending and the view still commits',
+        async () => {
+          await reset();
+          await seedCandles([['AAPL', '1d', dailyKey('2026-10-08'), 340.42, 'alpaca_sip']]);
+          await writeFinancialsDocument(db, {
+            source: 'tradingview',
+            entityKey: 'AAPL',
+            document: aaplTradingViewDocument(),
+            asOf: '2025-12-31',
+          });
+          // A fixed clock (Friday 2026-10-09, 18:00 New York): the whole 1.5 s budget, every run.
+          const fridayEvening = () => Date.UTC(2026, 9, 9, 22);
+          // Another session holds the lake table: the read waits until its budget cancels it.
+          const blocker = await db.connect();
+          try {
+            await blocker.query('begin');
+            await blocker.query('lock table public.market_candles in access exclusive mode');
+            const answer = await answerFinancialsRequest(db, 'AAPL', new AbortController().signal, {
+              pricesEnabled: true,
+              now: fridayEvening,
+            });
+            assert.equal(answer.status, 200);
+            const body = JSON.parse(answer.body);
+            assert.equal(body.sections.prices, 'pending');
+            assert.equal(body.prices, null);
+          } finally {
+            await blocker.query('rollback');
+            blocker.release();
+          }
+          // The view and its priority-0 request were written before the read, and committed.
+          const state = await symbolState('AAPL');
+          assert.equal(state.priority, 0);
+          assert.ok(state.lastViewedAt instanceof Date);
+
+          const settled = await answerFinancialsRequest(db, 'AAPL', new AbortController().signal, {
+            pricesEnabled: true,
+            now: fridayEvening,
+          });
+          const body = JSON.parse(settled.body);
+          assert.equal(body.sections.prices, 'ready');
+          assert.deepEqual(body.prices.closes, []);
+          assert.equal(body.prices.latest.close, 340.42);
+        },
+      );
+
       await t.test('directory reads give the view kind and the common share classes', async () => {
         await reset();
         assert.deepEqual(await selectFinancialsListing(db, 'SPY'), {
@@ -1172,7 +1410,8 @@ await test(
         await db.query(
           `drop table if exists ${FINANCIALS_TABLES.map((name) => `public.${name}`).join(', ')},
              public.symbol_directory, public.symbol_directory_runs,
-             public.scanner_fundamentals, public.scanner_fundamentals_runs`,
+             public.scanner_fundamentals, public.scanner_fundamentals_runs,
+             public.market_candles, public.market_fetch_windows, public.market_ingestion_state`,
         );
       }
       for (const role of createdRoles) await db.query(`drop role if exists ${role}`);

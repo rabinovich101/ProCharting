@@ -15008,6 +15008,902 @@ button.watchlist-advanced-row:hover {
 }
 /* @financials-statements-end */
 
+/* ---------- Financials: chart primitives (Phase 3) ---------- */
+/* Ported from the .pc-fin-* chart recipes (financials-charts.html): card baseline and bold zero,
+   connectors, lines and points, the waterfall hatch, the earnings ring, donuts, side legends and
+   the earnings tooltip. Card charts draw the zero rule in ink with a bold label; large charts never
+   set `.is-zero`, so their 0.00 stays regular. */
+.fin-chart text.is-zero {
+  font-weight: var(--type-code-strong-weight);
+}
+
+/* A category label ("COGS", "Short term") is a label, not a figure: proportional. */
+.fin-chart text.is-category {
+  font-variant-numeric: normal;
+}
+
+.fin-baseline {
+  shape-rendering: crispEdges;
+  stroke: var(--fin-ink-muted);
+  stroke-width: 1;
+}
+
+/* Waterfall connector: TradingView's 1px dashed border paints 3 on, 2 off. */
+.fin-connector {
+  shape-rendering: crispEdges;
+  stroke: var(--fin-ink-muted);
+  stroke-dasharray: 3 2;
+  stroke-width: 1;
+}
+
+.fin-line {
+  fill: none;
+  stroke: var(--s, var(--fin-ink-muted));
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+/* Card points: r 2.5 (on the circle) with a 1.5 stroke on the page tone. */
+.fin-point {
+  fill: var(--fin-bg);
+  stroke: var(--s, var(--fin-ink-muted));
+  stroke-width: 1.5;
+}
+
+/* Negative subtotal: 1px stripes every 12px in the series colour at 30% on the page tone. */
+.fin-hatch {
+  stroke: color-mix(in srgb, var(--s, var(--fin-ink-muted)) 30%, var(--fin-bg));
+  stroke-width: 1;
+}
+
+/* Hollow estimate ring: nothing inside, so the rules show through. */
+.fin-ring {
+  fill: none;
+  stroke: var(--fin-ink-muted);
+  stroke-width: 1;
+}
+
+.fin-dot.is-ring {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--fin-ink-muted);
+}
+
+/* Donut box: 160 or 120; the ring width is the stroke width on its circles. */
+.fin-donut {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.fin-donut text {
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-donut-track {
+  fill: none;
+  stroke: var(--fin-fill);
+}
+
+.fin-donut-seg {
+  fill: none;
+  stroke: var(--s, var(--fin-ink-muted));
+}
+
+.fin-donut-center {
+  fill: var(--fin-ink);
+  font-size: var(--type-body-lg-size);
+  letter-spacing: 0;
+}
+
+/* A centre figure in its series colour (Dividend payout ratio): 600. */
+.fin-donut-center.is-series {
+  fill: var(--s, var(--fin-ink-muted));
+  font-weight: var(--type-heading-sm-weight);
+}
+
+/* Donut + side legend (Ownership, Valuation summary, Dividend summary): the donut inset 20, the
+   legend 280 wide and centred on the donut 6px high. */
+.fin-donut-row {
+  align-items: center;
+  display: flex;
+  gap: 20px;
+}
+
+.fin-donut-row > .fin-donut {
+  margin: 0 20px;
+}
+
+.fin-donut-row > .fin-side-legend {
+  margin-bottom: 12px;
+  width: 280px;
+}
+
+/* A chip legend right after the row sits under the donut column (Valuation summary). */
+.fin-donut-row + .fin-legend {
+  justify-content: center;
+  width: 200px;
+}
+
+/* Stacked variant (Dividend summary): a 120 donut with its legend under it in a 200px column; the
+   list beside it is centred on the donut, not on the column. */
+.fin-donut-row.is-stacked {
+  align-items: flex-start;
+}
+
+.fin-donut-col {
+  align-items: center;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding-top: 33px;
+  width: 200px;
+}
+
+.fin-donut-col > .fin-legend {
+  align-items: center;
+  flex-direction: column;
+  margin-top: 16px;
+}
+
+.fin-donut-row.is-stacked > .fin-side-legend {
+  margin: 45px 0 0;
+}
+
+/* Chart + side legend in two equal columns, the legend centred on the plot (Capital structure). */
+.fin-chart-split {
+  align-items: center;
+  display: flex;
+  gap: 12px 20px;
+}
+
+.fin-chart-split > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Side legend: dot · label ········ value, 24px rows. */
+.fin-side-legend {
+  display: grid;
+  min-width: 0;
+}
+
+.fin-side-row {
+  align-items: start;
+  display: grid;
+  font-size: var(--type-body-dense-size);
+  gap: 0 8px;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  line-height: 18px;
+  padding: 3px 0;
+}
+
+/* A list without swatches (Valuation summary, Dividend summary). */
+.fin-side-row.is-plain {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.fin-side-row > .fin-dot {
+  margin: 5px 0 0;
+}
+
+.fin-side-row > .value {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-dense-strong-weight);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.fin-side-row.is-total {
+  border-top: 1px solid var(--fin-rule-strong);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+
+/* Rubik's tnum set widens ( and ): a bracket inside a tabular value opts out. */
+.fin-paren {
+  font-variant-numeric: normal;
+}
+
+/* Earnings tooltip: one column of "Key value" lines 17px apart, in a dimmer ink than the series
+   tooltip; Surprise keeps the beat or miss colour. */
+.fin-tooltip.is-list {
+  color: color-mix(in srgb, var(--fin-tooltip-ink) 81%, var(--fin-tooltip-bg));
+  grid-template-columns: auto;
+  line-height: 17px;
+}
+
+.fin-tooltip.is-list .num {
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-tooltip .up {
+  color: var(--viz-beat);
+}
+
+.fin-tooltip .down {
+  color: var(--viz-miss);
+}
+
+/* @financials-charts-end */
+
+/* ---------- Financials: Statistics tab ---------- */
+/* Ported from the .pc-fin-* recipes of financials-statistics.html: the tab head, the grouped table
+   (group captions, Show definition), the definition sheet and the tab skeleton. The table is the
+   statement table's split header and body containers, rows, seam and scrollbar. */
+
+/* Tab head: the title 16/24 600 with the table segment on the right, 24px under the tab bar. The
+   title's type is set here in full, since .fin-h3 belongs to the Overview section. */
+.fin-tab-head {
+  align-items: center;
+  display: flex;
+  padding: 0 20px 9px;
+}
+
+.fin-scroll > .fin-tab-head:first-child {
+  margin-top: 24px;
+}
+
+.fin-tab-head > .fin-h3 {
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 0 0 3px;
+}
+
+.fin-tab-head > .fin-segment {
+  margin-left: auto;
+}
+
+.fin-tab-head + .fin-paged-chart {
+  margin-top: 16px;
+}
+
+/* The table's header row starts 24px under the chart legend. */
+.fin-paged-chart + .fin-table-block {
+  margin-top: 24px;
+}
+
+/* Unavailable: the muted line 16 under the title row (9 of head padding + 7). */
+.fin-tab-head + .fin-section > .fin-unavailable {
+  margin-top: 7px;
+}
+
+/* Group caption ("Key stats", "Valuation ratios"): a frozen 40px row (9 + 22 + 9), 48px above every
+   group after the first. No rule under a caption or under a group's last row; the seam skips
+   captions. */
+.fin-table tbody > .fin-group > th {
+  border-bottom: 0;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-code-strong-weight);
+  height: 40px;
+  line-height: 22px;
+  padding: 9px 0 9px 20px;
+}
+
+.fin-table.is-grouped tbody + tbody > .fin-group > th {
+  padding-top: 57px;
+}
+
+.fin-table.is-grouped .fin-group > td {
+  border-bottom: 0;
+}
+
+.fin-table.is-grouped tbody > .fin-row:last-child > * {
+  border-bottom-color: transparent;
+}
+
+.fin-table-block.is-scrolled .fin-table.is-grouped .fin-group > .lead {
+  box-shadow: none;
+}
+
+/* Show definition: every label carries one. Row hover underlines the label and reveals a 22px
+   button 2px after it; it stays in the layout at opacity 0 so keyboard focus can reach it. */
+.fin-term {
+  align-items: center;
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.fin-define {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink-faint);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  height: 22px;
+  justify-content: center;
+  margin: -2px 0 -2px 2px;
+  opacity: 0;
+  padding: 0;
+  width: 22px;
+}
+
+.fin-define svg {
+  display: block;
+  height: 18px;
+  width: 18px;
+}
+
+/* The label only: the "TV" badge beside it keeps its plain face. */
+.fin-row:hover .fin-term-label {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fin-row:hover .fin-define,
+.fin-define:focus-visible {
+  opacity: 1;
+}
+
+/* Hover darkens the glyph with no fill (TradingView, tv-26). While its sheet is open the button
+   stays visible in the hover ink, so the row the sheet explains stays marked. */
+.fin-define:hover,
+.fin-define[aria-expanded='true'] {
+  color: var(--fin-ink-muted);
+}
+
+.fin-define[aria-expanded='true'] {
+  opacity: 1;
+}
+
+/* Inset ring: the button sits 2px after the label, so an outset ring would cover its last glyph. */
+.fin-define:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+/* A touch screen has no row hover to reveal it. */
+@media (hover: none) {
+  .fin-define {
+    opacity: 1;
+  }
+}
+
+/* The "Show definition" tooltip: one line across both tooltip columns. */
+.fin-tooltip > .fin-tip-text {
+  grid-column: 1 / -1;
+}
+
+/* The definition sheet: the right half of the view, full height from the 56px header's bottom
+   edge (the view's padding-top), so Back to chart stays reachable; no scrim, the page tone with a
+   rule-strong shadow. Title 24/28 700, text 16/24, inset 40 and 66 from the sheet's top; the 34px
+   close button 15px from its top right. Above the table's sticky header and scrollbar. */
+.fin-sheet {
+  background: var(--fin-bg);
+  bottom: 0;
+  box-shadow:
+    0 4px 16px var(--fin-rule-strong),
+    0 0 2px var(--fin-rule-strong);
+  overflow-y: auto;
+  padding: 66px 40px 40px;
+  position: absolute;
+  right: 0;
+  top: 7px;
+  width: 50%;
+  z-index: 5;
+}
+
+.fin-sheet-title {
+  font-size: var(--type-heading-md-size);
+  font-weight: var(--type-code-strong-weight);
+  line-height: 28px;
+  margin: 0 0 16px;
+}
+
+.fin-sheet p {
+  font-size: var(--type-body-lg-size);
+  line-height: var(--type-body-strong-leading);
+  margin: 0 0 12px;
+}
+
+.fin-sheet-close {
+  position: absolute;
+  right: 15px;
+  top: 15px;
+}
+
+@container fin-view (max-width: 950px) {
+  .fin-sheet {
+    width: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  .fin-sheet {
+    top: calc(56px - var(--chart-topbar-height));
+  }
+}
+
+/* Statistics skeleton: the populated Annual table's rects as flex boxes. The title row, the chart
+   40 under it (16 + the chart's 24 padding) with 36px pager gutters and the 50px scale column, the
+   legend 8 under the plot, the 50px header row 24 under it, then 40px captions and rows with 48
+   between the groups. Value cells keep the table's 96px pitch, right-aligned to the newest. */
+.fin-scroll > .fin-stat-skel:first-child {
+  margin-top: 24px;
+}
+
+.fin-stat-skel-head {
+  align-items: center;
+  display: flex;
+  height: 34px;
+  justify-content: space-between;
+  padding: 0 20px;
+}
+
+.fin-stat-skel-head > :first-child {
+  margin-bottom: 3px;
+}
+
+.fin-stat-skel-segment {
+  border-radius: var(--radius-md);
+}
+
+.fin-stat-skel-chart {
+  margin-top: 49px;
+  padding: 0 20px;
+}
+
+.fin-stat-skel-plot {
+  display: flex;
+  height: 162px;
+  padding: 0 36px;
+}
+
+.fin-stat-skel-columns {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fin-stat-skel-column {
+  align-items: center;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Bars stand on the bottom rule (137.5), their period tick centred on the 153.5 label line. */
+.fin-stat-skel-pair {
+  align-items: flex-end;
+  display: flex;
+  gap: 8px;
+  height: 137.5px;
+}
+
+/* Scale ticks centred on the five rule rows, 32.5 apart. */
+.fin-stat-skel-axis {
+  align-items: flex-end;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 142px;
+  justify-content: space-between;
+  margin-top: 1.5px;
+  width: 50px;
+}
+
+.fin-stat-skel-legend {
+  align-items: center;
+  display: flex;
+  gap: 16px;
+  height: 16px;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.fin-stat-skel-line {
+  display: flex;
+  height: 40px;
+}
+
+.fin-stat-skel-line.is-head {
+  height: 50px;
+  margin-top: 24px;
+}
+
+/* The specimen centres a caption bar on the caption's glyph box, not on the row: a 16/22 Rubik 700
+   line under the row's 9px padding has a 19px glyph box, and Chrome sets 1px of the 3px leading
+   above it, so the box spans 10 to 29 and the 16px bar starts at 10 + (19 - 16) / 2. */
+.fin-stat-skel-line.is-caption {
+  align-items: flex-start;
+  padding: 11.5px 0 0 20px;
+}
+
+.fin-stat-skel-group + .fin-stat-skel-group {
+  margin-top: 48px;
+}
+
+/* The label column keeps 370px while it fits, and never outgrows the line (360px phones). */
+.fin-stat-skel-lead {
+  align-items: center;
+  display: flex;
+  flex: none;
+  max-width: 100%;
+  padding-left: 20px;
+  width: 370px;
+}
+
+/* "Metrics" over "Currency: USD": two 17px lines centred in the header row. */
+.fin-stat-skel-line.is-head > .fin-stat-skel-lead {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  justify-content: center;
+}
+
+.fin-stat-skel-cells {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fin-stat-skel-cell {
+  align-items: center;
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  width: 96px;
+}
+
+.fin-stat-skel-cell:last-child {
+  padding-right: 20px;
+  width: 116px;
+}
+
+/* A period's name over its month, hung from the top of the header row; Current has no date. */
+.fin-stat-skel-line.is-head .fin-stat-skel-cell {
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 5.5px;
+  justify-content: flex-start;
+  padding-top: 12.5px;
+}
+/* @financials-statistics-end */
+
+/* ---------- Financials: Overview tab ---------- */
+/* Ported from the .pc-fin-* card, key-fact, toggle and quiet-card recipes
+   (financials-overview.html). The section frame (.fin-section, .fin-h2, .fin-sub), legends,
+   donut rows and the unavailable line are shared and declared above. */
+
+/* A section title that opens its tab: the title and its chevron, 4px apart. */
+.fin-h2-link {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  padding: 0;
+}
+
+.fin-h2-link:hover {
+  color: var(--fin-link);
+}
+
+.fin-h2-link:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+.fin-h2 .fin-chev {
+  flex: none;
+  height: 18px;
+  margin-left: 4px;
+  width: 18px;
+}
+
+/* The inline-flex title sits on the head's line box, whose strut is the view's 13/18.59 text:
+   on the baseline that strut hangs 0.58px under the 24px title and pushes the sub line down. */
+.fin-section-head > .fin-h2 {
+  vertical-align: top;
+}
+
+/* Two-card row: TradingView's 711 + 711 with a 64px gutter, fluid. */
+.fin-cards {
+  display: grid;
+  gap: 64px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fin-card {
+  min-width: 0;
+}
+
+/* Title row 24 (28 when it holds the toggle) with 8 under it; an unavailable card's line sits in
+   that 8. */
+.fin-card-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+  min-height: 24px;
+}
+
+.fin-h3 {
+  align-items: center;
+  display: inline-flex;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+}
+
+.fin-help {
+  color: var(--fin-ink-faint);
+  display: inline-block;
+  flex: none;
+  height: 18px;
+  margin-left: 4px;
+  width: 18px;
+}
+
+/* Card meta ("Next: Nov 5, 2026"): the key muted, the value in ink. Last in the head it sits at
+   the right edge, 4px down; before a toggle it follows the title. */
+.fin-meta {
+  color: var(--fin-ink-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
+}
+
+.fin-meta > .value {
+  color: var(--fin-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.fin-card-head > .fin-meta:last-child {
+  align-self: flex-start;
+  margin-left: auto;
+  margin-top: 4px;
+}
+
+/* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. A disabled button
+   takes no hover. */
+.fin-toggle {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.fin-toggle-btn {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--fin-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
+  height: 28px;
+  line-height: var(--type-input-leading);
+  padding: 0 8px;
+}
+
+.fin-toggle-btn:hover {
+  background: var(--fin-fill);
+}
+
+.fin-toggle-btn[aria-pressed='true'] {
+  background: var(--fin-fill);
+  font-weight: var(--type-body-strong-weight);
+}
+
+.fin-toggle-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+.fin-toggle-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.fin-toggle-btn:disabled:hover {
+  background: transparent;
+}
+
+/* Key facts: four columns, an item is the 24px label over the 30px value line. */
+.fin-facts {
+  display: grid;
+  gap: 16px 48px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.fin-fact-label {
+  align-items: center;
+  display: flex;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  min-height: 24px;
+}
+
+/* A label that opens its tab; hover turns the label and its chevron --fin-link, no underline.
+   Like the drawn block link it spans its column (a button would shrink to its text). */
+button.fin-fact-label {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  cursor: pointer;
+  font-family: inherit;
+  padding: 0;
+  text-align: left;
+  width: 100%;
+}
+
+button.fin-fact-label:hover {
+  color: var(--fin-link);
+}
+
+button.fin-fact-label:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+.fin-fact-label .fin-chev {
+  flex: none;
+  height: 18px;
+  width: 18px;
+}
+
+.fin-fact-value {
+  font-size: var(--type-heading-sm-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-lg-weight);
+  line-height: var(--type-body-strong-leading);
+  white-space: nowrap;
+}
+
+.fin-fact-value > .fin-unit {
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-body-lg-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  margin-left: 4px;
+  text-transform: uppercase;
+}
+
+/* Key facts block: the facts, About 24 below, the card row 24 below that. */
+.fin-about {
+  max-width: 664px;
+}
+
+.fin-facts + .fin-about,
+.fin-about + .fin-cards {
+  margin-top: 24px;
+}
+
+/* "No dividends" inline in Overview: one quiet card with a 44px illustration. */
+.fin-quiet-card {
+  align-items: center;
+  background: var(--fin-card-quiet);
+  border-radius: var(--radius-md);
+  display: flex;
+  gap: 12px;
+  min-height: 68px;
+  padding: 12px 16px;
+}
+
+.fin-quiet-card svg {
+  flex: none;
+  height: 44px;
+  width: 44px;
+}
+
+.fin-quiet-card strong {
+  display: block;
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-input-leading);
+}
+
+.fin-quiet-card span {
+  color: var(--fin-ink-muted);
+  display: block;
+  font-size: var(--type-caption-size);
+  line-height: var(--type-input-leading);
+  margin-top: 4px;
+}
+
+/* Page skeleton (financials-view.html, loading): the title 16 above the facts, each value 10 under
+   its label, About's three lines 32 below. */
+.fin-overview-skeleton .skeleton {
+  max-width: 100%;
+}
+
+.fin-overview-skeleton .fin-facts {
+  margin-top: 16px;
+}
+
+.fin-overview-skeleton .fin-facts .skeleton + .skeleton {
+  margin-top: 10px;
+}
+
+/* Preparing (financials-view.html, data states): the status line takes the title's place, and
+   the facts sit 20 under it. */
+.fin-status + .fin-overview-skeleton > div > .skeleton:first-child {
+  display: none;
+}
+
+.fin-status + .fin-overview-skeleton .fin-facts {
+  margin-top: 0;
+}
+
+/* One definite track, so a line's max-width clamps it to the content box: an auto track would
+   grow to the 743px line and scroll the page sideways in a narrow analysis area. */
+.fin-overview-skel-lines {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 32px;
+}
+
+/* Partial section skeleton: the head's title over its sub line, then cards whose blocks sit at
+   TradingView's measured places (section-skeleton.tsx). */
+.fin-overview-skel-head {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 16px;
+}
+
+.fin-overview-skel-head > .skeleton {
+  max-width: 100%;
+}
+
+.fin-overview-skel-head > .skeleton + .skeleton {
+  margin-top: 6px;
+}
+
+.fin-overview-skel-card {
+  height: 194px;
+  position: relative;
+}
+
+.fin-overview-skel-card > .skeleton {
+  position: absolute;
+}
+
+/* ≤950: one card column (gap 32) and two facts per row; ≤450: one fact per row, and a donut's
+   side legend wraps under it at the full card width (beside it, its values run off the card). */
+@container fin-view (max-width: 950px) {
+  .fin-cards {
+    gap: 32px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fin-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container fin-view (max-width: 450px) {
+  .fin-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fin-donut-row {
+    flex-wrap: wrap;
+  }
+
+  .fin-donut-row > .fin-side-legend,
+  .fin-donut-row.is-stacked > .fin-side-legend {
+    margin: 0;
+    width: 100%;
+  }
+}
+
+/* @financials-overview-end */
+
 /* ---------- Financials: Metrics menu and workspace gating ---------- */
 
 /* The details header's Metrics button (financials-view.html § entry). The menu is the product's

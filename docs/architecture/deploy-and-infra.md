@@ -264,6 +264,11 @@ So a scanner setting in `app.env` reaches the scanner, while the rest of `app.en
   statements.
 
   The app reads the same variable for `/api/stocks/events`.
+- **`SCANNER_FINANCIALS_PRICES_ENABLED=0`** in `app.env` stops `GET /financials` reading lake
+  closes: `sections.prices` answers `unavailable` and the ratio tabs show their price rows empty
+  ([financials.md](financials.md)). Empty or unset keeps the read on. It needs no new build, but
+  like any scanner value it applies only once the scanner container is recreated, by the next
+  deploy (below) or a compose up of the scanner; a `docker restart` keeps the old environment.
 - **A changed scanner value in `app.env`** takes effect at the next deploy, even one that keeps the
   same image (an `image_tag` dispatch). The value changes the compose config hash, so the deploy
   recreates the scanner instead of reusing it. Until then the running scanner keeps the old value.

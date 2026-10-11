@@ -1,16 +1,9 @@
 'use client';
 
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type CSSProperties,
-  type PointerEvent,
-} from 'react';
+import { memo, type CSSProperties } from 'react';
 
 import { FinancialsIcon } from '@/features/financials/components/financials-icons';
+import { useSyncedTableScroll } from '@/features/financials/hooks/use-synced-table-scroll';
 import {
   listDisplayedRows,
   STATEMENT_LABELS,
@@ -24,14 +17,11 @@ import type {
 } from '@/features/financials/types';
 import { cn } from '@/lib/utils';
 
-// Column widths of financials-statements.html: the frozen 370px label column, 96px periods and a
-// last column that carries the 20px right inset.
+// Column widths of financials-statements.html, shared by the Statistics table: the frozen 370px
+// label column, 96px periods and a last column that carries the 20px right inset.
 const LABEL_COLUMN_WIDTH = 370;
 const PERIOD_COLUMN_WIDTH = 96;
 const LAST_COLUMN_WIDTH = 116;
-/** The overlay thumb keeps 2px off each end of its track. */
-const THUMB_INSET = 2;
-const MIN_THUMB_WIDTH = 24;
 
 interface StatementTableProps {
   model: StatementTableModel;
@@ -57,119 +47,20 @@ function StatementTableComponent({
   expandedRowIds,
   onRowToggle,
 }: StatementTableProps) {
-  const headRef = useRef<HTMLDivElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
-  const thumbRef = useRef<HTMLSpanElement>(null);
-  const blockRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<{ startX: number; startScrollLeft: number; ratio: number } | null>(null);
-  /** The header position this component last wrote, to tell its echo from a focus scroll. */
-  const syncedHeadScrollLeftRef = useRef(0);
-
-  const handleScrollChromeSync = useCallback(() => {
-    const body = bodyRef.current;
-    if (!body) return;
-    const { scrollLeft, scrollWidth, clientWidth } = body;
-    const head = headRef.current;
-    if (head) {
-      head.scrollLeft = scrollLeft;
-      syncedHeadScrollLeftRef.current = head.scrollLeft;
-    }
-    const track = trackRef.current;
-    const thumb = thumbRef.current;
-    if (track && thumb) {
-      const maxScroll = scrollWidth - clientWidth;
-      const usable = track.clientWidth - 2 * THUMB_INSET;
-      if (maxScroll <= 0 || usable <= 0) {
-        thumb.style.display = 'none';
-      } else {
-        const thumbWidth = Math.max((usable * clientWidth) / scrollWidth, MIN_THUMB_WIDTH);
-        const left = THUMB_INSET + (scrollLeft / maxScroll) * (usable - thumbWidth);
-        thumb.style.display = '';
-        thumb.style.width = `${thumbWidth}px`;
-        thumb.style.transform = `translateX(${left}px)`;
-      }
-    }
-    // The seam shows at every position but the oldest end (TradingView hides it at scrollLeft 0).
-    // A class toggle, not state: React never sets this class, so it cannot overwrite it.
-    blockRef.current?.classList.toggle('is-scrolled', scrollLeft > 0);
-  }, []);
-
-  // Tabbing to an off-screen period link scrolls the header container by itself; the body follows.
-  // The header's scroll event also fires, a frame later, for every position written above: that
-  // echo is ignored, or it would drag the body back mid-scroll.
-  const handleHeadScroll = () => {
-    const head = headRef.current;
-    const body = bodyRef.current;
-    if (!head || !body) return;
-    if (Math.abs(head.scrollLeft - syncedHeadScrollLeftRef.current) < 1) return;
-    body.scrollLeft = head.scrollLeft;
-  };
-
   // The table opens at its newest columns, and again whenever the statement or period changes.
   const columnCount = model.columns.length;
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (!body) return;
-    body.scrollLeft = body.scrollWidth - body.clientWidth;
-    handleScrollChromeSync();
-  }, [statement, period, columnCount, handleScrollChromeSync]);
+  const {
+    blockRef,
+    headRef,
+    bodyRef,
+    trackRef,
+    thumbRef,
+    handleHeadScroll,
+    handleScrollChromeSync,
+    thumbHandlers,
+  } = useSyncedTableScroll(`${statement}|${period}|${columnCount}`);
 
-  useEffect(() => {
-    const body = bodyRef.current;
-    const head = headRef.current;
-    if (!body || !head) return;
-    const observer = new ResizeObserver(handleScrollChromeSync);
-    observer.observe(body);
-    if (body.firstElementChild) observer.observe(body.firstElementChild);
-    // The header hides its overflow, so a sideways wheel over it would go nowhere.
-    const handleHeadWheel = (event: WheelEvent) => {
-      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) body.scrollLeft += event.deltaX;
-    };
-    head.addEventListener('wheel', handleHeadWheel, { passive: true });
-    return () => {
-      observer.disconnect();
-      head.removeEventListener('wheel', handleHeadWheel);
-    };
-  }, [handleScrollChromeSync]);
-
-  const handleThumbPointerDown = (event: PointerEvent<HTMLSpanElement>) => {
-    const body = bodyRef.current;
-    const track = trackRef.current;
-    if (!body || !track || event.button !== 0) return;
-    const maxScroll = body.scrollWidth - body.clientWidth;
-    const travel = track.clientWidth - 2 * THUMB_INSET - event.currentTarget.offsetWidth;
-    if (maxScroll <= 0 || travel <= 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = {
-      startX: event.clientX,
-      startScrollLeft: body.scrollLeft,
-      ratio: maxScroll / travel,
-    };
-  };
-
-  const handleThumbPointerMove = (event: PointerEvent<HTMLSpanElement>) => {
-    const drag = dragRef.current;
-    const body = bodyRef.current;
-    if (!drag || !body) return;
-    body.scrollLeft = drag.startScrollLeft + (event.clientX - drag.startX) * drag.ratio;
-  };
-
-  const handleThumbPointerEnd = (event: PointerEvent<HTMLSpanElement>) => {
-    dragRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
-
-  const tableStyle: CSSProperties = {
-    width: `max(100%, ${
-      LABEL_COLUMN_WIDTH +
-      PERIOD_COLUMN_WIDTH * Math.max(columnCount - 1, 0) +
-      (columnCount > 0 ? LAST_COLUMN_WIDTH : 0)
-    }px)`,
-  };
+  const tableStyle = buildTableStyle(columnCount);
   const colorByRowId = new Map(model.chartSeries.map((series) => [series.rowId, series.colorVar]));
   const displayedRows = listDisplayedRows(model.rows, expandedRowIds);
 
@@ -185,7 +76,7 @@ function StatementTableComponent({
     >
       <div ref={headRef} className="fin-table-head" role="rowgroup" onScroll={handleHeadScroll}>
         <table className="fin-table" style={tableStyle} role="presentation">
-          <StatementColGroup columns={model.columns} />
+          <TableColGroup columns={model.columns} />
           <thead role="presentation">
             <tr role="row">
               <th className="lead" scope="col" role="columnheader">
@@ -220,7 +111,7 @@ function StatementTableComponent({
         onScroll={handleScrollChromeSync}
       >
         <table className="fin-table" style={tableStyle} role="presentation">
-          <StatementColGroup columns={model.columns} />
+          <TableColGroup columns={model.columns} />
           <tbody role="presentation">
             {model.unitNote ? (
               <tr className="fin-note-row" role="row">
@@ -245,14 +136,7 @@ function StatementTableComponent({
         </table>
       </div>
       <div ref={trackRef} className="fin-hscroll" aria-hidden="true">
-        <span
-          ref={thumbRef}
-          className="fin-hscroll-thumb"
-          onPointerDown={handleThumbPointerDown}
-          onPointerMove={handleThumbPointerMove}
-          onPointerUp={handleThumbPointerEnd}
-          onPointerCancel={handleThumbPointerEnd}
-        />
+        <span ref={thumbRef} className="fin-hscroll-thumb" {...thumbHandlers} />
       </div>
     </div>
   );
@@ -261,12 +145,21 @@ function StatementTableComponent({
 /** Memoized: a chart page change or a pager click in the tab above renders nothing here. */
 export const StatementTable = memo(StatementTableComponent);
 
+/** The header and body tables' width: the container, or the columns when they overflow it. */
+export const buildTableStyle = (columnCount: number): CSSProperties => ({
+  width: `max(100%, ${
+    LABEL_COLUMN_WIDTH +
+    PERIOD_COLUMN_WIDTH * Math.max(columnCount - 1, 0) +
+    (columnCount > 0 ? LAST_COLUMN_WIDTH : 0)
+  }px)`,
+});
+
 /**
  * Identical widths for both tables. The filler column after the labels takes whatever the period
  * columns leave of the container, so a short history still ends at the right edge, where a long
  * one opens; it is 0 wide once the table scrolls.
  */
-function StatementColGroup({ columns }: { columns: readonly StatementColumn[] }) {
+export function TableColGroup({ columns }: { columns: readonly { id: string }[] }) {
   return (
     <colgroup>
       <col style={{ width: LABEL_COLUMN_WIDTH }} />

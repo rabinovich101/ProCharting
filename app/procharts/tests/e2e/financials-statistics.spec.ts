@@ -1,0 +1,417 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import {
+  fulfilFinancialsJson,
+  installFinancialsFixtureClock,
+  installFinancialsMocks,
+  openMetricsRow,
+  readFinancialsFixture,
+  readOldScannerFinancialsFixture,
+  readPendingFinancialsFixture,
+} from './support/financials';
+import { signInAsTestUser } from './support/session';
+
+/**
+ * The Financials view's Statistics tab (design/DESIGN.md § Financials view;
+ * design/gallery/components/financials-statistics.html): the grouped table, its chart, the
+ * definition sheet and the source states. `/api/financials` answers from the committed fixtures,
+ * whose closes are settled on 2026-10-08/09, so the page clock is pinned to the day after.
+ */
+
+const MINUS = '−';
+const DASH = '—';
+
+const financialsView = (page: Page) => page.locator('section.fin-view');
+const statisticsTable = (page: Page) =>
+  financialsView(page).getByRole('table', { name: 'Statistics' });
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A body row by its label cell; the cell may also hold the "TV" badge. */
+const rowByLabel = (page: Page, label: string) =>
+  statisticsTable(page)
+    .getByRole('row')
+    .filter({
+      has: page.locator('th.lead', { hasText: new RegExp(`^${escapeRegExp(label)}(TV)?$`) }),
+    });
+/** The row's printed cells, oldest period first, Current last. */
+const readRowTexts = async (page: Page, label: string) => {
+  const row = rowByLabel(page, label);
+  await expect(row).toBeVisible();
+  return row.getByRole('cell').allInnerTexts();
+};
+const defineButton = (page: Page, label: string) =>
+  financialsView(page).getByRole('button', { name: `Show definition: ${label}` });
+
+const openStatistics = async (page: Page, chartKey: string) => {
+  await installFinancialsFixtureClock(page);
+  await page.goto(`/?symbol=${chartKey}`);
+  await expect(page.locator('.wb-details')).toBeVisible();
+  await openMetricsRow(page, 'Financials');
+  await expect(financialsView(page)).toBeVisible();
+  // The view opens on Overview.
+  await financialsView(page)
+    .getByRole('navigation', { name: 'Financials sections' })
+    .getByRole('tab', { name: 'Statistics' })
+    .click();
+};
+
+test.describe('signed in', () => {
+  test.beforeEach(async ({ page }) => {
+    await signInAsTestUser(page);
+  });
+
+  test('AAOI Annual: six groups, computed rows, TradingView badges and the Current column', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:AAOI');
+
+    await expect(
+      financialsView(page).getByRole('heading', { name: 'Statistics', level: 2 }),
+    ).toBeVisible();
+    await expect(financialsView(page).getByRole('button', { name: 'Annual' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(statisticsTable(page).locator('tr.fin-group th')).toHaveText([
+      'Key stats',
+      'Valuation ratios',
+      'Profitability ratios',
+      'Liquidity ratios',
+      'Solvency ratios',
+      'Per share metrics',
+    ]);
+    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(37);
+
+    const columnHeaders = statisticsTable(page).getByRole('columnheader');
+    await expect(columnHeaders.filter({ hasText: '2025' })).toContainText('Dec 2025');
+    await expect(columnHeaders.last()).toHaveText('Current');
+    // Statistics periods are static: no SEC filing links.
+    await expect(statisticsTable(page).getByRole('link')).toHaveCount(0);
+
+    // P/E is empty since AAOI's losses began; P/S prices 2025 at its year-end close and Current
+    // at the latest settled close.
+    expect((await readRowTexts(page, 'Price to earnings ratio')).slice(-3)).toEqual([
+      DASH,
+      DASH,
+      DASH,
+    ]);
+    expect((await readRowTexts(page, 'Price to sales ratio')).slice(-3)).toEqual([
+      '6.14',
+      '4.60',
+      '14.49',
+    ]);
+    expect((await readRowTexts(page, 'Return on assets %')).slice(-2)).toEqual([
+      `${MINUS}4.46`,
+      `${MINUS}3.68`,
+    ]);
+
+    // Free float, employees and shareholders: TradingView's Current value, badged, — in history.
+    for (const label of ['Free float', 'Number of employees', 'Number of shareholders']) {
+      const badge = rowByLabel(page, label).getByRole('img', {
+        name: 'Current value from TradingView',
+      });
+      await expect(badge).toHaveAttribute('title', 'Current value from TradingView');
+    }
+    expect((await readRowTexts(page, 'Number of shareholders')).slice(-2)).toEqual([DASH, '58']);
+    await expect(statisticsTable(page).getByRole('img', { name: /from TradingView/ })).toHaveCount(
+      3,
+    );
+  });
+
+  test('Quarterly: 34 rows, quarter columns, and the table back at its newest columns', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:AAOI');
+    await expect(rowByLabel(page, 'Price to sales ratio')).toBeVisible();
+
+    const body = financialsView(page).locator('.fin-table-body');
+    await body.evaluate((element) => {
+      element.scrollLeft = 0;
+    });
+    await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
+
+    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(34);
+    await expect(
+      statisticsTable(page).locator('tbody').first().locator('tr.fin-row th'),
+    ).toHaveText(['Total common shares outstanding']);
+    await expect(
+      statisticsTable(page).getByRole('columnheader').filter({ hasText: "Q2 '26" }),
+    ).toContainText('Jun 2026');
+    expect((await readRowTexts(page, 'Price to sales ratio')).slice(-4)).toEqual([
+      '5.38',
+      '12.68',
+      '20.28',
+      '14.49',
+    ]);
+    await expect
+      .poll(() =>
+        body.evaluate((element) => element.scrollWidth - element.clientWidth - element.scrollLeft),
+      )
+      .toBeLessThanOrEqual(1);
+  });
+
+  test('the chart draws P/E and P/CF and its tooltip prints ratios with no unit', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:AAPL');
+
+    const chart = financialsView(page).locator('.fin-paged-chart');
+    await expect(chart.locator('.fin-legend')).toHaveText(
+      /Price to earnings ratio\s*Price to cash flow ratio/,
+    );
+    await chart.locator('svg text', { hasText: /^2024$/ }).hover();
+    const tooltip = page.getByRole('tooltip');
+    await expect(tooltip).toContainText('Price to earnings ratio');
+    await expect(tooltip).toContainText('37.44');
+    await expect(tooltip).toContainText('29.68');
+    await expect(tooltip.locator('.fin-unit')).toHaveCount(0);
+  });
+
+  test('Show definition opens the sheet beside the table, swaps it, and Esc returns focus', async ({
+    page,
+  }) => {
+    // TradingView's capture window: a 1566px analysis area beside the widget bar.
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:AAOI');
+
+    const returnOnEquity = defineButton(page, 'Return on equity %');
+    await rowByLabel(page, 'Return on equity %').hover();
+    await expect(returnOnEquity).toHaveCSS('opacity', '1');
+    await returnOnEquity.hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Show definition');
+
+    await returnOnEquity.click();
+    const sheet = financialsView(page).getByRole('dialog', { name: 'Return on equity' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('paragraph')).toContainText('average');
+    await expect(returnOnEquity).toHaveAttribute('aria-expanded', 'true');
+    await expect(sheet.getByRole('button', { name: 'Close definition' })).toBeFocused();
+
+    // The right half of the view, full height, outside the scroller's flow: the stage keeps the
+    // window's height.
+    const layout = await page.evaluate(() => {
+      const view = document.querySelector('.fin-view')!.getBoundingClientRect();
+      const box = document.querySelector('.fin-sheet')!.getBoundingClientRect();
+      return {
+        rightGap: view.right - box.right,
+        bottomGap: view.bottom - box.bottom,
+        widthShare: box.width / view.width,
+        stageBottom: document.querySelector('.chart-stage')!.getBoundingClientRect().bottom,
+        windowHeight: window.innerHeight,
+      };
+    });
+    expect(layout.rightGap).toBeCloseTo(0, 0);
+    expect(layout.bottomGap).toBeCloseTo(0, 0);
+    expect(layout.widthShare).toBeCloseTo(0.5, 2);
+    expect(layout.stageBottom).toBeLessThanOrEqual(layout.windowHeight);
+
+    // Another row's button swaps the content in place.
+    await defineButton(page, 'Return on assets %').click();
+    await expect(
+      financialsView(page).getByRole('dialog', { name: 'Return on assets' }),
+    ).toBeVisible();
+    await expect(financialsView(page).getByRole('dialog')).toHaveCount(1);
+    await expect(returnOnEquity).toHaveAttribute('aria-expanded', 'false');
+
+    await page.keyboard.press('Escape');
+    await expect(financialsView(page).getByRole('dialog')).toHaveCount(0);
+    await expect(defineButton(page, 'Return on assets %')).toBeFocused();
+
+    // The close button returns focus as well.
+    await defineButton(page, 'Price to sales ratio').click();
+    await financialsView(page).getByRole('button', { name: 'Close definition' }).click();
+    await expect(financialsView(page).getByRole('dialog')).toHaveCount(0);
+    await expect(defineButton(page, 'Price to sales ratio')).toBeFocused();
+
+    // At 950px of analysis area or less the sheet takes the full width.
+    await defineButton(page, 'Price to sales ratio').click();
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.querySelector('.fin-sheet')!.getBoundingClientRect().width /
+            document.querySelector('.fin-view')!.getBoundingClientRect().width,
+        ),
+      )
+      .toBeCloseTo(1, 2);
+
+    // A press on the sheet's own text keeps it open with focus inside it, though the sheet now
+    // covers the scroller around it, and Esc then returns focus to the row's button.
+    const isScrollerCovered = await page.evaluate(() => {
+      const scroller = document.querySelector('.fin-scroll')!.getBoundingClientRect();
+      const box = document.querySelector('.fin-sheet')!.getBoundingClientRect();
+      return box.left <= scroller.left + 0.5 && box.right >= scroller.right - 0.5;
+    });
+    expect(isScrollerCovered).toBe(true);
+    const fullWidthSheet = financialsView(page).getByRole('dialog', {
+      name: 'Price to sales ratio',
+    });
+    await fullWidthSheet.getByRole('paragraph').click();
+    await expect(fullWidthSheet).toBeVisible();
+    await expect(fullWidthSheet).toBeFocused();
+    expect(await fullWidthSheet.evaluate((element) => element.matches(':focus-visible'))).toBe(
+      false,
+    );
+    await page.keyboard.press('Escape');
+    await expect(financialsView(page).getByRole('dialog')).toHaveCount(0);
+    await expect(defineButton(page, 'Price to sales ratio')).toBeFocused();
+  });
+
+  test('the header row pins under the tab bar and the view never grows the stage', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:AAOI');
+    await expect(rowByLabel(page, 'CapEx per share')).toBeAttached();
+
+    const layout = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('.fin-scroll')!;
+      scroller.scrollTop = scroller.scrollHeight;
+      return {
+        stageBottom: document.querySelector('.chart-stage')!.getBoundingClientRect().bottom,
+        windowHeight: window.innerHeight,
+        scrollTop: scroller.scrollTop,
+      };
+    });
+    expect(layout.stageBottom).toBeLessThanOrEqual(layout.windowHeight);
+    expect(layout.scrollTop).toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.querySelector('.fin-table-head')!.getBoundingClientRect().top -
+            document.querySelector('.fin-scroll')!.getBoundingClientRect().top,
+        ),
+      )
+      .toBe(0);
+  });
+
+  test("a multi-class issuer's weighted-share rows are TradingView's per-class figures", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:BRK-B');
+
+    await expect(
+      rowByLabel(page, 'Price to earnings ratio').getByRole('img', {
+        name: 'Per-class figure from TradingView',
+      }),
+    ).toBeVisible();
+    await expect(
+      rowByLabel(page, 'Cash per share').getByRole('img', {
+        name: 'Per-class figure from TradingView',
+      }),
+    ).toBeVisible();
+    // Period-end share rows need a class share count SEC does not report.
+    expect(await readRowTexts(page, 'Price to book ratio')).toEqual([DASH, DASH, DASH]);
+    await expect(rowByLabel(page, 'Return on equity %').getByRole('img')).toHaveCount(0);
+  });
+
+  test("a filer more than 45 days late leaves Current's SEC cells empty", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:KO');
+
+    expect((await readRowTexts(page, 'Price to sales ratio')).at(-1)).toBe(DASH);
+    expect((await readRowTexts(page, 'Total common shares outstanding')).at(-1)).toBe(DASH);
+    expect((await readRowTexts(page, 'Price to sales ratio')).at(-2)).toBe('6.29');
+    // TradingView's own Current values stay.
+    expect((await readRowTexts(page, 'Free float')).at(-1)).toMatch(/^4\.27\sB$/);
+  });
+
+  test('a company without SEC statements gets the TradingView table, unbadged, per ADR', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:TSM');
+
+    await expect(statisticsTable(page)).toContainText('USD · per ADR');
+    // Static period names over TradingView's period ends.
+    await expect(
+      statisticsTable(page).getByRole('columnheader').filter({ hasText: '2025' }),
+    ).toContainText('Dec 2025');
+    await expect(statisticsTable(page).locator('.fin-source')).toHaveCount(0);
+    await expect(rowByLabel(page, 'Asset turnover')).toBeVisible();
+    await expect(rowByLabel(page, 'Return on equity %')).toHaveCount(0);
+    expect((await readRowTexts(page, 'Price to sales ratio')).slice(-2)).toEqual([
+      '12.89',
+      '16.46',
+    ]);
+    // Current-only rows: — in history.
+    expect((await readRowTexts(page, 'Price to book ratio')).slice(-2)).toEqual([DASH, '11.57']);
+    await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
+    await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(22);
+  });
+
+  test('a company with no statements at all keeps the title, one line and no segment', async ({
+    page,
+  }) => {
+    const tsm = readFinancialsFixture('tsm') as Record<string, unknown> & {
+      sections: Record<string, unknown>;
+    };
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(route, {
+          ...tsm,
+          tradingview: null,
+          sections: { ...tsm.sections, tradingview: 'unavailable' },
+        }),
+    });
+    await openStatistics(page, 'STOCK:TSM');
+
+    await expect(financialsView(page)).toContainText(
+      'No financial statements are available for this company.',
+    );
+    await expect(
+      financialsView(page).getByRole('heading', { name: 'Statistics', level: 2 }),
+    ).toBeVisible();
+    await expect(financialsView(page).getByRole('group', { name: 'Period' })).toHaveCount(0);
+    await expect(statisticsTable(page)).toHaveCount(0);
+  });
+
+  test('prices still being read show the skeleton, then fill the table without Retry', async ({
+    page,
+  }) => {
+    // Pending until the skeleton has been seen, so a slow page load cannot skip it.
+    let isPriceReadDone = false;
+    const log = await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(
+          route,
+          isPriceReadDone
+            ? readFinancialsFixture('aaoi')
+            : readPendingFinancialsFixture('aaoi', 'prices'),
+        ),
+    });
+    await openStatistics(page, 'STOCK:AAOI');
+
+    await expect(
+      financialsView(page).getByRole('status').filter({ hasText: 'Loading statistics' }),
+    ).toBeVisible();
+    isPriceReadDone = true;
+    // The poll backs off 2, 2, 3, 5, 8 s.
+    await expect(rowByLabel(page, 'Price to sales ratio')).toBeVisible({ timeout: 15_000 });
+    expect((await readRowTexts(page, 'Price to sales ratio')).at(-1)).toBe('14.49');
+    await expect(financialsView(page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    expect(log.financialsRequests.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('an older scanner without prices prints — in the price rows and does not poll', async ({
+    page,
+  }) => {
+    const log = await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, readOldScannerFinancialsFixture('aaoi')),
+    });
+    await openStatistics(page, 'STOCK:AAOI');
+
+    expect(new Set(await readRowTexts(page, 'Price to sales ratio'))).toEqual(new Set([DASH]));
+    expect(new Set(await readRowTexts(page, 'Enterprise value'))).toEqual(new Set([DASH]));
+    expect((await readRowTexts(page, 'Return on assets %')).at(-1)).toBe(`${MINUS}3.68`);
+    // The first poll would come 2 s after the answer; there is none.
+    await page.waitForTimeout(3_000);
+    expect(log.financialsRequests).toHaveLength(1);
+  });
+});

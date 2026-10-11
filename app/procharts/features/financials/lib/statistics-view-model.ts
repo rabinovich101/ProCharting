@@ -1,0 +1,274 @@
+/**
+ * The Statistics tab's table and chart, built from one `FinancialsReady` answer
+ * (design/DESIGN.md § Financials view: Row sources, States; final-architecture §5.7, addendum A1).
+ *
+ * - SEC 10-K/10-Q filers: computed from SEC statements, SEC share counts and lake closes. Free
+ *   float, employees and shareholders are TradingView's Current values, badged; a multi-class
+ *   issuer's weighted-share rows rest on TradingView's per-class figures, badged.
+ * - Companies without SEC statements: TradingView's headline history, one source, no badges, only
+ *   the rows its figures support.
+ * - Neither: unavailable. While a source the table needs is still loading: the tab skeleton.
+ */
+import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
+import {
+  formatPeriodEndLabel,
+  formatQuarterLabel,
+} from '@/features/financials/lib/statement-view-model';
+import {
+  buildPeriodCloseIndex,
+  resolveLakePrice,
+} from '@/features/financials/lib/statistics/price-closes';
+import {
+  buildStatisticsGuards,
+  type StatisticsGuards,
+} from '@/features/financials/lib/statistics/statistics-guards';
+import {
+  STATISTICS_ROW_SPECS,
+  computeStatistics,
+  type StatisticsRowSpec,
+  type StatisticsValues,
+} from '@/features/financials/lib/statistics/statistics-engine';
+import {
+  buildSecStatisticsInputs,
+  type StatisticsInputs,
+} from '@/features/financials/lib/statistics/statistics-inputs';
+import { buildTradingViewStatisticsInputs } from '@/features/financials/lib/statistics/tradingview-inputs';
+import type {
+  ChartColumn,
+  FinancialsPeriodMode,
+  FinancialsSourceReadiness,
+  PriceBasis,
+  StatementChartSeries,
+  StatisticsBadge,
+  StatisticsColumn,
+  StatisticsGroup,
+  StatisticsGroupId,
+  StatisticsRow,
+  StatisticsTabModel,
+  StatisticsValueFormat,
+  StatisticsViewModelInput,
+} from '@/features/financials/types';
+import { formatCompactFigure } from '@/lib/financial-number-format';
+import type { FinancialsReady } from '@/types/financials';
+
+const GROUP_LABELS: Record<StatisticsGroupId, string> = {
+  'key-stats': 'Key stats',
+  valuation: 'Valuation ratios',
+  profitability: 'Profitability ratios',
+  liquidity: 'Liquidity ratios',
+  solvency: 'Solvency ratios',
+  'per-share': 'Per share metrics',
+};
+
+/** Charted rows in series order (the gallery's defaults, as TradingView's): `--viz-series-n`. */
+const CHARTED_ROW_IDS: readonly StatisticsRowSpec['id'][] = [
+  'price-to-earnings',
+  'price-to-cash-flow',
+];
+
+const CURRENT_COLUMN: StatisticsColumn = {
+  id: 'current',
+  kind: 'current',
+  label: 'Current',
+  dateLabel: null,
+};
+
+const formatCell = (value: number | null, format: StatisticsValueFormat): string =>
+  format === 'integer'
+    ? formatCompactFigure(value)
+    : formatCompactFigure(value, { fixedSmallFigures: true });
+
+const listAvailablePeriods = (inputs: StatisticsInputs): FinancialsPeriodMode[] => {
+  const modes: FinancialsPeriodMode[] = [];
+  if (inputs.periods.annual.length > 0) modes.push('annual');
+  if (inputs.periods.quarterly.length > 0) modes.push('quarterly');
+  return modes.length > 0 ? modes : ['annual'];
+};
+
+const resolveBadge = (
+  spec: StatisticsRowSpec,
+  inputs: StatisticsInputs,
+): StatisticsBadge | null => {
+  if (inputs.source === 'tradingview') return null;
+  if (spec.isTradingViewCurrent) return 'tradingview-current';
+  return inputs.shareBasis === 'tradingview-per-class' && spec.shareBasis === 'weighted'
+    ? 'tradingview-per-class'
+    : null;
+};
+
+/** The row's cells in column order: the mode's periods, then Current. */
+const readRowValues = (
+  spec: StatisticsRowSpec,
+  values: StatisticsValues,
+  period: FinancialsPeriodMode,
+  inputs: StatisticsInputs,
+): (number | null)[] => {
+  const history = values[period][spec.id];
+  // A TradingView table shows these rows' Current value only: their inputs are current scalars.
+  const isCurrentOnly =
+    inputs.source === 'tradingview' && spec.tradingviewAvailability === 'current';
+  return [...(isCurrentOnly ? history.map(() => null) : history), values.current[spec.id]];
+};
+
+const isRowShown = (
+  spec: StatisticsRowSpec,
+  inputs: StatisticsInputs,
+  period: FinancialsPeriodMode,
+) =>
+  (period === 'annual' || spec.isQuarterly) &&
+  (inputs.source === 'sec' || spec.tradingviewAvailability !== 'hidden');
+
+const buildGroups = (
+  inputs: StatisticsInputs,
+  values: StatisticsValues,
+  period: FinancialsPeriodMode,
+): StatisticsGroup[] => {
+  const groups: StatisticsGroup[] = [];
+  for (const spec of STATISTICS_ROW_SPECS) {
+    if (!isRowShown(spec, inputs, period)) continue;
+    let group = groups.at(-1);
+    if (group?.id !== spec.group) {
+      group = { id: spec.group, label: GROUP_LABELS[spec.group], rows: [] };
+      groups.push(group);
+    }
+    const chartIndex = CHARTED_ROW_IDS.indexOf(spec.id);
+    const rowValues = readRowValues(spec, values, period, inputs);
+    group.rows.push({
+      id: spec.id,
+      label: spec.label,
+      format: spec.format,
+      badge: resolveBadge(spec, inputs),
+      chartSeries: chartIndex === -1 ? null : chartIndex,
+      isBeforeCharted: false,
+      cells: rowValues.map((value) => ({ value, text: formatCell(value, spec.format) })),
+    });
+  }
+  for (const group of groups) {
+    group.rows.forEach((row: StatisticsRow, index) => {
+      row.isBeforeCharted = (group.rows[index + 1]?.chartSeries ?? null) !== null;
+    });
+  }
+  return groups;
+};
+
+const buildColumns = (
+  inputs: StatisticsInputs,
+  period: FinancialsPeriodMode,
+): StatisticsColumn[] => [
+  ...inputs.periods[period].map(
+    (entry): StatisticsColumn => ({
+      id: entry.id,
+      kind: 'period',
+      label: period === 'annual' ? String(entry.fiscalYear) : formatQuarterLabel(entry),
+      // A TradingView period's end is month-anchored (listTradingViewPeriodEnds): "Dec 2025" too.
+      dateLabel: formatPeriodEndLabel(entry.end),
+    }),
+  ),
+  CURRENT_COLUMN,
+];
+
+/** How the three sources a ratio surface reads (statements, TradingView, prices) render. */
+export interface RatioSourceReadiness {
+  statements: FinancialsSourceReadiness;
+  tradingview: FinancialsSourceReadiness;
+  prices: FinancialsSourceReadiness;
+}
+
+export const readRatioSourceReadiness = (
+  response: FinancialsReady,
+  isPolling: boolean,
+): RatioSourceReadiness => ({
+  statements: readSourceReadiness(response.sections.statements, isPolling),
+  tradingview: readSourceReadiness(response.sections.tradingview, isPolling),
+  prices: readSourceReadiness(response.sections.prices, isPolling),
+});
+
+export interface AnswerStatistics {
+  inputs: StatisticsInputs;
+  values: StatisticsValues;
+  /** The Current column's price. */
+  price: PriceBasis | null;
+  /** The period-end closes the history columns were priced at. */
+  closes: ReadonlyMap<string, number>;
+  guards: StatisticsGuards;
+}
+
+/**
+ * The Statistics numbers for an answer: SEC statements when the answer has them (whatever
+ * `statementSource` says: a quarters-only filer has SEC quarters and a TradingView table), else
+ * TradingView's history when it is ready; `null` with neither. TradingView's figures, cells and
+ * guards count only when its section is ready: past the poll cap or on a stale copy the numbers
+ * are computed without them (documented). The Overview's ratio cards read the same numbers.
+ */
+export const computeAnswerStatistics = (
+  response: FinancialsReady,
+  readiness: RatioSourceReadiness,
+  nowMs: number,
+): AnswerStatistics | null => {
+  const tradingview = readiness.tradingview === 'ready' ? response.tradingview : null;
+  const sourced = { ...response, tradingview };
+  const inputs =
+    buildSecStatisticsInputs(sourced) ??
+    (tradingview ? buildTradingViewStatisticsInputs(sourced) : null);
+  if (!inputs) return null;
+  const prices = readiness.prices === 'ready' ? response.prices : null;
+  const price = resolveLakePrice(prices, nowMs);
+  const closes = buildPeriodCloseIndex(prices);
+  const guards = buildStatisticsGuards(sourced, inputs);
+  const values = computeStatistics(inputs, { closes, price, guards, tradingview });
+  return { inputs, values, price, closes, guards };
+};
+
+/**
+ * The tab for one answer and period mode. Pure; the component memoizes it per response, mode and
+ * minute (`nowMs` only decides whether the latest close is too old to be Current's price).
+ */
+export const buildStatisticsTabModel = ({
+  response,
+  period,
+  isPolling,
+  isDepositaryReceipt,
+  nowMs,
+}: StatisticsViewModelInput): StatisticsTabModel => {
+  const readiness = readRatioSourceReadiness(response, isPolling);
+  if (Object.values(readiness).includes('loading')) return { kind: 'loading' };
+  const statistics = computeAnswerStatistics(response, readiness, nowMs);
+  if (!statistics) return { kind: 'unavailable', reason: 'no-statements' };
+  const { inputs, values, price } = statistics;
+
+  const availablePeriods = listAvailablePeriods(inputs);
+  const activePeriod = availablePeriods.includes(period) ? period : availablePeriods[0];
+  const columns = buildColumns(inputs, activePeriod);
+  const groups = buildGroups(inputs, values, activePeriod);
+  const periodColumns = columns.filter((column) => column.kind === 'period');
+  const chartRows = groups
+    .flatMap((group) => group.rows)
+    .filter((row) => row.chartSeries !== null)
+    .sort((left, right) => (left.chartSeries ?? 0) - (right.chartSeries ?? 0));
+
+  return {
+    kind: 'ready',
+    table: {
+      source: inputs.source,
+      period: activePeriod,
+      availablePeriods,
+      currency: inputs.currency,
+      columns,
+      groups,
+      chartColumns: periodColumns.map(({ id, label }): ChartColumn => ({ id, label })),
+      chartSeries: chartRows.map(
+        (row): StatementChartSeries => ({
+          rowId: row.id,
+          label: row.label,
+          colorVar: `--viz-series-${(row.chartSeries ?? 0) + 1}`,
+          values: row.cells.slice(0, periodColumns.length).map((cell) => cell.value),
+        }),
+      ),
+      unitNote:
+        inputs.source === 'tradingview' && isDepositaryReceipt
+          ? `${inputs.currency} · per ADR`
+          : null,
+      price,
+    },
+  };
+};

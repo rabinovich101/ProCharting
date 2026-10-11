@@ -1,5 +1,6 @@
 import {
   FINANCIALS_SCHEMA_VERSION,
+  SEC_STATEMENTS_CONTENT_REVISION,
   type SecStatementsDocument,
   type TradingViewHistoryDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
@@ -422,7 +423,9 @@ const chooseStoredAccession = (
 /**
  * Brings one filer's document up to date: one submissions request, and companyfacts only when the
  * newest periodic filing is not the one the stored document (in the current schema) was built
- * from. A filer whose companyfacts yield nothing keeps a ready document it already has; its
+ * from, or when a ready document predates `SEC_STATEMENTS_CONTENT_REVISION`. An empty document has
+ * no revision to raise: re-reading it for one would download every 20-F filer's companyfacts at
+ * each refresh. A filer whose companyfacts yield nothing keeps a ready document it already has; its
  * accession is not stored, so the next pass asks again. A change in the filer's listed share
  * classes alone does not rebuild the document; its next 10-K or 10-Q does.
  */
@@ -439,7 +442,9 @@ const refreshSecFiler = async (
     stored.filerKnown &&
     stored.latestPeriodicAccession === accession &&
     stored.documentStatus !== null &&
-    stored.documentSchemaVersion === FINANCIALS_SCHEMA_VERSION;
+    stored.documentSchemaVersion === FINANCIALS_SCHEMA_VERSION &&
+    (stored.documentStatus !== 'ready' ||
+      (stored.documentContentRevision ?? 1) >= SEC_STATEMENTS_CONTENT_REVISION);
   if (upToDate) {
     await confirmFinancialsFiler(context.db, cik);
     return;

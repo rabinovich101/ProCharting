@@ -200,7 +200,7 @@ const TTM_COLUMN: StatementColumn = {
 };
 
 /** "Q3 '25" for the third quarter of fiscal 2025. */
-const formatQuarterLabel = ({ fiscalYear, fiscalPeriod }: FiscalPeriodKey): string =>
+export const formatQuarterLabel = ({ fiscalYear, fiscalPeriod }: FiscalPeriodKey): string =>
   `${fiscalPeriod} '${String(fiscalYear % 100).padStart(2, '0')}`;
 
 /** "Dec 2025" from an ISO date, read from the string so no time zone can move it a month. */
@@ -379,7 +379,7 @@ export const findTradingViewYearShift = (document: SecStatementsDocument): numbe
  * year (annual) or by the `2025-Q3` label (quarterly), never by position: the two documents start
  * in different years. `yearShift` turns SEC's fiscal-year number into TradingView's.
  */
-const readClassSpecificValues = (
+export const readClassSpecificValues = (
   tradingview: TradingViewHistoryDocument,
   field: TradingViewHistoryField,
   periods: readonly FinancialPeriod[],

@@ -1,0 +1,470 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import {
+  createFinancialsSequence,
+  fulfilFinancialsJson,
+  installFinancialsFixtureClock,
+  installFinancialsMocks,
+  openMetricsRow,
+  readFinancialsFixture,
+  readPendingFinancialsFixture,
+} from './support/financials';
+import { signInAsTestUser } from './support/session';
+
+/**
+ * The Overview tab (design/DESIGN.md § Financials view; financials-overview.html), the tab the view
+ * opens on. `/api/financials` answers from the committed fixtures, which the real normalizers
+ * built, and the page's clock is pinned to the fixtures' "now", so the lake closes price the page
+ * (AAOI at 105.90). Values are the view model's, which `tests/financials-overview-*.test.mts`
+ * check against TradingView.
+ */
+
+type FixtureBody = Record<string, unknown> & {
+  statements: Record<string, unknown>;
+  refreshing: boolean;
+};
+
+const financialsView = (page: Page) => page.locator('section.fin-view');
+const sectionTab = (page: Page, label: string) =>
+  financialsView(page)
+    .getByRole('navigation', { name: 'Financials sections' })
+    .getByRole('tab', { name: label });
+const overviewSection = (page: Page, title: string) =>
+  financialsView(page)
+    .locator('section.fin-section')
+    .filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) });
+const overviewCard = (page: Page, title: string) =>
+  financialsView(page)
+    .locator('.fin-card')
+    .filter({ has: page.getByRole('heading', { level: 3, name: title, exact: true }) });
+const loadingSection = (page: Page, title: string) =>
+  financialsView(page).locator(`section[aria-busy="true"][aria-label="${title}, loading"]`);
+
+const openOverview = async (page: Page, chartKey: string) => {
+  await page.goto(`/?symbol=${chartKey}`);
+  await expect(page.locator('.wb-details')).toBeVisible();
+  await openMetricsRow(page, 'Financials');
+  await expect(financialsView(page)).toBeVisible();
+  await expect(sectionTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
+};
+
+/** AAPL as a document stored before content revision 2: no dividends per share yet (A3). */
+const readRevisionOneAapl = (refreshing: boolean): FixtureBody => {
+  const body = readFinancialsFixture('aapl') as FixtureBody;
+  const statements = { ...body.statements };
+  delete statements.contentRevision;
+  delete statements.supplementaryRows;
+  return { ...body, statements, refreshing };
+};
+
+test.describe('signed in', () => {
+  test.beforeEach(async ({ page }) => {
+    await signInAsTestUser(page);
+    await installFinancialsFixtureClock(page);
+  });
+
+  test('AAOI: key facts, the TradingView cards, the SEC charts and the drawn placeholders', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+
+    await expect(financialsView(page).getByRole('heading', { level: 2 })).toHaveText([
+      'Key facts',
+      'Valuation',
+      'Growth and Profitability',
+      'Segment revenue',
+      'Earnings',
+      'Dividends',
+      'Financial health',
+    ]);
+    // Chevrons only toward built tabs: Statistics and Statements.
+    await expect(
+      financialsView(page).getByRole('heading', { level: 2 }).getByRole('button'),
+    ).toHaveText(['Valuation', 'Growth and Profitability', 'Financial health']);
+
+    // Key facts: TradingView's grid with the Phase 5 slots in place, never —.
+    const keyFacts = overviewSection(page, 'Key facts');
+    await expect(keyFacts.locator('.fin-facts .fin-fact-label')).toHaveText([
+      'Market capitalization',
+      'Dividend yield (indicated)',
+      'Price to earnings Ratio (TTM)',
+      'Basic EPS (TTM)',
+      'Founded',
+      'Employees (FY)',
+      'CEO',
+      'Website',
+    ]);
+    await expect(keyFacts.locator('.fin-facts .fin-fact-value')).toHaveText([
+      '8.99 BUSD',
+      '—',
+      '—',
+      '−0.78USD',
+      'Not available yet',
+      '4.69 K',
+      'Not available yet',
+      'Not available yet',
+    ]);
+    await expect(keyFacts.locator('.fin-about')).toHaveText('AboutNot available yet');
+    // Labels link only to built tabs; Dividend yield waits for the Dividends tab.
+    await expect(keyFacts.locator('.fin-facts').getByRole('button')).toHaveText([
+      'Price to earnings Ratio (TTM)',
+      'Basic EPS (TTM)',
+      'Employees (FY)',
+    ]);
+
+    const ownership = overviewCard(page, 'Ownership');
+    await expect(ownership.locator('.fin-donut-center')).toHaveText('84.91 M');
+    await expect(ownership.locator('.fin-side-row > span:not(.fin-dot):not(.value)')).toHaveText([
+      'Free Float shares',
+      'Closely held shares',
+    ]);
+    await expect(ownership.locator('.fin-side-row > .value')).toHaveText([
+      '80.53 M (94.85%)',
+      '4.38 M (5.15%)',
+    ]);
+    const capitalStructure = overviewCard(page, 'Capital structure');
+    await expect(capitalStructure.locator('.fin-side-row > .value')).toHaveText([
+      '8.99 B',
+      '300.14 M',
+      '508.76 M',
+      '8.78 B',
+    ]);
+    await expect(capitalStructure.locator('.fin-side-row.is-total')).toContainText(
+      'Enterprise value',
+    );
+
+    const summary = overviewCard(page, 'Summary');
+    await expect(summary.locator('.fin-side-row > .value')).toHaveText(['—', '14.49x']);
+    await expect(summary.locator('.fin-chip')).toHaveText(['Market Cap', 'Net income', 'Revenue']);
+    const valuationRatios = overviewCard(page, 'Valuation ratios');
+    await expect(valuationRatios.getByRole('button', { name: 'Annual' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(valuationRatios.locator('circle.fin-point')).toHaveCount(5);
+    await expect(valuationRatios.locator('.fin-chip')).toHaveText(['P/S']);
+
+    await expect(overviewSection(page, 'Segment revenue')).toContainText(
+      'Segment revenue is not available yet.',
+    );
+
+    // Earnings: Quarterly only until annual estimates arrive (Phase 4).
+    for (const title of ['Revenue', 'Earnings']) {
+      const card = overviewCard(page, title);
+      await expect(card.getByRole('button', { name: 'Annual' })).toBeDisabled();
+      await expect(card.getByRole('button', { name: 'Quarterly' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(card.locator('.fin-chip')).toHaveText(['Actual', 'Estimate']);
+    }
+    await expect(overviewCard(page, 'Earnings').locator('.fin-meta')).toHaveText(
+      'Next: Nov 5, 2026',
+    );
+
+    const dividends = overviewSection(page, 'Dividends');
+    await expect(dividends.locator('.fin-quiet-card')).toHaveText(
+      'No dividendsAAOI has never paid a dividend and has not announced one.',
+    );
+
+    await expect(overviewCard(page, 'Debt level and coverage').locator('.fin-chip')).toHaveText([
+      'Debt',
+      'Free cash flow',
+      'Cash & equivalents',
+    ]);
+    await expect(
+      overviewCard(page, 'Financial position analysis').locator('svg.fin-chart'),
+    ).toContainText('Short term');
+  });
+
+  test('a card toggle switches its own chart, and hover shows the column tooltip', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+
+    const performance = overviewCard(page, 'Performance');
+    const chart = performance.locator('svg.fin-chart');
+    await expect(chart).toContainText('2021');
+
+    await chart.locator('text', { hasText: '2025' }).hover();
+    // The chart tooltip renders in the terminal root, outside the card.
+    const tooltip = page.locator('.fin-tooltip');
+    await expect(tooltip).toContainText('Revenue');
+    await expect(tooltip).toContainText('455.71 M');
+    await expect(tooltip).toContainText('−38.23 M');
+    await expect(tooltip).toContainText('Net margin');
+    await expect(tooltip).toContainText('−8.39%');
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toHaveCount(0);
+
+    await performance.getByRole('button', { name: 'Quarterly' }).click();
+    await expect(performance.getByRole('button', { name: 'Quarterly' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(chart).toContainText("Q2 '26");
+    await expect(chart).not.toContainText('2021');
+    // Each card keeps its own mode.
+    await expect(
+      overviewCard(page, 'Valuation ratios').getByRole('button', { name: 'Annual' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('a key-fact label and a section title open their tabs', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+
+    // From the keyboard. The button unmounts with the Overview, so focus moves to the new tab.
+    await overviewSection(page, 'Key facts')
+      .getByRole('button', { name: 'Basic EPS (TTM)' })
+      .press('Enter');
+    await expect(sectionTab(page, 'Statements')).toHaveAttribute('aria-selected', 'true');
+    await expect(sectionTab(page, 'Statements')).toBeFocused();
+
+    await sectionTab(page, 'Overview').click();
+    await financialsView(page)
+      .getByRole('heading', { level: 2, name: 'Valuation' })
+      .getByRole('button')
+      .press(' ');
+    await expect(sectionTab(page, 'Statistics')).toHaveAttribute('aria-selected', 'true');
+    await expect(sectionTab(page, 'Statistics')).toBeFocused();
+  });
+
+  test('AAPL pays a dividend: the summary donut and the dividend history', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAPL');
+
+    await expect(
+      overviewSection(page, 'Key facts').locator('.fin-facts .fin-fact-value').nth(1),
+    ).toHaveText('0.32%');
+
+    const summary = overviewCard(page, 'Dividend summary');
+    await expect(summary.locator('.fin-donut-center')).toHaveText('12.04%');
+    await expect(summary.locator('.fin-chip')).toHaveText([
+      'Earnings retained',
+      'Payout ratio (TTM)',
+    ]);
+    await expect(summary.locator('.fin-side-row > .value')).toHaveText([
+      '0.31%',
+      '0.27',
+      'Aug 10, 2026',
+      'Aug 13, 2026',
+    ]);
+
+    const history = overviewCard(page, 'Dividend history');
+    await expect(history.locator('.fin-chip')).toHaveText([
+      'Dividends per share (FY)',
+      'Dividend yield (FY) %',
+    ]);
+    await expect(history.locator('path.fin-mark')).toHaveCount(5);
+    await expect(history.locator('circle.fin-point')).toHaveCount(5);
+    // Annual only: no toggle.
+    await expect(history.getByRole('group', { name: 'Period' })).toHaveCount(0);
+  });
+
+  test('JPM, a bank: card lines and the Financial health section line', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:JPM');
+
+    // One card without a source keeps its head, without the toggle, beside its rendered sibling.
+    const conversion = overviewCard(page, 'Revenue to profit conversion');
+    await expect(conversion.locator('.fin-unavailable')).toHaveText(
+      "Cost of goods sold and operating income aren't reported for this company.",
+    );
+    await expect(conversion.getByRole('group', { name: 'Period' })).toHaveCount(0);
+    await expect(overviewCard(page, 'Performance').locator('svg.fin-chart')).toBeVisible();
+
+    // Both cards not reported: one line under the head; Statements has JPM's balance sheet, so
+    // the chevron stays.
+    const health = overviewSection(page, 'Financial health');
+    await expect(health.locator('.fin-unavailable')).toHaveText(
+      "This company's balance sheet has no current/non-current split, and its debt and free cash flow can't be derived from its SEC statements.",
+    );
+    await expect(health.locator('.fin-card')).toHaveCount(0);
+    await expect(health.getByRole('heading', { level: 2 }).getByRole('button')).toBeVisible();
+
+    await expect(overviewCard(page, 'Dividend history').locator('.fin-unavailable')).toHaveText(
+      "Dividends per share aren't tagged in this company's SEC statements.",
+    );
+    await expect(overviewCard(page, 'Dividend summary').locator('.fin-donut-center')).toHaveText(
+      '25.70%',
+    );
+  });
+
+  test('TSM, no SEC statements: the SEC cards read TradingView history, two show their lines', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:TSM');
+
+    await expect(overviewCard(page, 'Valuation ratios').locator('circle.fin-point')).toHaveCount(5);
+    await expect(overviewCard(page, 'Performance').locator('.fin-chip')).toHaveText([
+      'Revenue',
+      'Net income',
+      'Net margin %',
+    ]);
+    await expect(
+      overviewCard(page, 'Revenue to profit conversion').locator('.fin-unavailable'),
+    ).toHaveText(
+      "Operating expenses and operating income aren't in this company's TradingView figures.",
+    );
+    // TradingView stores cash as a current figure only: no Cash series, no chip.
+    await expect(overviewCard(page, 'Debt level and coverage').locator('.fin-chip')).toHaveText([
+      'Debt',
+      'Free cash flow',
+    ]);
+    await expect(
+      overviewCard(page, 'Financial position analysis').locator('.fin-unavailable'),
+    ).toHaveText("This company's TradingView figures have no current/non-current split.");
+    await expect(overviewCard(page, 'Dividend history').locator('path.fin-mark')).toHaveCount(5);
+    // Statements and Statistics both have TradingView's data: the chevrons stay.
+    await expect(
+      financialsView(page).getByRole('heading', { level: 2 }).getByRole('button'),
+    ).toHaveText(['Valuation', 'Growth and Profitability', 'Financial health']);
+  });
+
+  test("GOOGL, one share class: the SEC per-share cards say why they're empty", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:GOOGL');
+
+    await expect(overviewCard(page, 'Valuation ratios').locator('.fin-unavailable')).toHaveText(
+      "SEC statements report one share count for the company, so ratios aren't computed for this share class.",
+    );
+    await expect(overviewCard(page, 'Dividend history').locator('.fin-unavailable')).toHaveText(
+      'SEC statements report dividends per share for the company, not for this share class.',
+    );
+    await expect(overviewCard(page, 'Summary').locator('.fin-donut-center')).toHaveText('4.28 T');
+  });
+
+  test('TradingView pending: its sections are skeletons while the SEC sections render, then fill', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: createFinancialsSequence([
+        // Pending twice: the skeletons hold through two polls (about 4 s).
+        { body: readPendingFinancialsFixture('aaoi', 'tradingview') },
+        { body: readPendingFinancialsFixture('aaoi', 'tradingview') },
+        { body: readFinancialsFixture('aaoi') },
+      ]),
+    });
+    await openOverview(page, 'STOCK:AAOI');
+
+    await expect(
+      financialsView(page).getByRole('status').filter({ hasText: 'Loading key facts' }),
+    ).toBeVisible();
+    await expect(loadingSection(page, 'Valuation')).toBeVisible();
+    await expect(loadingSection(page, 'Earnings')).toBeVisible();
+    await expect(loadingSection(page, 'Dividends')).toBeVisible();
+    await expect(overviewCard(page, 'Performance').locator('svg.fin-chart')).toBeVisible();
+
+    await expect(overviewSection(page, 'Key facts').locator('.fin-fact-value').first()).toHaveText(
+      '8.99 BUSD',
+      { timeout: 10_000 },
+    );
+    await expect(financialsView(page).locator('[aria-busy="true"]')).toHaveCount(0);
+    await expect(overviewCard(page, 'Earnings').locator('.fin-meta')).toHaveText(
+      'Next: Nov 5, 2026',
+    );
+  });
+
+  test('a stale copy with TradingView pending shows its lines, never a skeleton', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(route, readPendingFinancialsFixture('aaoi', 'tradingview'), {
+          'x-financials-stale': '1',
+        }),
+    });
+    await openOverview(page, 'STOCK:AAOI');
+
+    const copy = "TradingView data isn't available for this company right now.";
+    await expect(overviewSection(page, 'Key facts').locator('.fin-unavailable')).toHaveText(copy);
+    await expect(overviewSection(page, 'Earnings').locator('.fin-unavailable')).toHaveText(copy);
+    await expect(overviewCard(page, 'Summary').locator('.fin-unavailable')).toHaveText(copy);
+    await expect(overviewCard(page, 'Valuation ratios').locator('circle.fin-point')).toHaveCount(5);
+    await expect(financialsView(page).locator('[aria-busy="true"]')).toHaveCount(0);
+  });
+
+  test('a revision 1 document: Dividend history loads while it is rebuilt, then fills', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: createFinancialsSequence([
+        // Refreshing twice: the skeleton holds through two polls (about 4 s).
+        { body: readRevisionOneAapl(true) },
+        { body: readRevisionOneAapl(true) },
+        { body: readFinancialsFixture('aapl') },
+      ]),
+    });
+    await openOverview(page, 'STOCK:AAPL');
+
+    await expect(loadingSection(page, 'Dividends')).toBeVisible();
+    await expect(overviewCard(page, 'Performance').locator('svg.fin-chart')).toBeVisible();
+    await expect(overviewCard(page, 'Dividend history').locator('path.fin-mark')).toHaveCount(5, {
+      timeout: 10_000,
+    });
+  });
+
+  test('a revision 1 document not being rebuilt says Dividend history is not available yet', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, readRevisionOneAapl(false)),
+    });
+    await openOverview(page, 'STOCK:AAPL');
+
+    await expect(overviewCard(page, 'Dividend history').locator('.fin-unavailable')).toHaveText(
+      "Dividend history isn't available for this company yet.",
+    );
+    await expect(overviewCard(page, 'Dividend summary').locator('.fin-donut-center')).toHaveText(
+      '12.04%',
+    );
+  });
+
+  test('the long page scrolls inside the view and never grows the stage', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    await expect(
+      overviewCard(page, 'Financial position analysis').locator('svg.fin-chart'),
+    ).toBeVisible();
+
+    const layout = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('.fin-scroll')!;
+      scroller.scrollTop = scroller.scrollHeight;
+      return {
+        stageBottom: document.querySelector('.chart-stage')!.getBoundingClientRect().bottom,
+        windowHeight: window.innerHeight,
+        scrollable: scroller.scrollHeight > scroller.clientHeight,
+        scrollTop: scroller.scrollTop,
+      };
+    });
+    expect(layout.stageBottom).toBeLessThanOrEqual(layout.windowHeight);
+    expect(layout.scrollable).toBe(true);
+    expect(layout.scrollTop).toBeGreaterThan(0);
+  });
+
+  test('a narrow analysis area stacks the cards in one column', async ({ page }) => {
+    // 1100px of window leaves about 749px of analysis area beside the widget bar (≤ 950).
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+
+    const summaryBox = await overviewCard(page, 'Summary').boundingBox();
+    const ratiosBox = await overviewCard(page, 'Valuation ratios').boundingBox();
+    expect(summaryBox && ratiosBox).toBeTruthy();
+    expect(ratiosBox!.y).toBeGreaterThan(summaryBox!.y + summaryBox!.height);
+    expect(Math.round(ratiosBox!.x)).toBe(Math.round(summaryBox!.x));
+    // Two facts per row.
+    const facts = overviewSection(page, 'Key facts').locator('.fin-facts > div');
+    const [first, second, third] = await Promise.all(
+      [0, 1, 2].map((index) => facts.nth(index).boundingBox()),
+    );
+    expect(Math.round(second!.y)).toBe(Math.round(first!.y));
+    expect(third!.y).toBeGreaterThan(first!.y);
+  });
+});

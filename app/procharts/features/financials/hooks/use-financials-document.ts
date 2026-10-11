@@ -6,7 +6,9 @@ import { FINANCIALS_ENDPOINT } from '@/features/chart/lib/symbol-venue';
 import {
   STILL_PREPARING_AFTER_MS,
   classifyFinancialsAnswer,
+  countReadyAnswer,
   getFinancialsPollDelayMs,
+  settleFailedPoll,
 } from '@/features/financials/lib/financials-poll';
 import type {
   FinancialsDocumentResult,
@@ -24,12 +26,9 @@ interface ChainSnapshot {
 
 const toChainKey = (chartSymbol: string, generation: number) => `${generation}:${chartSymbol}`;
 
-/** The 60 s clock only changes the two preparing shapes. */
+/** The 60 s clock only changes the preparing and ready shapes. */
 const markStillPreparing = (state: FinancialsDocumentState): FinancialsDocumentState => {
-  if (state.status === 'preparing' && !state.stillPreparing) {
-    return { ...state, stillPreparing: true };
-  }
-  if (state.status === 'ready' && state.pending && !state.stillPreparing) {
+  if ((state.status === 'preparing' || state.status === 'ready') && !state.stillPreparing) {
     return { ...state, stillPreparing: true };
   }
   return state;
@@ -62,6 +61,9 @@ export function useFinancialsDocument({
     const { signal } = controller;
     const url = `${FINANCIALS_ENDPOINT}?symbol=${encodeURIComponent(chartSymbol)}`;
     let attempt = 0;
+    // Ready answers that polled for TradingView, prices or a refresh: that poll stops after
+    // READY_POLL_LIMIT of them, however many 202s or Statements-wait answers came first.
+    let readyAnswers = 0;
     let stillPreparing = false;
     let sessionReread = false;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -103,17 +105,22 @@ export function useFinancialsDocument({
             : undefined;
       } catch {
         // An abort is the chain being replaced, not a failure.
-        if (!signal.aborted) settleState({ status: 'failed' });
+        if (!signal.aborted) updateState(settleFailedPoll);
         return;
       }
       if (signal.aborted) return;
 
-      const step = classifyFinancialsAnswer({
-        status: response.status,
-        body,
-        retryAfter: response.headers.get('retry-after'),
-        stale: response.headers.get('x-financials-stale') === '1',
-      });
+      const stale = response.headers.get('x-financials-stale') === '1';
+      const step = classifyFinancialsAnswer(
+        {
+          status: response.status,
+          body,
+          retryAfter: response.headers.get('retry-after'),
+          stale,
+        },
+        { readyAnswers },
+      );
+      readyAnswers = countReadyAnswer(step, readyAnswers);
       // One session re-read per 401: a long poll can outlive one access token.
       if (step.kind !== 'unauthorized') sessionReread = false;
 
@@ -124,6 +131,8 @@ export function useFinancialsDocument({
             response: step.response,
             pending: step.pending,
             stillPreparing,
+            isStale: stale,
+            isPolling: step.poll,
           });
           if (step.poll) scheduleNextPoll(null);
           return;
@@ -131,7 +140,7 @@ export function useFinancialsDocument({
           // A stored answer stays on screen if a later poll reports the symbol pending again.
           updateState((current) =>
             current.status === 'ready'
-              ? { ...current, pending: true, stillPreparing }
+              ? { ...current, pending: true, stillPreparing, isPolling: true }
               : { status: 'preparing', stillPreparing },
           );
           scheduleNextPoll(step.retryAfterMs);
@@ -157,7 +166,8 @@ export function useFinancialsDocument({
           scheduleNextPoll(step.retryAfterMs);
           return;
         case 'failed':
-          settleState({ status: 'failed' });
+          // A document on screen stays; only a chain with nothing to show fails.
+          updateState(settleFailedPoll);
           return;
       }
     };

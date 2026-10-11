@@ -3644,7 +3644,13 @@ not on a route of its own.
   each other.
 - Only the two estimate neutrals re-declare in light.
 - There are two Financial-health cyans (`viz-free-cash-flow`, `viz-liabilities`) and the waterfall
-  roles (`viz-start`, `viz-add`, `viz-subtract`, `viz-total`).
+  roles (`viz-start`, `viz-add`, `viz-subtract`, `viz-total`). Free cash flow and Liabilities
+  always take their own cyan, never `viz-series-2`: tv-08 shows two distinct cyans.
+- Overview cards use fixed per-metric colours (tv-08: Debt is `viz-series-10`, not series 1). Large
+  tab charts give the n-th charted row `viz-series-n`. The Overview Dividend history card
+  (`viz-series-9` bars, `viz-reported-revenue` line) and the Dividends tab chart (`viz-series-1`,
+  `viz-series-2`, matching its table accents) are different surfaces, so both stand. No reference
+  frame shows a payer, so the card's colours stay unverified until one is captured.
 
 **The inverted pill is the second sanctioned tab deviation.** The tab row and the
 Income/Balance/Cash flow switch are filled pills at rest. `accent-soft` on one of them would be
@@ -3687,13 +3693,14 @@ fill: track < hover < thumb.
     joins it whole; a pill is never clipped. The `•••` pill opens a `menu` of the hidden tabs, 6px
     below it, with the open tab committed; the pill itself is committed while it holds the open
     tab.
-  - ≤450: one fact per row.
+  - ≤450: one fact per row, and a donut card wraps its legend under the donut at full width.
   - Below about 1000px of window: Back to chart becomes icon-only.
 
 **Charts are hand-built SVG.**
 
 - Card charts: plot about 130px, five grid rules at rows 7/40/72/105/137, an ink baseline and a
-  bold `0.00`.
+  bold `0.00` wherever zero falls, the Earnings dot plots included (tv-08: the EPS zero in the
+  middle is dark and bold). Card line points are r 2.5 with a 1.5 stroke (tv-04).
 - Large charts (Statements, Statistics, Segments, Dividends): every rule in the grid tone and a
   regular `0.00`, with ‹ › pagers centred on the plot.
 - Waterfalls join bars with a dashed 3/2 connector. A negative subtotal is hatched −45°.
@@ -3722,6 +3729,29 @@ fill: track < hover < thumb.
 - The app splits header and body into horizontally synced containers. One scroller would trap
   the sticky header inside its horizontal scroll.
 
+**Show definition (Statistics)** — drawn in `financials-statistics.html`.
+
+- Every label has a 22px help button, shown on row hover and on focus. Hovering the button darkens
+  the glyph to `fin-ink-muted` with no fill and shows a "Show definition" tooltip.
+- The button opens the definition sheet. It is TradingView's Help Center drawer, reduced to what
+  we can fill:
+  - right half of the view, from the bottom edge of the 56px header to the bottom of the view,
+    no scrim, so the table stays usable beside it and Back to chart stays reachable;
+  - the page tone with a `fin-rule-strong` shadow; the header stays above the sheet, so the
+    shadow stops at its bottom edge;
+  - the metric name as the title (24/28 700) and one or two sentences (16/24), inset 40 and 66
+    from the sheet's top; the 34px close button 15px from its top right;
+  - full width at ≤950.
+- The close button or Esc dismisses it. Esc counts only when pressed in the view and not already
+  taken by another surface, such as a search field. Focus returns to the row's button when it was
+  inside the sheet. Keyboard focus that lands on a control under the sheet closes it, and focus
+  stays on that control. Another row's button swaps the content. While the sheet is open, its
+  row's button stays visible with `aria-expanded="true"`.
+- Dropped from TradingView, because they need a knowledge base: search, breadcrumbs, the "What is
+  …?" subheads, Previous / Next and the resize handle.
+- tv-24, tv-25 and tv-26 come from the public symbol page. The in-chart view is assumed to match.
+  The definition texts in the gallery are placeholders.
+
 **Row sources.** Each table or chart has one source. A row from any other source carries the
 "TV" `financials-source-badge` on its label. Phase 1's document schema is built from this list.
 
@@ -3729,9 +3759,10 @@ fill: track < hover < thumb.
 | --- | --- | --- |
 | Statements (10-K/10-Q filers) | SEC companyfacts | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged |
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
-| Statistics, the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows need per-year consensus estimates, so they depend on the websocket decision and are dropped without it |
+| Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows need per-year consensus estimates, so they depend on the websocket decision and are dropped without it |
+| Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
 | Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | The Earnings cards' Annual toggle needs annual estimates (websocket); without it the toggle is disabled and the cards stay Quarterly |
-| Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | — |
+| Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
 | Overview and tab: Segment revenue | SEC 10-K segment XBRL | — |
 | Earnings tab | TradingView (`earnings_fq_h`, `revenues_fq_h`) | Annual estimates and 2027–2028: websocket. EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
 | Dividends tab: top stats | TradingView scalars | — |
@@ -3742,12 +3773,49 @@ fill: track < hover < thumb.
 **States**
 
 - Loading: the page skeleton, content-shaped, re-pointing `skeleton-base`/`-sheen` to the
-  `fin-fill` pair.
+  `fin-fill` pair. Overview's is the page skeleton in `financials-view.html`. Statistics has its
+  own, in the Statements skeleton's grammar, with every block on a rect of the populated table
+  (`financials-statistics.html`).
 - Preparing: the worker has queued the symbol. The header and tabs are real; the body is
   skeleton plus one status line. After 60 s the line becomes "Still preparing" with Retry.
 - Partial: one section stays skeleton while the others render.
 - Unavailable for one section: a plain muted line under its head. It is not dashed, because
   nothing will fill it.
+  - Statistics without SEC statements (20-F, ADR, OTC, no CIK) is the TradingView table, not
+    this line (`financials-statistics.html`, TSM). Only a company with no statements at all gets
+    the line. It sits under the tab title, and the segment goes.
+  - One Overview card with no source keeps its head without the toggle and shows the line 8
+    under it. If no card in a section has a source, the section shows one line instead. The h2
+    chevron stays while the tab it opens has data (`financials-overview.html`, a bank).
+  - The copies (`financials-overview.html`). A section that shows one line uses the card copy,
+    except Financial health with both cards not reported.
+    - No statements at all (Statistics, every SEC card): "No financial statements are available
+      for this company."
+    - Revenue to profit conversion, SEC: "Cost of goods sold and operating income aren't
+      reported for this company." TradingView source: "Operating expenses and operating income
+      aren't in this company's TradingView figures."
+    - Financial position analysis, SEC: "This company's balance sheet has no current/non-current
+      split." TradingView source: "This company's TradingView figures have no current/non-current
+      split."
+    - Debt level and coverage: "Debt and free cash flow can't be derived from this company's SEC
+      statements."
+    - Financial health, both cards: "This company's balance sheet has no current/non-current
+      split, and its debt and free cash flow can't be derived from its SEC statements."
+    - Dividend history, dividends per share untagged: "Dividends per share aren't tagged in this
+      company's SEC statements." Before its document is rebuilt, or for a filer with quarters and no
+      fiscal year yet: "Dividend history isn't available for this company yet."
+    - One share class: Valuation ratios, "SEC statements report one share count for the company,
+      so ratios aren't computed for this share class."; Dividend history, "SEC statements report
+      dividends per share for the company, not for this share class."
+    - Any TradingView card or section: "TradingView data isn't available for this company right
+      now."
+- Not available yet: content a later phase adds (Phase 5: Founded, CEO, Website, About, Segment
+  revenue) uses the same muted line with "not available yet" copy, as Phase 2's unbuilt tabs do
+  (`financials-overview.html`).
+  - The copy, not a frame, separates a limit of this release from a fact about the company.
+  - There is no dashed frame and no skeleton, because nothing fills in during the visit. It is
+    never `—`, which means fetched with no value.
+  - Facts keep their label and slot, so the grid does not move when Phase 5 lands.
 - Failed: `route-error` grammar inside the view, with Retry and Back to chart.
 - "No dividends" is a **settled fact**, not an empty state:
   - the tab shows TradingView's frameless centred illustration and copy;

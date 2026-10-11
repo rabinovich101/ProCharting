@@ -56,6 +56,8 @@ services:
       SCANNER_SYMBOL_CLASSIFICATION_WORKER_ENABLED: '${SCANNER_SYMBOL_CLASSIFICATION_WORKER_ENABLED:-1}'
       # On here (the VM's one scanner is the worker); the service's own default is off.
       SCANNER_FINANCIALS_WORKER_ENABLED: '${SCANNER_FINANCIALS_WORKER_ENABLED:-1}'
+      # `0` stops `GET /financials` reading lake closes; empty keeps the read on.
+      SCANNER_FINANCIALS_PRICES_ENABLED: '${SCANNER_FINANCIALS_PRICES_ENABLED:-}'
       # A contact for SEC's fair-access policy, from /etc/procharts/app.env (deploy-vm.sh exports
       # it before compose runs). Empty disables SEC statements; TradingView financials still run.
       SEC_EDGAR_USER_AGENT: '${SEC_EDGAR_USER_AGENT:-}'

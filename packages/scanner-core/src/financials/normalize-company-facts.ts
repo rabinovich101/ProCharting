@@ -12,6 +12,7 @@
  */
 import {
   FINANCIALS_SCHEMA_VERSION,
+  SEC_STATEMENTS_CONTENT_REVISION,
   type FinancialPeriod,
   type FiscalPeriodKind,
   type PeriodDerivation,
@@ -25,6 +26,7 @@ import {
   parseFormulaTerm,
   SHARES_OUTSTANDING_CONCEPT,
   STATEMENT_ROW_DEFINITIONS,
+  SUPPLEMENTARY_ROW_DEFINITIONS,
   type RowFormula,
   type RowSource,
   type StatementRowDefinition,
@@ -1124,6 +1126,76 @@ const readSharesOutstanding = (
     .map(({ end, value }) => ({ end, value }));
 };
 
+/**
+ * `supplementaryRows`, read after the statements and on their own: their facts never vote on the
+ * currency, the calendar, the quarter ends or the splits, so the statements are the same without
+ * them. Per-share and share facts take the splits the statement rows found. A dividend is never
+ * derived (as for EPS), so a quarter is reported or null, and Q4 is null unless a 10-K tags its
+ * three months. A balance-sheet count lands on the agreed quarter ends, and the FY instant is Q4.
+ */
+const buildSupplementaryRows = (
+  facts: Record<string, unknown>,
+  currency: string,
+  splits: readonly StockSplit[],
+  ledger: Ledger,
+  annualSlots: readonly AnnualSlot[],
+  quarterlySlots: readonly QuarterSlot[],
+  multiClassIssuer: boolean,
+): NonNullable<SecStatementsDocument['supplementaryRows']> => {
+  const readConcept = (concept: string, row: StatementRowDefinition): Series => {
+    // One class's count or dividend is not the company's (see `isClassSpecific`).
+    if (multiClassIssuer) return createSeries();
+    const list = keepLatestFiled(
+      readConceptFacts(facts, concept, resolveUnitKey(row.unit, currency)).map((fact) =>
+        adjustForSplits(fact, row.unit, splits),
+      ),
+    );
+    if (row.statement === 'balance') return buildInstantSeries(list, ledger);
+    // A scratch ledger on the same calendar takes the quarter-end votes these facts would cast.
+    const scratch: Ledger = {
+      calendar: ledger.calendar,
+      quarters: new Map(),
+      quarterKeysByEnd: new Map(),
+      yearStartVotes: new Map(),
+    };
+    const slotsByYear = new Map<number, FiscalYearSlots<CompanyFact>>();
+    list.forEach((fact) => slotFlowFact(scratch, slotsByYear, fact));
+    const use: ConceptUse = { unit: row.unit, measure: 'flow' };
+    return buildFlowSeries(slotsByYear, use, row.statement, createFactHistory(list));
+  };
+  // The supplementary formulas read concepts only (a test guards this).
+  const readSource = (source: RowSource, row: StatementRowDefinition): Series => {
+    if (typeof source === 'string') return scaleSeries(readConcept(source, row), row.sign);
+    if ('largest' in source) {
+      const series = source.largest.map((concept) => readConcept(concept, row));
+      return scaleSeries(pickLargest(series), row.sign);
+    }
+    return combineSeries(
+      source.formula.map((term): FormulaInput => {
+        const { source: concept, factor, required } = parseFormulaTerm(term);
+        return { series: scaleSeries(readConcept(concept, row), factor), required };
+      }),
+    );
+  };
+
+  const rows: NonNullable<SecStatementsDocument['supplementaryRows']> = {};
+  for (const row of SUPPLEMENTARY_ROW_DEFINITIONS) {
+    const series = mergeFirstAvailable(row.sources.map((source) => readSource(source, row)));
+    const used = new Set<string>();
+    for (const cell of [...series.annual.values(), ...series.quarterly.values()]) {
+      cell.concepts.forEach((concept) => used.add(concept));
+    }
+    rows[row.id] = {
+      ...buildStatementRow(row, series, annualSlots, quarterlySlots, ledger.calendar),
+      // `buildStatementRow` lists concepts through the statement map, which has no such row.
+      concepts: [...new Set(row.sources.flatMap(listSourceConcepts))].filter((concept) =>
+        used.has(concept),
+      ),
+    };
+  }
+  return rows;
+};
+
 // ---------------------------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------------------------
@@ -1261,6 +1333,7 @@ export const normalizeCompanyFacts = (
 
   return {
     schemaVersion: FINANCIALS_SCHEMA_VERSION,
+    contentRevision: SEC_STATEMENTS_CONTENT_REVISION,
     source: 'sec-statements',
     cik: formatCik(options.cik),
     entityName,
@@ -1273,5 +1346,14 @@ export const normalizeCompanyFacts = (
     // The cover lists each class's own count; their sum means nothing when a share of one class
     // is worth 1,500 of another.
     sharesOutstanding: options.multiClassIssuer ? [] : readSharesOutstanding(facts, splits),
+    supplementaryRows: buildSupplementaryRows(
+      facts,
+      currency,
+      splits,
+      ledger,
+      annualSlots,
+      quarterlySlots,
+      options.multiClassIssuer === true,
+    ),
   };
 };

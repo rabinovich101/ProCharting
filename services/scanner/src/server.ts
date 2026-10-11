@@ -7,6 +7,7 @@ import {
   type ScannerQuery,
 } from '../../../packages/scanner-core/src/index.ts';
 
+import { config } from './config.ts';
 import {
   healthCheck,
   logHeldClientErrors,
@@ -55,6 +56,8 @@ export interface ServerOptions {
   coverageStatementTimeoutMs?: number;
   /** Worker pods stay unready until their PostgreSQL advisory leadership is active. */
   isReady?: () => boolean;
+  /** Defaults to `SCANNER_FINANCIALS_PRICES_ENABLED`; tests set it. */
+  financialsPricesEnabled?: boolean;
 }
 
 /** A query longer than this is not a ticker or a company name, it is a paste accident. */
@@ -336,7 +339,9 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
     };
     res.on('close', abortOnDisconnect);
     try {
-      const answer = await answerFinancialsRequest(db, symbol, clientDisconnect.signal);
+      const answer = await answerFinancialsRequest(db, symbol, clientDisconnect.signal, {
+        pricesEnabled: options.financialsPricesEnabled ?? config.financialsPricesEnabled,
+      });
       return jsonText(res, answer.status, answer.body, answer.headers);
     } catch (error) {
       if (clientDisconnect.signal.aborted) return;

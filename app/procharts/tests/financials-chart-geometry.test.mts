@@ -1,0 +1,382 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  CARD_FRAME,
+  LARGE_FRAME,
+  SPLIT_FRAME,
+  resolvePlotSpan,
+  spanValueToY,
+  valueToY,
+  wrapAxisLabel,
+} from '../features/financials/lib/chart-frame.ts';
+import {
+  findDonutHit,
+  layoutDonutArcs,
+  readPointerShare,
+  resolveDonutGeometry,
+} from '../features/financials/lib/donut.ts';
+import {
+  buildBarPath,
+  buildLinePath,
+  buildSpanScale,
+  buildValueScale,
+  formatChartValue,
+  formatScaleTick,
+  hasChartValueUnit,
+  layoutBarSlots,
+  resolveAxisValueKind,
+  roundCoordinate,
+} from '../features/financials/lib/scale.ts';
+import { buildWaterfallSteps } from '../features/financials/lib/waterfall.ts';
+
+// Geometry of the Phase 3 chart primitives against design/gallery/components/financials-charts.html
+// and financials-overview.html. Values are the specimens' (AAOI, 2026-10-09 captures).
+
+const round = (value: number) => roundCoordinate(value);
+
+test('scale ticks print figures, ratios and percents at one precision per axis', () => {
+  assert.equal(formatScaleTick(600e6), '600.00\u202fM');
+  assert.equal(formatScaleTick(-200e6), '−200.00\u202fM');
+  assert.equal(formatScaleTick(0), '0.00');
+  assert.equal(formatScaleTick(6.4, 'ratio'), '6.40');
+  assert.equal(formatScaleTick(1200, 'ratio'), '1,200.00');
+  // Performance's net margin axis: a whole step prints whole percents.
+  assert.equal(formatScaleTick(-8, 'percent', 17), '−8%');
+  assert.equal(formatScaleTick(-76, 'percent', 17), '−76%');
+  // Dividend yield: a fractional step prints two decimals on every rule.
+  assert.equal(formatScaleTick(0.63, 'percent', 0.07), '0.63%');
+  assert.equal(formatScaleTick(1, 'percent', 0.5), '1.00%');
+  assert.equal(formatScaleTick(-0.001, 'percent', 0.07), '0.00%');
+});
+
+test('tooltip figures: money, per-share, ratio with x, percent without a plus sign', () => {
+  assert.equal(formatChartValue(455.71e6, 'money'), '455.71\u202fM');
+  assert.equal(formatChartValue(0.94, 'per-share'), '0.94');
+  assert.equal(formatChartValue(6.152, 'ratio'), '6.15x');
+  assert.equal(formatChartValue(-8.389, 'percent'), '−8.39%');
+  assert.equal(formatChartValue(0.55, 'percent'), '0.55%');
+  assert.equal(formatChartValue(null, 'money'), '—');
+  // Money and per-share figures carry the currency; the axis prints per-share and ratios plain.
+  assert.deepEqual(
+    (['money', 'per-share', 'ratio', 'percent'] as const).map((kind) => [
+      hasChartValueUnit(kind),
+      resolveAxisValueKind(kind),
+    ]),
+    [
+      [true, 'figure'],
+      [true, 'ratio'],
+      [false, 'ratio'],
+      [false, 'percent'],
+    ],
+  );
+});
+
+test('span scale reproduces Performance −8 … −76 and widens when the bottom misses', () => {
+  assert.deepEqual(buildSpanScale([-74.88, -25.2, null, -8.39]), {
+    step: 17,
+    ticks: [-8, -25, -42, -59, -76],
+  });
+  assert.deepEqual(buildSpanScale([0.4, 0.6, 0.5]), {
+    step: 0.05,
+    ticks: [0.6, 0.55, 0.5, 0.45, 0.4],
+  });
+  // Step 2 rounds the top to 9 and leaves 0.05 under the bottom rule: the next round step is 2.1.
+  assert.deepEqual(buildSpanScale([0.05, 8.04]), {
+    step: 2.1,
+    ticks: [8.1, 6, 3.9, 1.8, -0.3],
+  });
+  assert.deepEqual(buildSpanScale([null, undefined]), { step: 1, ticks: [4, 3, 2, 1, 0] });
+});
+
+test('value rows: P/S 6.15 on a 1.6 step, net margin −8.39% on the span axis', () => {
+  const scale = buildValueScale([0.5, 2.9, 6.15]);
+  assert.equal(scale.step, 1.6);
+  assert.equal(round(valueToY(CARD_FRAME, scale, 6.15)), 12.58);
+  // Revenue to profit: 455.71 M on a 160 M step with zero on the 4th rule.
+  const waterfallScale = buildValueScale([455.71e6, -54.6e6]);
+  assert.equal(waterfallScale.step, 160e6);
+  assert.equal(round(valueToY(CARD_FRAME, waterfallScale, 455.71e6)), 12.43);
+  const span = buildSpanScale([-74.88, -8.39]);
+  assert.equal(round(spanValueToY(CARD_FRAME, span, -8.39)), 8.25);
+  assert.equal(round(spanValueToY(CARD_FRAME, span, -76)), 137.5);
+});
+
+test('frames: card rules on pixel rows, the large frame as Statements draws it', () => {
+  assert.deepEqual(CARD_FRAME.gridRows, [7.5, 40.5, 72.5, 105.5, 137.5]);
+  assert.deepEqual(LARGE_FRAME.gridRows, LARGE_FRAME.ruleRows);
+  assert.deepEqual(SPLIT_FRAME.gridRows, [0.5, 33, 65.5, 98, 130.5]);
+  assert.equal(CARD_FRAME.height, 161);
+  assert.equal(LARGE_FRAME.height, 162);
+});
+
+test('plot span between the y label columns', () => {
+  const debt = resolvePlotSpan(711, null, 56.3);
+  assert.deepEqual([debt.left, round(debt.width)], [0, 638.7]);
+  const performance = resolvePlotSpan(711, 30.2, 56.3);
+  assert.deepEqual([round(performance.left), round(performance.width)], [46.2, 592.5]);
+  assert.deepEqual(resolvePlotSpan(711, null, null), { left: 0, width: 711 });
+});
+
+test('bar slots: card groups, capped categories and waterfall columns', () => {
+  const rounded = (slots: { x: number; width: number }[]) =>
+    slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
+  // Debt level and coverage: 3 series in a 127.74 pitch → 22.58 bars 4 apart from +26.
+  assert.deepEqual(rounded(layoutBarSlots(127.74, 3)), [
+    { x: 26, width: 22.58 },
+    { x: 52.58, width: 22.58 },
+    { x: 79.16, width: 22.58 },
+  ]);
+  // Performance: 2 bars in a 118.5 pitch → 31.25 wide.
+  assert.deepEqual(rounded(layoutBarSlots(118.5, 2)), [
+    { x: 26, width: 31.25 },
+    { x: 61.25, width: 31.25 },
+  ]);
+  // Financial position: two categories, capped at 80 and abutting.
+  assert.deepEqual(rounded(layoutBarSlots(646.1 / 2, 2)), [
+    { x: 81.53, width: 80 },
+    { x: 161.53, width: 80 },
+  ]);
+  // Waterfalls: padding 3, one 40px bar centred.
+  const waterfall = { columnPadding: 3, barCap: 40 };
+  assert.deepEqual(rounded(layoutBarSlots(79.84, 1, waterfall)), [{ x: 19.92, width: 40 }]);
+  assert.deepEqual(rounded(layoutBarSlots(345.5 / 3, 1, waterfall)), [{ x: 37.58, width: 40 }]);
+});
+
+test('bar paths: rounded far end, square and floating waterfall bars, negatives', () => {
+  // A small negative card bar under the 72.5 baseline: square at the zero end, 2px corners below.
+  assert.equal(
+    buildBarPath(52.58, 22.58, 72.5, 75.7),
+    'M52.58 73V73.7Q52.58 75.7 54.58 75.7H73.16Q75.16 75.7 75.16 73.7V73Z',
+  );
+  // Capital structure's market cap: square, standing on the 130.5 baseline's top edge.
+  assert.equal(buildBarPath(37.58, 40, 130.5, 13.01, { radius: 0 }), 'M37.58 130V13.01H77.58V130Z');
+  // COGS hangs from the revenue total: no gap, no radius.
+  assert.equal(
+    buildBarPath(99.76, 40, 12.43, 77.27, { radius: 0, zeroGap: 0 }),
+    'M99.76 12.43V77.27H139.76V12.43Z',
+  );
+  assert.equal(buildBarPath(99.76, 40, 77.27, 77.27, { radius: 0, zeroGap: 0 }), null);
+  // Defaults are Statements' (pinned in financials-view-model.test.mts): no taller than the gap.
+  assert.equal(buildBarPath(26, 43.66, 105, 104.8), null);
+});
+
+test('line paths split at missing points', () => {
+  const points = [
+    { x: 66.94, y: 123.08 },
+    { x: 200.82, y: 131.41 },
+    { x: 334.7, y: 78.59 },
+    { x: 468.58, y: 12.58 },
+    { x: 602.46, y: 44.06 },
+  ];
+  assert.equal(
+    buildLinePath(points),
+    'M66.94 123.08L200.82 131.41L334.7 78.59L468.58 12.58L602.46 44.06',
+  );
+  assert.equal(
+    buildLinePath([points[0], points[1], null, points[3], points[4]]),
+    'M66.94 123.08L200.82 131.41M468.58 12.58L602.46 44.06',
+  );
+  // An isolated point draws no segment; its marker still shows it.
+  assert.equal(buildLinePath([points[0], null, points[2], null]), '');
+});
+
+test('category labels wrap between words and after a slash', () => {
+  const measure = (text: string) => text.length * 5.9;
+  assert.deepEqual(wrapAxisLabel('Non-Op income/expenses', 79.84, measure), [
+    'Non-Op',
+    'income/',
+    'expenses',
+  ]);
+  assert.deepEqual(wrapAxisLabel('Taxes & Other', 79.84, measure), ['Taxes & Other']);
+  assert.deepEqual(wrapAxisLabel('Non-Op income/expenses', 200, measure), [
+    'Non-Op income/expenses',
+  ]);
+  assert.deepEqual(wrapAxisLabel('Revenue', 10, measure), ['Revenue']);
+});
+
+const roundBars = (bars: ReturnType<typeof buildWaterfallSteps>['bars']) =>
+  bars.map((bar) => ({ ...bar, from: round(bar.from), to: round(bar.to) }));
+
+test('waterfall: AAOI FY2025 running totals, hatched negative subtotals, connectors', () => {
+  const layout = buildWaterfallSteps([
+    { id: 'revenue', kind: 'start', value: 455.71 },
+    { id: 'cogs', kind: 'decrease', value: -319.19 },
+    { id: 'gross-profit', kind: 'subtotal', value: 136.52 },
+    { id: 'operating-expenses', kind: 'decrease', value: -191.12 },
+    { id: 'operating-income', kind: 'subtotal', value: -54.6 },
+    { id: 'non-operating', kind: 'increase', value: 7.9 },
+    { id: 'taxes-and-other', kind: 'increase', value: 8.47 },
+    { id: 'net-income', kind: 'subtotal', value: -38.23 },
+  ]);
+  assert.equal(layout.columnCount, 8);
+  assert.deepEqual(roundBars(layout.bars), [
+    { id: 'revenue', column: 0, role: 'start', from: 0, to: 455.71, isHatched: false },
+    { id: 'cogs', column: 1, role: 'subtract', from: 455.71, to: 136.52, isHatched: false },
+    { id: 'gross-profit', column: 2, role: 'total', from: 0, to: 136.52, isHatched: false },
+    {
+      id: 'operating-expenses',
+      column: 3,
+      role: 'subtract',
+      from: 136.52,
+      to: -54.6,
+      isHatched: false,
+    },
+    { id: 'operating-income', column: 4, role: 'total', from: 0, to: -54.6, isHatched: true },
+    { id: 'non-operating', column: 5, role: 'start', from: -54.6, to: -46.7, isHatched: false },
+    { id: 'taxes-and-other', column: 6, role: 'start', from: -46.7, to: -38.23, isHatched: false },
+    { id: 'net-income', column: 7, role: 'total', from: 0, to: -38.23, isHatched: true },
+  ]);
+  assert.deepEqual(
+    layout.connectors.map(({ column, level }) => [column, round(level)]),
+    [
+      [0, 455.71],
+      [1, 136.52],
+      [2, 136.52],
+      [3, -54.6],
+      [4, -54.6],
+      [5, -46.7],
+      [6, -38.23],
+    ],
+  );
+});
+
+test('waterfall: Capital structure stacks debt on market cap in one column', () => {
+  const layout = buildWaterfallSteps([
+    { id: 'market-cap', kind: 'start', value: 8.99e9 },
+    { id: 'debt', kind: 'increase', value: 300.14e6, stacksOnPrevious: true },
+    { id: 'cash', kind: 'decrease', value: -508.76e6 },
+    { id: 'enterprise-value', kind: 'subtotal', value: 8.78138e9 },
+  ]);
+  assert.equal(layout.columnCount, 3);
+  assert.deepEqual(layout.placements, [
+    { column: 0, role: 'start' },
+    { column: 0, role: 'add' },
+    { column: 1, role: 'subtract' },
+    { column: 2, role: 'total' },
+  ]);
+  assert.deepEqual(
+    layout.bars.map(({ id, column, from, to }) => [id, column, round(from / 1e6), round(to / 1e6)]),
+    [
+      ['market-cap', 0, 0, 8990],
+      ['debt', 0, 8990, 9290.14],
+      ['cash', 1, 9290.14, 8781.38],
+      ['enterprise-value', 2, 0, 8781.38],
+    ],
+  );
+  assert.deepEqual(
+    layout.connectors.map(({ column, level }) => [column, round(level / 1e6)]),
+    [
+      [0, 9290.14],
+      [1, 8781.38],
+    ],
+  );
+});
+
+test('waterfall: a missing step leaves the totals after it unknown until the next level', () => {
+  const layout = buildWaterfallSteps([
+    { id: 'revenue', kind: 'start', value: 455.71 },
+    { id: 'cogs', kind: 'decrease', value: null },
+    { id: 'gross-profit', kind: 'subtotal', value: 136.52 },
+    { id: 'operating-expenses', kind: 'decrease', value: -191.12 },
+  ]);
+  assert.deepEqual(
+    layout.bars.map((bar) => bar.id),
+    ['revenue', 'gross-profit', 'operating-expenses'],
+  );
+  // No connector into the empty COGS column or out of its unknown total.
+  assert.deepEqual(
+    layout.connectors.map(({ column }) => column),
+    [2],
+  );
+  assert.deepEqual(buildWaterfallSteps([]), {
+    columnCount: 0,
+    placements: [],
+    bars: [],
+    connectors: [],
+  });
+});
+
+test('donut arcs: consecutive segments, rings from 12, 1% minimum, negatives counter-clockwise', () => {
+  assert.deepEqual(
+    layoutDonutArcs(
+      [
+        { id: 'free-float', share: 94.85 },
+        { id: 'closely-held', share: 5.15 },
+      ],
+      'segments',
+    ),
+    [
+      { id: 'free-float', index: 0, start: 0, length: 94.85 },
+      { id: 'closely-held', index: 1, start: 94.85, length: 5.15 },
+    ],
+  );
+  // Valuation summary: revenue 6.66% clockwise, net income −0.63% drawn as 1, ending at 12.
+  assert.deepEqual(
+    layoutDonutArcs(
+      [
+        { id: 'revenue', share: 6.66 },
+        { id: 'net-income', share: -0.63 },
+      ],
+      'rings',
+    ),
+    [
+      { id: 'revenue', index: 0, start: 0, length: 6.66 },
+      { id: 'net-income', index: 1, start: 99, length: 1 },
+    ],
+  );
+  assert.deepEqual(
+    layoutDonutArcs(
+      [
+        { id: 'tiny', share: 0.2 },
+        { id: 'missing', share: null },
+        { id: 'zero', share: 0 },
+        { id: 'over', share: 140 },
+      ],
+      'rings',
+    ),
+    [
+      { id: 'tiny', index: 0, start: 0, length: 1 },
+      { id: 'over', index: 3, start: 0, length: 100 },
+    ],
+  );
+});
+
+test('donut hits: the arc under the pointer, the track, or nothing', () => {
+  const ownership = resolveDonutGeometry('segments', 160);
+  assert.deepEqual(ownership, {
+    center: 80,
+    track: { radius: 68, width: 24 },
+    rings: [{ radius: 68, width: 24 }],
+  });
+  assert.equal(round(readPointerShare(68, 0)), 25);
+  assert.equal(round(readPointerShare(0, 68)), 50);
+  const segments = layoutDonutArcs(
+    [
+      { id: 'free-float', share: 94.85 },
+      { id: 'closely-held', share: 5.15 },
+    ],
+    'segments',
+  );
+  const hitId = (hit: ReturnType<typeof findDonutHit>) =>
+    hit === null ? null : hit.kind === 'arc' ? hit.arc.id : 'track';
+  assert.equal(hitId(findDonutHit(ownership, 'segments', segments, 0, -68, false)), 'free-float');
+  assert.equal(
+    hitId(findDonutHit(ownership, 'segments', segments, -20, -65, false)),
+    'closely-held',
+  );
+  assert.equal(hitId(findDonutHit(ownership, 'segments', segments, 0, 0, false)), null);
+
+  const summary = resolveDonutGeometry('rings', 160);
+  const rings = layoutDonutArcs(
+    [
+      { id: 'revenue', share: 6.66 },
+      { id: 'net-income', share: -0.63 },
+    ],
+    'rings',
+  );
+  assert.equal(hitId(findDonutHit(summary, 'rings', rings, 5, -70, true)), 'revenue');
+  assert.equal(hitId(findDonutHit(summary, 'rings', rings, 30, -65, true)), 'track');
+  assert.equal(hitId(findDonutHit(summary, 'rings', rings, 30, -65, false)), null);
+  assert.equal(hitId(findDonutHit(summary, 'rings', rings, -3, -56, true)), 'net-income');
+});

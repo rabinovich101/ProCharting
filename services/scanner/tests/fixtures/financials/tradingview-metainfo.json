@@ -50,6 +50,15 @@
     "dividend_amount_upcoming": "fundamental_price",
     "dividend_ex_date_upcoming": "time",
     "type": "text",
-    "typespecs": "set"
+    "typespecs": "set",
+    "close": "price",
+    "market_cap_basic": "fundamental_price",
+    "earnings_per_share_diluted_ttm": "fundamental_price",
+    "revenue_per_share_ttm": "fundamental_price",
+    "sum_for_enterprise_value": "fundamental_price",
+    "dividends_yield": "number",
+    "dividends_yield_current": "percent",
+    "dividend_payout_ratio_ttm": "percent",
+    "dividend_payment_date_recent": "time"
   }
 }

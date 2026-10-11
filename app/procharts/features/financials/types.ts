@@ -5,8 +5,15 @@
  * `packages/scanner-core/src/financials/document.ts`.
  */
 import type { ReactNode } from 'react';
-import type { FinancialsReady, FinancialsUnavailableReason } from '@/types/financials';
-import type { StatementKind } from '../../../../packages/scanner-core/src/financials/document.ts';
+import type {
+  FinancialsReady,
+  FinancialsSectionState,
+  FinancialsUnavailableReason,
+} from '@/types/financials';
+import type {
+  FinancialPeriod,
+  StatementKind,
+} from '../../../../packages/scanner-core/src/financials/document.ts';
 
 export type { StatementKind };
 
@@ -30,17 +37,17 @@ export interface FinancialsTabDefinition {
   built: boolean;
 }
 
-/** TradingView's order. Statements is the only tab built in Phase 2 and the one the view opens on. */
+/** TradingView's order. Phase 3 builds Overview and Statistics; the view opens on Overview. */
 export const FINANCIALS_TABS: readonly FinancialsTabDefinition[] = [
-  { id: 'overview', label: 'Overview', built: false },
+  { id: 'overview', label: 'Overview', built: true },
   { id: 'statements', label: 'Statements', built: true },
-  { id: 'statistics', label: 'Statistics', built: false },
+  { id: 'statistics', label: 'Statistics', built: true },
   { id: 'dividends', label: 'Dividends', built: false },
   { id: 'earnings', label: 'Earnings', built: false },
   { id: 'segments', label: 'Segments', built: false },
 ];
 
-export const DEFAULT_FINANCIALS_TAB: FinancialsTabId = 'statements';
+export const DEFAULT_FINANCIALS_TAB: FinancialsTabId = 'overview';
 
 /**
  * The fund Profile view's tabs (financials-profile.html). Neither is built before Phase 6; the
@@ -72,15 +79,25 @@ export type FinancialsPeriodMode = 'annual' | 'quarterly';
  * - `preparing`: the worker is fetching this symbol (202, or a ready answer whose statements
  *   section is still pending). `stillPreparing` turns on 60 s after the first request.
  * - `ready`: a stored answer. `pending` is true while a section the Statements tab needs is still
- *   being fetched, so the hook keeps polling and the tab shows its skeleton.
+ *   being fetched, so the hook keeps polling and the tab shows its skeleton. `isStale`: the route
+ *   served its cached copy (`x-financials-stale`). `isPolling`: the hook will ask again (a section
+ *   or a refresh is still pending), so a pending source reads as loading rather than unavailable.
  * - `unavailable`: a settled answer: the symbol has no financials.
  * - `signed-out`: the session is gone (401 after one re-read of the session).
- * - `failed`: the app or the scanner did not answer (502, 503, network). No automatic retry.
+ * - `failed`: the app or the scanner did not answer (502, 503, network) before any stored answer.
+ *   No automatic retry. A poll that fails after a ready answer keeps the document and stops.
  */
 export type FinancialsDocumentState =
   | { status: 'loading' }
   | { status: 'preparing'; stillPreparing: boolean }
-  | { status: 'ready'; response: FinancialsReady; pending: boolean; stillPreparing: boolean }
+  | {
+      status: 'ready';
+      response: FinancialsReady;
+      pending: boolean;
+      stillPreparing: boolean;
+      isStale: boolean;
+      isPolling: boolean;
+    }
   | { status: 'unavailable'; reason: FinancialsUnavailableReason }
   | { status: 'signed-out' }
   | { status: 'failed' };
@@ -233,4 +250,440 @@ export interface FinancialsViewProps {
   onOpenSymbolSearch: () => void;
   /** Opens the sign-in dialog when the session is gone. */
   onRequestSignIn: () => void;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 3 shared: chart columns, source readiness, figures, the page price
+// ---------------------------------------------------------------------------------------------
+
+/** One x slot of a chart. Lives here so the Statements, Statistics and card charts share it. */
+export interface ChartColumn {
+  /** `FY2025`, `2025-Q3`, or a category id (`short-term`). */
+  id: string;
+  /** The x label: "2025", "Q3 '25", "Short term". */
+  label: string;
+}
+
+/** How one source reads for rendering: `loading` only while it is pending and the hook polls. */
+export type FinancialsSourceReadiness = 'ready' | 'loading' | 'unavailable';
+
+/** Re-exported for the view models that read `response.sections`. */
+export type { FinancialsSectionState, FinancialPeriod };
+
+/** A computed number and its display text ("—" when the value is null). */
+export interface FinancialsFigure {
+  value: number | null;
+  text: string;
+}
+
+/** The price every price-dependent value of one render uses. */
+export interface PriceBasis {
+  /** `lake-settled`: the scanner's settled close; `tradingview-close`: the TV document's `close`. */
+  source: 'lake-settled' | 'tradingview-close';
+  close: number;
+  /** New York trading date for `lake-settled`; `null` for `tradingview-close`. */
+  date: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Statistics tab (lib/statistics-view-model.ts, components/statistics-tab.tsx)
+// ---------------------------------------------------------------------------------------------
+
+export type StatisticsGroupId =
+  | 'key-stats'
+  | 'valuation'
+  | 'profitability'
+  | 'liquidity'
+  | 'solvency'
+  | 'per-share';
+
+export type StatisticsRowId =
+  | 'total-common-shares-outstanding'
+  | 'free-float'
+  | 'number-of-employees'
+  | 'number-of-shareholders'
+  | 'price-to-earnings'
+  | 'price-to-sales'
+  | 'price-to-cash-flow'
+  | 'price-to-book'
+  | 'enterprise-value'
+  | 'enterprise-value-to-ebitda'
+  | 'return-on-assets'
+  | 'return-on-equity'
+  | 'return-on-invested-capital'
+  | 'gross-margin'
+  | 'operating-margin'
+  | 'ebitda-margin'
+  | 'net-margin'
+  | 'quick-ratio'
+  | 'current-ratio'
+  | 'inventory-turnover'
+  | 'asset-turnover'
+  | 'debt-to-assets'
+  | 'debt-to-equity'
+  | 'long-term-debt-to-total-assets'
+  | 'long-term-debt-to-total-equity'
+  | 'revenue-per-share'
+  | 'operating-cash-flow-per-share'
+  | 'free-cash-flow-per-share'
+  | 'ebit-per-share'
+  | 'ebitda-per-share'
+  | 'book-value-per-share'
+  | 'total-debt-per-share'
+  | 'cash-per-share'
+  | 'net-current-asset-value-per-share'
+  | 'tangible-book-value-per-share'
+  | 'working-capital-per-share'
+  | 'capex-per-share';
+
+/**
+ * `figure`: `formatCompactFigure(v, { fixedSmallFigures: true })` ("4.60", "−4.46", "3.13 K",
+ * "2.13 B", "75.00 M", "4.69 K"); `integer`: `formatCompactFigure(v)` ("58"). No unit, no % in
+ * cells.
+ */
+export type StatisticsValueFormat = 'figure' | 'integer';
+
+/**
+ * The "TV" badge on a row of an SEC table. `tradingview-current`: a Current-only TradingView value
+ * ("Current value from TradingView"); `tradingview-per-class`: a multi-class issuer's row built on
+ * TradingView's per-class figures ("Per-class figure from TradingView"). A TradingView table
+ * carries no badges.
+ */
+export type StatisticsBadge = 'tradingview-current' | 'tradingview-per-class';
+
+export interface StatisticsColumn {
+  /** `FY2025`, `2025-Q3`, or `current`. */
+  id: string;
+  kind: 'period' | 'current';
+  /** "2025", "Q3 '25" (SEC numbering, as Statements), "Current". */
+  label: string;
+  /**
+   * "Dec 2025" (the period end; month-anchored for a TradingView table); `null` for Current, where
+   * the gallery draws no date line.
+   */
+  dateLabel: string | null;
+}
+
+export interface StatisticsCell {
+  value: number | null;
+  /** The printed figure, or "—". */
+  text: string;
+}
+
+export interface StatisticsRow {
+  id: StatisticsRowId;
+  /** Gallery label, verbatim ("Return on assets %"). */
+  label: string;
+  format: StatisticsValueFormat;
+  badge: StatisticsBadge | null;
+  /** 0-based chart series (P/E 0, P/CF 1), else `null`. */
+  chartSeries: number | null;
+  /** The next row in the same group is charted (the `before-charted` rule). */
+  isBeforeCharted: boolean;
+  /** Aligned to `StatisticsTableModel.columns`. */
+  cells: StatisticsCell[];
+}
+
+export interface StatisticsGroup {
+  id: StatisticsGroupId;
+  /**
+   * "Key stats", "Valuation ratios", "Profitability ratios", "Liquidity ratios", "Solvency ratios",
+   * "Per share metrics".
+   */
+  label: string;
+  rows: StatisticsRow[];
+}
+
+export interface StatisticsTableModel {
+  /** `sec` for 10-K/10-Q filers; `tradingview` when there are no SEC statements. */
+  source: FinancialsRowSource;
+  period: FinancialsPeriodMode;
+  /** Modes with columns, Annual first; the segment disables the other. */
+  availablePeriods: readonly FinancialsPeriodMode[];
+  currency: string;
+  /** Period columns oldest → newest, then Current. */
+  columns: StatisticsColumn[];
+  /**
+   * SEC Annual: 37 rows; Quarterly: 34 (Key stats keeps only Total common shares outstanding). A
+   * TradingView table keeps only the rows its inputs support.
+   */
+  groups: StatisticsGroup[];
+  /** Period columns only (Current is never charted), paged 7 per page from the newest. */
+  chartColumns: ChartColumn[];
+  /** P/E (`--viz-series-1`) then P/CF (`--viz-series-2`); values null where the cell is "—". */
+  chartSeries: StatementChartSeries[];
+  /** "USD · per ADR" under the header row of a depositary receipt's TradingView table, else `null`. */
+  unitNote: string | null;
+  /** The Current column's price, for a later "Price as of" line; not rendered in Phase 3. */
+  price: PriceBasis | null;
+}
+
+export type StatisticsTabModel =
+  | { kind: 'loading' }
+  | { kind: 'unavailable'; reason: 'no-statements' }
+  | { kind: 'ready'; table: StatisticsTableModel };
+
+export interface StatisticsViewModelInput {
+  response: FinancialsReady;
+  period: FinancialsPeriodMode;
+  /** From the hook state: a pending source reads `loading` only while polling. */
+  isPolling: boolean;
+  /** The listing is a depositary receipt (the "USD · per ADR" note on a TradingView table). */
+  isDepositaryReceipt: boolean;
+  /** Pinned in tests; `Date.now()` in the component (minute precision is enough). */
+  nowMs: number;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Overview tab (lib/overview-view-model.ts, components/overview-tab.tsx)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * - `no-statements`: neither SEC statements nor TradingView history;
+ * - `not-reported`: the inputs are absent from the card's source (banks, insurers, untagged DPS,
+ *   TradingView headline figures);
+ * - `per-class`: a multi-class issuer's SEC card that would need a class share basis;
+ * - `source-unavailable`: the source is unavailable, failed, pending past the poll window, or not
+ *   stored yet (an SEC document below content revision 2).
+ */
+export type OverviewUnavailableReason =
+  | 'no-statements'
+  | 'not-reported'
+  | 'per-class'
+  | 'source-unavailable';
+
+export type OverviewCard<Model> =
+  | { status: 'loading' }
+  | { status: 'unavailable'; reason: OverviewUnavailableReason; message: string }
+  | { status: 'ready'; model: Model };
+
+/** Both toggle modes precomputed; `null` disables that toggle button. */
+export interface PeriodModels<Model> {
+  annual: Model | null;
+  quarterly: Model | null;
+}
+
+export type KeyFactId =
+  | 'market-cap'
+  | 'dividend-yield-indicated'
+  | 'price-to-earnings-ttm'
+  | 'basic-eps-ttm'
+  | 'employees';
+
+export interface KeyFact {
+  id: KeyFactId;
+  /** TradingView's copy, verbatim ("Price to earnings Ratio (TTM)"). */
+  label: string;
+  /** "8.99 B", "0.32%", "—". */
+  text: string;
+  unit: string | null;
+  /** A built tab only (statistics, statements); otherwise `null` and the label is plain. */
+  linkTab: FinancialsTabId | null;
+}
+
+/** Founded, CEO, Website and About render as the drawn "Not available yet" slots (no model). */
+export interface KeyFactsModel {
+  facts: KeyFact[];
+  price: PriceBasis | null;
+}
+
+export interface DonutSegment {
+  id: string;
+  /** "Free Float shares". */
+  label: string;
+  /** Fixed per metric, e.g. `--viz-series-12`. */
+  colorVar: string;
+  value: number | null;
+  /** 0–100, two decimals, `null` when not computable. */
+  share: number | null;
+  /** "80.53 M". */
+  valueText: string;
+  /** "94.85%". */
+  shareText: string;
+}
+
+export interface OwnershipModel {
+  /** The centre: "84.91 M". */
+  totalText: string;
+  /** Free Float shares, Closely held shares. */
+  segments: [DonutSegment, DonutSegment];
+}
+
+export interface CapitalStructureModel {
+  currency: string;
+  marketCap: FinancialsFigure;
+  debt: FinancialsFigure;
+  cash: FinancialsFigure;
+  /** Market cap + `sum_for_enterprise_value`. */
+  enterpriseValue: FinancialsFigure;
+}
+
+export interface ValuationSummaryModel {
+  currency: string;
+  marketCap: FinancialsFigure;
+  revenueTtm: FinancialsFigure;
+  netIncomeTtm: FinancialsFigure;
+  /** Percent of market cap, signed; the chart draws |share| ≥ 1 for a non-zero value. */
+  revenueShare: number | null;
+  netIncomeShare: number | null;
+  /** "38.59x" or "—". */
+  priceToEarnings: FinancialsFigure;
+  /** "10.61x". */
+  priceToSales: FinancialsFigure;
+}
+
+export type ChartValueKind = 'money' | 'ratio' | 'percent' | 'per-share';
+
+export interface CardChartSeries {
+  id: string;
+  /** "Net margin %". */
+  legendLabel: string;
+  /** "Net margin". */
+  tooltipLabel: string;
+  /** Fixed per metric (DESIGN.md § Financials view, palette). */
+  colorVar: string;
+  mark: 'bar' | 'line';
+  /** `value`: the right, zero-anchored axis; `percent`: the left span axis. */
+  axis: 'value' | 'percent';
+  valueKind: ChartValueKind;
+  /** Aligned to the card's columns. */
+  values: (number | null)[];
+}
+
+export interface CardChartModel {
+  /** The five newest periods oldest → newest, or the two Financial position categories. */
+  columns: ChartColumn[];
+  series: CardChartSeries[];
+  currency: string;
+}
+
+export type WaterfallStepKind = 'start' | 'increase' | 'decrease' | 'subtotal';
+
+export interface WaterfallStepModel {
+  id: string;
+  /** "Non-Op income/expenses". */
+  label: string;
+  kind: WaterfallStepKind;
+  /** Signed delta for increase/decrease; the level for start/subtotal. */
+  value: number | null;
+  /** "−191.12 M". */
+  text: string;
+}
+
+export interface RevenueConversionModel {
+  /** "2025", "Q2 '26". */
+  periodLabel: string;
+  currency: string;
+  /** Eight steps: Revenue, COGS, Gross profit, Op expenses, Op income, Non-Op, Taxes & Other, Net income. */
+  steps: WaterfallStepModel[];
+}
+
+export interface FinancialPositionModel {
+  periodLabel: string;
+  /** Columns Short term / Long term; series Assets, Liabilities. */
+  chart: CardChartModel;
+}
+
+export interface EarningsPoint {
+  /** TradingView label "2026-Q3". */
+  period: string;
+  /** "Q3 '26". */
+  label: string;
+  actual: number | null;
+  estimate: number | null;
+  isReported: boolean;
+  /** Only for the latest reported (`earningsReleaseDate`) and the upcoming quarter. */
+  dateText: string | null;
+  actualText: string | null;
+  estimateText: string | null;
+  surprise: FinancialsFigure | null;
+  /** From unrounded inputs. */
+  surprisePercent: FinancialsFigure | null;
+  isBeat: boolean | null;
+}
+
+export interface EarningsCardModel {
+  metric: 'revenue' | 'eps';
+  currency: string;
+  /** Four reported quarters and the next one. */
+  points: EarningsPoint[];
+  /** The EPS card's meta, "Next: Nov 5, 2026". */
+  nextReleaseText: string | null;
+}
+
+export interface DividendSummaryModel {
+  /** `dividend_payout_ratio_ttm`. */
+  payoutShare: number | null;
+  /** "12.04%". */
+  payoutText: string;
+  /** "87.96%". */
+  retainedText: string;
+  /** `dividends_yield_current`, as stored. */
+  yieldTtmText: string;
+  /** `dividend_amount_recent`, no unit. */
+  lastPaymentText: string;
+  /** "Aug 10, 2026". */
+  lastExDateText: string;
+  /** "Aug 13, 2026". */
+  lastPaymentDateText: string;
+}
+
+export type DividendsSectionModel =
+  /** The quiet card: "{TICKER} has never paid a dividend and has not announced one." */
+  | { kind: 'non-payer'; message: string }
+  | {
+      kind: 'payer';
+      summary: OverviewCard<DividendSummaryModel>;
+      /** Annual only: DPS (FY) bars and the Dividend yield (FY) % line. */
+      history: OverviewCard<CardChartModel>;
+    };
+
+export interface OverviewModel {
+  keyFacts: OverviewCard<KeyFactsModel>;
+  ownership: OverviewCard<OwnershipModel>;
+  capitalStructure: OverviewCard<CapitalStructureModel>;
+  valuationSummary: OverviewCard<ValuationSummaryModel>;
+  valuationRatios: OverviewCard<PeriodModels<CardChartModel>>;
+  performance: OverviewCard<PeriodModels<CardChartModel>>;
+  revenueConversion: OverviewCard<PeriodModels<RevenueConversionModel>>;
+  earningsRevenue: OverviewCard<EarningsCardModel>;
+  earningsEps: OverviewCard<EarningsCardModel>;
+  dividends: OverviewCard<DividendsSectionModel>;
+  debtCoverage: OverviewCard<PeriodModels<CardChartModel>>;
+  financialPosition: OverviewCard<PeriodModels<FinancialPositionModel>>;
+}
+
+export interface OverviewViewModelInput {
+  response: FinancialsReady;
+  isPolling: boolean;
+  isDepositaryReceipt: boolean;
+  /** The ticker for the non-payer copy ("AAOI has never paid …"). */
+  displaySymbol: string;
+  nowMs: number;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 3 component props
+// ---------------------------------------------------------------------------------------------
+
+/** `components/statistics-tab.tsx`. */
+export interface StatisticsTabProps {
+  response: FinancialsReady;
+  isPolling: boolean;
+  stillPreparing: boolean;
+  isDepositaryReceipt: boolean;
+  displaySymbol: string;
+  onRetry: () => void;
+}
+
+/** `components/overview-tab.tsx`. */
+export interface OverviewTabProps {
+  response: FinancialsReady;
+  isPolling: boolean;
+  stillPreparing: boolean;
+  isDepositaryReceipt: boolean;
+  displaySymbol: string;
+  onRetry: () => void;
+  /** Key-fact links and h2 chevrons open built tabs. */
+  onTabSelect: (tab: FinancialsTabId) => void;
 }

@@ -18,6 +18,7 @@ export type FinancialsIconName =
   | 'prev'
   | 'next'
   | 'help'
+  | 'close'
   | 'doc'
   | 'external'
   | 'metrics'
@@ -145,6 +146,19 @@ const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: Reac
         />
         <circle cx="9" cy="12.6" r=".85" style={FIN_BG_FILL} />
       </>
+    ),
+  },
+  // The definition sheet's close button (financials-statistics.html).
+  close: {
+    viewBox: '0 0 28 28',
+    body: (
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.4"
+        d="m8.5 8.5 11 11M19.5 8.5l-11 11"
+      />
     ),
   },
   doc: {

@@ -40,7 +40,11 @@ on demand. No user request ever waits on a third party.
   symbol, in the app's `FinancialsResponse` shape: 200 ready or unavailable, 202 while the worker
   fetches it, 503 when nothing is stored and no worker has beaten for 2 minutes, 400 for anything
   but a directory key. A view raises the worker's refresh request; the endpoint itself never calls
-  a provider. Outside `/scan` admission.
+  a provider. A company's ready answer also carries `prices`: the lake's 1d close on or before each
+  period end (the SEC document's, else the TradingView document's) and the latest settled close,
+  read after the view is written, in a savepoint whose statement timeout is what is left of a 3 s
+  budget (at most 1.5 s; `sections.prices` is `pending` when it runs out). Outside `/scan`
+  admission.
 
 ## One filter evaluator, not two
 
@@ -179,6 +183,7 @@ about. An export that quietly dropped a condition would look complete and be wro
 | `SCANNER_FINANCIALS_BATCH_SIZE` | `10` | symbols per claim, clamped to 1–50; one TradingView request covers the batch |
 | `SCANNER_FINANCIALS_IDLE_POLL_MS` | `15000` | sleep when nothing is claimable |
 | `SCANNER_FINANCIALS_PREWARM_COUNT` | `500` | largest directory stocks fetched before anyone opens them; `0` turns prewarming off |
+| `SCANNER_FINANCIALS_PRICES_ENABLED` | `1` | `0` stops `GET /financials` reading lake closes: `sections.prices` answers `unavailable` and the ratio tabs show their price rows empty |
 | `SCANNER_SCAN_MAX_LIMIT` | `500` | |
 | `SCANNER_SCAN_MAX_IN_FLIGHT` | `16` | beyond this, 429 |
 | `SCANNER_SCAN_MAX_BODY_BYTES` | `131072` | beyond this, 413 |

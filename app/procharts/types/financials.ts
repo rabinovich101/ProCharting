@@ -25,6 +25,44 @@ export type FinancialsSectionState = 'ready' | 'pending' | 'unavailable' | 'fail
 export interface FinancialsSections {
   statements: FinancialsSectionState;
   tradingview: FinancialsSectionState;
+  /**
+   * The lake daily-close read behind `prices`. Absent from a scanner older than Phase 3: read it as
+   * `unavailable`.
+   * - `ready`: the read ran; `prices` holds what the lake has (possibly no rows);
+   * - `pending`: the read ran out of its time budget; ask again (the answer is not settled);
+   * - `unavailable`: not read (a fund, an answer that is not ready, or reads switched off);
+   * - `failed`: the read failed for another reason (settled until the next fresh-window miss).
+   */
+  prices?: FinancialsSectionState;
+}
+
+/** The last New York session on or before a requested date, from `public.market_candles` (1d). */
+export interface FinancialsCloseAtDate {
+  /** The date asked about (a period end), `YYYY-MM-DD`. */
+  asOf: string;
+  /** The bar's New York trading date, `YYYY-MM-DD`; on or before `asOf`, possibly much earlier. */
+  date: string;
+  /**
+   * Split-adjusted to today's basis, not dividend-adjusted. SIP rows (2020-07-27 on) are also
+   * spin-off adjusted.
+   */
+  close: number;
+}
+
+/** The latest settled session: before New York today, or today's SIP row from 16:30 New York. */
+export interface FinancialsSettledClose {
+  /** New York trading date, `YYYY-MM-DD`. */
+  date: string;
+  close: number;
+}
+
+/** Closes from `public.market_candles` (venue `stocks`, interval `1d`) for this response's symbol. */
+export interface FinancialsPrices {
+  /** The lake series read: the directory key (`BRK.B`, never `BRK-B`). */
+  symbol: string;
+  /** One per requested date that has a bar on or before it, ascending by `asOf`. */
+  closes: FinancialsCloseAtDate[];
+  latest: FinancialsSettledClose | null;
 }
 
 /** Which document the Statements tab reads: SEC for 10-K/10-Q filers, TradingView otherwise. */
@@ -47,6 +85,12 @@ export interface FinancialsReady {
   refreshing: boolean;
   statements: SecStatementsDocument | null;
   tradingview: TradingViewHistoryDocument | null;
+  /**
+   * Period-end and latest settled closes for the ratio tabs. Absent from a scanner older than
+   * Phase 3; `null` unless `sections.prices` is `ready`. The period ends are the SEC document's,
+   * or the TradingView document's when there are no SEC statements.
+   */
+  prices?: FinancialsPrices | null;
 }
 
 export interface FinancialsPending {

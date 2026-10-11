@@ -34,7 +34,7 @@
     "test:design-token-parity": "npx -y tsx tests/design-token-parity.test.mts",
     "test:workspace-ui-state": "node --experimental-strip-types tests/workspace-ui-state.test.mts",
     "test:watchlist-columns": "node --experimental-strip-types tests/watchlist-columns.test.mts",
-    "test:financials-view": "npx -y tsx --test tests/financial-number-format.test.mts tests/financials-view-model.test.mts tests/financials-poll.test.mts tests/financials-metrics-entry.test.mts",
+    "test:financials-view": "npx -y tsx --test tests/financial-number-format.test.mts tests/financials-view-model.test.mts tests/financials-poll.test.mts tests/financials-metrics-entry.test.mts tests/financials-chart-geometry.test.mts tests/financials-tradingview-period-ends.test.mts tests/financials-statistics-closes.test.mts tests/financials-statistics-period-math.test.mts tests/financials-statistics-engine.test.mts tests/financials-statistics-guards.test.mts tests/financials-statistics-view-model.test.mts tests/financials-statistics-multiclass.test.mts tests/financials-statistics-tradingview.test.mts tests/financials-statistics-ui.test.mts tests/financials-overview-tradingview.test.mts tests/financials-overview-sec.test.mts tests/financials-overview-ui.test.mts",
     "test:widgetbar-performance-format": "npx -y tsx --test tests/widgetbar-performance-format.test.mts",
     "test:watchlist-symbols": "node --experimental-strip-types tests/watchlist-symbols.test.mts",
     "test:mcp-scanner": "node --experimental-strip-types --test tests/mcp-scanner.test.mts tests/mcp-scanner-protocol.test.mts",

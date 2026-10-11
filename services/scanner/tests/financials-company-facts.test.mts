@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
@@ -6,11 +7,14 @@ import {
   isConceptSource,
   parseFormulaTerm,
   STATEMENT_ROW_DEFINITIONS,
+  SUPPLEMENTARY_ROW_DEFINITIONS,
   type StatementRowDefinition,
 } from '../../../packages/scanner-core/src/financials/concept-map.ts';
-import type {
-  SecStatementsDocument,
-  StatementRow,
+import {
+  SEC_STATEMENTS_CONTENT_REVISION,
+  type SecStatementsDocument,
+  type SecSupplementaryRowId,
+  type StatementRow,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeCompanyFacts } from '../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
 import {
@@ -821,4 +825,262 @@ test('cover shares sum the classes of one filing and take the latest filing per 
   );
   const amended = normalizeCompanyFacts(body, { cik: '1158114' });
   assert.deepEqual(amended?.sharesOutstanding, [{ end: '2026-02-01', value: 75_198_817 }]);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Content revision 2: supplementary rows and the golden statements
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The statements every committed fixture gave at 016dc961, before revision 2. Supplementary rows
+ * are read apart from the statement map, and neither the short-term-investments source added for
+ * NVDA nor the trademarks source added for KO is in these trimmed fixtures, so nothing here may
+ * change.
+ */
+test('golden: revision 2 leaves the periods, statements and cover shares byte for byte', () => {
+  const golden = JSON.parse(
+    readFileSync(
+      new URL('./fixtures/financials/sec-statements-golden.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { hashes: Record<string, string | null> };
+  assert.equal(Object.keys(golden.hashes).length, 30);
+  for (const [key, expected] of Object.entries(golden.hashes)) {
+    const [name, variant] = key.split('+');
+    const body = loadFixture(name);
+    const document = normalizeCompanyFacts(body, {
+      cik: String(body.cik),
+      multiClassIssuer: variant === 'multi',
+    });
+    const actual =
+      document === null
+        ? null
+        : createHash('sha256')
+            .update(
+              JSON.stringify({
+                periods: document.periods,
+                statements: document.statements,
+                sharesOutstanding: document.sharesOutstanding,
+              }),
+            )
+            .digest('hex');
+    assert.equal(actual, expected, key);
+  }
+});
+
+test('supplementary rows stay out of the statement map and read concepts only', () => {
+  const statementIds = new Set(STATEMENT_ROW_DEFINITIONS.map((row) => row.id));
+  const statementConcepts = new Set(
+    STATEMENT_ROW_DEFINITIONS.flatMap((row) =>
+      row.sources.flatMap((source) =>
+        typeof source === 'string'
+          ? [source]
+          : 'largest' in source
+            ? [...source.largest]
+            : source.formula.map((term) => parseFormulaTerm(term).source),
+      ),
+    ),
+  );
+  assert.deepEqual(
+    SUPPLEMENTARY_ROW_DEFINITIONS.map((row) => row.id),
+    ['common-shares-outstanding', 'dividends-per-share-declared'] satisfies SecSupplementaryRowId[],
+  );
+  for (const row of SUPPLEMENTARY_ROW_DEFINITIONS) {
+    assert.equal(statementIds.has(row.id), false, row.id);
+    for (const source of row.sources) {
+      const concepts =
+        typeof source === 'string'
+          ? [source]
+          : 'largest' in source
+            ? [...source.largest]
+            : source.formula.map((term) => parseFormulaTerm(term).source);
+      for (const concept of concepts) {
+        assert.match(concept, /^us-gaap:[A-Za-z0-9]+$/, `${row.id}: ${concept}`);
+        // In the statement map a share or dividend concept would vote on splits and the calendar.
+        assert.equal(statementConcepts.has(concept), false, `${row.id}: ${concept}`);
+      }
+    }
+  }
+});
+
+const findSupplementaryRow = (document: SecStatementsDocument, id: SecSupplementaryRowId) => {
+  const row = document.supplementaryRows?.[id];
+  assert.ok(row, `supplementary row ${id} is missing`);
+  return row;
+};
+
+const readSupplementary = (
+  document: SecStatementsDocument,
+  id: SecSupplementaryRowId,
+  periodId: string,
+): number | null => {
+  const row = findSupplementaryRow(document, id);
+  const annual = document.periods.annual.findIndex((period) => period.id === periodId);
+  if (annual >= 0) return row.annual[annual];
+  const quarter = document.periods.quarterly.findIndex((period) => period.id === periodId);
+  assert.ok(quarter >= 0, `period ${periodId} is missing`);
+  return row.quarterly[quarter];
+};
+
+test('AAOI 2014-2026: balance-sheet common shares at each period end, Q4 the year-end count', () => {
+  // Recaptured 2026-10-10 from companyfacts, trimmed to the map's concepts from 2014 on.
+  const aaoi = normalizeFixture('aaoi-2014-2026');
+  assert.equal(aaoi.contentRevision, SEC_STATEMENTS_CONTENT_REVISION);
+  assert.equal(aaoi.contentRevision, 2);
+  // 10-K for 2025 (0001437749-26-005875) and the 10-Q for 2026-06-30.
+  assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', 'FY2025'), 74_998_000);
+  assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', '2025-Q4'), 74_998_000);
+  assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', '2026-Q2'), 84_386_000);
+  assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', 'FY2024'), 49_393_000);
+  const shares = findSupplementaryRow(aaoi, 'common-shares-outstanding');
+  assert.equal(shares.unit, 'shares');
+  assert.deepEqual(shares.concepts, ['us-gaap:CommonStockSharesOutstanding']);
+  assert.equal(shares.trailing, null);
+  assert.equal(shares.annual.length, aaoi.periods.annual.length);
+  assert.equal(shares.quarterly.length, aaoi.periods.quarterly.length);
+  // AAOI has never paid a dividend: the row is there and empty.
+  assert.ok(isAllNull(findSupplementaryRow(aaoi, 'dividends-per-share-declared')));
+  assert.deepEqual(findSupplementaryRow(aaoi, 'dividends-per-share-declared').concepts, []);
+});
+
+test('AAPL: dividends declared per share, reported quarters only', () => {
+  const aapl = normalizeFixture('aapl-2020-2026');
+  assert.equal(readSupplementary(aapl, 'dividends-per-share-declared', 'FY2025'), 1.02);
+  assert.equal(readSupplementary(aapl, 'dividends-per-share-declared', '2026-Q3'), 0.27);
+  // Never derived from the year less nine months, as for EPS.
+  assert.equal(readSupplementary(aapl, 'dividends-per-share-declared', '2025-Q4'), null);
+  assert.equal(readSupplementary(aapl, 'common-shares-outstanding', 'FY2025'), 14_773_260_000);
+  assert.equal(readSupplementary(aapl, 'common-shares-outstanding', '2026-Q3'), 14_608_963_000);
+});
+
+test('KO: issued less treasury in both treasury tags, dividends paid where declared stops', () => {
+  const ko = normalizeFixture('ko');
+  // 7,040M issued less 2,715M `TreasuryStockShares` (10-K filed 2022-02-22): never issued alone.
+  assert.equal(readSupplementary(ko, 'common-shares-outstanding', 'FY2021'), 4_325_000_000);
+  // 7,040M less 2,738M `TreasuryStockCommonShares` (10-K filed 2026-02-20).
+  assert.equal(readSupplementary(ko, 'common-shares-outstanding', 'FY2025'), 4_302_000_000);
+  assert.deepEqual(findSupplementaryRow(ko, 'common-shares-outstanding').concepts, [
+    'us-gaap:CommonStockSharesIssued',
+    'us-gaap:TreasuryStockCommonShares',
+    'us-gaap:TreasuryStockShares',
+  ]);
+  assert.equal(readSupplementary(ko, 'dividends-per-share-declared', 'FY2025'), 2.04);
+  assert.deepEqual(findSupplementaryRow(ko, 'dividends-per-share-declared').concepts, [
+    'us-gaap:CommonStockDividendsPerShareCashPaid',
+  ]);
+});
+
+test('NVDA: counts filed before the 2024 10-for-1 split are put on the current basis', () => {
+  const nvda = normalizeFixture('nvda');
+  // The 2021-01-31 count was last filed as 2,479,000,000 (10-K filed 2022-03-18).
+  assert.equal(readSupplementary(nvda, 'common-shares-outstanding', 'FY2021'), 24_790_000_000);
+  assert.equal(readSupplementary(nvda, 'common-shares-outstanding', 'FY2026'), 24_304_000_000);
+  // NVDA's 10-Qs tag no balance-sheet count: only the year-end quarter has one.
+  assert.equal(readSupplementary(nvda, 'common-shares-outstanding', '2027-Q2'), null);
+  assert.equal(readSupplementary(nvda, 'common-shares-outstanding', '2026-Q4'), 24_304_000_000);
+  // Per-share dividends from before the split, adjusted the same way (FY2021: 0.16 / 10).
+  assert.equal(readSupplementary(nvda, 'dividends-per-share-declared', 'FY2021'), 0.016);
+  assert.equal(readSupplementary(nvda, 'dividends-per-share-declared', '2027-Q2'), 0.25);
+});
+
+test('NVDA: short-term investments read the debt securities its FY2026 filings tag', () => {
+  // Expected difference of revision 2: NVDA's balance-sheet "Marketable securities" line is a
+  // company extension from FY2026 on, so cash and short-term investments was cash alone (FY2026
+  // 10,605M). The committed fixtures do not change (golden above).
+  const nvda = normalizeFixture('nvda');
+  assert.equal(readAnnual(nvda, 'cash-and-short-term-investments', 'FY2025'), 43_210_000_000);
+  assert.equal(readAnnual(nvda, 'cash-and-short-term-investments', 'FY2026'), 49_670_000_000);
+  assert.equal(
+    readQuarter(nvda, 'cash-and-short-term-investments', '2027-Q2').value,
+    56_586_000_000,
+  );
+  assert.deepEqual(findRow(nvda, 'cash-and-short-term-investments').concepts, [
+    'us-gaap:CashAndCashEquivalentsAtCarryingValue',
+    'us-gaap:MarketableSecuritiesCurrent',
+    'us-gaap:DebtSecuritiesCurrent',
+  ]);
+  // TradingView adds the marketable equity securities too (FY2026 62,556M, 2027-Q2 99,369M):
+  // they have no current-only us-gaap concept, so the row stays below TradingView's.
+
+  // Every row the new source moves: the debt securities leave the other-current-assets residual.
+  const body = loadFixture('nvda');
+  delete body.facts['us-gaap'].DebtSecuritiesCurrent;
+  const before = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(before);
+  assert.deepEqual(before.periods, nvda.periods);
+  const changed = (['income', 'balance', 'cash-flow'] as const).flatMap((kind) =>
+    nvda.statements[kind]
+      .filter(
+        (row, index) => JSON.stringify(row) !== JSON.stringify(before.statements[kind][index]),
+      )
+      .map((row) => row.id),
+  );
+  assert.deepEqual(changed, [
+    'cash-and-short-term-investments',
+    'other-current-assets',
+    'net-debt',
+  ]);
+  assert.equal(readAnnual(before, 'cash-and-short-term-investments', 'FY2026'), 10_605_000_000);
+});
+
+test('KO: intangible assets read the trademarks it tags as its indefinite-lived intangibles', () => {
+  // Expected difference of revision 2: KO tags no intangibles total, and its balance-sheet
+  // "Trademarks" line is `IndefiniteLivedTrademarks`, so the row was the finite-lived part alone,
+  // empty from FY2024. TradingView's 2025 tangible book subtracts the 12,531M. Recaptured
+  // 2026-10-10 with the concept; no golden fixture tags it.
+  const ko = normalizeFixture('ko');
+  // 10-K filed 2026-02-20 (no finite-lived figure), and the 10-Q filed 2026-04-30.
+  assert.equal(readAnnual(ko, 'intangible-assets', 'FY2025'), 12_531_000_000);
+  assert.equal(readQuarter(ko, 'intangible-assets', '2026-Q1').value, 12_463_000_000);
+  // 14,465M of trademarks plus 574M finite-lived (10-K filed 2022-02-22).
+  assert.equal(readAnnual(ko, 'intangible-assets', 'FY2021'), 15_039_000_000);
+  assert.deepEqual(findRow(ko, 'intangible-assets').concepts, [
+    'us-gaap:FiniteLivedIntangibleAssetsNet',
+    'us-gaap:IndefiniteLivedTrademarks',
+  ]);
+
+  // Every row the new source moves: the trademarks leave the other-non-current-assets residual.
+  const body = loadFixture('ko');
+  delete body.facts['us-gaap'].IndefiniteLivedTrademarks;
+  const before = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(before);
+  assert.deepEqual(before.periods, ko.periods);
+  assert.deepEqual(before.supplementaryRows, ko.supplementaryRows);
+  const changed = (['income', 'balance', 'cash-flow'] as const).flatMap((kind) =>
+    ko.statements[kind]
+      .filter(
+        (row, index) => JSON.stringify(row) !== JSON.stringify(before.statements[kind][index]),
+      )
+      .map((row) => row.id),
+  );
+  assert.deepEqual(changed, ['intangible-assets', 'other-non-current-assets']);
+  assert.equal(readAnnual(before, 'intangible-assets', 'FY2025'), null);
+});
+
+test('a filer tagging the indefinite-lived total and its trademarks counts them once', () => {
+  // Trademarks are a part of `IndefiniteLivedIntangibleAssetsExcludingGoodwill` in the taxonomy.
+  const body = loadFixture('jpm');
+  const totalOnly = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(totalOnly);
+  // JPM 2025: 1,300M finite-lived plus 1,300M indefinite-lived.
+  assert.equal(readAnnual(totalOnly, 'intangible-assets', 'FY2025'), 2_600_000_000);
+  const total = body.facts['us-gaap'].IndefiniteLivedIntangibleAssetsExcludingGoodwill;
+  body.facts['us-gaap'].IndefiniteLivedTrademarks = {
+    label: 'Indefinite-Lived Trademarks',
+    units: { USD: total.units.USD.map((fact) => ({ ...fact, val: fact.val / 2 })) },
+  };
+  const both = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(both);
+  assert.deepEqual(both.statements, totalOnly.statements);
+});
+
+test("a multi-class issuer's supplementary rows are all empty", () => {
+  const body = loadFixture('aapl-2020-2026');
+  const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer: true });
+  assert.ok(document);
+  assert.equal(document.contentRevision, 2);
+  for (const id of ['common-shares-outstanding', 'dividends-per-share-declared'] as const) {
+    assert.ok(isAllNull(findSupplementaryRow(document, id)), `${id} is empty`);
+    assert.deepEqual(findSupplementaryRow(document, id).concepts, []);
+  }
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import {
   FailedCard,
@@ -15,8 +15,12 @@ import {
   getFinancialsPanelElementId,
   getFinancialsTabElementId,
 } from '@/features/financials/components/financials-tabs';
+import { OverviewSkeleton } from '@/features/financials/components/overview-skeleton';
+import { OverviewTab } from '@/features/financials/components/overview-tab';
 import { StatementsSkeleton } from '@/features/financials/components/statements-skeleton';
 import { StatementsTab } from '@/features/financials/components/statements-tab';
+import { StatisticsSkeleton } from '@/features/financials/components/statistics-skeleton';
+import { StatisticsTab } from '@/features/financials/components/statistics-tab';
 import { useFinancialsDocument } from '@/features/financials/hooks/use-financials-document';
 import {
   DEFAULT_FINANCIALS_TAB,
@@ -47,6 +51,7 @@ function FinancialsViewComponent({
 }: FinancialsViewProps) {
   const idBase = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const isContentTabFocusPendingRef = useRef(false);
   const [selectedTab, setSelectedTab] = useState<FinancialsTabId | null>(null);
   // A fund's Profile loads nothing before Phase 6, and nothing loads before the kind is known;
   // hooks cannot be conditional, so both ask null.
@@ -64,7 +69,9 @@ function FinancialsViewComponent({
       : kind === 'profile'
         ? DEFAULT_PROFILE_TAB
         : DEFAULT_FINANCIALS_TAB;
-  const activeLabel = tabs.find((tab) => tab.id === activeTab)?.label ?? '';
+  const activeDefinition = tabs.find((tab) => tab.id === activeTab);
+  const activeLabel = activeDefinition?.label ?? '';
+  const isActiveBuilt = activeDefinition?.built ?? false;
 
   // A new symbol is a new page: start it at the top.
   useEffect(() => {
@@ -76,6 +83,23 @@ function FinancialsViewComponent({
     setSelectedTab(tab);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   };
+
+  // A tab opened from the content (a key-fact label, a section chevron) unmounts the button that
+  // opened it. Once the new tab renders, focus moves to its pill, or to the panel when the pill is
+  // hidden in the overflow menu.
+  const handleContentTabSelect = (tab: FinancialsTabId) => {
+    if (tab === activeTab) return;
+    isContentTabFocusPendingRef.current = true;
+    handleTabSelect(tab);
+  };
+
+  useEffect(() => {
+    if (!isContentTabFocusPendingRef.current) return;
+    isContentTabFocusPendingRef.current = false;
+    const pill = document.getElementById(getFinancialsTabElementId(idBase, activeTab));
+    pill?.focus();
+    if (document.activeElement !== pill) scrollRef.current?.focus({ preventScroll: true });
+  }, [activeTab, idBase]);
 
   return (
     <section className="fin-view" aria-label={kind === 'profile' ? 'Fund profile' : 'Financials'}>
@@ -95,17 +119,20 @@ function FinancialsViewComponent({
         id={getFinancialsPanelElementId(idBase)}
         role="tabpanel"
         aria-labelledby={getFinancialsTabElementId(idBase, activeTab)}
+        tabIndex={-1}
       >
         <FinancialsBody
           kind={kind}
           activeTab={activeTab}
           activeLabel={activeLabel}
+          isActiveBuilt={isActiveBuilt}
           state={state}
           displaySymbol={displaySymbol}
           isDepositaryReceipt={isDepositaryReceipt}
           onRetry={retry}
           onBack={onBack}
           onRequestSignIn={onRequestSignIn}
+          onTabSelect={handleContentTabSelect}
         />
       </div>
     </section>
@@ -119,49 +146,87 @@ interface FinancialsBodyProps {
   kind: MetricsEntry;
   activeTab: FinancialsTabId;
   activeLabel: string;
+  isActiveBuilt: boolean;
   state: FinancialsDocumentState;
   displaySymbol: string;
   isDepositaryReceipt: boolean;
   onRetry: () => void;
   onBack: () => void;
   onRequestSignIn: () => void;
+  onTabSelect: (tab: FinancialsTabId) => void;
 }
+
+/** The loading shape of a built tab. */
+const renderTabSkeleton = (tab: FinancialsTabId) => {
+  if (tab === 'overview') return <OverviewSkeleton />;
+  if (tab === 'statistics') return <StatisticsSkeleton />;
+  return <StatementsSkeleton />;
+};
 
 function FinancialsBody({
   kind,
   activeTab,
   activeLabel,
+  isActiveBuilt,
   state,
   displaySymbol,
   isDepositaryReceipt,
   onRetry,
   onBack,
   onRequestSignIn,
+  onTabSelect,
 }: FinancialsBodyProps) {
   if (kind === 'profile') return <TabUnavailable label={activeLabel} />;
   // A settled answer for the symbol, whatever the tab.
   if (state.status === 'unavailable') return <UnavailableFact />;
-  // Statements is the only tab Phase 2 builds.
-  if (activeTab !== 'statements') return <TabUnavailable label={activeLabel} />;
+  if (!isActiveBuilt) return <TabUnavailable label={activeLabel} />;
 
   switch (state.status) {
     case 'loading':
-      return <StatementsSkeleton />;
+      return renderTabSkeleton(activeTab);
     case 'preparing':
       return (
-        <PreparingStatements
+        <PreparingTab
           displaySymbol={displaySymbol}
           stillPreparing={state.stillPreparing}
           onRetry={onRetry}
+          skeleton={renderTabSkeleton(activeTab)}
         />
       );
     case 'ready':
+      // Overview and Statistics render what is stored and show their own loading per source.
+      if (activeTab === 'overview') {
+        return (
+          <OverviewTab
+            response={state.response}
+            isPolling={state.isPolling}
+            stillPreparing={state.stillPreparing}
+            isDepositaryReceipt={isDepositaryReceipt}
+            displaySymbol={displaySymbol}
+            onRetry={onRetry}
+            onTabSelect={onTabSelect}
+          />
+        );
+      }
+      if (activeTab === 'statistics') {
+        return (
+          <StatisticsTab
+            response={state.response}
+            isPolling={state.isPolling}
+            stillPreparing={state.stillPreparing}
+            isDepositaryReceipt={isDepositaryReceipt}
+            displaySymbol={displaySymbol}
+            onRetry={onRetry}
+          />
+        );
+      }
       if (state.pending) {
         return (
-          <PreparingStatements
+          <PreparingTab
             displaySymbol={displaySymbol}
             stillPreparing={state.stillPreparing}
             onRetry={onRetry}
+            skeleton={<StatementsSkeleton />}
           />
         );
       }
@@ -181,14 +246,16 @@ function FinancialsBody({
   }
 }
 
-interface PreparingStatementsProps {
+interface PreparingTabProps {
   displaySymbol: string;
   stillPreparing: boolean;
   onRetry: () => void;
+  /** The active tab's content-shaped skeleton. */
+  skeleton: ReactNode;
 }
 
-/** Preparing: the status line over the content-shaped skeleton. */
-function PreparingStatements({ displaySymbol, stillPreparing, onRetry }: PreparingStatementsProps) {
+/** Preparing: the status line over the active tab's content-shaped skeleton. */
+function PreparingTab({ displaySymbol, stillPreparing, onRetry, skeleton }: PreparingTabProps) {
   return (
     <>
       <div className="fin-status">
@@ -198,7 +265,7 @@ function PreparingStatements({ displaySymbol, stillPreparing, onRetry }: Prepari
           onRetry={onRetry}
         />
       </div>
-      <StatementsSkeleton />
+      {skeleton}
     </>
   );
 }

@@ -90,3 +90,64 @@ export const formatSignedPercent = (value: number | null | undefined): string =>
   if (digits === '0.00') return '0.00%';
   return `${value < 0 ? MINUS_SIGN : '+'}${digits}%`;
 };
+
+/** A ratio with TradingView's "x": two decimals with thousands separators ("16.77x", "−1.25x"). */
+export const formatMultiple = (value: number | null | undefined): string => {
+  if (!isFiniteNumber(value)) return NO_VALUE;
+  const digits = formatFixed(Math.abs(value), 2);
+  return `${value < 0 && digits !== '0.00' ? MINUS_SIGN : ''}${digits}x`;
+};
+
+export interface PercentFigureOptions {
+  /** Default 2 ("94.85%"); the Performance axis prints none ("−8%"). */
+  decimals?: number;
+}
+
+/**
+ * A share or a margin in percent, unsigned when positive: "94.85%", "−8.39%". A value that rounds
+ * to zero prints without a sign ("0.00%").
+ */
+export const formatPercentFigure = (
+  value: number | null | undefined,
+  options: PercentFigureOptions = {},
+): string => {
+  if (!isFiniteNumber(value)) return NO_VALUE;
+  const digits = formatFixed(Math.abs(value), options.decimals ?? 2);
+  const isZero = Number(digits.replaceAll(',', '')) === 0;
+  return `${value < 0 && !isZero ? MINUS_SIGN : ''}${digits}%`;
+};
+
+const MONTH_ABBREVIATIONS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+const formatDateParts = (year: number, monthIndex: number, day: number): string => {
+  const month = MONTH_ABBREVIATIONS[monthIndex];
+  return month && Number.isInteger(year) && Number.isInteger(day) && day >= 1 && day <= 31
+    ? `${month} ${day}, ${year}`
+    : NO_VALUE;
+};
+
+/** "Oct 9, 2026" from `2026-10-09`, read from the string so no time zone can move the day. */
+export const formatCalendarDate = (isoDate: string): string => {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  return formatDateParts(year, month - 1, day);
+};
+
+/** The UTC calendar date of an epoch-milliseconds instant: "Aug 13, 2026". */
+export const formatEpochDate = (epochMs: number): string => {
+  if (!Number.isFinite(epochMs)) return NO_VALUE;
+  const date = new Date(epochMs);
+  return formatDateParts(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+};

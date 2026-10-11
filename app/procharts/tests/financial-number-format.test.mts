@@ -5,7 +5,11 @@ import {
   MINUS_SIGN,
   NARROW_NO_BREAK_SPACE,
   NO_VALUE,
+  formatCalendarDate,
   formatCompactFigure,
+  formatEpochDate,
+  formatMultiple,
+  formatPercentFigure,
   formatPerShareFigure,
   formatSignedPercent,
 } from '../lib/financial-number-format.ts';
@@ -121,5 +125,51 @@ describe('formatSignedPercent', () => {
   test('prints the em dash for a missing value', () => {
     assert.equal(formatSignedPercent(null), NO_VALUE);
     assert.equal(formatSignedPercent(Number.NaN), NO_VALUE);
+  });
+});
+
+describe('formatMultiple', () => {
+  test('prints two decimals and an x, as the Overview ratios do', () => {
+    assert.equal(formatMultiple(16.7712), '16.77x');
+    assert.equal(formatMultiple(6.15), '6.15x');
+    assert.equal(formatMultiple(38.5909002327), '38.59x');
+    assert.equal(formatMultiple(3_130.4), '3,130.40x');
+    assert.equal(formatMultiple(-1.25), `${MINUS}1.25x`);
+    assert.equal(formatMultiple(-0.001), '0.00x');
+    assert.equal(formatMultiple(null), NO_VALUE);
+    assert.equal(formatMultiple(Number.NaN), NO_VALUE);
+  });
+});
+
+describe('formatPercentFigure', () => {
+  test('prints shares and margins unsigned when positive', () => {
+    assert.equal(formatPercentFigure(94.8522), '94.85%');
+    assert.equal(formatPercentFigure(5.1478), '5.15%');
+    assert.equal(formatPercentFigure(-8.3886), `${MINUS}8.39%`);
+    assert.equal(formatPercentFigure(0.32083), '0.32%');
+    assert.equal(formatPercentFigure(1_234.5), '1,234.50%');
+  });
+
+  test('takes a decimals option and prints a value that rounds to zero unsigned', () => {
+    assert.equal(formatPercentFigure(-8.39, { decimals: 0 }), `${MINUS}8%`);
+    assert.equal(formatPercentFigure(-0.004), '0.00%');
+    assert.equal(formatPercentFigure(-0.4, { decimals: 0 }), '0%');
+    assert.equal(formatPercentFigure(null), NO_VALUE);
+    assert.equal(formatPercentFigure(Number.POSITIVE_INFINITY), NO_VALUE);
+  });
+});
+
+describe('formatCalendarDate and formatEpochDate', () => {
+  test('read an ISO date from the string, with no time zone', () => {
+    assert.equal(formatCalendarDate('2026-10-09'), 'Oct 9, 2026');
+    assert.equal(formatCalendarDate('2026-01-31'), 'Jan 31, 2026');
+    assert.equal(formatCalendarDate('not a date'), NO_VALUE);
+  });
+
+  test('print an epoch instant as its UTC calendar date', () => {
+    assert.equal(formatEpochDate(Date.UTC(2026, 7, 13)), 'Aug 13, 2026');
+    // 23:30 UTC is already the next day east of UTC; the UTC date is what prints.
+    assert.equal(formatEpochDate(Date.UTC(2026, 7, 10, 23, 30)), 'Aug 10, 2026');
+    assert.equal(formatEpochDate(Number.NaN), NO_VALUE);
   });
 });
