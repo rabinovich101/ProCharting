@@ -5,7 +5,8 @@
  *
  * The two surfaces differ only in how a figure under 1,000 prints. The widget bar trims it
  * ("12.5", "0"); a statement cell keeps two decimals ("0.00", "990.00 K", "0.69"), because a
- * column of reported figures reads as one precision. Pure functions, no locale beyond en-US.
+ * column of reported figures reads as one precision. Head counts (employees, shareholders) drop
+ * trailing zeros ("166 K"). Pure functions, no locale beyond en-US.
  */
 
 /** U+202F, the gap between a figure and its magnitude suffix. */
@@ -71,6 +72,20 @@ export const formatCompactFigure = (
   // A statement figure that rounds to zero carries no sign: "−0.00" claims a direction the
   // printed digits cannot show.
   return small === '0.00' ? small : `${sign}${small}`;
+};
+
+/**
+ * A head count as TradingView prints employees and shareholders: a compact figure with its
+ * trailing zeros dropped ("166 K", "108.9 K", "22.43 K", "1 M", "58"). Money and share counts keep
+ * both decimals ("166.00 K").
+ */
+export const formatCompactCount = (value: number | null | undefined): string => {
+  const figure = formatCompactFigure(value);
+  const [digits, suffix] = figure.split(NARROW_NO_BREAK_SPACE);
+  // Only a scaled figure has a suffix, and its digits always end in two decimals ("100.00").
+  return suffix === undefined
+    ? figure
+    : `${digits.replace(/\.?0+$/, '')}${NARROW_NO_BREAK_SPACE}${suffix}`;
 };
 
 /** A per-share figure: two decimals with thousands separators ("0.69", "−4.50", "1,250.36"). */

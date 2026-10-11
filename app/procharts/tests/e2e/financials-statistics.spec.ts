@@ -6,8 +6,10 @@ import {
   installFinancialsMocks,
   openMetricsRow,
   readFinancialsFixture,
+  readGapBelowTableHead,
   readOldScannerFinancialsFixture,
   readPendingFinancialsFixture,
+  shiftTabOntoCoveredControl,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -290,6 +292,21 @@ test.describe('signed in', () => {
       .toBe(0);
   });
 
+  test('Shift+Tab onto a row under the pinned header row scrolls it clear', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:AAOI');
+    await expect(rowByLabel(page, 'CapEx per share')).toBeAttached();
+
+    // The two rows the header was seen covering, each reached from the row after it (WCAG 2.4.11).
+    for (const [label, nextLabel] of [
+      ['Enterprise value to EBITDA ratio', 'Return on assets %'],
+      ['Current ratio', 'Inventory turnover'],
+    ]) {
+      await shiftTabOntoCoveredControl(defineButton(page, label), defineButton(page, nextLabel));
+      expect(await readGapBelowTableHead(defineButton(page, label))).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   test("a multi-class issuer's weighted-share rows are TradingView's per-class figures", async ({
     page,
   }) => {
@@ -320,6 +337,8 @@ test.describe('signed in', () => {
     expect((await readRowTexts(page, 'Price to sales ratio')).at(-2)).toBe('6.29');
     // TradingView's own Current values stay.
     expect((await readRowTexts(page, 'Free float')).at(-1)).toMatch(/^4\.27\sB$/);
+    // A head count drops its trailing zero, as TradingView prints it: 65,900 is "65.9 K".
+    expect((await readRowTexts(page, 'Number of employees')).at(-1)).toMatch(/^65\.9\sK$/);
   });
 
   test('a company without SEC statements gets the TradingView table, unbadged, per ADR', async ({

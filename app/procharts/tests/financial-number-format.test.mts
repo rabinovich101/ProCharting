@@ -6,6 +6,7 @@ import {
   NARROW_NO_BREAK_SPACE,
   NO_VALUE,
   formatCalendarDate,
+  formatCompactCount,
   formatCompactFigure,
   formatEpochDate,
   formatMultiple,
@@ -96,6 +97,35 @@ describe('formatWbCompact after the lift', () => {
     for (const value of values) {
       assert.equal(formatWbCompact(value), legacyWbCompact(value), `value ${String(value)}`);
     }
+  });
+});
+
+// TradingView's symbol pages, 2026-10-11: AAPL Employees (FY) "166 K" and shareholders
+// "22.43 K"; INTC employees "121.1 K" … "85.1 K" and shareholders "87 K".
+describe('formatCompactCount', () => {
+  test("drops a scaled count's trailing zeros, as TradingView prints employees", () => {
+    assert.equal(formatCompactCount(166_000), `166${NNBSP}K`);
+    assert.equal(formatCompactCount(121_100), `121.1${NNBSP}K`);
+    assert.equal(formatCompactCount(87_000), `87${NNBSP}K`);
+    assert.equal(formatCompactCount(100_000), `100${NNBSP}K`);
+    assert.equal(formatCompactCount(1_000), `1${NNBSP}K`);
+    assert.equal(formatCompactCount(22_429), `22.43${NNBSP}K`);
+    assert.equal(formatCompactCount(4_691), `4.69${NNBSP}K`);
+    assert.equal(formatCompactCount(1_200_000_000), `1.2${NNBSP}B`);
+    // 999,999 rounds to "1000.00 K", which prints on the next scale.
+    assert.equal(formatCompactCount(999_999), `1${NNBSP}M`);
+  });
+
+  test('prints a count under 1,000 as it is and a missing one as the em dash', () => {
+    assert.equal(formatCompactCount(58), '58');
+    assert.equal(formatCompactCount(0), '0');
+    assert.equal(formatCompactCount(null), NO_VALUE);
+    assert.equal(formatCompactCount(Number.NaN), NO_VALUE);
+  });
+
+  test('leaves the shared compact figure, and so the widget bar, at two decimals', () => {
+    assert.equal(formatCompactFigure(166_000), `166.00${NNBSP}K`);
+    assert.equal(formatWbCompact(166_000), `166.00${NNBSP}K`);
   });
 });
 

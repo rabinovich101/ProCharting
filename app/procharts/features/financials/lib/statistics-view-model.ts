@@ -48,7 +48,7 @@ import type {
   StatisticsValueFormat,
   StatisticsViewModelInput,
 } from '@/features/financials/types';
-import { formatCompactFigure } from '@/lib/financial-number-format';
+import { formatCompactCount, formatCompactFigure } from '@/lib/financial-number-format';
 import type { FinancialsReady } from '@/types/financials';
 
 const GROUP_LABELS: Record<StatisticsGroupId, string> = {
@@ -74,8 +74,8 @@ const CURRENT_COLUMN: StatisticsColumn = {
 };
 
 const formatCell = (value: number | null, format: StatisticsValueFormat): string =>
-  format === 'integer'
-    ? formatCompactFigure(value)
+  format === 'count'
+    ? formatCompactCount(value)
     : formatCompactFigure(value, { fixedSmallFigures: true });
 
 const listAvailablePeriods = (inputs: StatisticsInputs): FinancialsPeriodMode[] => {

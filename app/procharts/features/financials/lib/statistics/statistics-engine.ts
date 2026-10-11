@@ -85,10 +85,13 @@ export const STATISTICS_ROW_SPECS: readonly StatisticsRowSpec[] = [
     tradingviewAvailability: 'current',
   }),
   defineRow('free-float', 'key-stats', 'Free float', TRADINGVIEW_CURRENT),
-  defineRow('number-of-employees', 'key-stats', 'Number of employees', TRADINGVIEW_CURRENT),
+  defineRow('number-of-employees', 'key-stats', 'Number of employees', {
+    ...TRADINGVIEW_CURRENT,
+    format: 'count',
+  }),
   defineRow('number-of-shareholders', 'key-stats', 'Number of shareholders', {
     ...TRADINGVIEW_CURRENT,
-    format: 'integer',
+    format: 'count',
   }),
   defineRow('price-to-earnings', 'valuation', 'Price to earnings ratio', {
     isPriceRow: true,

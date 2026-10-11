@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import type { Page, Route } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 
 /**
  * Market and account mocks for the Financials view (design/DESIGN.md § Financials view), in the
@@ -328,6 +328,37 @@ export const createFinancialsSequence = (
     const headers = { 'cache-control': 'private, no-store' };
     return fulfilJson(route, step.body, headers, step.status ?? 200);
   };
+};
+
+/** How far a control's top lies below its table's pinned header row; negative under it. */
+export const readGapBelowTableHead = (control: Locator) =>
+  control.evaluate((element) => {
+    const head = element.closest('.fin-table-block')!.querySelector('.fin-table-head')!;
+    return element.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
+  });
+
+/**
+ * Shift+Tab onto a row control the pinned header row covers, as when tabbing back up a scrolled
+ * table (WCAG 2.4.11, Focus Not Obscured). The scroller puts `target` wholly under the stuck
+ * header, `next` (the control after it) takes focus without scrolling, and the real key moves
+ * focus, so the browser's own focus scrolling decides where `target` lands.
+ */
+export const shiftTabOntoCoveredControl = async (target: Locator, next: Locator) => {
+  const placement = await target.evaluate((element) => {
+    const scroller = element.closest('.fin-scroll')!;
+    scroller.scrollTop +=
+      element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const head = element.closest('.fin-table-block')!.querySelector('.fin-table-head')!;
+    return {
+      headTop: head.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+      isCovered: element.getBoundingClientRect().bottom <= head.getBoundingClientRect().bottom,
+    };
+  });
+  // The header is stuck to the top of the scroller and hides all of `target`.
+  expect(placement).toEqual({ headTop: 0, isCovered: true });
+  await next.evaluate((element: HTMLElement) => element.focus({ preventScroll: true }));
+  await target.page().keyboard.press('Shift+Tab');
+  await expect(target).toBeFocused();
 };
 
 /** Opens the details header's Metrics menu and picks a row (Financials or Profile). */

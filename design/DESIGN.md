@@ -3675,6 +3675,9 @@ fill: track < hover < thumb.
 - Figures are Rubik with `tabular-nums` **on the value only**, never on a label. Rubik's `tnum` set
   widens parentheses ("Dividend yield (indicated)"). Rule 5 binds numbers that tick; reported
   financials never tick, and `symbol-details` beside the view already uses Rubik figures.
+- Compact figures keep two decimals (`166.00 K`, `2.13 B`), except head counts. Number of
+  employees and Number of shareholders drop trailing zeros, as TradingView prints them: `166 K`,
+  `108.9 K`, `4.69 K`, `58`.
 - The recipes state TradingView's leadings in px (17, 18, 22, 24, 28). These are pixel-matched
   rows and tooltips. This is the one sanctioned exception to "leading is a token", scoped to the
   `financials` module.
@@ -3713,7 +3716,9 @@ fill: track < hover < thumb.
 
 **Statement table**
 
-- Header: sticky, 48px plus two rules.
+- Header: sticky, 48px plus two rules. A row control that takes keyboard focus under it, as when
+  Shift+Tab goes back up a scrolled table, scrolls clear of the header with its focus ring
+  (WCAG 2.4.11). The header's own period links never scroll the table.
 - Period cell: an 18px document glyph, the year, then the period-end date under it. The period
   name links to that period's SEC filing when the table's source is SEC. When the source is
   TradingView it is static, with no glyph, and the date line is the month-anchored period end, as
