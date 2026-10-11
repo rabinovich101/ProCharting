@@ -4048,6 +4048,100 @@ the glyph. Closes the Phase 3 open item "Statements' TradingView tables still sh
     (39.90 B) and CapEx (−48.63 B); the app prints "—" there, since the view model reads a TTM
     scalar only for revenue, gross profit and net income (`TRADINGVIEW_HEADLINE_ROWS`, asserted in
     the unit test since Phase 2). The specimen or the scalar list should be aligned.
+
+# Financials: guard notes and the price date (2026-10-11)
+
+Phase 3 (#616) left three silent states on the ratio tabs (its Review → Open): the SEC-lag guard
+blanked every SEC-derived Current cell, the split-window guard blanked price, share and per-share
+cells and drew Overview's Valuation ratios and Dividend history empty, and the Current column's
+settled close carried a date nobody saw. Design first: the drawing decides each state, then the view
+models and components follow it.
+
+Decisions taken in the drawing:
+- SEC lag (KO): Current is computed again, from the latest SEC quarter at the settled close, under a
+  note row "Current uses Q1 '26, the latest quarter in SEC filings." Current is defined as the latest
+  SEC quarter at the settled close; the label names which quarter that is, so nothing is mixed
+  silently. The user's example copy already named KO's quarter.
+- Split window (MNST): the blanking stays. Restating SEC by the detected factor would be our number,
+  not a filing's. A note row names the factor and the latest SEC quarter; Valuation ratios and
+  Dividend history take the card-unavailable line with the same facts.
+- Price date: a date line under Current ("Oct 9, 2026") and a "Price as of" meta in the Key facts
+  head. A TradingView capture close has no date, so the meta is absent then.
+
+## Checklist
+
+- [x] Gallery: note rows (lag, split, both), the Current date line on every Statistics specimen and
+  the skeleton, the Key facts meta, the two split card lines; both themes; DESIGN.md states and
+  deviations.
+- [x] Engine: the SEC-lag guard stops blanking; a split-factor formatter tested on every factor.
+- [x] View models: Statistics guard notes and the Current date; Key facts price date; the
+  `split-window` card reason for Valuation ratios and Dividend history.
+- [x] Components: note rows, the Current date with its spoken prefix, the Key facts meta, the
+  skeleton's Current date block.
+- [x] Unit tests on the KO and MNST fixtures; e2e in financials-statistics.spec.ts and
+  financials-overview.spec.ts.
+- [x] Playwright app-vs-gallery parity in both themes; Selenium cross-check.
+- [x] Docs: financials.md, the verify-procharting feature map, the ARCHITECTURE.md index row.
+- [x] Commit, push, PR (#620). The merge is the user's.
+
+## Review
+
+- **Built.**
+  - `lib/statistics/guard-notes.ts`: the latest SEC period Current is computed from, the split
+    factor as a ratio ("3-for-2", "2-for-1", "1-for-10"), and the note and card copies.
+  - Engine: `applyGuards` no longer blanks on the SEC lag; the split window and the currency still
+    blank.
+  - Statistics view model: `guardNotes` (split first, then lag) and Current's `dateLabel` from the
+    settled close (`formatCalendarDate`); `null` without a price.
+  - Overview: `KeyFactsModel.priceDateLabel` and the head meta (`OverviewSectionHead` takes `meta`);
+    `split-window` cards for Valuation ratios and Dividend history.
+  - Components and CSS: note rows render the ADR note or the guard notes and wrap in the frozen
+    column (`white-space: normal`); Current's date carries an `sr-only` "Price as of"; the
+    skeleton's Current cell gains a 64 × 10 date block; `.fin-section-head.has-meta`.
+- **Decisions.**
+  - SEC lag: a labelled value, not a blank. Current already means the latest SEC quarter at the
+    settled close; the note names that quarter, so nothing is mixed silently. KO Current P/S 7.71
+    (Q1 '26 at 88.05), P/E 27.72; statement-only rows equal the Q1 '26 column.
+  - Split window: the blanks stay. Restating SEC by the detected factor would be our number; the
+    detection only proves the move is not issuance, not that the factor is exact.
+  - Split note copy: "Share-based figures" (291px) rather than "Price, share and per-share figures"
+    (373px, three lines in the 338px column). Every blanked row has a share basis.
+  - Key facts meta at the head's right edge, 5px down: baseline on the title's within 0.1px and the
+    head stays 24px (measured; a baseline-aligned flex head grew to 24.58 and moved the grid).
+  - A TradingView capture close has no date, so the Key facts meta is absent then (no invented
+    date). The Overview skeleton draws no block for it, as for card metas.
+  - The seam keeps its shade on note rows (the ADR row is unchanged).
+- **Parity** (Playwright, 1917 × 1038, both themes; tables in the session scratchpad):
+  - Statistics, KO and MNST Quarterly against the guard specimens: note cell, note text, Key stats
+    caption, first row, Current header, name and date: every rect within 0.5px and identical
+    computed styles (the only difference is next/font's lowercase `rubik` family name; widths
+    match, so the face does). The MNST note wraps at the same word in both.
+  - Overview: Key facts title, meta and value identical; the split card's head and line identical
+    in position and style (the gallery card is narrower only because `.fo-state` shrinks to its
+    text).
+  - Skeleton: Current's date block shares the name's right edge and sits 17.5 below it, as drawn
+    (gallery 17.56).
+  - Selenium on the gallery's guard section, both themes: the same wraps and layout as Chromium
+    under Playwright. Selenium on self-contained snapshots of the app (KO and MNST Statistics,
+    AAOI Overview, both themes): 0.012-0.056% of the view's pixels differ from Playwright's
+    screenshot, all antialiasing.
+- **Tests.**
+  - Unit: `test:financials-view` 202/202 (8 new: KO and MNST notes and values, both guards, a
+    yearly filer, every split factor, the period reader, the split cards, the Key facts date), and
+    `test:financials-route` 25/25, `test:design-token-parity`. `tsc` clean.
+  - E2E (one spec at a time; port 3100 was shared with another worktree's runs, so each waited
+    for it): `financials-statistics` 12/12, `financials-overview` 15/15, `financials` 14/14.
+    Current's header has the exact accessible name "Current Price as of Oct 8, 2026" (Chromium
+    puts the space between the blockified name and date).
+  - verify-procharting proof (a throwaway spec, deleted): Metrics → Financials on KO and MNST, the
+    Key facts meta, the Statistics tab's notes, Current header and P/S, back to Overview's
+    Valuation ratios. CDP: 0 runtime exceptions, 0 console errors, `/api/financials` 200 for both;
+    the only failures are `/api/indicators` and `/api/telemetry` 503s (no backend in e2e) and the
+    default BTCUSDT load aborted by the deep link.
+- **Open.**
+  - A non-USD SEC filer's price rows still show "—" with no note.
+  - MNST pays no dividend, so the Dividend history split line is covered by the unit test (AAOI
+    with a declared dividend) and the gallery, not by a real fixture.
 # CI: build worker for the image build (2026-10-11)
 
 app-image on PR #617 (run 38115022815, job 114400080267) ended in a bare `exit code 255` 26 s into

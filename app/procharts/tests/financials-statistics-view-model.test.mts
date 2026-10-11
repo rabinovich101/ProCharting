@@ -91,9 +91,11 @@ test('SEC Annual: 37 rows in six groups, gallery labels verbatim, columns then C
   });
   assert.deepEqual(table.columns.slice(-2), [
     { id: 'FY2025', kind: 'period', label: '2025', dateLabel: 'Dec 2025' },
-    { id: 'current', kind: 'current', label: 'Current', dateLabel: null },
+    // Current is priced at the settled close and dated by it.
+    { id: 'current', kind: 'current', label: 'Current', dateLabel: 'Oct 8, 2026' },
   ]);
   assert.equal(table.unitNote, null);
+  assert.deepEqual(table.guardNotes, []);
   assert.deepEqual(table.price, { source: 'lake-settled', close: 105.9, date: '2026-10-08' });
 });
 
@@ -237,6 +239,8 @@ test('readiness: the skeleton while any source loads, then the table without the
   const noPrices = buildTable(pendingPrices, 'annual', { isPolling: false });
   assert.ok(texts(findRow(noPrices, 'price-to-sales')).every((text) => text === '—'));
   assert.equal(noPrices.price, null);
+  // No price, no date under Current.
+  assert.equal(noPrices.columns.at(-1)?.dateLabel, null);
   assert.notEqual(findRow(noPrices, 'revenue-per-share').cells.at(-2)?.value, null);
 });
 
@@ -297,17 +301,19 @@ test('a TradingView table for a company without SEC statements (TSM, a 20-F ADR)
       ],
     ],
   );
-  // Static period names over TradingView's month-anchored period ends; Current has no date line.
+  // Static period names over TradingView's month-anchored period ends; Current over its price date.
   assert.equal(table.columns.at(-2)?.label, '2025');
   assert.equal(table.columns.at(-2)?.dateLabel, 'Dec 2025');
-  assert.equal(table.columns.at(-1)?.dateLabel, null);
+  assert.equal(table.columns.at(-1)?.dateLabel, 'Oct 9, 2026');
+  // One source, so neither guard applies.
+  assert.deepEqual(table.guardNotes, []);
   const quarterly = buildTable(tsm, 'quarterly');
   assert.deepEqual(
     quarterly.columns.slice(-3).map(({ label, dateLabel }) => [label, dateLabel]),
     [
       ["Q1 '26", 'Mar 2026'],
       ["Q2 '26", 'Jun 2026'],
-      ['Current', null],
+      ['Current', 'Oct 9, 2026'],
     ],
   );
   // Current-only rows: history —, a Current value from TradingView's scalars.
@@ -354,4 +360,60 @@ test('no SEC statements and no TradingView history: unavailable', () => {
       { kind: 'unavailable', reason: 'no-statements' },
     );
   }
+});
+
+test("KO, SEC a quarter behind: Current keeps Q1 '26 at the settled close, and a note says so", () => {
+  const ko = loadReadyFixture('ko');
+  const annual = buildTable(ko);
+  const lagNote = "Current uses Q1 '26, the latest quarter in SEC filings.";
+  assert.deepEqual(annual.guardNotes, [lagNote]);
+  assert.equal(annual.columns.at(-1)?.dateLabel, 'Oct 9, 2026');
+  // Price rows at 88.05 on Q1 '26's TTM; statement-only rows equal the Q1 '26 column.
+  assert.equal(texts(findRow(annual, 'price-to-sales')).at(-1), '7.71');
+  assert.equal(texts(findRow(annual, 'price-to-earnings')).at(-1), '27.72');
+  assert.equal(texts(findRow(annual, 'total-common-shares-outstanding')).at(-1), '4.30 B');
+  assert.equal(texts(findRow(annual, 'free-float')).at(-1), '4.27 B');
+  const quarterly = buildTable(ko, 'quarterly');
+  assert.deepEqual(quarterly.guardNotes, [lagNote]);
+  assert.equal(quarterly.columns.at(-2)?.label, "Q1 '26");
+  assert.deepEqual(texts(findRow(quarterly, 'return-on-assets')).slice(-2), ['13.31', '13.31']);
+  assert.deepEqual(texts(findRow(quarterly, 'price-to-sales')).slice(-2), ['6.72', '7.71']);
+});
+
+test('MNST, split after its last 10-Q: share-based cells stay —, and a note names the split', () => {
+  const mnst = loadReadyFixture('mnst');
+  const splitNote =
+    "SEC filings through Q2 '26 predate a 2-for-1 split. Share-based figures show — until the next filing.";
+  for (const period of ['annual', 'quarterly'] as const) {
+    const table = buildTable(mnst, period);
+    assert.deepEqual(table.guardNotes, [splitNote], period);
+    assert.ok(
+      texts(findRow(table, 'price-to-sales')).every((text) => text === '—'),
+      period,
+    );
+    assert.notEqual(findRow(table, 'return-on-assets').cells.at(-1)?.value, null, period);
+  }
+});
+
+test('both guards: the split note first, then the lag note; neither without TradingView', () => {
+  const both = structuredClone(loadReadyFixture('mnst'));
+  assert.ok(both.tradingview);
+  // TradingView a quarter ahead of SEC's 2026-06-30.
+  both.tradingview.scalars.fiscal_period_end_fq = Date.UTC(2026, 8, 30);
+  assert.deepEqual(buildTable(both).guardNotes, [
+    "SEC filings through Q2 '26 predate a 2-for-1 split. Share-based figures show — until the next filing.",
+    "Current uses Q2 '26, the latest quarter in SEC filings.",
+  ]);
+  assert.deepEqual(buildTable(withSections(both, { tradingview: 'failed' })).guardNotes, []);
+});
+
+test('a filer with no quarters names its latest fiscal year', () => {
+  const yearly = structuredClone(loadReadyFixture('ko'));
+  assert.ok(yearly.statements && yearly.tradingview);
+  yearly.statements.periods.quarterly = [];
+  // TradingView's latest quarter more than 45 days after SEC's FY2025 end.
+  yearly.tradingview.scalars.fiscal_period_end_fq = Date.UTC(2026, 5, 30);
+  assert.deepEqual(buildTable(yearly).guardNotes, [
+    'Current uses 2025, the latest fiscal year in SEC filings.',
+  ]);
 });

@@ -30,6 +30,15 @@ export const listKeyFactSlots = (facts: readonly KeyFact[]): KeyFactSlot[] => {
   return slots;
 };
 
+/** "Price as of Oct 9, 2026": the settled close every price-dependent Overview figure uses. */
+export function KeyFactsPriceMeta({ dateLabel }: { dateLabel: string }) {
+  return (
+    <span className="fin-meta">
+      Price as of <span className="value">{dateLabel}</span>
+    </span>
+  );
+}
+
 function NotYetValue() {
   return (
     <div className="fin-fact-value">

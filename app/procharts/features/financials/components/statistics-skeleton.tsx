@@ -16,6 +16,8 @@ const TICK_COUNT = 5;
 const LEGEND_WIDTHS = [135, 139] as const;
 /** Eleven fiscal years, then Current. */
 const PERIOD_COUNT = 11;
+/** Current's price date ("Oct 9, 2026") under its name. */
+const CURRENT_DATE_WIDTH = 64;
 /** Value bar widths, one cycle; a row starts at `(group + 5 × row) mod 12`, as the specimen does. */
 const VALUE_WIDTHS = [36, 52, 44, 56, 40, 48, 52, 44, 52, 40, 56, 48] as const;
 const GROUPS = [
@@ -79,6 +81,7 @@ export function StatisticsSkeleton() {
             ))}
             <div className="fin-stat-skel-cell">
               <Skeleton variant="text" width={50} height={12} />
+              <Skeleton variant="text" width={CURRENT_DATE_WIDTH} height={10} />
             </div>
           </div>
         </div>

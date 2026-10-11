@@ -300,7 +300,7 @@ test('a multi-class issuer: Valuation ratios and Dividend history say per class'
   assert.equal(buildPerformanceCard(brk, context).status, 'ready');
 });
 
-test('a split since the latest filing draws Valuation ratios and Dividend history empty', () => {
+test('a split since the latest filing: Valuation ratios and Dividend history say so', () => {
   const split = structuredClone(aaoi);
   assert.ok(split.tradingview && split.statements);
   // A declared dividend, so the history card draws rather than reading "not tagged".
@@ -318,15 +318,19 @@ test('a split since the latest filing draws Valuation ratios and Dividend histor
   eps[latest] = (eps[latest] ?? 0) / 2;
   const context = contextFor(split);
   assert.deepEqual(context.statistics?.guards.splitWindow, { factor: 2 });
-  const ratios = readyModel(buildValuationRatiosCard(split, context));
-  assert.ok(
-    [
-      ...(ratios.annual?.series[0].values ?? []),
-      ...(ratios.quarterly?.series[0].values ?? []),
-    ].every((value) => value === null),
-  );
-  const history = readyModel(buildDividendHistoryCard(split, context));
-  assert.ok(history.series.every((series) => series.values.every((value) => value === null)));
+  // The card-unavailable line in place of an empty chart (financials-overview.html, split-window).
+  assert.deepEqual(buildValuationRatiosCard(split, context), {
+    status: 'unavailable',
+    reason: 'split-window',
+    message:
+      "SEC filings through Q2 '26 predate a 2-for-1 split. Ratios return with the next filing.",
+  });
+  assert.deepEqual(buildDividendHistoryCard(split, context), {
+    status: 'unavailable',
+    reason: 'split-window',
+    message:
+      "SEC filings through Q2 '26 predate a 2-for-1 split. Dividend history returns with the next filing.",
+  });
 });
 
 test('TSM (no SEC statements): the statement cards read TradingView history, one source each', () => {
@@ -467,4 +471,30 @@ test('buildOverviewModel: AAOI cards, the non-payer quiet card, section lines', 
     assert.equal(dividends.summary.status, 'ready');
     assert.equal(dividends.history.status, 'ready');
   }
+});
+
+test('MNST (2-for-1 after its Q2 10-Q, no dividend): Valuation ratios says so beside Summary', () => {
+  const mnst = loadReadyFixture('mnst');
+  const model = buildOverviewModel({
+    response: mnst,
+    isPolling: false,
+    isDepositaryReceipt: false,
+    displaySymbol: 'MNST',
+    nowMs: FIXTURE_NOW_MS,
+  });
+  assert.deepEqual(model.valuationRatios, {
+    status: 'unavailable',
+    reason: 'split-window',
+    message:
+      "SEC filings through Q2 '26 predate a 2-for-1 split. Ratios return with the next filing.",
+  });
+  // Summary, the TradingView card beside it, renders: no section line takes the split copy.
+  assert.equal(model.valuationSummary.status, 'ready');
+  assert.equal(
+    buildSectionUnavailableMessage('valuation', [model.valuationSummary, model.valuationRatios]),
+    null,
+  );
+  // Performance reads no share count and keeps its chart; MNST pays no dividend.
+  assert.equal(model.performance.status, 'ready');
+  assert.equal(model.dividends.status === 'ready' && model.dividends.model.kind, 'non-payer');
 });
