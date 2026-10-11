@@ -79,6 +79,16 @@ for the Metrics gating.
   (no TTM column).
 - **States:** a 202 followed by ready shows "Preparing financial data for AAOI" and then the
   table. A 503 shows an alert with Retry.
+- **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as
+  TradingView does.
+  - Statements → Balance sheet: click `Show Total assets breakdown`, then `Show Total current
+    assets breakdown`. "Cash and short term investments" reads 62.56 B for 2026 and 99.37 B for
+    Q2 '27.
+  - Statistics: "Cash per share" reads 2.55 for 2026 and 4.09 for Current.
+  - Overview: the Debt level and coverage chart's `img` name lists "Cash & equivalents 62.56 B USD"
+    for 2026.
+  - Quarterly book-value rows stay "—" outside Q4: NVDA's 10-Qs have no share count in
+    companyfacts.
 - **Proof:** the spec's assertions plus a screenshot of the view in both themes.
 
 ## App ↔ gallery parity

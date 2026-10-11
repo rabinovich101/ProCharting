@@ -210,6 +210,17 @@ test('Debt level and coverage: Debt, Free cash flow and Cash & equivalents for a
   );
 });
 
+test('NVDA Cash & equivalents bars include its marketable equity securities (revision 3)', () => {
+  // TradingView's `cash_n_short_term_invest_fy` 62,556M and `_fq` 99,369M (captured 2026-10-11).
+  const nvda = loadReadyFixture('nvda');
+  const card = readyModel(buildDebtCoverageCard(nvda, contextFor(nvda)));
+  assert.equal(seriesValues(card.annual, 'cash').at(-1), 62_556_000_000);
+  assert.deepEqual(
+    seriesValues(card.quarterly, 'cash').slice(-3),
+    [62_556_000_000, 80_572_000_000, 99_369_000_000],
+  );
+});
+
 test('AAPL Dividend history FY2025: 1.02 over the 2025-09-26 close 255.46 = 0.3993%', () => {
   const aapl = loadReadyFixture('aapl');
   const card = readyModel(buildDividendHistoryCard(aapl, contextFor(aapl)));
