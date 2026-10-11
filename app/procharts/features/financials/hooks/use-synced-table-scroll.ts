@@ -12,6 +12,8 @@ import {
 /** The overlay thumb keeps 2px off each end of its track. */
 const THUMB_INSET = 2;
 const MIN_THUMB_WIDTH = 24;
+/** The outset ring of a focused period link (`.fin-period a.name:focus-visible` in globals.css). */
+const FOCUS_RING_WIDTH = 2;
 
 export interface SyncedTableScroll {
   /** The table block: carries the seam class (`is-scrolled`). */
@@ -98,9 +100,10 @@ export function useSyncedTableScroll(resetKey: string): SyncedTableScroll {
   }, [resetKey, handleScrollChromeSync]);
 
   useEffect(() => {
+    const block = blockRef.current;
     const body = bodyRef.current;
     const head = headRef.current;
-    if (!body || !head) return;
+    if (!block || !body || !head) return;
     const observer = new ResizeObserver(handleScrollChromeSync);
     observer.observe(body);
     if (body.firstElementChild) observer.observe(body.firstElementChild);
@@ -108,10 +111,31 @@ export function useSyncedTableScroll(resetKey: string): SyncedTableScroll {
     const handleHeadWheel = (event: WheelEvent) => {
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) body.scrollLeft += event.deltaX;
     };
+    // A period-cell control that takes keyboard focus under the frozen label cell (Shift+Tab back
+    // along the header's filing links) scrolls clear of it, ring included (WCAG 2.4.11). Chromium
+    // scrolls a focused element sideways only when none of it is inside the scrollport, and the
+    // label cell covers the scrollport's first 370px; scroll-margin and scroll-padding cannot
+    // change that. A pointer focus stays put: moving the link before the release loses the click.
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.matches(':focus-visible')) return;
+      const lead = target.closest('tr')?.querySelector('.lead');
+      const scroller = target.closest('.fin-table-head, .fin-table-body');
+      if (!lead || !scroller || lead.contains(target)) return;
+      const overlap =
+        lead.getBoundingClientRect().right + FOCUS_RING_WIDTH - target.getBoundingClientRect().left;
+      if (overlap <= 0) return;
+      // From the target's own container: Chromium's focus scroll, run before this event, may have
+      // just moved the header, which the body follows only on the header's next scroll event.
+      body.scrollLeft = scroller.scrollLeft - Math.ceil(overlap);
+      handleScrollChromeSync();
+    };
     head.addEventListener('wheel', handleHeadWheel, { passive: true });
+    block.addEventListener('focusin', handleFocusIn);
     return () => {
       observer.disconnect();
       head.removeEventListener('wheel', handleHeadWheel);
+      block.removeEventListener('focusin', handleFocusIn);
     };
   }, [handleScrollChromeSync]);
 

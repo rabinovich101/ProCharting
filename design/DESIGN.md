@@ -3725,7 +3725,9 @@ fill: track < hover < thumb.
 
 - Header: sticky, 48px plus two rules. A row control that takes keyboard focus under it, as when
   Shift+Tab goes back up a scrolled table, scrolls clear of the header with its focus ring
-  (WCAG 2.4.11). The header's own period links never scroll the table.
+  (WCAG 2.4.11). The header's own period links never scroll the table vertically. A period link
+  that takes keyboard focus under the frozen label column scrolls the table sideways until the
+  link and its focus ring clear the column.
 - Period cell: an 18px document glyph, the year, then the period-end date under it. The period
   name links to that period's SEC filing when the table's source is SEC. When the source is
   TradingView it is static, with no glyph, and the date line is the month-anchored period end, as
