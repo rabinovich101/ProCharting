@@ -4235,3 +4235,81 @@ With the fix, every Shift+Tab step lands 2.34px clear of the cell at 1280, 1100 
   put 2025 at 913–975 in a header ending at 929. Nothing covers that edge, so it is out of scope
   here.
 - Firefox and WebKit were not run; the Playwright config is Chromium only.
+# CI: build worker for the image build (2026-10-11)
+
+app-image on PR #617 (run 38115022815, job 114400080267) ended in a bare `exit code 255` 26 s into
+`next build`'s type check. The VM 104 guest kernel logged a global OOM at 05:52:09 UTC that killed
+`docker-buildx`. At that moment `next build`'s main process held ~1721 MiB and its type-check worker
+~990 MiB, in a 3845 MiB guest without swap. nextra's webpack hook turns off Next's build worker, so
+the compile's memory stays in the main process through the type check. PR #540 had turned the worker
+on for the e2e build only.
+
+Branch `ci/app-image-build-worker`, rebased on `49f52e07`.
+
+## Checklist
+
+- [x] Confirm the gate in Next 15.4.5 (`build/index.js:792`: the worker runs when the option is set,
+  or when it is undefined and there is no `webpack` hook).
+- [x] Root `Dockerfile`: `RUN --network=none NEXT_WEBPACK_BUILD_WORKER=1 npm run build`, with a
+  comment on the OOM. `next.config.ts`: correct the comment that said production builds are unchanged.
+- [x] `ci.yml` app-image:
+  - `id: buildx` on setup-buildx;
+  - write the BuildKit container id to `$RUNNER_TEMP/buildkit.cid`;
+  - wrap `docker buildx build` in `memory-report.sh`. `set -euo pipefail` stays, and the script
+    exits with the build's status.
+- [x] `memory-report.sh`: collect processes from the container's cgroup subtree (BuildKit leaves the
+  container's own `cgroup.procs` empty).
+- [x] Prove output equivalence: two no-worker controls and one worker build.
+- [x] Docs:
+  - `docs/architecture/deploy-and-infra.md`;
+  - `infra/github-runner/README.md`: the build-worker paragraph, the "passes every time" claim, a
+    new "The app-image build" section, and "Reading `memory-report.sh`";
+  - the verify-procharting feature map (`github-actions.md` and the README row).
+  - `ARCHITECTURE.md` (an index) needs no change.
+- [ ] Commit, push, PR; read the PR's app-image log. The merge is the user's.
+
+## Review
+
+- **Change.** Only the compile process changes. `NEXT_WEBPACK_BUILD_WORKER` is set inline on one
+  `RUN`. It is not `NEXT_PUBLIC_` and never reaches the runtime stage. All consumers of the root
+  Dockerfile get the worker: ci.yml app-image, Deploy VM `build` (the production image, built on the
+  same runner), `publish-kubernetes-images.yml` and Compose.
+- **Equivalence was proven with native builds, not images.** Docker Desktop had 2.3 GB free on a
+  disk shared with the local Supabase stack. Each image build needs ~1.8 GB of `node_modules` layers
+  before the build output, and the reclaimable 22 GB belongs to the user.
+  - Setup: three macOS arm64 builds of the Dockerfile's build context (`git archive` of the copied
+    paths, `npm ci`, `.next` removed before each build, `PROCHARTS_SUPABASE_PROXY_TARGET` as in
+    app-image), followed by `create-release-contract.mjs`.
+  - Byte-identical in all three builds: `routes-manifest.json` and the release contract. The CI
+    contract check (`gitSha`, `supabaseProxyTarget`) passes on each.
+  - Against the first control, the second control and the worker build each differ in 98 of 2377
+    same-named files, 96 of them shared. With numbers and hex ids masked and order ignored, the
+    remaining differences are:
+    - BUILD_ID;
+    - the preview-mode keys;
+    - the server-action encryption key;
+    - for the worker build only, `"webpackBuildWorker":true` in `server.js` and
+      `required-server-files.json`.
+  - All 5 renamed chunks match by fingerprint in the worker build. In the second control, the admin
+    SQL page chunk also has a minifier rename (`a` against `i`).
+  - The worker-built standalone server booted. `/` and `/docs` returned 200. `/api/health` returned
+    503 `releaseContract: missing`, as it does for any build outside the image (production mode reads
+    only `/app/.procharts-release-contract.json`).
+  - The `test:release-contract` suite passes 7/7.
+- **Memory (lab RSS, 14 CPUs, 1 s samples; not VM 104's absolute numbers).**
+  - During the type check, the main process held 1958 / 1598 MiB without the worker and 187 MiB with
+    it.
+  - Main plus children during the type check: 2685 / 2611 MiB against 1407 MiB.
+  - Whole build: 3385 / 2803 MiB against 1918 MiB.
+  - Build time: 46 / 43 s against 42 s.
+- **memory-report.sh check (Docker Desktop lab).**
+  - Setup: a throwaway docker-container builder; a build step that holds 300 MiB (`dd bs=300M` into
+    a blocked pipe); the script run from a privileged `--pid=host --cgroupns=host` container.
+  - Result: container 343 MiB, `dd 300 MiB, buildkitd 60 MiB, ...`; OOM kills 0; exit 0.
+  - The BuildKit container's own `cgroup.procs` was empty. `buildkitd` was in `init/` and the build
+    steps under `buildkit/`, so the old non-recursive read would have listed no processes.
+  - The builder, sampler container and the two pulled images (moby/buildkit, alpine) were removed.
+    Docker Desktop is back to 78 images and 2.3 GB free.
+- **Not proven locally:** the image's runtime checks (uid 1000, contract mode 0444), the build under
+  `--network=none`, and the memory on VM 104. The PR's own app-image job runs all of them on the
+  worker-built image.
