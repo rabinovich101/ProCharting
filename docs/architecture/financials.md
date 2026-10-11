@@ -141,6 +141,9 @@ order, no clock), so the worker can compare hashes.
   - Rows follow TradingView's order and labels, with kebab-case ids and `parentId` children.
   - For each period, the first source with a value wins. A source is a concept, a formula over
     rows and concepts, or the largest of several concepts.
+  - Each concept takes its latest filing on its own. A formula marked `sameFiling` adds an
+    optional term only when its figure comes from the filing of the required terms' figures, so
+    two concepts that tag one amount in different filings are not summed.
   - Signs follow TradingView, so costs and outflows are negative.
   - A row the filer never tags stays all-null and is kept; the view hides it.
   - Short-term borrowings read `ShortTermBorrowings` before the sum of its components
@@ -152,9 +155,21 @@ order, no clock), so the worker can compare hashes.
   - Dividends paid also reads `PaymentsOfOrdinaryDividends` (GE, and DUK from FY2023).
   - Total assets falls back to `LiabilitiesAndStockholdersEquity` (LEN's latest 10-Q tags only
     that).
-  - Short-term investments also read `DebtSecuritiesCurrent` (NVDA from FY2026). NVDA's
-    balance-sheet line itself is a company-extension concept, so its cash and short-term
-    investments stay under TradingView's ([Known limits](#known-limits-of-the-ratio-tabs)).
+  - Short-term investments read, after the totals (`ShortTermInvestments`,
+    `MarketableSecuritiesCurrent` and the rest, which can include equity securities),
+    `DebtSecuritiesCurrent` plus `EquitySecuritiesFvNi` when both are in the same filing
+    (`sameFiling`). `EquitySecuritiesFvNi` is the current part in the taxonomy and holds no debt
+    securities, so the sum counts nothing twice.
+    - NVDA's FY2026 10-K tags its "Marketable securities" line in its own namespace. Its 10-Qs from
+      FY2027 Q1 show "Marketable debt securities" and "Marketable equity securities" with these two
+      concepts and restate 2026-01-25 the same way. Cash and short-term investments are 62,556M
+      (FY2026) and 99,369M (2027-Q2), as TradingView.
+    - Xencor (547.733M FY2025, 456.452M 2026-Q2) also matches TradingView. In SEC frames at
+      2022-12-31, 2024-12-31 and 2026-06-30, NVDA is the only filer stored in production that tags
+      `DebtSecuritiesCurrent`.
+    - The `sameFiling` case: Alset's 10-K filed 2023 tags 6,288,236 of debt securities at
+      2022-12-31, and its 10-K filed 2024 tags the same 6,288,236 as equity securities. The row
+      keeps the debt figure alone.
   - The indefinite-lived part of intangible assets reads
     `IndefiniteLivedIntangibleAssetsExcludingGoodwill`, else `IndefiniteLivedTrademarks` (KO from
     FY2024), through a hidden helper, so a filer that tags both is counted once. Tangible book
@@ -166,17 +181,30 @@ order, no clock), so the worker can compare hashes.
   - `common-shares-outstanding`: `CommonStockSharesOutstanding` at each period end, else issued
     minus treasury (`TreasuryStockCommonShares`, else `TreasuryStockShares`). Treasury is required:
     issued shares alone would give KO 7.04 B instead of 4.3 B. Q4 is the FY instant.
+    - No treasury tag does not prove issued equals outstanding. Of 2,689 filers in SEC frames at
+      2026-06-30 that tag issued and outstanding counts and no treasury concept, 71 report two
+      different counts (KLA 2,817M issued against 1,307M outstanding, VeriSign 355.9M against
+      90.4M).
+    - A filer whose 10-Qs show the count only in the equity statement has no quarterly value
+      ([Known limits](#known-limits-of-the-ratio-tabs)).
   - `dividends-per-share-declared`: `CommonStockDividendsPerShareDeclared`, else
     `CommonStockDividendsPerShareCashPaid`; reported periods only.
 
   They are built with the statement rows' slots and splits but kept out of the row list, so they
-  never vote in the fiscal calendar, split detection or Statements. A golden test pins `periods`,
-  `statements` and `sharesOutstanding` for every companyfacts fixture
-  (`sec-statements-golden.json`). Both rows are all null for a multi-class issuer.
-- **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (2) is stamped on each document. It marks
+  never vote in the fiscal calendar, split detection or Statements. Both rows are all null for a
+  multi-class issuer.
+- **Golden test** (`sec-statements-golden.json`). For every companyfacts fixture it pins two
+  hashes, as the revision 2 normalizer gave them: `periods`, `statements` and `sharesOutstanding`,
+  and `supplementaryRows`. Revision 3 lists its expected diffs: the fixtures that tag
+  `EquitySecuritiesFvNi` beside `DebtSecuritiesCurrent` (Alset, NVDA, Xencor) differ in cash and
+  short-term investments, other current assets and net debt. Without that concept they give the
+  revision 2 hash.
+- **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (3) is stamped on each document. It marks
   optional fields: an older document stays valid, and the worker downloads companyfacts once more at
   the next refresh of a ready document below it ([One pass](#worker)). A schema bump would have made
   every document read as missing and rotated the app cache.
+  - 2 added `supplementaryRows`.
+  - 3 adds no field. It rebuilds the stored documents for the short-term-investments change above.
 
 ### Known limits
 
@@ -195,6 +223,13 @@ assets, total debt and free cash flow, five years each):
   - LEN's senior notes until FY2024.
 
   Those rows are under-counted or `null`.
+- **Equity securities without a debt line.** `EquitySecuritiesFvNi` is read only beside
+  `DebtSecuritiesCurrent`. In SEC frames at 2026-06-30, 157 filers tag it with no short-term
+  investment concept the map reads. They are not audited against TradingView, so their equity
+  securities stay out of cash and short-term investments. The same holds when the two concepts come
+  from different filings (Alset 2022). A filer that tags one amount under both concepts in one
+  filing is counted twice. LGHL does this (11,104,047 at 2022-12-31), but it files 20-F and is never
+  read.
 - **Free cash flow without capex.** Free cash flow needs a capex concept, so it is `null` for a
   filer that tags none (JPM, VKTX and most pre-revenue biotechs). TradingView shows operating cash
   flow there.
@@ -608,6 +643,8 @@ price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials
   revision 1 until their next refresh. Meanwhile the six period-end-share rows show "—" and Dividend
   history shows "Dividend history isn't available for this company yet." Older documents rebuild on
   their first view (the 24 h view raise), and the view's capped `refreshing` poll picks them up.
+  Revision 3 converges the same way. Until NVDA's document reaches it, its cash rows show the
+  revision it has (revision 2: debt securities only, revision 1: cash only).
 
 ### Known limits of the ratio tabs
 
@@ -617,12 +654,27 @@ price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials
 - SEC inputs differ from TradingView's for some filers (AAOI's extension-namespace debt,
   TradingView's capex, cash and gross profit; bank revenue). EV, debt, cash, FCF, capex, ROIC, the
   long-term debt rows and gross margin are not TradingView oracles there.
-- NVDA's cash and short-term investments stay low (FY2026 49.67 B against TradingView's 62.56 B):
-  its balance-sheet line is a company extension, and TradingView also counts marketable equity
-  securities. Cash per share, Current EV and the Financial health cash bars follow.
-- Filers that tag `CommonStockSharesOutstanding` only in 10-Ks and have no treasury tag (NVDA) have
-  no quarterly period-end count, so Total common shares outstanding and the book-value rows show
-  "—" in Quarterly and Current.
+- NVDA's FY2026 10-K tagged its marketable securities line in its own namespace. From that 10-K
+  (2026-02-25) until the first 10-Q restated 2026-01-25 (2026-05-20), the FY2026 column and its Q4
+  held cash alone. Current reads that quarter, so Current cash per share, Current EV and the
+  Financial health cash bars were low. A 10-K tagged the same way repeats this until the next 10-Q.
+- Some filers show the quarter-end share count in their 10-Qs only in the equity statement, as a
+  fact with a dimension, and companyfacts keeps no dimensional facts. Total common shares
+  outstanding, P/B, book value, tangible book value, NCAV and working capital per share then show
+  "—" in Quarterly and Current. Q4 and the annual columns read the 10-K count.
+  - NVDA at 2026-07-26: 24,147M in the Common Stock column. TradingView's `book_value_per_share_fq`
+    9.48292 is 228,984M / 24,147M.
+  - No companyfacts basis is exact:
+    - the 10-Qs tag no issued count;
+    - repurchases alone roll the year-end 24,304M to 24,101M (issuance and tax withholding are
+      dimensional too);
+    - the cover count is rounded (24,100M at 2026-08-21).
+  - In SEC frames at 2026-06-30, about 61 of the 214 filers stored in production tag no outstanding
+    count and no issued-less-treasury pair. Among them are Meta, Visa, Walmart, Lilly and Pfizer.
+    Frames place an off-calendar quarter end in the nearest calendar quarter, so the count is an
+    estimate.
+  - Reading the dimensional fact means fetching each filing's XBRL instance: an SEC source and
+    budget the worker does not have.
 - Spin-off bias: SIP closes from 2020-07-27 are spin-off adjusted and SEC per-share figures are not;
   the Yahoo/SIP seam at 2020-07-27 can step a series (AMC 1.632×). History before such events reads
   low.
@@ -828,8 +880,8 @@ select status, symbols_processed, sec_requests, tradingview_requests, error
 - **Scanner** (`services/scanner/tests/`):
   - `financials-company-facts` (trimmed real companyfacts under `fixtures/financials/`: AAOI,
     AAPL, MSFT, JPM, BRK, WMT, TSM, GE, META, BF, LEN, ExxonMobil Holdings, and for Phase 3 deeper
-    AAOI and AAPL captures plus NVDA, KO, MNST and Alphabet; the golden hashes pin the statement
-    output);
+    AAOI and AAPL captures plus NVDA, KO, MNST and Alphabet, and for revision 3 Alset and Xencor;
+    the golden hashes pin the statement output and the supplementary rows);
   - `financials-closes` (the settled-close rule across both DST changes, the budget);
   - `financials-tradingview`;
   - `financials-db`;
