@@ -24,7 +24,11 @@ must leave the chart exactly as it was on Back.
     column and expandable rows.
   - Shift+Tab onto a row control under the stuck header scrolls it clear of the header (WCAG
     2.4.11, Statements chevrons and Statistics Show definition buttons). Shift+Tab onto the
-    header's own period links does not scroll.
+    header's own period links does not scroll vertically.
+  - Tab and Shift+Tab along the header's filing links keep each focused link in view and clear of
+    the frozen label column, ring included, at 1280 and 1100 wide. At 1100 Chromium centres a
+    link under the label cell, so that width is the one that catches a bad sideways scroll. A
+    mouse press on a link part under the column does not scroll.
   - YoY lines are coloured. Charted rows carry the series accent; in Quarterly they add "YoY
     growth".
   - SEC period names link to the filing index; TradingView periods are plain text over the
@@ -86,6 +90,10 @@ for the Metrics gating.
   control wholly under the stuck header, focuses the next one with `preventScroll`, and presses the
   real Shift+Tab. Never `locator.focus()` or `click()` the target: Playwright's own scroll would
   hide the bug.
+- **Focus under the frozen label column:** focus the newest filing link with `preventScroll`,
+  then press the real Shift+Tab to the oldest and Tab back. On each link, check
+  `toBeInViewport()` and `readGapRightOfLabelColumn` ≥ 2 (support file), and check that head and
+  body `scrollLeft` match.
 - **States:** a 202 followed by ready shows "Preparing financial data for AAOI" and then the
   table. A 503 shows an alert with Retry.
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as

@@ -4142,6 +4142,99 @@ Decisions taken in the drawing:
   - A non-USD SEC filer's price rows still show "—" with no note.
   - MNST pays no dividend, so the Dividend history split line is covered by the unit test (AAOI
     with a declared dividend) and the gallery, not by a real fixture.
+
+# Financials: header focus under the frozen label column (2026-10-11)
+
+WCAG 2.4.11 (Focus Not Obscured), horizontal direction. Shift+Tab along the Statements header's
+SEC filing links gave focus to links lying wholly under the frozen 370px Metrics cell. Builds on
+PR #618 (vertical fix, `shiftTabOntoCoveredControl`) and must merge after it.
+
+- [x] Reproduce at 1280×720 on AAOI: from the newest link, Shift+Tab put 2021 at x 370.34 (ring
+  under the cell), then 2020 at 274, 2019 at 178 and 2018 at 82, all with no scroll.
+- [x] Playwright test, red on #618's code: Tab and Shift+Tab along the header at 1280 and 1100.
+- [x] Try the suggested CSS (`scroll-margin-left`, `scroll-padding-left` on `.fin-table-head`)
+  and measure why neither works in Chromium.
+- [x] Fix in `use-synced-table-scroll.ts` with a `focusin` handler; green at both widths.
+- [x] Run the three Financials e2e specs one at a time; verify-procharting screenshots in both
+  themes; DESIGN.md, architecture doc, feature map.
+
+## Review
+
+**Cause.** `.fin-table-head` is the header's scroll container, and the sticky label cell covers
+its first 370px. Chromium's focus scroll moves an element sideways only when none of it is inside
+the scrollport. A link wholly under the label cell is inside the scrollport, so it never scrolls.
+Measured with a throwaway probe:
+
+- A link with 10px, 20px, 31px, 33px or 50px inside the scrollport took focus with no scroll. A
+  wholly hidden one was centred.
+- `scroll-margin-left: 372px` (the suggested fix; computed value confirmed) made no difference to
+  whether Chromium scrolls. On the same walk, 2021 to 2017 landed exactly where they did without
+  it. It only changed where a wholly hidden link lands (2016: scrollLeft 0 instead of 166). The
+  margin widens the box Chromium tests, so that box is always partly in view.
+- `scroll-padding-left: 372px` on `.fin-table-head` rescues only a link wholly under the cell
+  (2020 was centred in the clear region). A link reaching 10px or 50px past the padded edge
+  still took focus with no scroll; at 10px, 50px of the 62px link stayed under the cell.
+
+So CSS alone cannot fix this in Chromium.
+
+**Fix.** `features/financials/hooks/use-synced-table-scroll.ts`, used by both tables: a `focusin`
+listener on the table block, in the effect that already attaches the header's wheel listener.
+
+- It handles a `:focus-visible` target outside its row's `.lead` cell.
+- Overlap = the lead cell's right edge + 2px ring − the target's left edge. If positive, it sets
+  `body.scrollLeft = <target's container>.scrollLeft − ceil(overlap)` and calls
+  `handleScrollChromeSync()`. That writes the header at once and records the position, so the
+  header's own scroll event is treated as an echo.
+- Why the target's container, not `body.scrollLeft -= overlap`: Chromium's focus scroll runs
+  before `focusin`. At 1100 wide, Tab onto 2018 (wholly past the right edge) centred it under the
+  label cell, moving the header from 35 to 448 while the body still read 35. The first version of
+  the handler subtracted from 35 and sent the table to 6, with 2018 to 2024 then taking focus
+  wholly off-screen to the right.
+- Pointer focus is skipped. A mouse press on 2020 placed 30px under the cell left scrollLeft at
+  643. A link that moved before the release would lose the click.
+- No CSS change. The width comes from the measured `.lead` rect, so no constant is shared with
+  `LABEL_COLUMN_WIDTH`. #618's `scroll-margin-top` rule is untouched.
+
+**Tests.** `tests/e2e/financials.spec.ts`, "Tab along the header never leaves a filing link under
+the frozen Metrics cell" at 1280px and 1100px. At 1100 the header (749px) is narrower than two
+label columns, so a link Chromium centres lands under the cell. Focus the newest link with
+`preventScroll`, press the real Shift+Tab to 2014 and Tab back to 2025. On each link:
+`toBeFocused`, `toBeInViewport`, `readGapRightOfLabelColumn` ≥ 2 (new in
+`tests/e2e/support/financials.ts`), and head `scrollLeft` = body `scrollLeft`. The header must
+end the Shift+Tab leg scrolled toward the oldest years.
+
+| Code | 1280px | 1100px |
+| --- | --- | --- |
+| #618 (no handler) | fails: 2021 gap 0.34 | fails: gap −83.66 |
+| First handler (`body.scrollLeft -= overlap`) | passes | fails: `toBeInViewport` ratio 0 |
+| Fix | passes | passes |
+
+With the fix, every Shift+Tab step lands 2.34px clear of the cell at 1280, 1100 and 900 wide.
+
+**Verification.**
+
+- `tsc --noEmit` clean.
+- E2E, one spec at a time: `financials` 17/17, `financials-statistics` 12/12,
+  `financials-overview` 13/13. That includes #618's chevron and Show definition tests: the
+  handler skips controls in the label cell.
+- verify-procharting, a throwaway spec at 1280×720 in light and dark, theme set through the stored
+  layout and a reload. After the real Shift+Tab walk onto 2020, which opened wholly under the
+  cell, the screenshots show:
+  - 2020 at x 372.34, right of the cell at 370, with its full 2px `#9dc1f5` ring;
+  - head and body both at scrollLeft 611;
+  - the seam shadow on.
+- Console: the only errors are the `/api/indicators` and `/api/telemetry` 503s, which have no
+  backend in the e2e environment. No page errors. The screenshots and probe specs were inspected
+  and removed.
+- DESIGN.md (Statement table header), `docs/architecture/financials.md` and the feature map are
+  updated.
+
+**Left open.**
+
+- On the right edge, Chromium leaves a link partly past the scrollport where it is: at 1280, Tab
+  put 2025 at 913–975 in a header ending at 929. Nothing covers that edge, so it is out of scope
+  here.
+- Firefox and WebKit were not run; the Playwright config is Chromium only.
 # CI: build worker for the image build (2026-10-11)
 
 app-image on PR #617 (run 38115022815, job 114400080267) ended in a bare `exit code 255` 26 s into

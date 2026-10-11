@@ -337,6 +337,13 @@ export const readGapBelowTableHead = (control: Locator) =>
     return element.getBoundingClientRect().top - head.getBoundingClientRect().bottom;
   });
 
+/** How far a control's left edge lies right of its row's frozen label cell; negative under it. */
+export const readGapRightOfLabelColumn = (control: Locator) =>
+  control.evaluate((element) => {
+    const lead = element.closest('tr')!.querySelector('.lead')!;
+    return element.getBoundingClientRect().left - lead.getBoundingClientRect().right;
+  });
+
 /**
  * Shift+Tab onto a row control the pinned header row covers, as when tabbing back up a scrolled
  * table (WCAG 2.4.11, Focus Not Obscured). The scroller puts `target` wholly under the stuck
