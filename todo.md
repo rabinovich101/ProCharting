@@ -4460,3 +4460,33 @@ Open when work stopped (usage limit, 2026-10-11):
   `observability.md`, the data-quality runbook, `services/scanner/README.md`, the verify-procharting
   map), verify-procharting proof, one full app `npm test`, PR.
 - Production `EXPLAIN ANALYZE` of the widened documents read (AAPL): 3.96 ms, primary-key bitmap scans.
+
+# Scanner: T-R16 flaked on main (2026-10-11)
+
+Main's CI after #624 (run 38164950312, job scanner) failed `T-R16: spacing is a wait; views during
+it share the next socket (worker loop)` with `NaN !== 60` at
+`services/scanner/tests/financials-refresh-postgres.test.mts:2588`; the PR's own run passed.
+
+## Checklist
+
+- [x] Reproduce: four Postgres 15 containers (one per parallel copy: roles are cluster-wide), six
+  CPU burners, the test file looped; 2 of 32 runs failed exactly as CI did.
+- [x] Root cause (read-only workflow: a trace, an audit of every worker-loop test, a refutation
+  attempt): the test stopped the worker once DAL's quote document was stored. A pass stores its
+  quote documents before its SEC step, and between that write and `refreshSecFilers`' abort check
+  there is one setImmediate and one DELETE round trip. A stop landing there leaves Apple's
+  statements handed back, the pass still finishes 'succeeded', and the test reads NaN.
+- [x] Fix: wait for three run rows with quote counts (`writeRunSourceCounts`, a pass's last write),
+  so the third pass has run to the end before `stop()`.
+- [x] Verify: `npm run build` clean; 0 of 80 stressed runs failed (2 of 32 before).
+- [ ] Commit, push, PR. The merge is the user's.
+
+## Review
+
+- Only the test changes; the worker's behaviour on a stop is correct (it hands the claims back).
+- The other 42 worker-loop tests in `services/scanner/tests` (financials-worker, worker-lifecycle,
+  leader-lock, database-pools, snapshot-calculation-pool, and the rest of this file, the
+  real-client T-R16 and T-R8 included) were audited and do not stop on an intermediate write.
+- An adversarial review found no problem with the new wait: the run row's quote counts are written
+  after `refreshFinancialsBatch` returns, never NULL for a pass with a session, and a fourth pass
+  before `stop()` cannot change the assertions (`limit 3`, `slice(0, 3)`, the first Apple request).
