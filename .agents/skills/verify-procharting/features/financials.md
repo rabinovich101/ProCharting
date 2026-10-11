@@ -22,19 +22,24 @@ must leave the chart exactly as it was on Back.
 - `financials-statements`: Income statement, Balance sheet and Cash flow, Annual and Quarterly.
   - The chart shows 7 periods per page with pagers. The table has a sticky header, a frozen label
     column and expandable rows.
+  - Shift+Tab onto a row control under the stuck header scrolls it clear of the header (WCAG
+    2.4.11, Statements chevrons and Statistics Show definition buttons). Shift+Tab onto the
+    header's own period links does not scroll.
   - YoY lines are coloured. Charted rows carry the series accent; in Quarterly they add "YoY
     growth".
   - SEC period names link to the filing index; TradingView periods are plain text.
   - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
 - `financials-overview` (the tab the view opens on): Key facts with "Not available yet" for
-  Founded, CEO, Website and About; Ownership and Summary donuts; Capital structure and Revenue to
+  Founded, CEO, Website and About, and Employees (FY) printed as TradingView prints it ("166 K",
+  not "166.00 K"); Ownership and Summary donuts; Capital structure and Revenue to
   profit waterfalls; Valuation ratios, Performance, Debt level and Financial position cards with
   Annual/Quarterly toggles (a mode without data disabled); Earnings dot plots (Annual disabled);
   Dividends summary and history, or the non-payer quiet card; card and section unavailable lines;
   the Segment revenue placeholder.
 - `financials-statistics`: six groups, Annual (37 rows) and Quarterly (34), the Current column,
   the P/E and P/CF chart without a unit, "TV" badges on the Current-only rows and on multi-class
-  per-class rows, the Show definition sheet (Close, or an Esc no other control took, returns focus
+  per-class rows, Number of employees and Number of shareholders with trailing zeros dropped
+  ("166 K", "65.9 K"), the Show definition sheet (Close, or an Esc no other control took, returns focus
   from inside the sheet; focusing a control hidden under it closes it; a click on its own text at
   full width keeps it open), the TradingView table
   with "USD · per ADR" for a company without SEC statements (TSM), the price rows empty when the
@@ -58,7 +63,7 @@ normalizers built (`build-financials-fixtures.mts`). `/api/asset-details` carrie
 for the Metrics gating.
 
 - **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
-  (14 tests), then `financials-statistics.spec.ts` (11) and `financials-overview.spec.ts` (13), one
+  (15 tests), then `financials-statistics.spec.ts` (12) and `financials-overview.spec.ts` (13), one
   at a time (the e2e server port is fixed).
 - **Clock:** the Phase 3 specs call `installFinancialsFixtureClock(page)`. Without it, a week after
   the fixtures' latest close the settled close is dropped and the price cells read "—".
@@ -73,6 +78,10 @@ for the Metrics gating.
 - **Statements:** select the `Statements` tab first (the view opens on Overview). Use the filing
   link on `2025` and the `Show Cost of goods sold breakdown` chevron. Then switch to `Quarterly` (columns "Q2 '26", "YoY growth") and to `Balance sheet`
   (no TTM column).
+- **Focus under the sticky header:** `shiftTabOntoCoveredControl` (support file) scrolls a row
+  control wholly under the stuck header, focuses the next one with `preventScroll`, and presses the
+  real Shift+Tab. Never `locator.focus()` or `click()` the target: Playwright's own scroll would
+  hide the bug.
 - **States:** a 202 followed by ready shows "Preparing financial data for AAOI" and then the
   table. A 503 shows an alert with Retry.
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as

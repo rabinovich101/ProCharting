@@ -31,6 +31,7 @@ import type {
 } from '@/features/financials/types';
 import {
   NO_VALUE,
+  formatCompactCount,
   formatCompactFigure,
   formatEpochDate,
   formatMultiple,
@@ -215,7 +216,7 @@ export const buildKeyFacts = (
       {
         id: 'employees',
         label: 'Employees (FY)',
-        text: formatCompactFigure(employees),
+        text: formatCompactCount(employees),
         unit: null,
         linkTab: 'statistics',
       },
