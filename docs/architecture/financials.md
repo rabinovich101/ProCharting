@@ -726,6 +726,10 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     header row can stick to the top of `.fin-scroll`.
     - Scroll sync and the overlay thumb use direct DOM writes.
     - The table opens at the newest columns, and each period or statement switch returns there.
+    - Body controls carry `scroll-margin-top` of the header's height (`--fin-table-head-height`)
+      plus the 2px focus ring, so focus never lands under the pinned header (WCAG 2.4.11).
+      `scroll-padding-top` on `.fin-scroll` is the wrong tool: it counts the header's own period
+      links as covered, and focusing one scrolls the table to the top.
 - **Statistics tab** (`statistics-tab.tsx`, `statistics-table.tsx`,
   `statistics-definition-sheet.tsx`, `lib/statistics-view-model.ts`, `lib/statistics/`,
   `lib/statistics-definitions.ts`).
@@ -765,6 +769,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
 - **Number format.** `app/procharts/lib/financial-number-format.ts`, shared with the widget bar,
   prints "189.90 M" with U+202F, U+2212 for minus, "0.00" under 1,000 and "+45.58%". Phase 3 adds
   multiples ("16.77x"), percents ("94.85%") and calendar dates ("Aug 13, 2026").
+  `formatCompactCount` prints employees and shareholders as TradingView does, with trailing zeros
+  dropped ("166 K", "108.9 K"). It wraps `formatCompactFigure`, whose output, and so the widget
+  bar's, is unchanged.
 - **Styles.** The `.fin-*` sections at the end of `app/globals.css` port the gallery's `.pc-fin-*`
   recipes. The `--fin-*` and `--viz-*` tokens on `.chart-terminal` mirror `design/tokens.css`, and
   `test:design-token-parity` asserts the mirror value for value.

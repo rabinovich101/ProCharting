@@ -338,10 +338,10 @@ export type StatisticsRowId =
 
 /**
  * `figure`: `formatCompactFigure(v, { fixedSmallFigures: true })` ("4.60", "−4.46", "3.13 K",
- * "2.13 B", "75.00 M", "4.69 K"); `integer`: `formatCompactFigure(v)` ("58"). No unit, no % in
- * cells.
+ * "2.13 B", "75.00 M"); `count`, employees and shareholders: `formatCompactCount(v)` ("166 K",
+ * "4.69 K", "58"). No unit, no % in cells.
  */
-export type StatisticsValueFormat = 'figure' | 'integer';
+export type StatisticsValueFormat = 'figure' | 'count';
 
 /**
  * The "TV" badge on a row of an SEC table. `tradingview-current`: a Current-only TradingView value
