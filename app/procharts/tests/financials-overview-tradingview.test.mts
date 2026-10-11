@@ -347,3 +347,18 @@ test('a multi-class issuer market cap is company-wide on TradingView basis (GOOG
   const capital = readyModel(buildCapitalStructure(googl, contextFor(googl)));
   assert.equal(legible(capital.marketCap.text), '4.28 T');
 });
+
+test('Key facts carry the settled close\'s date for "Price as of"; a capture close has none', () => {
+  const facts = readyModel(buildKeyFacts(aaoi, contextFor(aaoi)));
+  assert.deepEqual(facts.price, { source: 'lake-settled', close: 105.9, date: '2026-10-08' });
+  assert.equal(facts.priceDateLabel, 'Oct 8, 2026');
+  const withoutPrices = {
+    ...aapl,
+    sections: { ...aapl.sections, prices: 'failed' as const },
+    prices: null,
+  };
+  const fallback = readyModel(buildKeyFacts(withoutPrices, contextFor(withoutPrices)));
+  assert.equal(fallback.price?.source, 'tradingview-close');
+  assert.equal(fallback.priceDateLabel, null);
+  assert.equal(readyModel(buildKeyFacts(aaoi, contextFor(aaoi, null))).priceDateLabel, null);
+});

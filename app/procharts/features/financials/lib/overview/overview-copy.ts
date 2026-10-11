@@ -7,6 +7,10 @@
  * (Dividend history's `source-unavailable` is a document not rebuilt yet, every TradingView card's
  * is the source being down).
  */
+import {
+  describeSplitWindow,
+  type LatestSecPeriod,
+} from '@/features/financials/lib/statistics/guard-notes';
 import type { OverviewCard, OverviewUnavailableReason } from '@/features/financials/types';
 
 export const NO_STATEMENTS_COPY = 'No financial statements are available for this company.';
@@ -34,6 +38,19 @@ export const OVERVIEW_UNAVAILABLE_COPY = {
   dividendHistoryPerClass:
     'SEC statements report dividends per share for the company, not for this share class.',
 } as const;
+
+/**
+ * A split after the latest SEC filing (the split-window guard): the card's figures would mix SEC's
+ * old share basis with the lake's new one, so it says when they return instead of drawing empty.
+ */
+export const buildSplitWindowCopy = (
+  card: 'valuation-ratios' | 'dividend-history',
+  factor: number,
+  period: LatestSecPeriod,
+): string =>
+  `${describeSplitWindow(factor, period)} ${
+    card === 'valuation-ratios' ? 'Ratios return' : 'Dividend history returns'
+  } with the next filing.`;
 
 /** Financial health with both cards `not-reported` (the drawn bank frame). */
 export const FINANCIAL_HEALTH_NOT_REPORTED_COPY =

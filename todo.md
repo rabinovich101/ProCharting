@@ -3765,3 +3765,38 @@ Data architecture (judge panel: four designs by lens, three judges, one synthesi
   - Shift+Tab can land under the sticky table header (Statements and Statistics; predates Phase 3).
   - Employees print "166.00 K" (TradingView likely "166 K"; unverified).
   - The Earnings tooltip's Date for older quarters needs per-quarter report dates (Phase 4).
+
+# Financials: guard notes and the price date (2026-10-11)
+
+Phase 3 (#616) left three silent states on the ratio tabs (its Review → Open): the SEC-lag guard
+blanked every SEC-derived Current cell, the split-window guard blanked price, share and per-share
+cells and drew Overview's Valuation ratios and Dividend history empty, and the Current column's
+settled close carried a date nobody saw. Design first: the drawing decides each state, then the view
+models and components follow it.
+
+Decisions taken in the drawing:
+- SEC lag (KO): Current is computed again, from the latest SEC quarter at the settled close, under a
+  note row "Current uses Q1 '26, the latest quarter in SEC filings." Current is defined as the latest
+  SEC quarter at the settled close; the label names which quarter that is, so nothing is mixed
+  silently. The user's example copy already named KO's quarter.
+- Split window (MNST): the blanking stays. Restating SEC by the detected factor would be our number,
+  not a filing's. A note row names the factor and the latest SEC quarter; Valuation ratios and
+  Dividend history take the card-unavailable line with the same facts.
+- Price date: a date line under Current ("Oct 9, 2026") and a "Price as of" meta in the Key facts
+  head. A TradingView capture close has no date, so the meta is absent then.
+
+## Checklist
+
+- [ ] Gallery: note rows (lag, split, both), the Current date line on every Statistics specimen and
+  the skeleton, the Key facts meta, the two split card lines; both themes; DESIGN.md states and
+  deviations.
+- [ ] Engine: the SEC-lag guard stops blanking; a split-factor formatter tested on every factor.
+- [ ] View models: Statistics guard notes and the Current date; Key facts price date; the
+  `split-window` card reason for Valuation ratios and Dividend history.
+- [ ] Components: note rows, the Current date with its spoken prefix, the Key facts meta, the
+  skeleton's Current date block.
+- [ ] Unit tests on the KO and MNST fixtures; e2e in financials-statistics.spec.ts and
+  financials-overview.spec.ts.
+- [ ] Playwright app-vs-gallery parity in both themes; Selenium cross-check.
+- [ ] Docs: financials.md, the verify-procharting feature map, ARCHITECTURE.md if the index moves.
+- [ ] Commit, push, PR. The merge is the user's.

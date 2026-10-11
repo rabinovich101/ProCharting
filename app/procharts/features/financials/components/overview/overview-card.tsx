@@ -23,17 +23,23 @@ interface OverviewSectionHeadProps {
   /** The built tab the title's chevron opens; without one the title is plain. */
   linkTab?: FinancialsTabId | null;
   onTabSelect?: (tab: FinancialsTabId) => void;
+  /** The muted key and ink value at the head's right edge (Key facts: "Price as of Oct 9, 2026"). */
+  meta?: ReactNode;
 }
 
-/** A section's head (financials-overview.html): the 20/600 title, its chevron link, the sub line. */
+/**
+ * A section's head (financials-overview.html): the 20/600 title, its chevron link, the sub line,
+ * and a meta on the title row.
+ */
 export function OverviewSectionHead({
   title,
   sub,
   linkTab = null,
   onTabSelect,
+  meta = null,
 }: OverviewSectionHeadProps) {
   return (
-    <div className="fin-section-head">
+    <div className={meta === null ? 'fin-section-head' : 'fin-section-head has-meta'}>
       <h2 className="fin-h2">
         {linkTab === null || !onTabSelect ? (
           title
@@ -45,6 +51,7 @@ export function OverviewSectionHead({
         )}
       </h2>
       {sub ? <p className="fin-sub">{sub}</p> : null}
+      {meta}
     </div>
   );
 }

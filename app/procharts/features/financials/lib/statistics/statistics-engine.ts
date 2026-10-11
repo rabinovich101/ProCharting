@@ -361,19 +361,20 @@ const buildRowValues = (
   };
 };
 
-/** The guards' and the currency's blanks, then the finite-or-null pass. */
+/**
+ * The split window's and the currency's blanks, then the finite-or-null pass. The SEC lag blanks
+ * nothing: Current keeps SEC's latest quarter, and the table's note row names it.
+ */
 const applyGuards = (
   values: Record<StatisticsRowId, Figure>,
   guards: StatisticsGuards,
-  isCurrent: boolean,
 ): Record<StatisticsRowId, Figure> => {
   const guarded = { ...values };
   for (const spec of STATISTICS_ROW_SPECS) {
     const value = guarded[spec.id];
     const isBlank =
       (spec.isPriceRow && !guards.isPriceCurrencyAllowed) ||
-      (guards.splitWindow !== null && spec.shareBasis !== null) ||
-      (isCurrent && guards.secLag !== null && !spec.isTradingViewCurrent);
+      (guards.splitWindow !== null && spec.shareBasis !== null);
     guarded[spec.id] = isBlank || value === null ? null : toFiniteOrNull(value);
   }
   return guarded;
@@ -397,11 +398,7 @@ export const computeStatistics = (
   const closeAt = (end: string): Figure => context.closes.get(end) ?? null;
 
   const computeColumn = (frame: ColumnFrame) =>
-    applyGuards(
-      buildRowValues(inputs, frame, context.tradingview),
-      context.guards,
-      frame.isCurrent,
-    );
+    applyGuards(buildRowValues(inputs, frame, context.tradingview), context.guards);
 
   const annualColumns = annual.map((period, index) =>
     computeColumn({

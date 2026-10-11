@@ -14917,6 +14917,12 @@ button.watchlist-advanced-row:hover {
   padding-top: 7px;
 }
 
+/* Guard notes (Statistics: the SEC lag, the split window) take the same row. A long note wraps
+   inside the frozen column in 18px lines, so the row grows from 32 to 50; it is never ellipsed. */
+.fin-table tbody .fin-note-row > .lead {
+  white-space: normal;
+}
+
 /* Overlay scrollbar, drawn: the native one is hidden so it takes no width. The track spans the
    table and overlays its last 8px, takes no layout height, stays above the frozen column, and
    holds to the bottom of the scroller while the table runs past it. */
@@ -15559,7 +15565,8 @@ button.watchlist-advanced-row:hover {
   width: 116px;
 }
 
-/* A period's name over its month, hung from the top of the header row; Current has no date. */
+/* A period's name over its month, Current's over its price date, hung from the top of the header
+   row. */
 .fin-stat-skel-line.is-head .fin-stat-skel-cell {
   align-items: flex-end;
   flex-direction: column;
@@ -15665,6 +15672,20 @@ button.watchlist-advanced-row:hover {
   align-self: flex-start;
   margin-left: auto;
   margin-top: 4px;
+}
+
+/* Key facts head: "Price as of Oct 9, 2026" at the right edge. 5px down puts its baseline on the
+   20px title's (within 0.1px) and its 18.59px line inside the 24px title row, so nothing under the
+   head moves. */
+.fin-section-head.has-meta {
+  align-items: flex-start;
+  display: flex;
+  gap: 8px;
+}
+
+.fin-section-head.has-meta > .fin-meta {
+  margin-left: auto;
+  margin-top: 5px;
 }
 
 /* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. A disabled button

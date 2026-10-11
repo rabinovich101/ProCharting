@@ -31,6 +31,7 @@ import type {
 } from '@/features/financials/types';
 import {
   NO_VALUE,
+  formatCalendarDate,
   formatCompactFigure,
   formatEpochDate,
   formatMultiple,
@@ -220,7 +221,12 @@ export const buildKeyFacts = (
         linkTab: 'statistics',
       },
     ];
-    return { facts, price: context.price };
+    const priceDate = context.price?.date ?? null;
+    return {
+      facts,
+      price: context.price,
+      priceDateLabel: priceDate === null ? null : formatCalendarDate(priceDate),
+    };
   });
 
 const buildSegment = (
