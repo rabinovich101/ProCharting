@@ -26,14 +26,18 @@ must leave the chart exactly as it was on Back.
     growth".
   - SEC period names link to the filing index; TradingView periods are plain text.
   - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
-- `financials-overview` (the tab the view opens on): Key facts with "Not available yet" for
-  Founded, CEO, Website and About; Ownership and Summary donuts; Capital structure and Revenue to
+- `financials-overview` (the tab the view opens on): Key facts with "Price as of {date}" in its
+  head (absent on a TradingView capture close) and "Not available yet" for Founded, CEO, Website
+  and About; Ownership and Summary donuts; Capital structure and Revenue to
   profit waterfalls; Valuation ratios, Performance, Debt level and Financial position cards with
   Annual/Quarterly toggles (a mode without data disabled); Earnings dot plots (Annual disabled);
-  Dividends summary and history, or the non-payer quiet card; card and section unavailable lines;
-  the Segment revenue placeholder.
-- `financials-statistics`: six groups, Annual (37 rows) and Quarterly (34), the Current column,
-  the P/E and P/CF chart without a unit, "TV" badges on the Current-only rows and on multi-class
+  Dividends summary and history, or the non-payer quiet card; card and section unavailable lines,
+  including the split-window line on Valuation ratios (MNST) and Dividend history; the Segment
+  revenue placeholder.
+- `financials-statistics`: six groups, Annual (37 rows) and Quarterly (34), the Current column
+  over its price date (spoken "Price as of"), the guard note rows (KO: "Current uses Q1 '26, the
+  latest quarter in SEC filings."; MNST: the 2-for-1 split note over empty share-based cells,
+  wrapped to two lines), the P/E and P/CF chart without a unit, "TV" badges on the Current-only rows and on multi-class
   per-class rows, the Show definition sheet (Close, or an Esc no other control took, returns focus
   from inside the sheet; focusing a control hidden under it closes it; a click on its own text at
   full width keeps it open), the TradingView table

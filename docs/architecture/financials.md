@@ -581,13 +581,24 @@ price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials
   - Current = the latest quarter's column at the settled close.
   - Price ratios show "—" for a non-positive denominator. No input becomes 0 except minority
     interest, goodwill, intangibles and inventory, whose absence means the line is absent.
-- **Guards.**
+- **Guards.** Each one that changes what Statistics shows adds a note row under the table header
+  (`lib/statistics/guard-notes.ts`; the split note first).
   - Split after the latest filing (MNST, 2026-08): TradingView's share count ÷ SEC's latest cover
-    count near a clean factor, confirmed by the same quarter's EPS ratio. Price, share and per-share
-    cells show "—" until the next filing restates SEC.
-  - SEC lag: TradingView's latest quarter ends more than 45 days after SEC's (KO). The SEC-derived
-    Current cells show "—"; history and the TradingView Current cells stay.
-  - Price rows need USD statements.
+    count near a clean factor, confirmed by the same quarter's EPS ratio. Every cell that uses a
+    share count shows "—" in every column until the next filing restates SEC, under "SEC filings
+    through Q2 '26 predate a 2-for-1 split. Share-based figures show — until the next filing."
+    The Overview's Valuation ratios and Dividend history show the card-unavailable line with the
+    same facts (`split-window`). The factor prints as "3-for-2", "2-for-1" or "1-for-10"; the
+    guard knows no split date.
+  - SEC lag: TradingView's latest quarter ends more than 45 days after SEC's (KO). Nothing is
+    blanked: Current stays the latest SEC quarter at the settled close, and the note names it,
+    "Current uses Q1 '26, the latest quarter in SEC filings." (a filer with no quarters: "2025, the
+    latest fiscal year").
+  - Price rows need USD statements (no note).
+- **Price date.** Current's header shows the settled close's New York trading date ("Oct 9,
+  2026"), spoken "Price as of"; Key facts shows "Price as of Oct 9, 2026" in its head. A
+  TradingView capture close (the Overview's fallback) carries no date, so the Key facts meta is
+  absent then.
 - **Multi-class issuers** (BRK.B, GOOGL). Share-free rows come from SEC. P/E uses TradingView's
   per-class EPS, and the weighted per-share rows use TradingView's implied class shares (net income
   ÷ diluted EPS, joined with `findTradingViewYearShift`); both carry the "TV" badge. Period-end-share
@@ -626,14 +637,15 @@ price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials
 - Spin-off bias: SIP closes from 2020-07-27 are spin-off adjusted and SEC per-share figures are not;
   the Yahoo/SIP seam at 2020-07-27 can step a series (AMC 1.632×). History before such events reads
   low.
-- A split after the latest filing blanks price, share and per-share cells until the next 10-Q,
-  because the lake's restatement path is unknown. A 3-for-2 split between a TradingView capture and
-  a view passes the [0.6, 1.67] basis check for up to a day.
+- A split after the latest filing blanks share-based cells until the next 10-Q, because the lake's
+  restatement path is unknown. A 3-for-2 split between a TradingView capture and a view passes the
+  [0.6, 1.67] basis check for up to a day.
 - The Current price is the settled close; a lagging tail (BRK.B, swept under `BRK-B`; AAOI) puts
-  Current a session behind TradingView. The date is carried, not shown.
-- SEC-lag blanking fires routinely between an earnings release and the 10-Q reaching companyfacts.
-  It needs the TradingView document; without it (unavailable, failed, stale, or still pending past
-  the poll cap) Statistics renders without the split and lag guards.
+  Current a session behind TradingView. Its date is shown under Current and in Key facts.
+- The SEC-lag note shows routinely between an earnings release and the 10-Q reaching companyfacts.
+  Both guards need the TradingView document; without it (unavailable, failed, stale, or still
+  pending past the poll cap) Statistics renders without them and without their notes.
+- A non-USD SEC filer's price rows show "—" with no note.
 - TradingView values are re-priced on a fetch-time share basis, so multi-class and ADR market caps
   drift with the class spread or the ADR premium between refreshes. BRK.B's market-cap basis
   (≈1,942 M) and EPS basis (2,157 M) never reconcile inside TradingView. "Dividend yield TTM" is
@@ -732,8 +744,10 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - Six groups: Key stats, Valuation, Profitability, Liquidity, Solvency and Per share ratios. An
     SEC table has 37 rows in Annual and 34 in Quarterly (the three TradingView Current-only rows are
     Annual only). Every row stays visible, all-"—" rows included. Cells carry no unit.
-  - Annual and Quarterly period columns, then Current ([Ratio data](#ratio-data)). The table opens
-    at the newest columns.
+  - Annual and Quarterly period columns, then Current over its price date
+    ([Ratio data](#ratio-data)). The table opens at the newest columns.
+  - Note rows under the header, in the frozen column: the ADR unit note on a TradingView table, the
+    guard notes on an SEC one. A long note wraps there (the row grows from 32 to 50), never ellipsed.
   - The chart pages P/E and P/CF, 7 periods per page, Current excluded, with a unit-less tooltip.
   - The table shares Statements' split head and body through `hooks/use-synced-table-scroll.ts`.
   - Show definition: a help button on each label opens the definition sheet over the right half of
@@ -754,6 +768,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - A card with no source shows the unavailable line under its head; when no card of a section has
     a source the section shows one line. While a card is loading its section shows the Partial
     skeleton.
+  - Key facts' head carries "Price as of {date}" for a lake-settled price (`KeyFactsModel.priceDateLabel`).
   - Founded, CEO, Website, About and Segment revenue show "not available yet" (Phase 5).
   - Key-fact links and section chevrons open only built tabs.
 - **Charts** (`components/charts/`): hand-built SVG primitives with one tooltip portal into
