@@ -34,17 +34,20 @@ must leave the chart exactly as it was on Back.
   - SEC period names link to the filing index; TradingView periods are plain text over the
     month-anchored period end (TSM: "2025" / "Dec 2025"). TTM has no date line.
   - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
-- `financials-overview` (the tab the view opens on): Key facts with "Not available yet" for
-  Founded, CEO, Website and About, and Employees (FY) printed as TradingView prints it ("166 K",
-  not "166.00 K"); Ownership and Summary donuts; Capital structure and Revenue to
-  profit waterfalls; Valuation ratios, Performance, Debt level and Financial position cards with
-  Annual/Quarterly toggles (a mode without data disabled); Earnings dot plots (Annual disabled);
-  Dividends summary and history, or the non-payer quiet card; card and section unavailable lines;
-  the Segment revenue placeholder.
-- `financials-statistics`: six groups, Annual (37 rows) and Quarterly (34), the Current column,
-  the P/E and P/CF chart without a unit, "TV" badges on the Current-only rows and on multi-class
-  per-class rows, Number of employees and Number of shareholders with trailing zeros dropped
-  ("166 K", "65.9 K"), the Show definition sheet (Close, or an Esc no other control took, returns focus
+- `financials-overview` (the tab the view opens on): Key facts with "Price as of {date}" in its
+  head (absent on a TradingView capture close), "Not available yet" for Founded, CEO, Website and
+  About, and Employees (FY) printed as TradingView prints it ("166 K", not "166.00 K"); Ownership
+  and Summary donuts; Capital structure and Revenue to profit waterfalls; Valuation ratios,
+  Performance, Debt level and Financial position cards with Annual/Quarterly toggles (a mode
+  without data disabled); Earnings dot plots (Annual disabled); Dividends summary and history, or
+  the non-payer quiet card; card and section unavailable lines, including the split-window line on
+  Valuation ratios (MNST) and Dividend history; the Segment revenue placeholder.
+- `financials-statistics`: six groups, Annual (37 rows) and Quarterly (34), the Current column
+  over its price date (spoken "Price as of"), the guard note rows (KO: "Current uses Q1 '26, the
+  latest quarter in SEC filings."; MNST: the 2-for-1 split note over empty share-based cells,
+  wrapped to two lines), the P/E and P/CF chart without a unit, "TV" badges on the Current-only
+  rows and on multi-class per-class rows, Number of employees and Number of shareholders with
+  trailing zeros dropped ("166 K", "65.9 K"), the Show definition sheet (Close, or an Esc no other control took, returns focus
   from inside the sheet; focusing a control hidden under it closes it; a click on its own text at
   full width keeps it open), the TradingView table
   with "USD · per ADR" for a company without SEC statements (TSM), the price rows empty when the

@@ -68,6 +68,8 @@ function StatisticsTableComponent({
 
   const tableStyle = buildTableStyle(columnCount);
   const colorByRowId = new Map(table.chartSeries.map((series) => [series.rowId, series.colorVar]));
+  // The ADR unit note (a TradingView table) or the guard notes (an SEC table), first under the header.
+  const notes = table.unitNote ? [table.unitNote, ...table.guardNotes] : table.guardNotes;
 
   return (
     <div ref={blockRef} className="fin-table-block" role="table" aria-label="Statistics">
@@ -102,14 +104,16 @@ function StatisticsTableComponent({
           <TableColGroup columns={table.columns} />
           {table.groups.map((group, groupIndex) => (
             <tbody key={group.id} role="presentation">
-              {groupIndex === 0 && table.unitNote ? (
-                <tr className="fin-note-row" role="row">
-                  <th className="lead" scope="row" role="rowheader">
-                    <span className="fin-note">{table.unitNote}</span>
-                  </th>
-                  <td colSpan={columnCount + 1} aria-hidden="true" />
-                </tr>
-              ) : null}
+              {groupIndex === 0
+                ? notes.map((note) => (
+                    <tr key={note} className="fin-note-row" role="row">
+                      <th className="lead" scope="row" role="rowheader">
+                        <span className="fin-note">{note}</span>
+                      </th>
+                      <td colSpan={columnCount + 1} aria-hidden="true" />
+                    </tr>
+                  ))
+                : null}
               <tr className="fin-group" role="row">
                 <th className="lead" scope="rowgroup" role="rowheader">
                   {group.label}
@@ -141,13 +145,21 @@ function StatisticsTableComponent({
 /** Memoized: a chart page change or a hover in the tab above renders nothing here. */
 export const StatisticsTable = memo(StatisticsTableComponent);
 
-/** A period's name over its period-end month; Current has no date line. Never a link. */
+/**
+ * A period's name over its period-end month, or Current over its price date (spoken "Price as of
+ * Oct 9, 2026"). Never a link.
+ */
 function PeriodHeaderCell({ column }: { column: StatisticsColumn }) {
   return (
     <th className="num" scope="col" role="columnheader">
       <span className="fin-period is-static">
         <span className="name">{column.label}</span>
-        {column.dateLabel ? <span className="date">{column.dateLabel}</span> : null}
+        {column.dateLabel ? (
+          <span className="date">
+            {column.kind === 'current' ? <span className="sr-only">Price as of </span> : null}
+            {column.dateLabel}
+          </span>
+        ) : null}
       </span>
     </th>
   );

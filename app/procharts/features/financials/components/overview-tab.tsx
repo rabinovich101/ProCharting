@@ -10,7 +10,7 @@ import {
 } from '@/features/financials/components/overview/dividends-section';
 import { EarningsCards } from '@/features/financials/components/overview/earnings-cards';
 import { FinancialPositionCard } from '@/features/financials/components/overview/financial-position-card';
-import { KeyFacts } from '@/features/financials/components/overview/key-facts';
+import { KeyFacts, KeyFactsPriceMeta } from '@/features/financials/components/overview/key-facts';
 import {
   OverviewSectionHead,
   PeriodChartCard,
@@ -55,6 +55,8 @@ interface OverviewSectionProps {
   linkTab: FinancialsTabId | null;
   view: OverviewSectionView;
   onTabSelect: (tab: FinancialsTabId) => void;
+  /** Shown on the title row while the section renders its cards. */
+  meta?: ReactNode;
   children: ReactNode;
 }
 
@@ -64,12 +66,19 @@ function OverviewSection({
   linkTab,
   view,
   onTabSelect,
+  meta = null,
   children,
 }: OverviewSectionProps) {
   if (view.kind === 'loading') return <SectionSkeleton title={title} />;
   return (
     <section className="fin-section">
-      <OverviewSectionHead title={title} sub={sub} linkTab={linkTab} onTabSelect={onTabSelect} />
+      <OverviewSectionHead
+        title={title}
+        sub={sub}
+        linkTab={linkTab}
+        onTabSelect={onTabSelect}
+        meta={view.kind === 'cards' ? meta : null}
+      />
       {view.kind === 'line' ? <p className="fin-unavailable">{view.message}</p> : children}
     </section>
   );
@@ -119,6 +128,8 @@ export function OverviewTab({
     model.capitalStructure,
   ]);
   const { dividends } = model;
+  const priceDateLabel =
+    model.keyFacts.status === 'ready' ? model.keyFacts.model.priceDateLabel : null;
 
   return (
     <>
@@ -135,6 +146,7 @@ export function OverviewTab({
           linkTab={null}
           view={keyFactsView}
           onTabSelect={onTabSelect}
+          meta={priceDateLabel === null ? null : <KeyFactsPriceMeta dateLabel={priceDateLabel} />}
         >
           {model.keyFacts.status === 'ready' ? (
             <KeyFacts model={model.keyFacts.model} onTabSelect={onTabSelect} />

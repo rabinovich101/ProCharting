@@ -15,6 +15,11 @@ import {
   formatQuarterLabel,
 } from '@/features/financials/lib/statement-view-model';
 import {
+  buildSecLagNote,
+  buildSplitWindowNote,
+  readLatestSecPeriod,
+} from '@/features/financials/lib/statistics/guard-notes';
+import {
   buildPeriodCloseIndex,
   resolveLakePrice,
 } from '@/features/financials/lib/statistics/price-closes';
@@ -48,7 +53,11 @@ import type {
   StatisticsValueFormat,
   StatisticsViewModelInput,
 } from '@/features/financials/types';
-import { formatCompactCount, formatCompactFigure } from '@/lib/financial-number-format';
+import {
+  formatCalendarDate,
+  formatCompactCount,
+  formatCompactFigure,
+} from '@/lib/financial-number-format';
 import type { FinancialsReady } from '@/types/financials';
 
 const GROUP_LABELS: Record<StatisticsGroupId, string> = {
@@ -65,13 +74,6 @@ const CHARTED_ROW_IDS: readonly StatisticsRowSpec['id'][] = [
   'price-to-earnings',
   'price-to-cash-flow',
 ];
-
-const CURRENT_COLUMN: StatisticsColumn = {
-  id: 'current',
-  kind: 'current',
-  label: 'Current',
-  dateLabel: null,
-};
 
 const formatCell = (value: number | null, format: StatisticsValueFormat): string =>
   format === 'count'
@@ -154,6 +156,7 @@ const buildGroups = (
 const buildColumns = (
   inputs: StatisticsInputs,
   period: FinancialsPeriodMode,
+  price: PriceBasis | null,
 ): StatisticsColumn[] => [
   ...inputs.periods[period].map(
     (entry): StatisticsColumn => ({
@@ -164,8 +167,24 @@ const buildColumns = (
       dateLabel: formatPeriodEndLabel(entry.end),
     }),
   ),
-  CURRENT_COLUMN,
+  {
+    id: 'current',
+    kind: 'current',
+    label: 'Current',
+    // Current is priced at the settled close; its New York trading date sits under the name.
+    dateLabel: price?.date ? formatCalendarDate(price.date) : null,
+  },
 ];
+
+/** The note rows a guard adds: the split window's first, then the SEC lag's. */
+const buildGuardNotes = (inputs: StatisticsInputs, guards: StatisticsGuards): string[] => {
+  const period = readLatestSecPeriod(inputs);
+  if (!period) return [];
+  const notes: string[] = [];
+  if (guards.splitWindow) notes.push(buildSplitWindowNote(guards.splitWindow.factor, period));
+  if (guards.secLag) notes.push(buildSecLagNote(period));
+  return notes;
+};
 
 /** How the three sources a ratio surface reads (statements, TradingView, prices) render. */
 export interface RatioSourceReadiness {
@@ -234,11 +253,11 @@ export const buildStatisticsTabModel = ({
   if (Object.values(readiness).includes('loading')) return { kind: 'loading' };
   const statistics = computeAnswerStatistics(response, readiness, nowMs);
   if (!statistics) return { kind: 'unavailable', reason: 'no-statements' };
-  const { inputs, values, price } = statistics;
+  const { inputs, values, price, guards } = statistics;
 
   const availablePeriods = listAvailablePeriods(inputs);
   const activePeriod = availablePeriods.includes(period) ? period : availablePeriods[0];
-  const columns = buildColumns(inputs, activePeriod);
+  const columns = buildColumns(inputs, activePeriod, price);
   const groups = buildGroups(inputs, values, activePeriod);
   const periodColumns = columns.filter((column) => column.kind === 'period');
   const chartRows = groups
@@ -268,6 +287,7 @@ export const buildStatisticsTabModel = ({
         inputs.source === 'tradingview' && isDepositaryReceipt
           ? `${inputs.currency} · per ADR`
           : null,
+      guardNotes: buildGuardNotes(inputs, guards),
       price,
     },
   };

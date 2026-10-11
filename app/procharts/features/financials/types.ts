@@ -361,8 +361,8 @@ export interface StatisticsColumn {
   /** "2025", "Q3 '25" (SEC numbering, as Statements), "Current". */
   label: string;
   /**
-   * "Dec 2025" (the period end; month-anchored for a TradingView table); `null` for Current, where
-   * the gallery draws no date line.
+   * "Dec 2025" (the period end; month-anchored for a TradingView table). Current: the settled
+   * close's date, "Oct 9, 2026", or `null` without a price.
    */
   dateLabel: string | null;
 }
@@ -417,7 +417,9 @@ export interface StatisticsTableModel {
   chartSeries: StatementChartSeries[];
   /** "USD · per ADR" under the header row of a depositary receipt's TradingView table, else `null`. */
   unitNote: string | null;
-  /** The Current column's price, for a later "Price as of" line; not rendered in Phase 3. */
+  /** The split window's note, then the SEC lag's (`guard-notes.ts`), under the header row. */
+  guardNotes: string[];
+  /** The Current column's price; its date is Current's `dateLabel`. */
   price: PriceBasis | null;
 }
 
@@ -453,7 +455,8 @@ export type OverviewUnavailableReason =
   | 'no-statements'
   | 'not-reported'
   | 'per-class'
-  | 'source-unavailable';
+  | 'source-unavailable'
+  | 'split-window';
 
 export type OverviewCard<Model> =
   | { status: 'loading' }
@@ -488,6 +491,8 @@ export interface KeyFact {
 export interface KeyFactsModel {
   facts: KeyFact[];
   price: PriceBasis | null;
+  /** "Oct 9, 2026" for the head's "Price as of"; `null` for a TradingView capture close or none. */
+  priceDateLabel: string | null;
 }
 
 export interface DonutSegment {

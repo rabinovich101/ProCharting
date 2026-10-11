@@ -5,8 +5,8 @@
  *   per-share figure would be off by the split factor. Those cells show — until the next 10-Q
  *   restates history (MNST, 2-for-1 after its Q2 2026 10-Q);
  * - SEC lag: TradingView already has a quarter SEC's companyfacts does not (KO between its
- *   earnings release and its 10-Q). The Current column would price an old quarter, so its
- *   SEC-derived cells show —;
+ *   earnings release and its 10-Q). Current still prices SEC's latest quarter, and Statistics
+ *   names that quarter in a note row (`guard-notes.ts`), so no quarter is mixed in silently;
  * - currency: a close in USD over figures in another currency is no ratio.
  *
  * Both TradingView checks need the TradingView document: the caller passes `tradingview: null`
@@ -20,7 +20,7 @@ import {
 import type { StatisticsInputs } from '@/features/financials/lib/statistics/statistics-inputs';
 import type { FinancialsReady } from '@/types/financials';
 
-/** Days a TradingView quarter may run ahead of SEC's before the Current column stops pricing it. */
+/** Days a TradingView quarter may run ahead of SEC's before Statistics names Current's quarter. */
 export const SEC_LAG_DAYS = 45;
 
 /** Forward and reverse split ratios looked for in TradingView's count over SEC's. */

@@ -85,6 +85,10 @@ test.describe('signed in', () => {
 
     // Key facts: TradingView's grid with the Phase 5 slots in place, never —.
     const keyFacts = overviewSection(page, 'Key facts');
+    // Every price on the page is the settled lake close; its head dates it.
+    await expect(keyFacts.locator('.fin-section-head > .fin-meta')).toHaveText(
+      'Price as of Oct 8, 2026',
+    );
     await expect(keyFacts.locator('.fin-facts .fin-fact-label')).toHaveText([
       'Market capitalization',
       'Dividend yield (indicated)',
@@ -338,6 +342,41 @@ test.describe('signed in', () => {
       'SEC statements report dividends per share for the company, not for this share class.',
     );
     await expect(overviewCard(page, 'Summary').locator('.fin-donut-center')).toHaveText('4.28 T');
+  });
+
+  test('MNST, split after its last 10-Q: Valuation ratios says so', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:MNST');
+
+    await expect(overviewCard(page, 'Valuation ratios').locator('.fin-unavailable')).toHaveText(
+      "SEC filings through Q2 '26 predate a 2-for-1 split. Ratios return with the next filing.",
+    );
+    // MNST pays no dividend, so Dividend history is not drawn; its split line is unit-tested.
+    await expect(overviewCard(page, 'Dividend history')).toHaveCount(0);
+    // No toggle on a card with nothing to switch; Summary beside it renders.
+    await expect(overviewCard(page, 'Valuation ratios').getByRole('button')).toHaveCount(0);
+    await expect(overviewCard(page, 'Summary').locator('.fin-donut-center')).toBeVisible();
+    await expect(
+      overviewSection(page, 'Key facts').locator('.fin-section-head > .fin-meta'),
+    ).toHaveText('Price as of Oct 9, 2026');
+  });
+
+  test('without a lake close the page is priced at the TradingView capture, with no date', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(route, {
+          ...(readFinancialsFixture('aapl') as Record<string, unknown>),
+          sections: { statements: 'ready', tradingview: 'ready', prices: 'failed' },
+          prices: null,
+        }),
+    });
+    await openOverview(page, 'STOCK:AAPL');
+
+    const keyFacts = overviewSection(page, 'Key facts');
+    await expect(keyFacts.locator('.fin-fact-value').first()).not.toHaveText('—');
+    await expect(keyFacts.locator('.fin-section-head > .fin-meta')).toHaveCount(0);
   });
 
   test('TradingView pending: its sections are skeletons while the SEC sections render, then fill', async ({
