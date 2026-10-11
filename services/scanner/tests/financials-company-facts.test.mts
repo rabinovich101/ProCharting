@@ -1049,6 +1049,9 @@ test('NVDA: short-term investments add the equity securities filed beside the de
   );
   assert.equal(readAnnual(nvda, 'net-debt', 'FY2026'), -51_144_000_000);
   assert.equal(readQuarter(nvda, 'net-debt', '2027-Q2').value, -60_509_000_000);
+  // The residual is the 10-Q's "Prepaid expenses and other current assets" line.
+  assert.equal(readAnnual(nvda, 'other-current-assets', 'FY2026'), 3_180_000_000);
+  assert.equal(readQuarter(nvda, 'other-current-assets', '2027-Q2').value, 3_409_000_000);
   // A total comes first: at 2021-05-02 `MarketableSecuritiesCurrent` (11,689M) is the line, and
   // the 133M of equity securities tagged that quarter are not added to it.
   assert.equal(

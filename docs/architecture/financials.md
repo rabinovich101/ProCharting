@@ -227,7 +227,9 @@ assets, total debt and free cash flow, five years each):
   `DebtSecuritiesCurrent`. In SEC frames at 2026-06-30, 157 filers tag it with no short-term
   investment concept the map reads. They are not audited against TradingView, so their equity
   securities stay out of cash and short-term investments. The same holds when the two concepts come
-  from different filings (Alset 2022).
+  from different filings (Alset 2022). A filer that tags one amount under both concepts in one
+  filing is counted twice. LGHL does this (11,104,047 at 2022-12-31), but it files 20-F and is never
+  read.
 - **Free cash flow without capex.** Free cash flow needs a capex concept, so it is `null` for a
   filer that tags none (JPM, VKTX and most pre-revenue biotechs). TradingView shows operating cash
   flow there.
@@ -652,6 +654,10 @@ price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials
 - SEC inputs differ from TradingView's for some filers (AAOI's extension-namespace debt,
   TradingView's capex, cash and gross profit; bank revenue). EV, debt, cash, FCF, capex, ROIC, the
   long-term debt rows and gross margin are not TradingView oracles there.
+- NVDA's FY2026 10-K tagged its marketable securities line in its own namespace. From that 10-K
+  (2026-02-25) until the first 10-Q restated 2026-01-25 (2026-05-20), the FY2026 column and its Q4
+  held cash alone. Current reads that quarter, so Current cash per share, Current EV and the
+  Financial health cash bars were low. A 10-K tagged the same way repeats this until the next 10-Q.
 - Some filers show the quarter-end share count in their 10-Qs only in the equity statement, as a
   fact with a dimension, and companyfacts keeps no dimensional facts. Total common shares
   outstanding, P/B, book value, tangible book value, NCAV and working capital per share then show

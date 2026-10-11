@@ -3881,3 +3881,11 @@ Branch `claude/financials-nvda-equity-securities`, from `20fe45b8`.
     214 filers).
   - `EquitySecuritiesFvNi` without a debt line (157 filers), if it should be audited against
     TradingView.
+- **Second review, docs and one test:**
+  - LGHL's frames facts are 20-F and 6-K (one more companyfacts request, 38 in all), so it is never
+    read. It tags one amount under both concepts in one filing, and a 10-K filer doing that would be
+    counted twice: a known limit.
+  - Known limit: from NVDA's FY2026 10-K (2026-02-25) to the first 10-Q restating 2026-01-25
+    (2026-05-20), the FY2026 column held cash alone, and Current read it.
+  - The NVDA test pins the `other-current-assets` residual: 3,180M (FY2026) and 3,409M (2027-Q2),
+    the 10-Q's "Prepaid expenses and other current assets".
