@@ -12,6 +12,7 @@ import type {
   EarningsPoint,
   FinancialsPeriodMode,
   OverviewCard,
+  PeriodModels,
 } from '@/features/financials/types';
 
 /** Annual needs per-year consensus estimates (TradingView's quote websocket, Phase 4). */
@@ -54,7 +55,7 @@ function CardMeta({ text }: { text: string }) {
 
 interface EarningsCardProps {
   title: string;
-  card: OverviewCard<EarningsCardModel>;
+  card: OverviewCard<PeriodModels<EarningsCardModel>>;
 }
 
 /**
@@ -62,7 +63,7 @@ interface EarningsCardProps {
  * over hollow estimate rings. Quarterly only, its Annual button disabled.
  */
 function EarningsCard({ title, card }: EarningsCardProps) {
-  const model = card.status === 'ready' ? card.model : null;
+  const model = card.status === 'ready' ? card.model.quarterly : null;
   return (
     <OverviewCardFrame
       title={title}
@@ -82,8 +83,8 @@ function EarningsCard({ title, card }: EarningsCardProps) {
 }
 
 interface EarningsCardsProps {
-  revenue: OverviewCard<EarningsCardModel>;
-  eps: OverviewCard<EarningsCardModel>;
+  revenue: OverviewCard<PeriodModels<EarningsCardModel>>;
+  eps: OverviewCard<PeriodModels<EarningsCardModel>>;
 }
 
 /** The Earnings section's two cards: Revenue, then Earnings (EPS) with its next report date. */

@@ -9,7 +9,9 @@ import {
   formatCompactCount,
   formatCompactFigure,
   formatEpochDate,
+  formatFiscalPeriodName,
   formatMultiple,
+  formatPayoutAmount,
   formatPercentFigure,
   formatPerShareFigure,
   formatSignedPercent,
@@ -201,5 +203,40 @@ describe('formatCalendarDate and formatEpochDate', () => {
     // 23:30 UTC is already the next day east of UTC; the UTC date is what prints.
     assert.equal(formatEpochDate(Date.UTC(2026, 7, 10, 23, 30)), 'Aug 10, 2026');
     assert.equal(formatEpochDate(Number.NaN), NO_VALUE);
+  });
+});
+
+describe('formatPayoutAmount', () => {
+  test('prints three decimals after stripping float noise', () => {
+    assert.equal(formatPayoutAmount(0.270000011), '0.270');
+    assert.equal(formatPayoutAmount(0.25), '0.250');
+    assert.equal(formatPayoutAmount(0.98), '0.980');
+    assert.equal(formatPayoutAmount(1.0425), '1.043');
+    assert.equal(formatPayoutAmount(12.5), '12.500');
+  });
+
+  test('rounds a stored half up, as written, not as the binary float sits below it', () => {
+    // 0.2465 is 0.24649999… in binary: `toFixed(3)` gives "0.246".
+    assert.equal(formatPayoutAmount(0.2465), '0.247');
+  });
+
+  test('prints U+2212, no sign on a value that rounds to zero, and — when not finite', () => {
+    assert.equal(formatPayoutAmount(-0.27), `${MINUS}0.270`);
+    assert.equal(formatPayoutAmount(-0.0000001), '0.000');
+    assert.equal(formatPayoutAmount(0), '0.000');
+    assert.equal(formatPayoutAmount(Number.NaN), NO_VALUE);
+  });
+});
+
+describe('formatFiscalPeriodName', () => {
+  test('names a quarter or a half before its year and keeps a fiscal year', () => {
+    assert.equal(formatFiscalPeriodName('2026-Q3'), 'Q3 2026');
+    assert.equal(formatFiscalPeriodName('2026-H1'), 'H1 2026');
+    assert.equal(formatFiscalPeriodName('2025'), '2025');
+  });
+
+  test('prints an unknown label as it is', () => {
+    assert.equal(formatFiscalPeriodName('2026-Q5'), '2026-Q5');
+    assert.equal(formatFiscalPeriodName('FY2025'), 'FY2025');
   });
 });

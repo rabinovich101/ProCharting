@@ -420,6 +420,28 @@ export const isDividendNonPayer = (document: TradingViewHistoryDocument): boolea
   readScalar(document, 'dividend_amount_upcoming') === null &&
   (document.annual['dividends-per-share'] ?? []).every((value) => value === null || value === 0);
 
+/**
+ * The non-payer sentence of the Dividends tab and the Overview quiet card. It is bounded by
+ * TradingView's annual history, so it claims nothing outside it: from the first fiscal year with a
+ * dividend per share (0 included) to the newest fiscal year. Without one, no window is named.
+ */
+export const describeDividendNonPayer = (
+  displaySymbol: string,
+  document: TradingViewHistoryDocument,
+): string => {
+  const dividends = document.annual['dividends-per-share'] ?? [];
+  const firstIndex = dividends.findIndex((value) => value !== null);
+  const first = firstIndex < 0 ? undefined : document.annualPeriods[firstIndex];
+  const last = document.annualPeriods.at(-1);
+  if (first === undefined || last === undefined) {
+    return `${displaySymbol} has not announced a dividend.`;
+  }
+  return (
+    `${displaySymbol} paid no dividends in fiscal years ${first} to ${last} ` +
+    'and has not announced one.'
+  );
+};
+
 export const buildDividendSummary = (
   document: TradingViewHistoryDocument,
 ): DividendSummaryModel => {

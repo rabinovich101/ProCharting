@@ -37,13 +37,16 @@ export interface FinancialsTabDefinition {
   built: boolean;
 }
 
-/** TradingView's order. Phase 3 builds Overview and Statistics; the view opens on Overview. */
+/**
+ * TradingView's order. Phase 3 builds Overview and Statistics, Phase 4 Dividends and Earnings; the
+ * view opens on Overview.
+ */
 export const FINANCIALS_TABS: readonly FinancialsTabDefinition[] = [
   { id: 'overview', label: 'Overview', built: true },
   { id: 'statements', label: 'Statements', built: true },
   { id: 'statistics', label: 'Statistics', built: true },
-  { id: 'dividends', label: 'Dividends', built: false },
-  { id: 'earnings', label: 'Earnings', built: false },
+  { id: 'dividends', label: 'Dividends', built: true },
+  { id: 'earnings', label: 'Earnings', built: true },
   { id: 'segments', label: 'Segments', built: false },
 ];
 
@@ -178,6 +181,11 @@ export interface StatementChartSeries {
   label: string;
   /** `--viz-series-1` … : the same token on the row accent, the bars and the legend dot. */
   colorVar: string;
+  /**
+   * The bars' fill when it differs from `colorVar`: the Earnings tab's estimate bars are
+   * `--viz-estimate` under a `--viz-estimate-mark` accent and legend dot. Absent: `colorVar`.
+   */
+  barColorVar?: string;
   /** Aligned to the period columns only (TTM excluded). */
   values: (number | null)[];
 }
@@ -311,6 +319,12 @@ export type StatisticsRowId =
   | 'price-to-book'
   | 'enterprise-value'
   | 'enterprise-value-to-ebitda'
+  | 'price-to-sales-forward'
+  | 'price-to-earnings-forward'
+  | 'price-to-book-forward'
+  | 'enterprise-value-to-ebitda-forward'
+  | 'enterprise-value-to-ebit-forward'
+  | 'enterprise-value-to-revenue-forward'
   | 'return-on-assets'
   | 'return-on-equity'
   | 'return-on-invested-capital'
@@ -349,10 +363,14 @@ export type StatisticsValueFormat = 'figure' | 'count';
 /**
  * The "TV" badge on a row of an SEC table. `tradingview-current`: a Current-only TradingView value
  * ("Current value from TradingView"); `tradingview-per-class`: a multi-class issuer's row built on
- * TradingView's per-class figures ("Per-class figure from TradingView"). A TradingView table
- * carries no badges.
+ * TradingView's per-class figures ("Per-class figure from TradingView"); `tradingview-forward`:
+ * the six forward rows, TradingView's forward ratios from the quote document ("Forward ratio from
+ * TradingView"). A TradingView table carries no badges.
  */
-export type StatisticsBadge = 'tradingview-current' | 'tradingview-per-class';
+export type StatisticsBadge =
+  | 'tradingview-current'
+  | 'tradingview-per-class'
+  | 'tradingview-forward';
 
 export interface StatisticsColumn {
   /** `FY2025`, `2025-Q3`, or `current`. */
@@ -407,8 +425,9 @@ export interface StatisticsTableModel {
   /** Period columns oldest → newest, then Current. */
   columns: StatisticsColumn[];
   /**
-   * SEC Annual: 37 rows; Quarterly: 34 (Key stats keeps only Total common shares outstanding). A
-   * TradingView table keeps only the rows its inputs support.
+   * SEC Annual 37 rows (43 with forward rows); Quarterly 34 (40); Key stats keeps only Total
+   * common shares outstanding in Quarterly. The six forward rows are present only while the quote
+   * document is ready. A TradingView table keeps only the rows its inputs support.
    */
   groups: StatisticsGroup[];
   /** Period columns only (Current is never charted), paged 7 per page from the newest. */
@@ -600,7 +619,7 @@ export interface EarningsPoint {
   actual: number | null;
   estimate: number | null;
   isReported: boolean;
-  /** Only for the latest reported (`earningsReleaseDate`) and the upcoming quarter. */
+  /** Every reported period with a stored report date, and the upcoming one. */
   dateText: string | null;
   actualText: string | null;
   estimateText: string | null;
@@ -654,8 +673,12 @@ export interface OverviewModel {
   valuationRatios: OverviewCard<PeriodModels<CardChartModel>>;
   performance: OverviewCard<PeriodModels<CardChartModel>>;
   revenueConversion: OverviewCard<PeriodModels<RevenueConversionModel>>;
-  earningsRevenue: OverviewCard<EarningsCardModel>;
-  earningsEps: OverviewCard<EarningsCardModel>;
+  /**
+   * Annual is `null` unless the quote document is ready with a reported year in the TradingView
+   * document's currency.
+   */
+  earningsRevenue: OverviewCard<PeriodModels<EarningsCardModel>>;
+  earningsEps: OverviewCard<PeriodModels<EarningsCardModel>>;
   dividends: OverviewCard<DividendsSectionModel>;
   debtCoverage: OverviewCard<PeriodModels<CardChartModel>>;
   financialPosition: OverviewCard<PeriodModels<FinancialPositionModel>>;
@@ -674,8 +697,11 @@ export interface OverviewViewModelInput {
 // Phase 3 component props
 // ---------------------------------------------------------------------------------------------
 
-/** `components/statistics-tab.tsx`. */
-export interface StatisticsTabProps {
+/**
+ * A data tab's body in the view's ready branch: Statistics, Earnings and Dividends. Each renders
+ * what is stored and shows its own loading per source; none reads the view's `pending`.
+ */
+export interface FinancialsTabBodyProps {
   response: FinancialsReady;
   isPolling: boolean;
   stillPreparing: boolean;
@@ -683,6 +709,9 @@ export interface StatisticsTabProps {
   displaySymbol: string;
   onRetry: () => void;
 }
+
+/** `components/statistics-tab.tsx`. */
+export type StatisticsTabProps = FinancialsTabBodyProps;
 
 /** `components/overview-tab.tsx`. */
 export interface OverviewTabProps {
@@ -694,4 +723,88 @@ export interface OverviewTabProps {
   onRetry: () => void;
   /** Key-fact links and h2 chevrons open built tabs. */
   onTabSelect: (tab: FinancialsTabId) => void;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 4 shared: tab key facts and the period metrics table (Earnings and Dividends tabs)
+// ---------------------------------------------------------------------------------------------
+
+/** One fact of a tab's head row (`components/tab-key-facts.tsx`): the label over the value. */
+export interface TabFact {
+  id: string;
+  /** TradingView's copy, verbatim ("Next report date"). */
+  label: string;
+  /** The printed value: "Nov 5, 2026", "Q3 2026", "268.11 M", "—". */
+  text: string;
+  /** "USD" after the value, or `null`. */
+  unit: string | null;
+  /**
+   * A projected value's spoken prefix, "approximately ": the fact prints an `aria-hidden` "≈ "
+   * before `text`, and screen readers hear this in its place. `null`: no mark.
+   */
+  srPrefix: string | null;
+}
+
+/** A period column of `PeriodMetricsTable`: `FY2025` / "2025", `2025-Q3` / "Q3 '25". */
+export interface PeriodMetricsColumn {
+  id: string;
+  label: string;
+}
+
+export interface PeriodMetricsCell {
+  /** The printed figure, "—" when missing. */
+  text: string;
+  /** `up` / `down` colours a figure line; `null` prints plain ink ("0.00%" included). */
+  tone: 'up' | 'down' | null;
+  /** The Surprise row's cells: a `.fin-yoy` figure line even when untoned. */
+  isFigureLine?: boolean;
+}
+
+export interface PeriodMetricsRow {
+  id: string;
+  /** "Reported", "Dividends per share (FY)". */
+  label: string;
+  /** The charted row's accent (`--viz-series-1`, `--viz-estimate-mark`); `null` for a plain row. */
+  colorVar: string | null;
+  /** Aligned to `PeriodMetricsTableModel.columns`. */
+  cells: PeriodMetricsCell[];
+}
+
+/** The table under an Earnings or Dividends chart: static period heads, no TTM, no Current. */
+export interface PeriodMetricsTableModel {
+  /** The table's accessible name. */
+  ariaLabel: string;
+  /** ISO 4217, for the "Currency: USD" head. */
+  currency: string;
+  /** Oldest → newest. */
+  columns: PeriodMetricsColumn[];
+  rows: PeriodMetricsRow[];
+  /** "USD · per ADR" as the first row under the head, else `null`. */
+  unitNote: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 4 component props
+// ---------------------------------------------------------------------------------------------
+
+/** `components/tab-key-facts.tsx`. */
+export interface TabKeyFactsProps {
+  facts: readonly TabFact[];
+  /** Keeps the labels and draws a skeleton in place of each value. Default `false`. */
+  isLoading?: boolean;
+}
+
+/** `components/period-metrics-table.tsx`, `PeriodMetricsTable`. */
+export interface PeriodMetricsTableProps {
+  table: PeriodMetricsTableModel;
+  /** A change scrolls the table back to the newest column (`${mode}|${columns.length}`). */
+  resetKey: string;
+}
+
+/** `components/period-metrics-table.tsx`, `PeriodMetricsTableSkeleton`: the loading frame. */
+export interface PeriodMetricsTableSkeletonProps {
+  /** The real row labels and accents; heads and currency are skeleton. */
+  rowLabels: readonly { label: string; colorVar: string | null }[];
+  /** Skeleton period heads. */
+  columnCount: number;
 }

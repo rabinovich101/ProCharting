@@ -218,7 +218,7 @@ test("card charts name every period's figures as their tooltips print them", () 
   );
 
   const aaoi = buildModel(loadReadyFixture('aaoi'));
-  const eps = readyModelOf(aaoi.earningsEps);
+  const eps = readyModelOf(aaoi.earningsEps).quarterly!;
   const epsName = readChartName(
     React.createElement(DotPlotChart, {
       title: 'Earnings, quarterly, actual against estimate',

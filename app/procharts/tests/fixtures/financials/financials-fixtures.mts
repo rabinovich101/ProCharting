@@ -11,6 +11,28 @@ export const loadReadyFixture = (name: string): FinancialsReady =>
     readFileSync(new URL(`./${name}-ready.json`, import.meta.url), 'utf8'),
   ) as FinancialsReady;
 
+/**
+ * What a Phase 4 scanner adds to a ready body: `sections.<key>` and the top-level `<key>`. Copied
+ * as `PHASE_4_RESPONSE_KEYS` in `tests/e2e/support/financials.ts`: Playwright loads that module as
+ * CommonJS (`__dirname`), and this one is an ES module (`import.meta.url`).
+ */
+export const PHASE_4_RESPONSE_KEYS = ['quote', 'yahooDividends'] as const;
+
+/** A ready body as a scanner older than Phase 4 sends it, or as cached before its deploy. */
+export const stripPhase4Fields = (fixture: FinancialsReady): FinancialsReady => {
+  const sections = { ...fixture.sections };
+  const stripped: FinancialsReady = { ...fixture, sections };
+  for (const key of PHASE_4_RESPONSE_KEYS) {
+    delete sections[key];
+    delete stripped[key];
+  }
+  return stripped;
+};
+
+/** `loadReadyFixture(name)` without its Phase 4 keys. */
+export const loadPrePhase4Fixture = (name: string): FinancialsReady =>
+  stripPhase4Fields(loadReadyFixture(name));
+
 /** `prices/<name>.json`: every period-end close of the symbol's fiscal calendar. */
 export const loadPricesFixture = (name: string): FinancialsPrices =>
   JSON.parse(

@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 const BADGE_TITLES: Record<StatisticsBadge, string> = {
   'tradingview-current': 'Current value from TradingView',
   'tradingview-per-class': 'Per-class figure from TradingView',
+  'tradingview-forward': 'Forward ratio from TradingView',
 };
 
 /** The Show definition button is 22px square; its tooltip hangs centred 4px above it. */

@@ -310,6 +310,13 @@ const buildRowValues = (
     'price-to-book': divide(price, divide(commonEquity, periodEndShares)),
     'enterprise-value': enterpriseValue,
     'enterprise-value-to-ebitda': divide(enterpriseValue, ebitda),
+    // The forward rows come from the quote document (lib/statistics/forward-ratios.ts), not from a formula.
+    'price-to-sales-forward': null,
+    'price-to-earnings-forward': null,
+    'price-to-book-forward': null,
+    'enterprise-value-to-ebitda-forward': null,
+    'enterprise-value-to-ebit-forward': null,
+    'enterprise-value-to-revenue-forward': null,
     'return-on-assets': percent(divideSigned(flow('net-income'), averageBalance(totalAssets))),
     'return-on-equity': percent(divideSigned(flow('net-income'), averageBalance(parentEquityAt))),
     'return-on-invested-capital': percent(

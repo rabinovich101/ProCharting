@@ -38,11 +38,21 @@ import {
 } from '@/features/financials/lib/statistics-view-model';
 import type {
   DividendsSectionModel,
+  EarningsCardModel,
   OverviewCard,
   OverviewModel,
   OverviewViewModelInput,
+  PeriodModels,
 } from '@/features/financials/types';
 import type { FinancialsReady } from '@/types/financials';
+
+/** An Earnings card's Annual needs the quote document; until it is read, Quarterly only. */
+const toQuarterlyOnly = (
+  card: OverviewCard<EarningsCardModel>,
+): OverviewCard<PeriodModels<EarningsCardModel>> =>
+  card.status === 'ready'
+    ? { status: 'ready', model: { annual: null, quarterly: card.model } }
+    : card;
 
 /**
  * The Dividends section: TradingView decides payer or non-payer. A payer shows TradingView's
@@ -103,8 +113,8 @@ export const buildOverviewModel = ({
     valuationRatios: buildValuationRatiosCard(response, statementContext),
     performance: buildPerformanceCard(response, statementContext),
     revenueConversion: buildRevenueConversionCard(response, statementContext),
-    earningsRevenue: earnings.revenue,
-    earningsEps: earnings.eps,
+    earningsRevenue: toQuarterlyOnly(earnings.revenue),
+    earningsEps: toQuarterlyOnly(earnings.eps),
     dividends: buildDividendsSection(response, tradingViewContext, statementContext, displaySymbol),
     debtCoverage: buildDebtCoverageCard(response, statementContext),
     financialPosition: buildFinancialPositionCard(response, statementContext),

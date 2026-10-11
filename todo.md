@@ -4313,3 +4313,48 @@ Branch `ci/app-image-build-worker`, rebased on `49f52e07`.
 - **Not proven locally:** the image's runtime checks (uid 1000, contract mode 0444), the build under
   `--network=none`, and the memory on VM 104. The PR's own app-image job runs all of them on the
   worker-built image.
+
+# Financials Phase 4: Earnings and Dividends tabs (2026-10-11)
+
+The Earnings and Dividends tabs, the TradingView quote-websocket adapter in the scanner's financials
+worker, the Yahoo payout-history fallback, the Overview Earnings Annual toggle with a Date on every
+quarter, and the six Statistics forward rows. Design: `design/DESIGN.md` § Financials view (#613).
+Data: Phase 1 (#614). Shell: Phase 2 (#615). Overview and Statistics: Phase 3 (#616). Follow-ups:
+#617, #618, #619, #620, #621.
+
+Branch `claude/financials-phase4`, from `d89f965f`. #619 (NVDA) merged before this branch, so
+`SEC_STATEMENTS_CONTENT_REVISION` is 3 and any SEC change here takes 4.
+
+Production check before starting (read-only psql and container logs, 2026-10-11 09:30 UTC):
+- `financials_worker_heartbeat` `idle`, 9 s old. Recent `financials_runs` all `succeeded` (last
+  05:52 UTC); no queued requests; no symbol failing.
+- `financials_documents`: 503 TradingView ready; 216 SEC ready and 90 empty.
+- SEC content revision of ready documents: 212 at 1, 4 at 2, none at 3. The scanner runs `8a4cd307`
+  (#619, revision 3), so ready documents move to 3 at their next refresh.
+- Only 4 of 503 TradingView documents carry the Phase 3 scalars: the ones viewed since the Phase 3
+  deploy. A prewarmed document is never refreshed until someone views it (the viewed-stale trigger
+  needs a view in the last 7 days; prewarm raises only symbols with no document). 9 symbols were
+  viewed in the last 7 days.
+- No `/api/financials` errors in `procharts-app-green` (`ebbaea2d`, #620) or `-blue`; no prices-read
+  timeouts (57014) or failures in the scanner log (up 3 h).
+
+Understand (eight agents; two probed the providers):
+- TradingView's quote websocket is the only source of annual EPS and revenue actuals and estimates
+  with forward years (`earnings_fy_h`, `revenues_fy_h`), per-period report dates
+  (`earnings_release_date_fq_h` with `earnings_fiscal_period_fq_h`, 8 deep, and the `_fy_h` pair), and
+  the payout history (`dividend_ex_date_h`, `dividend_record_date_h`, `dividend_payment_date_h`,
+  `dividend_amount_h`, `dividend_type_h`, about 7 years anonymously). `america/scan` returns null for
+  all of them.
+- All 48 AAOI Earnings cells and all 9 AAPL payout rows in the gallery reproduce from those fields.
+  Surprise % is (actual − estimate) / |estimate| on unrounded values.
+- Node 22's built-in WebSocket sends the `Origin` header, so the scanner needs no `ws` dependency.
+- Yahoo's chart API with `period1`/`period2` and `interval=1d` is complete (KO 259 dividends); bodies
+  from 1900 are 0.67–1.34 MB, from 2019 about 45 KB gzip. Yahoo divides O's pre-2021 amounts by 1.032
+  and TSM's are 1.24–1.33× TradingView's.
+- The Dividends tab's DPS and yield match the gallery from SEC `dividends-per-share-declared` and the
+  lake close at the fiscal year end; payout matches on the Statistics engine's unrounded diluted EPS.
+- The Statistics forward rows are TradingView's next-twelve-months ratios; their history needs
+  per-period consensus estimates.
+- Scanner traps: `selectFinancialsDocuments` files every non-SEC row as the TradingView document; the
+  TradingView pause stops the whole worker; any failed part counts an attempt for the whole symbol;
+  CI never runs 044's SQL test.

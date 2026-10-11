@@ -6,9 +6,16 @@
 import type {
   SecStatementsDocument,
   TradingViewHistoryDocument,
+  TradingViewQuoteDocument,
+  YahooDividendsDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 
-export type { SecStatementsDocument, TradingViewHistoryDocument };
+export type {
+  SecStatementsDocument,
+  TradingViewHistoryDocument,
+  TradingViewQuoteDocument,
+  YahooDividendsDocument,
+};
 
 /** `fund` opens the Profile view (ETFs and funds); `company` opens Financials. */
 export type FinancialsViewKind = 'company' | 'fund';
@@ -34,6 +41,20 @@ export interface FinancialsSections {
    * - `failed`: the read failed for another reason (settled until the next fresh-window miss).
    */
   prices?: FinancialsSectionState;
+  /**
+   * TradingView's quote document: annual EPS and revenue with forecasts, report dates, forward
+   * ratios, payout history. Absent from a scanner older than Phase 4, from bodies cached before its
+   * deploy, and from every 202: read as `unavailable`. `pending` only with `refreshing: true`.
+   * - `unavailable`: settled (TradingView has none, the source is off or paused, the view kind
+   *   takes none);
+   * - `failed`: this symbol's last quote attempts failed and nothing is stored.
+   */
+  quote?: FinancialsSectionState;
+  /**
+   * Yahoo's payout history (ex-date and amount). `ready` only when the quote document does not
+   * cover a payer's payouts; the body then carries the document. Absent as `quote` is.
+   */
+  yahooDividends?: FinancialsSectionState;
 }
 
 /** The last New York session on or before a requested date, from `public.market_candles` (1d). */
@@ -91,6 +112,13 @@ export interface FinancialsReady {
    * or the TradingView document's when there are no SEC statements.
    */
   prices?: FinancialsPrices | null;
+  /**
+   * Absent from an older scanner; `null` unless `sections.quote` is `ready`. The route does not check
+   * it: read it through `features/financials/lib/quote-document.ts`.
+   */
+  quote?: TradingViewQuoteDocument | null;
+  /** Absent from an older scanner; `null` unless `sections.yahooDividends` is `ready`. Read as `quote`. */
+  yahooDividends?: YahooDividendsDocument | null;
 }
 
 export interface FinancialsPending {

@@ -4,11 +4,16 @@
  * large grouped-bar chart's format options. Shared contract of the Phase 3 tabs; the primitives
  * themselves live beside this file.
  */
+import type { ReactNode } from 'react';
+
 import type { CardChartSeries, ChartColumn, WaterfallStepKind } from '@/features/financials/types';
 
 export type { CardChartSeries, ChartColumn };
 
-/** Bars and/or lines on a card (711 wide at a 1566 analysis area, fluid): periods or categories. */
+/**
+ * Bars and/or lines on a card (711 wide at a 1566 analysis area, fluid): periods or categories.
+ * `large` is the Dividends tab's paged chart.
+ */
 export interface BarLineChartProps {
   /** Accessible name, e.g. "Performance, annual". */
   title: string;
@@ -18,6 +23,53 @@ export interface BarLineChartProps {
   currency: string | null;
   /** Financial position: category labels opt out of tabular figures (`.is-category`). */
   hasCategoryColumns?: boolean;
+  /**
+   * Default `card` (output unchanged). `large`: the large frame paged seven periods from the
+   * newest between two pagers, scaled over the visible page, the tooltip above the top rule.
+   */
+  variant?: 'card' | 'large';
+  /** `large` only, required there: 0 is the newest page. */
+  pageFromNewest?: number;
+  /** `large` only, required there. */
+  onPageChange?: (pageFromNewest: number) => void;
+}
+
+/** A paged chart's visible window over its columns (`lib/page-window.ts`, `resolvePageWindow`). */
+export interface PageWindow {
+  /** The page shown, clamped to the pages there are; 0 is the newest. */
+  page: number;
+  /** First visible column index. */
+  start: number;
+  /** One past the last visible column index. */
+  end: number;
+  hasEarlier: boolean;
+  hasLater: boolean;
+}
+
+/**
+ * `components/charts/chart-pager.tsx`: `.fin-paged`, the "Earlier periods" and "Later periods"
+ * pagers (`aria-disabled` at either end) with the plot between them.
+ */
+export interface ChartPagerProps {
+  pageWindow: PageWindow;
+  onPageChange: (pageFromNewest: number) => void;
+  /** The `.fin-paged-plot`. */
+  children: ReactNode;
+}
+
+/** `SeriesTooltipRow` (`chart-tooltip.tsx`): one series row of a two-column tooltip. */
+export interface SeriesTooltipRowProps {
+  label: string;
+  /** The dot's colour; `null` draws no dot (the Earnings tab's Date and Surprise rows). */
+  colorVar: string | null;
+  /** The printed figure, "—" when missing. */
+  text: string;
+  /** "USD" after the figure; `null` prints none (ratios, percents, a missing value). */
+  unit: string | null;
+  /** A share after the figure in brackets ("94.85%"), as a donut segment prints it. */
+  shareText?: string | null;
+  /** `up` / `down` sets the beat or miss colour class on both the label and the value. */
+  tone?: 'up' | 'down' | null;
 }
 
 export interface WaterfallChartStep {
@@ -99,8 +151,22 @@ export interface DotPlotChartProps {
   unit: string | null;
 }
 
-/** GroupedBarChart's optional format props; the defaults keep the Statements output identical. */
-export interface GroupedBarChartFormatProps {
+/** GroupedBarChart's Phase 4 options (the Earnings tab); absent, the chart draws as before. */
+export interface GroupedBarChartPhase4Props {
+  /**
+   * Index into `columns` of the first forecast period: the hatch and the FORECAST chip run from it
+   * to the plot's right edge on any page that shows it. `null` or absent: no forecast zone.
+   */
+  forecastFromIndex?: number | null;
+  /** The hovered column's tooltip body (index into `columns`), in place of the series rows. */
+  renderTooltip?: (columnIndex: number) => ReactNode;
+}
+
+/**
+ * GroupedBarChart's optional props, the Phase 4 options merged in; the defaults keep the
+ * Statements and Statistics output identical.
+ */
+export interface GroupedBarChartFormatProps extends GroupedBarChartPhase4Props {
   /** Default `formatCompactFigure(value, { fixedSmallFigures: true })`. */
   formatValue?: (value: number) => string;
   /** Default: the `currency` prop. `null` prints no unit (Statistics). */

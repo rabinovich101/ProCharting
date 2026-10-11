@@ -113,6 +113,33 @@ export const formatMultiple = (value: number | null | undefined): string => {
   return `${value < 0 && digits !== '0.00' ? MINUS_SIGN : ''}${digits}x`;
 };
 
+const PAYOUT_AMOUNT_FORMAT = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 3,
+  maximumFractionDigits: 3,
+});
+
+/**
+ * A payout amount per share in the Dividends payout history, three decimals ("0.270", "0.980").
+ * Float noise goes first (`Number(value.toFixed(6))`): 0.270000011 prints "0.270", and 0.2465
+ * rounds half up to "0.247".
+ */
+export const formatPayoutAmount = (value: number): string => {
+  if (!isFiniteNumber(value)) return NO_VALUE;
+  const digits = PAYOUT_AMOUNT_FORMAT.format(Math.abs(Number(value.toFixed(6))));
+  return value < 0 && digits !== '0.000' ? `${MINUS_SIGN}${digits}` : digits;
+};
+
+const FISCAL_SUBPERIOD_LABEL = /^(\d{4})-(Q[1-4]|H[12])$/;
+
+/**
+ * TradingView's fiscal label as a period name: "2026-Q3" → "Q3 2026", "2026-H1" → "H1 2026".
+ * A fiscal year ("2025") and any other label print as they are.
+ */
+export const formatFiscalPeriodName = (label: string): string => {
+  const match = label.match(FISCAL_SUBPERIOD_LABEL);
+  return match ? `${match[2]} ${match[1]}` : label;
+};
+
 export interface PercentFigureOptions {
   /** Default 2 ("94.85%"); the Performance axis prints none ("−8%"). */
   decimals?: number;
