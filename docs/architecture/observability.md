@@ -156,11 +156,25 @@ The scanner's financials worker reaches these checks only through data-quality:
   The open issue degrades the `quality-issues` check like any other.
 - **Silent cases.** The audit is silent when the heartbeat row is missing (the worker was never
   enabled) or the table is missing (migration 044 not applied).
+- **The quote and Yahoo sources.** `financials_source_degraded` (the same file) reads
+  `financials_source_status`, one row per source (migration 045), and opens one issue per source
+  (key `scanner:financials-source:<source>`) when, in this order:
+  1. its `reason` is `protocol`: a quote answer broke the protocol, or the session canary found the
+     requested fields missing everywhere. It opens at once, with repair `quote_protocol_review`;
+  2. it is `enabled` or `paused`, its last failure is newer than its last success, and it has not
+     succeeded for 24 hours. Repair `source_outage_review`;
+  3. its `beat_at` is more than 10 minutes old while the worker's heartbeat is fresh: a worker
+     from before the sources (a rollback) or a status write that keeps failing. Repair
+     `source_status_writer`.
+
+  It is silent when the table is missing (045 not applied), a row is missing, or the source is
+  `disabled` (its switch is `0`).
 - **A missing migration.** Neither the collector nor the scanner's `/health` reads the financials
-  tables. A missing migration shows only as `financials worker iteration failed` in the scanner
-  log.
-- **No automatic repair.** The issue's `repair` detail, `financials_worker_restart`, names the
-  operator's action. Data-quality does not restart the worker
+  tables. A missing migration 044 shows only as `financials worker iteration failed` in the scanner
+  log. A missing 045 shows only as the worker's `migration 045 is not applied` line, once per
+  10-minute probe.
+- **No automatic repair.** The issues' `repair` details (`financials_worker_restart` and the three
+  above) name the operator's action. Data-quality does not restart the worker or touch the sources
   ([financials.md](financials.md#operations)).
 
 Three distinct bad observations open an incident; two healthy observations resolve it.

@@ -31,6 +31,12 @@ const metricBlock = (page: Page, title: 'EPS (adjusted)' | 'Revenue') =>
 const segmentButton = (block: Locator, label: 'Annual' | 'Quarterly') =>
   block.getByRole('button', { name: label, exact: true });
 const chartOf = (block: Locator) => block.getByRole('img');
+/** The value axis' five labels, top rule first (the x labels are centred, not end-anchored). */
+const valueAxisLabels = (block: Locator) => chartOf(block).locator('text[text-anchor="end"]');
+
+/** TradingView's AAOI axes over every column the chart holds, measured 2026-10-11. */
+const AAOI_ANNUAL_EPS_AXIS = ['12.00', '8.00', '4.00', '0.00', `${MINUS}4.00`];
+const AAOI_QUARTERLY_EPS_AXIS = ['1.05', '0.70', '0.35', '0.00', `${MINUS}0.35`];
 
 const openEarnings = async (page: Page, chartKey: string) => {
   await installFinancialsFixtureClock(page);
@@ -98,6 +104,15 @@ test.describe('signed in', () => {
 
     // The hatch runs from the first forecast year (2026) to the plot's right edge, the chip on it.
     const eps = metricBlock(page, 'EPS (adjusted)');
+    // The value axes cover every column, not the page: 2017's 4.62 and 2028's 10.67 count.
+    await expect(valueAxisLabels(eps)).toHaveText(AAOI_ANNUAL_EPS_AXIS);
+    await expect(valueAxisLabels(metricBlock(page, 'Revenue'))).toHaveText([
+      /^6\.00\sB$/,
+      /^4\.50\sB$/,
+      /^3\.00\sB$/,
+      /^1\.50\sB$/,
+      '0.00',
+    ]);
     const hatch = eps.locator('.fin-forecast');
     await expect(hatch).toBeVisible();
     await expect(eps.locator('.fin-forecast-chip')).toHaveText(/^forecast$/i);
@@ -110,7 +125,7 @@ test.describe('signed in', () => {
       Math.abs((await readCenterX(eps.locator('.fin-forecast-chip'))) - (await readCenterX(hatch))),
     ).toBeLessThanOrEqual(1);
 
-    // The table: every reported year and three forecast years, opened at the newest columns.
+    // The table: every reported year and AAOI's three forecast years, opened at the newest columns.
     const table = eps.getByRole('table', { name: 'EPS (adjusted)' });
     await expect(table.getByRole('columnheader')).toHaveText([
       /Metrics\s*Currency: USD/,
@@ -183,17 +198,35 @@ test.describe('signed in', () => {
     await expect(chartOf(eps)).toHaveAccessibleName(
       'EPS (adjusted), annual, reported and estimate, 2017 to 2023',
     );
+    // Paging never moves the axis.
+    await expect(valueAxisLabels(eps)).toHaveText(AAOI_ANNUAL_EPS_AXIS);
 
     await segmentButton(eps, 'Quarterly').click();
     await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
     await expect(chartOf(eps)).toHaveAccessibleName(
       'EPS (adjusted), quarterly, reported and estimate, Q4 2025 to Q2 2027',
     );
+    await expect(valueAxisLabels(eps)).toHaveText(AAOI_QUARTERLY_EPS_AXIS);
+    // Every reported quarter (Q1 '21 to Q2 '26) and the next 4, opened at the newest.
     const heads = eps.getByRole('table', { name: 'EPS (adjusted)' }).getByRole('columnheader');
-    await expect(heads).toHaveCount(13);
-    await expect(heads.nth(1)).toHaveText("Q3 '24");
+    await expect(heads).toHaveCount(1 + 22 + 4);
+    await expect(heads.nth(1)).toHaveText("Q1 '21");
     await expect(heads.last()).toHaveText("Q2 '27");
+    const body = eps.locator('.fin-table-body');
+    await expect
+      .poll(() =>
+        body.evaluate((element) => element.scrollWidth - element.clientWidth - element.scrollLeft),
+      )
+      .toBeLessThanOrEqual(1);
     await expect(eps.locator('.fin-forecast')).toBeVisible();
+    // The oldest page: the same axis, Q1 '21 to Q3 '22.
+    for (let click = 0; click < 3; click += 1) {
+      await eps.getByRole('button', { name: 'Earlier periods' }).click();
+    }
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), quarterly, reported and estimate, Q1 2021 to Q3 2022',
+    );
+    await expect(valueAxisLabels(eps)).toHaveText(AAOI_QUARTERLY_EPS_AXIS);
 
     await expect(segmentButton(revenue, 'Annual')).toHaveAttribute('aria-pressed', 'true');
     await expect(chartOf(revenue)).toHaveAccessibleName(
@@ -242,6 +275,7 @@ test.describe('signed in', () => {
       'Q3 2026',
     );
     await expect(eps).toHaveAttribute('aria-busy', 'true');
+    await expect(eps.getByRole('status')).toHaveText('Loading annual EPS (adjusted)');
     await expect(eps.locator('svg.fin-chart.is-loading')).toBeVisible();
     await expect(segmentButton(eps, 'Annual')).toHaveAttribute('aria-pressed', 'true');
     await expect(segmentButton(eps, 'Quarterly')).toBeEnabled();
@@ -252,7 +286,34 @@ test.describe('signed in', () => {
       { timeout: 15_000 },
     );
     await expect(eps).not.toHaveAttribute('aria-busy', 'true');
+    await expect(eps.getByRole('status')).toHaveCount(0);
     await expect(financialsView(page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  });
+
+  test('the quote document failing while Annual has focus: Annual disabled, focus on Quarterly', async ({
+    page,
+  }) => {
+    const body = readFinancialsFixture('aaoi') as Record<string, unknown> & {
+      sections: Record<string, unknown>;
+    };
+    await installFinancialsMocks(page, {
+      financials: createFinancialsSequence([
+        { body: readPendingFinancialsFixture('aaoi', 'quote') },
+        { body: { ...body, sections: { ...body.sections, quote: 'failed' }, quote: null } },
+      ]),
+    });
+    await openEarnings(page, 'STOCK:AAOI');
+
+    const eps = metricBlock(page, 'EPS (adjusted)');
+    await expect(eps).toHaveAttribute('aria-busy', 'true');
+    await segmentButton(eps, 'Annual').focus();
+    await expect(segmentButton(eps, 'Annual')).toBeFocused();
+
+    // The poll backs off 2 s; the second answer reports the quote document failed. A focused
+    // button that is disabled drops focus to the page; the block hands it to Quarterly.
+    await expect(segmentButton(eps, 'Annual')).toBeDisabled({ timeout: 15_000 });
+    await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
+    await expect(segmentButton(eps, 'Quarterly')).toBeFocused();
   });
 
   test('TradingView pending: the loading frame with its real labels and titles', async ({
@@ -264,10 +325,8 @@ test.describe('signed in', () => {
     });
     await openEarnings(page, 'STOCK:AAOI');
 
-    const loading = financialsView(page)
-      .getByRole('status')
-      .filter({ hasText: 'Loading earnings' });
-    await expect(loading).toBeVisible();
+    const loading = financialsView(page).locator('.fin-earnings-skeleton');
+    await expect(loading.getByRole('status')).toHaveText('Loading earnings');
     await expect(loading.locator('.fin-fact-label')).toHaveText([
       'Next report date',
       'Report period',
@@ -279,6 +338,121 @@ test.describe('signed in', () => {
       'EPS (adjusted)',
       'Revenue',
     ]);
+  });
+
+  test("TradingView pending: a switch made in the loading frame is the block's mode once it loads", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: createFinancialsSequence([
+        { body: readPendingFinancialsFixture('aaoi', 'tradingview') },
+        { body: readFinancialsFixture('aaoi') },
+      ]),
+    });
+    await openEarnings(page, 'STOCK:AAOI');
+
+    // The frame's titles and segments are real, so the block locator finds them while it loads.
+    const eps = metricBlock(page, 'EPS (adjusted)');
+    const revenue = metricBlock(page, 'Revenue');
+    await expect(eps.locator('svg.fin-chart.is-loading')).toBeVisible();
+    await segmentButton(eps, 'Quarterly').click();
+    await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
+    await expect(segmentButton(revenue, 'Annual')).toHaveAttribute('aria-pressed', 'true');
+
+    // The poll backs off 2 s; the second answer carries TradingView.
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), quarterly, reported and estimate, Q4 2025 to Q2 2027',
+      { timeout: 15_000 },
+    );
+    await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
+    await expect(chartOf(revenue)).toHaveAccessibleName(
+      'Revenue, annual, reported and estimate, 2022 to 2028',
+    );
+  });
+
+  test("preparing: a switch made in the view's loading frame is the block's mode; another tab resets it", async ({
+    page,
+  }) => {
+    let releaseReady = () => {};
+    const readyGate = new Promise<void>((resolve) => {
+      releaseReady = resolve;
+    });
+    let calls = 0;
+    await installFinancialsMocks(page, {
+      financials: async (route) => {
+        calls += 1;
+        if (calls === 1) {
+          return fulfilFinancialsJson(
+            route,
+            {
+              status: 'pending',
+              symbol: 'AAOI',
+              sections: { statements: 'pending', tradingview: 'pending' },
+              retryAfterMs: 1_000,
+            },
+            { 'retry-after': '1' },
+            202,
+          );
+        }
+        // Held until the switch is made, so the frame cannot give way first.
+        await readyGate;
+        return fulfilFinancialsJson(route, readFinancialsFixture('aaoi'));
+      },
+    });
+    await openEarnings(page, 'STOCK:AAOI');
+
+    // The view's frame (the Earnings tab is not mounted yet) under the preparing line.
+    await expect(financialsView(page).getByText('Preparing financial data for AAOI')).toBeVisible();
+    const eps = metricBlock(page, 'EPS (adjusted)');
+    const revenue = metricBlock(page, 'Revenue');
+    await expect(eps.locator('svg.fin-chart.is-loading')).toBeVisible();
+    await segmentButton(eps, 'Quarterly').click();
+    await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
+    releaseReady();
+
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), quarterly, reported and estimate, Q4 2025 to Q2 2027',
+      { timeout: 15_000 },
+    );
+    await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
+    await expect(chartOf(revenue)).toHaveAccessibleName(
+      'Revenue, annual, reported and estimate, 2022 to 2028',
+    );
+
+    // Another tab and back: Earnings opens on Annual again.
+    const sections = financialsView(page).getByRole('navigation', { name: 'Financials sections' });
+    await sections.getByRole('tab', { name: 'Overview' }).click();
+    await sections.getByRole('tab', { name: 'Earnings' }).click();
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), annual, reported and estimate, 2022 to 2028',
+    );
+  });
+
+  test('a confirmed session: the glyph sits 4px after the date, on its line', async ({ page }) => {
+    await installFinancialsMocks(page);
+    // KO's quote document confirms the scanner's date before the open (publication type 11).
+    await openEarnings(page, 'STOCK:KO');
+
+    const nextReport = financialsView(page).locator('.fin-tab-facts .fin-fact-value').first();
+    await expect(nextReport).toHaveText('Oct 27, 2026, before market open');
+    const glyph = nextReport.locator('svg.fin-session');
+    await expect(glyph).toHaveCSS('display', 'inline');
+    const geometry = await nextReport.evaluate((value) => {
+      const box = value.getBoundingClientRect();
+      const glyphBox = value.querySelector('svg.fin-session')!.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(value.firstChild!);
+      return {
+        height: box.height,
+        glyphTop: glyphBox.top - box.top,
+        glyphGap: glyphBox.left - text.getBoundingClientRect().right,
+      };
+    });
+    // One 30px line, as the facts beside it; the glyph 4px after the text, inside that line.
+    expect(geometry.height).toBe(30);
+    expect(geometry.glyphTop).toBeGreaterThanOrEqual(0);
+    expect(geometry.glyphTop + 18).toBeLessThanOrEqual(30);
+    expect(geometry.glyphGap).toBeCloseTo(4, 0);
   });
 
   test('without the TradingView document the tab is one line', async ({ page }) => {

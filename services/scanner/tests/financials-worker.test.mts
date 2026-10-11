@@ -635,6 +635,40 @@ test('without migration 045 the worker sends no source statement and probes ever
   assert.deepEqual(quote.restores, [], 'nothing restored before the tables exist');
 });
 
+test('T-W2: without migration 045 a pass sends no source statement', async () => {
+  let claims = 0;
+  let fetches = 0;
+  const fake = createFakeDb({
+    claim: (minPriority) => (minPriority === 0 && claims++ === 0 ? [claimRow('AAPL', 0)] : []),
+  });
+  const quote = createQuoteClientDouble();
+  await runOnFakeClock(
+    NOON_MS,
+    (clock) =>
+      new FinancialsWorker(fake.db, OPTIONS, {
+        sec: disabledSec(),
+        fetchHistory: async () => {
+          fetches += 1;
+          return new Map();
+        },
+        quoteClient: quote.client,
+        ...clock,
+      }),
+    () => fake.countStatements('finished_at = now()') > 0,
+  );
+  // The pass ran to its finished run row on TradingView alone: no state read or failure write of
+  // the sources, and no quote session.
+  assert.equal(fetches, 1);
+  assert.equal(fake.countStatements('insert into public.financials_runs'), 1);
+  const sourceStatements = fake.statements.filter(
+    (statement) =>
+      !isProbe(statement.text) &&
+      SOURCE_TABLE_FRAGMENTS.some((fragment) => statement.text.includes(fragment)),
+  );
+  assert.deepEqual(sourceStatements, []);
+  assert.deepEqual(quote.sessions, []);
+});
+
 test('with 045 the worker restores the stored pause first, then writes the status rows at every beat', async () => {
   const fake = createFakeDb({
     sources: {

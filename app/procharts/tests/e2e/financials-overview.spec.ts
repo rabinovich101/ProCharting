@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
   createFinancialsSequence,
@@ -235,6 +235,15 @@ test.describe('signed in', () => {
     const revenue = overviewCard(page, 'Revenue');
     const chart = revenue.locator('svg.fin-chart');
     await expect(chart).toContainText("Q3 '26");
+    // TradingView's axis rule over every point: tv-08's Quarterly axes, then the gallery's Annual.
+    const axisLabels = (card: Locator) => card.locator('svg.fin-chart text[text-anchor="end"]');
+    await expect(axisLabels(revenue)).toHaveText([
+      /^280\.00\sM$/,
+      /^210\.00\sM$/,
+      /^140\.00\sM$/,
+      /^70\.00\sM$/,
+      '0.00',
+    ]);
     await revenue.getByRole('button', { name: 'Annual' }).click();
     await expect(revenue.getByRole('button', { name: 'Annual' })).toHaveAttribute(
       'aria-pressed',
@@ -248,6 +257,13 @@ test.describe('signed in', () => {
       '2026',
     ]);
     await expect(chart).toHaveAccessibleName(/^Revenue, annual, actual against estimate\. 2022: /);
+    await expect(axisLabels(revenue)).toHaveText([
+      /^1\.20\sB$/,
+      /^900\.00\sM$/,
+      /^600\.00\sM$/,
+      /^300\.00\sM$/,
+      '0.00',
+    ]);
 
     await chart.locator('text', { hasText: '2025' }).hover();
     const tooltip = page.locator('.fin-tooltip');
@@ -265,8 +281,10 @@ test.describe('signed in', () => {
       'aria-pressed',
       'true',
     );
+    await expect(axisLabels(earnings)).toHaveText(['0.16', '0.08', '0.00', '−0.08', '−0.16']);
     await earnings.getByRole('button', { name: 'Annual' }).click();
     await expect(earnings.locator('.fin-meta')).toHaveText('Next: Nov 5, 2026');
+    await expect(axisLabels(earnings)).toHaveText(['1.20', '0.60', '0.00', '−0.60', '−1.20']);
   });
 
   test('before the quote document: Annual disabled, Quarterly dated as in Phase 3', async ({
