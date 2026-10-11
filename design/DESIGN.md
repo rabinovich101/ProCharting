@@ -3761,11 +3761,11 @@ fill: track < hover < thumb.
     Annual, and the AAPL Dividends tab (DPS 0–1.04 by 0.26, yield 0.0–2.4% by 0.6). It also gives
     the gallery's Overview Annual revenue axis (1.20 B by 300 M).
   - It reproduces every axis TradingView drew on the Statements, Statistics and Overview pages of
-    AAOI, AAPL, KO and NVDA, Annual and Quarterly (112 drawn axes, 88 distinct, 2026-10-11); the
-    Phase 2/3 rule matched 60 of them. AAPL quarterly income 0–160 B by 40 B (not 144 B by 36 B),
-    KO's balance sheet 0–120 B by 30 B (not 108 B by 27 B), AAPL's Debt level 0–160 B by 40 B (not
-    140 B by 35 B), Valuation ratios' P/S 0–10 by 2.5 (not 9.6 by 2.4). Capital structure's bars
-    stand at TradingView's heights (NVDA's 5.56 T at 92.74% of a 6 T axis).
+    AAOI, AAPL, KO and NVDA, Annual and Quarterly (112 drawn axes, 102 distinct, 2026-10-11); the
+    Phase 2/3 rule matched 60 of the 112. AAPL quarterly income 0–160 B by 40 B (not 144 B by
+    36 B), KO's balance sheet 0–120 B by 30 B (not 108 B by 27 B), AAPL's Debt level 0–160 B by
+    40 B (not 140 B by 35 B), Valuation ratios' P/S 0–10 by 2.5 (not 9.6 by 2.4). Capital
+    structure's bars stand at TradingView's heights (NVDA's 5.56 T at 92.74% of a 6 T axis).
   - Every column, not the page: MRNA's quarterly cash flow on TradingView reads −1.60 B … 1.60 B
     by 800 M, set by its oldest quarter; the newest seven alone would give 1.20 B by 600 M. A
     history longer than TradingView's logged-out window (5 years, 8 quarters) can therefore read

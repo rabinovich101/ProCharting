@@ -206,11 +206,12 @@ The specs cannot prove these:
 
 - **Axis ticks against TradingView's pages.** Every chart follows TradingView's step rule over
   every column it holds. For example AAOI Annual EPS reads 12 / 8 / 4 / 0 / −4 on TradingView,
-  AAPL Quarterly income 0–160 B by 40 B, and AAPL's Performance net margin 20 / 22 / 24 / 26 / 28%.
-  Where our history is longer than TradingView's logged-out window, the axis can be coarser than
-  its page (KO Quarterly cash flow: ±16 B here, ±7 B there). `tests/financials-bounded-scale.test.mts`
-  pins the 88 distinct axes measured; re-measure with the chart's own props (walk the React fiber up from a
-  `[class*=verticalScale-]` element to the props holding `seriesArray`).
+  AAPL Quarterly income 0–160 B by 40 B, and AAPL's Performance net margin
+  20 / 22 / 24 / 26 / 28%. Where our history is longer than TradingView's logged-out window, the
+  axis can be coarser than its page (KO Quarterly cash flow: ±16 B here, ±7 B there).
+  `tests/financials-bounded-scale.test.mts` pins 88 measured axes (the 86 distinct Statements,
+  Statistics and card axes, MRNA's two); re-measure with the chart's own props (walk the React
+  fiber up from a `[class*=verticalScale-]` element to the props holding `seriesArray`).
 - **Forecast hatch and chip geometry** in both themes. No unit test can render it: the plot has
   no measured width server-side.
 - **The session glyphs and the red relative dates.** These are unit-tested only. At the fixture

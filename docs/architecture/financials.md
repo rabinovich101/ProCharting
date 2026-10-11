@@ -1690,12 +1690,16 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - The axis is computed over every column the chart holds, not per page, so paging never moves
     it, and a page with no values keeps the axis of the periods around it. AAOI Annual EPS reads
     12 / 8 / 4 / 0 / −4, as on TradingView.
-  - Measured 2026-10-11 on TradingView's logged-out pages: it reproduces all 112 drawn Statements,
-    Statistics and Overview card axes of AAOI, AAPL, KO and NVDA (88 distinct; the Phase 2/3 rule
-    matched 60), Capital structure's bar heights, and MRNA's quarterly cash flow (−1.60 B …
-    1.60 B, set by the oldest of its eight quarters). The oracles are in
-    `tests/fixtures/financials/tradingview-value-axes.json`, read by
-    `tests/financials-bounded-scale.test.mts`.
+  - Measured 2026-10-11 on TradingView's logged-out pages: it reproduces all 112 axes TradingView
+    drew on the Statements, Statistics and Overview pages of AAOI, AAPL, KO and NVDA (102
+    distinct; the Phase 2/3 rule matched 60 of the 112), Capital structure's bar heights, and
+    MRNA's quarterly cash flow (−1.60 B … 1.60 B) and income statement (−2.00 B … 2.00 B), both
+    set by the oldest of eight quarters. `tests/fixtures/financials/tradingview-value-axes.json`
+    holds the 86 distinct Statements, Statistics and card axes, MRNA's two charts and the Capital
+    structure heights, read by `tests/financials-bounded-scale.test.mts`; the 16 Overview Earnings
+    dot-plot axes are not in it (AAOI's are pinned in the same file).
+    `tests/financials-chart-axes-ui.test.mts` renders the components: every page of a grouped
+    chart on one axis, an empty page keeping it, the card and waterfall labels.
 - **Charts** (`components/charts/`): hand-built SVG primitives with one tooltip portal into
   `.chart-terminal`, shared axes, legends and hover hooks.
   - The primitives:

@@ -4474,33 +4474,39 @@ Branch `claude/sleepy-jemison-d96c84`, merged with main after the Phase 4 follow
 ## Checklist
 
 - [x] Read the whole `getBoundingParams` module from TradingView's bundle, including the
-  `considerZero: false` branch (floor of the value nearest zero to half its second digit) and the
+  `considerZero: false` branch (the value nearest zero floored to half its second digit) and the
   callers (`convertSeriesToBoundingParams` reads every column of the chart's `seriesArray`;
   `considerZero` per scale; label precision per axis in `useScaleValues`).
 - [x] Measure TradingView's pages logged out (Playwright, React fiber props of each
   `verticalScale-*`): Statements (income, balance, cash flow) and Statistics, Annual and Quarterly,
   and the Overview in both modes, for AAOI, AAPL, KO and NVDA; MRNA and six more symbols for an
   every-column case; Capital structure's bar heights.
-- [x] Compare: TradingView's rule on the chart's own series reproduces 112 of 112 drawn axes (88
-  distinct); the Phase 2/3 rule matches 60. MRNA Quarterly cash flow proves every column (−1.60 B … 1.60 B, the
-  newest seven alone give 1.20 B).
+- [x] Compare: TradingView's rule on each chart's own series reproduces all 112 drawn axes
+  (102 distinct); the Phase 2/3 rule matches 60 of the 112. MRNA's quarterly cash flow and income
+  statement show the axis covers every column (±1.60 B and ±2.00 B, where the newest seven alone
+  give ±1.20 B and ±1.40 B).
 - [x] Gallery first: regenerate the changed specimens from the app's geometry functions with the
-  new rule (TSMC P/S, Performance, Dividend history; JPM margin; AAOI Capital structure; TSMC and
-  AAOI Statistics) and rewrite the notes that described the inferred rules.
+  new rule (TSMC P/S, Performance, Dividend history; JPM Performance; AAOI Capital structure in the
+  overview and both drawn copies in financials-charts.html; TSMC and AAOI Statistics) and rewrite
+  the notes that described the inferred rules or an Earnings-only rule.
 - [x] DESIGN.md § Financials view, Value axes: every chart, the cards' percent axes without zero,
-  the measurements, at most two percent decimals.
+  the measurements.
 - [x] Code: `GroupedBarChart` (no `valueAxis` prop; every column), `BarLineChart` (cards on the
   same axes as the large chart), `WaterfallChart` (both waterfalls); `buildValueScale`,
-  `roundStepUp` and `buildSpanScale` deleted. (The two-decimal cap on `formatPercentTicks` ships in
-  the Phase 4 follow-up, by agreement with that session.)
-- [x] Unit pins: the 88 distinct measured axes (`tests/fixtures/financials/tradingview-value-axes.json`),
-  the MRNA every-column case, Capital structure heights; the old-rule tests moved to the bounded
-  functions.
+  `roundStepUp` and `buildSpanScale` deleted. The two-decimal cap on `formatPercentTicks` shipped in
+  the Phase 4 follow-up, by agreement with that session.
+- [x] Unit pins: `tests/fixtures/financials/tradingview-value-axes.json` (the 86 distinct
+  Statements, Statistics and card axes, MRNA's two charts, Capital structure heights) read by
+  `financials-bounded-scale.test.mts`; `financials-chart-axes-ui.test.mts` renders the components
+  (every page of a grouped chart on one axis, an empty page keeping it, the card bar/line and
+  waterfall labels); the old-rule tests moved to the bounded functions.
 - [x] Docs: `docs/architecture/financials.md` (Value axis, known limits, Statements chart), the
   verify-procharting feature map.
 - [x] Verify: `test:financials-view`, the five Financials e2e specs one at a time, a temporary spec
   reading every axis the app draws for AAOI, AAPL, KO and NVDA (paging back included), both themes,
   Selenium against Playwright on self-contained snapshots, app against the gallery's AAOI cards.
+- [x] Adversarial review (read-only workflow, five reviewers, a skeptic per finding): five findings
+  confirmed and fixed (below).
 - [ ] Commit, push, PR. The merge is the user's.
 
 ## Review
@@ -4508,28 +4514,40 @@ Branch `claude/sleepy-jemison-d96c84`, merged with main after the Phase 4 follow
 - **Rule.** Every Financials chart now draws TradingView's axis over every column it holds.
   Percent lines (the cards' net margin and dividend yield) take its axis without zero, and their
   labels print at the decimals their rules need (`formatPercentTicks`).
-- **Evidence.** TradingView's pages, 2026-10-11, logged out: 112 axes on AAOI, AAPL, KO and NVDA
-  (Statements, Statistics, Overview, Annual and Quarterly; 88 distinct). The ported rule on each
-  chart's own series reproduces all 112; the Phase 2/3 rule matched 60 (it drew AAPL quarterly income 144 B by
-  36 B against 160 B by 40 B, KO's balance sheet 108 B against 120 B, AAPL's net margin
-  23.8–27.0% against 20–28%). Capital structure: AAOI, AAPL, KO and NVDA bar heights equal
-  value ÷ the rule's top to four decimals (NVDA 92.7418% of 6 T; the old rule gave a 5.6 T top).
-  MRNA's quarterly cash flow is the one chart where the every-column rule and a page differ.
+- **Evidence.** TradingView's pages, 2026-10-11, logged out: 112 drawn axes on AAOI, AAPL, KO and
+  NVDA (Statements, Statistics, Overview, Annual and Quarterly; 102 distinct, 16 of them the
+  Overview Earnings dot plots). The ported rule on each chart's own series reproduces all 112; the
+  Phase 2/3 rule matched 60 of them (it drew AAPL quarterly income 144 B by 36 B against 160 B by
+  40 B, KO's balance sheet 108 B against 120 B, AAPL's net margin 23.8–27.0% against 20–28%).
+  Capital structure: AAOI, AAPL, KO and NVDA bar heights equal value ÷ the rule's top to four
+  decimals (NVDA 92.7418% of 6 T; the old rule gave a 5.6 T top); captured again and saved outside
+  the repo with the other probe captures. MRNA's quarterly cash flow and income statement are the
+  two measured charts where the every-column rule and the newest seven columns differ (±1.60 B
+  against ±1.20 B; ±2.00 B against ±1.40 B).
 - **App against TradingView on our data.** The app's axes for the four fixtures equal TradingView's
   drawn axes on 74 of 84 comparable charts. The 10 others differ in their inputs, not the rule:
   KO FY2025 revenue 47.94 B (SEC) against 48.39 B, our longer histories (KO's 29 quarters of cash
   flow ±16 B against TradingView's eight at ±7 B; NVDA quarterly P/E), and the NVDA Debt level
   card's cash (99.37 B with short-term investments against 22.44 B).
-- **Gallery.** Seven specimens regenerated, the rest already matched (Statements AAOI, the shared
+- **Gallery.** Nine specimens regenerated; the rest already matched (Statements AAOI, the shared
   geometry cards, which were drawn from TradingView's recordings: the app's AAOI Debt level now
   draws their ±400 M instead of ±360 M). The overview specimens' label rows move to the app's rule
   rows (7.5 / 40 / 72.5 / 105 / 137.5) and their plot widths to the app's measure (the bold 0.00
-  counts, so the TSMC yield card's right column is 26.0, not 24.2).
+  counts, so the TSMC yield card's right column is 26.0, not 24.2). JPM's card is drawn from JPM's
+  figures: 2024–2025 from the SEC fixture, 2021–2023 decoded from the earlier specimen on its own
+  frame (zero at 137, 32.25 per band), which gives 2024–2025 to 0.006 B.
+- **Review findings, all fixed.** The docs paired "112 drawn axes" with the fixture's entry count
+  (88); the populations are now stated apart. The MRNA income statement also differs page to
+  column. The JPM card's marks had been decoded on the card frame instead of the old specimen's.
+  GroupedBarChart's every-column and empty-page behaviour and the card axes were only pinned
+  through the pure functions; the new UI test renders them, and fails when the chart is put back
+  on page values or the card on the old percent format (checked by mutation). Refuted: a lost pin
+  for `buildBoundedSpanScale` on empty input.
 - **Verification (worktree, after the merge with main).** `tsc --noEmit` clean;
-  `test:financials-view` 348/348 and `test:financials-route` 33/33; Financials e2e 17 + 15 + 17 +
-  11 + 7 passed; a temporary spec (deleted) read every axis the app draws for AAOI, AAPL, KO and
-  NVDA, identical to the pre-merge run on 114 of 114 charts, with every paged axis unchanged on
-  its earlier page; Selenium against Playwright on self-contained snapshots differ in 0.04–0.10% of
+  `test:financials-view` and `test:financials-route` pass; Financials e2e 17 + 15 + 17 + 11 + 7
+  passed; a temporary spec (deleted) read every axis the app draws for AAOI, AAPL, KO and NVDA,
+  identical to the pre-merge run on 114 of 114 charts, with every paged axis unchanged on its
+  earlier page; Selenium against Playwright on self-contained snapshots differ in 0.04–0.10% of
   the Financials view's pixels (antialiasing) in both themes.
 - **Left open.** KO's Capital structure on TradingView stacks a minority-interest bar ours does not
   have; NVDA's Debt level cash includes short-term investments. Both are data, outside this task.
