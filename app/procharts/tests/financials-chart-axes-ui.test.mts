@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { test } from 'node:test';
+
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+import { SPLIT_FRAME, valueToY } from '../features/financials/lib/chart-frame.ts';
+import { buildOverviewModel } from '../features/financials/lib/overview-view-model.ts';
+import { buildBoundedValueScale } from '../features/financials/lib/scale.ts';
+import { buildStatisticsTabModel } from '../features/financials/lib/statistics-view-model.ts';
+import type {
+  CardChartModel,
+  CapitalStructureModel,
+  ChartColumn,
+  OverviewCard,
+  PeriodModels,
+  RevenueConversionModel,
+  StatementChartSeries,
+} from '../features/financials/types.ts';
+import type { FinancialsReady } from '../types/financials.ts';
+import { FIXTURE_NOW_MS, loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
+
+/**
+ * The value axes the chart components draw (DESIGN § Financials view, Value axes): TradingView's
+ * rule over every column the chart holds. A server render never measures the plot box
+ * (`usePlotBoxWidth` sets its width in a layout effect), so the module is replaced by a measured
+ * box before the charts load; the labels are drawn whatever the measured axis width.
+ */
+const require = createRequire(import.meta.url);
+const plotBoxPath = require.resolve('../features/financials/components/charts/use-plot-box.ts');
+require.cache[plotBoxPath] = {
+  id: plotBoxPath,
+  filename: plotBoxPath,
+  loaded: true,
+  exports: { usePlotBoxWidth: () => 711 },
+} as NodeJS.Module;
+// The components build JSX when they load, so React is global before they are imported.
+Object.assign(globalThis, { React });
+const { GroupedBarChart } = await import(
+  '../features/financials/components/charts/grouped-bar-chart.tsx'
+);
+const { BarLineChart } = await import(
+  '../features/financials/components/charts/bar-line-chart.tsx'
+);
+const { WaterfallChart } = await import(
+  '../features/financials/components/charts/waterfall-chart.tsx'
+);
+
+/** U+202F (the gap before a magnitude suffix) as a plain space, so the pins read as printed. */
+const legible = (text: string) => text.replaceAll(' ', ' ');
+
+/** The y labels, top rule first: the value axis, then a card's percent axis. */
+const readAxisLabels = (markup: string): string[] =>
+  [...markup.matchAll(/<text[^>]*text-anchor="end"[^>]*>([^<]*)<\/text>/g)].map((match) =>
+    legible(match[1]),
+  );
+
+const countBars = (markup: string): number => markup.match(/class="fin-mark"/g)?.length ?? 0;
+
+const ignorePageChange = () => {};
+
+const renderGroupedBars = (
+  columns: readonly ChartColumn[],
+  series: readonly StatementChartSeries[],
+  pageFromNewest: number,
+) =>
+  renderToStaticMarkup(
+    React.createElement(GroupedBarChart, {
+      title: 'Chart',
+      columns,
+      series,
+      currency: 'USD',
+      pageFromNewest,
+      onPageChange: ignorePageChange,
+    }),
+  );
+
+const buildOverview = (response: FinancialsReady) =>
+  buildOverviewModel({
+    response,
+    isPolling: false,
+    isDepositaryReceipt: false,
+    displaySymbol: response.symbol,
+    nowMs: FIXTURE_NOW_MS,
+  });
+
+const readyModel = <Model,>(card: OverviewCard<Model>): Model => {
+  assert.equal(card.status, 'ready');
+  return (card as { status: 'ready'; model: Model }).model;
+};
+
+const renderCard = (chart: CardChartModel) =>
+  renderToStaticMarkup(
+    React.createElement(BarLineChart, {
+      title: 'Card',
+      columns: chart.columns,
+      series: chart.series,
+      currency: chart.currency,
+    }),
+  );
+
+test("grouped bars: every page draws the axis of every column (MRNA's quarterly cash flow)", () => {
+  // TradingView's eight quarters (fixtures/financials/tradingview-value-axes.json): the oldest,
+  // Q3 '24, sets ±1.60 B, which the newest seven alone would draw as ±1.20 B.
+  const { everyColumn } = JSON.parse(
+    readFileSync(
+      new URL('./fixtures/financials/tradingview-value-axes.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { everyColumn: { columns: string[]; series: number[][]; ticks: string[] } };
+  const columns = everyColumn.columns.map((label, index) => ({ id: `Q${index}`, label }));
+  const series = everyColumn.series.map((values, index) => ({
+    rowId: `series-${index}`,
+    label: `Series ${index}`,
+    colorVar: `--viz-series-${index + 1}`,
+    values,
+  }));
+  const newest = renderGroupedBars(columns, series, 0);
+  const oldest = renderGroupedBars(columns, series, 1);
+  assert.deepEqual(readAxisLabels(newest), everyColumn.ticks);
+  assert.deepEqual(readAxisLabels(oldest), everyColumn.ticks);
+  // The pages draw different columns on that one axis (the render escapes the apostrophe).
+  assert.match(newest, /aria-label="Chart, Q4 &#x27;24 to Q2 &#x27;26"/);
+  assert.match(oldest, /aria-label="Chart, Q3 &#x27;24 to Q1 &#x27;26"/);
+});
+
+test('grouped bars: a page with no values keeps the axis of the periods around it (AAOI Statistics)', () => {
+  const model = buildStatisticsTabModel({
+    response: loadReadyFixture('aaoi'),
+    period: 'annual',
+    isPolling: false,
+    isDepositaryReceipt: false,
+    nowMs: FIXTURE_NOW_MS,
+  });
+  assert.equal(model.kind, 'ready');
+  if (model.kind !== 'ready') return;
+  const { chartColumns, chartSeries } = model.table;
+  // P/E is null after 2017 and P/CF after 2018, so the newest page (2019–2025) holds no value.
+  assert.ok(chartSeries.every((entry) => entry.values.slice(-7).every((value) => value === null)));
+  const newest = renderGroupedBars(chartColumns, chartSeries, 0);
+  // 2014's P/E of 39.79 is the highest value the chart holds.
+  assert.deepEqual(readAxisLabels(newest), ['40.00', '30.00', '20.00', '10.00', '0.00']);
+  assert.equal(countBars(newest), 0);
+  const earlier = renderGroupedBars(chartColumns, chartSeries, 1);
+  assert.deepEqual(readAxisLabels(earlier), ['40.00', '30.00', '20.00', '10.00', '0.00']);
+  assert.ok(countBars(earlier) > 0);
+});
+
+test('card bar/line: the value axis and the percent axis without zero, as TradingView draws them', () => {
+  const aaoi = readyModel(
+    buildOverview(loadReadyFixture('aaoi')).performance,
+  ) as PeriodModels<CardChartModel>;
+  assert.ok(aaoi.annual);
+  // AAOI Annual Performance: TradingView draws 600 M … −200 M and −8% … −76%.
+  assert.deepEqual(readAxisLabels(renderCard(aaoi.annual!)), [
+    '600.00 M',
+    '400.00 M',
+    '200.00 M',
+    '0.00',
+    '−200.00 M',
+    '−8%',
+    '−25%',
+    '−42%',
+    '−59%',
+    '−76%',
+  ]);
+  const aapl = readyModel(
+    buildOverview(loadReadyFixture('aapl')).performance,
+  ) as PeriodModels<CardChartModel>;
+  assert.ok(aapl.quarterly);
+  // AAPL Quarterly: a 2.5 step prints one decimal on every rule, as TradingView prints it.
+  assert.deepEqual(readAxisLabels(renderCard(aapl.quarterly!)), [
+    '160.00 B',
+    '120.00 B',
+    '80.00 B',
+    '40.00 B',
+    '0.00',
+    '30.0%',
+    '27.5%',
+    '25.0%',
+    '22.5%',
+    '20.0%',
+  ]);
+});
+
+test('waterfalls: Revenue to profit conversion labels its axis, Capital structure stands on it', () => {
+  const conversion = readyModel(
+    buildOverview(loadReadyFixture('aaoi')).revenueConversion,
+  ) as PeriodModels<RevenueConversionModel>;
+  assert.ok(conversion.annual);
+  const card = renderToStaticMarkup(
+    React.createElement(WaterfallChart, {
+      title: 'Revenue to profit conversion',
+      variant: 'card',
+      steps: conversion.annual!.steps.map((step) => ({ ...step, tooltipLabel: step.label })),
+      currency: conversion.annual!.currency,
+    }),
+  );
+  assert.deepEqual(readAxisLabels(card), ['480.00 M', '320.00 M', '160.00 M', '0.00', '−160.00 M']);
+
+  // NVDA's market cap with debt on it tops a 6 T axis, as TradingView sizes the bar.
+  const structure = readyModel(
+    buildOverview(loadReadyFixture('nvda')).capitalStructure,
+  ) as CapitalStructureModel;
+  const marketCap = structure.marketCap.value!;
+  const debt = structure.debt.value!;
+  const split = renderToStaticMarkup(
+    React.createElement(WaterfallChart, {
+      title: 'Capital structure',
+      variant: 'split',
+      steps: [
+        {
+          id: 'market-cap',
+          label: 'Market cap',
+          tooltipLabel: 'Market cap',
+          kind: 'start',
+          value: marketCap,
+        },
+        {
+          id: 'debt',
+          label: 'Debt',
+          tooltipLabel: 'Debt',
+          kind: 'increase',
+          value: debt,
+          stacksOnPrevious: true,
+        },
+      ],
+      currency: 'USD',
+    }),
+  );
+  assert.equal(readAxisLabels(split).length, 0);
+  const scale = buildBoundedValueScale([0, marketCap + debt]);
+  assert.equal(scale.ticks[0], 6e12);
+  const tops = [...split.matchAll(/class="fin-mark"[^>]*d="M[\d.]+ [\d.]+V([\d.]+)/g)].map(
+    (match) => Number(match[1]),
+  );
+  assert.equal(
+    Math.min(...tops),
+    Math.round(valueToY(SPLIT_FRAME, scale, marketCap + debt) * 100) / 100,
+  );
+});

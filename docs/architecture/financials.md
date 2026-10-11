@@ -1428,11 +1428,10 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
 - TradingView-only Statistics: month-anchored period ends (52/53-week filers are approximate), no
   minority-interest or preferred term in Current EV, Return on equity hidden (no average equity),
   no forward rows.
-- The value axis of the Earnings and Dividends tab charts and the Overview Earnings dot plots
-  follows TradingView's rule ([The view](#the-view)). Statements, Statistics and the other Overview
-  cards keep their own step rule, so their ticks can differ from TradingView's (a follow-up task
-  covers them). The percent axis span rule and the empty Statistics chart axis are fitted to the
-  drawn specimens, not measured on TradingView.
+- Every chart's value axis follows TradingView's rule over every column the chart holds ([The
+  view](#the-view)). A history longer than TradingView's logged-out window (5 years, 8 quarters)
+  can read coarser than its logged-out page: KO's 29 quarters of cash flow give ±16 B where
+  TradingView's eight show ±7 B.
 - Earnings Surprise is computed on unrounded figures: AAOI's 2023 revenue Surprise prints −9.70 M,
   where the gallery's −9.69 M subtracted the rounded cells.
 
@@ -1520,8 +1519,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     table they are plain text over the month-anchored period end (`listTradingViewPeriodEnds`, the
     dates Statistics shows). TTM, and a TradingView period without an anchor, has no date line.
   - **Chart.** A hand-built SVG of 7 periods per page, with five grid rules and zero always on
-    one. Bar geometry and ticks match the gallery specimens; the hover tooltip is portalled to
-    `.chart-terminal`.
+    one, on the value axis over every column ([Value axis](#the-view)). Bar geometry and ticks match
+    the gallery specimens; the hover tooltip is portalled to `.chart-terminal`.
   - **Table.** Header and body are two horizontally synced tables in one ARIA table, so the
     header row can stick to the top of `.fin-scroll`.
     - Scroll sync and the overlay thumb use direct DOM writes.
@@ -1675,20 +1674,32 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     5. Otherwise the block is omitted: no title, no gap.
   - **Loading.** TradingView loading: the full loading frame. Statements or prices loading: the
     chart-and-table loading shape. Each block keeps its own loading shape while its source loads.
-- **Value axis** (`lib/scale.ts`). The Earnings tab charts, the Dividends tab chart and the
-  Overview Earnings dot plots follow TradingView's own rule (`buildBoundedValueScale`). The
-  Dividends yield axis has no zero rule, as TradingView's `considerZero: false`
-  (`buildBoundedSpanScale`): its lowest value, floored to half of its second digit, is the bottom
-  rule (AAPL FY2020–FY2025: 0.35 … 0.75% by 0.1), and percent rules print at the decimals the
-  rules need.
+- **Value axis** (`lib/scale.ts`). Every chart follows TradingView's own rule
+  (`buildBoundedValueScale`, its page bundle's `getBoundingParams`): Statements, Statistics, the
+  Earnings and Dividends tabs and every Overview chart, Capital structure's bar heights included.
+  A percent line's axis has no zero rule, as TradingView's `considerZero: false`
+  (`buildBoundedSpanScale`; the cards' net margin and dividend yield, the Dividends tab's yield):
+  its lowest value, floored to half of its second digit, is the bottom rule (AAPL FY2020–FY2025:
+  0.35 … 0.75% by 0.1), and percent rules print at the decimals the rules need
+  (`formatPercentTicks`).
   - Five rules, four bands. The step is the coarsest of four candidates that leaves less than 15%
     of the axis unused: one significant digit, half steps, two significant digits, half of the
     second digit. When none does, the finest stands.
   - Zero is always on a rule.
   - With mixed signs, the four bands are split by the larger side's share of the range.
   - The axis is computed over every column the chart holds, not per page, so paging never moves
-    it. AAOI Annual EPS reads 12 / 8 / 4 / 0 / −4, as on TradingView.
-  - Statements, Statistics and the other Overview cards keep their Phase 2/3 rule.
+    it, and a page with no values keeps the axis of the periods around it. AAOI Annual EPS reads
+    12 / 8 / 4 / 0 / −4, as on TradingView.
+  - Measured 2026-10-11 on TradingView's logged-out pages: it reproduces all 112 axes TradingView
+    drew on the Statements, Statistics and Overview pages of AAOI, AAPL, KO and NVDA (102
+    distinct; the Phase 2/3 rule matched 60 of the 112), Capital structure's bar heights, and
+    MRNA's quarterly cash flow (−1.60 B … 1.60 B) and income statement (−2.00 B … 2.00 B), both
+    set by the oldest of eight quarters. `tests/fixtures/financials/tradingview-value-axes.json`
+    holds the 86 distinct Statements, Statistics and card axes, MRNA's two charts and the Capital
+    structure heights, read by `tests/financials-bounded-scale.test.mts`; the 16 Overview Earnings
+    dot-plot axes are not in it (AAOI's are pinned in the same file).
+    `tests/financials-chart-axes-ui.test.mts` renders the components: every page of a grouped
+    chart on one axis, an empty page keeping it, the card and waterfall labels.
 - **Charts** (`components/charts/`): hand-built SVG primitives with one tooltip portal into
   `.chart-terminal`, shared axes, legends and hover hooks.
   - The primitives:

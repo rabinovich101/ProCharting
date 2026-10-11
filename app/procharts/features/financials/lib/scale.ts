@@ -1,8 +1,8 @@
 /**
  * Geometry of the Financials charts (design/gallery/components/financials-statements.html,
  * financials-charts.html § shared geometry): the value axis (five rules, zero always on one), the
- * span axis of a percent line, the bar slots inside a column, the bar outlines and line paths.
- * Pure functions, so the specimens' numbers are unit-tested.
+ * axis without zero of a percent line, the bar slots inside a column, the bar outlines and line
+ * paths. Pure functions, so the specimens' numbers are unit-tested.
  */
 import type { ChartValueKind } from '@/features/financials/types';
 import {
@@ -23,58 +23,6 @@ export interface ValueScale {
   /** Index into `ticks` of the zero rule. */
   zeroIndex: number;
 }
-
-/**
- * Rounds a raw step up to a step a reader can add in their head. The mantissa goes up to the
- * next whole number when that costs at most 10% (186.7 → 200, 95.95 → 100, 292.1 → 300), and to
- * the next tenth otherwise (210.6 → 220, 113.9 → 120). This reproduces every axis TradingView drew
- * on the reference frames: 600/400/200/0/−200 M, 200/100/0/−100/−200 M, 1.20 B/900/600/300/0 and
- * 660/440/220/0/−220 M.
- */
-export const roundStepUp = (raw: number): number => {
-  if (!(raw > 0) || !Number.isFinite(raw)) return 1;
-  const magnitude = 10 ** Math.floor(Math.log10(raw));
-  const mantissa = raw / magnitude;
-  const whole = Math.ceil(mantissa - 1e-9);
-  const rounded = whole <= mantissa * 1.1 ? whole : Math.ceil(mantissa * 10 - 1e-9) / 10;
-  return Number((rounded * magnitude).toPrecision(12));
-};
-
-/**
- * The axis for a set of values: zero sits on one of the five rules, and of every rule it could sit
- * on, the one that gives the smallest step wins. Missing values are skipped; with nothing finite
- * (or only zeros) the axis is 4/3/2/1/0 in units of 1.
- */
-export const buildValueScale = (values: Iterable<number | null | undefined>): ValueScale => {
-  let highest = 0;
-  let lowest = 0;
-  for (const value of values) {
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    if (value > highest) highest = value;
-    if (value < lowest) lowest = value;
-  }
-  let best: { step: number; bandsBelow: number } | null = null;
-  for (let bandsBelow = 0; bandsBelow <= VALUE_BAND_COUNT; bandsBelow += 1) {
-    const bandsAbove = VALUE_BAND_COUNT - bandsBelow;
-    if (highest > 0 && bandsAbove === 0) continue;
-    if (lowest < 0 && bandsBelow === 0) continue;
-    const raw = Math.max(
-      bandsAbove > 0 ? highest / bandsAbove : 0,
-      bandsBelow > 0 ? -lowest / bandsBelow : 0,
-    );
-    const step = roundStepUp(raw);
-    if (best === null || step < best.step) best = { step, bandsBelow };
-  }
-  const { step, bandsBelow } = best ?? { step: 1, bandsBelow: 0 };
-  const zeroIndex = VALUE_BAND_COUNT - bandsBelow;
-  const ticks = Array.from(
-    { length: VALUE_BAND_COUNT + 1 },
-    (_, index) =>
-      // toPrecision drops float noise (3 × 0.1); `+ 0` turns −0 into 0.
-      Number((step * (zeroIndex - index)).toPrecision(12)) + 0,
-  );
-  return { step, ticks, zeroIndex };
-};
 
 /**
  * Integer digits of a magnitude, truncated toward zero: 640 → 3, 3.5 → 1, 0.35 → 0, 0.005 → −1.
@@ -119,7 +67,8 @@ const resolveBoundedStep = (range: number, bands: number): number => {
 
 /**
  * TradingView's financials value axis (its page bundle's `getBoundingParams`, measured
- * 2026-10-11; DESIGN § Financials view, Value axes), over every value the chart holds. Five
+ * 2026-10-11; DESIGN § Financials view, Value axes), over every value the chart holds: every
+ * Financials chart's zero-based axis, paged or not. Five
  * rules, zero on one. One sign: zero is the bottom rule (or the top, all negative) and the step
  * spans the largest magnitude in four bands. Both signs: the larger side takes ⌈3 × its share⌉
  * bands and the smaller side the rest; the smaller of the two side steps wins when it reaches
@@ -176,7 +125,8 @@ const floorToHalfSecondDigit = (value: number): number => {
 };
 
 /**
- * TradingView's value axis without zero (`considerZero: false`, the Dividends tab's yield): the
+ * TradingView's value axis without zero (`considerZero: false`: every percent line, Performance's
+ * net margin and Dividend history's yield on the cards and the Dividends tab's yield): the
  * nearest value to zero floored to half of its second digit is the bottom rule (the top, all
  * negative), and the step spans the rest in four bands on `buildBoundedValueScale`'s rule. Values
  * of both signs keep zero on a rule, as TradingView does. AAPL's FY2020–FY2025 yields 0.71 …
@@ -286,40 +236,6 @@ export const formatPercentTicks = (ticks: readonly number[]): string[] => {
     ...ticks.map((tick) => countStepDecimals(Number(tick.toFixed(2)))),
   );
   return ticks.map((tick) => formatPercentTick(tick, fractionDigits));
-};
-
-/**
- * The axis of a percent line beside a value axis (Performance's net margin, Dividend history's
- * yield): five rules over the data span, with no zero rule. The step is the span over four bands
- * rounded up (`roundStepUp`); the top rule is the highest value rounded up at the step's
- * precision; a step whose bottom rule misses the lowest value widens to the next round step.
- * Performance's −74.88 … −8.39% gives −8 / −25 / −42 / −59 / −76, as TradingView draws it. The
- * rule is inferred from that one frame (TradingView's own rule was not measured). Missing values
- * are skipped; with nothing finite the axis is 4/3/2/1/0 in units of 1.
- */
-export const buildSpanScale = (values: Iterable<number | null | undefined>): SpanScale => {
-  let highest = -Infinity;
-  let lowest = Infinity;
-  for (const value of values) {
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    if (value > highest) highest = value;
-    if (value < lowest) lowest = value;
-  }
-  if (highest === -Infinity) return { step: 1, ticks: [4, 3, 2, 1, 0] };
-  let step = roundStepUp((highest - lowest) / VALUE_BAND_COUNT);
-  for (;;) {
-    const unit = 10 ** -countStepDecimals(step);
-    const top = Number((Math.ceil(highest / unit - 1e-9) * unit).toPrecision(12));
-    if (top - VALUE_BAND_COUNT * step <= lowest + 1e-9) {
-      const ticks = Array.from(
-        { length: VALUE_BAND_COUNT + 1 },
-        (_, index) => Number((top - index * step).toPrecision(12)) + 0,
-      );
-      return { step, ticks };
-    }
-    // The next round step up: 17 → 18, 2 → 2.1, 10 → 11.
-    step = roundStepUp(step * (1 + 1e-6));
-  }
 };
 
 /** Padding inside a period column on each side of its bar group. */
