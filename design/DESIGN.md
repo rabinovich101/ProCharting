@@ -2095,7 +2095,7 @@ components-admin:
     grid: "1px {colors-financials.fin-rule}, 5 bands, rows 7/40/72/105/137 on a 130px plot"
     baseline: "1px {colors-financials.fin-ink-muted} (card only)"
     hoverBand: "{colors-financials.fin-hover-band}"
-    valueAxis: "Earnings tab, Dividends tab (DPS zero-based, yield floored at its lowest value) and Overview Earnings dot plots: five rules over every column the chart holds; the step rounds up to one digit, half steps, two digits or half the second digit, the first wasting under 15% (Financials view, Value axes). Other charts keep the Phase 2/3 axis"
+    valueAxis: "Every Financials chart: five rules over every column the chart holds, zero on a rule (a percent line's axis is floored at its lowest value instead); the step rounds up to one digit, half steps, two digits or half the second digit, the first wasting under 15% (Financials view, Value axes)"
   financials-tooltip:
     backgroundColor: "{colors-financials.fin-tooltip-bg}"
     textColor: "{colors-financials.fin-tooltip-ink}"
@@ -3729,10 +3729,10 @@ fill: track < hover < thumb.
   plot. Seven periods a page; the newest page is the default and its › is `aria-disabled`.
 - Grouped bars: slot = (pitch − 48) / n, inset max(2, slot / 24) a side, cap 80; one rule for
   every paged chart.
-- Value axes. The Earnings tab charts, the Dividends tab chart (both axes) and the Overview
-  Earnings dot plots take TradingView's axis rule, measured 2026-10-11 from its page bundle.
-  Statements, Statistics and the other Overview cards keep their Phase 2/3 axis for now; a
-  follow-up moves them.
+- Value axes. Every chart takes TradingView's axis rule, measured 2026-10-11 from its page bundle:
+  Statements, Statistics, the Earnings and Dividends tabs, and every Overview chart (Valuation
+  ratios, Performance, Revenue to profit conversion, the Earnings dot plots, Dividend history,
+  Debt level and coverage, Financial position, and Capital structure's bar heights).
   - Five rules, four bands, zero always on a rule except on an axis without zero (below). The
     axis covers every value of every series in every column the chart holds, not the visible
     page, so paging never changes it.
@@ -3747,17 +3747,31 @@ fill: track < hover < thumb.
     step); if none does, the last stands. Digits count from the units place, so every raw step
     from 0.01 up to 1 starts at tenths: 0.071 → 0.1, 0.1, then 0.08.
   - Rule values are multiples of the step from zero, rounded to 12 significant digits.
-  - An axis without zero (TradingView's `considerZero: false`, read from its chart props): the
-    Dividends tab's yield. The value nearest zero, floored to half of its second digit, is the
-    bottom rule (the top when all are negative), and the step spans the rest over four bands by
-    the rule above. Values of both signs keep zero on a rule. AAPL's FY2020–FY2025 yields
-    (0.71 … 0.40%) give 0.35 / 0.45 / 0.55 / 0.65 / 0.75%; TradingView's 2006–2025 window, which
-    has zero years, gives 0.0 … 2.4% by 0.6, and its Overview Dividend history card over 2021–2025
-    0.35 … 0.63% by 0.07.
+  - An axis without zero (TradingView's `considerZero: false`, read from its chart props): every
+    percent line, the Dividends tab's yield and the cards' net margin and dividend yield. The
+    value nearest zero, floored to half of its second digit, is the bottom rule (the top when all
+    are negative), and the step spans the rest over four bands by the rule above. Values of both
+    signs keep zero on a rule. AAPL's FY2020–FY2025 yields (0.71 … 0.40%) give
+    0.35 / 0.45 / 0.55 / 0.65 / 0.75%; TradingView's 2006–2025 window, which has zero years, gives
+    0.0 … 2.4% by 0.6, and its Overview Dividend history card over 2021–2025 0.35 … 0.63% by 0.07.
+    AAPL's FY2021–2025 net margin (23.97 … 26.92%) floors to 20 and reads 20 / 22 / 24 / 26 / 28%;
+    AAOI's (−74.88 … −8.39%) reads −8 / −25 / −42 / −59 / −76%.
   - It reproduces TradingView's axes for AAOI (Annual EPS 12/8/4/0/−4, revenue 0–6 B by 1.5 B;
     Quarterly EPS 1.05/0.70/0.35/0/−0.35, revenue 0–640 M by 160 M), AAPL, NVDA, MSFT and KO
     Annual, and the AAPL Dividends tab (DPS 0–1.04 by 0.26, yield 0.0–2.4% by 0.6). It also gives
     the gallery's Overview Annual revenue axis (1.20 B by 300 M).
+  - It reproduces every axis TradingView drew on the Statements, Statistics and Overview pages of
+    AAOI, AAPL, KO and NVDA, Annual and Quarterly (112 drawn axes, 88 distinct, 2026-10-11); the
+    Phase 2/3 rule matched 60 of them. AAPL quarterly income 0–160 B by 40 B (not 144 B by 36 B),
+    KO's balance sheet 0–120 B by 30 B (not 108 B by 27 B), AAPL's Debt level 0–160 B by 40 B (not
+    140 B by 35 B), Valuation ratios' P/S 0–10 by 2.5 (not 9.6 by 2.4). Capital structure's bars
+    stand at TradingView's heights (NVDA's 5.56 T at 92.74% of a 6 T axis).
+  - Every column, not the page: MRNA's quarterly cash flow on TradingView reads −1.60 B … 1.60 B
+    by 800 M, set by its oldest quarter; the newest seven alone would give 1.20 B by 600 M. A
+    history longer than TradingView's logged-out window (5 years, 8 quarters) can therefore read
+    coarser than its logged-out page: KO's 29 quarters of cash flow give ±16 B where TradingView's
+    eight show ±7 B. A page with no values keeps the axis of the periods around it (AAOI
+    Statistics, 2019–2025).
   - Percent rules print at the decimals the rules need: "0.0%, 0.6% … 2.4%", "0.35% … 0.63%",
     "0.35% … 0.75%". Each rule counts its decimals after rounding to two, so an axis never
     prints more than two and a rule is never shown with fewer decimals than it has.

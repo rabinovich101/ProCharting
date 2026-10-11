@@ -11,10 +11,9 @@ import {
 } from '../features/financials/lib/statement-view-model.ts';
 import {
   buildBarPath,
-  buildValueScale,
+  buildBoundedValueScale,
   formatScaleTick,
   layoutBarSlots,
-  roundStepUp,
 } from '../features/financials/lib/scale.ts';
 import { computeYoy, findPriorYearIndexes } from '../features/financials/lib/yoy.ts';
 import type {
@@ -504,10 +503,11 @@ test('TradingView periods without the period-end scalars keep their names and no
 });
 
 test('value axis: the four statement specimens, from the real AAOI chart series', () => {
+  // Over every column the chart holds (FY2014–FY2025, 2014-Q1 onward), as TradingView draws it.
   const ticksOf = (statement: StatementKind, period: FinancialsPeriodMode) => {
     const model = buildModel(aaoi, statement, period);
-    return buildValueScale(model.chartSeries.flatMap((series) => series.values)).ticks.map((tick) =>
-      legible(formatScaleTick(tick)),
+    return buildBoundedValueScale(model.chartSeries.flatMap((series) => series.values)).ticks.map(
+      (tick) => legible(formatScaleTick(tick)),
     );
   };
   // income 455.71 M / −186.73 M; quarterly 191.92 M / −119.69 M; total assets 1.17 B;
@@ -542,21 +542,15 @@ test('value axis: the four statement specimens, from the real AAOI chart series'
   ]);
 });
 
-test('value axis edge cases and step rounding', () => {
-  assert.equal(roundStepUp(186.73), 200);
-  assert.equal(roundStepUp(95.96), 100);
-  assert.equal(roundStepUp(292.1), 300);
-  assert.equal(roundStepUp(210.6), 220);
-  assert.equal(roundStepUp(113.9), 120);
-  assert.equal(roundStepUp(0.2575), 0.26);
+test('value axis edge cases', () => {
   // 30 over four bands is 7.5, which rounds to the whole 8.
-  const negative = buildValueScale([-30, -10, null]);
+  const negative = buildBoundedValueScale([-30, -10, null]);
   assert.deepEqual(negative.ticks, [0, -8, -16, -24, -32]);
   assert.equal(negative.zeroIndex, 0);
-  const empty = buildValueScale([null, undefined]);
+  const empty = buildBoundedValueScale([null, undefined]);
   assert.deepEqual(empty.ticks, [4, 3, 2, 1, 0]);
   assert.equal(empty.zeroIndex, 4);
-  assert.ok(Object.is(buildValueScale([5, -5]).ticks[2], 0));
+  assert.ok(Object.is(buildBoundedValueScale([5, -5]).ticks[2], 0));
 });
 
 test('bar slots: one formula for the 5-, 3- and 2-series specimens', () => {

@@ -28,7 +28,6 @@ import {
 import {
   buildBarPath,
   buildBoundedValueScale,
-  buildValueScale,
   formatScaleTick,
   layoutBarSlots,
   roundCoordinate,
@@ -58,12 +57,6 @@ interface GroupedBarChartProps extends GroupedBarChartFormatProps {
   /** 0 is the newest page. */
   pageFromNewest: number;
   onPageChange: (pageFromNewest: number) => void;
-  /**
-   * `bounded`: TradingView's axis rule (`buildBoundedValueScale`) over every column, so paging
-   * never moves it (the Earnings tab). Default `page`: the Phase 2 rule over the visible page
-   * (Statements, Statistics).
-   */
-  valueAxis?: 'page' | 'bounded';
 }
 
 /**
@@ -71,8 +64,9 @@ interface GroupedBarChartProps extends GroupedBarChartFormatProps {
  * financials-charts.html "grouped bars — large"). Hand-built SVG at 1 unit per CSS pixel, so the
  * 12px axis text never scales: the plot is the measured width less the y label column. Statistics
  * passes its ratio format and no unit; the defaults are the statement figures in `currency`. The
- * Earnings tab adds the forecast hatch and chip, its estimate bar fill, its own tooltip rows and
- * the axis over every column.
+ * Earnings tab adds the forecast hatch and chip, its estimate bar fill and its own tooltip rows.
+ * The value axis is TradingView's (`buildBoundedValueScale`) over every column, so paging never
+ * moves it, and an empty page keeps the axis of the periods around it.
  */
 export function GroupedBarChart({
   title,
@@ -85,7 +79,6 @@ export function GroupedBarChart({
   unit,
   forecastFromIndex = null,
   renderTooltip,
-  valueAxis = 'page',
 }: GroupedBarChartProps) {
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const axisSampleRef = useRef<SVGTextElement>(null);
@@ -95,12 +88,9 @@ export function GroupedBarChart({
   const pageWindow = resolvePageWindow(columns.length, pageFromNewest);
   const visibleColumns = columns.slice(pageWindow.start, pageWindow.end);
   const firstSlot = resolveFirstSlot(pageWindow);
-  const isBounded = valueAxis === 'bounded';
-  const scaledValues = series.flatMap((entry) =>
-    isBounded ? entry.values : entry.values.slice(pageWindow.start, pageWindow.end),
-  );
-  const hasValues = scaledValues.some((value) => value !== null && Number.isFinite(value));
-  const scale = isBounded ? buildBoundedValueScale(scaledValues) : buildValueScale(scaledValues);
+  const values = series.flatMap((entry) => entry.values);
+  const hasValues = values.some((value) => value !== null && Number.isFinite(value));
+  const scale = buildBoundedValueScale(values);
   const tickLabels = scale.ticks.map((tick) => formatScaleTick(tick));
 
   const hasPlot = boxWidth > 0;

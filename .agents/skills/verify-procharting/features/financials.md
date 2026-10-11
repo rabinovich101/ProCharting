@@ -20,8 +20,8 @@ must leave the chart exactly as it was on Back.
   - the paint loop and chart hotkeys stop, and replay pauses;
   - Back to chart repaints.
 - `financials-statements`: Income statement, Balance sheet and Cash flow, Annual and Quarterly.
-  - The chart shows 7 periods per page with pagers. The table has a sticky header, a frozen label
-    column and expandable rows.
+  - The chart shows 7 periods per page with pagers; its value axis covers every column, so paging
+    never moves it. The table has a sticky header, a frozen label column and expandable rows.
   - Shift+Tab onto a row control under the stuck header scrolls it clear of the header (WCAG
     2.4.11, Statements chevrons and Statistics Show definition buttons). Shift+Tab onto the
     header's own period links does not scroll vertically.
@@ -204,9 +204,13 @@ The support helpers:
 
 The specs cannot prove these:
 
-- **Axis ticks against TradingView's pages**, in the Earnings charts, the Dividends chart and the
-  Overview Earnings dot plots, which follow TradingView's step rule. For example AAOI Annual EPS
-  reads 12 / 8 / 4 / 0 / −4 on TradingView.
+- **Axis ticks against TradingView's pages.** Every chart follows TradingView's step rule over
+  every column it holds. For example AAOI Annual EPS reads 12 / 8 / 4 / 0 / −4 on TradingView,
+  AAPL Quarterly income 0–160 B by 40 B, and AAPL's Performance net margin 20 / 22 / 24 / 26 / 28%.
+  Where our history is longer than TradingView's logged-out window, the axis can be coarser than
+  its page (KO Quarterly cash flow: ±16 B here, ±7 B there). `tests/financials-bounded-scale.test.mts`
+  pins the 88 distinct axes measured; re-measure with the chart's own props (walk the React fiber up from a
+  `[class*=verticalScale-]` element to the props holding `seriesArray`).
 - **Forecast hatch and chip geometry** in both themes. No unit test can render it: the plot has
   no measured width server-side.
 - **The session glyphs and the red relative dates.** These are unit-tested only. At the fixture
