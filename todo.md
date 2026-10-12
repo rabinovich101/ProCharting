@@ -4850,7 +4850,7 @@ not say how it aligns.
 - [x] Light-theme menu shadow: `.toolbar-menu` against the gallery's `.pc-menu`.
 - [x] Verify: Playwright and Selenium against the gallery in both themes, verify-procharting.
 - [x] Docs: `docs/architecture/financials.md` § The view, the verify-procharting feature map.
-- [ ] PR. The merge is the user's.
+- [x] PR #630. The merge is the user's.
 
 ## Review
 
