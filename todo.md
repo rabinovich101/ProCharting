@@ -4682,14 +4682,19 @@ gallery's text-rendering setting.
 ## Checklist — production (read-only: `ssh -o BatchMode=yes procharts`, `psql` with `default_transaction_read_only = on` and a statement_timeout)
 
 - [x] Baseline, 2026-10-12 01:40 UTC.
-- [ ] Daily refresh, after 14:46 UTC 2026-10-12: the 9 quote documents' `checked_at` moved,
-  `financials_runs.quote_sessions` grew, `financials_source_status` still `enabled` with 0
-  failures.
+- [x] Daily refresh, after 14:46 UTC 2026-10-12 (checked 15:04 UTC): all 9 quote documents'
+  `checked_at` moved to 14:51:15 UTC in one session (`financials_runs` 14:00 hour: 1 run, 1 quote
+  session, 9 symbols, 0 Yahoo requests); `fetched_at` moved for the 6 whose content changed (AMZN,
+  APP, ASH, ASML, CRM, WDC) and stayed for AVGO, STRL, VST (change-only writes);
+  `financials_source_status` both `enabled`, 0 failures, beat 2.7 s old; `financials_source_failures`
+  empty. Audit and logs: no `scanner:financials*` issue open or resolved (only the open
+  `scanner_snapshot_stale:stocks:1w`); no scanner line about financials, quote or Yahoo in 2 h; no
+  `/api/financials` error in `procharts-app-blue` (up 8 h).
 - [ ] Earnings day, 2026-10-13 (from 17:00 UTC): the reporters' `scanner_fundamentals.earnings_date`
   moved, the earnings trigger raised them, the pass refreshed the scan document and fetched the
   quote document, and the quote's newest report period is the new quarter.
 - [ ] "Reported since" on an existing quote document: ASML, 2026-10-14 from 12:00 UTC.
-- [ ] Yahoo: still 0 requests while quote documents carry payouts.
+- [ ] Yahoo: still 0 requests while quote documents carry payouts (0 through 2026-10-12 15:04 UTC).
 - [x] Logs, 2026-10-12 01:50 UTC: the scanner logged no line about financials, quote or Yahoo
   since its start (2026-10-11 14:45:58 UTC); the worker logs only failures. The app container (up
   since 01:35) logged no `/api/financials` error; its 58 errors are all `502 UNAVAILABLE` on
