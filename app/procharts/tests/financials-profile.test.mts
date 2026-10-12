@@ -186,7 +186,7 @@ test('Key facts markup: the profile slots, the Website link and About', () => {
   assert.equal([...ready.matchAll(/class="fin-fact-value is-text"/g)].length, 2);
   // About: the text and its Show more button, which names the text it controls.
   const about = ready.match(
-    /<div class="fin-about"><div class="fin-fact-label">About<\/div><p id="([^"]+)" class="fin-about-text">([^<]+)<\/p><button type="button" class="fin-more" aria-expanded="false" aria-controls="([^"]+)">Show more<\/button><\/div>/,
+    /<div class="fin-about"><div class="fin-fact-label">About<\/div><p id="([^"]+)" class="fin-about-text" tabindex="-1">([^<]+)<\/p><button type="button" class="fin-more" aria-expanded="false" aria-controls="([^"]+)">Show more<\/button><\/div>/,
   );
   assert.ok(about, ready);
   assert.equal(about[3], about[1]);
@@ -208,6 +208,23 @@ test('Key facts markup: a null field prints —, About without text prints — a
   assert.ok(!markup.includes('fin-more'));
 });
 
+test('a stored website with no host to print blanks the Website slot alone', () => {
+  const response = loadReadyFixture('aaoi');
+  response.quote!.profile!.website = 'http://www./';
+  const { profile } = buildModel(response);
+  assert.equal(profile.status, 'ready');
+  if (profile.status !== 'ready') return;
+  const { about, ...facts } = profile.model;
+  assert.deepEqual(facts, { founded: '1997', ceo: 'Chih Hsiang Lin', website: null });
+  assert.equal(about?.length, ABOUT_STAND_IN_LENGTH);
+  assert.deepEqual(readValueCells(renderKeyFacts(profile)).slice(4), [
+    '1997',
+    '4.69 K',
+    'Chih Hsiang Lin',
+    '—',
+  ]);
+});
+
 test('Key facts markup: loading keeps the labels and draws skeletons; the other facts render', () => {
   const markup = renderKeyFacts({ status: 'loading' });
   const valueSkeleton =
@@ -224,7 +241,7 @@ test('Key facts markup: loading keeps the labels and draws skeletons; the other 
   ]);
   assert.ok(
     markup.endsWith(
-      '<div class="fin-about"><div class="fin-fact-label">About</div>' +
+      '<div class="fin-about is-loading"><div class="fin-fact-label">About</div>' +
         '<span aria-hidden="true" class="skeleton" style="width:664px;height:16px"></span>' +
         '<span aria-hidden="true" class="skeleton" style="width:640px;height:16px"></span>' +
         '<span aria-hidden="true" class="skeleton" style="width:420px;height:16px"></span></div>',
@@ -251,6 +268,6 @@ test('About opens collapsed with Show more; the control is the only button', () 
   const markup = renderToStaticMarkup(React.createElement(CompanyAbout, { text: 'Short text.' }));
   assert.match(
     markup,
-    /^<div class="fin-about"><div class="fin-fact-label">About<\/div><p id="[^"]+" class="fin-about-text">Short text\.<\/p><button type="button" class="fin-more" aria-expanded="false" aria-controls="[^"]+">Show more<\/button><\/div>$/,
+    /^<div class="fin-about"><div class="fin-fact-label">About<\/div><p id="[^"]+" class="fin-about-text" tabindex="-1">Short text\.<\/p><button type="button" class="fin-more" aria-expanded="false" aria-controls="[^"]+">Show more<\/button><\/div>$/,
   );
 });

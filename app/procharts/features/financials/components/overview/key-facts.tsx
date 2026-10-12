@@ -11,6 +11,7 @@ import type {
   OverviewCard,
 } from '@/features/financials/types';
 import { NO_VALUE } from '@/lib/financial-number-format';
+import { cn } from '@/lib/utils';
 
 export type ProfileFactId = 'founded' | 'ceo' | 'website';
 
@@ -103,7 +104,7 @@ function ProfileAbout({ profile }: { profile: OverviewCard<CompanyProfileModel> 
     return <CompanyAbout text={profile.model.about} />;
   }
   return (
-    <div className="fin-about">
+    <div className={cn('fin-about', profile.status === 'loading' && 'is-loading')}>
       <div className="fin-fact-label">About</div>
       {profile.status === 'loading' ? (
         ABOUT_SKELETON_WIDTHS.map((width) => <Skeleton key={width} width={width} height={16} />)

@@ -3721,12 +3721,13 @@ not on a route of its own.
   3, as TradingView's do, and series 20 takes colour 1 again. Series n takes
   `viz-series-((n − 1) mod 19 + 1)`.
 - Overview cards use fixed per-metric colours (tv-08: Debt is `viz-series-10`, not series 1). Large
-  tab charts give the n-th charted row `viz-series-n`. The Overview Segment revenue donuts colour
-  each card's segments by their rank in that card (largest first), so a label can take a
-  different colour there than on the Segments tab, as on TradingView. The Overview Dividend history card
-  (`viz-series-9` bars, `viz-reported-revenue` line) and the Dividends tab chart (`viz-series-1`,
-  `viz-series-2`, matching its table accents) are different surfaces, so both stand. No reference
-  frame shows a payer, so the card's colours stay unverified until one is captured.
+  tab charts give the n-th charted row `viz-series-n`, wrapping after 19 (above). The Overview
+  Segment revenue donuts colour each card's segments by their rank in that card (largest first), so
+  a label can take a different colour there than on the Segments tab, as on TradingView. The
+  Overview Dividend history card (`viz-series-9` bars, `viz-reported-revenue` line) and the
+  Dividends tab chart (`viz-series-1`, `viz-series-2`, matching its table accents) are different
+  surfaces, so both stand. No reference frame shows a payer, so the card's colours stay unverified
+  until one is captured.
 
 **The inverted pill is the second sanctioned tab deviation.** The tab row and the
 Income/Balance/Cash flow switch are filled pills at rest. `accent-soft` on one of them would be
@@ -4035,8 +4036,8 @@ public earnings pages):
   the meta is absent then, and with no price at all. The Overview skeleton draws no block for it,
   as for card metas.
 
-**Key facts profile and About** (`financials-overview.html`; TradingView's quote websocket, content
-revision 2).
+**Key facts profile and About** (`financials-overview.html`; TradingView's quote document, content
+revision 2: websocket fields plus the symbol-description About).
 
 - Founded is slot 5, CEO slot 7, Website slot 8. Founded prints the year ("1997"); CEO prints the
   name as sent ("Chih Hsiang Lin", "Jen Hsun Huang"). CEO and Website wrap in their column
@@ -4073,7 +4074,7 @@ revision 2).
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
 | Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows are TradingView's forward ratios from its quote websocket, badged "TV" ("Forward ratio from TradingView"); history is TradingView's own basis, so the EV rows do not recompose from this table's EV. Current re-prices them at the settled close on TradingView's share count over the websocket's next-twelve-month estimates; Price to earnings forward Current differs from TradingView's, which uses the previous session's close. The rows are present only once the quote document is ready, and absent while it is pending or unavailable |
 | Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others, the six forward rows included, are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
-| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Quarterly (tv-08). The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date. Key facts Founded, CEO, Website and About: the quote websocket (`founded`, `ceo`, `web_site_url`, `business_description`), content revision 2, with their own loading and unavailable states |
+| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Quarterly (tv-08). The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date. Key facts Founded, CEO and Website: the quote websocket (`founded`, `ceo`, `web_site_url`), content revision 2. About: TradingView's symbol description (`GET /api/v1/symbol-ast-description/`), stored in the same document's `profile.about`; the websocket's `business_description` on a 404, a 200 with no text, or with no client; a call with no answer (an unreadable 200 included) keeps a stored symbol description. The four have their own loading and unavailable states |
 | Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
 | Overview and tab: Segment revenue | TradingView quote websocket (`revenue_seg_by_business_h`, `revenue_seg_by_region_h`), content revision 2: every fiscal year it holds (16–20) | Negative values are treated as no value: not drawn, not in the axis or tooltip, — in the table; a label with no value ≥ 0 has no row. The Overview cards show the newest period only |
 | Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (every reported quarter + the next 4 forecast quarters) | Annual and its forward years (at most 4), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels (NVDA reads one year behind Statements). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
@@ -4097,7 +4098,7 @@ revision 2).
   - Segments loads in the same grammar (`financials-segments.html`): both block titles are real
     (one quote document feeds both blocks, so they load together); each chart is five full-width
     rules; the skeleton is five legend chips (96 / 72 / 64 / 150 / 48 × 12, centred 16 apart in
-    the legend's 24px row), the Currency line, 12 period heads and three row labels (120 / 96 /
+    the legend's 16px row), the Currency line, 12 period heads and three row labels (120 / 96 /
     72 × 12) with no accents, since the series are not known yet. The region is `aria-busy` with
     a "Loading segments" status.
   - Key facts' profile slots and About load on their own (Key facts profile and About, above);
@@ -4117,9 +4118,11 @@ revision 2).
     the line. It sits under the tab title, and the segment goes.
   - One Overview card with no source keeps its head without the toggle and shows the line 8
     under it. If no card in a section has a source, the section shows one line instead. The h2
-    chevron stays while the tab it opens has data (`financials-overview.html`, a bank).
+    chevron stays while the tab it opens has data (`financials-overview.html`, a bank), except
+    Segment revenue's, which stays while either card has data (Overview Segment revenue, above).
   - The copies (`financials-overview.html`). A section that shows one line uses the card copy,
-    except Financial health with both cards not reported.
+    except Financial health with both cards not reported and Segment revenue with neither card
+    reported.
     - No statements at all (Statistics, every SEC card): "No financial statements are available
       for this company."
     - Revenue to profit conversion, SEC: "Cost of goods sold and operating income aren't

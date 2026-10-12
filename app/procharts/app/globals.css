@@ -16408,11 +16408,14 @@ button.fin-fact-label:focus-visible {
   position: relative;
 }
 
+/* The text takes focus only when its control unmounts under focus (company-about.tsx), and draws
+   no ring for it, like .fin-scroll. */
 .fin-about-text {
   font-size: var(--type-body-lg-size);
   line-height: var(--type-body-strong-leading);
   margin: 0;
   max-height: 72px;
+  outline: 0;
   overflow: hidden;
 }
 
@@ -16457,7 +16460,14 @@ button.fin-fact-label:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
-/* About while the profile loads: three 16px lines (664 / 640 / 420, sized inline). */
+/* About while the profile loads: three 16px lines (664 / 640 / 420, sized inline) on the text's
+   24px pitch. A flex column keeps each line's 4px margins from collapsing, so the block is 96px
+   tall, as the collapsed text is. */
+.fin-about.is-loading {
+  display: flex;
+  flex-direction: column;
+}
+
 .fin-about > .skeleton {
   margin: 4px 0;
   max-width: 100%;
@@ -16513,7 +16523,8 @@ button.fin-fact-label:focus-visible {
 }
 
 /* Loading (section-skeleton.tsx): a donut card is the 140 × 20 title, the 160 circle and three
-   12px chips under it. */
+   12px chips under it. The title fills the 24px head (2 + 20 + 2), then 26 to the circle, so the
+   circle sits where the donut renders. */
 .fin-overview-skel-donut {
   align-items: center;
   display: flex;
@@ -16523,7 +16534,7 @@ button.fin-fact-label:focus-visible {
 
 .fin-overview-skel-donut > .skeleton:first-child {
   align-self: flex-start;
-  margin: 2px 0 26px;
+  margin: 2px 0 28px;
 }
 
 .fin-overview-skel-chips {

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type { TradingViewQuoteProfile } from '../../../packages/scanner-core/src/financials/document.ts';
 import {
   readTradingViewSymbolDescription,
+  readTradingViewSymbolDescriptionAnswer,
   withSymbolDescription,
 } from '../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 import {
@@ -98,8 +99,11 @@ test('no text: an empty root, blank strings, or leaves that carry none', () => {
     root({ type: 'image' }, 42, null, true),
   ]) {
     assert.equal(readTradingViewSymbolDescription(body), null, JSON.stringify(body));
+    // A well-formed root: no text, never unreadable.
+    assert.deepEqual(readTradingViewSymbolDescriptionAnswer(body), { text: null });
   }
   assert.equal(readTradingViewSymbolDescription(root('  Text.  ')), 'Text.');
+  assert.deepEqual(readTradingViewSymbolDescriptionAnswer(root('  Text.  ')), { text: 'Text.' });
 });
 
 test('hostile shapes return null and never throw', () => {
@@ -131,6 +135,7 @@ test('hostile shapes return null and never throw', () => {
   ];
   for (const [label, body] of cases) {
     assert.equal(readTradingViewSymbolDescription(body), null, label);
+    assert.equal(readTradingViewSymbolDescriptionAnswer(body), 'unreadable', label);
   }
   // Inside the bounds the same shapes are read.
   assert.equal(readTradingViewSymbolDescription(root(nested(10))), 'deep');
@@ -302,7 +307,7 @@ test('a request or a body that outlasts the timeout fails', async () => {
   );
 });
 
-test('a status other than 200 or 404, and an unreadable body, fail; a 404 is no text', async () => {
+test('a status other than 200 or 404, and an unreadable body, fail; a 404 or an empty root is no text', async () => {
   const signal = new AbortController().signal;
   for (const status of [403, 429, 500, 503, 204]) {
     const { client } = createClient(() => new Response(null, { status }));
@@ -318,9 +323,15 @@ test('a status other than 200 or 404, and an unreadable body, fail; a 404 is no 
   await assert.rejects(oversized.client.fetchDescription('NYSE:KO', signal), /over 64000/);
   const network = createClient(() => Promise.reject(new TypeError('fetch failed')));
   await assert.rejects(network.client.fetchDescription('NYSE:KO', signal), /fetch failed/);
-  // A body that is JSON but not a root is no text, not a failure.
+  // A body that is JSON but not a root, or a root past a bound, is a failure, not no text: the
+  // quote step then keeps a stored symbol description.
   const other = createClient(() => jsonResponse({ type: 'paragraph' }));
-  assert.equal(await other.client.fetchDescription('NYSE:KO', signal), null);
+  await assert.rejects(other.client.fetchDescription('NYSE:KO', signal), /not a readable root/);
+  const overlong = createClient(() => jsonResponse(root('x'.repeat(20_001))));
+  await assert.rejects(overlong.client.fetchDescription('NYSE:KO', signal), /not a readable root/);
+  // Only a root with no text is no text.
+  const empty = createClient(() => jsonResponse(root()));
+  assert.equal(await empty.client.fetchDescription('NYSE:KO', signal), null);
 });
 
 test('an abort rejects with its reason, before or during the request', async () => {

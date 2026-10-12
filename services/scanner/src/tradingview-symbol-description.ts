@@ -1,4 +1,4 @@
-import { readTradingViewSymbolDescription } from '../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
+import { readTradingViewSymbolDescriptionAnswer } from '../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 
 import type { FinancialsSymbolDescriptionClient } from './financials-sources.ts';
 import { SecRequestGate, type SleepUnlessAborted } from './sec-edgar.ts';
@@ -88,7 +88,13 @@ export class TradingViewSymbolDescriptionClient implements FinancialsSymbolDescr
       } catch {
         throw new Error('TradingView symbol description is not JSON.');
       }
-      return readTradingViewSymbolDescription(body);
+      // A 200 is no text only as a root without text. Any other body fails the call, so the quote
+      // step keeps a stored symbol description instead of the quote's text.
+      const answer = readTradingViewSymbolDescriptionAnswer(body);
+      if (answer === 'unreadable') {
+        throw new Error('TradingView symbol description is not a readable root.');
+      }
+      return answer.text;
     } catch (error) {
       if (signal.aborted) throw signal.reason;
       if (timeout.signal.aborted) {

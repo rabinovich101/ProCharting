@@ -347,7 +347,9 @@ never opens a socket.
   4. Close with code 1000.
 - **Answers.**
   - A `qsd` with `s: 'ok'` merges its `v` field by field. A symbol's answer comes in two frames.
-  - `quote_completed` settles the ticker `ok`. SPY completes with no `qsd`: `ok` with no values.
+  - `quote_completed` settles the ticker `ok` with the values merged so far. A ticker answered
+    only with `quote_completed` settles `ok` with no values (the client tests simulate it; in the
+    revision-2 capture SPY sends its profile and dividend fields).
   - A `qsd` that arrives after its ticker's `quote_completed` is dropped. With the 40 fields, all
     16 answered tickers of the revision-2 capture sent every field before completion, and no frame
     came late in 5 s of listening after the last one.
@@ -607,11 +609,13 @@ puts it into the quote document's profile. Only the quote step of the leader-onl
     `{type: "url", params: {url, linkText, relFollow}}` (a link with no children).
   - Line breaks arrive as `\r\n` inside strings.
   - A symbol TradingView does not know answers 404 `{"code":"not_found"}`.
-- **Flattening** (`readTradingViewSymbolDescription`). Strings as sent, a link's `linkText` and a
-  node's children in order; `\r\n` and `\r` become `\n`, and the result is trimmed.
+- **Flattening** (`readTradingViewSymbolDescriptionAnswer`). Strings as sent, a link's `linkText`
+  and a node's children in order; `\r\n` and `\r` become `\n`, and the result is trimmed.
   - It reads own keys only and never throws.
-  - It returns `null` for an answer that is not a root node, has no text, or passes 16 levels,
-    10,000 nodes or 20,000 characters.
+  - It returns `{text: null}` for a root node with no text, and `'unreadable'` for an answer that
+    is not a root node or passes 16 levels, 10,000 nodes or 20,000 characters.
+  - `readTradingViewSymbolDescription` returns the same text, with `null` for both cases. The app's
+    fixture builder reads the capture with it.
   - The flattened text has the in-chart About's length: KO 793, JPM 1540, AAOI 427.
 - **Client limits.**
 
@@ -625,16 +629,17 @@ puts it into the quote document's profile. Only the quote step of the leader-onl
 
 - **Outcomes of one call.**
   - A 200 with text: the text.
-  - A 404, or a 200 with no text: no text.
-  - Any other status, a timeout, a network error, a body over 64,000 characters or one that is not
-    JSON: a failure.
+  - A 404, or a 200 whose root has no text: no text.
+  - Any other status, a timeout, a network error, a body over 64,000 characters, one that is not
+    JSON, a JSON body that is not a root, or a root past the depth, node or 20,000-character bound:
+    a failure.
   - An abort rejects with its reason.
 - **The About step** (`createAboutStep`, inside the quote step). It runs only on a document the
   step will write (`storeQuoteAnswer`'s `prepare`), after the canary and the session warnings. For
   each such document, in turn: a heartbeat, one call, then `withSymbolDescription`.
   - Text: `profile.about` is that text, `aboutSource` is `symbol-description` and `profile.status`
     is `ok`.
-  - No text (a 404 or an empty answer): TradingView has no description, so `about` is the
+  - No text (a 404 or a root with no text): TradingView has no description, so `about` is the
     websocket's `business_description` with `aboutSource: 'quote'`.
   - No answer (the call failed, the step stopped calling, or the worker is stopping): the stored
     document's About is kept when its `aboutSource` is `symbol-description`. The worker's state
@@ -2280,13 +2285,15 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     a stubbed symbol description `fetch`, so no test reaches tradingview.com;
   - `financials-sources`: the canary, every `storeQuoteAnswer` row, the Yahoo cap and circuit, the
     depositary-receipt and serving-quote cases. For Phase 5: the session warnings (a warning
-    session still writes every document and pauses nothing), a revision-1 document is due, and
+    session still writes every document and pauses nothing; a symbol description written into
+    every profile still leaves the three warnings), a revision-1 document is due, and
     the About step (one call per written document after a beat, the stored text kept on no answer,
     the websocket text on an answer without text, the stop after 2 failures in a row or the 60 s
     budget logged once, the kill switch, a stop during a call);
   - `tradingview-symbol-description`: every captured answer flattens to its page's length, nested
     nodes, empty and hostile answers, `withSymbolDescription`, the request's headers, the 250 ms
-    spacing, the timeout through the body, a 404 as no text and other statuses as failures, abort;
+    spacing, the timeout through the body, a 404 or an empty root as no text, other statuses, a
+    body that is not a root and a root past the text bound as failures, abort;
   - `tradingview-quote-frames`: several frames to a message, UTF-16 lengths, a frame split across
     messages, the heartbeat, an oversized declared length;
   - `tradingview-quote`: the sent sequence and field list, the two-`qsd` merge,
@@ -2320,7 +2327,7 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     BRK.B, then MSFT, O, RIO, BH and `NASDAQ:ZZZZQX` in a second add. The Postgres refresh,
     worker, Yahoo-dividends and frame suites read it. Documents normalized from it have both
     blocks `absent`, and the session warning logs harmlessly.
-  - `tradingview-quote-frames-revision-2.json` (about 345 KB): one live session on 2026-10-12 with
+  - `tradingview-quote-frames-revision-2.json` (378,837 bytes): one live session on 2026-10-12 with
     all 40 fields, recorded through `TradingViewQuoteClient.fetchQuotes` with a recording socket.
     It asks for the 9 app fixture tickers, then ORCL, MFG, IDCBF, XOM, SPY, MAIN, NYSE:B and
     `NASDAQ:ZZZZQX`: 16 `ok` and one `no_such_symbol`. Every `business_description` value is a

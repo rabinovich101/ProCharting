@@ -820,6 +820,41 @@ const collectWarnings = async (body: () => Promise<unknown>): Promise<unknown[]>
 
 const FIVE = ['KO', 'MNST', 'XOM', 'JPM', 'ORCL'];
 
+test('the session warnings judge the websocket fields, before the symbol description is merged in', async () => {
+  const fake = createDb();
+  const symbolDescription = createDescriptionClient();
+  const { stepContext } = context(fake.db, {
+    normalizeQuote: (ticker) => ({
+      document: withoutBlocks(quoteDocument(ticker)),
+      groups: ALL_OK,
+    }),
+    symbolDescription,
+  });
+  const warnings = await collectWarnings(() =>
+    refreshQuoteDocuments(stepContext, [work('KO'), work('MNST')], states('KO', 'MNST'), {
+      scanPaused: false,
+    }),
+  );
+  // Every document lost the profile fields; the symbol description must not hide that.
+  assert.deepEqual(warnings, [
+    '[scanner] financials quote session: profile fields absent',
+    '[scanner] financials quote session: revenue_seg_by_business_h absent',
+    '[scanner] financials quote session: revenue_seg_by_region_h absent',
+  ]);
+  const describedOnly = (ticker: string) => ({
+    status: 'ok',
+    ceo: null,
+    founded: null,
+    website: null,
+    about: `${ticker} chart text.`,
+    aboutSource: 'symbol-description',
+  });
+  assert.deepEqual(writtenProfiles(fake.statements), {
+    KO: describedOnly('NYSE:KO'),
+    MNST: describedOnly('NYSE:MNST'),
+  });
+});
+
 test('each written document holds its symbol description, asked in turn after a beat', async () => {
   const fake = createDb();
   const symbolDescription = createDescriptionClient();

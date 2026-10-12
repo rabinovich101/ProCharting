@@ -29,13 +29,16 @@ const readOwn = (record: Record<string, unknown>, key: string): unknown =>
   Object.hasOwn(record, key) ? record[key] : undefined;
 
 /**
- * The answer's text: trimmed, line breaks as `\n`.
- * @returns `null` for an answer that is not a root node, has no text, or passes the depth, node or
- *   length bounds. Never throws.
+ * The answer's text: trimmed, line breaks as `\n`. The client reads it this way, so a body it
+ * cannot read is a failed call, not a symbol without a description.
+ * @returns `{ text: null }` for a root node with no text; `'unreadable'` for an answer that is not a
+ *   root node or passes the depth, node or length bounds. Never throws.
  */
-export const readTradingViewSymbolDescription = (body: unknown): string | null => {
+export const readTradingViewSymbolDescriptionAnswer = (
+  body: unknown,
+): { text: string | null } | 'unreadable' => {
   try {
-    if (!isRecord(body) || readOwn(body, 'type') !== 'root') return null;
+    if (!isRecord(body) || readOwn(body, 'type') !== 'root') return 'unreadable';
     const parts: string[] = [];
     let nodes = 0;
     let length = 0;
@@ -56,12 +59,21 @@ export const readTradingViewSymbolDescription = (body: unknown): string | null =
       const linkText = isRecord(params) ? readOwn(params, 'linkText') : undefined;
       return typeof linkText === 'string' ? append(linkText) : true;
     };
-    if (!Array.isArray(readOwn(body, 'children')) || !visit(body, 0)) return null;
+    if (!Array.isArray(readOwn(body, 'children')) || !visit(body, 0)) return 'unreadable';
     const text = parts.join('').replace(/\r\n?/g, '\n').trim();
-    return text === '' ? null : text;
+    return { text: text === '' ? null : text };
   } catch {
-    return null;
+    return 'unreadable';
   }
+};
+
+/**
+ * The answer's text, as `readTradingViewSymbolDescriptionAnswer` reads it.
+ * @returns `null` for an answer with no text or one that cannot be read. Never throws.
+ */
+export const readTradingViewSymbolDescription = (body: unknown): string | null => {
+  const answer = readTradingViewSymbolDescriptionAnswer(body);
+  return answer === 'unreadable' ? null : answer.text;
 };
 
 /**

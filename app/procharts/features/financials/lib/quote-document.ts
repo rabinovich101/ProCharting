@@ -260,8 +260,10 @@ export const readWebsiteHost = (href: string): string | null => {
 
 const isYearOrNull = (value: unknown): boolean => value === null || Number.isInteger(value);
 
+// The contract's check: null or an http(s) URL. A URL with no host to print ("http://www./") still
+// reads; the Website slot prints — and the other profile fields stay.
 const isWebsiteOrNull = (value: unknown): boolean =>
-  value === null || (typeof value === 'string' && readWebsiteHost(value) !== null);
+  value === null || (typeof value === 'string' && parseWebsite(value) !== null);
 
 const isQuoteProfile = (value: unknown): value is TradingViewQuoteProfile =>
   isRecord(value) &&

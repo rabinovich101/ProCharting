@@ -5035,10 +5035,17 @@ Research (seven read-only agents; probe captures in the session scratchpad):
   websocket field (KO 793 vs 349 characters). The user chose that REST text, with the websocket
   field as fallback.
 - [x] Gate: gallery specimen cells against the normalizer: 908 cells, 0 mismatches.
-- [ ] Wave 2: Segments tab and stacked chart; Overview profile, About and Segment revenue; the
-  scanner's About REST text; e2e.
+- [x] Wave 2 (`141952c0`): Segments tab and stacked chart; Overview profile, About and Segment
+  revenue; the scanner's symbol-description About. App against gallery within 0.5 px (Segments)
+  and 0.00 px (Overview), both themes; scanner 873/873.
+- [x] Wave 3 (`25de233e`): a failed symbol-description call keeps the stored REST About (I7's
+  principle); type cleanups; test list; docs and the feature map. Scanner 876/876; app `npm test`
+  rc 0 (1,472 tests, 3 real-Redis skips); `test:financials-view` 442; `test:financials-route` 35;
+  e2e financials 19, overview 24, statistics 15, earnings 15, dividends 7, segments 9; DevTools
+  drive clean (0 exceptions, 0 console errors; the known local 503s).
 - [ ] Adversarial review workflow (read-only reviewers, skeptic verification), fixes.
 - [ ] Parity: Playwright and Selenium against the gallery, both themes.
-- [ ] Docs: `financials.md`, `ARCHITECTURE.md`, the verify-procharting feature map.
+- [x] Docs: `financials.md`, `ARCHITECTURE.md`, `services/scanner/README.md`, the verify-procharting
+  feature map.
 - [ ] verify-procharting proof; full app `npm test`; scanner `npm test` with Postgres.
 - [ ] Commit, push, PR. The merge is the user's.

@@ -6162,7 +6162,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-more:focus-visible, .pc-fin-more.is-focus { box-shadow: -50px 0 20px -20px var(--fin-bg), 0 0 0 2px var(--focus-ring); outline: 0; }
 .pc-fin-about.is-expanded .pc-fin-more { box-shadow: none; display: block; margin-top: 8px; padding: 0; position: static; }
 .pc-fin-about.is-expanded .pc-fin-more:focus-visible, .pc-fin-about.is-expanded .pc-fin-more.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); }
-/* About while the profile loads: three 16px lines on the 24px pitch (664 / 640 / 420 wide). */
+/* About while the profile loads: three 16px lines on the 24px pitch (664 / 640 / 420 wide). A flex
+   column keeps each line's 4px margins from collapsing, so the block is 96px tall, as the collapsed
+   text is. */
+.pc-fin-about.is-loading { display: flex; flex-direction: column; }
 .pc-fin-about > .pc-skeleton { height: 16px; margin: 4px 0; max-width: 100%; }
 
 /* ---------- legends ---------- */
@@ -6670,8 +6673,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-seg-block + .pc-fin-seg-block { margin-top: 48px; }
 .pc-fin-seg-title { display: flex; padding: 0 20px; }
 .pc-fin-seg-chart { padding: 5px 20px 48px; }
-/* Loading: five skeleton chips centred 16 apart in the legend's 24px row (12 tall, 2 + 2 of the
-   16px line), and three row-label skeletons in the table frame. */
+/* Loading: five skeleton chips centred 16 apart in the legend's 16px row (12 tall, 2 + 2), and
+   three row-label skeletons in the table frame. */
 .pc-fin-seg-skeleton-legend { display: flex; gap: 16px; justify-content: center; margin-top: 8px; padding: 2px 0; }
 .pc-fin-table tbody .lead > .pc-skeleton { height: 12px; margin-top: 3px; }
 

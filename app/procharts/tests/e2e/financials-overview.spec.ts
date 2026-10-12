@@ -715,6 +715,59 @@ test.describe('signed in', () => {
     await expect(about.getByRole('button')).toHaveCount(0);
   });
 
+  test('About: a control dropped under focus hands focus to the text, with no ring', async ({
+    page,
+  }) => {
+    // Three lines or fewer at About's 664px (a 1280px window), more in a 450px analysis area (801).
+    const aboutText =
+      'Example Optics designs lasers and optical modules for cable networks and data centres. ' +
+      'This stand-in is long enough to pass three lines in a narrow analysis area and short ' +
+      'enough to fit them at full width.';
+    const body = readFinancialsFixture('aaoi') as FixtureBody & {
+      quote: { profile: Record<string, unknown> };
+    };
+    const quote = { ...body.quote, profile: { ...body.quote.profile, about: aboutText } };
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, { ...body, quote }),
+    });
+    await page.setViewportSize({ width: 801, height: 900 });
+    await openOverview(page, 'STOCK:AAOI');
+
+    const about = overviewSection(page, 'Key facts').locator('.fin-about');
+    const text = about.locator('.fin-about-text');
+    const showMore = about.getByRole('button', { name: 'Show more' });
+    const showLess = about.getByRole('button', { name: 'Show less' });
+    const readOutlineStyle = () =>
+      text.evaluate((element) => getComputedStyle(element).outlineStyle);
+
+    // Keyboard: expand, widen until the text fits, then Show less.
+    await showMore.focus();
+    await page.keyboard.press('Enter');
+    await expect(showLess).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect.poll(async () => (await text.boundingBox())!.height).toBeLessThanOrEqual(72);
+    await page.keyboard.press('Enter');
+    await expect(about.getByRole('button')).toHaveCount(0);
+    await expect(text).toBeFocused();
+    expect(await readOutlineStyle()).toBe('none');
+
+    // Show more focused while the area widens: the resize drops it.
+    await page.setViewportSize({ width: 801, height: 900 });
+    await showMore.focus();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(about.getByRole('button')).toHaveCount(0);
+    await expect(text).toBeFocused();
+
+    // Mouse: the same hand-off.
+    await page.setViewportSize({ width: 801, height: 900 });
+    await showMore.click();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await showLess.click();
+    await expect(about.getByRole('button')).toHaveCount(0);
+    await expect(text).toBeFocused();
+    expect(await readOutlineStyle()).toBe('none');
+  });
+
   test('Segment revenue: hovering an arc shows its value, unit and percent', async ({ page }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
@@ -749,12 +802,43 @@ test.describe('signed in', () => {
     await expect(keyFacts.locator('.fin-about > .skeleton')).toHaveCount(3);
     const segmentsLoading = loadingSection(page, 'Segment revenue');
     await expect(segmentsLoading.locator('.fin-overview-skel-donut')).toHaveCount(2);
+    /** The top of `selector` inside `card`, from the card's top. */
+    const readTopInCard = (card: Locator, selector: string) =>
+      card.evaluate(
+        (element, target) =>
+          element.querySelector(target)!.getBoundingClientRect().top -
+          element.getBoundingClientRect().top,
+        selector,
+      );
+    // About's three lines sit on the text's 24px pitch, so the block is the collapsed text's 96px.
+    const about = keyFacts.locator('.fin-about');
+    const loadingAbout = await about.evaluate((block) => {
+      const box = block.getBoundingClientRect();
+      return {
+        height: box.height,
+        lineTops: [...block.querySelectorAll(':scope > .skeleton')].map(
+          (line) => line.getBoundingClientRect().top - box.top,
+        ),
+      };
+    });
+    expect(loadingAbout).toEqual({ height: 96, lineTops: [28, 52, 76] });
+    const skeletonCircleTop = await readTopInCard(
+      segmentsLoading.locator('.fin-overview-skel-donut').first(),
+      '.skeleton-circle',
+    );
 
     await expect(keyFacts.locator('.fin-fact-value').nth(4)).toHaveText('1997', {
       timeout: 10_000,
     });
     await expect(segmentsLoading).toHaveCount(0);
     await expect(overviewCard(page, 'By country').locator('.fin-chip')).toHaveCount(3);
+    expect((await about.boundingBox())!.height).toBe(96);
+    // The donut renders where its skeleton circle was.
+    for (const title of ['By source/business', 'By country']) {
+      expect(await readTopInCard(overviewCard(page, title), 'svg.fin-donut')).toBe(
+        skeletonCircleTop,
+      );
+    }
   });
 
   test('a revision 1 quote document not being refreshed: the profile and Segment revenue lines', async ({

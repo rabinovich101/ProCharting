@@ -381,6 +381,23 @@ describe('readQuoteProfileState and readQuoteSegmentsState', () => {
     }
   }
 
+  test('profile: an http(s) website with no host to print reads ready, every field kept', () => {
+    for (const website of ['http://www./', 'https://www./about']) {
+      const quote = buildRevisionTwoQuote();
+      quote.profile = { ...quote.profile!, website };
+      assert.deepEqual(readQuoteProfileState(withQuote(quote), 'ready', false), {
+        status: 'ready',
+        block: {
+          status: 'ok',
+          ceo: 'Jane Doe',
+          founded: 1976,
+          website,
+          about: 'A company.',
+        },
+      });
+    }
+  });
+
   test('segments need the quote currency; the profile does not', () => {
     const response = withQuote({ ...buildRevisionTwoQuote(), currency: null });
     assert.deepEqual(readQuoteSegmentsState(response, 'ready', false), {

@@ -29,7 +29,7 @@
   .fo-about-state { width: 664px; }
   /* Donut-card skeleton: title, a 160 circle 26 under the 24px head, chips 8 under it. */
   .fo-skel-donut { align-items: center; display: flex; flex-direction: column; height: 234px; }
-  .fo-skel-donut > .pc-skeleton:first-child { align-self: flex-start; margin: 2px 0 26px; }
+  .fo-skel-donut > .pc-skeleton:first-child { align-self: flex-start; margin: 2px 0 28px; }
   .fo-skel-chips { display: flex; gap: 16px; justify-content: center; margin-top: 10px; }
 </style>
 </head>
@@ -229,7 +229,7 @@
       </div>
     </div>
     <p class="spec-note">Sections 80 apart, the first 24 under the tab bar; section head 52 + 16. Key facts, then About 24 below, then cards 24 below. Card head 24 (28 with the toggle) + 8. Chart block 161 + 8 + 16 legend; the 129px plot has 5 grid lines (rows 7, 40, 72, 105, 137 of the chart) with labels centred on them.</p>
-    <p class="spec-note">Card sources, one per card: Key facts, Ownership, Capital structure, Valuation summary, Earnings and Dividend summary are TradingView. Valuation ratios, Performance, Revenue to profit conversion, Dividend history and Financial health are SEC, with lake closes for the ratios. Founded, CEO, Website and About (Key facts) and both Segment revenue cards come from TradingView's quote websocket, content revision 2 (founded, ceo, web_site_url, business_description, revenue_seg_by_business_h, revenue_seg_by_region_h). The About text on every gallery page is a placeholder of the same length (427 characters, six lines at 664px), not TradingView's text. The Earnings cards: Quarterly from the scanner history, Annual from TradingView's quote websocket (every year's actual, its consensus estimate and the report dates). The cards open on Quarterly (tv-08), and Annual is disabled without the quote document (drawn below).</p>
+    <p class="spec-note">Card sources, one per card: Key facts, Ownership, Capital structure, Valuation summary, Earnings and Dividend summary are TradingView. Valuation ratios, Performance, Revenue to profit conversion, Dividend history and Financial health are SEC, with lake closes for the ratios. Founded, CEO and Website (Key facts) and both Segment revenue cards come from TradingView's quote websocket, content revision 2 (founded, ceo, web_site_url, revenue_seg_by_business_h, revenue_seg_by_region_h). About is TradingView's symbol description (GET /api/v1/symbol-ast-description/), stored in the same document's profile.about; the websocket's business_description stands in on a 404, a 200 with no text, or with no client, and a call with no answer (an unreadable 200 included) keeps a stored symbol description. The About text on every gallery page is a placeholder of the same length (427 characters, six lines at 664px), not TradingView's text. The Earnings cards: Quarterly from the scanner history, Annual from TradingView's quote websocket (every year's actual, its consensus estimate and the report dates). The cards open on Quarterly (tv-08), and Annual is disabled without the quote document (drawn below).</p>
     <p class="spec-note">Donuts 160: Ownership and Segments ring 24, Summary two 16px bands. Waterfall bars 40 in 3px-padded columns with dashed connectors at the running total. Bars: Performance 30.6, Debt level 22.3, Financial position 80. Earnings dots 16, the estimate ring (16, 1px muted ink, hollow) under the actual. Connectors dash 3 on, 2 off.</p>
   </section>
 
@@ -583,7 +583,7 @@
             <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value"><span class="pc-skeleton"></span></div></div>
             <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value"><span class="pc-skeleton"></span></div></div>
           </div>
-          <div class="pc-fin-about">
+          <div class="pc-fin-about is-loading">
             <div class="pc-fin-fact-label">About</div>
             <span class="pc-skeleton" style="width: 664px"></span><span class="pc-skeleton" style="width: 640px"></span><span class="pc-skeleton" style="width: 420px"></span>
           </div>

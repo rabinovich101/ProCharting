@@ -150,7 +150,7 @@ interface TradingViewOptions {
   capture?: QuoteCapture;
   /** Tickers answered with nothing. */
   silent?: readonly string[];
-  /** Tickers answered with `quote_completed` and no `qsd` (AMEX:SPY with these fields). */
+  /** Tickers answered with `quote_completed` and no `qsd`. */
   withoutValues?: readonly string[];
   /** Answers a ticker the capture does not have with a minimal `qsd` instead of nothing. */
   answerUnknown?: boolean;

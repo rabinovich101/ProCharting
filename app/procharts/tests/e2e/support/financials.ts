@@ -171,6 +171,30 @@ export const readQuoteWithoutSegmentsFixture = (
   return { ...body, quote: { ...quote, segments } };
 };
 
+/** A segment breakdown as the quote document stores it (`TradingViewSegmentBreakdown`). */
+export interface SegmentBreakdownFixture {
+  status: string;
+  periods: string[];
+  series: Array<{ label: string; values: Array<number | null> }>;
+}
+
+/**
+ * A committed answer with one segment breakdown rewritten from its stored copy: a year with no
+ * value, a zero, a one-year history.
+ */
+export const readQuoteWithBreakdownFixture = (
+  name: string,
+  breakdown: 'bySource' | 'byCountry',
+  rewrite: (stored: SegmentBreakdownFixture) => SegmentBreakdownFixture,
+): FixtureBody => {
+  const body = readFixtureBody(name);
+  const quote = body.quote as Record<string, unknown> & {
+    segments: Record<'bySource' | 'byCountry', SegmentBreakdownFixture>;
+  };
+  const segments = { ...quote.segments, [breakdown]: rewrite(quote.segments[breakdown]) };
+  return { ...body, quote: { ...quote, segments } };
+};
+
 const fulfilJson = (route: Route, body: unknown, headers?: Record<string, string>, status = 200) =>
   route.fulfill({ body: JSON.stringify(body), contentType: 'application/json', headers, status });
 

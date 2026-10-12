@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
-  createFinancialsSequence,
   fulfilFinancialsJson,
   installFinancialsFixtureClock,
   installFinancialsMocks,
@@ -9,6 +8,7 @@ import {
   readFinancialsFixture,
   readPendingFinancialsFixture,
   readQuoteRevisionOneFixture,
+  readQuoteWithBreakdownFixture,
   readQuoteWithoutSegmentsFixture,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
@@ -88,17 +88,32 @@ const readStack = (block: Locator, year: string) =>
     };
   }, year);
 
-const openSegments = async (page: Page, chartKey: string) => {
+/** Key facts' first value on the Overview: only an answer prints it. */
+const firstKeyFact = (page: Page) =>
+  financialsView(page)
+    .locator('section.fin-section')
+    .filter({ has: page.getByRole('heading', { level: 2, name: 'Key facts', exact: true }) })
+    .locator('.fin-fact-value')
+    .first();
+
+/** Opens the view, which opens on Overview. */
+const openFinancials = async (page: Page, chartKey: string) => {
   await installFinancialsFixtureClock(page);
   await page.goto(`/?symbol=${chartKey}`);
   await expect(page.locator('.wb-details')).toBeVisible();
   await openMetricsRow(page, 'Financials');
   await expect(financialsView(page)).toBeVisible();
-  // The view opens on Overview.
-  await financialsView(page)
+};
+
+const openSegmentsTab = (page: Page) =>
+  financialsView(page)
     .getByRole('navigation', { name: 'Financials sections' })
     .getByRole('tab', { name: 'Segments' })
     .click();
+
+const openSegments = async (page: Page, chartKey: string) => {
+  await openFinancials(page, chartKey);
+  await openSegmentsTab(page);
 };
 
 test.describe('signed in', () => {
@@ -282,6 +297,53 @@ test.describe('signed in', () => {
     await expect(chartOf(country).locator('rect.fin-band')).toHaveCount(0);
   });
 
+  test('a year with no value draws the band and no tooltip; a zero keeps its tooltip row', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    // AAOI By source with every 2024 value removed and Telecom's 2025 value at 0.
+    const body = readQuoteWithBreakdownFixture('aaoi', 'bySource', (stored) => {
+      const index2024 = stored.periods.indexOf('2024');
+      const index2025 = stored.periods.indexOf('2025');
+      return {
+        ...stored,
+        series: stored.series.map((entry) => ({
+          ...entry,
+          values: entry.values.map((value, index) => {
+            if (index === index2024) return null;
+            return index === index2025 && entry.label === 'Telecom' ? 0 : value;
+          }),
+        })),
+      };
+    });
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, body),
+    });
+    await openSegments(page, 'STOCK:AAOI');
+
+    const source = segmentBlock(page, 'By source');
+    const tooltip = page.getByRole('tooltip');
+    const band = chartOf(source).locator('rect.fin-band');
+    const year2024 = yearLabels(source).filter({ hasText: '2024' });
+    await year2024.hover();
+    // The band marks the hovered column; a column with no value has no box.
+    await expect(band).toHaveCount(1);
+    await expect(tooltip).toHaveCount(0);
+    expect(Math.abs((await readCenterX(band)) - (await readCenterX(year2024)))).toBeLessThanOrEqual(
+      1,
+    );
+
+    // Zero is a value: Telecom keeps its row, printed 0.00 with the unit.
+    await yearLabels(source).filter({ hasText: '2025' }).hover();
+    await expect(tooltip.locator('.label')).toHaveText([
+      'Cable Television',
+      'Data Center',
+      'Telecom',
+      'Fiber-to-the-Home and Other',
+    ]);
+    await expect(tooltip.locator('.value').nth(2)).toHaveText(/^0\.00USD$/);
+  });
+
   test('AAPL lists 13 segments on two legend lines; KO 14, the 14th in viz-series-14', async ({
     page,
   }) => {
@@ -358,13 +420,20 @@ test.describe('signed in', () => {
   });
 
   test('the quote document pending: the loading frame, then the blocks', async ({ page }) => {
+    let isQuoteDone = false;
     await installFinancialsMocks(page, {
-      financials: createFinancialsSequence([
-        { body: readPendingFinancialsFixture('aaoi', 'quote') },
-        { body: readFinancialsFixture('aaoi') },
-      ]),
+      financials: (route) =>
+        fulfilFinancialsJson(
+          route,
+          isQuoteDone
+            ? readFinancialsFixture('aaoi')
+            : readPendingFinancialsFixture('aaoi', 'quote'),
+        ),
     });
-    await openSegments(page, 'STOCK:AAOI');
+    await openFinancials(page, 'STOCK:AAOI');
+    // An answer is on screen, so the frame below is the tab's own, not the view's first load.
+    await expect(firstKeyFact(page)).toHaveText('8.99 BUSD');
+    await openSegmentsTab(page);
 
     const loading = financialsView(page).locator('.fin-seg-skeleton');
     await expect(loading).toHaveAttribute('aria-busy', 'true');
@@ -372,8 +441,9 @@ test.describe('signed in', () => {
     await expect(loading.locator('.fin-seg-title')).toHaveText(['By source', 'By country']);
     await expect(loading.locator('svg.fin-chart.is-loading')).toHaveCount(2);
     await expect(loading.locator('.fin-pager')).toHaveCount(0);
+    isQuoteDone = true;
 
-    // The poll backs off 2 s; the second answer carries the quote document.
+    // The next poll carries the quote document.
     await expect(chartOf(segmentBlock(page, 'By source'))).toHaveAccessibleName(
       'By source revenue, stacked by segment, 2019 to 2025',
       { timeout: 15_000 },
@@ -384,15 +454,23 @@ test.describe('signed in', () => {
   test('a revision-1 document being refreshed: the loading frame, then the blocks', async ({
     page,
   }) => {
+    let isRefreshDone = false;
     await installFinancialsMocks(page, {
-      financials: createFinancialsSequence([
-        { body: { ...readQuoteRevisionOneFixture('aaoi'), refreshing: true } },
-        { body: readFinancialsFixture('aaoi') },
-      ]),
+      financials: (route) =>
+        fulfilFinancialsJson(
+          route,
+          isRefreshDone
+            ? readFinancialsFixture('aaoi')
+            : { ...readQuoteRevisionOneFixture('aaoi'), refreshing: true },
+        ),
     });
-    await openSegments(page, 'STOCK:AAOI');
+    await openFinancials(page, 'STOCK:AAOI');
+    // An answer is on screen, so the frame below is the tab's own, not the view's first load.
+    await expect(firstKeyFact(page)).toHaveText('8.99 BUSD');
+    await openSegmentsTab(page);
 
     await expect(financialsView(page).locator('.fin-seg-skeleton')).toBeVisible();
+    isRefreshDone = true;
     await expect(chartOf(segmentBlock(page, 'By country'))).toHaveAccessibleName(
       'By country revenue, stacked by segment, 2019 to 2025',
       { timeout: 15_000 },
@@ -480,5 +558,69 @@ test.describe('signed in', () => {
     // The frozen label column keeps its 370.
     const lead = source.locator('.fin-table-head th.lead');
     expect(Math.round((await lead.boundingBox())?.width ?? 0)).toBe(370);
+  });
+
+  test('a 900px window: the column gap steps to 32', async ({ page }) => {
+    // TradingView steps the gap by the window, not the plot: 32 at ≤979px.
+    await page.setViewportSize({ width: 900, height: 1038 });
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    await financialsView(page).getByRole('button', { name: 'More sections' }).click();
+    await page
+      .getByRole('menu', { name: 'More sections' })
+      .getByRole('menuitem', { name: 'Segments' })
+      .click();
+
+    const source = segmentBlock(page, 'By source');
+    await expect(yearLabels(source)).toHaveCount(7);
+    // The pitch between two year labels does not depend on the gap. The server renders the 48
+    // gap; the window's replaces it after hydration.
+    const readPitch = () =>
+      chartOf(source).evaluate((svg) => {
+        const labels = Array.from(svg.querySelectorAll('text[text-anchor="middle"]'));
+        const readX = (year: string) =>
+          Number(labels.find((label) => label.textContent === year)!.getAttribute('x'));
+        return readX('2025') - readX('2024');
+      });
+    await expect
+      .poll(async () => {
+        const stack = await readStack(source, '2025');
+        return Math.abs((stack?.clip[2] ?? 0) - ((await readPitch()) - 32));
+      })
+      .toBeLessThanOrEqual(0.2);
+    // The bar is not held at either clamp.
+    const width = (await readPitch()) - 32;
+    expect(width).toBeGreaterThan(3);
+    expect(width).toBeLessThan(116);
+  });
+
+  test('a one-year history: no pagers, one 116px bar in the middle of the plot', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    const body = readQuoteWithBreakdownFixture('aaoi', 'bySource', () => ({
+      status: 'ok',
+      periods: ['2025'],
+      series: [{ label: 'Aircraft', values: [300_000] }],
+    }));
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, body),
+    });
+    await openSegments(page, 'STOCK:AAOI');
+
+    const source = segmentBlock(page, 'By source');
+    await expect(chartOf(source)).toHaveAccessibleName(
+      'By source revenue, stacked by segment, 2025',
+    );
+    await expect(yearLabels(source)).toHaveText(['2025']);
+    await expect(source.getByRole('button', { name: 'Earlier periods' })).toHaveCount(0);
+    const stack = await readStack(source, '2025');
+    expect(stack?.clip[2]).toBe(116);
+    // The one column takes the whole plot, which the grid lines span: its label sits at half.
+    const placement = await chartOf(source).evaluate((svg) => ({
+      labelX: Number(svg.querySelector('text[text-anchor="middle"]')!.getAttribute('x')),
+      plotWidth: Number(svg.querySelector('line.fin-grid')!.getAttribute('x2')),
+    }));
+    expect(Math.abs(placement.labelX - placement.plotWidth / 2)).toBeLessThanOrEqual(0.02);
   });
 });
