@@ -18,13 +18,18 @@ const OVERFLOW_TAB_IDS: ReadonlySet<FinancialsTabId> = new Set<FinancialsTabId>(
 /**
  * The pills the tab bar cannot show: hidden by the 750px rule (`display: none`), or wrapped onto
  * the clipped second line of `.fin-pills` because they no longer fit. Ids in tab order.
+ * A pill in the overflow menu takes no room in the row, so the overflow pill follows the last
+ * visible pill; `is-measuring` puts it back for the read, so it leaves the menu once it fits.
  */
 const measureHiddenTabIds = (pillRow: HTMLElement): FinancialsTabId[] => {
+  pillRow.classList.add('is-measuring');
   const pills = Array.from(pillRow.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   const firstLineTop = pills.find((pill) => pill.offsetParent !== null)?.offsetTop ?? 0;
-  return pills
+  const hiddenTabIds = pills
     .filter((pill) => pill.offsetParent === null || pill.offsetTop > firstLineTop)
     .map((pill) => pill.dataset.tabId as FinancialsTabId);
+  pillRow.classList.remove('is-measuring');
+  return hiddenTabIds;
 };
 
 const MENU_KEYS: ReadonlySet<string> = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);

@@ -4835,3 +4835,73 @@ minutes after the release. The 2026-10-13 reporters (10:45–13:30 UTC) fall out
   The large specimens in `financials-charts.html` draw card grid rows.
 - **Production:** see the checklist; the time-gated checks (daily refresh, earnings day, ASML) are
   still to run.
+
+# Financials tab bar: the ••• pill at a 450px analysis area (2026-10-12)
+
+The Phase 4 parity pass found the `•••` pill 42.55px right of the specimen at a 450px analysis area
+(801×1038 window), pressed against Share (`financials-earnings-dividends.html`, Dividends · narrow
+analysis areas). DESIGN.md § Financials view, Layout ≤750: a pill is shown whole or listed in the
+menu, and the `•••` pill follows the visible pills.
+
+- [x] Confirm the cause with a Playwright probe of the app and the gallery.
+- [x] Fix at the root, without moving the 1566/1150/950/750 tab bars.
+- [x] e2e: the `•••` position at 450 and 750 (`financials.spec.ts`).
+- [x] Verify: Playwright and Selenium against the gallery in both themes, verify-procharting.
+- [x] Docs: `docs/architecture/financials.md` § The view, the verify-procharting feature map.
+- [x] PR #629. The merge is the user's.
+
+## Review
+
+- **Cause (confirmed).** `.fin-tabbar > .fin-pills` wraps and clips its second line. A pill listed
+  in the menu was `visibility: hidden` on that clipped line, so it still counted toward the row's
+  width: the row's flex base was all six pills on one line, and it shrank to the whole room the
+  bar left it instead of to its first line. At 450 the row measured 274.69px while its first line
+  ended at 232.14px, so the `•••` pill sat 50.55px after Statements instead of 8px (42.55px of
+  drift). At 750 nothing wraps (Segments is `display: none` by the 750 rule), so the gap was
+  already 8.
+- **Fix.** A listed pill is now `display: none`
+  (`.fin-pills:not(.is-measuring) > .fin-pill[data-clipped='true']`), so the row ends at the last
+  visible pill. `measureHiddenTabIds` adds `is-measuring` to the row for the read and removes it in
+  the same synchronous block, so the listed pills wrap again and one that fits leaves the menu when
+  the area widens. Without that class the change latches: a probe with the CSS alone kept
+  Overview and Statements only at 750 and 1566 after a visit to 450.
+- **Unchanged layouts.** The probe's tab bar geometry at 1916, 1501, 1301 and 1101 windows (areas
+  1565, 1150, 950, 750) is identical before and after. A sweep of windows 761 to 1100, narrowing
+  and widening, gives an 8px gap at every width, the same pills in both directions and no
+  ResizeObserver loop error.
+- **e2e.** New test "the overflow pill follows the last visible pill at 450 and 750px of analysis
+  area": 801×1038 first (area 450, Overview and Statements, gap 8 ± 0.5), then 1101×1038 (area
+  750, five pills, gap 8). It fails on the old code (gap 50.55) and on the CSS-only variant (three
+  pills missing at 750).
+- **Parity with the gallery.** Playwright, both themes, the section 18 frames: every pill's rect,
+  background, colour, border, radius and padding are identical at 450 and 750; the `•••` pill is at
+  x 311.14 (450) and 640.63 (750) in both. Pixel diffs sit only in glyphs (the app root's
+  `-webkit-font-smoothing: antialiased`, a known page-wide difference) and on Share, which the app
+  draws disabled and the specimen enabled; pill edge columns differ by at most 2/255. Selenium:
+  self-contained snapshots of the app at 801 and 1101 and the gallery page itself in both themes
+  show the same placement; Selenium against Playwright on the same document differs only in
+  antialiasing.
+- **`financials-view.html`.** The 950 narrow frame draws `•••` 8px after Earnings at x 640.63,
+  the relation the app keeps at 750. The menu specimen's box, border, radius, padding, gap,
+  198px min-width and 38px rows equal the app's menu, which opens 6px below the pill, left-aligned
+  with it. Selenium against Playwright on both specimens: antialiasing only (16 to 17 pixels over
+  48/255).
+- **verify-procharting.** `tsc --noEmit` clean; `test:financials-view` 352 passed; e2e
+  `financials.spec.ts` 18, `financials-statistics` 15, `financials-overview` 17,
+  `financials-earnings` 11, `financials-dividends` 7, all passed, run one at a time; again after
+  merging main (#627): 18, 15, 17, 15 and 7 passed, `tsc` clean, 352 unit tests. A DevTools
+  drive (CDP Runtime and Network) of `financials-entry`: open at 450, `•••` → Dividends (menu 6px
+  below the pill, pill committed and focused), widen to 750 and 1566, narrow back, ArrowRight wraps
+  Overview → Statements → Overview, Back to chart. No console error, exception or window error.
+  The 503s are `/api/indicators` and `/api/telemetry` (unconfigured locally); the aborted requests
+  are the default BTCUSDT chart fetches and telemetry beacons.
+- **Left open.**
+  - For one frame after a resize that wraps a pill, the pill stays in the row until React commits
+    the new hidden set, the same latency the `•••` pill already has when it first appears.
+  - The overflow menu is clipped at the analysis area's right edge (`.fin-view` has `overflow:
+    hidden`): 88.63px of its 198px lie past the edge at 750, 59.14px at 450 (101.69px before this
+    fix). Its right border and corners are cut; the labels stay readable. It happens at every
+    width ≤750, before and after this change, so it is a separate task.
+  - Unchanged here: the app's Share is disabled while the specimens draw it enabled; the
+    light-theme menu shadow is `rgba(0, 0, 0, 0.42)` in `.toolbar-menu` against the gallery's
+    `rgba(31, 22, 51, 0.18)`.
