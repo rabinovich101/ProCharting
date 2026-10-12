@@ -4720,7 +4720,8 @@ menu, and the `•••` pill follows the visible pills.
   48/255).
 - **verify-procharting.** `tsc --noEmit` clean; `test:financials-view` 352 passed; e2e
   `financials.spec.ts` 18, `financials-statistics` 15, `financials-overview` 17,
-  `financials-earnings` 11, `financials-dividends` 7, all passed, run one at a time. A DevTools
+  `financials-earnings` 11, `financials-dividends` 7, all passed, run one at a time; again after
+  merging main (#627): 18, 15, 17, 15 and 7 passed, `tsc` clean, 352 unit tests. A DevTools
   drive (CDP Runtime and Network) of `financials-entry`: open at 450, `•••` → Dividends (menu 6px
   below the pill, pill committed and focused), widen to 750 and 1566, narrow back, ArrowRight wraps
   Overview → Statements → Overview, Back to chart. No console error, exception or window error.
