@@ -24,9 +24,9 @@ export interface BarLineChartProps {
   /** Financial position: category labels opt out of tabular figures (`.is-category`). */
   hasCategoryColumns?: boolean;
   /**
-   * Default `card` (output unchanged). `large`: the large frame paged seven periods from the
-   * newest between two pagers, both axes on TradingView's rule over every column, the tooltip above
-   * the top rule.
+   * Default `card`: every column on the card frame. `large`: the large frame paged seven periods
+   * from the newest between two pagers, the tooltip above the top rule. Both take TradingView's
+   * axes over every column.
    */
   variant?: 'card' | 'large';
   /** `large` only, required there: 0 is the newest page. */

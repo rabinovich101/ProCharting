@@ -45,8 +45,6 @@ import {
   buildBoundedSpanScale,
   buildBoundedValueScale,
   buildLinePath,
-  buildSpanScale,
-  buildValueScale,
   formatScaleTick,
   formatPercentTicks,
   layoutBarSlots,
@@ -75,15 +73,14 @@ const ignorePageChange = () => {};
  * ratios, Performance and Dividend history on the cards, and the Dividends tab's large chart.
  * `value` series share the right, zero-anchored axis; `percent` series read the left axis. Bars
  * stand on the value axis' zero. With no value on either axis the rules run across the full width
- * with no labels. Both axes cover every column.
+ * with no labels. Both axes are TradingView's over every column, so paging never moves them: the
+ * value axis zero-based (`buildBoundedValueScale`), the percent axis floored at its lowest value
+ * (`buildBoundedSpanScale`) with its labels at the decimals their rules need.
  *
- * Card: every column, the left axis a span axis with no zero, the zero rule as the ink baseline
- * with a bold label, an accessible name carrying every column's figures as the tooltip prints
- * them. Large: seven periods a page from the newest between the pagers, both axes on
- * TradingView's rule over every column so paging never moves them (the value axis zero-based,
- * `buildBoundedValueScale`; the percent axis floored at its lowest value, `buildBoundedSpanScale`),
- * the percent labels at the decimals their rules need, every rule in the grid tone, a regular
- * 0.00, and the page's period range in the accessible name.
+ * Card: every column, the zero rule as the ink baseline with a bold label, an accessible name
+ * carrying every column's figures as the tooltip prints them. Large: seven periods a page from the
+ * newest between the pagers, every rule in the grid tone, a regular 0.00, and the page's period
+ * range in the accessible name.
  */
 export function BarLineChart({
   title,
@@ -121,20 +118,14 @@ export function BarLineChart({
   const percentValues = series.flatMap((entry) => (entry.axis === 'percent' ? entry.values : []));
   const hasValueAxis = valueValues.some(isFiniteValue);
   const hasPercentAxis = percentValues.some(isFiniteValue);
-  const valueScale = isLarge ? buildBoundedValueScale(valueValues) : buildValueScale(valueValues);
-  // Large: TradingView's axis without zero (`considerZero: false`); card: the span axis.
-  const percentScale = isLarge
-    ? buildBoundedSpanScale(percentValues)
-    : buildSpanScale(percentValues);
+  const valueScale = buildBoundedValueScale(valueValues);
+  // TradingView's axis without zero (`considerZero: false`).
+  const percentScale = buildBoundedSpanScale(percentValues);
   const valueAxisKind = resolveAxisValueKind(valueSeries[0]?.valueKind);
   const valueLabels = hasValueAxis
     ? valueScale.ticks.map((tick) => formatScaleTick(tick, valueAxisKind, valueScale.step))
     : [];
-  const percentLabels = hasPercentAxis
-    ? isLarge
-      ? formatPercentTicks(percentScale.ticks)
-      : percentScale.ticks.map((tick) => formatScaleTick(tick, 'percent', percentScale.step))
-    : [];
+  const percentLabels = hasPercentAxis ? formatPercentTicks(percentScale.ticks) : [];
   const valueAxisWidth = useAxisWidth(valueAxisRef, valueLabels.join('|'), hasPlot && hasValueAxis);
   const percentAxisWidth = useAxisWidth(
     percentAxisRef,

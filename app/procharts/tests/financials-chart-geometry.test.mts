@@ -18,10 +18,9 @@ import {
 } from '../features/financials/lib/donut.ts';
 import {
   buildBarPath,
+  buildBoundedSpanScale,
   buildBoundedValueScale,
   buildLinePath,
-  buildSpanScale,
-  buildValueScale,
   formatChartValue,
   formatScaleTick,
   hasChartValueUnit,
@@ -45,10 +44,11 @@ test('scale ticks print figures, ratios and percents at one precision per axis',
   assert.equal(formatScaleTick(0), '0.00');
   assert.equal(formatScaleTick(6.4, 'ratio'), '6.40');
   assert.equal(formatScaleTick(1200, 'ratio'), '1,200.00');
-  // Performance's net margin axis: a whole step prints whole percents.
+  // A percent value axis: a whole step prints whole percents (percent lines use
+  // `formatPercentTicks`).
   assert.equal(formatScaleTick(-8, 'percent', 17), '−8%');
   assert.equal(formatScaleTick(-76, 'percent', 17), '−76%');
-  // Dividend yield: a fractional step prints two decimals on every rule.
+  // A fractional step prints two decimals on every rule.
   assert.equal(formatScaleTick(0.63, 'percent', 0.07), '0.63%');
   assert.equal(formatScaleTick(1, 'percent', 0.5), '1.00%');
   assert.equal(formatScaleTick(-0.001, 'percent', 0.07), '0.00%');
@@ -76,32 +76,16 @@ test('tooltip figures: money, per-share, ratio with x, percent without a plus si
   );
 });
 
-test('span scale reproduces Performance −8 … −76 and widens when the bottom misses', () => {
-  assert.deepEqual(buildSpanScale([-74.88, -25.2, null, -8.39]), {
-    step: 17,
-    ticks: [-8, -25, -42, -59, -76],
-  });
-  assert.deepEqual(buildSpanScale([0.4, 0.6, 0.5]), {
-    step: 0.05,
-    ticks: [0.6, 0.55, 0.5, 0.45, 0.4],
-  });
-  // Step 2 rounds the top to 9 and leaves 0.05 under the bottom rule: the next round step is 2.1.
-  assert.deepEqual(buildSpanScale([0.05, 8.04]), {
-    step: 2.1,
-    ticks: [8.1, 6, 3.9, 1.8, -0.3],
-  });
-  assert.deepEqual(buildSpanScale([null, undefined]), { step: 1, ticks: [4, 3, 2, 1, 0] });
-});
-
-test('value rows: P/S 6.15 on a 1.6 step, net margin −8.39% on the span axis', () => {
-  const scale = buildValueScale([0.5, 2.9, 6.15]);
+test('value rows: P/S 6.15 on a 1.6 step, net margin −8.39% on the axis without zero', () => {
+  const scale = buildBoundedValueScale([0.5, 2.9, 6.15]);
   assert.equal(scale.step, 1.6);
   assert.equal(round(valueToY(CARD_FRAME, scale, 6.15)), 12.58);
   // Revenue to profit: 455.71 M on a 160 M step with zero on the 4th rule.
-  const waterfallScale = buildValueScale([455.71e6, -54.6e6]);
+  const waterfallScale = buildBoundedValueScale([455.71e6, -54.6e6]);
   assert.equal(waterfallScale.step, 160e6);
   assert.equal(round(valueToY(CARD_FRAME, waterfallScale, 455.71e6)), 12.43);
-  const span = buildSpanScale([-74.88, -8.39]);
+  // −8.39 floors to −8 at the top; 66.88 over four bands rounds to 17.
+  const span = buildBoundedSpanScale([-74.88, -8.39]);
   assert.equal(round(spanValueToY(CARD_FRAME, span, -8.39)), 8.25);
   assert.equal(round(spanValueToY(CARD_FRAME, span, -76)), 137.5);
 });

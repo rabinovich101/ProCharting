@@ -32,7 +32,7 @@ import {
 } from '@/features/financials/lib/chart-frame';
 import {
   buildBarPath,
-  buildValueScale,
+  buildBoundedValueScale,
   formatScaleTick,
   layoutBarSlots,
   roundCoordinate,
@@ -63,7 +63,7 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
 
   const layout = buildWaterfallSteps(steps);
   const hasValues = layout.bars.length > 0;
-  const scale = buildValueScale(layout.bars.flatMap((bar) => [bar.from, bar.to]));
+  const scale = buildBoundedValueScale(layout.bars.flatMap((bar) => [bar.from, bar.to]));
   const hasAxis = hasValues && variant === 'card';
   const tickLabels = hasAxis ? scale.ticks.map((tick) => formatScaleTick(tick)) : [];
   const axisWidth = useAxisWidth(axisRef, tickLabels.join('|'), hasPlot && hasAxis);

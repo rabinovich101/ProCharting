@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
@@ -18,7 +19,8 @@ import {
  * AAPL, NVDA and KO (quote `annualEarnings` / `annualRevenues`, scanner `earnings` / `revenues`,
  * the window the Earnings tab shows), MSFT's highest figures as TradingView printed them, and
  * AAPL's FY dividends per share and yield from TradingView's quote websocket (2006–2025).
- * Everything else here pins the rule's steps on plain inputs.
+ * `PAGE_AXES` holds the rest of TradingView's charts, measured the same day. Everything else here
+ * pins the rule's steps on plain inputs.
  */
 
 /** U+202F (the gap before a magnitude suffix) as a plain space, so the pins read as printed. */
@@ -110,6 +112,58 @@ const TRADINGVIEW_AXES: readonly TradingViewAxis[] = [
 test('TradingView oracles: every measured Earnings axis', () => {
   for (const { chart, values, ticks } of TRADINGVIEW_AXES) {
     assert.deepEqual(printFigures(values), ticks, chart);
+  }
+});
+
+interface PageAxes {
+  figures: TradingViewAxis[];
+  /** The Overview cards' percent axes, highest and lowest value. */
+  percents: TradingViewAxis[];
+  /** The highest bar, and how tall TradingView draws it in percent of the plot. */
+  capitalStructure: { chart: string; highest: number; barPercent: number }[];
+  /** One chart's every series, oldest column first. */
+  everyColumn: { chart: string; series: number[][]; ticks: string[] };
+}
+
+/**
+ * TradingView's Statements, Statistics and Overview charts for AAOI, AAPL, KO, NVDA (Annual and
+ * Quarterly) and MRNA, logged out, 2026-10-11: each chart's highest and lowest value over every
+ * column its own series hold (read from the chart's props), and the rules it printed.
+ */
+const PAGE_AXES = JSON.parse(
+  readFileSync(new URL('./fixtures/financials/tradingview-value-axes.json', import.meta.url), 'utf8'),
+) as PageAxes;
+
+test('TradingView oracles: every measured Statements, Statistics and Overview card axis', () => {
+  for (const { chart, values, ticks } of PAGE_AXES.figures) {
+    assert.deepEqual(printFigures(values), ticks, chart);
+  }
+});
+
+test("TradingView oracles: the Overview cards' percent axes, without zero", () => {
+  for (const { chart, values, ticks } of PAGE_AXES.percents) {
+    assert.deepEqual(formatPercentTicks(buildBoundedSpanScale(values).ticks), ticks, chart);
+  }
+});
+
+test('the axis covers every column, not the page: MRNA Quarterly cash flow', () => {
+  const { series, ticks } = PAGE_AXES.everyColumn;
+  // TradingView holds eight quarters logged out; the oldest, Q3 '24 (−1.57 B), sets the axis.
+  assert.deepEqual(printFigures(series.flat()), ticks);
+  // The newest seven alone would read 1.20 B … −1.20 B.
+  assert.deepEqual(printFigures(series.flatMap((values) => values.slice(1))), [
+    '1.20 B',
+    '600.00 M',
+    '0.00',
+    '−600.00 M',
+    '−1.20 B',
+  ]);
+});
+
+test("Capital structure: TradingView's bar heights on the same axis", () => {
+  for (const { chart, highest, barPercent } of PAGE_AXES.capitalStructure) {
+    const [top] = buildBoundedValueScale([highest]).ticks;
+    assert.equal(Number(((highest / top) * 100).toFixed(4)), barPercent, chart);
   }
 });
 
