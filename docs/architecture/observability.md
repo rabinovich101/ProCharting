@@ -161,8 +161,10 @@ The scanner's financials worker reaches these checks only through data-quality:
   (key `scanner:financials-source:<source>`) when, in this order:
   1. its `reason` is `protocol`: a quote answer broke the protocol, or the session canary found the
      requested fields missing everywhere. It opens at once, with repair `quote_protocol_review`;
-  2. it is `enabled` or `paused`, its last failure is newer than its last success, and it has not
-     succeeded for 24 hours. Repair `source_outage_review`;
+  2. it is `enabled` or `paused`, its `failures` (failures in a row, reset by a success) is at
+     least 3, and its last failure is within 24 hours and newer than its last success. One failure
+     after a quiet spell, a failed first-ever request or a failed daily request does not open it.
+     A new leader keeps the count only while the stored pause runs. Repair `source_outage_review`;
   3. its `beat_at` is more than 10 minutes old while the worker's heartbeat is fresh: a worker
      from before the sources (a rollback) or a status write that keeps failing. Repair
      `source_status_writer`.

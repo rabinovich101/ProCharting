@@ -419,7 +419,7 @@ test('Earnings Annual (AAOI): 2022–2025 and the 2026 estimate, dated, as the g
         dateText: 'Feb 22, 2024',
         actualText: '217.65 M',
         estimateText: '227.34 M',
-        // The gallery prints −9.69 M, the difference of the rounded figures; the rule is the
+        // The rounded figures' difference is −9.69 M; the rule is the
         // unrounded difference, −9,697,420 (as 2025's 3.05 M, not 3.04 M).
         surprise: '−9.70 M',
         surprisePercent: '−4.27%',

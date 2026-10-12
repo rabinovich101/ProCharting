@@ -9,6 +9,7 @@ import {
   readFinancialsFixture,
   readPendingFinancialsFixture,
   readPrePhase4FinancialsFixture,
+  type FinancialsSequenceStep,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -49,6 +50,40 @@ const openEarnings = async (page: Page, chartKey: string) => {
     .getByRole('navigation', { name: 'Financials sections' })
     .getByRole('tab', { name: 'Earnings' })
     .click();
+};
+
+/**
+ * Answers `/api/financials` with each step in turn, then keeps answering the last one, as
+ * `createFinancialsSequence` does. Every step after the first waits for `release(step)`, so the
+ * frame on screen gives way only when the test says.
+ */
+const installHeldFinancialsSequence = async (
+  page: Page,
+  steps: readonly FinancialsSequenceStep[],
+) => {
+  const releases: Array<() => void> = [];
+  const gates = steps.map((_, step) =>
+    step === 0
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          releases[step] = resolve;
+        }),
+  );
+  let calls = 0;
+  await installFinancialsMocks(page, {
+    financials: async (route) => {
+      const step = Math.min(calls, steps.length - 1);
+      calls += 1;
+      await gates[step];
+      return fulfilFinancialsJson(
+        route,
+        steps[step].body,
+        { 'cache-control': 'private, no-store' },
+        steps[step].status ?? 200,
+      );
+    },
+  });
+  return { readCalls: () => calls, release: (step: number) => releases[step]() };
 };
 
 /** The horizontal centre of an element, in page px. */
@@ -428,6 +463,99 @@ test.describe('signed in', () => {
     );
   });
 
+  test('TradingView arriving while the loading frame holds focus: the block takes it on the same button', async ({
+    page,
+  }) => {
+    const answers = await installHeldFinancialsSequence(page, [
+      { body: readPendingFinancialsFixture('aaoi', 'tradingview') },
+      { body: readFinancialsFixture('aaoi') },
+    ]);
+    await openEarnings(page, 'STOCK:AAOI');
+
+    // The poll after the first answer is held: the frame is the tab's, not the view's.
+    await expect.poll(answers.readCalls, { timeout: 15_000 }).toBe(2);
+    const eps = metricBlock(page, 'EPS (adjusted)');
+    await expect(eps.locator('svg.fin-chart.is-loading')).toBeVisible();
+    await segmentButton(eps, 'Quarterly').press('Enter');
+    await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
+    await expect(segmentButton(eps, 'Quarterly')).toBeFocused();
+    answers.release(1);
+
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), quarterly, reported and estimate, Q4 2025 to Q2 2027',
+    );
+    await expect(financialsView(page).locator('.fin-earnings-skeleton')).toHaveCount(0);
+    await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
+    await expect(segmentButton(eps, 'Quarterly')).toBeFocused();
+  });
+
+  test('TradingView arriving with focus outside the loading frame: focus stays there', async ({
+    page,
+  }) => {
+    const answers = await installHeldFinancialsSequence(page, [
+      { body: readPendingFinancialsFixture('aaoi', 'tradingview') },
+      { body: readFinancialsFixture('aaoi') },
+    ]);
+    await openEarnings(page, 'STOCK:AAOI');
+
+    await expect.poll(answers.readCalls, { timeout: 15_000 }).toBe(2);
+    const eps = metricBlock(page, 'EPS (adjusted)');
+    await segmentButton(eps, 'Quarterly').press('Enter');
+    const earningsTab = financialsView(page)
+      .getByRole('navigation', { name: 'Financials sections' })
+      .getByRole('tab', { name: 'Earnings' });
+    await earningsTab.focus();
+    await expect(earningsTab).toBeFocused();
+    answers.release(1);
+
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), quarterly, reported and estimate, Q4 2025 to Q2 2027',
+    );
+    await expect(financialsView(page).locator('.fin-earnings-skeleton')).toHaveCount(0);
+    await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
+    await expect(earningsTab).toBeFocused();
+  });
+
+  test("preparing: focus in the view's loading frame carries to the tab's frame, then to the block", async ({
+    page,
+  }) => {
+    const answers = await installHeldFinancialsSequence(page, [
+      {
+        status: 202,
+        body: {
+          status: 'pending',
+          symbol: 'AAOI',
+          sections: { statements: 'pending', tradingview: 'pending' },
+          retryAfterMs: 1_000,
+        },
+      },
+      { body: readPendingFinancialsFixture('aaoi', 'tradingview') },
+      { body: readFinancialsFixture('aaoi') },
+    ]);
+    await openEarnings(page, 'STOCK:AAOI');
+
+    await expect.poll(answers.readCalls, { timeout: 15_000 }).toBe(2);
+    const preparing = financialsView(page).getByText('Preparing financial data for AAOI');
+    await expect(preparing).toBeVisible();
+    const eps = metricBlock(page, 'EPS (adjusted)');
+    await segmentButton(eps, 'Quarterly').press('Enter');
+    await expect(segmentButton(eps, 'Quarterly')).toHaveAttribute('aria-pressed', 'true');
+    await expect(segmentButton(eps, 'Quarterly')).toBeFocused();
+
+    // A stored answer with TradingView pending: the tab's own frame replaces the view's.
+    answers.release(1);
+    await expect(preparing).toBeHidden();
+    await expect(segmentButton(eps, 'Quarterly')).toBeFocused();
+
+    await expect.poll(answers.readCalls, { timeout: 15_000 }).toBe(3);
+    answers.release(2);
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), quarterly, reported and estimate, Q4 2025 to Q2 2027',
+    );
+    await expect(financialsView(page).locator('.fin-earnings-skeleton')).toHaveCount(0);
+    await expect(segmentButton(eps, 'Quarterly')).toBeFocused();
+  });
+
   test('a confirmed session: the glyph sits 4px after the date, on its line', async ({ page }) => {
     await installFinancialsMocks(page);
     // KO's quote document confirms the scanner's date before the open (publication type 11).
@@ -473,5 +601,43 @@ test.describe('signed in', () => {
       "TradingView data isn't available for this company right now.",
     );
     await expect(financialsView(page).locator('.fin-metric-block')).toHaveCount(0);
+  });
+
+  test('the value axis: the widest label as rendered sits 16px off the plot, each label on its rule', async ({
+    page,
+  }) => {
+    // No analyst coverage: 4.80 … −1.60, whose narrow 1s are where a proportional-figure measure
+    // runs short of the tabular labels (financials-earnings-dividends.html, no analyst coverage).
+    const body = readFinancialsFixture('aaoi') as {
+      tradingview: Record<string, Array<{ reported: boolean; estimate: number | null }>>;
+      quote: Record<string, Array<{ reported: boolean; estimate: number | null }>>;
+    };
+    const withoutEstimates = (points: Array<{ reported: boolean; estimate: number | null }>) =>
+      points.filter((point) => point.reported).map((point) => ({ ...point, estimate: null }));
+    body.tradingview.earnings = withoutEstimates(body.tradingview.earnings);
+    body.tradingview.revenues = withoutEstimates(body.tradingview.revenues);
+    body.quote.annualEarnings = withoutEstimates(body.quote.annualEarnings);
+    body.quote.annualRevenues = withoutEstimates(body.quote.annualRevenues);
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, body),
+    });
+    await openEarnings(page, 'STOCK:AAOI');
+
+    const eps = metricBlock(page, 'EPS (adjusted)');
+    await expect(valueAxisLabels(eps)).toHaveText(['4.80', '3.20', '1.60', '0.00', `${MINUS}1.60`]);
+    const geometry = await chartOf(eps).evaluate((svg) => {
+      const rules = [...svg.querySelectorAll('line.fin-grid')].map((rule) =>
+        rule.getBoundingClientRect(),
+      );
+      const labels = [...svg.querySelectorAll('text[text-anchor="end"]')].map((label) =>
+        label.getBoundingClientRect(),
+      );
+      return {
+        gap: Math.min(...labels.map((label) => label.left)) - rules[0].right,
+        offsets: labels.map((label, index) => label.top + label.height / 2 - rules[index].top),
+      };
+    });
+    expect(geometry.gap).toBeCloseTo(16, 0);
+    for (const offset of geometry.offsets) expect(Math.abs(offset)).toBeLessThanOrEqual(0.5);
   });
 });

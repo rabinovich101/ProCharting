@@ -393,7 +393,7 @@ test('AAOI tooltips: a Date for every stored report date and the first forecast,
     // −0.26 − −0.325629 = 0.065629 over 0.325629: a positive amount and percent unsigned.
     surprise: { text: '0.07', percentText: '20.15%', tone: 'up' },
   });
-  // A miss. The gallery prints −9.69 M, the difference of the rounded cells; the unrounded
+  // A miss. The rounded cells' difference is −9.69 M; the unrounded
   // figures (217,646,000 − 227,343,420) give −9,697,420.
   assert.deepEqual(tooltipAt(revenue, '2023'), {
     dateText: 'Feb 22, 2024',

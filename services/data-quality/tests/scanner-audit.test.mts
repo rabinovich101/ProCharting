@@ -256,7 +256,7 @@ test('a degraded quote or Yahoo source is an issue; no table, no row or off is s
     count: 1,
   });
 
-  // 2. Failing with no success for a day.
+  // 2. Three failures in a row, the last within a day.
   state.financialsSources = [
     {
       ...healthy,
