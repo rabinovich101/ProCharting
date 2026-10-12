@@ -1,12 +1,13 @@
 'use client';
 
-import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { DividendsTab } from '@/features/financials/components/dividends-tab';
 import { DividendsTabSkeleton } from '@/features/financials/components/dividends-tab-skeleton';
 import {
   DEFAULT_EARNINGS_PERIOD_SELECTION,
   type EarningsPeriodControl,
+  type EarningsSegmentFocus,
 } from '@/features/financials/components/earnings-metric-block';
 import { EarningsTab } from '@/features/financials/components/earnings-tab';
 import { EarningsTabSkeleton } from '@/features/financials/components/earnings-tab-skeleton';
@@ -94,11 +95,19 @@ function FinancialsViewComponent({
     setEarningsPeriodsSymbol(chartSymbol);
     setEarningsPeriods(DEFAULT_EARNINGS_PERIOD_SELECTION);
   }
+  // The loading frame's focused segment button, named as the frame gives way. Only the head that
+  // replaces it in that commit may take it: every replacement is this view's render, and its
+  // layout effect runs after theirs.
+  const earningsSegmentFocusRef = useRef<EarningsSegmentFocus | null>(null);
+  useLayoutEffect(() => {
+    earningsSegmentFocusRef.current = null;
+  });
   const earningsPeriodControl: EarningsPeriodControl = {
     selectedPeriods: earningsPeriods,
     onPeriodChange: (metric, period) => {
       setEarningsPeriods((current) => ({ ...current, [metric]: period }));
     },
+    handedSegmentFocusRef: earningsSegmentFocusRef,
   };
 
   const handleTabSelect = (tab: FinancialsTabId) => {

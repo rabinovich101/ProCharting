@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import { SeriesTooltipRow } from '@/features/financials/components/charts/chart-tooltip';
@@ -38,12 +38,53 @@ export const DEFAULT_EARNINGS_PERIOD_SELECTION: EarningsPeriodSelection = {
 };
 
 /**
+ * The segment button focused as the loading frame gave way: its metric and its place in the
+ * segment. Every head draws Annual then Quarterly, so the place is the mode.
+ */
+export interface EarningsSegmentFocus {
+  metric: EarningsMetric;
+  buttonIndex: number;
+}
+
+/**
  * The view holds the chosen modes above the tab's loading frame, so a switch made there is the
  * block's mode once the figures arrive.
  */
 export interface EarningsPeriodControl {
   selectedPeriods: EarningsPeriodSelection;
   onPeriodChange: (metric: EarningsMetric, period: FinancialsPeriodMode) => void;
+  /**
+   * Written by the loading frame as it gives way with a segment button focused, and read by the
+   * head that replaces it in the same commit (the block's, or the next frame's). The view clears
+   * it after every commit.
+   */
+  handedSegmentFocusRef: RefObject<EarningsSegmentFocus | null>;
+}
+
+/**
+ * As a head mounts, takes the focus the loading frame handed on for its metric: the button in the
+ * same place, or the pressed one when that one is disabled. It acts only while focus has dropped
+ * to the page.
+ */
+export function useHandedSegmentFocus(
+  metric: EarningsMetric,
+  headRef: RefObject<HTMLDivElement | null>,
+  handedSegmentFocusRef: RefObject<EarningsSegmentFocus | null>,
+) {
+  useLayoutEffect(() => {
+    const handed = handedSegmentFocusRef.current;
+    const head = headRef.current;
+    if (handed?.metric !== metric || head === null) return;
+    handedSegmentFocusRef.current = null;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const button = head.querySelectorAll('button').item(handed.buttonIndex);
+    const target =
+      button !== null && !button.disabled
+        ? button
+        : head.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    target?.focus();
+  }, [handedSegmentFocusRef, headRef, metric]);
 }
 
 interface EarningsTooltipRowsProps {
@@ -144,6 +185,7 @@ function EarningsMetricContent({
           pageFromNewest={chartPage}
           onPageChange={onPageChange}
           forecastFromIndex={model.forecastFromIndex}
+          centreAxisLabels
           renderTooltip={(columnIndex) => {
             const tooltip = model.tooltips[columnIndex];
             return tooltip ? <EarningsTooltipRows tooltip={tooltip} model={model} /> : null;
@@ -160,6 +202,7 @@ interface EarningsMetricBlockProps {
   /** The mode chosen for this metric, held by the view. */
   selectedPeriod: FinancialsPeriodMode;
   onPeriodChange: (period: FinancialsPeriodMode) => void;
+  handedSegmentFocusRef: EarningsPeriodControl['handedSegmentFocusRef'];
 }
 
 /**
@@ -173,6 +216,7 @@ export function EarningsMetricBlock({
   block,
   selectedPeriod,
   onPeriodChange,
+  handedSegmentFocusRef,
 }: EarningsMetricBlockProps) {
   const [chartPage, setChartPage] = useState(0);
   const periods = listEarningsPeriods(block);
@@ -203,6 +247,8 @@ export function EarningsMetricBlock({
     if (active instanceof HTMLButtonElement && head.contains(active) && !active.disabled) return;
     head.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
   }, [periodsKey]);
+  // The block replacing the loading frame takes its focus; the head's onFocus marks it held.
+  useHandedSegmentFocus(block.metric, headRef, handedSegmentFocusRef);
 
   if (periods.length === 0) {
     return (

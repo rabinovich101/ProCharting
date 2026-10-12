@@ -32,6 +32,7 @@ import {
   resolvePlotSpan,
   spanValueToY,
   valueToY,
+  type ChartFrame,
 } from '@/features/financials/lib/chart-frame';
 import {
   describePeriodRange,
@@ -55,6 +56,12 @@ import {
 const CARD_POINT_RADIUS = 2.5;
 /** Large line points: r 4.5 with a 3 stroke (financials-charts.html, Dividends tab). */
 const LARGE_POINT_RADIUS = 4.5;
+/**
+ * The large chart (the Dividends tab) takes the bounded axis, and like the Earnings tab it follows
+ * financials-charts.html's large chart: the y labels centre on their rule. Statements and
+ * Statistics keep Statements' 1px offset.
+ */
+const BOUNDED_LARGE_FRAME: ChartFrame = { ...LARGE_FRAME, tickLabelOffset: 0 };
 
 const isFiniteValue = (value: number | null) => value !== null && Number.isFinite(value);
 
@@ -86,7 +93,7 @@ export function BarLineChart({
   onPageChange = ignorePageChange,
 }: BarLineChartProps) {
   const isLarge = variant === 'large';
-  const frame = isLarge ? LARGE_FRAME : CARD_FRAME;
+  const frame = isLarge ? BOUNDED_LARGE_FRAME : CARD_FRAME;
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const valueAxisRef = useRef<SVGGElement>(null);
   const percentAxisRef = useRef<SVGGElement>(null);

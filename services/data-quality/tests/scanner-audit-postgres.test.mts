@@ -183,8 +183,8 @@ test(
       assert.equal(await financialsIssue(), undefined, 'a beat within 10 minutes is live');
 
       // The quote and Yahoo status rows (migration 045): silent without the table, without rows
-      // and for a source switched off; an issue for a protocol pause, a day without a success
-      // while failing, or a row nobody rewrites while the worker beats.
+      // and for a source switched off; an issue for a protocol pause, three failures in a row
+      // within a day, or a row nobody rewrites while the worker beats.
       const sourceIssues = async () =>
         (await auditScannerReadiness(db, { intervals: ['1d'] })).issues.filter(
           (issue) => issue.kind === 'financials_source_degraded',
@@ -204,28 +204,52 @@ test(
                 clock_timestamp() - interval '1 day')`);
       assert.deepEqual(await sourceIssues(), [], 'healthy, and a source switched off');
 
-      // Yahoo failed once two days ago and has had no request since: idle, not an outage. A
-      // failure within the day and no success in it is one, `enabled` between circuit openings.
+      // `failures` counts failures in a row; a success resets it. Yahoo failed three times in a
+      // row two days ago and has had no request since: idle, not an outage.
       await db.query(`update public.financials_source_status
-        set state = 'enabled', last_success_at = clock_timestamp() - interval '3 days',
+        set state = 'enabled', failures = 3,
+            last_success_at = clock_timestamp() - interval '3 days',
             last_failure_at = clock_timestamp() - interval '2 days', beat_at = clock_timestamp()
         where source = 'yahoo-dividends'`);
       assert.deepEqual(await sourceIssues(), [], 'a source idle since an old failure');
       await db.query(`update public.financials_source_status
-        set last_success_at = clock_timestamp() - interval '25 hours',
-            last_failure_at = clock_timestamp() - interval '1 hour',
+        set failures = 1, last_failure_at = clock_timestamp() - interval '1 hour',
             last_error = 'Yahoo answered HTTP 503'
+        where source = 'yahoo-dividends'`);
+      assert.deepEqual(await sourceIssues(), [], 'one failure after a quiet spell');
+      await db.query(`update public.financials_source_status
+        set last_success_at = null, last_failure_at = clock_timestamp()
+        where source = 'yahoo-dividends'`);
+      assert.deepEqual(await sourceIssues(), [], 'a failed first-ever request');
+      await db.query(`update public.financials_source_status
+        set last_success_at = clock_timestamp() - interval '25 hours'
+        where source = 'yahoo-dividends'`);
+      assert.deepEqual(await sourceIssues(), [], 'one failure in a daily request');
+      await db.query(`update public.financials_source_status set failures = 2
+        where source = 'yahoo-dividends'`);
+      assert.deepEqual(await sourceIssues(), [], 'two failures in a row');
+
+      // The third failure in a row within the day is an outage, though the last success is only
+      // two hours old; `enabled` between circuit openings.
+      await db.query(`update public.financials_source_status
+        set failures = 3, last_success_at = clock_timestamp() - interval '2 hours',
+            last_failure_at = clock_timestamp() - interval '1 hour'
         where source = 'yahoo-dividends'`);
       const [yahooOutage] = await sourceIssues();
       assert.equal(yahooOutage?.key, 'scanner:financials-source:yahoo-dividends');
       assert.equal(yahooOutage?.details.repair, 'source_outage_review');
       assert.equal(yahooOutage?.details.state, 'enabled');
+      await db.query(`update public.financials_source_status
+        set failures = 0, last_success_at = clock_timestamp()
+        where source = 'yahoo-dividends'`);
+      assert.deepEqual(await sourceIssues(), [], 'three failures, then a success');
       await db.query(`update public.financials_source_status set state = 'disabled'
         where source = 'yahoo-dividends'`);
 
+      // A protocol pause opens at once, after a single failure.
       await db.query(`update public.financials_source_status
         set state = 'paused', reason = 'protocol', paused_until = clock_timestamp() + interval '6 hours',
-            last_failure_at = clock_timestamp(), last_error = 'earnings fields absent'
+            failures = 1, last_failure_at = clock_timestamp(), last_error = 'earnings fields absent'
         where source = 'tradingview-quote'`);
       const [protocol] = await sourceIssues();
       assert.equal(protocol?.key, 'scanner:financials-source:tradingview-quote');
@@ -233,19 +257,19 @@ test(
       assert.equal(protocol?.details.reason, 'protocol');
       assert.equal(protocol?.details.lastError, 'earnings fields absent');
 
-      // Refused since a success an hour ago: not yet an outage; a day after one: an outage.
+      // Refused twice in a row since a success an hour ago: not yet an outage; three times: one.
       await db.query(`update public.financials_source_status
-        set reason = 'refused', paused_until = clock_timestamp() + interval '30 minutes'
+        set reason = 'refused', paused_until = clock_timestamp() + interval '1 hour', failures = 2
         where source = 'tradingview-quote'`);
-      assert.deepEqual(await sourceIssues(), [], 'it succeeded within a day');
+      assert.deepEqual(await sourceIssues(), [], 'refused twice in a row');
       await db.query(`update public.financials_source_status
-        set last_success_at = clock_timestamp() - interval '25 hours'
+        set paused_until = clock_timestamp() + interval '2 hours', failures = 3
         where source = 'tradingview-quote'`);
       assert.equal((await sourceIssues())[0]?.details.repair, 'source_outage_review');
 
       // Healthy again, but the row stopped moving while the worker beats.
       await db.query(`update public.financials_source_status
-        set state = 'enabled', reason = null, paused_until = null,
+        set state = 'enabled', reason = null, paused_until = null, failures = 0,
             last_success_at = clock_timestamp() - interval '11 minutes',
             beat_at = clock_timestamp() - interval '11 minutes'
         where source = 'tradingview-quote'`);

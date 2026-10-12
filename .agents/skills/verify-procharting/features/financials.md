@@ -65,21 +65,29 @@ must leave the chart exactly as it was on Back.
 - `financials-earnings` (the Earnings tab):
   - Key facts: Next report date, Report period, EPS estimate, Revenue estimate.
     - The date carries "≈ " (spoken "approximately") for an unconfirmed date (publication type 10),
-      a sun glyph before the open (11), a moon after the close (12), and no mark for 13.
+      a sun glyph before the open (11), a moon after the close (12), and no mark for 13. The glyph
+      sits 4px after the date, on its line.
     - The marks show only when the quote document's next date equals the scan document's.
     - Under 7 New York calendar days the value is "Today", "Tomorrow" or "In N days", in red.
   - Two blocks, EPS (adjusted) and Revenue, each with its own Annual | Quarterly segment and page.
     The tab opens on Annual.
+    - The view holds each metric's mode, so a switch made in the loading frame is kept. Another
+      tab or a new symbol opens Earnings on Annual again.
     - Annual: every reported year and at most 4 forecast years, from the quote document.
     - Quarterly: every reported quarter and the next 4 forecasts, from the scan document.
   - The chart pages 7 periods and opens at the newest page, under the forecast hatch and the
     FORECAST chip centred on it. The table holds every column, scrolled to the newest.
   - The tooltip: Date, Reported, Estimate, Surprise with its percent. A forecast year has its Date
     and Estimate; columns older than the 8 report dates have no Date.
-  - Annual: loading shape while the quote document is pending (Quarterly renders), disabled
-    without it.
-  - States: the loading frame (inert), the TradingView-unavailable line, no analyst coverage, one
-    metric missing.
+  - Annual: loading shape while the quote document is pending (Quarterly renders), with the
+    status "Loading annual EPS (adjusted)"; disabled without it. A focused Annual that is disabled
+    hands focus to Quarterly.
+  - States: the loading frame, the TradingView-unavailable line, no analyst coverage, one metric
+    missing.
+    - The frame's titles and segments are live; the rest is inert. A switch made there is the
+      block's mode once the figures arrive.
+    - When the frame gives way with a segment button focused, the same metric's button for the
+      same mode takes focus. Focus outside the frame stays.
 - `financials-dividends` (the Dividends tab):
   - A non-payer gets the "No dividends" fact, 67px down, with the shared sentence.
   - A payer gets:
@@ -137,7 +145,7 @@ The support helpers:
 - **Run.** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
   (18 tests), then the next specs one at a time (the e2e server port is fixed):
   `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (17),
-  `financials-earnings.spec.ts` (7) and `financials-dividends.spec.ts` (7).
+  `financials-earnings.spec.ts` (14) and `financials-dividends.spec.ts` (7).
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
   Without it, a week after the fixtures' latest close the settled close is dropped and the price
   cells read "—", and the Earnings tab's next report distances move.
@@ -174,7 +182,16 @@ The support helpers:
   - Hover 2025 and 2026 for the tooltips.
   - EPS on Quarterly returns to its newest page while Revenue stays on Annual.
   - `readPrePhase4FinancialsFixture`: Annual is disabled, and there is one request after 3 s.
-  - A pending quote: the Annual loading shape, then it fills with no Retry.
+  - A pending quote: the Annual loading shape and its status, then it fills with no Retry.
+  - A pending quote that then fails while Annual has focus: Annual is disabled and Quarterly is
+    pressed and focused.
+  - A switch to Quarterly in the loading frame, with TradingView pending and while preparing, is
+    the block's mode once it loads. Overview and back opens Earnings on Annual again.
+  - Focus handover: the spec's own `installHeldFinancialsSequence` holds each answer until the test
+    releases it. Quarterly focused in the tab's frame is focused in the block; focused in the
+    view's frame, it carries to the tab's frame and then to the block. With focus moved to the
+    Earnings tab pill first, the pill keeps it.
+  - KO's sun: `display: inline`, 4px after the date, inside the 30px value line.
 - **Dividends** (`financials-dividends.spec.ts`):
   - AAOI's non-payer fact, 67px from the scroller top.
   - AAPL's stats, the chart named "Dividend history, annual, 2020 to 2025", the Metrics table and
@@ -218,12 +235,14 @@ The specs cannot prove these:
   fiber up from a `[class*=verticalScale-]` element to the props holding `seriesArray`).
 - **Forecast hatch and chip geometry** in both themes. No unit test can render it: the plot has
   no measured width server-side.
-- **The session glyphs and the red relative dates.** These are unit-tested only. At the fixture
-  clock, JPM reads "In 3 days" in red with a sun and TSM "In 5 days" in red with no mark. KO's date
-  has a sun and AAPL's a moon.
+- **The red relative dates and the other session glyphs.** The spec checks only KO's sun; the rest
+  is unit-tested. At the fixture clock, JPM reads "In 3 days" in red with a sun and TSM "In 5 days"
+  in red with no mark. AAPL's date has a moon.
 - **The forward rows arriving mid-visit** (37 → 43), and their Current against TradingView's
   Statistics page (P/E forward differs by design).
-- **The Earnings loading frame is `inert`.** A period switch cannot be queued during it.
+- **Focus handed from the loading frame, then Annual disabled.** Annual focused in the frame, the
+  block arriving with the quote pending, then the quote failing: focus should land on Quarterly.
+  No spec runs that sequence.
 - **Live data after a deploy.** Use the first-deploy check in `docs/architecture/financials.md`
   § Operations: the quote status row, `financials_runs.quote_sessions`, and a ready
   `tradingview-quote` document for a viewed symbol. The mocks never open a socket or ask Yahoo.

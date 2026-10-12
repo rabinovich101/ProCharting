@@ -4403,14 +4403,14 @@ Pre-merge checks on TradingView's rendered pages (2026-10-11):
 - [x] Design-first gallery and DESIGN.md committed (`39fcf0fa`).
 - [x] Wave 1 (scanner adapter, worker, storage, endpoint, app plumbing, fixtures) committed (`e352d223`): scanner 830/830 against Postgres, 044/045 SQL tests run; prewarm claims skip the quote and Yahoo steps (T-R18).
 - [x] Wave 2 (primitives, Earnings, Dividends, Overview and Statistics; serial e2e) committed: tsc clean, `test:financials-view` 328/328, `test:financials-route` 33/33, e2e financials 17/17, statistics 15/15, overview 17/17, earnings 7/7, dividends 7/7.
-- [ ] Adversarial review workflow (read-only reviewers, skeptic verification), fixes.
-- [ ] Parity workflow: Playwright and Selenium against the gallery, both themes, every specimen.
-- [ ] Docs: `financials.md`, `ARCHITECTURE.md`, `scanner-engine.md`, `deploy-and-infra.md`,
+- [x] Adversarial review workflow (read-only reviewers, skeptic verification), fixes.
+- [x] Parity workflow: Playwright and Selenium against the gallery, both themes, every specimen.
+- [x] Docs: `financials.md`, `ARCHITECTURE.md`, `scanner-engine.md`, `deploy-and-infra.md`,
   `observability.md`, the data-quality runbook, `services/scanner/README.md`, the
   verify-procharting feature map.
-- [ ] verify-procharting proof; one full app `npm test`; `EXPLAIN ANALYZE` on production for the
+- [x] verify-procharting proof; one full app `npm test`; `EXPLAIN ANALYZE` on production for the
   widened documents read.
-- [ ] Commit, push, PR. The merge is the user's.
+- [x] Commit, push, PR. The merge is the user's (#623, #624, and the final-round PR).
 
 ## Checklist — contracts agent (wave 0)
 
@@ -4424,29 +4424,29 @@ Pre-merge checks on TradingView's rendered pages (2026-10-11):
 
 ## Checklist — S1 (adapter, clients, normalizers, captures)
 
-- [ ] Frame codec, `TradingViewQuoteClient`, `YahooDividendsClient`, the two normalizers,
+- [x] Frame codec, `TradingViewQuoteClient`, `YahooDividendsClient`, the two normalizers,
   `toYahooSymbols`; one websocket capture and three Yahoo captures; client and normalizer tests.
 
 ## Checklist — S2 (worker steps, storage, endpoint, migration test, audit)
 
-- [ ] Steps, schema probe, status and failure tables, viewed-stale quote trigger, endpoint sections,
+- [x] Steps, schema probe, status and failure tables, viewed-stale quote trigger, endpoint sections,
   045 SQL test wired with 044's, the data-quality audit, env vars in compose and k8s.
 
 ## Checklist — P (app plumbing and fixtures)
 
-- [ ] Route optional sections and settled rule, the capped poll clauses, fixtures rebuilt with the
+- [x] Route optional sections and settled rule, the capped poll clauses, fixtures rebuilt with the
   quote document, a Yahoo-only variant, verbatim Phase 3 route copies for the skew tests.
 
 ## Checklist — S3 (scanner integration)
 
-- [ ] Real clients wired, restore and budget seed, Postgres suites run, a no-network end-to-end.
+- [x] Real clients wired, restore and budget seed, Postgres suites run, a no-network end-to-end.
 
 ## Checklist — C, E, D, O (UI) and the integration stage
 
-- [ ] C: forecast zone, paged bar-line chart, metrics table, key facts, pager.
-- [ ] E: Earnings tab. D: Dividends tab and the shared dividend history. O: Overview Annual and
+- [x] C: forecast zone, paged bar-line chart, metrics table, key facts, pager.
+- [x] E: Earnings tab. D: Dividends tab and the shared dividend history. O: Overview Annual and
   the Statistics forward rows.
-- [ ] Integration: tsc, unit suites, the five financials e2e specs one at a time.
+- [x] Integration: tsc, unit suites, the five financials e2e specs one at a time.
 
 Open when work stopped (usage limit, 2026-10-11):
 - Earnings tab y-axis ticks differ from TradingView: AAOI Annual EPS 10.80/7.20/3.60/0/−3.60
@@ -4460,6 +4460,91 @@ Open when work stopped (usage limit, 2026-10-11):
   `observability.md`, the data-quality runbook, `services/scanner/README.md`, the verify-procharting
   map), verify-procharting proof, one full app `npm test`, PR.
 - Production `EXPLAIN ANALYZE` of the widened documents read (AAPL): 3.96 ms, primary-key bitmap scans.
+
+## Review (Phase 4)
+
+- **Shipped in three PRs.** #623 (contracts, gallery, the scanner sources, both tabs) and #624 (the
+  measured axis rule, windows and payout list, docs, the review fixes) were merged by the user while
+  later rounds ran; the final round (audit rule, focus handoff, parity) is its own PR. #623 deployed
+  2026-10-11 14:33 UTC.
+- **Built.**
+  - Scanner: a leader-only TradingView quote-websocket client (Node 22's WebSocket, the `~m~`
+    codec, heartbeats, 9 symbols per add, one socket per pass 30 s apart, 60 sessions and 600
+    symbols an hour, a circuit of 5 or 30 min doubling to 6 h, a 6 h protocol pause on a canary
+    verdict, kill switch `SCANNER_FINANCIALS_QUOTE_ENABLED`); a Yahoo chart-events client for the
+    payout fallback (`SCANNER_FINANCIALS_YAHOO_ENABLED`); two document sources; migration 045
+    (`financials_source_status`, `financials_source_failures`, three run counters); a schema
+    probe; steps that never touch the shared claim; the `financials_source_degraded` audit.
+  - App: the Earnings tab (key facts with TradingView's Next report date rule, EPS (adjusted) and
+    Revenue with Annual and Quarterly, the forecast hatch and chip, dated tooltips, Surprise), the
+    Dividends tab (TradingView stats, the paged FY chart and Metrics table from SEC dividends per
+    share, engine EPS and lake closes, every payout from the quote document or Yahoo, the
+    non-payer fact), the Overview Earnings Annual mode with a Date on every period, and the six
+    Statistics forward rows badged "TV".
+- **Decisions not in the plan, or narrowing the user's decisions:**
+  - Depositary receipts get no Yahoo payout table: TSM's Yahoo amounts are 1.24–1.33×
+    TradingView's.
+  - The forward rows read TradingView's own `*_fwd_fy_h` / `*_fwd_fq_h` arrays (66 of 66 AAOI
+    annual cells, 11 of 11 quarterly) rather than a formula over raw estimates, which cannot rebuild
+    P/B, EV/EBITDA and EV/EBIT history. Current is re-priced at the settled close, so Price to
+    earnings forward Current differs from TradingView's previous-session clock (AAOI 42.89 against
+    49.62). TradingView's Quarterly P/B forward 7.63 and Current 9.15 (AAPL) were confirmed on its
+    rendered page.
+  - No prewarm for the quote source; prewarm claims skip both steps. A prewarmed scan document is
+    over a day old, so its first view fetches everything in one pass.
+  - The value axis of the Earnings and Dividends charts and the Overview Earnings dot plots is
+    TradingView's own rule, read from its page bundle (`getBoundingParams`) and its chart props
+    (`considerZero`). It reproduces 14 measured Earnings axes and both Dividends axes; the yield
+    axis has no zero rule. Statements, Statistics and the other cards move in #626 (another
+    session, 112 measured axes).
+  - Earnings shows every reported year plus at most 4 forecast years, and every reported quarter
+    plus 4; the payout history lists every distribution (AAPL 28), as TradingView's pages do. The
+    plan said 3 years, 8 quarters and 9 rows.
+  - Percent axis labels print at the decimals the rules need, at most two (TradingView's
+    `toFixed(2)`).
+  - Next report date: "≈" only for publication type 10; a sun or moon glyph for confirmed times;
+    "Tomorrow" / "In N days" in red under 7 New York calendar days, all measured on TradingView's
+    pages (AAOI, PGR, KO, JPM, MSFT, TSM, HDB, FITB, GE).
+- **Reviews.** Eight read-only dimensions, two skeptics per finding: 9 of 14 upheld, all fixed with
+  tests (screen-reader loading status, focus when Annual is disabled, the session glyph's line, a
+  switch made in the loading frame kept by the view, the audit rule, the payout and guard order
+  pins, axis tests that render the real charts, T-W2). The final round fixed the two left open:
+  the outage audit needs 3 consecutive failures, and focus carries from the loading frame to the
+  real buttons.
+- **Parity** (Playwright, 1917 and 1916 windows, 1566/750/450 areas, both themes, every specimen
+  of the Earnings and Dividends page, the Overview Annual cards and the forward rows):
+  - Earnings within 0.02 px and Dividends within 0.5 px after two app fixes (y labels centred on
+    the rules, the label column measured as rendered) and specimen corrections drawn from the app
+    (plot and bar geometry under DESIGN's slot rule, table thumbs, JPM's Jul 3, 2025 row, the
+    −9.70 M Surprise from unrounded inputs, tooltips 4 px above the top rule);
+  - the forward rows match to 0 px and 0 pixels in Selenium;
+  - Selenium: snapshot against the live view is antialiasing only (r64 = 0 everywhere).
+- **Tests.** Scanner `npm test` with throwaway Postgres: 832 tests, 1 pre-existing skip (S/R Vol
+  registry). The 044 and 045 SQL tests run in CI for the first time. data-quality 80 (13
+  database-gated skips; the audit Postgres suite run separately, 3/3). App: `test:financials-view`
+  345/345, `test:financials-route` 33/33, the full `npm test` chain exit 0 (1,373 tests, 0 failures,
+  3 real-Redis skips). E2E, one spec at a
+  time: financials 17, overview 17, statistics 15, earnings 15, dividends 7.
+- **Production** (read-only): after the #623 deploy, 045 applied, the quote source `enabled`, one
+  session for 9 viewed symbols, no failures, no `/api/financials` errors. `EXPLAIN ANALYZE`: the
+  widened documents read 3.96 ms (AAPL), the status read 0.16 ms.
+- **Open:**
+  - At a 450 px analysis area the `•••` pill sits 42.55 px right of the specimen: hidden wrapped
+    pills still widen `.fin-pills` (Phase 2 `financials-tabs.tsx`). Visible.
+  - The Statistics "sticky header, scrolled 768 px" specimen draws no table thumb; the app pins one
+    to the scroller's bottom (Phase 3). Needs a decision.
+  - The Statistics Annual specimen prints TradingView's figures under a note that says SEC, and
+    prices P/S and P/B Current at 122.6 against its own 105.90 (Phase 3 specimen).
+  - DESIGN is silent on forward-row Current under the SEC-lag and split guards; it prints today.
+  - The Earnings and Dividends gallery page now draws grid rows 2 and 4 at 40/105 for Earnings and
+    40.5/105.5 for Dividends (the shared frame against `financials-charts.html`).
+  - `preview.css` renders text with `geometricPrecision`; the app uses `optimizeLegibility` and
+    antialiased smoothing, the main source of glyph-level differences in Selenium.
+  - The disabled period toggle uses `disabled` in the app and `aria-disabled` in the specimens.
+  - A Yahoo outage's failure count survives a restart only while its pause runs, so the audit issue
+    can close at the 08:00 reboot and reopen after three more failures.
+  - TradingView's forward-ratio history changes within a day, so quote documents are rewritten more
+    often than daily.
 
 # Scanner: T-R16 flaked on main (2026-10-11)
 
