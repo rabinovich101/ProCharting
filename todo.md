@@ -4693,7 +4693,8 @@ gallery's text-rendering setting.
 - [x] Logs, 2026-10-12 01:50 UTC: the scanner logged no line about financials, quote or Yahoo
   since its start (2026-10-11 14:45:58 UTC); the worker logs only failures. The app container (up
   since 01:35) logged no `/api/financials` error; its 58 errors are all `502 UNAVAILABLE` on
-  `/api/stocks/[resource]` (outside this task).
+  `/api/stocks/[resource]`, a few a minute, coinciding with the data-quality quote audit's
+  `unavailable` lines for OTC symbols (outside this task).
 - [x] After #627 deployed: the scanner audit pass at 01:47:03 UTC ran #627's rule set (the
   financials rules run in every pass, recent and full) and reported 1 issue, the open
   `scanner_snapshot_stale` of 2026-09-20. No `scanner:financials*` issue exists in
@@ -4720,11 +4721,16 @@ gallery's text-rendering setting.
 
 ## Checklist — cleanup (after #627 merges)
 
-- [ ] Remove the worktree `focused-roentgen-a31784` through the app's worktree cleanup.
+- [x] Worktree `focused-roentgen-a31784`: clean (HEAD `c43b0202`, tree equal to main). The app's
+  cleanup (`clean_up_worktrees`) only takes sessions idle 30+ days, so its session ("Build
+  Financials Phase 4", last active 2026-10-12 00:57 UTC) was archived instead. The app detached the
+  worktree and holds it in its reuse pool ("kept ready for new sessions", 1.2 GB), which it reuses
+  or reaps itself. The archive can be undone from the Archived list. Local branches
+  `claude/financials-phase4*` and `claude/focused-roentgen-a31784` are left in place.
 - [x] Remote branches `claude/financials-phase4`, `claude/financials-phase4-followup`,
   `claude/financials-phase4-final`: deleted by GitHub (404 on 2026-10-12 01:44 UTC);
   `git fetch --prune` dropped the local tracking refs.
-- [ ] Rebase this branch onto main, PR. The merge is the user's.
+- [x] Rebased onto main after #627; PR #628. The merge is the user's.
 
 ## Baseline (2026-10-12 01:40 UTC)
 
@@ -4757,17 +4763,44 @@ select q.entity_key, q.status, q.fetched_at, q.checked_at, s.last_viewed_at, s.p
   left join public.financials_documents t
     on t.entity_kind = 'symbol' and t.entity_key = q.entity_key and t.source = 'tradingview'
  where q.source = 'tradingview-quote' order by 1;
--- A reporter's newest quarter in the quote document against the scan document.
-select entity_key, source, checked_at,
-       document->'reportDates'->'quarterly'->-1 as quote_newest,
-       document->'quarterlyPeriods'->-1 as scan_newest
-  from public.financials_documents
- where entity_key in ('JPM', 'JNJ', 'WFC', 'GS', 'C', 'UNH', 'ASML')
-   and source in ('tradingview', 'tradingview-quote') order by 1, 2;
+-- Each reporter: the trigger's inputs, the scan document's release and newest reported quarter,
+-- and the quote document's newest report period.
+select s.symbol, s.priority, s.requested_at, s.tradingview_checked_at,
+       to_timestamp(f.earnings_date / 1000) as fund_release,
+       to_timestamp((t.document ->> 'earningsReleaseDate')::bigint / 1000) as scan_release,
+       (select max(x ->> 'period') from jsonb_array_elements(t.document -> 'earnings') as x
+         where (x ->> 'reported')::boolean) as scan_newest_reported,
+       q.checked_at as quote_checked,
+       q.document -> 'reportDates' -> 'quarterly' -> -1 ->> 'period' as quote_newest
+  from public.financials_symbols as s
+  left join public.scanner_fundamentals as f on f.symbol = s.symbol
+  left join public.financials_documents as t
+    on t.entity_kind = 'symbol' and t.entity_key = s.symbol and t.source = 'tradingview'
+  left join public.financials_documents as q
+    on q.entity_kind = 'symbol' and q.entity_key = s.symbol and q.source = 'tradingview-quote'
+ where s.symbol in ('PGR', 'JPM', 'JNJ', 'WFC', 'GS', 'C', 'UNH', 'ASML', 'ASMLF', 'BAC', 'MS', 'BLK')
+ order by s.symbol;
 ```
 
 The § Operations queries in `docs/architecture/financials.md` cover the status, failure and run
-rows.
+rows. At 02:05 UTC every reporter above read `scan_newest_reported` 2026-Q2 and a July
+`scan_release`; ASML's quote read 2026-Q2.
+
+What would be a finding:
+- A reporter whose `scan_release` is the new report and whose quote document was confirmed after
+  it, but whose `quote_newest` is still 2026-Q2: the pass fetched the quote before TradingView
+  rolled its quote fields. A never-viewed symbol then keeps that document until a view finds it
+  24 h stale.
+- ASML (not a stock): the trigger fires once, when the announced `earningsReleaseNextDate`
+  passes, not when TradingView publishes the report. A pass that stores a July
+  `earningsReleaseDate` after 05:00 UTC moves `tradingview_checked_at` past the next date, and
+  neither the trigger nor the "reported since" term fires again; the daily viewed-stale refresh
+  fixes it within 24 h.
+
+Timing: the VM runs on Asia/Jerusalem time and reboots at 08:00 local (05:00 UTC; `last -x reboot`
+shows 08:00 every day). The financials quiet window is 07:55–08:50 local, 04:55–05:50 UTC. ASML's
+05:00 UTC report falls inside it, so the first pass after it can run from 05:50 UTC, about 50
+minutes after the release. The 2026-10-13 reporters (10:45–13:30 UTC) fall outside it.
 
 ## Review
 
@@ -4779,7 +4812,12 @@ rows.
   7/40/72/105/137"). `financials-statements.html` and `financials-statistics.html`, where
   `LARGE_FRAME` was drawn from (#616), use 40/105. The large specimens in `financials-charts.html`
   (grouped-large, stacked, dual large, estimates) apply the card rows to large charts; they are
-  the remaining outlier and were left alone (not in this task).
+  the remaining outlier and were left alone (not in this task). Both the app's `.fin-grid` and the
+  gallery's `.pc-fin-grid` render with `shape-rendering: crispEdges`: at DPR 1 a rule at y 40 and
+  one at 40.5 paint the same device row (measured), at DPR 2 they paint one device pixel apart,
+  both sharp. DESIGN's frontmatter token (`grid: … rows 7/40/72/105/137`) does not say it applies
+  to cards only; the prose does. TradingView's large-chart rows were not measured here. Whether
+  large charts should use whole-pixel rows is the user's decision.
 - **Dividends specimens.** Six grid groups and 16 y labels moved by half a pixel. Zero is on the
   bottom rule in every Dividends specimen, so no bar base moved. The 0.5 px that #627 measured on
   Dividends was this pair (rules and labels); after the change the app and the specimen agree on
