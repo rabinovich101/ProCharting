@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { TRADINGVIEW_QUOTE_CONTENT_REVISION } from '../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeTradingViewQuote } from '../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
 import { TRADINGVIEW_QUOTE_FIELDS } from '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { QuoteUnavailableError } from '../src/financials-sources.ts';
@@ -22,33 +23,61 @@ import { decodeQuoteFrames, encodeQuoteFrame } from '../src/tradingview-quote-fr
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 
-/** One live session of 2026-10-11 with `TRADINGVIEW_QUOTE_FIELDS` (`provenance` in the file). */
-const capture = JSON.parse(
-  readFileSync(
-    new URL('./fixtures/financials/tradingview-quote-frames.json', import.meta.url),
-    'utf8',
-  ),
-) as {
+/** One recorded live session, decoded with the scanner's frame codec. */
+interface QuoteCapture {
   request: { url: string; headers: Record<string, string>; adds: string[][] };
-  timeline: { dir: 'in' | 'out'; text: string }[];
+  /** Every payload the client sent. */
+  sent: string[];
+  session: string;
+  greeting: string;
+  /** Each ticker's frames as TradingView sent them: two `qsd` and `quote_completed`, or one error. */
+  framesByTicker: Map<string, string[]>;
+  tickers: string[];
+}
+
+const loadCapture = (name: string): QuoteCapture => {
+  const { request, timeline } = JSON.parse(
+    readFileSync(new URL(`./fixtures/financials/${name}`, import.meta.url), 'utf8'),
+  ) as {
+    request: QuoteCapture['request'];
+    timeline: { dir: 'in' | 'out'; text: string }[];
+  };
+  const readPayloads = (dir: 'in' | 'out'): string[] =>
+    timeline
+      .filter((entry) => entry.dir === dir)
+      .flatMap((entry) => decodeQuoteFrames(entry.text).frames);
+  const sent = readPayloads('out');
+  const [greeting, ...answers] = readPayloads('in');
+  const framesByTicker = new Map<string, string[]>();
+  for (const payload of answers) {
+    const message = JSON.parse(payload) as { m: string; p: [string, { n: string } | string] };
+    const ticker = typeof message.p[1] === 'string' ? message.p[1] : message.p[1].n;
+    framesByTicker.set(ticker, [...(framesByTicker.get(ticker) ?? []), payload]);
+  }
+  return {
+    request,
+    sent,
+    session: (JSON.parse(sent[1]) as { p: [string] }).p[0],
+    greeting,
+    framesByTicker,
+    tickers: request.adds.flat(),
+  };
 };
 
-const readPayloads = (dir: 'in' | 'out'): string[] =>
-  capture.timeline
-    .filter((entry) => entry.dir === dir)
-    .flatMap((entry) => decodeQuoteFrames(entry.text).frames);
+/** One live session of 2026-10-11 with the 34 Phase 4 fields (`provenance` in the file). */
+const phase4Capture = loadCapture('tradingview-quote-frames.json');
+/**
+ * One live session of 2026-10-12 with all 40 `TRADINGVIEW_QUOTE_FIELDS` (content revision 2). Its
+ * business descriptions are length-preserving stand-ins (`provenance` in the file).
+ */
+const revisionTwoCapture = loadCapture('tradingview-quote-frames-revision-2.json');
 
-const capturedSent = readPayloads('out');
-const capturedSession = (JSON.parse(capturedSent[1]) as { p: [string] }).p[0];
-const [greeting, ...capturedAnswers] = readPayloads('in');
-/** Each ticker's frames as TradingView sent them: two `qsd` and `quote_completed`, or one error. */
-const framesByTicker = new Map<string, string[]>();
-for (const payload of capturedAnswers) {
-  const message = JSON.parse(payload) as { m: string; p: [string, { n: string } | string] };
-  const ticker = typeof message.p[1] === 'string' ? message.p[1] : message.p[1].n;
-  framesByTicker.set(ticker, [...(framesByTicker.get(ticker) ?? []), payload]);
-}
-const capturedTickers = capture.request.adds.flat();
+const {
+  session: capturedSession,
+  greeting,
+  framesByTicker,
+  tickers: capturedTickers,
+} = phase4Capture;
 
 // ---------------------------------------------------------------------------------------------
 // A fake socket and a fake TradingView
@@ -117,6 +146,8 @@ const completion = (session: string, ticker: string): string =>
   JSON.stringify({ m: 'quote_completed', p: [session, ticker] });
 
 interface TradingViewOptions {
+  /** The session whose frames answer; the 2026-10-11 capture by default. */
+  capture?: QuoteCapture;
   /** Tickers answered with nothing. */
   silent?: readonly string[];
   /** Tickers answered with `quote_completed` and no `qsd` (AMEX:SPY with these fields). */
@@ -126,31 +157,34 @@ interface TradingViewOptions {
 }
 
 /** Opens, greets with the captured greeting, and answers each add with the captured frames. */
-const createTradingView = (options: TradingViewOptions = {}): FakeServer => ({
-  connect(socket) {
-    later(() => {
-      socket.emit('open');
-      socket.emitFrames([greeting]);
-    });
-  },
-  receive(socket, payload) {
-    const add = parseAdd(payload);
-    if (add === null) return;
-    const frames = add.tickers.flatMap((ticker): string[] => {
-      if (options.silent?.includes(ticker)) return [];
-      if (options.withoutValues?.includes(ticker)) return [completion(add.session, ticker)];
-      const captured = framesByTicker.get(ticker);
-      if (captured) return captured.map((frame) => frame.replace(capturedSession, add.session));
-      if (!options.answerUnknown) return [];
-      const qsd = {
-        m: 'qsd',
-        p: [add.session, { n: ticker, s: 'ok', v: { fundamental_currency_code: 'USD' } }],
-      };
-      return [JSON.stringify(qsd), completion(add.session, ticker)];
-    });
-    if (frames.length > 0) later(() => socket.emitFrames(frames));
-  },
-});
+const createTradingView = (options: TradingViewOptions = {}): FakeServer => {
+  const source = options.capture ?? phase4Capture;
+  return {
+    connect(socket) {
+      later(() => {
+        socket.emit('open');
+        socket.emitFrames([source.greeting]);
+      });
+    },
+    receive(socket, payload) {
+      const add = parseAdd(payload);
+      if (add === null) return;
+      const frames = add.tickers.flatMap((ticker): string[] => {
+        if (options.silent?.includes(ticker)) return [];
+        if (options.withoutValues?.includes(ticker)) return [completion(add.session, ticker)];
+        const captured = source.framesByTicker.get(ticker);
+        if (captured) return captured.map((frame) => frame.replace(source.session, add.session));
+        if (!options.answerUnknown) return [];
+        const qsd = {
+          m: 'qsd',
+          p: [add.session, { n: ticker, s: 'ok', v: { fundamental_currency_code: 'USD' } }],
+        };
+        return [JSON.stringify(qsd), completion(add.session, ticker)];
+      });
+      if (frames.length > 0) later(() => socket.emitFrames(frames));
+    },
+  };
+};
 
 /** A clock that moves only when the client sleeps or the test moves it. */
 const createFakeClock = (startMs = Date.parse('2026-10-11T12:00:00Z')) => {
@@ -237,15 +271,17 @@ const valuesOf = (answer: QuoteSymbolAnswer | undefined): Record<string, unknown
 // Tests
 // ---------------------------------------------------------------------------------------------
 
-test('one session sends the captured sequence: the field list once, 9 then 5 with a remove', async () => {
-  const { client, sockets, opened, beats, fetch } = createHarness(createTradingView());
-  const answers = await fetch(capturedTickers);
+test('one session sends the captured sequence: the field list once, 9 then 8 with a remove', async () => {
+  const capture = revisionTwoCapture;
+  const { client, sockets, opened, beats, fetch } = createHarness(createTradingView({ capture }));
+  const answers = await fetch(capture.tickers);
 
   assert.deepEqual(
     opened.map(({ url, headers }) => ({ url, headers })),
     [{ url: TRADINGVIEW_QUOTE_URL, headers: { Origin: 'https://www.tradingview.com' } }],
   );
   assert.equal(capture.request.url, TRADINGVIEW_QUOTE_URL);
+  assert.deepEqual(capture.request.headers, { Origin: 'https://www.tradingview.com' });
   const [socket] = sockets;
   const [, create] = socket.sentMessages() as { m: string; p: string[] }[];
   const session = create.p[0];
@@ -261,16 +297,16 @@ test('one session sends the captured sequence: the field list once, 9 then 5 wit
   // Byte for byte what the capture sent, but for the session id.
   assert.deepEqual(
     socket.sent,
-    capturedSent.map((payload) => payload.replace(capturedSession, session)),
+    capture.sent.map((payload) => payload.replace(capture.session, session)),
   );
   assert.equal(socket.closeCode, 1000);
   assert.equal(beats.length, 1, 'between the two adds; no spacing wait for a first session');
 
-  assert.deepEqual([...answers.keys()], capturedTickers);
+  assert.deepEqual([...answers.keys()], capture.tickers);
   assert.deepEqual(answers.get('NASDAQ:ZZZZQX'), { kind: 'error', message: 'no_such_symbol' });
-  assert.equal([...answers.values()].filter((answer) => answer.kind === 'ok').length, 13);
+  assert.equal([...answers.values()].filter((answer) => answer.kind === 'ok').length, 16);
   assert.equal(client.sessionsSent, 1);
-  assert.equal(client.symbolsSent, 14);
+  assert.equal(client.symbolsSent, 17);
   const snapshot = client.snapshot(Date.parse('2026-10-11T12:00:00Z'));
   assert.equal(snapshot.state, 'enabled');
   assert.equal(snapshot.failures, 0);
@@ -448,6 +484,28 @@ test("the session canary's verdict pauses 6 hours", () => {
     ['paused', 'protocol', clock.now() + 6 * HOUR_MS, 1, 'earnings fields absent'],
   );
   assert.equal(errors.length, 1);
+});
+
+test('the size cap keeps about 3 times the largest real answer with the 40 fields (NYSE:B)', async () => {
+  const capture = revisionTwoCapture;
+  const charsByTicker = new Map(
+    [...capture.framesByTicker].map(([ticker, frames]) => [
+      ticker,
+      frames.reduce((total, frame) => total + encodeQuoteFrame(frame).length, 0),
+    ]),
+  );
+  const [largest, largestChars] = [...charsByTicker].reduce((left, right) =>
+    right[1] > left[1] ? right : left,
+  );
+  assert.equal(largest, 'NYSE:B');
+  assert.ok(
+    largestChars > 32_000 && largestChars * 3 < QUOTE_MAX_CHARS_PER_SYMBOL,
+    `${largestChars}`,
+  );
+  // A session of that one symbol is served whole, under its own cap.
+  const { fetch } = createHarness(createTradingView({ capture }));
+  const answers = await fetch(['NYSE:B']);
+  assert.equal(Object.keys(valuesOf(answers.get('NYSE:B'))).length, 40);
 });
 
 test('an answer over the size cap, or an undecodable frame, is a protocol failure', async () => {
@@ -658,7 +716,7 @@ test('restore() takes over a running pause with its escalation, and the facts al
     lastSuccessAt: nowMs - 2 * HOUR_MS,
     lastFailureAt: nowMs - 110 * MINUTE_MS,
     lastError: 'the socket failed before it opened',
-    contentRevision: 1,
+    contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
   };
   client.restore(stored, [], nowMs);
   assert.deepEqual(client.snapshot(nowMs), stored);
@@ -721,7 +779,7 @@ test('without a socket factory, or switched off, the client is disabled', async 
     lastSuccessAt: null,
     lastFailureAt: null,
     lastError: null,
-    contentRevision: 1,
+    contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
   });
   await assert.rejects(
     noRuntime.fetchQuotes(['NASDAQ:AAPL'], neverAborted, async () => {}),

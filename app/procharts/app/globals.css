@@ -10179,6 +10179,12 @@ button.watchlist-advanced-row:hover {
   --viz-series-11: #82b1ff;
   --viz-series-12: #ffab40;
   --viz-series-13: #66bb6a;
+  --viz-series-14: #f7525f;
+  --viz-series-15: #4dd0e1;
+  --viz-series-16: #fdd835;
+  --viz-series-17: #ff4081;
+  --viz-series-18: #90bff9;
+  --viz-series-19: #f57f17;
 
   --viz-start: #24b29b;
   --viz-add: #ffa726;
@@ -16342,3 +16348,15 @@ button.fin-fact-label:focus-visible {
 
 /* ---------- Financials: Phase 4 Overview and Statistics ---------- */
 /* @financials-p4-overview-end */
+
+/* ---------- Financials: Phase 5 chart primitives ---------- */
+/* @financials-p5-charts-end */
+
+/* ---------- Financials: Segments tab ---------- */
+/* @financials-segments-end */
+
+/* ---------- Financials: Key facts profile and About ---------- */
+/* @financials-profile-end */
+
+/* ---------- Financials: Overview Segment revenue ---------- */
+/* @financials-segment-revenue-end */

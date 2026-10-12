@@ -1,12 +1,14 @@
 /**
  * Readers of the two Phase 4 documents the route passes through unchecked: `response.quote`
  * (TradingView's quote websocket) and `response.yahooDividends` (Yahoo's payout events). The
- * Earnings, Dividends, Overview and Statistics view models read them only through here.
+ * Earnings, Dividends, Overview, Statistics and Segments view models read them only through here.
  *
  * A document is used only when its section reads `ready` and every part a view reads has the shape
  * of `packages/scanner-core/src/financials/document.ts`. Anything else reads as `null`, which the
  * views treat as unavailable, so a malformed document can never throw in a render. Keys this app
- * does not know are ignored: content revisions only add fields. Pure.
+ * does not know are ignored: content revisions only add fields. The revision-2 `profile` and
+ * `segments` blocks are checked only by their own state readers, never by `isQuoteDocument`, so a
+ * revision-1 document keeps serving every Phase 4 view and a malformed block fails alone. Pure.
  */
 import type { FinancialsSourceReadiness } from '@/features/financials/types';
 import type { FinancialsReady } from '@/types/financials';
@@ -19,6 +21,9 @@ import {
   type TradingViewPayout,
   type TradingViewQuoteDocument,
   type TradingViewQuoteGroup,
+  type TradingViewQuoteProfile,
+  type TradingViewQuoteSegments,
+  type TradingViewSegmentBreakdown,
   type YahooDividendsDocument,
 } from '../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -200,3 +205,145 @@ export const readQuotePayouts = (
 export const readForwardRatios = (
   quote: TradingViewQuoteDocument | null,
 ): TradingViewQuoteDocument['forward'] | null => (quote === null ? null : quote.forward);
+
+// ---------------------------------------------------------------------------------------------
+// Content revision 2: the profile and segments blocks
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * How one revision-2 block reads for rendering:
+ * - `loading`: the quote section is pending while the hook polls, or a document below revision 2
+ *   is being refreshed (`refreshing`) while the hook polls;
+ * - `unavailable` `not-stored-yet`: a document below revision 2 that is not being refreshed, or
+ *   whose poll window ended;
+ * - `unavailable` `source-unavailable`: no quote document (unavailable, failed, absent, an older
+ *   scanner, malformed), a malformed block, or segments without a currency;
+ * - `ready`: the block, shape-checked.
+ */
+export type QuoteBlockState<Block> =
+  | { status: 'loading' }
+  | { status: 'unavailable'; reason: 'source-unavailable' | 'not-stored-yet' }
+  | { status: 'ready'; block: Block };
+
+/** The segments block with the currency its values are in. */
+export interface QuoteSegmentsBlock {
+  currency: string;
+  segments: TradingViewQuoteSegments;
+}
+
+const LOADING_BLOCK = { status: 'loading' } as const;
+const SOURCE_UNAVAILABLE_BLOCK = { status: 'unavailable', reason: 'source-unavailable' } as const;
+const NOT_STORED_YET_BLOCK = { status: 'unavailable', reason: 'not-stored-yet' } as const;
+
+/** An http(s) URL with no username or password, as the scanner stores `website`; else `null`. */
+const parseWebsite = (href: string): URL | null => {
+  try {
+    const url = new URL(href);
+    const isWeb = url.protocol === 'http:' || url.protocol === 'https:';
+    return isWeb && url.username === '' && url.password === '' ? url : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The host the Website fact prints: `http://www.ao-inc.com/` → `ao-inc.com`. The scheme, a
+ * leading `www.` and any path are dropped. `null` for anything but an http(s) URL without
+ * credentials. An IDN host prints in its punycode form, as `new URL()` stores it.
+ */
+export const readWebsiteHost = (href: string): string | null => {
+  const url = parseWebsite(href);
+  if (url === null) return null;
+  const host = url.hostname.replace(/^www\./, '');
+  return host === '' ? null : host;
+};
+
+const isYearOrNull = (value: unknown): boolean => value === null || Number.isInteger(value);
+
+const isWebsiteOrNull = (value: unknown): boolean =>
+  value === null || (typeof value === 'string' && readWebsiteHost(value) !== null);
+
+const isQuoteProfile = (value: unknown): value is TradingViewQuoteProfile =>
+  isRecord(value) &&
+  GROUP_STATUSES.has(value.status) &&
+  isStringOrNull(value.ceo) &&
+  isYearOrNull(value.founded) &&
+  isWebsiteOrNull(value.website) &&
+  isStringOrNull(value.about);
+
+const isSegmentBreakdown = (value: unknown): value is TradingViewSegmentBreakdown => {
+  if (!isRecord(value) || !GROUP_STATUSES.has(value.status)) return false;
+  const { periods, series } = value;
+  return (
+    isArrayOf(periods, isString) &&
+    isArrayOf(
+      series,
+      (item) =>
+        isRecord(item) &&
+        typeof item.label === 'string' &&
+        isArrayOf(item.values, isNumberOrNull) &&
+        item.values.length === periods.length,
+    )
+  );
+};
+
+const isQuoteSegments = (value: unknown): value is TradingViewQuoteSegments =>
+  isRecord(value) && isSegmentBreakdown(value.bySource) && isSegmentBreakdown(value.byCountry);
+
+/**
+ * The checks every block reader shares, in order: a loading section; no usable quote document; a
+ * document below revision 2 (`refreshing` while the hook polls is loading, else not stored yet).
+ * The document and its block when the block is present: the reader's own checks decide.
+ */
+const readBlockPrecondition = (
+  response: FinancialsReady,
+  quoteReadiness: FinancialsSourceReadiness,
+  isPolling: boolean,
+  readBlock: (quote: TradingViewQuoteDocument) => unknown,
+): { quote: TradingViewQuoteDocument; block: unknown } | QuoteBlockState<never> => {
+  if (quoteReadiness === 'loading') return LOADING_BLOCK;
+  const quote = readQuoteDocument(response, quoteReadiness);
+  if (quote === null) return SOURCE_UNAVAILABLE_BLOCK;
+  const block = readBlock(quote);
+  if (block === undefined) {
+    return response.refreshing && isPolling ? LOADING_BLOCK : NOT_STORED_YET_BLOCK;
+  }
+  return { quote, block };
+};
+
+/**
+ * Key facts Founded, CEO, Website and About. `quoteReadiness` is
+ * `readSourceReadiness(response.sections.quote, isPolling)`.
+ */
+export const readQuoteProfileState = (
+  response: FinancialsReady,
+  quoteReadiness: FinancialsSourceReadiness,
+  isPolling: boolean,
+): QuoteBlockState<TradingViewQuoteProfile> => {
+  const read = readBlockPrecondition(response, quoteReadiness, isPolling, (quote) => quote.profile);
+  if ('status' in read) return read;
+  return isQuoteProfile(read.block)
+    ? { status: 'ready', block: read.block }
+    : SOURCE_UNAVAILABLE_BLOCK;
+};
+
+/**
+ * Both segment breakdowns, for the Segments tab and the Overview Segment revenue cards, with the
+ * quote's currency (the values are in it). A document without a currency is unavailable.
+ */
+export const readQuoteSegmentsState = (
+  response: FinancialsReady,
+  quoteReadiness: FinancialsSourceReadiness,
+  isPolling: boolean,
+): QuoteBlockState<QuoteSegmentsBlock> => {
+  const read = readBlockPrecondition(
+    response,
+    quoteReadiness,
+    isPolling,
+    (quote) => quote.segments,
+  );
+  if ('status' in read) return read;
+  const { quote, block } = read;
+  if (!isQuoteSegments(block) || quote.currency === null) return SOURCE_UNAVAILABLE_BLOCK;
+  return { status: 'ready', block: { currency: quote.currency, segments: block } };
+};

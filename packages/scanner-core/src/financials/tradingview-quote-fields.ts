@@ -2,7 +2,9 @@
  * The fields the financials worker asks TradingView's quote websocket for, in one
  * `quote_set_fields` (never empty), and the key fields that decide each document group's status.
  * Every name was seen in a probe capture. A renamed field leaves its group `absent`; the worker's
- * session canary catches that for the earnings and dividend groups.
+ * session canary catches that for the earnings and dividend groups. The profile and segments
+ * fields feed blocks, not groups: a session that loses them everywhere is only logged as a warning
+ * (`readQuoteSessionWarnings`), never paused for.
  *
  * Dates are epoch seconds. `normalize-tradingview-quote.ts` orders every array oldest → newest.
  */
@@ -51,6 +53,15 @@ export const TRADINGVIEW_QUOTE_FIELDS = [
   'dividend_payment_date_h',
   'dividend_amount_h',
   'dividend_type_h',
+  // profile (content revision 2): Key facts Founded, CEO, Website; About. A block, never a group.
+  'ceo',
+  'founded',
+  'web_site_url',
+  'business_description',
+  // segments (content revision 2): the Segments tab and the Overview Segment revenue cards. A
+  // block, never a group.
+  'revenue_seg_by_business_h',
+  'revenue_seg_by_region_h',
 ] as const;
 
 export type TradingViewQuoteField = (typeof TRADINGVIEW_QUOTE_FIELDS)[number];

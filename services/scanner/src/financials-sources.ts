@@ -654,6 +654,32 @@ export const judgeQuoteSession = (entries: readonly QuoteSessionEntry[]): string
 };
 
 /**
+ * The blocks' warning: at least 2 documents in the session, every one missing a block the whole
+ * registry carries, points at the field list, not the symbols. Unlike the canary it never pauses,
+ * charges or blocks a write: the four groups still decide what is stored. A document without the
+ * block at all reads as missing.
+ * @returns `profile fields absent`, `revenue_seg_by_business_h absent`,
+ *   `revenue_seg_by_region_h absent`, each at most once.
+ */
+export const readQuoteSessionWarnings = (
+  documents: readonly TradingViewQuoteDocument[],
+): string[] => {
+  if (documents.length < 2) return [];
+  const checks: ReadonlyArray<[string, (document: TradingViewQuoteDocument) => boolean]> = [
+    ['profile fields absent', (document) => (document.profile?.status ?? 'absent') === 'absent'],
+    [
+      'revenue_seg_by_business_h absent',
+      (document) => (document.segments?.bySource.status ?? 'absent') === 'absent',
+    ],
+    [
+      'revenue_seg_by_region_h absent',
+      (document) => (document.segments?.byCountry.status ?? 'absent') === 'absent',
+    ],
+  ];
+  return checks.flatMap(([warning, isMissing]) => (documents.every(isMissing) ? [warning] : []));
+};
+
+/**
  * Stores one ticker's answer. A degraded answer never replaces a ready document (I7): it is the
  * symbol's failure and the stored document stays.
  * @returns `null` when the symbol was served (written, or settled as empty), else its failure.
@@ -770,6 +796,12 @@ const runQuoteSession = async (
     client.reportProtocolFailure(`TradingView quote session: ${verdict}`);
     await context.beat();
     return outcomes;
+  }
+  const documents = [...normalized.values()].flatMap((read) =>
+    read instanceof Error || read.document === null ? [] : [read.document],
+  );
+  for (const warning of readQuoteSessionWarnings(documents)) {
+    console.warn(`[scanner] financials quote session: ${warning}`);
   }
 
   for (const { work, stored } of due) {

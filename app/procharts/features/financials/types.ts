@@ -6,6 +6,10 @@
  */
 import type { ReactNode } from 'react';
 import type {
+  ChartLegendItem,
+  DonutArcInput,
+} from '@/features/financials/components/charts/chart-types';
+import type {
   FinancialsReady,
   FinancialsSectionState,
   FinancialsUnavailableReason,
@@ -815,3 +819,60 @@ export interface PeriodMetricsTableSkeletonProps {
   /** Skeleton period heads. */
   columnCount: number;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Phase 5: the company profile and segment revenue (the quote document's revision-2 blocks)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Key facts Founded, CEO and Website, and About, from `readQuoteProfileState`. The Overview card
+ * is `OverviewCard<CompanyProfileModel>`:
+ * - `ready`: each value, or "—" for a `null` field;
+ * - `loading`: a value skeleton per slot and three About lines;
+ * - `unavailable` (`source-unavailable`) with the not-stored-yet message ("Not available yet") or
+ *   the source message ("Not available right now"), printed muted in each slot and under About.
+ */
+export interface CompanyProfileModel {
+  /** "1997". */
+  founded: string | null;
+  /** As sent ("Chih Hsiang Lin"). */
+  ceo: string | null;
+  /** `host` is printed ("ao-inc.com"); `href` is the stored URL the link opens. */
+  website: { host: string; href: string } | null;
+  about: string | null;
+}
+
+/** An Overview Segment revenue donut card: the newest period's positive segments. */
+export interface SegmentRevenueCardModel {
+  /** The newest period's label, for "Period: 2025". */
+  periodLabel: string;
+  /** Largest first, coloured by that rank. */
+  arcs: DonutArcInput[];
+  /** Exactly the drawn arcs, in donut order. */
+  legend: ChartLegendItem[];
+  ariaLabel: string;
+}
+
+export type SegmentBlockId = 'source' | 'country';
+
+export type SegmentBlockTitle = 'By source' | 'By country';
+
+/** One breakdown on the Segments tab: its stacked chart and table, or its own line. */
+export type SegmentBlockModel =
+  | {
+      status: 'ready';
+      id: SegmentBlockId;
+      title: SegmentBlockTitle;
+      /** Every stored year, oldest → newest. */
+      columns: ChartColumn[];
+      /** Charted series in stored order (`readChartedSegments`), series 1 at the bottom. */
+      series: StatementChartSeries[];
+      currency: string;
+      table: PeriodMetricsTableModel;
+    }
+  | { status: 'unavailable'; id: SegmentBlockId; title: SegmentBlockTitle; message: string };
+
+export type SegmentsTabModel =
+  | { kind: 'loading' }
+  | { kind: 'unavailable'; message: string }
+  | { kind: 'ready'; blocks: readonly [SegmentBlockModel, SegmentBlockModel] };

@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import type { TradingViewQuoteDocument } from '../../../packages/scanner-core/src/financials/document.ts';
+import type {
+  TradingViewQuoteDocument,
+  TradingViewSegmentBreakdown,
+} from '../../../packages/scanner-core/src/financials/document.ts';
 import {
   normalizeTradingViewQuote,
   readTradingViewQuoteAsOf,
@@ -11,18 +14,26 @@ import {
 import { TRADINGVIEW_QUOTE_FIELDS } from '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { decodeQuoteFrames } from '../src/tradingview-quote-frames.ts';
 
+type CaptureTimeline = { dir: 'in' | 'out'; text: string }[];
+
+const readCapture = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`./fixtures/financials/${name}`, import.meta.url), 'utf8'));
+
 /**
- * One live quote session of 2026-10-11 with `TRADINGVIEW_QUOTE_FIELDS` (`timeline`), and the
- * dividends probe's run for NYSE:TM (`dividendTypes`). `provenance` in the file.
+ * One live quote session of 2026-10-11 with the 34 Phase 4 fields (`timeline`), and the dividends
+ * probe's run for NYSE:TM (`dividendTypes`). `provenance` in the file.
  */
-const capture = JSON.parse(
-  readFileSync(
-    new URL('./fixtures/financials/tradingview-quote-frames.json', import.meta.url),
-    'utf8',
-  ),
-) as {
-  timeline: { dir: 'in' | 'out'; text: string }[];
+const capture = readCapture('tradingview-quote-frames.json') as {
+  timeline: CaptureTimeline;
   dividendTypes: { messages: string[] };
+};
+
+/**
+ * One live quote session of 2026-10-12 with all 40 fields (content revision 2). Its business
+ * descriptions are length-preserving stand-ins (`provenance` in the file).
+ */
+const revisionTwoCapture = readCapture('tradingview-quote-frames-revision-2.json') as {
+  timeline: CaptureTimeline;
 };
 
 interface QuoteFrame {
@@ -54,14 +65,24 @@ const mergeValues = (frames: readonly QuoteFrame[]): Map<string, Record<string, 
   return merged;
 };
 
-const received = capture.timeline.filter((entry) => entry.dir === 'in').map((entry) => entry.text);
-const quoteFrames = readQuoteFrames(received);
+const readReceived = (timeline: CaptureTimeline): string[] =>
+  timeline.filter((entry) => entry.dir === 'in').map((entry) => entry.text);
+
+const quoteFrames = readQuoteFrames(readReceived(capture.timeline));
 const valuesByTicker = mergeValues(quoteFrames);
 const tmValues = mergeValues(readQuoteFrames(capture.dividendTypes.messages)).get('NYSE:TM')!;
+const revisionTwoFrames = readQuoteFrames(readReceived(revisionTwoCapture.timeline));
+const revisionTwoValuesByTicker = mergeValues(revisionTwoFrames);
 
 const readValues = (ticker: string): Record<string, unknown> => {
   const values = valuesByTicker.get(ticker);
   assert.ok(values, `${ticker} is not in the capture`);
+  return values;
+};
+
+const readRevisionTwoValues = (ticker: string): Record<string, unknown> => {
+  const values = revisionTwoValuesByTicker.get(ticker);
+  assert.ok(values, `${ticker} is not in the revision-2 capture`);
   return values;
 };
 
@@ -79,18 +100,33 @@ const toUtcInstant = (ms: number): string => new Date(ms).toISOString().slice(0,
 const sha256 = (document: TradingViewQuoteDocument | null): string =>
   createHash('sha256').update(JSON.stringify(document)).digest('hex');
 
-test('the capture asked for exactly TRADINGVIEW_QUOTE_FIELDS', () => {
-  const setFields = capture.timeline
+const readSetFields = (timeline: CaptureTimeline): string[] => {
+  const setFields = timeline
     .filter((entry) => entry.dir === 'out')
     .flatMap((entry) => readPayloads([entry.text]))
     .map((payload) => JSON.parse(payload) as { m: string; p: string[] })
     .find((message) => message.m === 'quote_set_fields');
   assert.ok(setFields);
+  return setFields.p.slice(1);
+};
+
+test('the revision-2 capture asked for exactly TRADINGVIEW_QUOTE_FIELDS; 2026-10-11 the first 34', () => {
+  assert.equal(TRADINGVIEW_QUOTE_FIELDS.length, 40);
+  assert.deepEqual(TRADINGVIEW_QUOTE_FIELDS.slice(34), [
+    'ceo',
+    'founded',
+    'web_site_url',
+    'business_description',
+    'revenue_seg_by_business_h',
+    'revenue_seg_by_region_h',
+  ]);
   assert.deepEqual(
-    setFields.p.slice(1),
+    readSetFields(revisionTwoCapture.timeline),
     [...TRADINGVIEW_QUOTE_FIELDS],
-    'the field list changed: recapture tradingview-quote-frames.json',
+    'the field list changed: recapture tradingview-quote-frames-revision-2.json',
   );
+  // The list is append-only: the Phase 4 capture asked for its first 34 names, in order.
+  assert.deepEqual(readSetFields(capture.timeline), TRADINGVIEW_QUOTE_FIELDS.slice(0, 34));
 });
 
 test('AAOI: the 48 annual Earnings cells, reported years then three forecast years', () => {
@@ -438,6 +474,15 @@ test('group status: ok with entries, none when published empty, absent when miss
   });
 });
 
+test('groups are always the four Phase 4 groups: the blocks never enter them', () => {
+  // `readQuoteGroups` (financials-sources-db.ts) takes any key, and I7 reads every one it finds.
+  for (const [ticker, values] of [...valuesByTicker, ...revisionTwoValuesByTicker]) {
+    const { document, groups } = normalizeTradingViewQuote(ticker, values);
+    assert.deepEqual(Object.keys(groups), ['earnings', 'reportDates', 'forward', 'dividends']);
+    if (document !== null) assert.deepEqual(Object.keys(document.groups), Object.keys(groups));
+  }
+});
+
 test('misaligned dividend arrays throw instead of pairing one date with another amount', () => {
   const values = readValues('NASDAQ:AAPL');
   const recordDates = values.dividend_record_date_h as number[];
@@ -457,39 +502,45 @@ test('misaligned dividend arrays throw instead of pairing one date with another 
 });
 
 test('the text depends only on the values: frame order and key order change nothing', () => {
-  for (const ticker of valuesByTicker.keys()) {
-    const expected = JSON.stringify(normalizeTradingViewQuote(ticker, readValues(ticker)));
-    const reversedFrames = mergeValues([...quoteFrames].reverse()).get(ticker)!;
-    assert.equal(
-      JSON.stringify(normalizeTradingViewQuote(ticker, reversedFrames)),
-      expected,
-      `${ticker}: qsd order`,
-    );
-    const shuffled = Object.fromEntries(Object.entries(readValues(ticker)).reverse());
-    assert.equal(
-      JSON.stringify(normalizeTradingViewQuote(ticker, shuffled)),
-      expected,
-      `${ticker}: key order`,
-    );
+  for (const [frames, merged] of [
+    [quoteFrames, valuesByTicker],
+    [revisionTwoFrames, revisionTwoValuesByTicker],
+  ] as const) {
+    for (const [ticker, values] of merged) {
+      const expected = JSON.stringify(normalizeTradingViewQuote(ticker, values));
+      const reversedFrames = mergeValues([...frames].reverse()).get(ticker)!;
+      assert.equal(
+        JSON.stringify(normalizeTradingViewQuote(ticker, reversedFrames)),
+        expected,
+        `${ticker}: qsd order`,
+      );
+      const shuffled = Object.fromEntries(Object.entries(values).reverse());
+      assert.equal(
+        JSON.stringify(normalizeTradingViewQuote(ticker, shuffled)),
+        expected,
+        `${ticker}: key order`,
+      );
+    }
   }
 });
 
 test('golden SHA-256 of every captured document', () => {
   // A changed hash means a changed stored text: every ready document would be rewritten once.
+  // 2026-10-11: revision 2 with both blocks `absent` (those fields were not asked for).
   const golden: Record<string, string> = {
-    'NASDAQ:AAOI': 'aa7741be2d6a8f903f4a1fc9f0ef1db493c297fae027050f6792d25f04a566ff',
-    'NASDAQ:AAPL': '585f5b5666684acef9a62ab523ee3a944f2bc3df947b4eeb6b41ecebd35916b2',
-    'NASDAQ:GOOGL': '5e9ecaeb95c8cf2f56b759e87fa8de3bac96047a4597b5a48ec1db0f10937c4a',
-    'NASDAQ:MNST': '88647828d621186d8de06f9fd5a65654f06d76c64d7c3943a7309c04e9fe5c94',
-    'NASDAQ:MSFT': '0d646d8a5616fe2a9b1575025e48a2c370e41896df56d54d21d9e89d329ad4a7',
-    'NASDAQ:NVDA': '12bee08514a4a8335bb3accf44ceb118fde422133881d960dbb56a4121066072',
-    'NYSE:BH': '28ea52d8b95fda5053a001245b3403250cdf89c98c7f6fa919050414a7b3bfbe',
-    'NYSE:BRK.B': 'eca9217b10911db7486dd5f3241ba5d4f9c053a27a58535d2924ecbb087b72e5',
-    'NYSE:JPM': '81dee618a2b3f39d8232aab54cc06ffd712d130ee1cae8eea741d4894746a7dc',
-    'NYSE:KO': 'b4c40bf95c44e30a2980edef073c65d6ce99f4ddc2d9a0602f64a1c16a1d92a3',
-    'NYSE:O': 'c2abfcf24bcb4095aecd2ea1b9030bf2c9fbff7ab482a17ba179a6515a5a35b9',
-    'NYSE:RIO': '0a034347f85df64cab8703733db358cbb0ffa0cdfc24a3c1eef1fb704934bb8e',
-    'NYSE:TSM': '44e9e25ae3b0d8a196c467ac6d4e238678d7ffee22507c2cf0495211c4fe28bf',
+    'NASDAQ:AAOI': '1a9900dc1e8e24eccd90deacd7d2558496c453373b2c1a77ac7c0c40bc73fda3',
+    'NASDAQ:AAPL': '604ab0e560bb3bf7f20ab60a3c5daf16e59b516a3495ef276a9e6576208b05e0',
+    'NASDAQ:GOOGL': '1c6645f845fcc53a3f585d79571b84b3577f5897cae1f32dae41410aa7eab758',
+    'NASDAQ:MNST': '76f5e92a070104b3dfb04510ddf8b40f47cc53872a7588269a90d02efa8762e5',
+    'NASDAQ:MSFT': 'a13c75ac264da8241397f70653a40dfc5343c75626142a25f10db39f3f86efaf',
+    'NASDAQ:NVDA': 'e6b170078d4bc21c8a0232b0dffcfe45d15b2b13f05a9cdca31649cadd183d0e',
+    'NYSE:BH': '436d3a321a7d9aaf02f95639a38e3ff0cf1254984940c1f3a89df9a352591810',
+    'NYSE:BRK.B': '05766a6e64c59d463e198ea91762f548427497958a143f014bbd2c9f01d20eb8',
+    'NYSE:JPM': '30b296ac18271228c122e6500928e12506d98407e30b30e1d203f08a334a9e8d',
+    'NYSE:KO': '36b5d8cbf44e47b6b984d9e7c6f37f9f8f04b9f75a51596016166190abdfcec6',
+    'NYSE:O': 'e26935dd2dc1e5a8d5e54723bc322bc221741fb1ecb1ae3276b3cfc26ab0076e',
+    'NYSE:RIO': 'e4aa6a2be57dd80522caa04d7020ee27ba4a6c7b339379e87255182bc183298b',
+    'NYSE:TSM': '36b81563bd83080adec13240faab91030d642e50434ee7a95d25ac20b2d2e2a7',
   };
   const actual = Object.fromEntries(
     [...valuesByTicker.keys()]
@@ -500,4 +551,579 @@ test('golden SHA-256 of every captured document', () => {
       ]),
   );
   assert.deepEqual(actual, golden);
+});
+
+test('golden SHA-256 of every document in the revision-2 capture', () => {
+  const golden: Record<string, string> = {
+    'AMEX:SPY': '88642aa8b1115b1465f668f81e3abc5f91615908932a2ec21699a8057f0d97d4',
+    'NASDAQ:AAOI': 'a7df0ee97b20a5e4befacbb275bd4ec88cc7eea9ce1988eeb9f49077c7e63318',
+    'NASDAQ:AAPL': '687711b580b7970b06fdb001169ca347fd74530ba367f6a5ea4acce48a9f1f39',
+    'NASDAQ:GOOGL': 'd647cfe024cbf8af25a8521394006eed7548feada029f191b16647da96c6db49',
+    'NASDAQ:MNST': '3f82fcf82a53e10ee2c5ef390b3daa1e702ee97c63d4cce90f52b42353216e0e',
+    'NASDAQ:NVDA': '1095d6322869962fcb728c3cb5384c849b4acabf76a5073d2787555e023c76be',
+    'NYSE:B': '830870b08dee9071fb2c3f7066137b9712f8747aa3802b700f4880880b133813',
+    'NYSE:BRK.B': '66aac3442565d4de6c582810e4096eea25bc3475abf1e0c4941319f9f066dd4c',
+    'NYSE:JPM': 'fbf8ffbbef5b6cf54f6efeb9286c49b5720a3e6ff7089cd139e7193aefe0e78c',
+    'NYSE:KO': '55ec76ea4df4d5b640d20f52da9166002a56bf3f5ce77380e6cce98c99227baf',
+    'NYSE:MAIN': 'd9557381bd2b39d43726471de860754f1d3f27fe24348a00c8c5f1f4ed4a8a6c',
+    'NYSE:MFG': 'd0963111e3926ca07dd2c1b14590d6bc1d58c81dc0af700a95fcaaf9e03dbc3d',
+    'NYSE:ORCL': '53a5c77ac333e0caba93a667ef312eac880f70592acd2030394e2dbdcd3e4813',
+    'NYSE:TSM': '4b1fd79e99330b3aa2ef8780b06866626677dea6568f71b74efeb0f658d5a076',
+    'NYSE:XOM': 'a182befcc5bda281d36c57b8292c1780ef9c043169358d5a7b94807950a44fee',
+    'OTC:IDCBF': '70f323a689c2e2156d901431c028ef0e50296d7c4d843ca1c4a6442633bcd12b',
+  };
+  const actual = Object.fromEntries(
+    [...revisionTwoValuesByTicker.keys()]
+      .sort()
+      .map((ticker) => [
+        ticker,
+        sha256(normalizeTradingViewQuote(ticker, readRevisionTwoValues(ticker)).document),
+      ]),
+  );
+  assert.deepEqual(actual, golden);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Profile and segments (content revision 2), from the 2026-10-12 capture
+// ---------------------------------------------------------------------------------------------
+
+const normalizeRevisionTwo = (ticker: string): TradingViewQuoteDocument =>
+  normalizeTicker(ticker, readRevisionTwoValues(ticker));
+
+const readSegments = (ticker: string, side: 'bySource' | 'byCountry') => {
+  const segments = normalizeRevisionTwo(ticker).segments;
+  assert.ok(segments, `${ticker} has no segments block`);
+  return segments[side];
+};
+
+/** A label's value in one year, `undefined` when the label is not a series. */
+const readSegmentValue = (
+  breakdown: TradingViewSegmentBreakdown,
+  label: string,
+  period: string,
+): number | null | undefined =>
+  breakdown.series.find((series) => series.label === label)?.values[
+    breakdown.periods.indexOf(period)
+  ];
+
+/** The gallery's table cell: two decimals with a K, M or B unit, "—" when missing. */
+const toGalleryCell = (value: number | null): string => {
+  if (value === null) return '—';
+  const magnitude = Math.abs(value);
+  if (magnitude >= 1e9) return `${(value / 1e9).toFixed(2)} B`;
+  if (magnitude >= 1e6) return `${(value / 1e6).toFixed(2)} M`;
+  return `${(value / 1e3).toFixed(2)} K`;
+};
+
+/** "Label: cell, cell, …" per series, the cells of `from` to `to` (labels) as the gallery prints them. */
+const readGalleryRows = (
+  breakdown: TradingViewSegmentBreakdown,
+  from: string,
+  to: string,
+): string[] => {
+  const first = breakdown.periods.indexOf(from);
+  const last = breakdown.periods.indexOf(to);
+  assert.ok(first !== -1 && last >= first, `${from}–${to}`);
+  return breakdown.series.map(
+    (series) =>
+      `${series.label}: ${series.values
+        .slice(first, last + 1)
+        .map(toGalleryCell)
+        .join(', ')}`,
+  );
+};
+
+test('both blocks are written after dividends, in a fixed key order, at revision 2', () => {
+  const aaoi = normalizeRevisionTwo('NASDAQ:AAOI');
+  assert.equal(aaoi.contentRevision, 2);
+  assert.deepEqual(Object.keys(aaoi).slice(-3), ['dividends', 'profile', 'segments']);
+  assert.deepEqual(Object.keys(aaoi.profile!), ['status', 'ceo', 'founded', 'website', 'about']);
+  assert.deepEqual(Object.keys(aaoi.segments!), ['bySource', 'byCountry']);
+  assert.deepEqual(Object.keys(aaoi.segments!.bySource), ['status', 'periods', 'series']);
+  assert.deepEqual(Object.keys(aaoi.segments!.bySource.series[0]), ['label', 'values']);
+  // The 2026-10-11 capture never asked for the fields: both blocks read `absent`.
+  const phase4 = normalizeTicker('NASDAQ:AAOI');
+  assert.deepEqual(phase4.profile, {
+    status: 'absent',
+    ceo: null,
+    founded: null,
+    website: null,
+    about: null,
+  });
+  assert.deepEqual(phase4.segments, {
+    bySource: { status: 'absent', periods: [], series: [] },
+    byCountry: { status: 'absent', periods: [], series: [] },
+  });
+});
+
+test('AAOI profile: founded, the CEO as spelled, the website as a URL, About trimmed', () => {
+  const { about, ...facts } = normalizeRevisionTwo('NASDAQ:AAOI').profile!;
+  assert.deepEqual(facts, {
+    status: 'ok',
+    ceo: 'Chih Hsiang Lin',
+    founded: 1997,
+    // `web_site_url` "http://www.ao-inc.com" as `new URL().href`: TradingView's link form.
+    website: 'http://www.ao-inc.com/',
+  });
+  // The capture's About is a stand-in of the same length as TradingView's text.
+  assert.equal(about?.length, 427);
+  assert.equal(about, about?.trim());
+});
+
+test('AAOI By source: 16 years, 5 series in order, every value as published', () => {
+  const bySource = readSegments('NASDAQ:AAOI', 'bySource');
+  assert.equal(bySource.status, 'ok');
+  assert.deepEqual(
+    bySource.periods,
+    Array.from({ length: 16 }, (_, index) => String(2010 + index)),
+  );
+  // TradingView's float, kept: no rounding.
+  assert.equal(readSegmentValue(bySource, 'Cable Television', '2010'), 32_959_000.000000004);
+  // The gallery's 60 cells (2014–2025).
+  const cells = readGalleryRows(bySource, '2014', '2025');
+  assert.deepEqual(cells, [
+    'Cable Television: 47.39 M, 53.67 M, 43.57 M, 60.76 M, 51.70 M, 37.33 M, 37.94 M, 94.27 M, 118.17 M, 59.94 M, 87.71 M, 245.12 M',
+    'Data Center: 64.45 M, 123.29 M, 201.31 M, 306.71 M, 200.24 M, 143.56 M, 173.44 M, 97.46 M, 77.09 M, 141.21 M, 148.53 M, 195.65 M',
+    'Telecom: —, —, 12.94 M, 12.90 M, 13.16 M, 8.43 M, 21.09 M, 16.25 M, 24.73 M, 13.83 M, 10.98 M, 13.73 M',
+    'Fiber-to-the-Home and Other: 13.59 M, 2.46 M, 1.57 M, 490.00 K, 818.00 K, 190.00 K, 110.00 K, 957.00 K, 129.00 K, 56.00 K, 3.00 K, 1.21 M',
+    'Other: 5.02 M, 10.48 M, 1.33 M, 1.47 M, 1.55 M, 1.36 M, 2.04 M, 2.63 M, 2.70 M, 2.60 M, 2.14 M, —',
+  ]);
+  // The years before the gallery's window, locked on TradingView's logged-out page.
+  assert.deepEqual(readGalleryRows(bySource, '2010', '2013'), [
+    'Cable Television: 32.96 M, 38.94 M, 49.84 M, 47.30 M',
+    'Data Center: —, 14.00 K, 5.29 M, 19.30 M',
+    'Telecom: —, —, —, —',
+    'Fiber-to-the-Home and Other: 1.97 M, 3.31 M, 3.69 M, 4.40 M',
+    'Other: 5.56 M, 5.57 M, 4.60 M, 7.30 M',
+  ]);
+});
+
+test("AAOI By country 2015 is TradingView's, not the 10-K's", () => {
+  const byCountry = readSegments('NASDAQ:AAOI', 'byCountry');
+  assert.deepEqual(
+    byCountry.series.map((series) => series.label),
+    ['China', 'Taiwan', 'United States'],
+  );
+  assert.deepEqual(
+    byCountry.series.map((series) => series.values[byCountry.periods.indexOf('2015')]),
+    [20_641_000, 115_265_000, 53_997_000],
+  );
+});
+
+test("AAPL By source: 13 series, and the gallery's 91 cells for 2019–2025", () => {
+  const bySource = readSegments('NASDAQ:AAPL', 'bySource');
+  assert.equal(bySource.series.length, 13);
+  assert.equal(bySource.periods.at(-1), '2025');
+  const none = '—, —, —, —, —, —, —';
+  assert.deepEqual(readGalleryRows(bySource, '2019', '2025'), [
+    'iPhone: 142.38 B, 137.78 B, 191.97 B, 205.49 B, 200.58 B, 201.18 B, 209.59 B',
+    'Services: 46.29 B, 53.77 B, 68.42 B, 78.13 B, 85.20 B, 96.17 B, 109.16 B',
+    'Wearables, Home and Accessories: 24.48 B, 30.62 B, 38.37 B, 41.24 B, 39.84 B, 37.01 B, 35.69 B',
+    'Mac: 25.74 B, 28.62 B, 35.19 B, 40.18 B, 29.36 B, 29.98 B, 33.71 B',
+    'iPad: 21.28 B, 23.72 B, 31.86 B, 29.29 B, 28.30 B, 26.69 B, 28.02 B',
+    `Other Products: ${none}`,
+    `Accessories: ${none}`,
+    `iPod: ${none}`,
+    `Mac Portables: ${none}`,
+    `Other Music Related Products and Services: ${none}`,
+    `Mac Desktops: ${none}`,
+    `Software, Service, and Other Net Sales: ${none}`,
+    `Peripherals and Other Hardware: ${none}`,
+  ]);
+});
+
+test("series order is TradingView's measured legend order, negative-only labels last", () => {
+  // The legends of TradingView's Segments tab (logged out, 2026-10-12), every year included.
+  const legends: Record<string, Record<'bySource' | 'byCountry', string[]>> = {
+    'NYSE:JPM': {
+      bySource: [
+        'Commercial & Investment Bank',
+        'Consumer & Community Banking',
+        'Asset & Wealth Management',
+        'Corporate Segment',
+        'Corporate & Investment Bank',
+        'Commercial Banking',
+        'Corporate/Private Equity',
+        // Negative every year but 2012: it enters at 2012's place, not at 2025's.
+        'Reconciling Items',
+        'Retail Financial Services',
+        'Investment Bank',
+        'Card Services and Auto',
+        'Treasury and Security Services',
+      ],
+      byCountry: [
+        'North America',
+        'Europe/Middle East/Africa',
+        'Asia-Pacific',
+        'Latin America/Caribbean',
+        'Other',
+      ],
+    },
+    'NYSE:KO': {
+      bySource: ['Concentrate', 'Finished Product', 'Nonalcoholic Beverages'],
+      byCountry: [
+        'United States',
+        'Europe, Middle East & Africa',
+        'Latin America',
+        'Global',
+        'Asia Pacific',
+        'North America',
+        'Corporate',
+        'Europe',
+        'Eurasia & Africa',
+        'European Union',
+        'Africa',
+        'Eurasia',
+        'North Asia, Eurasia and Middle East',
+        'East, South Asia and Pacific Rim',
+      ],
+    },
+    'NASDAQ:AAPL': {
+      bySource: [
+        'iPhone',
+        'Services',
+        'Wearables, Home and Accessories',
+        'Mac',
+        'iPad',
+        'Other Products',
+        'Accessories',
+        'iPod',
+        'Mac Portables',
+        'Other Music Related Products and Services',
+        'Mac Desktops',
+        'Software, Service, and Other Net Sales',
+        'Peripherals and Other Hardware',
+      ],
+      byCountry: [
+        'United States',
+        'Europe',
+        'Greater China',
+        'Rest of Asia Pacific',
+        'Japan',
+        'Americas',
+        'Global',
+        'Other Countries',
+      ],
+    },
+    'NASDAQ:NVDA': {
+      bySource: [
+        'Compute & Networking',
+        'Graphics',
+        'Graphics Processing Unit',
+        'Tegra Processor',
+        'All Other',
+        'Professional Solutions',
+        'Media and Communications Processors',
+      ],
+      byCountry: [
+        'United States',
+        'Taiwan',
+        'China (Including Hong Kong)',
+        'Other',
+        'Singapore',
+        'Other Asia Pacific',
+        'Europe',
+      ],
+    },
+    'NYSE:TSM': {
+      bySource: ['Wafer', 'Other', 'Foundry'],
+      byCountry: [
+        'United States',
+        'China',
+        'Taiwan',
+        'Japan',
+        'Europe, Middle East and Africa',
+        'Other',
+        'Asia',
+        'North America & Others',
+      ],
+    },
+    'NASDAQ:AAOI': {
+      bySource: [
+        'Cable Television',
+        'Data Center',
+        'Telecom',
+        'Fiber-to-the-Home and Other',
+        'Other',
+      ],
+      byCountry: ['China', 'Taiwan', 'United States'],
+    },
+  };
+  // Stored as published; TradingView leaves these out of its legend (negative in every year).
+  const negativeOnly: Record<string, string[]> = {
+    'NYSE:TSM byCountry': ['Adjustments & Elimination'],
+  };
+  for (const [ticker, sides] of Object.entries(legends)) {
+    for (const side of ['bySource', 'byCountry'] as const) {
+      const label = `${ticker} ${side}`;
+      assert.deepEqual(
+        readSegments(ticker, side).series.map((series) => series.label),
+        [...sides[side], ...(negativeOnly[label] ?? [])],
+        label,
+      );
+    }
+  }
+});
+
+test('JPM: negative values are stored as published; NVDA: the year ending January 2026 is "2025"', () => {
+  const bySource = readSegments('NYSE:JPM', 'bySource');
+  assert.equal(readSegmentValue(bySource, 'Reconciling Items', '2025'), -3_134_000_000);
+  assert.ok(readSegmentValue(bySource, 'Reconciling Items', '2012')! > 0);
+  assert.equal(readSegmentValue(bySource, 'Corporate Segment', '2020'), -1_176_000_000);
+  const nvda = readSegments('NASDAQ:NVDA', 'bySource');
+  assert.equal(nvda.periods.at(-1), '2025');
+  assert.equal(readSegmentValue(nvda, 'Compute & Networking', '2025'), 193_479_000_000);
+});
+
+test("TSM: TradingView's converted fractions are kept, not rounded", () => {
+  const bySource = readSegments('NYSE:TSM', 'bySource');
+  assert.equal(readSegmentValue(bySource, 'Wafer', '2025'), 105_019_629_885.07999);
+  const byCountry = readSegments('NYSE:TSM', 'byCountry');
+  assert.equal(readSegmentValue(byCountry, 'United States', '2025'), 90_968_206_295.1618);
+});
+
+test('MFG By source: values only for 2006–2013, the later years kept empty, status ok', () => {
+  const bySource = readSegments('NYSE:MFG', 'bySource');
+  assert.equal(bySource.status, 'ok');
+  assert.equal(bySource.periods.length, 20);
+  assert.equal(bySource.periods.at(-1), '2025');
+  const from2014 = bySource.periods.indexOf('2014');
+  for (const series of bySource.series) {
+    assert.ok(
+      series.values.slice(from2014).every((value) => value === null),
+      series.label,
+    );
+  }
+});
+
+test('IDCBF: no 2023 year, an empty 2025, and no CEO', () => {
+  const idcbf = normalizeRevisionTwo('OTC:IDCBF');
+  for (const side of ['bySource', 'byCountry'] as const) {
+    const breakdown = idcbf.segments![side];
+    assert.equal(breakdown.periods.includes('2023'), false, side);
+    assert.deepEqual(breakdown.periods.slice(-3), ['2022', '2024', '2025'], side);
+    assert.ok(
+      breakdown.series.every((series) => series.values.at(-1) === null),
+      side,
+    );
+  }
+  assert.equal(idcbf.profile?.ceo, null);
+  assert.equal(idcbf.profile?.status, 'ok');
+});
+
+test('XOM has no founded year or website; ORCL no CEO; each profile stays ok', () => {
+  const xom = normalizeRevisionTwo('NYSE:XOM').profile!;
+  assert.deepEqual(
+    [xom.status, xom.ceo, xom.founded, xom.website],
+    ['ok', 'Darren W. Woods', null, null],
+  );
+  const orcl = normalizeRevisionTwo('NYSE:ORCL').profile!;
+  assert.deepEqual(
+    [orcl.status, orcl.ceo, orcl.founded, orcl.website],
+    ['ok', null, 1977, 'http://www.oracle.com/'],
+  );
+});
+
+test('SPY: no segment fields, a profile, and a document because its dividends are ok', () => {
+  const { document, groups } = normalizeTradingViewQuote(
+    'AMEX:SPY',
+    readRevisionTwoValues('AMEX:SPY'),
+  );
+  assert.deepEqual(groups, {
+    earnings: 'absent',
+    reportDates: 'absent',
+    forward: 'absent',
+    dividends: 'ok',
+  });
+  assert.ok(document);
+  assert.deepEqual(document.segments, {
+    bySource: { status: 'absent', periods: [], series: [] },
+    byCountry: { status: 'absent', periods: [], series: [] },
+  });
+  assert.equal(document.profile?.status, 'ok');
+  assert.equal(document.profile?.ceo, null);
+});
+
+test('the profile rejects what it cannot show safely: URLs, years and text', () => {
+  const profileOf = (values: Record<string, unknown>) =>
+    normalizeTicker('NASDAQ:AAOI', { ...readRevisionTwoValues('NASDAQ:AAOI'), ...values }).profile!;
+  const websites: [unknown, string | null][] = [
+    ['javascript:alert(1)', null],
+    ['http://user:secret@example.com', null],
+    ['https://user@example.com/', null],
+    ['ftp://example.com', null],
+    ['data:text/html,x', null],
+    ['www.example.com', null],
+    ['', null],
+    [42, null],
+    [null, null],
+    ['  HTTP://WWW.Example.COM/About  ', 'http://www.example.com/About'],
+    ['https://example.com', 'https://example.com/'],
+  ];
+  for (const [web_site_url, website] of websites) {
+    assert.equal(profileOf({ web_site_url }).website, website, String(web_site_url));
+  }
+  const years: [unknown, number | null][] = [
+    [1997, 1997],
+    [1, 1],
+    [9999, 9999],
+    [0, null],
+    [10_000, null],
+    [-5, null],
+    [1997.5, null],
+    ['1997', null],
+    [Number.NaN, null],
+    [null, null],
+  ];
+  for (const [founded, expected] of years) {
+    assert.equal(profileOf({ founded }).founded, expected, String(founded));
+  }
+  assert.equal(profileOf({ ceo: '  Chih Hsiang Lin ' }).ceo, 'Chih Hsiang Lin');
+  assert.equal(profileOf({ ceo: '   ' }).ceo, null);
+  assert.equal(profileOf({ ceo: ['x'] }).ceo, null);
+  // The status reads the description alone.
+  for (const [business_description, status, about] of [
+    ['  An about text.  ', 'ok', 'An about text.'],
+    ['   ', 'none', null],
+    [17, 'none', null],
+    [null, 'absent', null],
+    [undefined, 'absent', null],
+  ] as const) {
+    const profile = profileOf({ business_description });
+    assert.deepEqual(
+      [profile.status, profile.about],
+      [status, about],
+      String(business_description),
+    );
+  }
+  const { business_description: _omitted, ...withoutDescription } =
+    readRevisionTwoValues('NASDAQ:AAOI');
+  const missing = normalizeTicker('NASDAQ:AAOI', withoutDescription).profile!;
+  assert.deepEqual([missing.status, missing.ceo], ['absent', 'Chih Hsiang Lin']);
+});
+
+test('segments: hostile or odd arrays are read by the rules, never trusted', () => {
+  const breakdownOf = (revenue_seg_by_business_h: unknown) =>
+    normalizeTicker('NASDAQ:AAOI', {
+      ...readRevisionTwoValues('NASDAQ:AAOI'),
+      revenue_seg_by_business_h,
+    }).segments!.bySource;
+  assert.deepEqual(breakdownOf(null), { status: 'absent', periods: [], series: [] });
+  assert.deepEqual(breakdownOf(undefined), { status: 'absent', periods: [], series: [] });
+  assert.deepEqual(breakdownOf({ date: 2025 }), { status: 'none', periods: [], series: [] });
+  assert.deepEqual(breakdownOf('2025'), { status: 'none', periods: [], series: [] });
+  // Years present with no finite value: listed, but `none`.
+  assert.deepEqual(
+    breakdownOf([
+      { date: 2025, segments: [{ label: 'A', value: Number.NaN }] },
+      { date: 2024, segments: null },
+    ]),
+    { status: 'none', periods: ['2024', '2025'], series: [] },
+  );
+  // String, float and out-of-range dates are dropped; a repeated date keeps its first entry;
+  // the years are sorted, not trusted as sent.
+  assert.deepEqual(
+    breakdownOf([
+      { date: 2023, segments: [{ label: 'A', value: 3 }] },
+      { date: '2024', segments: [{ label: 'A', value: 99 }] },
+      { date: 2024.5, segments: [{ label: 'A', value: 99 }] },
+      { date: 0, segments: [{ label: 'A', value: 99 }] },
+      { date: 10_000, segments: [{ label: 'A', value: 99 }] },
+      { date: 2025, segments: [{ label: 'A', value: 5 }] },
+      { date: 2025, segments: [{ label: 'A', value: 99 }] },
+      'not a year',
+    ]),
+    { status: 'ok', periods: ['2023', '2025'], series: [{ label: 'A', values: [3, 5] }] },
+  );
+  // Labels trimmed; blank, non-text or non-finite entries dropped; a repeated label keeps its
+  // first finite value; `__proto__` and `constructor` stay ordinary labels.
+  assert.deepEqual(
+    breakdownOf([
+      {
+        date: 2025,
+        segments: [
+          { label: '  A ', value: 1 },
+          { label: 'A', value: 2 },
+          { label: '   ', value: 3 },
+          { label: 7, value: 4 },
+          { label: 'B', value: Number.POSITIVE_INFINITY },
+          { label: 'B', value: '5' },
+          { label: '__proto__', value: 6 },
+          { label: 'constructor', value: 7 },
+          null,
+        ],
+      },
+    ]),
+    {
+      status: 'ok',
+      periods: ['2025'],
+      series: [
+        { label: 'A', values: [1] },
+        { label: '__proto__', values: [6] },
+        { label: 'constructor', values: [7] },
+      ],
+    },
+  );
+  // Order: the first value >= 0 scanning newest first, zero included; never >= 0 goes last in
+  // the order first seen.
+  assert.deepEqual(
+    breakdownOf([
+      {
+        date: 2023,
+        segments: [
+          { label: 'Late', value: 4 },
+          { label: 'Never', value: -2 },
+        ],
+      },
+      {
+        date: 2025,
+        segments: [
+          { label: 'Never', value: -1 },
+          { label: 'Late', value: -3 },
+          { label: 'First', value: 9 },
+          { label: 'Zero', value: 0 },
+          { label: 'Also never', value: -4 },
+        ],
+      },
+    ]).series.map((series) => series.label),
+    ['First', 'Zero', 'Late', 'Never', 'Also never'],
+  );
+});
+
+test('isolation: corrupt profile and segment fields change only their blocks, and never throw', () => {
+  const corruptions: Record<string, unknown>[] = [
+    {
+      ceo: { name: 'x' },
+      founded: 'x',
+      web_site_url: ['x'],
+      business_description: 42,
+      revenue_seg_by_business_h: 'x',
+      revenue_seg_by_region_h: { length: 3 },
+    },
+    {
+      ceo: null,
+      founded: null,
+      web_site_url: null,
+      business_description: null,
+      revenue_seg_by_business_h: [null, 1, 'x', { date: '2025' }],
+      revenue_seg_by_region_h: [{ date: 2025, segments: [{ label: { x: 1 }, value: 1 }] }],
+    },
+  ];
+  for (const [ticker, values] of revisionTwoValuesByTicker) {
+    const clean = normalizeTradingViewQuote(ticker, values);
+    for (const corruption of corruptions) {
+      const corrupt = normalizeTradingViewQuote(ticker, { ...values, ...corruption });
+      assert.deepEqual(corrupt.groups, clean.groups, ticker);
+      if (clean.document === null) {
+        assert.equal(corrupt.document, null, ticker);
+        continue;
+      }
+      const { profile: _cleanProfile, segments: _cleanSegments, ...cleanRest } = clean.document;
+      const { profile, segments, ...corruptRest } = corrupt.document!;
+      assert.deepEqual(corruptRest, cleanRest, ticker);
+      assert.notEqual(profile?.status, 'ok', ticker);
+      assert.notEqual(segments?.bySource.status, 'ok', ticker);
+      assert.notEqual(segments?.byCountry.status, 'ok', ticker);
+    }
+  }
 });

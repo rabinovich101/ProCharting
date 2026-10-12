@@ -6130,30 +6130,40 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   text-transform: uppercase;
 }
 .pc-fin-link { color: var(--fin-link); cursor: pointer; text-decoration: none; }
+/* Company About (Key facts): 16/24 in 664px, collapsed to three lines by height, as TradingView
+   does (max-height 72, no ellipsis). Expanded, the text shows whole. */
 .pc-fin-about { max-width: 664px; position: relative; }
 .pc-fin-about p {
-  display: -webkit-box;
   font-size: var(--type-body-lg-size);
   line-height: var(--type-body-strong-leading);
   margin: 0;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  max-height: 72px;
   overflow: hidden;
 }
-.pc-fin-about.is-expanded p { display: block; }
-/* "Show more" sits on the clamped third line's end, over a 50px fade in the page tone. */
+.pc-fin-about.is-expanded p { max-height: none; }
+/* "Show more": a button (aria-expanded, aria-controls) at the end of line 3, over a 50px fade in
+   the page tone. Expanded, it reads "Show less" and is a static block 8px under the text. It is
+   not rendered when the text fits in three lines. */
 .pc-fin-more {
   background: var(--fin-bg);
+  border: 0;
   bottom: 0;
   box-shadow: -50px 0 20px -20px var(--fin-bg);
+  color: var(--fin-link);
+  cursor: pointer;
+  font-family: var(--font-ui);
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-strong-weight);
   line-height: var(--type-body-strong-leading);
-  padding-left: 4px;
+  padding: 0 0 0 4px;
   position: absolute;
   right: 0;
 }
-.pc-fin-about.is-expanded .pc-fin-more { position: static; box-shadow: none; padding: 0; }
+.pc-fin-more:focus-visible, .pc-fin-more.is-focus { box-shadow: -50px 0 20px -20px var(--fin-bg), 0 0 0 2px var(--focus-ring); outline: 0; }
+.pc-fin-about.is-expanded .pc-fin-more { box-shadow: none; display: block; margin-top: 8px; padding: 0; position: static; }
+.pc-fin-about.is-expanded .pc-fin-more:focus-visible, .pc-fin-about.is-expanded .pc-fin-more.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); }
+/* About while the profile loads: three 16px lines on the 24px pitch (664 / 640 / 420 wide). */
+.pc-fin-about > .pc-skeleton { height: 16px; margin: 4px 0; max-width: 100%; }
 
 /* ---------- legends ---------- */
 .pc-fin-legend { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
@@ -6550,11 +6560,26 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    head moves. */
 .pc-fin-section-head.has-meta { align-items: flex-start; display: flex; gap: 8px; }
 .pc-fin-section-head.has-meta > .pc-fin-meta { margin-left: auto; margin-top: 5px; }
-/* External-link glyph (Website fact, fund Home page): 18px in the muted ink. In a key-fact
-   value the link keeps the value ink and the glyph follows it 4px later. */
+/* External-link glyph (Website fact, fund Home page): 18px in the muted ink. */
 .pc-fin-ext { color: var(--fin-ink-muted); flex: none; height: 18px; width: 18px; }
-.pc-fin-fact-value > .pc-fin-link { color: inherit; }
-.pc-fin-fact-value > .pc-fin-ext { margin-left: 4px; vertical-align: -3px; }
+/* Website (Key facts): one link (new tab, rel="noopener noreferrer") holding the host and the
+   glyph 4px after it. Rest: value ink, glyph muted; hover: both --fin-link, no underline;
+   keyboard focus: the 2px ring. */
+.pc-fin-ext-link { color: inherit; cursor: pointer; text-decoration: none; }
+.pc-fin-ext-link > .pc-fin-ext { margin-left: 4px; vertical-align: -3px; }
+.pc-fin-ext-link:hover, .pc-fin-ext-link.is-hover,
+.pc-fin-ext-link:hover > .pc-fin-ext, .pc-fin-ext-link.is-hover > .pc-fin-ext { color: var(--fin-link); }
+.pc-fin-ext-link:focus-visible, .pc-fin-ext-link.is-focus { border-radius: var(--radius-xs); box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+/* CEO and Website wrap in their column instead of running past it (long names and hosts). */
+.pc-fin-fact-value.is-text { white-space: normal; }
+/* Profile states: "Not available yet" / "Not available right now" sit in a fact's 30px value
+   line, and under the About label as the muted 14px caption line (not the 16/24 text). A loading slot is
+   the 120 × 20 value skeleton (.pc-fin-fact-value > .pc-skeleton). */
+.pc-fin-about > .pc-fin-unavailable { font-size: var(--type-caption-size); line-height: var(--type-input-leading); margin: 0; max-height: none; }
+/* Unavailable lines: a section line 16 under its head (the head's margin), an Overview card line
+   8 under its head (the head's margin), a Segments block line 5 under its title. */
+.pc-fin-section-head + .pc-fin-unavailable, .pc-fin-card-head + .pc-fin-unavailable { margin: 0; }
+.pc-fin-seg-title + .pc-fin-unavailable { margin: 5px 0 0; padding: 0 20px; }
 /* Side list without swatches (Valuation summary, Dividend summary). */
 .pc-fin-side-row.is-plain { grid-template-columns: minmax(0, 1fr) auto; }
 /* Rubik's tnum set widens ( and ): a bracket inside a tabular value opts out. */
@@ -6579,8 +6604,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-donut-col { align-items: center; display: flex; flex: none; flex-direction: column; padding-top: 33px; width: 200px; }
 .pc-fin-donut-col > .pc-fin-legend { align-items: center; flex-direction: column; margin-top: 16px; }
 .pc-fin-donut-row.is-stacked > .pc-fin-side-legend { margin: 45px 0 0; }
-/* Donut centred in its card with the chip legend 8px under it (Segment revenue). */
+/* Segment revenue card: the 160 donut (24px ring, no track, no centre text) centred 26px under
+   the head, its chip legend 8px under it listing the drawn segments in donut order. The figure
+   is the tooltip's positioning box. */
 .pc-fin-donut-stack { align-items: center; display: flex; flex-direction: column; margin-top: 26px; }
+.pc-fin-donut-stack > figure { margin: 0; position: relative; }
 /* Chart + side legend in two equal columns, the legend centred on the plot (Capital structure). */
 .pc-fin-chart-split { align-items: center; display: flex; gap: 12px 20px; }
 .pc-fin-chart-split > * { flex: 1 1 0; min-width: 0; }
@@ -6631,11 +6659,21 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-subtabs .pc-fin-segment { margin-left: auto; }
 .pc-fin-subtabs + .pc-fin-table-wrap { margin-top: 8px; }
 /* Segments block: title · paged stacked chart · table. Title and chart are padded 20 like a
-   section; the table runs flush in the scroller so its frozen label column starts at x20. */
-.pc-fin-scroll > .pc-fin-seg-block:first-child { margin-top: 24px; }
+   section; the table runs flush in the scroller so its frozen label column starts at x20.
+   Stacked bars: one per column, clamp(3, pitch − gap, 116) wide and centred (gap 48 above a
+   979px window, 32 / 24 / 16 below 979 / 767 / 479); square .pc-fin-mark segments, series 1 at
+   the bottom, in a <g clip-path> whose rect runs from the stack top to 4px under the base with
+   rx 2, so only the top corners round. With fewer than 7 columns there are no pagers and the
+   columns divide the plot. */
+.pc-fin-scroll > .pc-fin-seg-block:first-child,
+.pc-fin-scroll > .pc-fin-seg-skeleton:first-child { margin-top: 24px; }
 .pc-fin-seg-block + .pc-fin-seg-block { margin-top: 48px; }
 .pc-fin-seg-title { display: flex; padding: 0 20px; }
 .pc-fin-seg-chart { padding: 5px 20px 48px; }
+/* Loading: five skeleton chips centred 16 apart in the legend's 24px row (12 tall, 2 + 2 of the
+   16px line), and three row-label skeletons in the table frame. */
+.pc-fin-seg-skeleton-legend { display: flex; gap: 16px; justify-content: center; margin-top: 8px; padding: 2px 0; }
+.pc-fin-table tbody .lead > .pc-skeleton { height: 12px; margin-top: 3px; }
 
 /* ---------- statement table additions ---------- */
 /* A charted row keeps the frozen column's seam beside its accent (both are box-shadows on .lead). */
@@ -6852,7 +6890,15 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-tag:focus-visible, .pc-fin-tag.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 /* Fund description: 18/28 clamped to 3 lines in 664px; Show more 18px 600 in a 32px hit box. */
 .pc-fin-about.is-fund { padding-bottom: 3px; }
-.pc-fin-about.is-fund p { font-size: var(--type-title-sm-size); line-height: 28px; }
+.pc-fin-about.is-fund p {
+  display: -webkit-box;
+  font-size: var(--type-title-sm-size);
+  line-height: 28px;
+  max-height: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.pc-fin-about.is-fund.is-expanded p { display: block; }
 /* The 32px Show more hit box overhangs line 3 by 3px; the block reserves it. */
 .pc-fin-about.is-fund .pc-fin-more { bottom: 1px; font-size: var(--type-title-sm-size); line-height: 28px; padding: 2px 12px; }
 .pc-fin-about.is-fund.is-expanded .pc-fin-more { display: inline-block; margin-top: 4px; padding: 0; }

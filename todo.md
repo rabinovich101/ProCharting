@@ -4978,3 +4978,61 @@ not say how it aligns.
   first); the feature map's `financials.spec.ts` count is 19. The new test asserts positions
   relative to the pill and the view, so it holds with #629's pill move, as the pre-merge probe
   with #629 applied had shown.
+
+# Financials Phase 5: Segments tab, Segment revenue, profile facts (2026-10-12)
+
+The Segments tab (By source and By country), the Overview's Segment revenue cards, and the Key
+facts Founded, CEO and Website with the About paragraph. Design: `design/DESIGN.md` § Financials
+view (#613). Data: Phases 1 and 4 (#614, #623). Branch `claude/finnish-phases-completion-e74271`,
+from `79fc6803` (#630).
+
+Status at the start: Phases 0–4 merged (#613–#630); Phases 5, 6 (fund view) and 7 (mobile, MCP)
+not started. Phase 4's time-gated production checks (daily refresh after 14:46 UTC today, earnings
+day 2026-10-13, ASML 2026-10-14) are still open in its entry above.
+
+Decisions the user made on 2026-10-12, after the research below:
+- Founded, CEO, Website and About come from **TradingView's quote websocket** (`ceo`, `founded`,
+  `web_site_url`, `business_description`), not Wikidata and 10-K Item 1. Key facts stays one
+  source, as DESIGN.md's row-source table already says.
+- Segments come from **TradingView's quote websocket** (`revenue_seg_by_business_h`,
+  `revenue_seg_by_region_h`), not 10-K XBRL instances. No new migration, no new scanner source.
+
+Research (seven read-only agents; probe captures in the session scratchpad):
+- Quote websocket, one anonymous session: all six fields answer for AAOI, AAPL, KO, NVDA, JPM and
+  TSM in 1.4 s. Across the 503-symbol registry (production pacing): founded 98.0%, ceo 91.5% (43
+  null, mostly co-CEO firms), web_site_url 99.8% (XOM null), business_description 100%. The four
+  profile fields add a median 956 characters per symbol; the segment arrays 2.2–8.2 KB.
+- Segments: 16–20 years per symbol (AAOI 2010–2025), `{date, segments: [{label, value}]}`, newest
+  first, TradingView fiscal years (NVDA 2025 = FY ending Jan 2026). AAOI By source 2014–2025 and
+  AAPL's 13 rows equal the gallery; AAOI By country 2015 differs from the gallery's SEC cells
+  (TradingView 20.64 / 115.27 / 54.00 M). Negative rows exist (JPM Reconciling Items, TSM
+  Adjustments & Elimination 2006–2008); KO By country has 14 rows; float artifacts
+  (`32959000.000000004`). The logged-out page locks 2010–2020; the socket sends them, and DESIGN
+  already replaces lock cells with values.
+- AAOI's About on tv-03 is `business_description` verbatim; the gallery paragraph is hand-written.
+- TradingView's scanner REST returns none of these fields.
+- Not used: Wikidata (Founded 50%, CEO 31%, 31 of 134 overlapping CEOs stale), 10-K Item 1 (at
+  most 43% of symbols, first person), SEC segment XBRL (52/60 AAOI cells, 7 rows against 5, 10-K
+  filers only, about 2.5 GB of instances for full history).
+- SEC requests: the probes sent about 305 EDGAR requests with the approved fixture-capture
+  User-Agent (env var only). None of those captures is needed now.
+
+## Checklist — orchestrator
+
+- [x] Status check of every phase; Phase 5 is next.
+- [x] Fresh-worktree installs (app npm ci, root pnpm, scanner npm ci).
+- [x] Understand workflow: scanner, app, design spec, tests and infra; SEC, TradingView and
+  profile probes.
+- [x] Source decisions (user, above).
+- [ ] Design workflow: TradingView's Segments tab and Overview measured, data contract (two
+  proposals, synthesis), UI plan.
+- [ ] Wave 0: contracts (quote fields, document types, normalizer, revision 2, app reader, wire),
+  captures and fixtures.
+- [ ] Design first: gallery specimens regenerated from quote data, DESIGN.md promoted.
+- [ ] Wave 1: scanner and shared code; Wave 2: UI (Segments tab, Segment revenue cards, Key facts,
+  About); e2e.
+- [ ] Adversarial review workflow (read-only reviewers, skeptic verification), fixes.
+- [ ] Parity: Playwright and Selenium against the gallery, both themes.
+- [ ] Docs: `financials.md`, `ARCHITECTURE.md`, the verify-procharting feature map.
+- [ ] verify-procharting proof; full app `npm test`; scanner `npm test` with Postgres.
+- [ ] Commit, push, PR. The merge is the user's.

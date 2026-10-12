@@ -10,8 +10,10 @@ import {
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import {
   buildSourceRefreshState,
+  isQuoteDue,
   judgeQuoteSession,
   QuoteUnavailableError,
+  readQuoteSessionWarnings,
   refreshQuoteDocuments,
   refreshYahooDividends,
   storeQuoteAnswer,
@@ -60,6 +62,35 @@ const quoteDocument = (ticker: string, groups: Groups = ALL_OK): TradingViewQuot
     ntm: { revenue: null, eps: null, ebitda: null, ebit: null, 'book-value-per-share': null },
   },
   dividends: [],
+  profile: {
+    status: 'ok',
+    ceo: 'Jane Doe',
+    founded: 1886,
+    website: 'https://www.example.com/',
+    about: 'A beverage company.',
+  },
+  segments: {
+    bySource: {
+      status: 'ok',
+      periods: ['2024', '2025'],
+      series: [{ label: 'Concentrate', values: [24_000_000_000, 26_000_000_000] }],
+    },
+    byCountry: {
+      status: 'ok',
+      periods: ['2024', '2025'],
+      series: [{ label: 'United States', values: [16_000_000_000, 17_000_000_000] }],
+    },
+  },
+});
+
+/** The same document as a session that lost the profile and segment fields writes it. */
+const withoutBlocks = (document: TradingViewQuoteDocument): TradingViewQuoteDocument => ({
+  ...document,
+  profile: { status: 'absent', ceo: null, founded: null, website: null, about: null },
+  segments: {
+    bySource: { status: 'absent', periods: [], series: [] },
+    byCountry: { status: 'absent', periods: [], series: [] },
+  },
 });
 
 const work = (symbol: string, instrumentType = 'stock'): SourceWork => ({
@@ -84,7 +115,7 @@ const readyFacts = {
   status: 'ready' as const,
   stale: false,
   checkedAt: new Date(NOON_MS - 60_000),
-  contentRevision: 1,
+  contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
   quoteDividendsGroup: null,
   quoteNewestExDate: null,
   scanPaysDividends: false,
@@ -342,6 +373,15 @@ test('each answer is stored, settled empty or charged, and a ready document is n
     ]
   > = [
     ['ok, groups kept', OK, normalized({ ...ALL_OK, forward: 'none' }), storedReady, null, 'ready'],
+    // The blocks are never a group: losing them over a ready document still writes (parity).
+    [
+      'blocks lost, groups kept',
+      OK,
+      { document: withoutBlocks(quoteDocument('NYSE:KO')), groups: ALL_OK },
+      storedReady,
+      null,
+      'ready',
+    ],
     // A group stored `ok` that now reads `absent` (the field went missing): keep the document.
     [
       'group lost',
@@ -419,6 +459,78 @@ test('each answer is stored, settled empty or charged, and a ready document is n
 });
 
 // ---------------------------------------------------------------------------------------------
+// The blocks' warning
+// ---------------------------------------------------------------------------------------------
+
+test('the session warning names a block every document lost, at two documents or more', () => {
+  const full = quoteDocument('NYSE:KO');
+  const bare = withoutBlocks(full);
+  const ALL = [
+    'profile fields absent',
+    'revenue_seg_by_business_h absent',
+    'revenue_seg_by_region_h absent',
+  ];
+  assert.deepEqual(readQuoteSessionWarnings([bare, bare]), ALL);
+  assert.deepEqual(readQuoteSessionWarnings([bare]), [], 'one is not a session-wide loss');
+  assert.deepEqual(readQuoteSessionWarnings([]), []);
+  assert.deepEqual(readQuoteSessionWarnings([bare, full]), []);
+  // A revision-1 shape (no blocks at all) reads as missing.
+  const { profile: _profile, segments: _segments, ...revisionOne } = full;
+  assert.deepEqual(readQuoteSessionWarnings([revisionOne, revisionOne]), ALL);
+  // Each block on its own; `none` is an answer, not a loss.
+  const noCountry: TradingViewQuoteDocument = {
+    ...full,
+    segments: { ...full.segments!, byCountry: { status: 'absent', periods: [], series: [] } },
+  };
+  assert.deepEqual(readQuoteSessionWarnings([noCountry, noCountry]), [
+    'revenue_seg_by_region_h absent',
+  ]);
+  const emptyProfile: TradingViewQuoteDocument = {
+    ...full,
+    profile: { ...full.profile!, status: 'none', about: null },
+  };
+  assert.deepEqual(readQuoteSessionWarnings([emptyProfile, emptyProfile]), []);
+});
+
+test('a session that warns still writes every document and pauses nothing', async () => {
+  const fake = createDb();
+  const { stepContext, beats } = context(fake.db, {
+    normalizeQuote: (ticker) => ({
+      document: withoutBlocks(quoteDocument(ticker)),
+      groups: ALL_OK,
+    }),
+  });
+  const warnings: unknown[] = [];
+  const consoleWarn = console.warn;
+  console.warn = (message: unknown) => warnings.push(message);
+  try {
+    const summary = await refreshQuoteDocuments(
+      stepContext,
+      [work('KO'), work('MNST')],
+      states('KO', 'MNST'),
+      { scanPaused: false },
+    );
+    assert.deepEqual(summary, { sessions: 1, symbols: 2, failed: 0, firstError: null });
+  } finally {
+    console.warn = consoleWarn;
+  }
+  assert.deepEqual(warnings, [
+    '[scanner] financials quote session: profile fields absent',
+    '[scanner] financials quote session: revenue_seg_by_business_h absent',
+    '[scanner] financials quote session: revenue_seg_by_region_h absent',
+  ]);
+  assert.deepEqual(fake.writes(), [
+    { source: 'tradingview-quote', symbol: 'KO', status: 'ready' },
+    { source: 'tradingview-quote', symbol: 'MNST', status: 'ready' },
+  ]);
+  assert.deepEqual(fake.failures(), []);
+  const client = stepContext.sources.quote as QuoteClientDouble;
+  assert.deepEqual(client.protocolFailures, []);
+  assert.equal(client.available, true);
+  assert.equal(beats.length, 0, 'no pause to publish');
+});
+
+// ---------------------------------------------------------------------------------------------
 // The quote step
 // ---------------------------------------------------------------------------------------------
 
@@ -488,6 +600,32 @@ test('the quote step asks nothing while the scan is paused, in the quiet window 
   );
   assert.deepEqual((stepContext.sources.quote as QuoteClientDouble).calls, []);
   assert.equal(beats.length, 0);
+});
+
+test('a fresh ready document below the revision the worker writes is due; one at it is not', () => {
+  const gate = { open: true, contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION };
+  const due = (contentRevision: number) =>
+    isQuoteDue(
+      buildSourceRefreshState(
+        { viewKind: 'company', instrumentType: 'stock' },
+        nothingStored({ quote: { ...readyFacts, contentRevision } }),
+      ),
+      gate,
+    );
+  assert.equal(TRADINGVIEW_QUOTE_CONTENT_REVISION, 2);
+  assert.equal(due(1), true, 'a Phase 4 document is refetched for the blocks');
+  assert.equal(due(TRADINGVIEW_QUOTE_CONTENT_REVISION), false);
+  // A worker rolled back to revision 1 leaves revision-2 documents alone.
+  assert.equal(
+    isQuoteDue(
+      buildSourceRefreshState(
+        { viewKind: 'company', instrumentType: 'stock' },
+        nothingStored({ quote: readyFacts }),
+      ),
+      { open: true, contentRevision: 1 },
+    ),
+    false,
+  );
 });
 
 test('a stop during the session records nothing', async () => {

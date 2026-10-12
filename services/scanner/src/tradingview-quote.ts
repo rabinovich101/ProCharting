@@ -22,7 +22,8 @@ import {
 /**
  * The client of TradingView's quote websocket, used only by the leader-only financials worker. It
  * asks for the fields the scanner REST does not publish (annual estimates, per-period report
- * dates, forward ratio history, payout history), one socket per worker pass.
+ * dates, forward ratio history, payout history, the company profile, segment revenue), one socket
+ * per worker pass.
  *
  * TradingView has no documented limits here, and its answer to abuse would land on the VM's IP,
  * so the client is conservative: sockets open at least 30 s apart, at most 60 sessions and 600
@@ -46,8 +47,8 @@ export const QUOTE_SESSIONS_PER_HOUR = 60;
 /** Rolling hour, above the earnings-season peak (about 80 symbols a day). */
 export const QUOTE_SYMBOLS_PER_HOUR = 600;
 /**
- * About five times the largest real answer (MAIN, about 20 KB). A session that ignored the field
- * list (276 KB for one symbol) fails as `protocol`.
+ * About 3 times the largest real answer (NYSE:B, 32,729 characters with the 40 fields,
+ * 2026-10-12). A session that ignored the field list (276 KB for one symbol) fails as `protocol`.
  */
 export const QUOTE_MAX_CHARS_PER_SYMBOL = 100_000;
 /** After a socket that never opened: 30, 60, 120, 240, then 360 minutes. */

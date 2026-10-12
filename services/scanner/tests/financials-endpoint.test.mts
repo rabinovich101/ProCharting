@@ -858,6 +858,45 @@ test('quote section: a stored document is served, and asked for again only when 
   }
 });
 
+test('quote section: stored revision {1, 2} × status row {1, 2}, spliced as stored', () => {
+  // Revision 2 added the profile and segments blocks; the stored text is never rewritten here.
+  const REVISION_1_TEXT = '{"source": "tradingview-quote", "contentRevision": 1}';
+  const REVISION_2_TEXT =
+    '{"source": "tradingview-quote", "contentRevision": 2, "profile": {}, "segments": {}}';
+  const stored = (contentRevision: number) =>
+    quoteDocument({
+      documentText: contentRevision === 1 ? REVISION_1_TEXT : REVISION_2_TEXT,
+      contentRevision,
+    });
+  const cases: Array<[stored: number, row: number, due: boolean]> = [
+    // The worker writes revision 2: a Phase 4 document is refetched, served meanwhile.
+    [1, 2, true],
+    [2, 2, false],
+    // A worker rolled back to revision 1 asks for nothing: revision 2 is served as is.
+    [1, 1, false],
+    [2, 1, false],
+  ];
+  for (const [storedRevision, rowRevision, due] of cases) {
+    const label = `stored ${storedRevision}, row ${rowRevision}`;
+    const outcome = planSources(
+      sourcesReading({
+        quote: stored(storedRevision),
+        sources: sourceReading(statusRow({ contentRevision: rowRevision })),
+      }),
+    );
+    assert.deepEqual(
+      [outcome.quote, outcome.needsRefresh, outcome.body.refreshing],
+      ['ready', due, due],
+      label,
+    );
+    const text = storedRevision === 1 ? REVISION_1_TEXT : REVISION_2_TEXT;
+    assert.ok(
+      outcome.plan.answer.body.endsWith(`,"quote":${text},"yahooDividends":null}`),
+      `${label}: spliced as stored`,
+    );
+  }
+});
+
 test('quote section: every row of the truth table, with what it asks the worker for', () => {
   // A non-payer, so Yahoo never adds to what the view asks for.
   const nonPayer = payerScan({ scanPaysDividends: false });
@@ -1185,6 +1224,8 @@ test('a pending quote or Yahoo section always comes with refreshing (property)',
   const quoteDocuments = [
     null,
     quoteDocument(),
+    quoteDocument({ contentRevision: 2 }),
+    quoteDocument({ contentRevision: 2, stale: true }),
     quoteDocument({ quoteNewestExDate: '2026-05-11' }),
     quoteDocument({ quoteDividendsGroup: 'absent', quoteNewestExDate: null }),
     quoteDocument({ stale: true }),

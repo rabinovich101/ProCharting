@@ -10,9 +10,13 @@ import {
   readForwardRatios,
   readQuoteDocument,
   readQuotePayouts,
+  readQuoteProfileState,
+  readQuoteSegmentsState,
   readReportDates,
+  readWebsiteHost,
   readYahooDividendsDocument,
 } from '../features/financials/lib/quote-document.ts';
+import type { FinancialsSourceReadiness } from '../features/financials/types.ts';
 import type { FinancialsReady } from '../types/financials.ts';
 import {
   COMPANY_FIXTURE_NAMES,
@@ -233,5 +237,237 @@ describe('the committed fixtures', () => {
     assert.ok((readQuotePayouts(readQuoteDocument(aapl, 'ready'))?.length ?? 0) > 0);
     assert.equal(aapl.sections.yahooDividends, 'unavailable');
     assert.equal(readYahooDividendsDocument(aapl, 'ready'), null);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Content revision 2: the profile and segments blocks
+// ---------------------------------------------------------------------------------------------
+
+/** `buildQuote()` at revision 2, with both blocks. */
+const buildRevisionTwoQuote = (): TradingViewQuoteDocument => ({
+  ...buildQuote(),
+  contentRevision: 2,
+  profile: {
+    status: 'ok',
+    ceo: 'Jane Doe',
+    founded: 1976,
+    website: 'http://www.example.com/',
+    about: 'A company.',
+  },
+  segments: {
+    bySource: {
+      status: 'ok',
+      periods: ['2024', '2025'],
+      series: [
+        { label: 'Products', values: [300_000_000_000, 310_000_000_000] },
+        { label: 'Eliminations', values: [-1_000_000, null] },
+      ],
+    },
+    byCountry: { status: 'absent', periods: [], series: [] },
+  },
+});
+
+/** A body with `quote` as given, `refreshing` as given. */
+const withQuote = (quote: unknown, refreshing = false): FinancialsReady => ({
+  ...withDocuments(quote),
+  refreshing,
+});
+
+const READINESS: readonly FinancialsSourceReadiness[] = ['ready', 'loading', 'unavailable'];
+
+describe('readQuoteProfileState and readQuoteSegmentsState', () => {
+  test('the truth table: readiness × block stored × refreshing × polling', () => {
+    const present = buildRevisionTwoQuote();
+    const absent: Partial<TradingViewQuoteDocument> = { ...present, contentRevision: 1 };
+    delete absent.profile;
+    delete absent.segments;
+    let rows = 0;
+    for (const readiness of READINESS) {
+      for (const stored of [true, false]) {
+        for (const refreshing of [true, false]) {
+          for (const isPolling of [true, false]) {
+            const response = withQuote(stored ? present : absent, refreshing);
+            const label = JSON.stringify({ readiness, stored, refreshing, isPolling });
+            const expected =
+              readiness === 'loading'
+                ? { status: 'loading' }
+                : readiness === 'unavailable'
+                  ? { status: 'unavailable', reason: 'source-unavailable' }
+                  : !stored
+                    ? refreshing && isPolling
+                      ? { status: 'loading' }
+                      : { status: 'unavailable', reason: 'not-stored-yet' }
+                    : null;
+            const profile = readQuoteProfileState(response, readiness, isPolling);
+            const segments = readQuoteSegmentsState(response, readiness, isPolling);
+            if (expected === null) {
+              assert.deepEqual(profile, { status: 'ready', block: present.profile }, label);
+              assert.deepEqual(
+                segments,
+                { status: 'ready', block: { currency: 'USD', segments: present.segments } },
+                label,
+              );
+            } else {
+              assert.deepEqual(profile, expected, label);
+              assert.deepEqual(segments, expected, label);
+            }
+            rows += 1;
+          }
+        }
+      }
+    }
+    assert.equal(rows, 24);
+  });
+
+  test('no usable quote document reads source-unavailable, never not-stored-yet', () => {
+    for (const response of [
+      withQuote(null, true),
+      withQuote({ ...buildRevisionTwoQuote(), source: 'tradingview' }, true),
+      loadPrePhase4Fixture('aapl'),
+    ]) {
+      for (const isPolling of [true, false]) {
+        const unavailable = { status: 'unavailable', reason: 'source-unavailable' };
+        assert.deepEqual(readQuoteProfileState(response, 'ready', isPolling), unavailable);
+        assert.deepEqual(readQuoteSegmentsState(response, 'ready', isPolling), unavailable);
+      }
+    }
+  });
+
+  const profileMutations: ReadonlyArray<readonly [string, (quote: Record<string, any>) => void]> = [
+    ['a profile that is null', (quote) => (quote.profile = null)],
+    ['a profile that is an array', (quote) => (quote.profile = [])],
+    ['a status outside the three', (quote) => (quote.profile.status = 'partial')],
+    ['a CEO that is not text', (quote) => (quote.profile.ceo = 42)],
+    ['a founded year that is not an integer', (quote) => (quote.profile.founded = 1997.5)],
+    ['a founded year as text', (quote) => (quote.profile.founded = '1997')],
+    ['a javascript: website', (quote) => (quote.profile.website = 'javascript:alert(1)')],
+    ['a website with credentials', (quote) => (quote.profile.website = 'http://u:p@example.com/')],
+    ['a website that is not a URL', (quote) => (quote.profile.website = 'example.com')],
+    ['an About that is not text', (quote) => (quote.profile.about = { text: 'x' })],
+    ['a missing status', (quote) => delete quote.profile.status],
+  ];
+  const segmentMutations: ReadonlyArray<readonly [string, (quote: Record<string, any>) => void]> = [
+    ['segments that are null', (quote) => (quote.segments = null)],
+    ['a missing breakdown', (quote) => delete quote.segments.byCountry],
+    ['a breakdown status outside the three', (quote) => (quote.segments.bySource.status = 'stale')],
+    ['periods that are numbers', (quote) => (quote.segments.bySource.periods = [2024, 2025])],
+    ['series that are not an array', (quote) => (quote.segments.bySource.series = {})],
+    ['a label that is not text', (quote) => (quote.segments.bySource.series[0].label = 7)],
+    ['values longer than the periods', (quote) => quote.segments.bySource.series[0].values.push(1)],
+    ['a value as text', (quote) => (quote.segments.bySource.series[0].values[0] = '300 B')],
+    ['a non-finite value', (quote) => (quote.segments.bySource.series[1].values[1] = Infinity)],
+  ];
+  for (const [block, mutations] of [
+    ['profile', profileMutations],
+    ['segments', segmentMutations],
+  ] as const) {
+    for (const [name, mutate] of mutations) {
+      test(`${block}: ${name} fails that block alone`, () => {
+        const quote = structuredClone(buildRevisionTwoQuote()) as unknown as Record<string, any>;
+        mutate(quote);
+        const response = withQuote(quote);
+        const unavailable = { status: 'unavailable', reason: 'source-unavailable' };
+        const profile = readQuoteProfileState(response, 'ready', false);
+        const segments = readQuoteSegmentsState(response, 'ready', false);
+        assert.deepEqual(block === 'profile' ? profile : segments, unavailable);
+        assert.equal((block === 'profile' ? segments : profile).status, 'ready');
+        // Every Phase 4 reader still takes the document.
+        const document = readQuoteDocument(response, 'ready');
+        assert.equal(document, quote);
+        assert.equal(readAnnualEarnings(document, 'eps').length, 2);
+        assert.equal(readQuotePayouts(document)?.length, 2);
+      });
+    }
+  }
+
+  test('segments need the quote currency; the profile does not', () => {
+    const response = withQuote({ ...buildRevisionTwoQuote(), currency: null });
+    assert.deepEqual(readQuoteSegmentsState(response, 'ready', false), {
+      status: 'unavailable',
+      reason: 'source-unavailable',
+    });
+    assert.equal(readQuoteProfileState(response, 'ready', false).status, 'ready');
+  });
+
+  test('a block present at revision 1 is still read: block presence decides, not the revision', () => {
+    const response = withQuote({ ...buildRevisionTwoQuote(), contentRevision: 1 }, true);
+    assert.equal(readQuoteProfileState(response, 'ready', true).status, 'ready');
+    assert.equal(readQuoteSegmentsState(response, 'ready', true).status, 'ready');
+  });
+});
+
+describe('readWebsiteHost', () => {
+  test('the host without the scheme, a leading www. or the path', () => {
+    const cases: [string, string | null][] = [
+      ['http://www.ao-inc.com/', 'ao-inc.com'],
+      ['https://investor.example.com/path?x=1#top', 'investor.example.com'],
+      ['http://www.ssga.com/us/en/intermediary/etfs/spdr-sp-500-etf-trust-spy', 'ssga.com'],
+      ['HTTP://WWW.Example.COM', 'example.com'],
+      ['http://wwwexample.com/', 'wwwexample.com'],
+      ['http://www.www.example.com/', 'www.example.com'],
+      ['http://example.com:8080/', 'example.com'],
+      // An IDN host is printed as `new URL()` stores it.
+      ['http://b\u00fccher.de/', 'xn--bcher-kva.de'],
+      ['javascript:alert(1)', null],
+      ['ftp://example.com/', null],
+      ['data:text/html,hi', null],
+      ['http://user:secret@example.com/', null],
+      ['example.com', null],
+      ['', null],
+      ['http://www./', null],
+    ];
+    for (const [href, host] of cases) assert.equal(readWebsiteHost(href), host, href);
+  });
+});
+
+describe('the committed fixtures at revision 2', () => {
+  test('every company fixture but the quote revision-1 variant carries both blocks, ready', () => {
+    for (const name of [...COMPANY_FIXTURE_NAMES, 'aapl-yahoo-dividends']) {
+      if (name === 'aaoi-quote-revision-1') continue;
+      const fixture = loadReadyFixture(name);
+      assert.equal(fixture.quote?.contentRevision, 2, name);
+      const profile = readQuoteProfileState(fixture, 'ready', false);
+      const segments = readQuoteSegmentsState(fixture, 'ready', false);
+      assert.equal(profile.status, 'ready', name);
+      assert.equal(segments.status, 'ready', name);
+      if (profile.status !== 'ready' || segments.status !== 'ready') continue;
+      assert.equal(profile.block.status, 'ok', name);
+      assert.equal(segments.block.segments.bySource.status, 'ok', name);
+      assert.equal(segments.block.segments.byCountry.status, 'ok', name);
+      assert.equal(segments.block.currency, 'USD', name);
+    }
+  });
+
+  test('AAOI: the profile TradingView sends, and a host for the Website fact', () => {
+    const profile = readQuoteProfileState(loadReadyFixture('aaoi'), 'ready', false);
+    assert.equal(profile.status, 'ready');
+    if (profile.status !== 'ready') return;
+    assert.equal(profile.block.founded, 1997);
+    assert.equal(profile.block.ceo, 'Chih Hsiang Lin');
+    assert.equal(profile.block.website, 'http://www.ao-inc.com/');
+    assert.equal(readWebsiteHost(profile.block.website!), 'ao-inc.com');
+    // A length-preserving stand-in for TradingView's text (the capture's provenance).
+    assert.equal(profile.block.about?.length, 427);
+  });
+
+  test('aaoi-quote-revision-1: the Phase 4 views read it; the blocks wait for revision 2', () => {
+    const fixture = loadReadyFixture('aaoi-quote-revision-1');
+    const quote = readQuoteDocument(fixture, 'ready');
+    assert.equal(quote?.contentRevision, 1);
+    assert.equal(readAnnualEarnings(quote, 'eps').length > 0, true);
+    for (const readState of [readQuoteProfileState, readQuoteSegmentsState]) {
+      assert.deepEqual(readState(fixture, 'ready', true), {
+        status: 'unavailable',
+        reason: 'not-stored-yet',
+      });
+      assert.deepEqual(readState({ ...fixture, refreshing: true }, 'ready', true), {
+        status: 'loading',
+      });
+      assert.deepEqual(readState({ ...fixture, refreshing: true }, 'ready', false), {
+        status: 'unavailable',
+        reason: 'not-stored-yet',
+      });
+    }
   });
 });

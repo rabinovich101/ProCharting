@@ -10,21 +10,15 @@
 <style>
   /* ---- specimen layout only (not recipes) ---- */
   .fs-frame { border: 1px solid var(--border-subtle); width: 1568px; }
+  .fs-frame.is-750 { width: 752px; }
+  .fs-frame + .fs-frame, .fs-frame + .spec-note + .fs-frame { margin-top: 16px; }
   .fs-states { display: flex; flex-wrap: wrap; gap: 16px 24px; }
   .fs-state { display: grid; gap: 6px; justify-items: start; }
   .fs-state > .tone { color: var(--text-muted); font-size: var(--type-label-dense-size); }
   .fs-pad { background: var(--fin-bg); border: 1px solid var(--border-subtle); padding: 16px; }
-  .fs-hover { position: relative; }
-  .fs-hover > .pc-fin-tooltip { left: 1284.46px; position: absolute; top: 4.53px; transform: translate(-50%, -100%); z-index: 4; }
+  .fs-hover-room { padding-top: 104px; }
   .fs-excerpt { width: 582px; }
-  .fs-aapl .pc-fin-table-wrap { width: 1062px; }
   .is-frozen .pc-skeleton::after { animation-play-state: paused; animation-delay: -350ms; }
-  .fs-sk-pager { flex: none; width: 28px; }
-  .fs-sk-plot { display: grid; flex: none; grid-template-columns: repeat(7, 1fr); height: 162px; width: 1344.5px; }
-  .fs-sk-col { align-items: flex-end; display: flex; height: 137px; justify-content: center; position: relative; }
-  .fs-sk-col > .pc-skeleton + .pc-skeleton { left: 50%; margin-left: -20px; }
-  .fs-sk-axis { align-items: flex-end; display: flex; flex: none; flex-direction: column; height: 143.5px; justify-content: space-between; margin-left: -8px; padding: 1.5px 0 0 16px; width: 69.5px; }
-  .fs-sk-legend { display: flex; gap: 16px; justify-content: center; margin-top: 10px; }
 </style>
 </head>
 <body class="spec-page">
@@ -87,281 +81,281 @@
   <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
 </nav>
       <div class="pc-fin-scroll">
-<section class="pc-fin-seg-block" aria-labelledby="seg-aaoi-source">
-<h2 class="pc-fin-h3 pc-fin-seg-title" id="seg-aaoi-source">By source</h2>
+<section class="pc-fin-seg-block" aria-labelledby="sg-aaoi-src">
+<h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-aaoi-src">By source</h2>
 <div class="pc-fin-seg-chart">
 <div class="pc-fin-paged">
-<button class="pc-fin-pager" type="button" aria-label="Earlier years"><svg><use href="#i-prev"/></svg></button>
+<button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="137.5" y2="137.5"/>
-  <clipPath id="aaoi-source-2019"><rect x="38.04" y="85.7" width="116" height="55.3" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-source-2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.04" y="126.97" width="116" height="10.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.04" y="88.39" width="116" height="38.58"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.04" y="86.12" width="116" height="2.27"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.04" y="86.07" width="116" height="0.05"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.04" y="85.7" width="116" height="0.37"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="7.5" y2="7.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="40" y2="40"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="72.5" y2="72.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="105" y2="105"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="137.5" y2="137.5"/>
+  <clipPath id="sg-aaoi-src-c2019"><rect x="38.2" y="85.81" width="116" height="55.19" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-src-c2019)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.2" y="127.39" width="116" height="9.61"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.2" y="88.51" width="116" height="38.88"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.2" y="86.23" width="116" height="2.28"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.2" y="86.17" width="116" height="0.06"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.2" y="85.81" width="116" height="0.36"/>
   </g>
-  <clipPath id="aaoi-source-2020"><rect x="230.11" y="73.95" width="116" height="67.05" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-source-2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.11" y="126.8" width="116" height="10.2"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.11" y="80.19" width="116" height="46.61"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.11" y="74.52" width="116" height="5.67"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="230.11" y="74.49" width="116" height="0.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.11" y="73.95" width="116" height="0.55"/>
+  <clipPath id="sg-aaoi-src-c2020"><rect x="230.6" y="73.96" width="116" height="67.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-src-c2020)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.6" y="127.22" width="116" height="9.78"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.6" y="80.25" width="116" height="46.97"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.6" y="74.54" width="116" height="5.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="230.6" y="74.51" width="116" height="0.03"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.6" y="73.96" width="116" height="0.55"/>
   </g>
-  <clipPath id="aaoi-source-2021"><rect x="422.18" y="80.14" width="116" height="60.86" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-source-2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="422.18" y="111.66" width="116" height="25.34"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="422.18" y="85.47" width="116" height="26.19"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="422.18" y="81.11" width="116" height="4.37"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="422.18" y="80.85" width="116" height="0.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="422.18" y="80.14" width="116" height="0.71"/>
+  <clipPath id="sg-aaoi-src-c2021"><rect x="423" y="80.2" width="116" height="60.8" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-src-c2021)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423" y="111.97" width="116" height="25.03"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423" y="85.57" width="116" height="26.4"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423" y="81.17" width="116" height="4.4"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="423" y="80.91" width="116" height="0.26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423" y="80.2" width="116" height="0.71"/>
   </g>
-  <clipPath id="aaoi-source-2022"><rect x="614.25" y="77.12" width="116" height="63.88" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-source-2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="614.25" y="105.24" width="116" height="31.76"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="614.25" y="84.52" width="116" height="20.72"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="614.25" y="77.88" width="116" height="6.65"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="614.25" y="77.84" width="116" height="0.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="614.25" y="77.12" width="116" height="0.73"/>
+  <clipPath id="sg-aaoi-src-c2022"><rect x="615.4" y="77.15" width="116" height="63.85" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-src-c2022)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="615.4" y="105.5" width="116" height="31.5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="615.4" y="84.62" width="116" height="20.88"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="615.4" y="77.92" width="116" height="6.7"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="615.4" y="77.88" width="116" height="0.04"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="615.4" y="77.15" width="116" height="0.73"/>
   </g>
-  <clipPath id="aaoi-source-2023"><rect x="806.32" y="78.51" width="116" height="62.49" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-source-2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="806.32" y="120.89" width="116" height="16.11"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="806.32" y="82.94" width="116" height="37.95"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="806.32" y="79.22" width="116" height="3.72"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="806.32" y="79.21" width="116" height="0.02"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="806.32" y="78.51" width="116" height="0.7"/>
+  <clipPath id="sg-aaoi-src-c2023"><rect x="807.8" y="78.55" width="116" height="62.45" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-src-c2023)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="807.8" y="121.27" width="116" height="15.73"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="807.8" y="83.02" width="116" height="38.25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="807.8" y="79.27" width="116" height="3.75"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="807.8" y="79.26" width="116" height="0.01"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="807.8" y="78.55" width="116" height="0.71"/>
   </g>
-  <clipPath id="aaoi-source-2024"><rect x="998.39" y="69.98" width="116" height="71.02" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-source-2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="998.39" y="113.43" width="116" height="23.57"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="998.39" y="73.51" width="116" height="39.92"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="998.39" y="70.56" width="116" height="2.95"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="998.39" y="70.56" width="116" height="0"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="998.39" y="69.98" width="116" height="0.58"/>
+  <clipPath id="sg-aaoi-src-c2024"><rect x="1000.2" y="69.96" width="116" height="71.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-src-c2024)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1000.2" y="113.74" width="116" height="23.26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1000.2" y="73.52" width="116" height="40.22"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1000.2" y="70.55" width="116" height="2.97"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1000.2" y="70.54" width="116" height="0.01"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1000.2" y="69.96" width="116" height="0.58"/>
   </g>
-  <clipPath id="aaoi-source-2025"><rect x="1190.46" y="14.53" width="116" height="126.47" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-source-2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1190.46" y="71.12" width="116" height="65.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1190.46" y="18.54" width="116" height="52.58"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1190.46" y="14.85" width="116" height="3.69"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1190.46" y="14.53" width="116" height="0.33"/>
+  <clipPath id="sg-aaoi-src-c2025"><rect x="1192.6" y="14.08" width="116" height="126.92" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-src-c2025)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1192.6" y="71.11" width="116" height="65.89"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1192.6" y="18.12" width="116" height="52.99"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1192.6" y="14.41" width="116" height="3.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1192.6" y="14.08" width="116" height="0.33"/>
   </g>
-  <text x="96.04" y="157.5" text-anchor="middle">2019</text>
-  <text x="288.11" y="157.5" text-anchor="middle">2020</text>
-  <text x="480.18" y="157.5" text-anchor="middle">2021</text>
-  <text x="672.25" y="157.5" text-anchor="middle">2022</text>
-  <text x="864.32" y="157.5" text-anchor="middle">2023</text>
-  <text x="1056.39" y="157.5" text-anchor="middle">2024</text>
-  <text x="1248.46" y="157.5" text-anchor="middle">2025</text>
-  <text x="1414" y="141.5" text-anchor="end">0.00</text>
-  <text x="1414" y="109.25" text-anchor="end">120.00&#8239;M</text>
-  <text x="1414" y="77" text-anchor="end">240.00&#8239;M</text>
-  <text x="1414" y="44.75" text-anchor="end">360.00&#8239;M</text>
-  <text x="1414" y="12.5" text-anchor="end">480.00&#8239;M</text>
+  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
+  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">360.00 M</text>
+  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">240.00 M</text>
+  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">120.00 M</text>
+  <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
+  <text x="96.2" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
+  <text x="288.6" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
+  <text x="481" y="153.5" text-anchor="middle" dominant-baseline="central">2021</text>
+  <text x="673.4" y="153.5" text-anchor="middle" dominant-baseline="central">2022</text>
+  <text x="865.8" y="153.5" text-anchor="middle" dominant-baseline="central">2023</text>
+  <text x="1058.2" y="153.5" text-anchor="middle" dominant-baseline="central">2024</text>
+  <text x="1250.6" y="153.5" text-anchor="middle" dominant-baseline="central">2025</text>
 </svg></div>
-<button class="pc-fin-pager is-disabled" disabled type="button" aria-label="Later years"><svg><use href="#i-next"/></svg></button>
+<button class="pc-fin-pager is-disabled" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button>
 </div>
 <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Cable Television</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Data Center</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>Telecom</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-4)"></i>Fiber-to-the-Home and Other</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-5)"></i>Other</span></div>
 </div>
 <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
-<table class="pc-fin-table">
-<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2014</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2015</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2016</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
+<table class="pc-fin-table is-open-end" aria-label="Revenue by source">
+<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2010</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2011</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2012</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2013</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2014</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2015</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2016</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
 <tbody>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">Cable Television</th><td class="num">47.39&#8239;M</td><td class="num">53.67&#8239;M</td><td class="num">43.57&#8239;M</td><td class="num">60.76&#8239;M</td><td class="num">51.70&#8239;M</td><td class="num">37.33&#8239;M</td><td class="num">37.94&#8239;M</td><td class="num">94.27&#8239;M</td><td class="num">118.17&#8239;M</td><td class="num">59.94&#8239;M</td><td class="num">87.71&#8239;M</td><td class="num">245.12&#8239;M</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Data Center</th><td class="num">64.45&#8239;M</td><td class="num">123.29&#8239;M</td><td class="num">201.31&#8239;M</td><td class="num">306.71&#8239;M</td><td class="num">200.24&#8239;M</td><td class="num">143.56&#8239;M</td><td class="num">173.44&#8239;M</td><td class="num">97.46&#8239;M</td><td class="num">77.09&#8239;M</td><td class="num">141.21&#8239;M</td><td class="num">148.53&#8239;M</td><td class="num">195.65&#8239;M</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-3)"><th class="lead" scope="row">Telecom</th><td class="num">—</td><td class="num">—</td><td class="num">12.94&#8239;M</td><td class="num">12.90&#8239;M</td><td class="num">13.16&#8239;M</td><td class="num">8.43&#8239;M</td><td class="num">21.09&#8239;M</td><td class="num">16.25&#8239;M</td><td class="num">24.73&#8239;M</td><td class="num">13.83&#8239;M</td><td class="num">10.98&#8239;M</td><td class="num">13.73&#8239;M</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-4)"><th class="lead" scope="row">Fiber-to-the-Home and Other</th><td class="num">13.59&#8239;M</td><td class="num">2.46&#8239;M</td><td class="num">1.57&#8239;M</td><td class="num">490.00&#8239;K</td><td class="num">818.00&#8239;K</td><td class="num">190.00&#8239;K</td><td class="num">110.00&#8239;K</td><td class="num">957.00&#8239;K</td><td class="num">129.00&#8239;K</td><td class="num">56.00&#8239;K</td><td class="num">3.00&#8239;K</td><td class="num">1.21&#8239;M</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-5)"><th class="lead" scope="row">Other</th><td class="num">5.02&#8239;M</td><td class="num">10.48&#8239;M</td><td class="num">1.33&#8239;M</td><td class="num">1.47&#8239;M</td><td class="num">1.55&#8239;M</td><td class="num">1.36&#8239;M</td><td class="num">2.04&#8239;M</td><td class="num">2.63&#8239;M</td><td class="num">2.70&#8239;M</td><td class="num">2.60&#8239;M</td><td class="num">2.14&#8239;M</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">Cable Television</th><td class="num">32.96 M</td><td class="num">38.94 M</td><td class="num">49.84 M</td><td class="num">47.30 M</td><td class="num">47.39 M</td><td class="num">53.67 M</td><td class="num">43.57 M</td><td class="num">60.76 M</td><td class="num">51.70 M</td><td class="num">37.33 M</td><td class="num">37.94 M</td><td class="num">94.27 M</td><td class="num">118.17 M</td><td class="num">59.94 M</td><td class="num">87.71 M</td><td class="num">245.12 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Data Center</th><td class="num">—</td><td class="num">14.00 K</td><td class="num">5.29 M</td><td class="num">19.30 M</td><td class="num">64.45 M</td><td class="num">123.29 M</td><td class="num">201.31 M</td><td class="num">306.71 M</td><td class="num">200.24 M</td><td class="num">143.56 M</td><td class="num">173.44 M</td><td class="num">97.46 M</td><td class="num">77.09 M</td><td class="num">141.21 M</td><td class="num">148.53 M</td><td class="num">195.65 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-3)"><th class="lead" scope="row">Telecom</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">12.94 M</td><td class="num">12.90 M</td><td class="num">13.16 M</td><td class="num">8.43 M</td><td class="num">21.09 M</td><td class="num">16.25 M</td><td class="num">24.73 M</td><td class="num">13.83 M</td><td class="num">10.98 M</td><td class="num">13.73 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-4)"><th class="lead" scope="row">Fiber-to-the-Home and Other</th><td class="num">1.97 M</td><td class="num">3.31 M</td><td class="num">3.69 M</td><td class="num">4.40 M</td><td class="num">13.59 M</td><td class="num">2.46 M</td><td class="num">1.57 M</td><td class="num">490.00 K</td><td class="num">818.00 K</td><td class="num">190.00 K</td><td class="num">110.00 K</td><td class="num">957.00 K</td><td class="num">129.00 K</td><td class="num">56.00 K</td><td class="num">3.00 K</td><td class="num">1.21 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-5)"><th class="lead" scope="row">Other</th><td class="num">5.56 M</td><td class="num">5.57 M</td><td class="num">4.60 M</td><td class="num">7.30 M</td><td class="num">5.02 M</td><td class="num">10.48 M</td><td class="num">1.33 M</td><td class="num">1.47 M</td><td class="num">1.55 M</td><td class="num">1.36 M</td><td class="num">2.04 M</td><td class="num">2.63 M</td><td class="num">2.70 M</td><td class="num">2.60 M</td><td class="num">2.14 M</td><td class="num">—</td></tr>
 </tbody></table></div>
+<div class="pc-fin-hscroll" aria-hidden="true"><i style="left: 318.1px; width: 1205.9px"></i></div>
 </section>
-<section class="pc-fin-seg-block" aria-labelledby="seg-aaoi-country">
-<h2 class="pc-fin-h3 pc-fin-seg-title" id="seg-aaoi-country">By country</h2>
+<section class="pc-fin-seg-block" aria-labelledby="sg-aaoi-cty">
+<h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-aaoi-cty">By country</h2>
 <div class="pc-fin-seg-chart">
 <div class="pc-fin-paged">
-<button class="pc-fin-pager" type="button" aria-label="Earlier years"><svg><use href="#i-prev"/></svg></button>
+<button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By country revenue, stacked by segment, 2019 to 2025">
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="137.5" y2="137.5"/>
-  <clipPath id="aaoi-country-2019"><rect x="38.04" y="85.7" width="116" height="55.3" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-country-2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.04" y="114.61" width="116" height="22.39"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.04" y="88.34" width="116" height="26.28"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.04" y="85.7" width="116" height="2.63"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="7.5" y2="7.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="40" y2="40"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="72.5" y2="72.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="105" y2="105"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="137.5" y2="137.5"/>
+  <clipPath id="sg-aaoi-cty-c2019"><rect x="38.2" y="85.81" width="116" height="55.19" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-cty-c2019)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.2" y="114.94" width="116" height="22.06"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.2" y="88.46" width="116" height="26.48"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.2" y="85.81" width="116" height="2.65"/>
   </g>
-  <clipPath id="aaoi-country-2020"><rect x="230.11" y="73.95" width="116" height="67.05" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-country-2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.11" y="114.11" width="116" height="22.89"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.11" y="78.88" width="116" height="35.23"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.11" y="73.95" width="116" height="4.94"/>
+  <clipPath id="sg-aaoi-cty-c2020"><rect x="230.6" y="73.96" width="116" height="67.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-cty-c2020)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.6" y="114.43" width="116" height="22.57"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.6" y="78.93" width="116" height="35.5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.6" y="73.96" width="116" height="4.97"/>
   </g>
-  <clipPath id="aaoi-country-2021"><rect x="422.18" y="80.14" width="116" height="60.86" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-country-2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="422.18" y="110.74" width="116" height="26.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="422.18" y="84.08" width="116" height="26.66"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="422.18" y="80.14" width="116" height="3.93"/>
+  <clipPath id="sg-aaoi-cty-c2021"><rect x="423" y="80.2" width="116" height="60.8" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-cty-c2021)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423" y="111.03" width="116" height="25.97"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423" y="84.16" width="116" height="26.87"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423" y="80.2" width="116" height="3.96"/>
   </g>
-  <clipPath id="aaoi-country-2022"><rect x="614.25" y="77.12" width="116" height="63.88" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-country-2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="614.25" y="123.23" width="116" height="13.77"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="614.25" y="79.11" width="116" height="44.11"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="614.25" y="77.12" width="116" height="1.99"/>
+  <clipPath id="sg-aaoi-cty-c2022"><rect x="615.4" y="77.15" width="116" height="63.85" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-cty-c2022)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="615.4" y="123.62" width="116" height="13.38"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="615.4" y="79.16" width="116" height="44.46"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="615.4" y="77.15" width="116" height="2.01"/>
   </g>
-  <clipPath id="aaoi-country-2023"><rect x="806.32" y="78.51" width="116" height="62.49" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-country-2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="806.32" y="125.36" width="116" height="11.64"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="806.32" y="86.78" width="116" height="38.57"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="806.32" y="78.51" width="116" height="8.28"/>
+  <clipPath id="sg-aaoi-cty-c2023"><rect x="807.8" y="78.55" width="116" height="62.45" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-cty-c2023)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="807.8" y="125.77" width="116" height="11.23"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="807.8" y="86.9" width="116" height="38.87"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="807.8" y="78.55" width="116" height="8.35"/>
   </g>
-  <clipPath id="aaoi-country-2024"><rect x="998.39" y="69.98" width="116" height="71.02" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-country-2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="998.39" y="106.95" width="116" height="30.05"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="998.39" y="72.92" width="116" height="34.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="998.39" y="69.98" width="116" height="2.93"/>
+  <clipPath id="sg-aaoi-cty-c2024"><rect x="1000.2" y="69.96" width="116" height="71.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-cty-c2024)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1000.2" y="107.22" width="116" height="29.78"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1000.2" y="72.92" width="116" height="34.3"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1000.2" y="69.96" width="116" height="2.96"/>
   </g>
-  <clipPath id="aaoi-country-2025"><rect x="1190.46" y="14.53" width="116" height="126.47" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-country-2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1190.46" y="66.55" width="116" height="70.45"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1190.46" y="19.73" width="116" height="46.82"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1190.46" y="14.53" width="116" height="5.21"/>
+  <clipPath id="sg-aaoi-cty-c2025"><rect x="1192.6" y="14.08" width="116" height="126.92" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-cty-c2025)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1192.6" y="66.5" width="116" height="70.5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1192.6" y="19.33" width="116" height="47.17"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1192.6" y="14.08" width="116" height="5.25"/>
   </g>
-  <text x="96.04" y="157.5" text-anchor="middle">2019</text>
-  <text x="288.11" y="157.5" text-anchor="middle">2020</text>
-  <text x="480.18" y="157.5" text-anchor="middle">2021</text>
-  <text x="672.25" y="157.5" text-anchor="middle">2022</text>
-  <text x="864.32" y="157.5" text-anchor="middle">2023</text>
-  <text x="1056.39" y="157.5" text-anchor="middle">2024</text>
-  <text x="1248.46" y="157.5" text-anchor="middle">2025</text>
-  <text x="1414" y="141.5" text-anchor="end">0.00</text>
-  <text x="1414" y="109.25" text-anchor="end">120.00&#8239;M</text>
-  <text x="1414" y="77" text-anchor="end">240.00&#8239;M</text>
-  <text x="1414" y="44.75" text-anchor="end">360.00&#8239;M</text>
-  <text x="1414" y="12.5" text-anchor="end">480.00&#8239;M</text>
+  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
+  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">360.00 M</text>
+  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">240.00 M</text>
+  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">120.00 M</text>
+  <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
+  <text x="96.2" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
+  <text x="288.6" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
+  <text x="481" y="153.5" text-anchor="middle" dominant-baseline="central">2021</text>
+  <text x="673.4" y="153.5" text-anchor="middle" dominant-baseline="central">2022</text>
+  <text x="865.8" y="153.5" text-anchor="middle" dominant-baseline="central">2023</text>
+  <text x="1058.2" y="153.5" text-anchor="middle" dominant-baseline="central">2024</text>
+  <text x="1250.6" y="153.5" text-anchor="middle" dominant-baseline="central">2025</text>
 </svg></div>
-<button class="pc-fin-pager is-disabled" disabled type="button" aria-label="Later years"><svg><use href="#i-next"/></svg></button>
+<button class="pc-fin-pager is-disabled" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button>
 </div>
 <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>China</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Taiwan</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>United States</span></div>
 </div>
 <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
-<table class="pc-fin-table">
-<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2014</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2015</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2016</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
+<table class="pc-fin-table is-open-end" aria-label="Revenue by country">
+<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2010</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2011</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2012</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2013</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2014</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2015</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2016</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
 <tbody>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">China</th><td class="num">22.05&#8239;M</td><td class="num">32.03&#8239;M</td><td class="num">81.07&#8239;M</td><td class="num">122.30&#8239;M</td><td class="num">143.12&#8239;M</td><td class="num">83.30&#8239;M</td><td class="num">85.17&#8239;M</td><td class="num">97.73&#8239;M</td><td class="num">51.25&#8239;M</td><td class="num">43.32&#8239;M</td><td class="num">111.81&#8239;M</td><td class="num">262.14&#8239;M</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Taiwan</th><td class="num">77.68&#8239;M</td><td class="num">141.11&#8239;M</td><td class="num">161.61&#8239;M</td><td class="num">241.82&#8239;M</td><td class="num">113.55&#8239;M</td><td class="num">97.78&#8239;M</td><td class="num">131.08&#8239;M</td><td class="num">99.20&#8239;M</td><td class="num">164.14&#8239;M</td><td class="num">143.53&#8239;M</td><td class="num">126.64&#8239;M</td><td class="num">174.20&#8239;M</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-3)"><th class="lead" scope="row">United States</th><td class="num">30.72&#8239;M</td><td class="num">16.77&#8239;M</td><td class="num">18.04&#8239;M</td><td class="num">18.21&#8239;M</td><td class="num">10.79&#8239;M</td><td class="num">9.79&#8239;M</td><td class="num">18.38&#8239;M</td><td class="num">14.63&#8239;M</td><td class="num">7.42&#8239;M</td><td class="num">30.80&#8239;M</td><td class="num">10.92&#8239;M</td><td class="num">19.38&#8239;M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">China</th><td class="num">17.20 M</td><td class="num">22.53 M</td><td class="num">36.03 M</td><td class="num">31.86 M</td><td class="num">22.05 M</td><td class="num">20.64 M</td><td class="num">81.07 M</td><td class="num">122.30 M</td><td class="num">143.12 M</td><td class="num">83.30 M</td><td class="num">85.17 M</td><td class="num">97.73 M</td><td class="num">51.25 M</td><td class="num">43.32 M</td><td class="num">111.81 M</td><td class="num">262.14 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Taiwan</th><td class="num">10.02 M</td><td class="num">6.55 M</td><td class="num">15.20 M</td><td class="num">31.86 M</td><td class="num">77.68 M</td><td class="num">115.27 M</td><td class="num">161.61 M</td><td class="num">241.82 M</td><td class="num">113.55 M</td><td class="num">97.78 M</td><td class="num">131.08 M</td><td class="num">99.20 M</td><td class="num">164.14 M</td><td class="num">143.53 M</td><td class="num">126.64 M</td><td class="num">174.20 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-3)"><th class="lead" scope="row">United States</th><td class="num">13.27 M</td><td class="num">18.77 M</td><td class="num">12.19 M</td><td class="num">14.71 M</td><td class="num">30.72 M</td><td class="num">54.00 M</td><td class="num">18.04 M</td><td class="num">18.21 M</td><td class="num">10.79 M</td><td class="num">9.79 M</td><td class="num">18.38 M</td><td class="num">14.63 M</td><td class="num">7.42 M</td><td class="num">30.80 M</td><td class="num">10.92 M</td><td class="num">19.38 M</td></tr>
 </tbody></table></div>
+<div class="pc-fin-hscroll" aria-hidden="true"><i style="left: 318.1px; width: 1205.9px"></i></div>
 </section>
       </div>
     </div>
-    <p class="spec-note">Block: title 16/24 600 at x40 · chart row 5px under it, ‹ 28 + 8 · plot 7 columns × 192 · pagers 58.5 down, centred on the 145px band, bars 116 wide, stacked series 1 at the bottom, top radius 2 · grid 5 lines 32.5 apart, all --fin-rule, no baseline · axis 12/17, the zero label stays 400, y labels right-aligned 16px off the plot · legend 8px under the axis · 48px to the table. Table flush at x20: header 48 + 2 rules, year-only period cells, every row charted (40px, series accent 1..n). Blocks 48px apart. The table holds 12 years in 1526px only once the first column's 16px lead scrolls under the frozen label column, so the default position shows the seam.</p>
-    <p class="spec-note">By country 2014–2020 is locked in every logged-out capture. Those cells and the 2019/2020 bars come from AAOI's 10-K geographic revenue table (SEC), whose 2021 row matches TradingView's 2021 column exactly. "—" means the segment did not exist that year.</p>
-    <p class="spec-note">No drawn horizontal scrollbar here: the 12 columns overflow the 1526px wrap by 16px, all of it the first column's lead padding, so no value is hidden. TradingView's track for this table is not visible at rest (light-segments-01, tv-23).</p>
+    <p class="spec-note">Block: title 16/24 600 at x40 · chart row 5px under it, ‹ 28 + 8 · SVG 1414 · plot 1346.8 (7 × 192.4) beside the 51.2 axis column and its 16 gap · pagers 58.5 down, centred on the 145px band · one stacked bar per column, clamp(3, pitch − 48, 116) wide and centred with no inset: 116 at +38.2 here · series 1 at the bottom, segments square, the stack outline clipped to a 2px top radius · base at 137.0 (0.5 above the zero rule) · grid 5 lines 32.5 apart, all --fin-rule, regular 0.00 · y labels 12/17 right-aligned at the SVG edge and centred on their rules, x labels centred at 153.5 · legend 8px under the band · 48px to the table. Table flush at x20: header 48 + 2 rules, year-only static period cells, every row charted (40px, series accent 1..n), every year the quote document holds (AAOI: 16, 2010–2025), opened scrolled to the newest so the frozen seam shows, and the drawn 4px thumb on its last 8px. Blocks 48px apart.</p>
+    <p class="spec-note">Data: TradingView's quote websocket (revenue_seg_by_business_h, revenue_seg_by_region_h), values as published, formatted with the app's compact figure rule. Series order: years newest first, entries in the order sent within a year; a label takes its slot at its first value ≥ 0 (AAOI 2024 lists Fiber-to-the-Home and Other, 3.00 K, before Other). Colour n is --viz-series-((n − 1) mod 19 + 1). Axis: TradingView's bounded rule over the largest positive column total of every year the chart holds, so paging never moves it (AAOI 2025, 455.72 M, gives 0–480 M by 120 M on both blocks). Pages of seven from the newest: 2019–2025, 2012–2018, 2010–2016, the newest page opening with › aria-disabled.</p>
   </section>
 
   <!-- ============================================================ -->
   <section class="spec-section">
-    <h2>hover — column band + tooltip listing every segment 1..n, "—" kept</h2>
+    <h2>hover — the 2025 column: band, and a tooltip with the column's segments (no Period row, no — rows)</h2>
     <div class="pc-fin-frame fs-frame">
-      <div class="pc-fin-scroll" style="padding-top: 128px; padding-bottom: 0">
-        <section class="pc-fin-seg-block">
-          <div class="pc-fin-seg-chart" style="padding-bottom: 24px">
-            <div class="fs-hover">
+      <div class="pc-fin-scroll fs-hover-room" style="padding-bottom: 0">
+<section class="pc-fin-seg-block" aria-labelledby="sg-aaoi-hover">
+<h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-aaoi-hover">By source</h2>
+<div class="pc-fin-seg-chart">
 <div class="pc-fin-paged">
-<button class="pc-fin-pager" type="button" aria-label="Earlier years"><svg><use href="#i-prev"/></svg></button>
+<button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
-  <rect class="pc-fin-band" x="1152.43" y="7" width="192.07" height="130"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="137.5" y2="137.5"/>
-  <clipPath id="aaoi-hover-2019"><rect x="38.04" y="85.7" width="116" height="55.3" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-hover-2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.04" y="126.97" width="116" height="10.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.04" y="88.39" width="116" height="38.58"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.04" y="86.12" width="116" height="2.27"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.04" y="86.07" width="116" height="0.05"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.04" y="85.7" width="116" height="0.37"/>
+  <rect class="pc-fin-band" x="1154.4" y="7.5" width="192.4" height="130"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="7.5" y2="7.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="40" y2="40"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="72.5" y2="72.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="105" y2="105"/>
+  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="137.5" y2="137.5"/>
+  <clipPath id="sg-aaoi-hover-c2019"><rect x="38.2" y="85.81" width="116" height="55.19" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-hover-c2019)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.2" y="127.39" width="116" height="9.61"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.2" y="88.51" width="116" height="38.88"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.2" y="86.23" width="116" height="2.28"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.2" y="86.17" width="116" height="0.06"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.2" y="85.81" width="116" height="0.36"/>
   </g>
-  <clipPath id="aaoi-hover-2020"><rect x="230.11" y="73.95" width="116" height="67.05" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-hover-2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.11" y="126.8" width="116" height="10.2"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.11" y="80.19" width="116" height="46.61"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.11" y="74.52" width="116" height="5.67"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="230.11" y="74.49" width="116" height="0.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.11" y="73.95" width="116" height="0.55"/>
+  <clipPath id="sg-aaoi-hover-c2020"><rect x="230.6" y="73.96" width="116" height="67.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-hover-c2020)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.6" y="127.22" width="116" height="9.78"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.6" y="80.25" width="116" height="46.97"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.6" y="74.54" width="116" height="5.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="230.6" y="74.51" width="116" height="0.03"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.6" y="73.96" width="116" height="0.55"/>
   </g>
-  <clipPath id="aaoi-hover-2021"><rect x="422.18" y="80.14" width="116" height="60.86" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-hover-2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="422.18" y="111.66" width="116" height="25.34"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="422.18" y="85.47" width="116" height="26.19"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="422.18" y="81.11" width="116" height="4.37"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="422.18" y="80.85" width="116" height="0.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="422.18" y="80.14" width="116" height="0.71"/>
+  <clipPath id="sg-aaoi-hover-c2021"><rect x="423" y="80.2" width="116" height="60.8" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-hover-c2021)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423" y="111.97" width="116" height="25.03"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423" y="85.57" width="116" height="26.4"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423" y="81.17" width="116" height="4.4"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="423" y="80.91" width="116" height="0.26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423" y="80.2" width="116" height="0.71"/>
   </g>
-  <clipPath id="aaoi-hover-2022"><rect x="614.25" y="77.12" width="116" height="63.88" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-hover-2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="614.25" y="105.24" width="116" height="31.76"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="614.25" y="84.52" width="116" height="20.72"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="614.25" y="77.88" width="116" height="6.65"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="614.25" y="77.84" width="116" height="0.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="614.25" y="77.12" width="116" height="0.73"/>
+  <clipPath id="sg-aaoi-hover-c2022"><rect x="615.4" y="77.15" width="116" height="63.85" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-hover-c2022)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="615.4" y="105.5" width="116" height="31.5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="615.4" y="84.62" width="116" height="20.88"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="615.4" y="77.92" width="116" height="6.7"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="615.4" y="77.88" width="116" height="0.04"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="615.4" y="77.15" width="116" height="0.73"/>
   </g>
-  <clipPath id="aaoi-hover-2023"><rect x="806.32" y="78.51" width="116" height="62.49" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-hover-2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="806.32" y="120.89" width="116" height="16.11"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="806.32" y="82.94" width="116" height="37.95"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="806.32" y="79.22" width="116" height="3.72"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="806.32" y="79.21" width="116" height="0.02"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="806.32" y="78.51" width="116" height="0.7"/>
+  <clipPath id="sg-aaoi-hover-c2023"><rect x="807.8" y="78.55" width="116" height="62.45" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-hover-c2023)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="807.8" y="121.27" width="116" height="15.73"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="807.8" y="83.02" width="116" height="38.25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="807.8" y="79.27" width="116" height="3.75"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="807.8" y="79.26" width="116" height="0.01"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="807.8" y="78.55" width="116" height="0.71"/>
   </g>
-  <clipPath id="aaoi-hover-2024"><rect x="998.39" y="69.98" width="116" height="71.02" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-hover-2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="998.39" y="113.43" width="116" height="23.57"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="998.39" y="73.51" width="116" height="39.92"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="998.39" y="70.56" width="116" height="2.95"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="998.39" y="70.56" width="116" height="0"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="998.39" y="69.98" width="116" height="0.58"/>
+  <clipPath id="sg-aaoi-hover-c2024"><rect x="1000.2" y="69.96" width="116" height="71.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-hover-c2024)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1000.2" y="113.74" width="116" height="23.26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1000.2" y="73.52" width="116" height="40.22"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1000.2" y="70.55" width="116" height="2.97"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1000.2" y="70.54" width="116" height="0.01"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1000.2" y="69.96" width="116" height="0.58"/>
   </g>
-  <clipPath id="aaoi-hover-2025"><rect x="1190.46" y="14.53" width="116" height="126.47" rx="2"/></clipPath>
-  <g clip-path="url(#aaoi-hover-2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1190.46" y="71.12" width="116" height="65.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1190.46" y="18.54" width="116" height="52.58"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1190.46" y="14.85" width="116" height="3.69"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1190.46" y="14.53" width="116" height="0.33"/>
+  <clipPath id="sg-aaoi-hover-c2025"><rect x="1192.6" y="14.08" width="116" height="126.92" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-hover-c2025)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1192.6" y="71.11" width="116" height="65.89"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1192.6" y="18.12" width="116" height="52.99"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1192.6" y="14.41" width="116" height="3.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1192.6" y="14.08" width="116" height="0.33"/>
   </g>
-  <text x="96.04" y="157.5" text-anchor="middle">2019</text>
-  <text x="288.11" y="157.5" text-anchor="middle">2020</text>
-  <text x="480.18" y="157.5" text-anchor="middle">2021</text>
-  <text x="672.25" y="157.5" text-anchor="middle">2022</text>
-  <text x="864.32" y="157.5" text-anchor="middle">2023</text>
-  <text x="1056.39" y="157.5" text-anchor="middle">2024</text>
-  <text x="1248.46" y="157.5" text-anchor="middle">2025</text>
-  <text x="1414" y="141.5" text-anchor="end">0.00</text>
-  <text x="1414" y="109.25" text-anchor="end">120.00&#8239;M</text>
-  <text x="1414" y="77" text-anchor="end">240.00&#8239;M</text>
-  <text x="1414" y="44.75" text-anchor="end">360.00&#8239;M</text>
-  <text x="1414" y="12.5" text-anchor="end">480.00&#8239;M</text>
-</svg></div>
-<button class="pc-fin-pager is-disabled" disabled type="button" aria-label="Later years"><svg><use href="#i-next"/></svg></button>
+  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
+  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">360.00 M</text>
+  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">240.00 M</text>
+  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">120.00 M</text>
+  <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
+  <text x="96.2" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
+  <text x="288.6" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
+  <text x="481" y="153.5" text-anchor="middle" dominant-baseline="central">2021</text>
+  <text x="673.4" y="153.5" text-anchor="middle" dominant-baseline="central">2022</text>
+  <text x="865.8" y="153.5" text-anchor="middle" dominant-baseline="central">2023</text>
+  <text x="1058.2" y="153.5" text-anchor="middle" dominant-baseline="central">2024</text>
+  <text x="1250.6" y="153.5" text-anchor="middle" dominant-baseline="central">2025</text>
+</svg>
+<div class="pc-fin-tip" style="left: 1250.6px; top: 3.5px"><div class="pc-fin-tooltip has-arrow" role="tooltip"><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Cable Television</span><span class="value">245.12 M<span class="pc-fin-unit">USD</span></span><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Data Center</span><span class="value">195.65 M<span class="pc-fin-unit">USD</span></span><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>Telecom</span><span class="value">13.73 M<span class="pc-fin-unit">USD</span></span><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-4)"></i>Fiber-to-the-Home and Other</span><span class="value">1.21 M<span class="pc-fin-unit">USD</span></span></div></div></div>
+<button class="pc-fin-pager is-disabled" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button>
 </div>
-<div class="pc-fin-tooltip has-arrow" role="tooltip"><span class="label">Period</span><span class="value">2025</span><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Cable Television</span><span class="value">245.12&#8239;M<span class="pc-fin-unit">USD</span></span><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Data Center</span><span class="value">195.65&#8239;M<span class="pc-fin-unit">USD</span></span><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>Telecom</span><span class="value">13.73&#8239;M<span class="pc-fin-unit">USD</span></span><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-4)"></i>Fiber-to-the-Home and Other</span><span class="value">1.21&#8239;M<span class="pc-fin-unit">USD</span></span><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-5)"></i>Other</span><span class="value">—</span></div>
-            </div>
 <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Cable Television</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Data Center</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>Telecom</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-4)"></i>Fiber-to-the-Home and Other</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-5)"></i>Other</span></div>
-          </div>
-        </section>
+</div>
+</section>
       </div>
     </div>
-    <p class="spec-note">Band: the hovered 192px column over the plot in --fin-hover-band, under the bars. Tooltip: 13/18 rows on --fin-tooltip-bg, 8px dot + 4px, value right-aligned with an 11px USD unit, a 12 × 4 notch pointing at the top of the stack; rows follow series order and keep segments with no value. The segments tooltip was not captured on TradingView. Its rows follow the measured Overview performance tooltip; the Period row follows the Earnings tooltip's Date row. The notch is the shared 12 × 4 triangle, pixel-measured on the Overview tooltip.</p>
+    <p class="spec-note">Band: the hovered 192.4px column from the top rule to the bottom rule (y 7.5, 130 tall) in --fin-hover-band, under the rules and bars. Tooltip: centred on the column, its box's bottom 4px above the top rule (SVG y 3.5) whatever the stack height, the 12 × 4 notch's tip on the rule. Rows: every series with a value in that column, in series order, each with the currency unit: Other has no 2025 value, so it has no row. No Period row and no total; the period is in the chart's accessible name and the table. A zero value prints its row ("0.00 USD") and draws nothing; a negative value is not a value (see JPM). A column with no values draws the band and no tooltip.</p>
   </section>
 
   <!-- ============================================================ -->
@@ -369,163 +363,551 @@
     <h2>controls — pager and charted row, every state</h2>
     <div class="fs-pad pc-fin-frame">
       <div class="fs-states">
-        <div class="fs-state"><span class="tone">pager · rest</span><button class="pc-fin-pager" type="button" aria-label="Earlier years"><svg><use href="#i-prev"/></svg></button></div>
-        <div class="fs-state"><span class="tone">pager · hover</span><button class="pc-fin-pager is-hover" type="button" aria-label="Earlier years"><svg><use href="#i-prev"/></svg></button></div>
-        <div class="fs-state"><span class="tone">pager · focus</span><button class="pc-fin-pager is-focus" type="button" aria-label="Earlier years"><svg><use href="#i-prev"/></svg></button></div>
-        <div class="fs-state"><span class="tone">pager · disabled (newest page ›, oldest page ‹)</span><button class="pc-fin-pager is-disabled" type="button" disabled aria-label="Later years"><svg><use href="#i-next"/></svg></button></div>
-        <div class="fs-state"><span class="tone">pager · disabled + hover (unchanged)</span><button class="pc-fin-pager is-disabled is-hover" type="button" disabled aria-label="Later years"><svg><use href="#i-next"/></svg></button></div>
+        <div class="fs-state"><span class="tone">pager · rest</span><button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button></div>
+        <div class="fs-state"><span class="tone">pager · hover</span><button class="pc-fin-pager is-hover" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button></div>
+        <div class="fs-state"><span class="tone">pager · focus</span><button class="pc-fin-pager is-focus" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button></div>
+        <div class="fs-state"><span class="tone">pager · aria-disabled (› on the newest page, ‹ on the oldest)</span><button class="pc-fin-pager is-disabled" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button></div>
+        <div class="fs-state"><span class="tone">pager · aria-disabled + hover (unchanged)</span><button class="pc-fin-pager is-disabled is-hover" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button></div>
+        <div class="fs-state"><span class="tone">pager · aria-disabled + focus (keeps focus)</span><button class="pc-fin-pager is-disabled is-focus" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button></div>
       </div>
       <div class="fs-states" style="margin-top: 20px">
         <div class="fs-state"><span class="tone">charted row · rest, then charted row · hover (no change)</span>
           <div class="fs-excerpt">
 <div class="pc-fin-table-wrap">
-<table class="pc-fin-table">
+<table class="pc-fin-table is-open-end">
 <thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
 <tbody>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">Cable Television</th><td class="num">87.71&#8239;M</td><td class="num">245.12&#8239;M</td></tr>
-<tr class="pc-fin-row is-charted is-hover" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Data Center</th><td class="num">148.53&#8239;M</td><td class="num">195.65&#8239;M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">Cable Television</th><td class="num">87.71 M</td><td class="num">245.12 M</td></tr>
+<tr class="pc-fin-row is-charted is-hover" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Data Center</th><td class="num">148.53 M</td><td class="num">195.65 M</td></tr>
 </tbody></table></div>
           </div>
         </div>
       </div>
     </div>
-    <p class="spec-note">Pager: 28 square, radius 8, 1px --fin-rule-strong, 18px glyph; disabled ink is --fin-ink-faint and takes no hover. Every Segments row is charted, so no row on this tab shows the plain-row hover.</p>
+    <p class="spec-note">Pager: 28 square, radius 8, 1px --fin-rule-strong, 18px glyph, named "Earlier periods" / "Later periods" (TradingView's buttons have no name). At either end the pager is aria-disabled, not disabled, so a pager that just reached the end keeps keyboard focus; its ink is --fin-ink-faint and it takes no hover. Every Segments row is charted, so no row on this tab shows the plain-row hover; a click on a row changes nothing (TradingView un-charts it).</p>
   </section>
 
   <!-- ============================================================ -->
   <section class="spec-section">
-    <h2>AAPL By source — 13 segments, accents 1..13 (excerpt: 2019–2025)</h2>
-    <div class="pc-fin-frame fs-frame fs-aapl">
+    <h2>AAPL By source — 13 segments, accents 1..13, 20 years (2006–2025)</h2>
+    <div class="pc-fin-frame fs-frame">
       <div class="pc-fin-scroll">
-<section class="pc-fin-seg-block" aria-labelledby="seg-aapl-source">
-<h2 class="pc-fin-h3 pc-fin-seg-title" id="seg-aapl-source">By source</h2>
+<section class="pc-fin-seg-block" aria-labelledby="sg-aapl-src">
+<h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-aapl-src">By source</h2>
 <div class="pc-fin-seg-chart">
 <div class="pc-fin-paged">
-<button class="pc-fin-pager" type="button" aria-label="Earlier years"><svg><use href="#i-prev"/></svg></button>
+<button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1344.5" y1="137.5" y2="137.5"/>
-  <clipPath id="aapl-source-2019"><rect x="38.04" y="60.72" width="116" height="80.28" rx="2"/></clipPath>
-  <g clip-path="url(#aapl-source-2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.04" y="95.26" width="116" height="41.74"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.04" y="81.68" width="116" height="13.57"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.04" y="74.51" width="116" height="7.18"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.04" y="66.96" width="116" height="7.55"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.04" y="60.72" width="116" height="6.24"/>
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="7.5" y2="7.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="40" y2="40"/>
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="72.5" y2="72.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="105" y2="105"/>
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="137.5" y2="137.5"/>
+  <clipPath id="sg-aapl-src-c2019"><rect x="38.31" y="60.63" width="116" height="80.37" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aapl-src-c2019)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.31" y="95.43" width="116" height="41.57"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.31" y="81.76" width="116" height="13.67"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.31" y="74.52" width="116" height="7.24"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.31" y="66.92" width="116" height="7.6"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.31" y="60.63" width="116" height="6.29"/>
   </g>
-  <clipPath id="aapl-source-2020"><rect x="230.11" y="56.52" width="116" height="84.48" rx="2"/></clipPath>
-  <g clip-path="url(#aapl-source-2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.11" y="96.61" width="116" height="40.39"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.11" y="80.84" width="116" height="15.76"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.11" y="71.86" width="116" height="8.98"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="230.11" y="63.47" width="116" height="8.39"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.11" y="56.52" width="116" height="6.96"/>
+  <clipPath id="sg-aapl-src-c2020"><rect x="230.92" y="56.39" width="116" height="84.61" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aapl-src-c2020)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.92" y="96.79" width="116" height="40.21"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.92" y="80.91" width="116" height="15.88"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.92" y="71.86" width="116" height="9.05"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="230.92" y="63.4" width="116" height="8.46"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.92" y="56.39" width="116" height="7.01"/>
   </g>
-  <clipPath id="aapl-source-2021"><rect x="422.18" y="29.75" width="116" height="111.25" rx="2"/></clipPath>
-  <g clip-path="url(#aapl-source-2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="422.18" y="80.72" width="116" height="56.28"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="422.18" y="60.66" width="116" height="20.06"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="422.18" y="49.41" width="116" height="11.25"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="422.18" y="39.09" width="116" height="10.32"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="422.18" y="29.75" width="116" height="9.34"/>
+  <clipPath id="sg-aapl-src-c2021"><rect x="423.54" y="29.42" width="116" height="111.58" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aapl-src-c2021)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423.54" y="80.78" width="116" height="56.22"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423.54" y="60.56" width="116" height="20.22"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423.54" y="49.23" width="116" height="11.33"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="423.54" y="38.83" width="116" height="10.4"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423.54" y="29.42" width="116" height="9.41"/>
   </g>
-  <clipPath id="aapl-source-2022"><rect x="614.25" y="21.39" width="116" height="119.61" rx="2"/></clipPath>
-  <g clip-path="url(#aapl-source-2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="614.25" y="76.75" width="116" height="60.25"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="614.25" y="53.85" width="116" height="22.91"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="614.25" y="41.76" width="116" height="12.09"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="614.25" y="29.98" width="116" height="11.78"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="614.25" y="21.39" width="116" height="8.59"/>
+  <clipPath id="sg-aapl-src-c2022"><rect x="616.15" y="20.99" width="116" height="120.01" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aapl-src-c2022)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="616.15" y="76.79" width="116" height="60.21"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="616.15" y="53.7" width="116" height="23.09"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="616.15" y="41.52" width="116" height="12.18"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="616.15" y="29.65" width="116" height="11.87"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="616.15" y="20.99" width="116" height="8.66"/>
   </g>
-  <clipPath id="aapl-source-2023"><rect x="806.32" y="24.63" width="116" height="116.37" rx="2"/></clipPath>
-  <g clip-path="url(#aapl-source-2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="806.32" y="78.19" width="116" height="58.81"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="806.32" y="53.21" width="116" height="24.98"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="806.32" y="41.53" width="116" height="11.68"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="806.32" y="32.93" width="116" height="8.61"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="806.32" y="24.63" width="116" height="8.3"/>
+  <clipPath id="sg-aapl-src-c2023"><rect x="808.76" y="24.26" width="116" height="116.74" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aapl-src-c2023)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="808.76" y="78.24" width="116" height="58.76"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="808.76" y="53.06" width="116" height="25.18"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="808.76" y="41.29" width="116" height="11.77"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="808.76" y="32.62" width="116" height="8.67"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="808.76" y="24.26" width="116" height="8.36"/>
   </g>
-  <clipPath id="aapl-source-2024"><rect x="998.39" y="22.36" width="116" height="118.64" rx="2"/></clipPath>
-  <g clip-path="url(#aapl-source-2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="998.39" y="78.02" width="116" height="58.98"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="998.39" y="49.82" width="116" height="28.2"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="998.39" y="38.97" width="116" height="10.85"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="998.39" y="30.18" width="116" height="8.79"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="998.39" y="22.36" width="116" height="7.83"/>
+  <clipPath id="sg-aapl-src-c2024"><rect x="1001.38" y="21.97" width="116" height="119.03" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aapl-src-c2024)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1001.38" y="78.06" width="116" height="58.94"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1001.38" y="49.65" width="116" height="28.41"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1001.38" y="38.71" width="116" height="10.94"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1001.38" y="29.85" width="116" height="8.86"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1001.38" y="21.97" width="116" height="7.88"/>
   </g>
-  <clipPath id="aapl-source-2025"><rect x="1190.46" y="14.99" width="116" height="126.01" rx="2"/></clipPath>
-  <g clip-path="url(#aapl-source-2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1190.46" y="75.55" width="116" height="61.45"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1190.46" y="43.55" width="116" height="32"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1190.46" y="33.08" width="116" height="10.46"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1190.46" y="23.2" width="116" height="9.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1190.46" y="14.99" width="116" height="8.21"/>
+  <clipPath id="sg-aapl-src-c2025"><rect x="1193.99" y="14.54" width="116" height="126.46" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aapl-src-c2025)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1193.99" y="75.58" width="116" height="61.42"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1193.99" y="43.33" width="116" height="32.25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1193.99" y="32.78" width="116" height="10.55"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1193.99" y="22.82" width="116" height="9.96"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1193.99" y="14.54" width="116" height="8.28"/>
   </g>
-  <text x="96.04" y="157.5" text-anchor="middle">2019</text>
-  <text x="288.11" y="157.5" text-anchor="middle">2020</text>
-  <text x="480.18" y="157.5" text-anchor="middle">2021</text>
-  <text x="672.25" y="157.5" text-anchor="middle">2022</text>
-  <text x="864.32" y="157.5" text-anchor="middle">2023</text>
-  <text x="1056.39" y="157.5" text-anchor="middle">2024</text>
-  <text x="1248.46" y="157.5" text-anchor="middle">2025</text>
-  <text x="1414" y="141.5" text-anchor="end">0.00</text>
-  <text x="1414" y="109.25" text-anchor="end">110.00&#8239;B</text>
-  <text x="1414" y="77" text-anchor="end">220.00&#8239;B</text>
-  <text x="1414" y="44.75" text-anchor="end">330.00&#8239;B</text>
-  <text x="1414" y="12.5" text-anchor="end">440.00&#8239;B</text>
+  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">440.00 B</text>
+  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">330.00 B</text>
+  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">220.00 B</text>
+  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">110.00 B</text>
+  <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
+  <text x="96.31" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
+  <text x="288.92" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
+  <text x="481.54" y="153.5" text-anchor="middle" dominant-baseline="central">2021</text>
+  <text x="674.15" y="153.5" text-anchor="middle" dominant-baseline="central">2022</text>
+  <text x="866.76" y="153.5" text-anchor="middle" dominant-baseline="central">2023</text>
+  <text x="1059.38" y="153.5" text-anchor="middle" dominant-baseline="central">2024</text>
+  <text x="1251.99" y="153.5" text-anchor="middle" dominant-baseline="central">2025</text>
 </svg></div>
-<button class="pc-fin-pager is-disabled" disabled type="button" aria-label="Later years"><svg><use href="#i-next"/></svg></button>
+<button class="pc-fin-pager is-disabled" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button>
 </div>
 <div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>iPhone</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Services</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>Wearables, Home and Accessories</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-4)"></i>Mac</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-5)"></i>iPad</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-6)"></i>Other Products</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-7)"></i>Accessories</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-8)"></i>iPod</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-9)"></i>Mac Portables</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-10)"></i>Other Music Related Products and Services</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-11)"></i>Mac Desktops</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-12)"></i>Software, Service, and Other Net Sales</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-13)"></i>Peripherals and Other Hardware</span></div>
 </div>
 <div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
-<table class="pc-fin-table">
-<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
+<table class="pc-fin-table is-open-end" aria-label="Revenue by source">
+<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2006</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2007</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2008</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2009</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2010</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2011</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2012</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2013</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2014</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2015</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2016</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
 <tbody>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">iPhone</th><td class="num">142.38&#8239;B</td><td class="num">137.78&#8239;B</td><td class="num">191.97&#8239;B</td><td class="num">205.49&#8239;B</td><td class="num">200.58&#8239;B</td><td class="num">201.18&#8239;B</td><td class="num">209.59&#8239;B</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Services</th><td class="num">46.29&#8239;B</td><td class="num">53.77&#8239;B</td><td class="num">68.42&#8239;B</td><td class="num">78.13&#8239;B</td><td class="num">85.20&#8239;B</td><td class="num">96.17&#8239;B</td><td class="num">109.16&#8239;B</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-3)"><th class="lead" scope="row">Wearables, Home and Accessories</th><td class="num">24.48&#8239;B</td><td class="num">30.62&#8239;B</td><td class="num">38.37&#8239;B</td><td class="num">41.24&#8239;B</td><td class="num">39.84&#8239;B</td><td class="num">37.01&#8239;B</td><td class="num">35.69&#8239;B</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-4)"><th class="lead" scope="row">Mac</th><td class="num">25.74&#8239;B</td><td class="num">28.62&#8239;B</td><td class="num">35.19&#8239;B</td><td class="num">40.18&#8239;B</td><td class="num">29.36&#8239;B</td><td class="num">29.98&#8239;B</td><td class="num">33.71&#8239;B</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-5)"><th class="lead" scope="row">iPad</th><td class="num">21.28&#8239;B</td><td class="num">23.72&#8239;B</td><td class="num">31.86&#8239;B</td><td class="num">29.29&#8239;B</td><td class="num">28.30&#8239;B</td><td class="num">26.69&#8239;B</td><td class="num">28.02&#8239;B</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-6)"><th class="lead" scope="row">Other Products</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-7)"><th class="lead" scope="row">Accessories</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-8)"><th class="lead" scope="row">iPod</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-9)"><th class="lead" scope="row">Mac Portables</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-10)"><th class="lead" scope="row">Other Music Related Products and Services</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-11)"><th class="lead" scope="row">Mac Desktops</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-12)"><th class="lead" scope="row">Software, Service, and Other Net Sales</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
-<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-13)"><th class="lead" scope="row">Peripherals and Other Hardware</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">iPhone</th><td class="num">—</td><td class="num">123.00 M</td><td class="num">1.84 B</td><td class="num">6.75 B</td><td class="num">25.18 B</td><td class="num">47.06 B</td><td class="num">80.48 B</td><td class="num">91.28 B</td><td class="num">101.99 B</td><td class="num">155.04 B</td><td class="num">136.70 B</td><td class="num">141.32 B</td><td class="num">166.70 B</td><td class="num">142.38 B</td><td class="num">137.78 B</td><td class="num">191.97 B</td><td class="num">205.49 B</td><td class="num">200.58 B</td><td class="num">201.18 B</td><td class="num">209.59 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Services</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">16.05 B</td><td class="num">18.06 B</td><td class="num">19.91 B</td><td class="num">24.35 B</td><td class="num">29.98 B</td><td class="num">37.19 B</td><td class="num">46.29 B</td><td class="num">53.77 B</td><td class="num">68.42 B</td><td class="num">78.13 B</td><td class="num">85.20 B</td><td class="num">96.17 B</td><td class="num">109.16 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-3)"><th class="lead" scope="row">Wearables, Home and Accessories</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">24.48 B</td><td class="num">30.62 B</td><td class="num">38.37 B</td><td class="num">41.24 B</td><td class="num">39.84 B</td><td class="num">37.01 B</td><td class="num">35.69 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-4)"><th class="lead" scope="row">Mac</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">21.48 B</td><td class="num">24.08 B</td><td class="num">25.47 B</td><td class="num">22.83 B</td><td class="num">25.85 B</td><td class="num">25.48 B</td><td class="num">25.74 B</td><td class="num">28.62 B</td><td class="num">35.19 B</td><td class="num">40.18 B</td><td class="num">29.36 B</td><td class="num">29.98 B</td><td class="num">33.71 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-5)"><th class="lead" scope="row">iPad</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">4.96 B</td><td class="num">20.36 B</td><td class="num">32.42 B</td><td class="num">31.98 B</td><td class="num">30.28 B</td><td class="num">23.23 B</td><td class="num">20.63 B</td><td class="num">19.22 B</td><td class="num">18.80 B</td><td class="num">21.28 B</td><td class="num">23.72 B</td><td class="num">31.86 B</td><td class="num">29.29 B</td><td class="num">28.30 B</td><td class="num">26.69 B</td><td class="num">28.02 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-6)"><th class="lead" scope="row">Other Products</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">10.07 B</td><td class="num">11.13 B</td><td class="num">12.86 B</td><td class="num">17.42 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-7)"><th class="lead" scope="row">Accessories</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">5.71 B</td><td class="num">6.09 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-8)"><th class="lead" scope="row">iPod</th><td class="num">7.68 B</td><td class="num">8.30 B</td><td class="num">9.15 B</td><td class="num">8.09 B</td><td class="num">8.27 B</td><td class="num">7.45 B</td><td class="num">5.62 B</td><td class="num">4.41 B</td><td class="num">2.29 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-9)"><th class="lead" scope="row">Mac Portables</th><td class="num">4.06 B</td><td class="num">6.29 B</td><td class="num">8.67 B</td><td class="num">9.47 B</td><td class="num">11.28 B</td><td class="num">15.34 B</td><td class="num">17.18 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-10)"><th class="lead" scope="row">Other Music Related Products and Services</th><td class="num">1.89 B</td><td class="num">2.50 B</td><td class="num">3.34 B</td><td class="num">4.04 B</td><td class="num">4.95 B</td><td class="num">6.31 B</td><td class="num">8.53 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-11)"><th class="lead" scope="row">Mac Desktops</th><td class="num">3.32 B</td><td class="num">4.02 B</td><td class="num">5.60 B</td><td class="num">4.31 B</td><td class="num">6.20 B</td><td class="num">6.44 B</td><td class="num">6.04 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-12)"><th class="lead" scope="row">Software, Service, and Other Net Sales</th><td class="num">1.28 B</td><td class="num">1.51 B</td><td class="num">2.21 B</td><td class="num">2.41 B</td><td class="num">2.57 B</td><td class="num">2.95 B</td><td class="num">3.46 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-13)"><th class="lead" scope="row">Peripherals and Other Hardware</th><td class="num">1.10 B</td><td class="num">1.26 B</td><td class="num">1.66 B</td><td class="num">1.47 B</td><td class="num">1.81 B</td><td class="num">2.33 B</td><td class="num">2.78 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
 </tbody></table></div>
+<div class="pc-fin-hscroll" aria-hidden="true"><i style="left: 518.56px; width: 1005.44px"></i></div>
 </section>
       </div>
     </div>
-    <p class="spec-note">Series 6–13 are historic segments: "—" in every recent year, still listed, accented and in the legend. The 13 chips wrap onto a second centred line, at the same break as TradingView. The excerpt stops at 2019; 2019 and 2020 are locked in every logged-out capture and come from Apple's FY2021 10-K, whose 2021 figures equal TradingView's.</p>
-  </section>
-
-  <!-- ============================================================ -->
-  <section class="spec-section is-frozen">
-    <h2>loading — one block in skeleton (the tab's first load, or partial: this block's source is not ready)</h2>
-    <div class="pc-fin-frame fs-frame" aria-busy="true">
-      <div class="pc-fin-scroll" style="padding-bottom: 24px">
-<section class="pc-fin-seg-block">
-<div class="pc-fin-seg-title"><span class="pc-skeleton" style="height:20px;width:96px;margin:2px 0"></span></div>
-<div class="pc-fin-seg-chart">
-<div class="pc-fin-paged"><span class="fs-sk-pager"></span><div class="fs-sk-plot"><span class="fs-sk-col"><span class="pc-skeleton" style="height:40px;width:52px"></span><span class="pc-skeleton" style="height:12px;width:40px;position:absolute;top:147.5px"></span></span><span class="fs-sk-col"><span class="pc-skeleton" style="height:56px;width:52px"></span><span class="pc-skeleton" style="height:12px;width:40px;position:absolute;top:147.5px"></span></span><span class="fs-sk-col"><span class="pc-skeleton" style="height:48px;width:52px"></span><span class="pc-skeleton" style="height:12px;width:40px;position:absolute;top:147.5px"></span></span><span class="fs-sk-col"><span class="pc-skeleton" style="height:60px;width:52px"></span><span class="pc-skeleton" style="height:12px;width:40px;position:absolute;top:147.5px"></span></span><span class="fs-sk-col"><span class="pc-skeleton" style="height:52px;width:52px"></span><span class="pc-skeleton" style="height:12px;width:40px;position:absolute;top:147.5px"></span></span><span class="fs-sk-col"><span class="pc-skeleton" style="height:72px;width:52px"></span><span class="pc-skeleton" style="height:12px;width:40px;position:absolute;top:147.5px"></span></span><span class="fs-sk-col"><span class="pc-skeleton" style="height:104px;width:52px"></span><span class="pc-skeleton" style="height:12px;width:40px;position:absolute;top:147.5px"></span></span></div><div class="fs-sk-axis"><span class="pc-skeleton" style="height:12px;width:40px"></span><span class="pc-skeleton" style="height:12px;width:40px"></span><span class="pc-skeleton" style="height:12px;width:40px"></span><span class="pc-skeleton" style="height:12px;width:40px"></span><span class="pc-skeleton" style="height:12px;width:40px"></span></div><span class="fs-sk-pager"></span></div>
-<div class="fs-sk-legend"><span class="pc-skeleton" style="height:12px;width:96px"></span><span class="pc-skeleton" style="height:12px;width:72px"></span><span class="pc-skeleton" style="height:12px;width:64px"></span><span class="pc-skeleton" style="height:12px;width:150px"></span><span class="pc-skeleton" style="height:12px;width:48px"></span></div>
-</div>
-<div class="pc-fin-table-wrap is-scrolled" data-scroll-end><table class="pc-fin-table"><thead><tr><th class="lead" scope="col"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 4px"></span><span class="pc-skeleton" style="height:14px;width:96px;margin:0 0 2px"></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="pc-skeleton" style="height:14px;width:36px;margin-top:2px"></span></span></th></tr></thead><tbody><tr class="pc-fin-row"><th class="lead" scope="row"><span class="pc-skeleton" style="height:14px;width:120px;margin-top:2px"></span></th><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td></tr><tr class="pc-fin-row"><th class="lead" scope="row"><span class="pc-skeleton" style="height:14px;width:96px;margin-top:2px"></span></th><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td></tr><tr class="pc-fin-row"><th class="lead" scope="row"><span class="pc-skeleton" style="height:14px;width:72px;margin-top:2px"></span></th><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td><td class="num"><span class="pc-skeleton" style="height:14px;width:56px;margin:2px 0 0 auto"></span></td></tr></tbody></table></div>
-</section>
-      </div>
-    </div>
-    <p class="spec-note">The block keeps its geometry: 20px title, bars about 52 wide bottom-aligned on the 130px plot, 40×12 axis ticks, 12px legend lines, then the 50px header (two 14px lines for Metrics / Currency, a 36×14 year on the 9px top pad) and 40px rows with 14px lines right-aligned in the 96px columns. Skeleton tones are --fin-fill / --fin-fill-hover through the frame.</p>
+    <p class="spec-note">Series 6–13 are segments Apple stopped reporting: "—" in every recent year, still listed, accented and in the legend, because each has a value in an older year (the table holds 2006–2025; the drawn thumb is shorter for 20 columns). Axis 0–440 B by 110 B over 2025's 416.16 B total. Plot 1348.3 beside a 49.7 axis column. The 13 chips wrap onto a second centred line in Rubik; TradingView's system font fits them on one.</p>
   </section>
 
   <!-- ============================================================ -->
   <section class="spec-section">
-    <h2>unavailable — no segment data, and one breakdown missing</h2>
+    <h2>KO By country — 14 segments, chip 14 is --viz-series-14</h2>
+    <div class="pc-fin-frame fs-frame">
+      <div class="pc-fin-scroll">
+<section class="pc-fin-seg-block" aria-labelledby="sg-ko-cty">
+<h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-ko-cty">By country</h2>
+<div class="pc-fin-seg-chart">
+<div class="pc-fin-paged">
+<button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
+<div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By country revenue, stacked by segment, 2019 to 2025">
+  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="7.5" y2="7.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="40" y2="40"/>
+  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="72.5" y2="72.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="105" y2="105"/>
+  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="137.5" y2="137.5"/>
+  <clipPath id="sg-ko-cty-c2019"><rect x="38.84" y="44.33" width="116" height="96.67" rx="2"/></clipPath>
+  <g clip-path="url(#sg-ko-cty-c2019)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.84" y="108.21" width="116" height="28.79"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.84" y="92.13" width="116" height="16.08"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.84" y="81.83" width="116" height="10.3"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.84" y="56.86" width="116" height="24.97"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.84" y="45.05" width="116" height="11.81"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="38.84" y="44.57" width="116" height="0.48"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="38.84" y="44.33" width="116" height="0.24"/>
+  </g>
+  <clipPath id="sg-ko-cty-c2020"><rect x="232.51" y="54.97" width="116" height="86.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-ko-cty-c2020)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="232.51" y="109.3" width="116" height="27.7"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="232.51" y="95.46" width="116" height="13.84"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="232.51" y="86.72" width="116" height="8.74"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="232.51" y="66.09" width="116" height="20.63"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="232.51" y="55.56" width="116" height="10.53"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="232.51" y="55.08" width="116" height="0.48"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="232.51" y="54.97" width="116" height="0.11"/>
+  </g>
+  <clipPath id="sg-ko-cty-c2021"><rect x="426.18" y="40.86" width="116" height="100.14" rx="2"/></clipPath>
+  <g clip-path="url(#sg-ko-cty-c2021)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="426.18" y="104.98" width="116" height="32.02"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="426.18" y="88.57" width="116" height="16.41"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="426.18" y="78.21" width="116" height="10.36"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="426.18" y="53.21" width="116" height="25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="426.18" y="41.51" width="116" height="11.7"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="426.18" y="41.07" width="116" height="0.44"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="426.18" y="40.86" width="116" height="0.21"/>
+  </g>
+  <clipPath id="sg-ko-cty-c2022"><rect x="619.85" y="29.99" width="116" height="111.01" rx="2"/></clipPath>
+  <g clip-path="url(#sg-ko-cty-c2022)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="619.85" y="98.97" width="116" height="38.03"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="619.85" y="81.73" width="116" height="17.24"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="619.85" y="69.45" width="116" height="12.28"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="619.85" y="42.64" width="116" height="26.81"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="619.85" y="30.86" width="116" height="11.78"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="619.85" y="30.22" width="116" height="0.64"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="619.85" y="29.99" width="116" height="0.23"/>
+  </g>
+  <clipPath id="sg-ko-cty-c2023"><rect x="813.52" y="23.11" width="116" height="117.89" rx="2"/></clipPath>
+  <g clip-path="url(#sg-ko-cty-c2023)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="813.52" y="96.13" width="116" height="40.87"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="813.52" y="77.65" width="116" height="18.48"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="813.52" y="63.07" width="116" height="14.58"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="813.52" y="35.78" width="116" height="27.29"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="813.52" y="23.97" width="116" height="11.81"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="813.52" y="23.43" width="116" height="0.54"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="813.52" y="23.11" width="116" height="0.32"/>
+  </g>
+  <clipPath id="sg-ko-cty-c2024"><rect x="1007.19" y="19.85" width="116" height="121.15" rx="2"/></clipPath>
+  <g clip-path="url(#sg-ko-cty-c2024)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1007.19" y="91.6" width="116" height="45.4"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1007.19" y="72.99" width="116" height="18.61"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1007.19" y="56.84" width="116" height="16.15"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1007.19" y="33.48" width="116" height="23.36"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1007.19" y="20.78" width="116" height="12.7"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="1007.19" y="20.09" width="116" height="0.69"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="1007.19" y="19.85" width="116" height="0.24"/>
+  </g>
+  <clipPath id="sg-ko-cty-c2025"><rect x="1200.86" y="17.65" width="116" height="123.35" rx="2"/></clipPath>
+  <g clip-path="url(#sg-ko-cty-c2025)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1200.86" y="89.68" width="116" height="47.32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1200.86" y="62.6" width="116" height="27.08"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1200.86" y="46.77" width="116" height="15.83"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1200.86" y="32.46" width="116" height="14.31"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1200.86" y="19.14" width="116" height="13.32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="1200.86" y="18.01" width="116" height="1.13"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="1200.86" y="17.65" width="116" height="0.36"/>
+  </g>
+  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">52.00 B</text>
+  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">39.00 B</text>
+  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">26.00 B</text>
+  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">13.00 B</text>
+  <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
+  <text x="96.84" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
+  <text x="290.51" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
+  <text x="484.18" y="153.5" text-anchor="middle" dominant-baseline="central">2021</text>
+  <text x="677.85" y="153.5" text-anchor="middle" dominant-baseline="central">2022</text>
+  <text x="871.52" y="153.5" text-anchor="middle" dominant-baseline="central">2023</text>
+  <text x="1065.19" y="153.5" text-anchor="middle" dominant-baseline="central">2024</text>
+  <text x="1258.86" y="153.5" text-anchor="middle" dominant-baseline="central">2025</text>
+</svg></div>
+<button class="pc-fin-pager is-disabled" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button>
+</div>
+<div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>United States</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Europe, Middle East &amp; Africa</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>Latin America</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-4)"></i>Global</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-5)"></i>Asia Pacific</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-6)"></i>North America</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-7)"></i>Corporate</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-8)"></i>Europe</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-9)"></i>Eurasia &amp; Africa</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-10)"></i>European Union</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-11)"></i>Africa</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-12)"></i>Eurasia</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-13)"></i>North Asia, Eurasia and Middle East</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-14)"></i>East, South Asia and Pacific Rim</span></div>
+</div>
+<div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+<table class="pc-fin-table is-open-end" aria-label="Revenue by country">
+<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2006</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2007</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2008</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2009</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2010</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2011</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2012</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2013</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2014</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2015</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2016</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
+<tbody>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">United States</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">11.34 B</td><td class="num">11.71 B</td><td class="num">11.28 B</td><td class="num">13.01 B</td><td class="num">15.41 B</td><td class="num">16.55 B</td><td class="num">18.36 B</td><td class="num">19.13 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Europe, Middle East &amp; Africa</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">7.01 B</td><td class="num">7.33 B</td><td class="num">7.14 B</td><td class="num">6.43 B</td><td class="num">5.53 B</td><td class="num">6.56 B</td><td class="num">6.90 B</td><td class="num">7.39 B</td><td class="num">7.44 B</td><td class="num">10.83 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-3)"><th class="lead" scope="row">Latin America</th><td class="num">2.48 B</td><td class="num">3.07 B</td><td class="num">3.62 B</td><td class="num">3.70 B</td><td class="num">3.88 B</td><td class="num">4.40 B</td><td class="num">4.56 B</td><td class="num">4.75 B</td><td class="num">4.60 B</td><td class="num">4.00 B</td><td class="num">3.75 B</td><td class="num">3.96 B</td><td class="num">3.98 B</td><td class="num">4.12 B</td><td class="num">3.50 B</td><td class="num">4.14 B</td><td class="num">4.91 B</td><td class="num">5.83 B</td><td class="num">6.46 B</td><td class="num">6.33 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-4)"><th class="lead" scope="row">Global</th><td class="num">5.11 B</td><td class="num">7.57 B</td><td class="num">8.73 B</td><td class="num">8.19 B</td><td class="num">8.22 B</td><td class="num">8.50 B</td><td class="num">8.81 B</td><td class="num">7.60 B</td><td class="num">6.97 B</td><td class="num">6.68 B</td><td class="num">19.75 B</td><td class="num">10.52 B</td><td class="num">3.76 B</td><td class="num">9.99 B</td><td class="num">8.25 B</td><td class="num">10.00 B</td><td class="num">10.73 B</td><td class="num">10.92 B</td><td class="num">9.34 B</td><td class="num">5.73 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-5)"><th class="lead" scope="row">Asia Pacific</th><td class="num">—</td><td class="num">4.00 B</td><td class="num">4.36 B</td><td class="num">4.53 B</td><td class="num">4.94 B</td><td class="num">5.45 B</td><td class="num">5.56 B</td><td class="num">5.37 B</td><td class="num">5.26 B</td><td class="num">4.71 B</td><td class="num">4.79 B</td><td class="num">4.77 B</td><td class="num">4.81 B</td><td class="num">4.72 B</td><td class="num">4.21 B</td><td class="num">4.68 B</td><td class="num">4.71 B</td><td class="num">4.72 B</td><td class="num">5.08 B</td><td class="num">5.33 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-6)"><th class="lead" scope="row">North America</th><td class="num">7.01 B</td><td class="num">7.76 B</td><td class="num">8.21 B</td><td class="num">8.19 B</td><td class="num">11.14 B</td><td class="num">20.56 B</td><td class="num">21.66 B</td><td class="num">21.57 B</td><td class="num">21.46 B</td><td class="num">21.78 B</td><td class="num">6.44 B</td><td class="num">8.65 B</td><td class="num">161.00 M</td><td class="num">191.00 M</td><td class="num">192.00 M</td><td class="num">174.00 M</td><td class="num">254.00 M</td><td class="num">216.00 M</td><td class="num">278.00 M</td><td class="num">452.00 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-7)"><th class="lead" scope="row">Corporate</th><td class="num">93.00 M</td><td class="num">72.00 M</td><td class="num">107.00 M</td><td class="num">88.00 M</td><td class="num">92.00 M</td><td class="num">159.00 M</td><td class="num">127.00 M</td><td class="num">154.00 M</td><td class="num">136.00 M</td><td class="num">156.00 M</td><td class="num">127.00 M</td><td class="num">138.00 M</td><td class="num">105.00 M</td><td class="num">94.00 M</td><td class="num">46.00 M</td><td class="num">83.00 M</td><td class="num">94.00 M</td><td class="num">126.00 M</td><td class="num">97.00 M</td><td class="num">144.00 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-8)"><th class="lead" scope="row">Europe</th><td class="num">—</td><td class="num">—</td><td class="num">4.79 B</td><td class="num">4.31 B</td><td class="num">4.42 B</td><td class="num">4.78 B</td><td class="num">4.48 B</td><td class="num">4.64 B</td><td class="num">4.84 B</td><td class="num">4.54 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-9)"><th class="lead" scope="row">Eurasia &amp; Africa</th><td class="num">—</td><td class="num">—</td><td class="num">2.13 B</td><td class="num">1.98 B</td><td class="num">2.43 B</td><td class="num">2.69 B</td><td class="num">2.82 B</td><td class="num">2.76 B</td><td class="num">2.73 B</td><td class="num">2.42 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-10)"><th class="lead" scope="row">European Union</th><td class="num">3.50 B</td><td class="num">4.14 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-11)"><th class="lead" scope="row">Africa</th><td class="num">1.10 B</td><td class="num">1.27 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-12)"><th class="lead" scope="row">Eurasia</th><td class="num">—</td><td class="num">970.00 M</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-13)"><th class="lead" scope="row">North Asia, Eurasia and Middle East</th><td class="num">3.99 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-14)"><th class="lead" scope="row">East, South Asia and Pacific Rim</th><td class="num">795.00 M</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+</tbody></table></div>
+<div class="pc-fin-hscroll" aria-hidden="true"><i style="left: 518.56px; width: 1005.44px"></i></div>
+</section>
+      </div>
+    </div>
+    <p class="spec-note">TradingView's palette has 19 colours and wraps after the 19th: --viz-series-1 … 19 in tokens.css, the same in both themes, where 15 and 19 repeat 2 and 3 as TradingView's do; series 20 takes colour 1 again. Chip 14, "East, South Asia and Pacific Rim", is --viz-series-14, the colour TradingView draws for it. Axis 0–52 B by 13 B: KO's largest column total is 2012's 48.02 B, a year TradingView locks for logged-out readers, whose page reads 0–48 B by 12 B over 2021–2025 only (Deviations).</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>JPM By source — negative values are not values: not drawn, not in the axis or tooltip, the table prints —</h2>
+    <div class="pc-fin-frame fs-frame">
+      <div class="pc-fin-scroll">
+<section class="pc-fin-seg-block" aria-labelledby="sg-jpm-src">
+<h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-jpm-src">By source</h2>
+<div class="pc-fin-seg-chart">
+<div class="pc-fin-paged">
+<button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
+<div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="7.5" y2="7.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="40" y2="40"/>
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="72.5" y2="72.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="105" y2="105"/>
+  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="137.5" y2="137.5"/>
+  <clipPath id="sg-jpm-src-c2019"><rect x="38.31" y="60.35" width="116" height="80.65" rx="2"/></clipPath>
+  <g clip-path="url(#sg-jpm-src-c2019)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.31" y="101.18" width="116" height="35.82"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.31" y="91.87" width="116" height="9.31"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.31" y="91.08" width="116" height="0.79"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.31" y="66.19" width="116" height="24.89"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="38.31" y="60.35" width="116" height="5.84"/>
+  </g>
+  <clipPath id="sg-jpm-src-c2020"><rect x="230.92" y="56.83" width="116" height="84.17" rx="2"/></clipPath>
+  <g clip-path="url(#sg-jpm-src-c2020)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.92" y="104.18" width="116" height="32.82"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.92" y="94.92" width="116" height="9.26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.92" y="62.89" width="116" height="32.03"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="230.92" y="56.83" width="116" height="6.06"/>
+  </g>
+  <clipPath id="sg-jpm-src-c2021"><rect x="423.54" y="53.79" width="116" height="87.21" rx="2"/></clipPath>
+  <g clip-path="url(#sg-jpm-src-c2021)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423.54" y="104.95" width="116" height="32.05"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423.54" y="93.93" width="116" height="11.02"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423.54" y="60.29" width="116" height="33.64"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="423.54" y="53.79" width="116" height="6.5"/>
+  </g>
+  <clipPath id="sg-jpm-src-c2022"><rect x="616.15" y="51.52" width="116" height="89.48" rx="2"/></clipPath>
+  <g clip-path="url(#sg-jpm-src-c2022)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="616.15" y="101.74" width="116" height="35.26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="616.15" y="90.2" width="116" height="11.54"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="616.15" y="90.15" width="116" height="0.05"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="616.15" y="59.02" width="116" height="31.13"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="616.15" y="51.52" width="116" height="7.5"/>
+  </g>
+  <clipPath id="sg-jpm-src-c2023"><rect x="808.76" y="31.96" width="116" height="109.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-jpm-src-c2023)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="808.76" y="91.9" width="116" height="45.1"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="808.76" y="79.02" width="116" height="12.88"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="808.76" y="73.79" width="116" height="5.23"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="808.76" y="42.07" width="116" height="31.72"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="808.76" y="31.96" width="116" height="10.11"/>
+  </g>
+  <clipPath id="sg-jpm-src-c2024"><rect x="1001.38" y="20.11" width="116" height="120.89" rx="2"/></clipPath>
+  <g clip-path="url(#sg-jpm-src-c2024)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1001.38" y="91.93" width="116" height="45.07"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1001.38" y="45.45" width="116" height="46.48"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1001.38" y="31.42" width="116" height="14.03"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1001.38" y="20.11" width="116" height="11.31"/>
+  </g>
+  <clipPath id="sg-jpm-src-c2025"><rect x="1193.99" y="16.87" width="116" height="124.13" rx="2"/></clipPath>
+  <g clip-path="url(#sg-jpm-src-c2025)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1193.99" y="86.5" width="116" height="50.5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1193.99" y="37.09" width="116" height="49.41"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1193.99" y="21.44" width="116" height="15.65"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1193.99" y="16.87" width="116" height="4.57"/>
+  </g>
+  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">200.00 B</text>
+  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">150.00 B</text>
+  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">100.00 B</text>
+  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">50.00 B</text>
+  <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
+  <text x="96.31" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
+  <text x="288.92" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
+  <text x="481.54" y="153.5" text-anchor="middle" dominant-baseline="central">2021</text>
+  <text x="674.15" y="153.5" text-anchor="middle" dominant-baseline="central">2022</text>
+  <text x="866.76" y="153.5" text-anchor="middle" dominant-baseline="central">2023</text>
+  <text x="1059.38" y="153.5" text-anchor="middle" dominant-baseline="central">2024</text>
+  <text x="1251.99" y="153.5" text-anchor="middle" dominant-baseline="central">2025</text>
+</svg></div>
+<button class="pc-fin-pager is-disabled" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button>
+</div>
+<div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Commercial &amp; Investment Bank</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Consumer &amp; Community Banking</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>Asset &amp; Wealth Management</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-4)"></i>Corporate Segment</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-5)"></i>Corporate &amp; Investment Bank</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-6)"></i>Commercial Banking</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-7)"></i>Corporate/Private Equity</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-8)"></i>Reconciling Items</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-9)"></i>Retail Financial Services</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-10)"></i>Investment Bank</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-11)"></i>Card Services and Auto</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-12)"></i>Treasury and Security Services</span></div>
+</div>
+<div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+<table class="pc-fin-table is-open-end" aria-label="Revenue by source">
+<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2006</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2007</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2008</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2009</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2010</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2011</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2012</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2013</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2014</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2015</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2016</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
+<tbody>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">Commercial &amp; Investment Bank</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">70.11 B</td><td class="num">78.45 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Consumer &amp; Community Banking</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">49.95 B</td><td class="num">46.03 B</td><td class="num">44.37 B</td><td class="num">43.82 B</td><td class="num">44.91 B</td><td class="num">46.48 B</td><td class="num">52.08 B</td><td class="num">55.88 B</td><td class="num">51.27 B</td><td class="num">50.07 B</td><td class="num">55.02 B</td><td class="num">70.15 B</td><td class="num">71.51 B</td><td class="num">76.03 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-3)"><th class="lead" scope="row">Asset &amp; Wealth Management</th><td class="num">6.79 B</td><td class="num">8.63 B</td><td class="num">7.58 B</td><td class="num">7.96 B</td><td class="num">8.98 B</td><td class="num">9.54 B</td><td class="num">9.95 B</td><td class="num">11.32 B</td><td class="num">12.03 B</td><td class="num">12.12 B</td><td class="num">12.04 B</td><td class="num">12.92 B</td><td class="num">14.08 B</td><td class="num">14.32 B</td><td class="num">14.24 B</td><td class="num">16.96 B</td><td class="num">17.75 B</td><td class="num">19.83 B</td><td class="num">21.58 B</td><td class="num">24.07 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-4)"><th class="lead" scope="row">Corporate Segment</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">12.00 M</td><td class="num">267.00 M</td><td class="num">—</td><td class="num">1.14 B</td><td class="num">—</td><td class="num">1.21 B</td><td class="num">—</td><td class="num">—</td><td class="num">80.00 M</td><td class="num">8.04 B</td><td class="num">17.39 B</td><td class="num">7.03 B</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-5)"><th class="lead" scope="row">Corporate &amp; Investment Bank</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">34.33 B</td><td class="num">34.23 B</td><td class="num">34.63 B</td><td class="num">33.54 B</td><td class="num">35.22 B</td><td class="num">34.49 B</td><td class="num">36.45 B</td><td class="num">38.30 B</td><td class="num">49.28 B</td><td class="num">51.75 B</td><td class="num">47.90 B</td><td class="num">48.81 B</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-6)"><th class="lead" scope="row">Commercial Banking</th><td class="num">3.80 B</td><td class="num">4.10 B</td><td class="num">4.78 B</td><td class="num">5.72 B</td><td class="num">6.04 B</td><td class="num">6.42 B</td><td class="num">6.83 B</td><td class="num">6.97 B</td><td class="num">6.88 B</td><td class="num">6.88 B</td><td class="num">7.45 B</td><td class="num">8.61 B</td><td class="num">9.06 B</td><td class="num">8.98 B</td><td class="num">9.31 B</td><td class="num">10.01 B</td><td class="num">11.53 B</td><td class="num">15.55 B</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-7)"><th class="lead" scope="row">Corporate/Private Equity</th><td class="num">8.00 M</td><td class="num">4.25 B</td><td class="num">69.00 M</td><td class="num">6.63 B</td><td class="num">7.42 B</td><td class="num">4.14 B</td><td class="num">1.15 B</td><td class="num">1.25 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-8)"><th class="lead" scope="row">Reconciling Items</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">2.86 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-9)"><th class="lead" scope="row">Retail Financial Services</th><td class="num">14.82 B</td><td class="num">17.48 B</td><td class="num">23.52 B</td><td class="num">32.69 B</td><td class="num">31.76 B</td><td class="num">26.54 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-10)"><th class="lead" scope="row">Investment Bank</th><td class="num">18.28 B</td><td class="num">18.17 B</td><td class="num">12.21 B</td><td class="num">28.11 B</td><td class="num">26.22 B</td><td class="num">26.27 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-11)"><th class="lead" scope="row">Card Services and Auto</th><td class="num">14.74 B</td><td class="num">15.23 B</td><td class="num">16.47 B</td><td class="num">20.30 B</td><td class="num">17.16 B</td><td class="num">19.14 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-12)"><th class="lead" scope="row">Treasury and Security Services</th><td class="num">6.11 B</td><td class="num">6.95 B</td><td class="num">8.13 B</td><td class="num">7.34 B</td><td class="num">7.38 B</td><td class="num">7.70 B</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+</tbody></table></div>
+<div class="pc-fin-hscroll" aria-hidden="true"><i style="left: 518.56px; width: 1005.44px"></i></div>
+</section>
+      </div>
+    </div>
+    <p class="spec-note">TradingView sends Reconciling Items negative in 19 of 20 years (2025: −3.13 B) and Corporate Segment negative in 2021 (−3.48 B). A negative value is treated as no value: no segment, no share of the column total that sets the axis (0–200 B by 50 B over 2025's 185.58 B of positive segments), no tooltip row, and "—" in the table. A label keeps its row and chip while it has a value ≥ 0 in some year: Reconciling Items is series 8 because of 2012 (+2.86 B, left of the default scroll). A label with no value ≥ 0 in any year has no row, chip or colour.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>fewer than seven years — ACHR (2025 only): no pagers, the column stretches across the plot</h2>
+    <div class="pc-fin-frame fs-frame">
+      <div class="pc-fin-scroll">
+<section class="pc-fin-seg-block" aria-labelledby="sg-achr-src">
+<h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-achr-src">By source</h2>
+<div class="pc-fin-seg-chart">
+<div class="pc-fin-paged">
+<div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1486 162" width="1486" height="162" role="img" aria-label="By source revenue, stacked by segment, 2025">
+  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="7.5" y2="7.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="40" y2="40"/>
+  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="72.5" y2="72.5"/>
+  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="105" y2="105"/>
+  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="137.5" y2="137.5"/>
+  <clipPath id="sg-achr-src-c2025"><rect x="652.55" y="15.63" width="116" height="125.38" rx="2"/></clipPath>
+  <g clip-path="url(#sg-achr-src-c2025)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="652.55" y="15.63" width="116" height="121.37"/>
+  </g>
+  <text x="1486" y="7.5" text-anchor="end" dominant-baseline="central">320.00 K</text>
+  <text x="1486" y="40" text-anchor="end" dominant-baseline="central">240.00 K</text>
+  <text x="1486" y="72.5" text-anchor="end" dominant-baseline="central">160.00 K</text>
+  <text x="1486" y="105" text-anchor="end" dominant-baseline="central">80.00 K</text>
+  <text x="1486" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
+  <text x="710.55" y="153.5" text-anchor="middle" dominant-baseline="central">2025</text>
+</svg></div>
+</div>
+<div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Advanced Aviation Technologies and Aircraft</span></div>
+</div>
+<div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+<table class="pc-fin-table is-open-end" aria-label="Revenue by source"><colgroup><col style="width: 370px"/><col/><col style="width: 116px"/></colgroup>
+<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th aria-hidden="true"></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
+<tbody>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">Advanced Aviation Technologies and Aircraft</th><td aria-hidden="true"></td><td class="num">300.00 K</td></tr>
+</tbody></table></div>
+</section>
+      </div>
+    </div>
+    <p class="spec-note">Fewer than 7 columns: no pagers, the plot takes their 2 × 36 (SVG 1486), and the columns divide the plot evenly (pitch = plot / count): one column 1421.1 wide, its 116 bar centred at +652.55. Axis 0–320 K by 80 K over 300.00 K. The table's one year column is pinned to the right edge; the filler column after the labels takes the rest, so no thumb is drawn. Values are TradingView's (its page's seriesArray, 2026-10-12).</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>750px analysis area — AAOI By source: the bar takes pitch − 48</h2>
+    <div class="pc-fin-frame fs-frame is-750">
+<header class="pc-fin-header" style="padding: 15px 20px 7px">
+  <span class="pc-fin-logo">AO</span>
+  <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+  <span class="pc-fin-spacer"></span>
+  <button class="pc-fin-back is-compact" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+</header>
+<nav class="pc-fin-tabbar" aria-label="Financials sections" style="padding: 0 20px">
+  <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+  <span class="pc-fin-tabbar-divider"></span>
+  <div class="pc-fin-pills" role="tablist">
+    <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+    <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+    <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+    <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+    <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+    <button class="pc-fin-pill is-overflow is-active" type="button" aria-label="More sections">•••</button>
+  </div>
+  <span class="pc-fin-spacer"></span>
+  <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+</nav>
+      <div class="pc-fin-scroll" style="padding: 0 0 24px">
+<section class="pc-fin-seg-block" aria-labelledby="sg-aaoi-750">
+<h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-aaoi-750">By source</h2>
+<div class="pc-fin-seg-chart">
+<div class="pc-fin-paged">
+<button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
+<div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 638 162" width="638" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
+  <line class="pc-fin-grid" x1="0" x2="570.8" y1="7.5" y2="7.5"/>
+  <line class="pc-fin-grid" x1="0" x2="570.8" y1="40" y2="40"/>
+  <line class="pc-fin-grid" x1="0" x2="570.8" y1="72.5" y2="72.5"/>
+  <line class="pc-fin-grid" x1="0" x2="570.8" y1="105" y2="105"/>
+  <line class="pc-fin-grid" x1="0" x2="570.8" y1="137.5" y2="137.5"/>
+  <clipPath id="sg-aaoi-750-c2019"><rect x="24" y="85.81" width="33.54" height="55.19" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-750-c2019)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="24" y="127.39" width="33.54" height="9.61"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="24" y="88.51" width="33.54" height="38.88"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="24" y="86.23" width="33.54" height="2.28"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="24" y="86.17" width="33.54" height="0.06"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="24" y="85.81" width="33.54" height="0.36"/>
+  </g>
+  <clipPath id="sg-aaoi-750-c2020"><rect x="105.54" y="73.96" width="33.54" height="67.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-750-c2020)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="105.54" y="127.22" width="33.54" height="9.78"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="105.54" y="80.25" width="33.54" height="46.97"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="105.54" y="74.54" width="33.54" height="5.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="105.54" y="74.51" width="33.54" height="0.03"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="105.54" y="73.96" width="33.54" height="0.55"/>
+  </g>
+  <clipPath id="sg-aaoi-750-c2021"><rect x="187.09" y="80.2" width="33.54" height="60.8" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-750-c2021)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="187.09" y="111.97" width="33.54" height="25.03"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="187.09" y="85.57" width="33.54" height="26.4"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="187.09" y="81.17" width="33.54" height="4.4"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="187.09" y="80.91" width="33.54" height="0.26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="187.09" y="80.2" width="33.54" height="0.71"/>
+  </g>
+  <clipPath id="sg-aaoi-750-c2022"><rect x="268.63" y="77.15" width="33.54" height="63.85" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-750-c2022)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="268.63" y="105.5" width="33.54" height="31.5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="268.63" y="84.62" width="33.54" height="20.88"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="268.63" y="77.92" width="33.54" height="6.7"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="268.63" y="77.88" width="33.54" height="0.04"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="268.63" y="77.15" width="33.54" height="0.73"/>
+  </g>
+  <clipPath id="sg-aaoi-750-c2023"><rect x="350.17" y="78.55" width="33.54" height="62.45" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-750-c2023)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="350.17" y="121.27" width="33.54" height="15.73"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="350.17" y="83.02" width="33.54" height="38.25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="350.17" y="79.27" width="33.54" height="3.75"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="350.17" y="79.26" width="33.54" height="0.01"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="350.17" y="78.55" width="33.54" height="0.71"/>
+  </g>
+  <clipPath id="sg-aaoi-750-c2024"><rect x="431.71" y="69.96" width="33.54" height="71.04" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-750-c2024)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="431.71" y="113.74" width="33.54" height="23.26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="431.71" y="73.52" width="33.54" height="40.22"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="431.71" y="70.55" width="33.54" height="2.97"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="431.71" y="70.54" width="33.54" height="0.01"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="431.71" y="69.96" width="33.54" height="0.58"/>
+  </g>
+  <clipPath id="sg-aaoi-750-c2025"><rect x="513.26" y="14.08" width="33.54" height="126.92" rx="2"/></clipPath>
+  <g clip-path="url(#sg-aaoi-750-c2025)">
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="513.26" y="71.11" width="33.54" height="65.89"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="513.26" y="18.12" width="33.54" height="52.99"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="513.26" y="14.41" width="33.54" height="3.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="513.26" y="14.08" width="33.54" height="0.33"/>
+  </g>
+  <text x="638" y="7.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
+  <text x="638" y="40" text-anchor="end" dominant-baseline="central">360.00 M</text>
+  <text x="638" y="72.5" text-anchor="end" dominant-baseline="central">240.00 M</text>
+  <text x="638" y="105" text-anchor="end" dominant-baseline="central">120.00 M</text>
+  <text x="638" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
+  <text x="40.77" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
+  <text x="122.31" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
+  <text x="203.86" y="153.5" text-anchor="middle" dominant-baseline="central">2021</text>
+  <text x="285.4" y="153.5" text-anchor="middle" dominant-baseline="central">2022</text>
+  <text x="366.94" y="153.5" text-anchor="middle" dominant-baseline="central">2023</text>
+  <text x="448.49" y="153.5" text-anchor="middle" dominant-baseline="central">2024</text>
+  <text x="530.03" y="153.5" text-anchor="middle" dominant-baseline="central">2025</text>
+</svg></div>
+<button class="pc-fin-pager is-disabled" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button>
+</div>
+<div class="pc-fin-legend"><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Cable Television</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Data Center</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>Telecom</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-4)"></i>Fiber-to-the-Home and Other</span><span class="pc-fin-chip"><i class="pc-fin-dot" style="--s: var(--viz-series-5)"></i>Other</span></div>
+</div>
+<div class="pc-fin-table-wrap is-scrolled" data-scroll-end>
+<table class="pc-fin-table is-open-end" aria-label="Revenue by source">
+<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><span class="copy"><span>Metrics</span><span>Currency: USD</span></span></div></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2010</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2011</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2012</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2013</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2014</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2015</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2016</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2017</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2018</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2019</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2020</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2021</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2022</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2023</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2024</span></span></th><th class="num" scope="col"><span class="pc-fin-period is-static"><span class="name">2025</span></span></th></tr></thead>
+<tbody>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-1)"><th class="lead" scope="row">Cable Television</th><td class="num">32.96 M</td><td class="num">38.94 M</td><td class="num">49.84 M</td><td class="num">47.30 M</td><td class="num">47.39 M</td><td class="num">53.67 M</td><td class="num">43.57 M</td><td class="num">60.76 M</td><td class="num">51.70 M</td><td class="num">37.33 M</td><td class="num">37.94 M</td><td class="num">94.27 M</td><td class="num">118.17 M</td><td class="num">59.94 M</td><td class="num">87.71 M</td><td class="num">245.12 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-2)"><th class="lead" scope="row">Data Center</th><td class="num">—</td><td class="num">14.00 K</td><td class="num">5.29 M</td><td class="num">19.30 M</td><td class="num">64.45 M</td><td class="num">123.29 M</td><td class="num">201.31 M</td><td class="num">306.71 M</td><td class="num">200.24 M</td><td class="num">143.56 M</td><td class="num">173.44 M</td><td class="num">97.46 M</td><td class="num">77.09 M</td><td class="num">141.21 M</td><td class="num">148.53 M</td><td class="num">195.65 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-3)"><th class="lead" scope="row">Telecom</th><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">12.94 M</td><td class="num">12.90 M</td><td class="num">13.16 M</td><td class="num">8.43 M</td><td class="num">21.09 M</td><td class="num">16.25 M</td><td class="num">24.73 M</td><td class="num">13.83 M</td><td class="num">10.98 M</td><td class="num">13.73 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-4)"><th class="lead" scope="row">Fiber-to-the-Home and Other</th><td class="num">1.97 M</td><td class="num">3.31 M</td><td class="num">3.69 M</td><td class="num">4.40 M</td><td class="num">13.59 M</td><td class="num">2.46 M</td><td class="num">1.57 M</td><td class="num">490.00 K</td><td class="num">818.00 K</td><td class="num">190.00 K</td><td class="num">110.00 K</td><td class="num">957.00 K</td><td class="num">129.00 K</td><td class="num">56.00 K</td><td class="num">3.00 K</td><td class="num">1.21 M</td></tr>
+<tr class="pc-fin-row is-charted" style="--s: var(--viz-series-5)"><th class="lead" scope="row">Other</th><td class="num">5.56 M</td><td class="num">5.57 M</td><td class="num">4.60 M</td><td class="num">7.30 M</td><td class="num">5.02 M</td><td class="num">10.48 M</td><td class="num">1.33 M</td><td class="num">1.47 M</td><td class="num">1.55 M</td><td class="num">1.36 M</td><td class="num">2.04 M</td><td class="num">2.63 M</td><td class="num">2.70 M</td><td class="num">2.60 M</td><td class="num">2.14 M</td><td class="num">—</td></tr>
+</tbody></table></div>
+<div class="pc-fin-hscroll" aria-hidden="true"><i style="left: 457.5px; width: 290.5px"></i></div>
+</section>
+      </div>
+    </div>
+    <p class="spec-note">A 750px analysis area is a 1100px window (the widget bar takes 350), which is above TradingView's 979px step, so the gap stays 48: SVG 638 (750 less the block's 2 × 20 and the pagers' 2 × 36; the scroller pads 0 at ≤1150), plot 570.8 (7 × 81.54), bars 33.54 wide at +24. The gap follows the window width as TradingView's media queries do: 48 above 979px, 32 at ≤979, 24 at ≤767, 16 at ≤479, with a 3px floor on the bar. Segments sits in the ••• pill, committed while it holds the open tab. The frozen label column stays 370 and the table opens at the newest columns.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section is-frozen">
+    <h2>loading — both blocks (one quote document feeds both)</h2>
     <div class="pc-fin-frame fs-frame">
 <header class="pc-fin-header">
   <span class="pc-fin-logo">AO</span>
@@ -547,22 +929,153 @@
   <span class="pc-fin-spacer"></span>
   <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
 </nav>
-      <div class="pc-fin-scroll">
-        <section class="pc-fin-seg-block">
-          <p class="pc-fin-unavailable pc-fin-seg-title" style="margin: 0">Segment data isn't reported for this company.</p>
-        </section>
-      </div>
-    </div>
-    <p class="spec-note">Whole tab: one plain muted line where the first block would start. Not dashed and no skeleton: nothing will fill it in.</p>
-    <div class="pc-fin-frame fs-frame" style="margin-top: 16px">
       <div class="pc-fin-scroll" style="padding-bottom: 24px">
-        <section class="pc-fin-seg-block">
-          <h2 class="pc-fin-h3 pc-fin-seg-title">By country</h2>
-          <p class="pc-fin-unavailable pc-fin-seg-title" style="margin: 5px 0 0">Revenue by country isn't reported for this company.</p>
+        <div class="pc-fin-seg-skeleton" aria-busy="true"><span class="pc-sr-only">Loading segments</span>
+<section class="pc-fin-seg-block">
+<h2 class="pc-fin-h3 pc-fin-seg-title">By source</h2>
+<div class="pc-fin-seg-chart">
+<svg class="pc-fin-chart is-large is-loading" height="162" aria-hidden="true"><g><line class="pc-fin-grid" x1="0" x2="100%" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="40" y2="40"/><line class="pc-fin-grid" x1="0" x2="100%" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="105" y2="105"/><line class="pc-fin-grid" x1="0" x2="100%" y1="137.5" y2="137.5"/></g></svg>
+<div class="pc-fin-seg-skeleton-legend" aria-hidden="true"><span class="pc-skeleton" style="height: 12px; width: 96px"></span><span class="pc-skeleton" style="height: 12px; width: 72px"></span><span class="pc-skeleton" style="height: 12px; width: 64px"></span><span class="pc-skeleton" style="height: 12px; width: 150px"></span><span class="pc-skeleton" style="height: 12px; width: 48px"></span></div>
+</div>
+<div class="pc-fin-table-wrap is-scrolled" data-scroll-end aria-hidden="true">
+<table class="pc-fin-table is-open-end">
+<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span class="pc-skeleton"></span></div></div></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th></tr></thead>
+<tbody>
+<tr class="pc-fin-row"><th class="lead" scope="row"><span class="pc-skeleton" style="width: 120px"></span></th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+<tr class="pc-fin-row"><th class="lead" scope="row"><span class="pc-skeleton" style="width: 96px"></span></th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+<tr class="pc-fin-row"><th class="lead" scope="row"><span class="pc-skeleton" style="width: 72px"></span></th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+</tbody></table></div>
+<div class="pc-fin-hscroll" aria-hidden="true"><i style="left: 17.79px; width: 1506.21px"></i></div>
+</section>
+<section class="pc-fin-seg-block">
+<h2 class="pc-fin-h3 pc-fin-seg-title">By country</h2>
+<div class="pc-fin-seg-chart">
+<svg class="pc-fin-chart is-large is-loading" height="162" aria-hidden="true"><g><line class="pc-fin-grid" x1="0" x2="100%" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="40" y2="40"/><line class="pc-fin-grid" x1="0" x2="100%" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="105" y2="105"/><line class="pc-fin-grid" x1="0" x2="100%" y1="137.5" y2="137.5"/></g></svg>
+<div class="pc-fin-seg-skeleton-legend" aria-hidden="true"><span class="pc-skeleton" style="height: 12px; width: 96px"></span><span class="pc-skeleton" style="height: 12px; width: 72px"></span><span class="pc-skeleton" style="height: 12px; width: 64px"></span><span class="pc-skeleton" style="height: 12px; width: 150px"></span><span class="pc-skeleton" style="height: 12px; width: 48px"></span></div>
+</div>
+<div class="pc-fin-table-wrap is-scrolled" data-scroll-end aria-hidden="true">
+<table class="pc-fin-table is-open-end">
+<thead><tr><th class="lead" scope="col"><div class="pc-fin-metrics-head"><div class="copy"><span>Metrics</span><span class="pc-skeleton"></span></div></div></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th><th class="num" scope="col"><span class="pc-skeleton"></span></th></tr></thead>
+<tbody>
+<tr class="pc-fin-row"><th class="lead" scope="row"><span class="pc-skeleton" style="width: 120px"></span></th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+<tr class="pc-fin-row"><th class="lead" scope="row"><span class="pc-skeleton" style="width: 96px"></span></th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+<tr class="pc-fin-row"><th class="lead" scope="row"><span class="pc-skeleton" style="width: 72px"></span></th><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td></tr>
+</tbody></table></div>
+<div class="pc-fin-hscroll" aria-hidden="true"><i style="left: 17.79px; width: 1506.21px"></i></div>
+</section>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">The Earnings grammar: the titles are real; each chart is five full-width grid rules (x40–1526) with no pagers, axes or marks; only data-dependent parts are skeleton: five legend chips (96 / 72 / 64 / 150 / 48 × 12, centred, 16 apart, in the legend's 24px row), the Currency line (96 × 12), 12 period heads (40 × 12) and three row labels (120 / 96 / 72 × 12) with no accents, since the series are not known yet. Skeleton tones are --fin-fill / --fin-fill-hover through the frame. The region is aria-busy with a "Loading segments" status for screen readers.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>unavailable — the whole tab, one breakdown, TradingView unavailable, not stored yet</h2>
+    <div class="fs-states">
+      <div class="fs-state"><span class="tone">no segment data in the quote document (both breakdowns none or absent)</span>
+    <div class="pc-fin-frame fs-frame">
+<header class="pc-fin-header">
+  <span class="pc-fin-logo">AO</span>
+  <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+  <span class="pc-fin-spacer"></span>
+  <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+</header>
+<nav class="pc-fin-tabbar" aria-label="Financials sections">
+  <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+  <span class="pc-fin-tabbar-divider"></span>
+  <div class="pc-fin-pills" role="tablist">
+    <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+    <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+    <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+    <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+    <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+    <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Segments</button>
+  </div>
+  <span class="pc-fin-spacer"></span>
+  <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+</nav>
+      <div class="pc-fin-scroll" style="padding-bottom: 24px">
+        <p class="pc-fin-unavailable pc-fin-tab-line">Segment revenue isn't in this company's TradingView figures.</p>
+      </div>
+    </div>
+      </div>
+      <div class="fs-state"><span class="tone">one breakdown missing · By source (the By country block renders as usual)</span>
+    <div class="pc-fin-frame fs-frame">
+      <div class="pc-fin-scroll" style="padding-bottom: 24px">
+        <section class="pc-fin-seg-block" aria-labelledby="sg-missing-src">
+          <h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-missing-src">By source</h2>
+          <p class="pc-fin-unavailable">Revenue by source isn't in this company's TradingView figures.</p>
         </section>
       </div>
     </div>
-    <p class="spec-note">One breakdown missing (the other block renders as usual): the block keeps its title and gets the muted line 5px under it, where the chart row would start.</p>
+      </div>
+      <div class="fs-state"><span class="tone">one breakdown missing · By country (the By source block renders as usual)</span>
+    <div class="pc-fin-frame fs-frame">
+      <div class="pc-fin-scroll" style="padding-bottom: 24px">
+        <section class="pc-fin-seg-block" aria-labelledby="sg-missing-cty">
+          <h2 class="pc-fin-h3 pc-fin-seg-title" id="sg-missing-cty">By country</h2>
+          <p class="pc-fin-unavailable">Revenue by country isn't in this company's TradingView figures.</p>
+        </section>
+      </div>
+    </div>
+      </div>
+      <div class="fs-state"><span class="tone">quote document unavailable or failed</span>
+    <div class="pc-fin-frame fs-frame">
+<header class="pc-fin-header">
+  <span class="pc-fin-logo">AO</span>
+  <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+  <span class="pc-fin-spacer"></span>
+  <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+</header>
+<nav class="pc-fin-tabbar" aria-label="Financials sections">
+  <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+  <span class="pc-fin-tabbar-divider"></span>
+  <div class="pc-fin-pills" role="tablist">
+    <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+    <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+    <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+    <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+    <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+    <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Segments</button>
+  </div>
+  <span class="pc-fin-spacer"></span>
+  <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+</nav>
+      <div class="pc-fin-scroll" style="padding-bottom: 24px">
+        <p class="pc-fin-unavailable pc-fin-tab-line">TradingView data isn't available for this company right now.</p>
+      </div>
+    </div>
+      </div>
+      <div class="fs-state"><span class="tone">stored document older than revision 2, after polling stops</span>
+    <div class="pc-fin-frame fs-frame">
+<header class="pc-fin-header">
+  <span class="pc-fin-logo">AO</span>
+  <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+  <span class="pc-fin-spacer"></span>
+  <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+</header>
+<nav class="pc-fin-tabbar" aria-label="Financials sections">
+  <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+  <span class="pc-fin-tabbar-divider"></span>
+  <div class="pc-fin-pills" role="tablist">
+    <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+    <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+    <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+    <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+    <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+    <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Segments</button>
+  </div>
+  <span class="pc-fin-spacer"></span>
+  <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+</nav>
+      <div class="pc-fin-scroll" style="padding-bottom: 24px">
+        <p class="pc-fin-unavailable pc-fin-tab-line">Segment revenue isn't available for this company yet.</p>
+      </div>
+    </div>
+      </div>
+    </div>
+    <p class="spec-note">Tab lines take .pc-fin-tab-line: one muted 14/18 line 24 under the tab bar at x40, no frame and no skeleton, because nothing fills it in during the visit. A missing breakdown keeps its title and puts its line 5 under it, where the chart row would start; the other block renders. TradingView shows the titles over blank five-rule bands with no copy; DESIGN.md lists this as a deviation.</p>
   </section>
 
   <script src="../preview.js"></script>

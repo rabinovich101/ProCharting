@@ -138,6 +138,39 @@ export const readPrePhase4FinancialsFixture = (name: string): FixtureBody => {
   return oldBody;
 };
 
+/**
+ * A committed answer whose quote document is as a Phase 4 worker stored it: no `profile` or
+ * `segments` block and `contentRevision: 1` (`aaoi-quote-revision-1-ready.json` is AAOI's). Spread
+ * `refreshing: true` over it for the answer the worker is refetching at revision 2.
+ */
+export const readQuoteRevisionOneFixture = (name: string): FixtureBody => {
+  const body = readFixtureBody(name);
+  const quote: Record<string, unknown> = {
+    ...(body.quote as Record<string, unknown>),
+    contentRevision: 1,
+  };
+  delete quote.profile;
+  delete quote.segments;
+  return { ...body, quote };
+};
+
+/**
+ * A committed answer whose quote document lacks one segment breakdown, or both: the field was not
+ * sent, so the breakdown reads `absent` with no periods or series (as SPY's do).
+ */
+export const readQuoteWithoutSegmentsFixture = (
+  name: string,
+  breakdown: 'bySource' | 'byCountry' | 'both',
+): FixtureBody => {
+  const body = readFixtureBody(name);
+  const quote = body.quote as Record<string, unknown> & { segments: Record<string, unknown> };
+  const absent = { status: 'absent', periods: [], series: [] };
+  const segments = { ...quote.segments };
+  if (breakdown !== 'byCountry') segments.bySource = absent;
+  if (breakdown !== 'bySource') segments.byCountry = absent;
+  return { ...body, quote: { ...quote, segments } };
+};
+
 const fulfilJson = (route: Route, body: unknown, headers?: Record<string, string>, status = 200) =>
   route.fulfill({ body: JSON.stringify(body), contentType: 'application/json', headers, status });
 

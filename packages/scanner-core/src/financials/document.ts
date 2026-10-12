@@ -35,9 +35,10 @@ export type FinancialsSource =
 
 /**
  * Additive content level of a quote document, read as `readContentRevision`. Absent means 1. A
- * ready document below it is due: the worker refetches it at its next pass.
+ * ready document below it is due: the worker refetches it at its next pass. 2 added the `profile`
+ * and `segments` blocks (Phase 5).
  */
-export const TRADINGVIEW_QUOTE_CONTENT_REVISION = 1;
+export const TRADINGVIEW_QUOTE_CONTENT_REVISION = 2;
 
 // ---------------------------------------------------------------------------------------------
 // SEC statements (keyed by CIK: GOOG and GOOGL share one company and one document)
@@ -260,6 +261,66 @@ export interface TradingViewQuoteDocument {
   };
   /** Oldest → newest, declared future rows included. `[]` when `groups.dividends` is not `ok`. */
   dividends: TradingViewPayout[];
+  /**
+   * Absent below content revision 2. Never in `groups`, so I7, the canary and the null-document
+   * rule never read it.
+   */
+  profile?: TradingViewQuoteProfile;
+  /** Absent below content revision 2. Values are in `currency`. */
+  segments?: TradingViewQuoteSegments;
+}
+
+/** Key facts Founded, CEO, Website and About. Absent below content revision 2. */
+export interface TradingViewQuoteProfile {
+  /**
+   * Judged on `business_description` alone: `ok` non-blank text; `none` sent but not that;
+   * `absent` not sent or null. A missing CEO, year or website never changes it.
+   */
+  status: QuoteGroupStatus;
+  /** `ceo` trimmed, as spelled ("Jen Hsun Huang"); `null` when not sent or blank. */
+  ceo: string | null;
+  /** `founded`: an integer 1–9999, else `null`. */
+  founded: number | null;
+  /**
+   * `web_site_url` through `new URL()`: `.href` when http(s) with no username or password, else
+   * `null`. The app derives the display host.
+   */
+  website: string | null;
+  /** `business_description` trimmed when `status` is `ok`, else `null`. */
+  about: string | null;
+}
+
+export interface TradingViewSegmentSeries {
+  label: string;
+  /** Aligned to `periods`; `null` where TradingView does not list the label that year. As published. */
+  values: (number | null)[];
+}
+
+/** `revenue_seg_by_business_h` (`bySource`) or `revenue_seg_by_region_h` (`byCountry`). */
+export interface TradingViewSegmentBreakdown {
+  /**
+   * `ok`: at least one finite value. `none`: sent, but not an array or with no finite value.
+   * `absent`: not sent or null (SPY). `ok` says nothing about recency (MFG By source has values
+   * only for 2006–2013).
+   */
+  status: QuoteGroupStatus;
+  /**
+   * TradingView's fiscal-year labels as text (NVDA's year ending in January 2026 is "2025"),
+   * oldest → newest. Every year listed, empty years included. Not contiguous (IDCBF has no 2023):
+   * join by label.
+   */
+  periods: string[];
+  /**
+   * TradingView's series order: scanning the years newest first, and each year's entries in the
+   * order sent, a label enters at its first value `>= 0`. Labels that are never `>= 0` follow, in
+   * the order first seen. Never sorted by value.
+   */
+  series: TradingViewSegmentSeries[];
+}
+
+export interface TradingViewQuoteSegments {
+  bySource: TradingViewSegmentBreakdown;
+  byCountry: TradingViewSegmentBreakdown;
 }
 
 // ---------------------------------------------------------------------------------------------
