@@ -135,7 +135,7 @@ The support helpers:
 | `readPendingFinancialsFixture(name, section)` | Takes `'tradingview' \| 'prices' \| 'quote' \| 'yahooDividends'`. For `quote` and `yahooDividends` it also sets `refreshing: true`, as the scanner only reports those pending while the symbol refreshes |
 
 - **Run.** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
-  (17 tests), then the next specs one at a time (the e2e server port is fixed):
+  (18 tests), then the next specs one at a time (the e2e server port is fixed):
   `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (17),
   `financials-earnings.spec.ts` (7) and `financials-dividends.spec.ts` (7).
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
@@ -162,6 +162,10 @@ The support helpers:
   body `scrollLeft` match.
 - **States:** a 202 followed by ready shows "Preparing financial data for AAOI" and then the
   table. A 503 shows an alert with Retry.
+- **Narrow tab bar:** at 801×1038 (450px of analysis area) only Overview and Statements show, and
+  the `More sections` pill starts 8px after Statements. At 1101×1038 (750px) Statistics, Dividends
+  and Earnings are back, with the pill 8px after Earnings. Go to 450 first: a pill the menu took
+  must come back at 750.
 - **Earnings** (`financials-earnings.spec.ts`, AAOI):
   - Select the `Earnings` tab. Both blocks open on Annual.
   - The key facts read "≈ Nov 5, 2026" (the "≈" `aria-hidden`).
