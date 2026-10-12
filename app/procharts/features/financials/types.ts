@@ -51,7 +51,7 @@ export const FINANCIALS_TABS: readonly FinancialsTabDefinition[] = [
   { id: 'statistics', label: 'Statistics', built: true },
   { id: 'dividends', label: 'Dividends', built: true },
   { id: 'earnings', label: 'Earnings', built: true },
-  { id: 'segments', label: 'Segments', built: false },
+  { id: 'segments', label: 'Segments', built: true },
 ];
 
 export const DEFAULT_FINANCIALS_TAB: FinancialsTabId = 'overview';
@@ -510,7 +510,10 @@ export interface KeyFact {
   linkTab: FinancialsTabId | null;
 }
 
-/** Founded, CEO, Website and About render as the drawn "Not available yet" slots (no model). */
+/**
+ * TradingView's scan facts. Founded, CEO, Website and About are the quote document's
+ * (`OverviewModel.profile`), so a pending quote never holds the rest of Key facts.
+ */
 export interface KeyFactsModel {
   facts: KeyFact[];
   price: PriceBasis | null;
@@ -671,12 +674,17 @@ export type DividendsSectionModel =
 
 export interface OverviewModel {
   keyFacts: OverviewCard<KeyFactsModel>;
+  /** Key facts Founded, CEO, Website and About: the quote document's own state. */
+  profile: OverviewCard<CompanyProfileModel>;
   ownership: OverviewCard<OwnershipModel>;
   capitalStructure: OverviewCard<CapitalStructureModel>;
   valuationSummary: OverviewCard<ValuationSummaryModel>;
   valuationRatios: OverviewCard<PeriodModels<CardChartModel>>;
   performance: OverviewCard<PeriodModels<CardChartModel>>;
   revenueConversion: OverviewCard<PeriodModels<RevenueConversionModel>>;
+  /** Segment revenue "By source/business" and "By country": the newest period's donut each. */
+  segmentsBySource: OverviewCard<SegmentRevenueCardModel>;
+  segmentsByCountry: OverviewCard<SegmentRevenueCardModel>;
   /**
    * Annual is `null` unless the quote document is ready with a reported year in the TradingView
    * document's currency.

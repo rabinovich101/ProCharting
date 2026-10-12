@@ -1,17 +1,60 @@
-import { OverviewSectionHead } from '@/features/financials/components/overview/overview-card';
+'use client';
+
+import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
+import { DonutChart } from '@/features/financials/components/charts/donut-chart';
+import { CardMeta } from '@/features/financials/components/overview/earnings-cards';
+import {
+  OverviewCardFrame,
+  readCardMessage,
+} from '@/features/financials/components/overview/overview-card';
+import type { OverviewCard, SegmentRevenueCardModel } from '@/features/financials/types';
+
+interface SegmentRevenueCardProps {
+  title: string;
+  card: OverviewCard<SegmentRevenueCardModel>;
+}
 
 /**
- * Segment revenue (10-K segment data) arrives in Phase 5: one line for the section, since both
- * cards share one source, and no chevron, since the Segments tab is not built either.
+ * One Segment revenue card (financials-overview.html): "Period: <year>" in the head, the newest
+ * period's 160 donut (exact shares, no track, no centre text) and its chips under it. A card
+ * without data keeps its head without the meta and shows its line.
  */
-export function SegmentRevenueSection() {
+function SegmentRevenueCard({ title, card }: SegmentRevenueCardProps) {
+  const model = card.status === 'ready' ? card.model : null;
   return (
-    <section className="fin-section">
-      <OverviewSectionHead
-        title="Segment revenue"
-        sub="Revenue streams and regions a business earns money from"
-      />
-      <p className="fin-unavailable">Segment revenue is not available yet.</p>
-    </section>
+    <OverviewCardFrame
+      title={title}
+      unavailableMessage={readCardMessage(card)}
+      meta={model ? <CardMeta text={`Period: ${model.periodLabel}`} /> : null}
+    >
+      {model ? (
+        <div className="fin-donut-stack">
+          <DonutChart
+            title={model.ariaLabel}
+            layout="segments"
+            size={160}
+            arcs={model.arcs}
+            hasTrack={false}
+            minArcShare={0}
+          />
+          <ChartLegend items={model.legend} />
+        </div>
+      ) : null}
+    </OverviewCardFrame>
+  );
+}
+
+interface SegmentRevenueSectionProps {
+  bySource: OverviewCard<SegmentRevenueCardModel>;
+  byCountry: OverviewCard<SegmentRevenueCardModel>;
+}
+
+/** The Segment revenue section's two cards: By source/business, then By country. */
+export function SegmentRevenueSection({ bySource, byCountry }: SegmentRevenueSectionProps) {
+  return (
+    <div className="fin-cards">
+      <SegmentRevenueCard title="By source/business" card={bySource} />
+      <SegmentRevenueCard title="By country" card={byCountry} />
+    </div>
   );
 }

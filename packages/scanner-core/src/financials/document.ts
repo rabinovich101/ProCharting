@@ -288,6 +288,13 @@ export interface TradingViewQuoteProfile {
   website: string | null;
   /** `business_description` trimmed when `status` is `ok`, else `null`. */
   about: string | null;
+  /**
+   * The text `about` holds. `symbol-description`: TradingView's symbol description endpoint, the
+   * text its chart's About shows (the worker's quote step fetches it; `status` is then `ok`).
+   * `quote`: `business_description`, kept when that call failed or had no text. Absent when
+   * `about` is `null`. Readers ignore it.
+   */
+  aboutSource?: 'symbol-description' | 'quote';
 }
 
 export interface TradingViewSegmentSeries {

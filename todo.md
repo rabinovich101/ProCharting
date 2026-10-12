@@ -5024,13 +5024,19 @@ Research (seven read-only agents; probe captures in the session scratchpad):
 - [x] Understand workflow: scanner, app, design spec, tests and infra; SEC, TradingView and
   profile probes.
 - [x] Source decisions (user, above).
-- [ ] Design workflow: TradingView's Segments tab and Overview measured, data contract (two
+- [x] Design workflow: TradingView's Segments tab and Overview measured, data contract (two
   proposals, synthesis), UI plan.
-- [ ] Wave 0: contracts (quote fields, document types, normalizer, revision 2, app reader, wire),
-  captures and fixtures.
-- [ ] Design first: gallery specimens regenerated from quote data, DESIGN.md promoted.
-- [ ] Wave 1: scanner and shared code; Wave 2: UI (Segments tab, Segment revenue cards, Key facts,
-  About); e2e.
+- [x] Wave 1 (`67f27660`): contracts (quote fields, document types, normalizer, revision 2, app
+  readers, shared segment rules), one-socket capture with length-preserving description
+  stand-ins, fixtures; scanner 855/855, `test:financials-view` 384, `test:financials-route` 35.
+- [x] Design first: gallery specimens regenerated from quote data with the app's geometry
+  functions, DESIGN.md promoted, `viz-series-14…19`.
+- [x] In-chart About check: TradingView's chart shows `/api/v1/symbol-ast-description/`, not the
+  websocket field (KO 793 vs 349 characters). The user chose that REST text, with the websocket
+  field as fallback.
+- [x] Gate: gallery specimen cells against the normalizer: 908 cells, 0 mismatches.
+- [ ] Wave 2: Segments tab and stacked chart; Overview profile, About and Segment revenue; the
+  scanner's About REST text; e2e.
 - [ ] Adversarial review workflow (read-only reviewers, skeptic verification), fixes.
 - [ ] Parity: Playwright and Selenium against the gallery, both themes.
 - [ ] Docs: `financials.md`, `ARCHITECTURE.md`, the verify-procharting feature map.

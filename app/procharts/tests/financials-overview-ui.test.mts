@@ -133,27 +133,27 @@ test('Earnings cards open on Quarterly; Annual is live only with the quote docum
   assert.equal(readEarningsCards(polling).buttons[0], 'Annual disabled');
 });
 
-test("key facts: the Phase 5 slots sit at TradingView's places in the grid", () => {
+test("key facts: the profile slots sit at TradingView's places in the grid", () => {
   const aaoi = buildModel(loadReadyFixture('aaoi'));
   assert.equal(aaoi.keyFacts.status, 'ready');
   if (aaoi.keyFacts.status !== 'ready') return;
   const labels = listKeyFactSlots(aaoi.keyFacts.model.facts).map((slot) =>
-    slot.kind === 'fact' ? slot.fact.label : `${slot.label} (not yet)`,
+    slot.kind === 'fact' ? slot.fact.label : `${slot.label} (profile)`,
   );
   assert.deepEqual(labels, [
     'Market capitalization',
     'Dividend yield (indicated)',
     'Price to earnings Ratio (TTM)',
     'Basic EPS (TTM)',
-    'Founded (not yet)',
+    'Founded (profile)',
     'Employees (FY)',
-    'CEO (not yet)',
-    'Website (not yet)',
+    'CEO (profile)',
+    'Website (profile)',
   ]);
   const fewer: KeyFact[] = aaoi.keyFacts.model.facts.slice(0, 2);
   assert.deepEqual(
-    listKeyFactSlots(fewer).map((slot) => slot.kind),
-    ['fact', 'fact', 'not-yet', 'not-yet', 'not-yet'],
+    listKeyFactSlots(fewer).map((slot) => (slot.kind === 'fact' ? slot.kind : slot.id)),
+    ['fact', 'fact', 'founded', 'ceo', 'website'],
   );
 });
 

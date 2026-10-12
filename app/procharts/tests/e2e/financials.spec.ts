@@ -155,9 +155,12 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Total assets')).toBeVisible();
     await expect(columnHeaders.filter({ hasText: 'TTM' })).toHaveCount(0);
 
-    // A tab that is not built yet says so. At this width Segments is still a pill.
+    // At this width Segments is still a pill; it opens the segment revenue blocks.
     await sectionTabs(page).filter({ hasText: 'Segments' }).click();
-    await expect(financialsView(page)).toContainText('Segments is not available yet.');
+    await expect(financialsView(page).getByRole('heading', { level: 2 })).toHaveText([
+      'By source',
+      'By country',
+    ]);
   });
 
   test('the statements scroll inside the view under a pinned header row', async ({ page }) => {
@@ -474,7 +477,11 @@ test.describe('signed in', () => {
     await financialsView(page).getByRole('button', { name: 'More sections' }).click();
     const menu = page.getByRole('menu', { name: 'More sections' });
     await menu.getByRole('menuitem', { name: 'Segments' }).click();
-    await expect(financialsView(page)).toContainText('Segments is not available yet.');
+    await expect(
+      financialsView(page).getByRole('img', {
+        name: 'By source revenue, stacked by segment, 2019 to 2025',
+      }),
+    ).toBeVisible();
     // The selected pill is hidden, so the first visible pill keeps the tablist's tab stop.
     await expect(sectionTabs(page).filter({ hasText: 'Overview' })).toHaveAttribute('tabindex', '0');
     await financialsView(page).getByRole('button', { name: 'More sections' }).click();

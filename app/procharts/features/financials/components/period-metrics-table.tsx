@@ -171,14 +171,23 @@ function PeriodMetricsTableComponent({ table, resetKey }: PeriodMetricsTableProp
 export const PeriodMetricsTable = memo(PeriodMetricsTableComponent);
 
 /**
+ * A loading row: its real label and accent, or, when the rows are not known yet (Segments), a
+ * label skeleton `labelWidth` px wide with no accent.
+ */
+type SkeletonRowLabel =
+  | PeriodMetricsTableSkeletonProps['rowLabels'][number]
+  | { label: null; labelWidth: number; colorVar: null };
+
+interface MetricsTableSkeletonProps extends Omit<PeriodMetricsTableSkeletonProps, 'rowLabels'> {
+  rowLabels: readonly SkeletonRowLabel[];
+}
+
+/**
  * The loading frame (financials-earnings-dividends.html, loading): the real row labels and
  * accents, a skeleton Currency line and period heads, empty cells. Hidden from assistive tech:
  * the tab or block around it announces the loading.
  */
-export function PeriodMetricsTableSkeleton({
-  rowLabels,
-  columnCount,
-}: PeriodMetricsTableSkeletonProps) {
+export function PeriodMetricsTableSkeleton({ rowLabels, columnCount }: MetricsTableSkeletonProps) {
   const columns = Array.from({ length: columnCount }, (_, index) => ({ id: `period-${index}` }));
   return (
     <MetricsTableFrame
@@ -194,7 +203,7 @@ export function PeriodMetricsTableSkeleton({
     >
       {rowLabels.map((row, index) => (
         <tr
-          key={row.label}
+          key={row.label ?? index}
           className={cn(
             'fin-row',
             row.colorVar !== null && 'is-charted',
@@ -203,7 +212,7 @@ export function PeriodMetricsTableSkeleton({
           style={readRowStyle(row.colorVar)}
         >
           <th className="lead" scope="row">
-            {row.label}
+            {row.label === null ? <Skeleton width={row.labelWidth} height={12} /> : row.label}
           </th>
           <td className="fin-fill" />
           {columns.map((column) => (

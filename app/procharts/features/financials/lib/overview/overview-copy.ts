@@ -56,10 +56,31 @@ export const buildSplitWindowCopy = (
 export const FINANCIAL_HEALTH_NOT_REPORTED_COPY =
   "This company's balance sheet has no current/non-current split, and its debt and free cash flow can't be derived from its SEC statements.";
 
+/**
+ * Segment revenue, shared with the Segments tab: the whole section (both breakdowns without
+ * data), one card each, and a stored quote document older than revision 2 after polling stops.
+ * The quote document unavailable is {@link TRADINGVIEW_UNAVAILABLE_COPY}.
+ */
+export const SEGMENT_REVENUE_COPY = {
+  notReported: "Segment revenue isn't in this company's TradingView figures.",
+  bySourceNotReported: "Revenue by source isn't in this company's TradingView figures.",
+  byCountryNotReported: "Revenue by country isn't in this company's TradingView figures.",
+  notStoredYet: "Segment revenue isn't available for this company yet.",
+} as const;
+
+/** Key facts Founded, CEO, Website and About, in each slot and under About. */
+export const PROFILE_UNAVAILABLE_COPY = {
+  /** A stored quote document older than revision 2 after polling stops. */
+  notStoredYet: 'Not available yet',
+  /** The quote document unavailable, failed or malformed. */
+  sourceUnavailable: 'Not available right now',
+} as const;
+
 export type OverviewSectionId =
   | 'key-facts'
   | 'valuation'
   | 'growth-and-profitability'
+  | 'segment-revenue'
   | 'earnings'
   | 'dividends'
   | 'financial-health';
@@ -72,7 +93,7 @@ export const buildUnavailableCard = <Model>(
 /**
  * The one line a section shows in place of its cards, or `null` when any card renders, loads, or
  * says something different. Financial health with both SEC cards `not-reported` has its own
- * drawn copy.
+ * drawn copy, and so has Segment revenue with neither breakdown reported.
  */
 export const buildSectionUnavailableMessage = (
   section: OverviewSectionId,
@@ -91,6 +112,12 @@ export const buildSectionUnavailableMessage = (
     )
   ) {
     return FINANCIAL_HEALTH_NOT_REPORTED_COPY;
+  }
+  if (
+    section === 'segment-revenue' &&
+    unavailable.every((card) => card.reason === 'not-reported')
+  ) {
+    return SEGMENT_REVENUE_COPY.notReported;
   }
   return unavailable.every((card) => card.message === first.message) ? first.message : null;
 };

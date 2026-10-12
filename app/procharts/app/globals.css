@@ -16353,10 +16353,183 @@ button.fin-fact-label:focus-visible {
 /* @financials-p5-charts-end */
 
 /* ---------- Financials: Segments tab ---------- */
+/* Ported from the .pc-fin-* recipes of financials-segments.html. A block is its title, the paged
+   stacked chart 5 under it with its legend, then the table 48 under the legend, flush in the
+   scroller so its frozen label column starts at x20. Blocks sit 48 apart, the first 24 under the
+   tab bar. The title's type is set here in full, since .fin-h3 belongs to the Overview section. */
+.fin-scroll > .fin-seg-block:first-child,
+.fin-scroll > .fin-seg-skeleton:first-child {
+  margin-top: 24px;
+}
+
+.fin-seg-block + .fin-seg-block {
+  margin-top: 48px;
+}
+
+.fin-seg-title {
+  display: flex;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+  padding: 0 20px;
+}
+
+.fin-seg-chart {
+  padding: 5px 20px 48px;
+}
+
+/* A breakdown with no data: its line 5 under the title, inset like it. */
+.fin-seg-title + .fin-unavailable {
+  margin: 5px 0 0;
+  padding: 0 20px;
+}
+
+/* Loading: five skeleton chips centred 16 apart in the legend's row (12 tall, 2 + 2 of the 16px
+   line), and the row-label skeletons in the table frame. */
+.fin-seg-skeleton-legend {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  margin-top: 8px;
+  padding: 2px 0;
+}
+
+.fin-seg-block .fin-table tbody .lead > .skeleton {
+  margin-top: 3px;
+}
 /* @financials-segments-end */
 
 /* ---------- Financials: Key facts profile and About ---------- */
+/* Ported from the .pc-fin-* recipes of financials-overview.html. About: 16/24 in 664px, collapsed
+   to three lines by height as TradingView does (max-height 72, no ellipsis); expanded, the text
+   shows whole. */
+.fin-about {
+  position: relative;
+}
+
+.fin-about-text {
+  font-size: var(--type-body-lg-size);
+  line-height: var(--type-body-strong-leading);
+  margin: 0;
+  max-height: 72px;
+  overflow: hidden;
+}
+
+.fin-about.is-expanded > .fin-about-text {
+  max-height: none;
+}
+
+/* "Show more": a button at the end of line 3 over a 50px fade in the page tone. Expanded, it reads
+   "Show less" and is a static block 8px under the text. */
+.fin-more {
+  background: var(--fin-bg);
+  border: 0;
+  bottom: 0;
+  box-shadow: -50px 0 20px -20px var(--fin-bg);
+  color: var(--fin-link);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  padding: 0 0 0 4px;
+  position: absolute;
+  right: 0;
+}
+
+.fin-more:focus-visible {
+  box-shadow:
+    -50px 0 20px -20px var(--fin-bg),
+    0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+.fin-about.is-expanded > .fin-more {
+  box-shadow: none;
+  display: block;
+  margin-top: 8px;
+  padding: 0;
+  position: static;
+}
+
+.fin-about.is-expanded > .fin-more:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* About while the profile loads: three 16px lines (664 / 640 / 420, sized inline). */
+.fin-about > .skeleton {
+  margin: 4px 0;
+  max-width: 100%;
+}
+
+/* Website: one link holding the host and the 18px glyph 4px after it. Rest: value ink, glyph
+   muted; hover: both --fin-link, no underline; keyboard focus: the 2px ring. The glyph is inline,
+   against the base layer's block svg, so it stays on the host's line. */
+.fin-ext {
+  color: var(--fin-ink-muted);
+  display: inline;
+  flex: none;
+  height: 18px;
+  width: 18px;
+}
+
+.fin-ext-link {
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.fin-ext-link > .fin-ext {
+  margin-left: 4px;
+  vertical-align: -3px;
+}
+
+.fin-ext-link:hover,
+.fin-ext-link:hover > .fin-ext {
+  color: var(--fin-link);
+}
+
+.fin-ext-link:focus-visible {
+  border-radius: var(--radius-xs);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+/* CEO and Website wrap in their column instead of running past it (long names and hosts). */
+.fin-fact-value.is-text {
+  white-space: normal;
+}
 /* @financials-profile-end */
 
 /* ---------- Financials: Overview Segment revenue ---------- */
+/* Ported from the .pc-fin-* recipes of financials-overview.html. A card's 160 donut (no track, no
+   centre text) sits centred 26px under the head, its chip legend 8px under it. */
+.fin-donut-stack {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  margin-top: 26px;
+}
+
+/* Loading (section-skeleton.tsx): a donut card is the 140 × 20 title, the 160 circle and three
+   12px chips under it. */
+.fin-overview-skel-donut {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  height: 234px;
+}
+
+.fin-overview-skel-donut > .skeleton:first-child {
+  align-self: flex-start;
+  margin: 2px 0 26px;
+}
+
+.fin-overview-skel-chips {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  margin-top: 10px;
+}
 /* @financials-segment-revenue-end */

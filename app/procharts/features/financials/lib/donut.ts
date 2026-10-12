@@ -7,7 +7,10 @@
 
 export type DonutLayout = 'segments' | 'rings';
 
-/** A non-zero share is drawn at least this long, so it stays visible (−0.63% draws as 1). */
+/**
+ * By default a non-zero share is drawn at least this long, so it stays visible (−0.63% draws as
+ * 1). The Segment revenue donuts pass 0: TradingView draws their exact shares.
+ */
 export const MIN_ARC_SHARE = 1;
 
 export interface DonutArc {
@@ -23,17 +26,18 @@ export interface DonutArc {
  * `segments` lays the arcs end to end from 12 o'clock (Ownership: 94.85 then 5.15 from 94.85);
  * `rings` starts every arc at 12 o'clock on its own ring (Valuation summary). A negative share
  * runs counter-clockwise, ending at 12 o'clock (net income −0.63% → 99 … 100). Shares are
- * percents, clamped to 1 … 100; null and zero shares draw nothing.
+ * percents, clamped to `minArcShare` … 100; null and zero shares draw nothing.
  */
 export const layoutDonutArcs = (
   arcs: readonly { id: string; share: number | null }[],
   layout: DonutLayout,
+  minArcShare: number = MIN_ARC_SHARE,
 ): DonutArc[] => {
   const placed: DonutArc[] = [];
   let cursor = 0;
   for (const [index, { id, share }] of arcs.entries()) {
     if (share === null || !Number.isFinite(share) || share === 0) continue;
-    const length = Math.min(Math.max(Math.abs(share), MIN_ARC_SHARE), 100);
+    const length = Math.min(Math.max(Math.abs(share), minArcShare), 100);
     if (share < 0) {
       placed.push({ id, index, start: 100 - length, length });
       continue;

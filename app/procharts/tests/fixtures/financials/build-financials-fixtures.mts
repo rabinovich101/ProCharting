@@ -26,7 +26,10 @@
  * fields come from tradingview-quote-frames.json (2026-10-11) and only the 6 revision-2 fields
  * (profile and segments) from tradingview-quote-frames-revision-2.json (2026-10-12), so the Phase 4
  * pins do not move with the newer capture. Its business descriptions are length-preserving
- * stand-ins. A fixture ticker without an `ok` answer in either capture fails the build.
+ * stand-ins. A fixture ticker without an `ok` answer in either capture fails the build. The About
+ * is the ticker's answer in tradingview-symbol-descriptions.json (also stand-ins), put in as the
+ * worker's quote step does (`withSymbolDescription`, `aboutSource: 'symbol-description'`); a
+ * ticker without text there fails the build.
  * `yahooDividends` is `null` and its section `unavailable`, except in aapl-yahoo-dividends, whose
  * Yahoo document is yahoo-dividends-aapl.json's body through `normalizeYahooDividends`.
  *
@@ -50,6 +53,10 @@ import { normalizeCompanyFacts } from '../../../../../packages/scanner-core/src/
 import { normalizeTradingViewHistory } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-history.ts';
 import { normalizeTradingViewQuote } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
 import { normalizeYahooDividends } from '../../../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
+import {
+  readTradingViewSymbolDescription,
+  withSymbolDescription,
+} from '../../../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 import { FINANCIALS_HISTORY_COLUMNS } from '../../../../../packages/scanner-core/src/financials/tradingview-fields.ts';
 import type { TradingViewQuoteField } from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
@@ -173,13 +180,31 @@ const readQuoteValues = (ticker: string): QuoteValues => {
   return values;
 };
 
+const symbolDescriptionAnswers = readSourceJson<{
+  answers: { ticker: string; status: number; body: unknown }[];
+}>('tradingview-symbol-descriptions.json').answers;
+
+/** The ticker's text in tradingview-symbol-descriptions.json. */
+const readSymbolDescription = (ticker: string): string => {
+  const answer = symbolDescriptionAnswers.find((entry) => entry.ticker === ticker);
+  const text = answer?.status === 200 ? readTradingViewSymbolDescription(answer.body) : null;
+  if (text === null) {
+    throw new Error(`${ticker} has no text in tradingview-symbol-descriptions.json`);
+  }
+  return text;
+};
+
 const buildQuoteDocument = (
   ticker: string,
   values: QuoteValues = readQuoteValues(ticker),
 ): TradingViewQuoteDocument => {
   const { document } = normalizeTradingViewQuote(ticker, values);
   if (!document) throw new Error(`${ticker}'s quote answer normalized to null`);
-  return document;
+  if (!document.profile) throw new Error(`${ticker}'s quote document has no profile`);
+  return {
+    ...document,
+    profile: withSymbolDescription(document.profile, readSymbolDescription(ticker)),
+  };
 };
 
 /** `yahoo-dividends-<file>.json`'s body, with the capture instant as today. */

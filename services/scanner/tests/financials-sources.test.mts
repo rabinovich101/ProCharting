@@ -17,9 +17,11 @@ import {
   refreshQuoteDocuments,
   refreshYahooDividends,
   storeQuoteAnswer,
+  SYMBOL_DESCRIPTION_PASS_BUDGET_MS,
   YAHOO_MAX_REQUESTS_PER_PASS,
   YahooUnavailableError,
   type FinancialsQuoteClient,
+  type FinancialsSymbolDescriptionClient,
   type FinancialsYahooClient,
   type QuoteSessionEntry,
   type QuoteSymbolAnswer,
@@ -733,6 +735,322 @@ test('a database failure in the quote step is logged and handed to the worker, n
   } finally {
     console.error = consoleError;
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The About: TradingView's symbol description, one call per document the quote step writes
+// ---------------------------------------------------------------------------------------------
+
+interface DescriptionClientDouble extends FinancialsSymbolDescriptionClient {
+  asked: string[];
+  /** The most calls in flight at once. */
+  maxInFlight: number;
+  answer: (ticker: string, signal: AbortSignal) => Promise<string | null>;
+}
+
+const createDescriptionClient = (): DescriptionClientDouble => {
+  let inFlight = 0;
+  const client: DescriptionClientDouble = {
+    asked: [],
+    maxInFlight: 0,
+    answer: async (ticker) => `${ticker} chart text.`,
+    fetchDescription: async (ticker, signal) => {
+      client.asked.push(ticker);
+      inFlight += 1;
+      client.maxInFlight = Math.max(client.maxInFlight, inFlight);
+      try {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        return await client.answer(ticker, signal);
+      } finally {
+        inFlight -= 1;
+      }
+    },
+  };
+  return client;
+};
+
+/** Each written ready quote document's profile, by symbol. */
+const writtenProfiles = (statements: Statement[]) =>
+  Object.fromEntries(
+    statements
+      .filter(
+        (statement) =>
+          statement.text.includes('insert into public.financials_documents') &&
+          statement.params[6] !== null,
+      )
+      .map((statement) => [
+        statement.params[1],
+        (JSON.parse(String(statement.params[6])) as TradingViewQuoteDocument).profile,
+      ]),
+  );
+
+const QUOTE_PROFILE = quoteDocument('NYSE:KO').profile!;
+const describedProfile = (ticker: string) => ({
+  ...QUOTE_PROFILE,
+  about: `${ticker} chart text.`,
+  aboutSource: 'symbol-description',
+});
+const quoteTextProfile = { ...QUOTE_PROFILE, aboutSource: 'quote' };
+
+/** Runs `body` with console.warn collected instead of printed. */
+const collectWarnings = async (body: () => Promise<unknown>): Promise<unknown[]> => {
+  const warnings: unknown[] = [];
+  const consoleWarn = console.warn;
+  console.warn = (message: unknown) => warnings.push(message);
+  try {
+    await body();
+    return warnings;
+  } finally {
+    console.warn = consoleWarn;
+  }
+};
+
+const FIVE = ['KO', 'MNST', 'XOM', 'JPM', 'ORCL'];
+
+test('each written document holds its symbol description, asked in turn after a beat', async () => {
+  const fake = createDb();
+  const symbolDescription = createDescriptionClient();
+  const { stepContext, beats } = context(fake.db, { symbolDescription });
+  const warnings = await collectWarnings(async () => {
+    const summary = await refreshQuoteDocuments(
+      stepContext,
+      [work('KO'), work('MNST'), work('XOM')],
+      states('KO', 'MNST', 'XOM'),
+      { scanPaused: false },
+    );
+    assert.deepEqual(summary, { sessions: 1, symbols: 3, failed: 0, firstError: null });
+  });
+  assert.deepEqual(symbolDescription.asked, ['NYSE:KO', 'NYSE:MNST', 'NYSE:XOM']);
+  assert.equal(symbolDescription.maxInFlight, 1);
+  assert.equal(beats.length, 3);
+  assert.deepEqual(writtenProfiles(fake.statements), {
+    KO: describedProfile('NYSE:KO'),
+    MNST: describedProfile('NYSE:MNST'),
+    XOM: describedProfile('NYSE:XOM'),
+  });
+  assert.deepEqual(warnings, []);
+});
+
+test('a failed or empty call keeps the quote text for that symbol and charges nothing', async () => {
+  const fake = createDb();
+  const symbolDescription = createDescriptionClient();
+  symbolDescription.answer = async (ticker) => {
+    if (ticker === 'NYSE:KO') throw new Error('TradingView symbol description returned HTTP 500.');
+    return ticker === 'NYSE:MNST' ? null : `${ticker} chart text.`;
+  };
+  const { stepContext } = context(fake.db, { symbolDescription });
+  const warnings = await collectWarnings(async () => {
+    const summary = await refreshQuoteDocuments(
+      stepContext,
+      [work('KO'), work('MNST'), work('XOM')],
+      states('KO', 'MNST', 'XOM'),
+      { scanPaused: false },
+    );
+    assert.deepEqual(summary, { sessions: 1, symbols: 3, failed: 0, firstError: null });
+  });
+  // An answer without text is not a failure, so the failures were never two in a row.
+  assert.deepEqual(symbolDescription.asked, ['NYSE:KO', 'NYSE:MNST', 'NYSE:XOM']);
+  assert.deepEqual(writtenProfiles(fake.statements), {
+    KO: quoteTextProfile,
+    MNST: quoteTextProfile,
+    XOM: describedProfile('NYSE:XOM'),
+  });
+  // No backoff, no pause, no session verdict.
+  assert.deepEqual(fake.failures(), []);
+  assert.deepEqual(fake.cleared(), [
+    ['tradingview-quote', 'KO'],
+    ['tradingview-quote', 'MNST'],
+    ['tradingview-quote', 'XOM'],
+  ]);
+  const client = stepContext.sources.quote as QuoteClientDouble;
+  assert.deepEqual(client.protocolFailures, []);
+  assert.equal(client.available, true);
+  assert.deepEqual(warnings, []);
+});
+
+test('two failures in a row end the calls for the rest of the pass, logged once', async () => {
+  const fake = createDb();
+  const symbolDescription = createDescriptionClient();
+  symbolDescription.answer = async () => {
+    throw new Error('TradingView symbol description timed out after 5000 ms.');
+  };
+  const { stepContext } = context(fake.db, { symbolDescription });
+  const warnings = await collectWarnings(() =>
+    refreshQuoteDocuments(
+      stepContext,
+      FIVE.map((symbol) => work(symbol)),
+      states(...FIVE),
+      {
+        scanPaused: false,
+      },
+    ),
+  );
+  assert.deepEqual(symbolDescription.asked, ['NYSE:KO', 'NYSE:MNST']);
+  assert.deepEqual(warnings, [
+    "[scanner] financials symbol descriptions stopped for this pass: 2 failures in a row (TradingView symbol description timed out after 5000 ms.); the rest keep the quote's text",
+  ]);
+  assert.deepEqual(
+    writtenProfiles(fake.statements),
+    Object.fromEntries(FIVE.map((symbol) => [symbol, quoteTextProfile])),
+  );
+  assert.deepEqual(fake.failures(), []);
+  // The stop is the pass's: the next pass asks again.
+  symbolDescription.answer = async (ticker) => `${ticker} chart text.`;
+  const next = createDb();
+  await refreshQuoteDocuments({ ...stepContext, db: next.db }, [work('KO')], states('KO'), {
+    scanPaused: false,
+  });
+  assert.deepEqual(symbolDescription.asked.slice(2), ['NYSE:KO']);
+  assert.deepEqual(writtenProfiles(next.statements), { KO: describedProfile('NYSE:KO') });
+});
+
+test('failures that are not in a row never stop the calls', async () => {
+  const fake = createDb();
+  const symbolDescription = createDescriptionClient();
+  let call = 0;
+  symbolDescription.answer = async (ticker) => {
+    call += 1;
+    if (call % 2 === 1) throw new Error('TradingView symbol description returned HTTP 503.');
+    return `${ticker} chart text.`;
+  };
+  const { stepContext } = context(fake.db, { symbolDescription });
+  const warnings = await collectWarnings(() =>
+    refreshQuoteDocuments(
+      stepContext,
+      FIVE.map((symbol) => work(symbol)),
+      states(...FIVE),
+      {
+        scanPaused: false,
+      },
+    ),
+  );
+  assert.equal(symbolDescription.asked.length, 5);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(writtenProfiles(fake.statements), {
+    KO: quoteTextProfile,
+    MNST: describedProfile('NYSE:MNST'),
+    XOM: quoteTextProfile,
+    JPM: describedProfile('NYSE:JPM'),
+    ORCL: quoteTextProfile,
+  });
+});
+
+test('past the pass budget the rest keep the quote text, logged once', async () => {
+  const fake = createDb();
+  let nowMs = NOON_MS;
+  const symbolDescription = createDescriptionClient();
+  // Each call takes 25 s of the pass clock: calls start at 0, 25 and 50 s; the fourth would be at 75.
+  symbolDescription.answer = async (ticker) => {
+    nowMs += 25_000;
+    return `${ticker} chart text.`;
+  };
+  const { stepContext } = context(fake.db, { symbolDescription }, { now: () => nowMs });
+  const warnings = await collectWarnings(() =>
+    refreshQuoteDocuments(
+      stepContext,
+      FIVE.map((symbol) => work(symbol)),
+      states(...FIVE),
+      {
+        scanPaused: false,
+      },
+    ),
+  );
+  assert.equal(SYMBOL_DESCRIPTION_PASS_BUDGET_MS, 60_000);
+  assert.deepEqual(symbolDescription.asked, ['NYSE:KO', 'NYSE:MNST', 'NYSE:XOM']);
+  assert.deepEqual(warnings, [
+    "[scanner] financials symbol descriptions stopped for this pass: 60 s spent; the rest keep the quote's text",
+  ]);
+  assert.deepEqual(writtenProfiles(fake.statements), {
+    KO: describedProfile('NYSE:KO'),
+    MNST: describedProfile('NYSE:MNST'),
+    XOM: describedProfile('NYSE:XOM'),
+    JPM: quoteTextProfile,
+    ORCL: quoteTextProfile,
+  });
+});
+
+test('only a document the step writes is described; without a client every About is the quote text', async () => {
+  const symbolDescription = createDescriptionClient();
+  const degradedGroups: Groups = { ...ALL_OK, dividends: 'absent' };
+  const run = async (sources: Partial<SourceStepContext['sources']>) => {
+    const fake = createDb();
+    const { stepContext } = context(fake.db, {
+      normalizeQuote: (ticker) =>
+        ticker === 'NYSE:XOM'
+          ? { document: quoteDocument(ticker, degradedGroups), groups: degradedGroups }
+          : { document: quoteDocument(ticker), groups: ALL_OK },
+      ...sources,
+    });
+    const client = stepContext.sources.quote as QuoteClientDouble;
+    client.answer = async (tickers) =>
+      new Map(
+        tickers.map((ticker): [string, QuoteSymbolAnswer] => [
+          ticker,
+          ticker === 'NYSE:MNST'
+            ? { kind: 'error', message: 'no_such_symbol' }
+            : ticker === 'NYSE:ZZZZ'
+              ? { kind: 'silent' }
+              : { kind: 'ok', values: {} },
+        ]),
+      );
+    await refreshQuoteDocuments(
+      stepContext,
+      [work('KO'), work('MNST'), work('ZZZZ'), work('XOM')],
+      new Map([
+        ...states('KO', 'MNST', 'ZZZZ'),
+        // A ready document that would lose its payouts (I7): kept, so nothing is written.
+        [
+          'XOM',
+          nothingStored({
+            quote: { ...readyFacts, stale: true, quoteDividendsGroup: 'ok' },
+            quoteGroups: ALL_OK,
+          }),
+        ],
+      ]),
+      { scanPaused: false },
+    );
+    return fake;
+  };
+  const described = await run({ symbolDescription });
+  assert.deepEqual(symbolDescription.asked, ['NYSE:KO']);
+  assert.deepEqual(described.writes(), [
+    { source: 'tradingview-quote', symbol: 'KO', status: 'ready' },
+    { source: 'tradingview-quote', symbol: 'MNST', status: 'empty' },
+  ]);
+  assert.deepEqual(writtenProfiles(described.statements), { KO: describedProfile('NYSE:KO') });
+  const withoutClient = await run({ symbolDescription: null });
+  assert.deepEqual(writtenProfiles(withoutClient.statements), { KO: quoteTextProfile });
+});
+
+test('the kill switch: no quote client, or a disabled one, makes no call', async () => {
+  for (const quote of [null, { ...createQuoteClient(), enabled: false }]) {
+    const fake = createDb();
+    const symbolDescription = createDescriptionClient();
+    const { stepContext } = context(fake.db, { quote, symbolDescription });
+    await refreshQuoteDocuments(stepContext, [work('KO')], states('KO'), { scanPaused: false });
+    assert.deepEqual(symbolDescription.asked, []);
+    assert.deepEqual(fake.statements, []);
+  }
+});
+
+test('a stop during a call still writes that document with the quote text and charges nothing', async () => {
+  const fake = createDb();
+  const stop = new AbortController();
+  const symbolDescription = createDescriptionClient();
+  symbolDescription.answer = async (_ticker, signal) => {
+    stop.abort(new Error('Financials worker is stopped.'));
+    throw signal.reason;
+  };
+  const { stepContext } = context(fake.db, { symbolDescription }, { signal: stop.signal });
+  const warnings = await collectWarnings(() =>
+    refreshQuoteDocuments(stepContext, [work('KO'), work('MNST')], states('KO', 'MNST'), {
+      scanPaused: false,
+    }),
+  );
+  assert.deepEqual(symbolDescription.asked, ['NYSE:KO']);
+  assert.deepEqual(writtenProfiles(fake.statements), { KO: quoteTextProfile });
+  assert.deepEqual(fake.failures(), []);
+  assert.deepEqual(warnings, []);
 });
 
 // ---------------------------------------------------------------------------------------------

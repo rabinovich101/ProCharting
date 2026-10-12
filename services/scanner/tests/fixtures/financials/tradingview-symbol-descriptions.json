@@ -1,0 +1,270 @@
+{
+ "capturedAt": "2026-10-12T11:35:58.000Z",
+ "request": {
+  "url": "https://www.tradingview.com/api/v1/symbol-ast-description/?symbol=<EXCHANGE:SYMBOL>",
+  "headers": {
+   "user-agent": "Mozilla/5.0 (compatible; ProCharting/1.0)",
+   "accept": "application/json"
+  }
+ },
+ "provenance": "One GET per ticker on 2026-10-12, 600 ms apart, with no cookie, Origin or Referer: the 17 tickers of tradingview-quote-frames-revision-2.json, then TVC:DXY, the only answer seen with nested nodes (a `b` node and `url` nodes; not a company, kept for its shape). Every answer took 0.2-0.5 s. `status` and the AST structure are as sent; every text is a length-preserving stand-in (the same number of UTF-16 units, line breaks kept in place, link URLs unchanged): NASDAQ:AAOI's is the gallery's stand-in text, the others repeat \"<SYMBOL> description stand-in. \". `flattenedLength` is the length of the text the symbol page shows (KO 793 and JPM 1540, as in the chart's About).",
+ "answers": [
+  {
+   "ticker": "NASDAQ:AAOI",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly."
+    ]
+   },
+   "flattenedLength": 427
+  },
+  {
+   "ticker": "NASDAQ:AAPL",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL description stand-in. AAPL desc"
+    ]
+   },
+   "flattenedLength": 900
+  },
+  {
+   "ticker": "NASDAQ:NVDA",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA description stand-in. NVDA descripti"
+    ]
+   },
+   "flattenedLength": 1067
+  },
+  {
+   "ticker": "NYSE:KO",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description stand-in. KO description sta"
+    ]
+   },
+   "flattenedLength": 793
+  },
+  {
+   "ticker": "NYSE:TSM",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM description stand-in. TSM descripti"
+    ]
+   },
+   "flattenedLength": 533
+  },
+  {
+   "ticker": "NASDAQ:GOOGL",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL description stand-in. GOOGL descr"
+    ]
+   },
+   "flattenedLength": 571
+  },
+  {
+   "ticker": "NYSE:JPM",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM description stand-in. JPM de"
+    ]
+   },
+   "flattenedLength": 1540
+  },
+  {
+   "ticker": "NASDAQ:MNST",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand-in. MNST description stand"
+    ]
+   },
+   "flattenedLength": 805
+  },
+  {
+   "ticker": "NYSE:BRK.B",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B description stand-in. BRK.B des"
+    ]
+   },
+   "flattenedLength": 1633
+  },
+  {
+   "ticker": "NYSE:ORCL",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL description stand-in. ORCL descri"
+    ]
+   },
+   "flattenedLength": 956
+  },
+  {
+   "ticker": "NYSE:MFG",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in. MFG description stand-in.."
+    ]
+   },
+   "flattenedLength": 1092
+  },
+  {
+   "ticker": "OTC:IDCBF",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in. IDCBF description stand-in."
+    ]
+   },
+   "flattenedLength": 1119
+  },
+  {
+   "ticker": "NYSE:XOM",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM description stand-in. XOM des"
+    ]
+   },
+   "flattenedLength": 449
+  },
+  {
+   "ticker": "AMEX:SPY",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description stand-in. SPY description."
+    ]
+   },
+   "flattenedLength": 354
+  },
+  {
+   "ticker": "NYSE:MAIN",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-in. MAIN description stand-i"
+    ]
+   },
+   "flattenedLength": 483
+  },
+  {
+   "ticker": "NYSE:B",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B description stand-in. B desc"
+    ]
+   },
+   "flattenedLength": 414
+  },
+  {
+   "ticker": "NASDAQ:ZZZZQX",
+   "status": 404,
+   "body": {
+    "code": "not_found",
+    "detail": "Symbol not found"
+   },
+   "flattenedLength": null
+  },
+  {
+   "ticker": "TVC:DXY",
+   "status": 200,
+   "body": {
+    "type": "root",
+    "children": [
+     "DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description ",
+     {
+      "type": "b",
+      "children": [
+       "sta"
+      ]
+     },
+     "nd-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description stand-in. DXY description\r\n\r\n",
+     {
+      "type": "url",
+      "params": {
+       "url": "https://www.tradingview.com/symbols/TVC-EXY/",
+       "linkText": " stand-in.",
+       "relFollow": true
+      }
+     },
+     " DXY descript\r\n",
+     {
+      "type": "url",
+      "params": {
+       "url": "https://www.tradingview.com/symbols/TVC-JXY/",
+       "linkText": "ion stand-in. DXY ",
+       "relFollow": true
+      }
+     },
+     "description s\r\n",
+     {
+      "type": "url",
+      "params": {
+       "url": "https://www.tradingview.com/symbols/TVC-BXY/",
+       "linkText": "tand-in. DXY descrip",
+       "relFollow": true
+      }
+     },
+     "tion stand-in\r\n",
+     {
+      "type": "url",
+      "params": {
+       "url": "https://www.tradingview.com/symbols/TVC-CXY/",
+       "linkText": ". DXY description sta",
+       "relFollow": true
+      }
+     },
+     "nd-in. DXY d\r\n",
+     {
+      "type": "url",
+      "params": {
+       "url": "https://www.tradingview.com/ideas/sek-swedish-krona/",
+       "linkText": "escription stand-in",
+       "relFollow": true
+      }
+     },
+     ". DXY descri\r\n",
+     {
+      "type": "url",
+      "params": {
+       "url": "https://www.tradingview.com/symbols/TVC-SXY/",
+       "linkText": "ption stand-in. D",
+       "relFollow": true
+      }
+     },
+     "XY descripti"
+    ]
+   },
+   "flattenedLength": 618
+  }
+ ]
+}

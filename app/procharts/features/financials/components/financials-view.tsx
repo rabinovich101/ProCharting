@@ -26,6 +26,8 @@ import {
 } from '@/features/financials/components/financials-tabs';
 import { OverviewSkeleton } from '@/features/financials/components/overview-skeleton';
 import { OverviewTab } from '@/features/financials/components/overview-tab';
+import { SegmentsTab } from '@/features/financials/components/segments-tab';
+import { SegmentsTabSkeleton } from '@/features/financials/components/segments-tab-skeleton';
 import { StatementsSkeleton } from '@/features/financials/components/statements-skeleton';
 import { StatementsTab } from '@/features/financials/components/statements-tab';
 import { StatisticsSkeleton } from '@/features/financials/components/statistics-skeleton';
@@ -197,6 +199,7 @@ const renderTabSkeleton = (tab: FinancialsTabId, earningsPeriodControl: Earnings
   if (tab === 'statistics') return <StatisticsSkeleton />;
   if (tab === 'earnings') return <EarningsTabSkeleton {...earningsPeriodControl} />;
   if (tab === 'dividends') return <DividendsTabSkeleton />;
+  if (tab === 'segments') return <SegmentsTabSkeleton />;
   return <StatementsSkeleton />;
 };
 
@@ -232,8 +235,8 @@ function FinancialsBody({
         />
       );
     case 'ready':
-      // Overview, Statistics, Earnings and Dividends render what is stored and show their own
-      // loading per source.
+      // Overview, Statistics, Earnings, Dividends and Segments render what is stored and show
+      // their own loading per source.
       if (activeTab === 'overview') {
         return (
           <OverviewTab
@@ -275,6 +278,18 @@ function FinancialsBody({
       if (activeTab === 'dividends') {
         return (
           <DividendsTab
+            response={state.response}
+            isPolling={state.isPolling}
+            stillPreparing={state.stillPreparing}
+            isDepositaryReceipt={isDepositaryReceipt}
+            displaySymbol={displaySymbol}
+            onRetry={onRetry}
+          />
+        );
+      }
+      if (activeTab === 'segments') {
+        return (
+          <SegmentsTab
             response={state.response}
             isPolling={state.isPolling}
             stillPreparing={state.stillPreparing}

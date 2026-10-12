@@ -6,7 +6,12 @@
  */
 import type { ReactNode } from 'react';
 
-import type { CardChartSeries, ChartColumn, WaterfallStepKind } from '@/features/financials/types';
+import type {
+  CardChartSeries,
+  ChartColumn,
+  StatementChartSeries,
+  WaterfallStepKind,
+} from '@/features/financials/types';
 
 export type { CardChartSeries, ChartColumn };
 
@@ -172,6 +177,24 @@ export interface GroupedBarChartFormatProps extends GroupedBarChartPhase4Props {
   formatValue?: (value: number) => string;
   /** Default: the `currency` prop. `null` prints no unit (Statistics). */
   unit?: string | null;
+}
+
+/**
+ * `components/charts/stacked-bar-chart.tsx` (financials-segments.html): one breakdown's revenue,
+ * one stacked bar per fiscal year, paged seven years from the newest.
+ */
+export interface StackedBarChartProps {
+  /** The block title the accessible name starts with: "By source". */
+  title: string;
+  /** Oldest → newest; each series' values are aligned to it. */
+  columns: readonly ChartColumn[];
+  /** Series 1 first: it stacks at the bottom. Values are `null` where nothing is charted. */
+  series: readonly StatementChartSeries[];
+  /** ISO 4217, the unit after each tooltip figure. */
+  currency: string;
+  /** 0 is the newest page. */
+  pageFromNewest: number;
+  onPageChange: (pageFromNewest: number) => void;
 }
 
 export interface ChartLegendItem {
