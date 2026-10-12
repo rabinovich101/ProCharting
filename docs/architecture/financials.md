@@ -1451,11 +1451,14 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - The overflow pill holds Segments at ≤750px of analysis area, plus any pill that no longer
       fits. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
       which pills wrapped, so a pill is shown whole or listed in the menu.
+    - A listed pill is `display: none`, so the row ends at the last visible pill and the overflow
+      pill follows it 8px later. While measuring, the row carries `is-measuring`, which wraps the
+      listed pills again, so a pill that fits leaves the menu when the area widens.
     - The menu (`.toolbar-menu.fin-overflow-menu`) opens 6px below the pill with right edges
       aligned. The pill sits near the bar's trailing end and `.fin-view` has `overflow: hidden`,
-      so the left-aligned menu of `.toolbar-menu` lost up to 101.69px past the area's right edge.
-      `.fin-overflow > .fin-overflow-menu` restates the whole placement, because the ≤560 window
-      rule turns every `.toolbar-menu` into a fixed sheet under the command bar.
+      so the left-aligned menu of `.toolbar-menu` ran past the area's right edge (88.63px at 750,
+      59.14px at 450). `.fin-overflow > .fin-overflow-menu` restates the whole placement, because
+      the ≤560 window rule turns every `.toolbar-menu` into a fixed sheet under the command bar.
   - A fund's Profile has two tabs and no search or Share.
   - Overview, Statements, Statistics, Dividends and Earnings are built (`FINANCIALS_TABS[].built`);
     the view opens on Overview, as TradingView's does. Segments shows "Segments is not available

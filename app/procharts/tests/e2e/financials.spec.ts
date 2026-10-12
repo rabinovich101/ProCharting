@@ -481,6 +481,38 @@ test.describe('signed in', () => {
     await expect(menu.getByRole('menuitem', { name: 'Segments' })).toHaveAttribute('aria-current', 'true');
   });
 
+  // The ••• pill follows the visible pills (financials-earnings-dividends.html, the 450 and 750
+  // frames). 450 comes first, so the pills the menu took there must come back at 750.
+  test('the overflow pill follows the last visible pill at 450 and 750px of analysis area', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    const visibleTabs = sectionTabs(page).filter({ visible: true });
+    const overflowPill = financialsView(page).getByRole('button', { name: 'More sections' });
+    const readGapAfterLastTab = async () => {
+      const lastTab = await visibleTabs.last().boundingBox();
+      const overflow = await overflowPill.boundingBox();
+      return lastTab && overflow ? overflow.x - (lastTab.x + lastTab.width) : null;
+    };
+    const narrowAreas = [
+      { windowWidth: 801, areaWidth: 450, tabs: ['Overview', 'Statements'] },
+      {
+        windowWidth: 1101,
+        areaWidth: 750,
+        tabs: ['Overview', 'Statements', 'Statistics', 'Dividends', 'Earnings'],
+      },
+    ];
+    for (const { windowWidth, areaWidth, tabs } of narrowAreas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      await expect(visibleTabs).toHaveText(tabs);
+      await expect.poll(readGapAfterLastTab).toBeCloseTo(8, 0);
+    }
+  });
+
   test('a fund offers Profile, which opens without loading statements', async ({ page }) => {
     const log = await installFinancialsMocks(page);
     await page.goto('/?symbol=STOCK:SPY');

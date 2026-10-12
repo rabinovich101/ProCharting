@@ -14091,8 +14091,10 @@ button.watchlist-advanced-row:hover {
   height: 38px;
 }
 
-.fin-pill[data-clipped='true'] {
-  visibility: hidden;
+/* A pill in the overflow menu takes no room, so the ••• pill follows the last visible pill. While
+   financials-tabs.tsx measures (`is-measuring`), it wraps again to show whether it fits. */
+.fin-pills:not(.is-measuring) > .fin-pill[data-clipped='true'] {
+  display: none;
 }
 .fin-pill {
   align-items: center;
