@@ -273,8 +273,9 @@ export interface TradingViewQuoteDocument {
 /** Key facts Founded, CEO, Website and About. Absent below content revision 2. */
 export interface TradingViewQuoteProfile {
   /**
-   * Judged on `business_description` alone: `ok` non-blank text; `none` sent but not that;
-   * `absent` not sent or null. A missing CEO, year or website never changes it.
+   * Judged on the final `about`: `ok` when it holds text. Without text it is judged on
+   * `business_description`: `none` sent but not non-blank text; `absent` not sent or null. A
+   * missing CEO, year or website never changes it.
    */
   status: QuoteGroupStatus;
   /** `ceo` trimmed, as spelled ("Jen Hsun Huang"); `null` when not sent or blank. */
@@ -286,13 +287,17 @@ export interface TradingViewQuoteProfile {
    * `null`. The app derives the display host.
    */
   website: string | null;
-  /** `business_description` trimmed when `status` is `ok`, else `null`. */
+  /**
+   * Trimmed text when `status` is `ok`, else `null`: the symbol description first,
+   * `business_description` as the fallback (`aboutSource` says which).
+   */
   about: string | null;
   /**
    * The text `about` holds. `symbol-description`: TradingView's symbol description endpoint, the
    * text its chart's About shows (the worker's quote step fetches it; `status` is then `ok`).
-   * `quote`: `business_description`, kept when that call failed or had no text. Absent when
-   * `about` is `null`. Readers ignore it.
+   * `quote`: `business_description`, used when that call answered no text (a 404 included), or
+   * got no answer and no symbol description was stored. A call with no answer keeps a stored
+   * symbol description. Absent when `about` is `null`. Readers ignore it.
    */
   aboutSource?: 'symbol-description' | 'quote';
 }

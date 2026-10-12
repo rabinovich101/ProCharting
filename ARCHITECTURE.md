@@ -26,7 +26,7 @@ builds nothing: CI pushes images to GHCR and `scripts/deploy-vm.sh` releases the
 | Caddy | `infra/proxy/Caddyfile.tmpl` | Owns `127.0.0.1:3000`, proxies to the live app slot |
 | App | `app/procharts` | Next.js 15 App Router: chart, scanner, backtester, admin, `/docs`, `/api/*` |
 | Market data | `services/market-data` | OHLCV lake in Postgres for stocks, indices, forex, commodities and bonds; durable backtest runs |
-| Scanner | `services/scanner` | Precomputed `scanner_metrics` snapshot; answers `POST /scan` as one indexed query; stores SEC, TradingView (scan and quote websocket) and Yahoo payout financials for `GET /financials` |
+| Scanner | `services/scanner` | Precomputed `scanner_metrics` snapshot; answers `POST /scan` as one indexed query; stores SEC, TradingView (scan, quote websocket and symbol description) and Yahoo payout financials for `GET /financials` |
 | Data quality | `services/data-quality` | Audits and repairs lake candles and scanner readiness |
 | Observability | `services/observability` | Private operational checks, incidents, retained logs and bounded client telemetry for Admin Health |
 | Python runner | `services/python-runner` | Sandboxed compiler for the Python strategy beta |
@@ -90,11 +90,12 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    scanner's `GET /financials`, which serves stored documents plus the lake closes the ratio tabs
    need (one read inside the request, never a provider call). The scanner's leader-only
    financials worker (opt-in flag, on for the VM) fetches SEC companyfacts, TradingView statement
-   history, TradingView's quote websocket (paced, budgeted, outside the claim) and Yahoo's payout
-   fallback on demand, and the first two for a prewarm list. It stores them in migrations 044 and
-   045's tables. The chart's Financials view (the details header's Metrics menu) reads it over the
-   analysis area and computes Statistics and the Overview in the browser; Phases 2-4 ship the
-   shell, Overview, Statements, Statistics, Earnings and Dividends.
+   history, TradingView's quote websocket (paced, budgeted, outside the claim; it also carries the
+   company profile and segment revenue, with About from TradingView's symbol description) and
+   Yahoo's payout fallback on demand, and the first two for a prewarm list. It stores them in
+   migrations 044 and 045's tables. The chart's Financials view (the details header's Metrics menu)
+   reads it over the analysis area and computes Statistics and the Overview in the browser. All six
+   company tabs are built: Overview, Statements, Statistics, Dividends, Earnings and Segments.
    [financials.md](docs/architecture/financials.md)
 
 ## Cross-cutting contracts
@@ -127,7 +128,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
 | [quotes-and-symbols.md](docs/architecture/quotes-and-symbols.md) | Instruments, sessions and extended hours, snapshots, price flash, symbol search, market breadth |
 | [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md) | Scanner service, pools and leadership, shared snapshot reads, support diagnostics, refresh queue, sweeps, fundamentals, symbol directory, where the financials worker and `/financials` sit |
-| [financials.md](docs/architecture/financials.md) | SEC statements, TradingView history, the TradingView quote websocket and the Yahoo payout fallback: sources per view section, identity, normalizers and their known limits, migrations 044 and 045, worker triggers and the quote and Yahoo steps, provider outages and quiet window, SEC budget, scanner and app API contracts and version skew, ratio data (lake closes, settled close, the browser ratio engine, guards, forward rows, known limits), the Financials view (shell, data hook, Overview, Statements, Statistics, Earnings and Dividends tabs, chart primitives, value axis), operations |
+| [financials.md](docs/architecture/financials.md) | SEC statements, TradingView history, the TradingView quote websocket (profile and segment blocks), TradingView's symbol description (About) and the Yahoo payout fallback: sources per view section, identity, normalizers and their known limits, migrations 044 and 045, worker triggers and the quote and Yahoo steps, content revision convergence, provider outages and quiet window, SEC budget, scanner and app API contracts and version skew, ratio data (lake closes, settled close, the browser ratio engine, guards, forward rows, known limits), the Financials view (shell, data hook, Overview with profile and Segment revenue, Statements, Statistics, Earnings, Dividends and Segments tabs, chart primitives, value axis), operations |
 | [scanner-fields.md](docs/architecture/scanner-fields.md) | `/scanner` request path, paging, export, filter builder and its typed-value checks, field families, table views, presets |
 | [indicators.md](docs/architecture/indicators.md) | VWAP, MACD divergence, Supertrend, slope, Custom ProScript indicators, community signals, volume studies |
 | [support-resistance.md](docs/architecture/support-resistance.md) | Multi-timeframe SNR, S/R Vol zones, S/R Breaks, and their scanner filters |

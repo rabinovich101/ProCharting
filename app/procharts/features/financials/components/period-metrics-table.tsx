@@ -171,23 +171,14 @@ function PeriodMetricsTableComponent({ table, resetKey }: PeriodMetricsTableProp
 export const PeriodMetricsTable = memo(PeriodMetricsTableComponent);
 
 /**
- * A loading row: its real label and accent, or, when the rows are not known yet (Segments), a
- * label skeleton `labelWidth` px wide with no accent.
- */
-type SkeletonRowLabel =
-  | PeriodMetricsTableSkeletonProps['rowLabels'][number]
-  | { label: null; labelWidth: number; colorVar: null };
-
-interface MetricsTableSkeletonProps extends Omit<PeriodMetricsTableSkeletonProps, 'rowLabels'> {
-  rowLabels: readonly SkeletonRowLabel[];
-}
-
-/**
  * The loading frame (financials-earnings-dividends.html, loading): the real row labels and
  * accents, a skeleton Currency line and period heads, empty cells. Hidden from assistive tech:
  * the tab or block around it announces the loading.
  */
-export function PeriodMetricsTableSkeleton({ rowLabels, columnCount }: MetricsTableSkeletonProps) {
+export function PeriodMetricsTableSkeleton({
+  rowLabels,
+  columnCount,
+}: PeriodMetricsTableSkeletonProps) {
   const columns = Array.from({ length: columnCount }, (_, index) => ({ id: `period-${index}` }));
   return (
     <MetricsTableFrame

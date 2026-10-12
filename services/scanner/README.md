@@ -8,8 +8,8 @@ Before this service existed, every scan made two live `POST scanner.tradingview.
 calls on the user request path — one for the 82-column universe, one for the query's technical
 columns. Both are gone. What remains of that dependency is a set of leader-only background workers:
 fundamentals, the symbol directory and its classification on fixed cadences, and company financials
-on demand (TradingView's scanner REST and quote websocket, SEC EDGAR, and Yahoo's dividend events
-as the payout fallback). No user request ever waits on a third party.
+on demand (TradingView's scanner REST, quote websocket and symbol description, SEC EDGAR, and
+Yahoo's dividend events as the payout fallback). No user request ever waits on a third party.
 
 ## What computes where
 
@@ -20,7 +20,7 @@ as the payout fallback). No user request ever waits on a third party.
 | Extended-hours quotes | `scanner_fundamentals` — the candle series deliberately excludes pre/post-market rows, so they have no canonical home in the lake |
 | Fund NAV total returns (1M, 3M, YTD, 1Y, 3Y, 5Y) | `symbol_directory.nav_total_return`, refreshed by the 6h directory pass — NAV based with distributions reinvested, so no candle series can produce them |
 | Company financials: SEC statements, TradingView statement history and quarterly estimates | `financials_documents`, filled by the opt-in financials worker from SEC and TradingView's scanner REST ([financials.md](../../docs/architecture/financials.md)) |
-| Annual estimates with forecast years, per-period report dates, forward ratio history and NTM estimates, payout history | `financials_documents` (`tradingview-quote`), filled by the same worker from TradingView's quote websocket, one paced socket per pass |
+| Annual estimates with forecast years, per-period report dates, forward ratio history and NTM estimates, payout history; the company profile (Founded, CEO, Website, About) and segment revenue by source and by country | `financials_documents` (`tradingview-quote`, content revision 2), filled by the same worker from TradingView's quote websocket, one paced socket per pass. The profile's About is TradingView's symbol description (`GET www.tradingview.com/api/v1/symbol-ast-description/`), one call per document the quote step writes, 250 ms apart, 5 s timeout, at most 60 s a pass; it follows the quote's switch and budget and has none of its own |
 | Payout history (ex-date and amount) for a payer the quote does not cover, never a depositary receipt | `financials_documents` (`yahoo-dividends`), filled by the same worker from Yahoo's v8 chart dividend events |
 
 ## Endpoints
@@ -189,7 +189,7 @@ about. An export that quietly dropped a condition would look complete and be wro
 | `SCANNER_FINANCIALS_IDLE_POLL_MS` | `15000` | sleep when nothing is claimable |
 | `SCANNER_FINANCIALS_PREWARM_COUNT` | `500` | largest directory stocks fetched before anyone opens them; `0` turns prewarming off |
 | `SCANNER_FINANCIALS_PRICES_ENABLED` | `1` | `0` stops `GET /financials` reading lake closes: `sections.prices` answers `unavailable` and the ratio tabs show their price rows empty |
-| `SCANNER_FINANCIALS_QUOTE_ENABLED` | on | on unless exactly `0`; `0` stops the worker's TradingView quote websocket (stored quote documents are still served; the `financials_source_status` row reads `disabled`). Pacing, budget and circuit are constants in `src/tradingview-quote.ts` |
+| `SCANNER_FINANCIALS_QUOTE_ENABLED` | on | on unless exactly `0`; `0` stops the worker's TradingView quote websocket and its symbol description calls (stored quote documents are still served; the `financials_source_status` row reads `disabled`). Pacing, budget and circuit are constants in `src/tradingview-quote.ts` and `src/tradingview-symbol-description.ts` |
 | `SCANNER_FINANCIALS_YAHOO_ENABLED` | on | on unless exactly `0`; `0` stops the worker's Yahoo dividend requests, the payout fallback. Limits are constants in `src/yahoo-dividends.ts` |
 | `SCANNER_SCAN_MAX_LIMIT` | `500` | |
 | `SCANNER_SCAN_MAX_IN_FLIGHT` | `16` | beyond this, 429 |

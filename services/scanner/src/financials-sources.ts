@@ -364,6 +364,11 @@ export interface StoredSourceDocuments {
   yahooBackingOff: boolean;
   /** The worker's read only: a ready quote document's `groups`, for I7. */
   quoteGroups?: Partial<Record<TradingViewQuoteGroup, QuoteGroupStatus>> | null;
+  /**
+   * The worker's read only: a ready quote document's `profile.about` when its `aboutSource` is
+   * `symbol-description`, kept by a pass whose symbol description call gets no answer.
+   */
+  quoteSymbolDescription?: string | null;
 }
 
 /** The listing fields eligibility reads; `null` when the directory no longer lists the symbol. */
@@ -525,7 +530,7 @@ export interface FinancialsSourcesContext {
   /** `null` while `SCANNER_FINANCIALS_YAHOO_ENABLED=0`. */
   yahoo: FinancialsYahooClient | null;
   /**
-   * The quote step's About source. Absent or `null`: no call, and every stored About is the
+   * The quote step's About source. Absent or `null`: no call, and every written About is the
    * quote's `business_description`.
    */
   symbolDescription?: FinancialsSymbolDescriptionClient | null;
@@ -704,63 +709,78 @@ export const SYMBOL_DESCRIPTION_PASS_BUDGET_MS = 60_000;
 /** Failed symbol description calls in a row that end the calls for the rest of the pass. */
 export const SYMBOL_DESCRIPTION_STOP_FAILURES = 2;
 
-/** Finishes a document the quote step is about to write. Never throws. */
+/**
+ * Finishes a document the quote step is about to write. Never throws.
+ * @param storedDescription `StoredSourceDocuments.quoteSymbolDescription`, or `null`.
+ */
 export type PrepareQuoteDocument = (
   document: TradingViewQuoteDocument,
+  storedDescription: string | null,
 ) => Promise<TradingViewQuoteDocument>;
+
+/** A symbol description call's outcome: its text (`null`: none, a 404 included), or no answer. */
+type SymbolDescriptionRead = { answered: true; text: string | null } | { answered: false };
+
+const NO_DESCRIPTION_ANSWER: SymbolDescriptionRead = { answered: false };
 
 /**
  * One pass's About: for each document the quote step writes, a heartbeat and one symbol
- * description call, then `withSymbolDescription`. A failed call leaves that document the quote's
- * text and is never the symbol's failure: no backoff, pause or claim reads it. After 2 failures in
- * a row, or once `SYMBOL_DESCRIPTION_PASS_BUDGET_MS` is spent, the rest of the pass makes no call,
- * and the stop is logged once.
+ * description call, then `withSymbolDescription`. An answer without text (a 404 included) gives
+ * the quote's text. A call with no answer (it failed, the pass stopped calling, or the worker
+ * stopped) keeps the stored symbol description when there is one, else gives the quote's text:
+ * a degraded answer never replaces a ready document. Neither is the symbol's failure: no backoff,
+ * pause or claim reads it. After 2 failures in a row, or once `SYMBOL_DESCRIPTION_PASS_BUDGET_MS`
+ * is spent, the rest of the pass makes no call, and the stop is logged once.
  */
 const createAboutStep = (context: SourceStepContext): PrepareQuoteDocument => {
   const client = context.sources.symbolDescription ?? null;
   const deadline = context.now() + SYMBOL_DESCRIPTION_PASS_BUDGET_MS;
-  let stopped = client === null;
+  let stopped = false;
   let failuresInARow = 0;
   const stop = (reason: string): void => {
     stopped = true;
     console.warn(
-      `[scanner] financials symbol descriptions stopped for this pass: ${reason}; the rest keep the quote's text`,
+      `[scanner] financials symbol descriptions stopped for this pass: ${reason}; the rest keep their stored symbol description or the quote's text`,
     );
   };
-  const readDescription = async (ticker: string): Promise<string | null> => {
-    if (stopped || client === null || context.signal.aborted) return null;
+  const readDescription = async (ticker: string): Promise<SymbolDescriptionRead> => {
+    if (client === null || stopped || context.signal.aborted) return NO_DESCRIPTION_ANSWER;
     if (context.now() >= deadline) {
       stop(`${SYMBOL_DESCRIPTION_PASS_BUDGET_MS / 1_000} s spent`);
-      return null;
+      return NO_DESCRIPTION_ANSWER;
     }
     try {
       // A failing heartbeat counts as a failed call: it must not keep the document from its write.
       await context.beat();
-      const description = await client.fetchDescription(ticker, context.signal);
+      const text = await client.fetchDescription(ticker, context.signal);
       failuresInARow = 0;
-      return description;
+      return { answered: true, text };
     } catch (error) {
-      if (context.signal.aborted) return null;
+      if (context.signal.aborted) return NO_DESCRIPTION_ANSWER;
       failuresInARow += 1;
       if (failuresInARow >= SYMBOL_DESCRIPTION_STOP_FAILURES) {
         stop(`${failuresInARow} failures in a row (${readErrorMessage(error)})`);
       }
-      return null;
+      return NO_DESCRIPTION_ANSWER;
     }
   };
-  return async (document) =>
-    document.profile === undefined
-      ? document
-      : {
-          ...document,
-          profile: withSymbolDescription(document.profile, await readDescription(document.ticker)),
-        };
+  return async (document, storedDescription) => {
+    if (document.profile === undefined) return document;
+    const read = await readDescription(document.ticker);
+    // Without a client no call is made and nothing is kept: the About is the quote's text.
+    const kept = client === null ? null : storedDescription;
+    return {
+      ...document,
+      profile: withSymbolDescription(document.profile, read.answered ? read.text : kept),
+    };
+  };
 };
 
 /**
  * Stores one ticker's answer. A degraded answer never replaces a ready document (I7): it is the
  * symbol's failure and the stored document stays.
- * @param prepare runs only on a document that is written (the quote step's About).
+ * @param prepare runs only on a document that is written (the quote step's About), with the
+ *   stored symbol description.
  * @returns `null` when the symbol was served (written, or settled as empty), else its failure.
  */
 export const storeQuoteAnswer = async (
@@ -800,7 +820,7 @@ export const storeQuoteAnswer = async (
         )
       : undefined;
     if (lost !== undefined) return `quote: ${lost} fields missing`;
-    await write(await prepare(document));
+    await write(await prepare(document, stored.quoteSymbolDescription ?? null));
     return null;
   } catch (error) {
     return `quote: ${readErrorMessage(error)}`;

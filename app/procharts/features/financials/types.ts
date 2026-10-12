@@ -42,8 +42,8 @@ export interface FinancialsTabDefinition {
 }
 
 /**
- * TradingView's order. Phase 3 builds Overview and Statistics, Phase 4 Dividends and Earnings; the
- * view opens on Overview.
+ * TradingView's order. Every tab here is built (Segments since Phase 5); only the fund Profile tabs
+ * below are not. The view opens on Overview.
  */
 export const FINANCIALS_TABS: readonly FinancialsTabDefinition[] = [
   { id: 'overview', label: 'Overview', built: true },
@@ -710,8 +710,8 @@ export interface OverviewViewModelInput {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * A data tab's body in the view's ready branch: Statistics, Earnings and Dividends. Each renders
- * what is stored and shows its own loading per source; none reads the view's `pending`.
+ * A data tab's body in the view's ready branch: Statistics, Earnings, Dividends and Segments. Each
+ * renders what is stored and shows its own loading per source; none reads the view's `pending`.
  */
 export interface FinancialsTabBodyProps {
   response: FinancialsReady;
@@ -822,8 +822,14 @@ export interface PeriodMetricsTableProps {
 
 /** `components/period-metrics-table.tsx`, `PeriodMetricsTableSkeleton`: the loading frame. */
 export interface PeriodMetricsTableSkeletonProps {
-  /** The real row labels and accents; heads and currency are skeleton. */
-  rowLabels: readonly { label: string; colorVar: string | null }[];
+  /**
+   * Each row's real label and accent, or, when the rows are not known yet (Segments), a label
+   * skeleton `labelWidth` px wide with no accent. Heads and currency are skeleton.
+   */
+  rowLabels: readonly (
+    | { label: string; colorVar: string | null }
+    | { label: null; labelWidth: number; colorVar: null }
+  )[];
   /** Skeleton period heads. */
   columnCount: number;
 }

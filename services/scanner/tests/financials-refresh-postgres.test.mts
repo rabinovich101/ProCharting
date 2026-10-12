@@ -36,6 +36,7 @@ import {
   isQuoteDue,
   QuoteUnavailableError,
   YahooUnavailableError,
+  type FinancialsSymbolDescriptionClient,
   type NormalizeTradingViewQuote,
   type NormalizeYahooDividends,
   type QuotePauseReason,
@@ -2866,6 +2867,74 @@ await test(
           assert.equal(after.quote.profile.status, 'ok');
           assert.equal(after.quote.segments.bySource.status, 'ok');
           assert.equal(after.quote.segments.byCountry.status, 'ok');
+          assert.equal(statementErrors.length, 0);
+        },
+      );
+
+      await t.test(
+        "T-R20: a symbol description call with no answer keeps the stored text; an answer without text gives the quote's",
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAPL', { exDates: AAPL_PAYOUTS });
+          await sources.publish();
+          let answer = async (): Promise<string | null> => 'The chart text.';
+          const symbolDescription: FinancialsSymbolDescriptionClient = {
+            fetchDescription: () => answer(),
+          };
+          /** A view finds AAPL's quote document stale; the pass it asks for writes the About. */
+          const passAfterView = async () => {
+            await db.query(
+              `update public.financials_documents set checked_at = now() - interval '25 hours'
+                where source = 'tradingview-quote' and entity_key = 'AAPL'`,
+            );
+            await getFinancials('AAPL');
+            const { summary } = await sources.pass({
+              sources: { ...sources.sourcesContext, symbolDescription },
+            });
+            assert.deepEqual(
+              [summary.completed, summary.quoteSessions, summary.sourceFailures],
+              [1, 1, 0],
+            );
+            const row = await sourceDocument('tradingview-quote', 'AAPL');
+            const { about, aboutSource } = (row?.document as TradingViewQuoteDocument).profile!;
+            return { about, aboutSource, contentHash: row?.content_hash };
+          };
+
+          await getFinancials('AAPL');
+          await sources.pass({ sources: { ...sources.sourcesContext, symbolDescription } });
+          const described = await sourceDocument('tradingview-quote', 'AAPL');
+          assert.equal(
+            (described?.document as TradingViewQuoteDocument).profile?.aboutSource,
+            'symbol-description',
+          );
+
+          // A failed call keeps the stored text: the document is unchanged.
+          answer = async () => {
+            throw new Error('TradingView symbol description returned HTTP 500.');
+          };
+          assert.deepEqual(await passAfterView(), {
+            about: 'The chart text.',
+            aboutSource: 'symbol-description',
+            contentHash: described?.content_hash,
+          });
+
+          // No text (a 404): the quote's text replaces it.
+          answer = async () => null;
+          const quoteText = await passAfterView();
+          assert.deepEqual([quoteText.about, quoteText.aboutSource], ['A test company.', 'quote']);
+
+          // A stored quote text is not kept by a failed call; a later answer replaces it.
+          answer = async () => {
+            throw new Error('TradingView symbol description timed out after 5000 ms.');
+          };
+          assert.deepEqual(await passAfterView(), quoteText);
+          answer = async () => 'The new chart text.';
+          const renewed = await passAfterView();
+          assert.deepEqual(
+            [renewed.about, renewed.aboutSource],
+            ['The new chart text.', 'symbol-description'],
+          );
           assert.equal(statementErrors.length, 0);
         },
       );

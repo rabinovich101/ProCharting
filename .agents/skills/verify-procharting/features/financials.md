@@ -35,19 +35,37 @@ must leave the chart exactly as it was on Back.
     month-anchored period end (TSM: "2025" / "Dec 2025"). TTM has no date line.
   - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
 - `financials-overview` (the tab the view opens on): Key facts with "Price as of {date}" in its
-  head (absent on a TradingView capture close), "Not available yet" for Founded, CEO, Website and
-  About, and Employees (FY) printed as TradingView prints it ("166 K", not "166.00 K"); Ownership
-  and Summary donuts; Capital structure and Revenue to profit waterfalls; Valuation ratios,
-  Performance, Debt level and Financial position cards with Annual/Quarterly toggles (a mode
-  without data disabled); Dividends summary and history, or the non-payer quiet card ("AAOI paid
-  no dividends in fiscal years 2013 to 2025 and has not announced one."); card and section
-  unavailable lines, including the split-window line on Valuation ratios (MNST) and Dividend
-  history; the Segment revenue placeholder.
+  head (absent on a TradingView capture close), and Employees (FY) printed as TradingView prints it
+  ("166 K", not "166.00 K"); Ownership and Summary donuts; Capital structure and Revenue to profit
+  waterfalls; Valuation ratios, Performance, Debt level and Financial position cards with
+  Annual/Quarterly toggles (a mode without data disabled); the Segment revenue donut cards;
+  Dividends summary and history, or the non-payer quiet card ("AAOI paid no dividends in fiscal
+  years 2013 to 2025 and has not announced one."); card and section unavailable lines, including
+  the split-window line on Valuation ratios (MNST) and Dividend history.
+  - **Profile facts** from the quote document: Founded in slot 5 ("1997"), CEO in slot 7 as sent
+    ("Chih Hsiang Lin") and Website in slot 8, one link to the stored URL in a new tab
+    (`rel="noopener noreferrer"`) printing the host ("ao-inc.com") with the external glyph inside
+    the link. A field the document does not send prints "—".
+  - **About** under the grid: collapsed to three 24px lines (72px), "Show more" a button with
+    `aria-expanded` and `aria-controls`; expanded, "Show less" sits 8px under the text and keeps
+    focus from the keyboard. A text that fits has no button.
+  - Profile states: loading draws a 120 × 20 skeleton in each of the three slots and three About
+    lines while the rest of Key facts renders; a revision-1 document not being refreshed prints
+    "Not available yet" in each slot and under About; no quote document prints "Not available
+    right now".
+  - **Segment revenue**: "By source/business" and "By country" cards with "Period: 2025", a 160px
+    donut of the newest period's values above zero, largest first and coloured by rank, no track
+    and no centre text, and chips for exactly the drawn segments. Hovering an arc shows its value,
+    unit and TradingView's percent (AAOI Data Center 195.65 M USD, 42.93%). One breakdown
+    missing: that card's line ("Revenue by source isn't in this company's TradingView figures.")
+    and the chevron stays. Both missing: one section line, "Segment revenue isn't in this
+    company's TradingView figures.", and no chevron. A revision-1 document: "Segment revenue isn't
+    available for this company yet." Loading draws two donut skeletons.
   - The Earnings dot plots open on Quarterly, with a Date on every reported quarter from the quote
     document. Annual shows the quote document's four newest reported years and the next one,
     dated; it is disabled without the quote document (an older scanner) or in another currency.
   - "Dividend yield (indicated)" opens Dividends; the Earnings and Dividends section titles carry
-    a chevron to their tabs.
+    a chevron to their tabs, and Segment revenue to Segments while either card has data.
 - `financials-statistics`: six groups, Annual (43 rows) and Quarterly (40) with the quote document
   ready, 37 and 34 without it (the six forward rows are absent, never skeletons), the Current column
   over its price date (spoken "Price as of"), the six forward rows after Enterprise value to EBITDA
@@ -104,14 +122,39 @@ must leave the chart exactly as it was on Back.
     - otherwise the block is omitted.
   - JPM shows the untagged line in place of the chart and Metrics; TSM's table carries
     "USD · per ADR".
+- `financials-segments` (the Segments tab, from the quote document's `segments` block):
+  - Two blocks, "By source" then "By country", each a paged stacked chart, its chip legend and a
+    table of every fiscal year the document holds (AAOI 2010–2025), opened at the newest columns.
+    Each block pages on its own ("Earlier periods" / "Later periods", `aria-disabled` at either
+    end), and the axis never moves (AAOI 0–480 M by 120 M).
+  - Bars: one per year, clamp(3, pitch − gap, 116) wide and centred (116 at a 1916 window, 33.54
+    at 750px of analysis area), segments bottom-up in series order, only the stack's top corners
+    rounded (2px).
+  - The tooltip lists the hovered year's segments that have a value, in series order with the
+    currency, centred on the column 4px above the top rule; no Period, total or "—" row.
+  - The legend lists every series, historic ones included (AAPL 13 chips on two lines, KO 14 with
+    the 14th in `viz-series-14`, `rgb(247, 82, 95)`).
+  - A negative value is no value (JPM's Reconciling Items): not drawn, not in the axis (JPM
+    0–200 B) or the tooltip, "—" in the table; zero prints "0.00".
+  - States: the loading frame (both titles, five rules, skeleton chips, the table frame, status
+    "Loading segments") while the quote document is pending or a revision-1 document is being
+    refreshed; the tab lines "Segment revenue isn't available for this company yet." (revision 1,
+    not refreshing), "TradingView data isn't available for this company right now." (no quote
+    document) and "Segment revenue isn't in this company's TradingView figures." (neither
+    breakdown); one breakdown missing shows its title over its line, 5px under it.
+  - At 750px of analysis area the Segments pill sits in the `•••` menu.
 - `financials-states`: Loading skeleton, Preparing (202) and "Still preparing" with Retry after
   60 s, ready, the "No financials for this symbol" fact, Failed with Retry (a poll that fails
   after a ready answer keeps the page), and the signed-out card.
-  - Overview, Statistics, Earnings and Dividends show per-source loading while TradingView,
-    prices, the quote or Yahoo dividends is pending and the hook polls. That poll stops after 12
-    ready answers, one count shared by every reason.
+  - Overview, Statistics, Earnings, Dividends and Segments show per-source loading while
+    TradingView, prices, the quote or Yahoo dividends is pending and the hook polls. That poll
+    stops after 12 ready answers, one count shared by every reason.
   - An answer without the Phase 4 keys (an older scanner, a pre-deploy cached body) renders as
     Phase 3 plus the two tabs: Annual disabled, no forward rows, no payout history.
+  - A quote document below content revision 2 (no `profile` or `segments` block) loads the
+    profile, Segment revenue and Segments while it is being refreshed and the hook polls;
+    otherwise it reads "Not available yet" in Key facts and "Segment revenue isn't available for
+    this company yet." on the Overview and the Segments tab. Every Phase 4 view still reads it.
 
 ## How to get to it (user POV)
 
@@ -126,10 +169,17 @@ Preconditions: `signInAsTestUser` plus the mocks in `tests/e2e/support/financial
 `tests/fixtures/financials/*-ready.json`, built by the real normalizers
 (`build-financials-fixtures.mts`).
 
-- **The quote document.** Every fixture carries its ticker's quote document from the 2026-10-11
-  websocket capture (`services/scanner/tests/fixtures/financials/tradingview-quote-frames.json`).
-  It has `sections.quote: 'ready'`, `yahooDividends: null` and `sections.yahooDividends:
-  'unavailable'`.
+- **The quote document.** Every fixture carries its ticker's quote document at content revision
+  2, with `sections.quote: 'ready'`, `yahooDividends: null` and `sections.yahooDividends:
+  'unavailable'`. Its Phase 4 fields come from the 2026-10-11 websocket capture
+  (`services/scanner/tests/fixtures/financials/tradingview-quote-frames.json`); its `profile` and
+  `segments` blocks from the 2026-10-12 capture (`tradingview-quote-frames-revision-2.json`); its
+  About from `tradingview-symbol-descriptions.json`. Every description in those captures is a
+  stand-in of the same length (AAOI's starts "Applied Optoelectronics, Inc. names the company in
+  this specimen"), never TradingView's text.
+- **The revision-1 variant.** `aaoi-quote-revision-1-ready.json` is AAOI whose quote document is
+  as a Phase 4 worker stored it: no `profile` or `segments` block, `contentRevision: 1`. The unit
+  suites load it; the e2e specs build the same body with `readQuoteRevisionOneFixture('aaoi')`.
 - **The Yahoo variant.** `aapl-yahoo-dividends-ready.json` is AAPL whose quote answer has no payout
   fields (`groups.dividends: 'absent'`), with Yahoo's document from `yahoo-dividends-aapl.json`
   and `sections.yahooDividends: 'ready'`.
@@ -141,11 +191,15 @@ The support helpers:
 | `readPrePhase4FinancialsFixture(name)` | A scanner older than Phase 4, or a body cached before its deploy: no `quote`, `yahooDividends` or their sections |
 | `readOldScannerFinancialsFixture(name)` | A scanner older than Phase 3: no `prices` and no Phase 4 keys either |
 | `readPendingFinancialsFixture(name, section)` | Takes `'tradingview' \| 'prices' \| 'quote' \| 'yahooDividends'`. For `quote` and `yahooDividends` it also sets `refreshing: true`, as the scanner only reports those pending while the symbol refreshes |
+| `readQuoteRevisionOneFixture(name)` | A quote document as a Phase 4 worker stored it: no `profile` or `segments` block, `contentRevision: 1`. Spread `refreshing: true` over it for the answer the worker is refetching at revision 2 |
+| `readQuoteWithoutSegmentsFixture(name, breakdown)` | Takes `'bySource' \| 'byCountry' \| 'both'`: that breakdown reads `absent` with no periods or series, as when TradingView does not send the field |
 
 - **Run.** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
   (19 tests), then the next specs one at a time (the e2e server port is fixed):
-  `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (17),
-  `financials-earnings.spec.ts` (15) and `financials-dividends.spec.ts` (7).
+  `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (24),
+  `financials-earnings.spec.ts` (15), `financials-dividends.spec.ts` (7) and
+  `financials-segments.spec.ts` (9). `financials.spec.ts` declares 18 `test(` calls; one of them
+  runs at two widths, hence 19.
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
   Without it, a week after the fixtures' latest close the settled close is dropped and the price
   cells read "—", and the Earnings tab's next report distances move.
@@ -213,6 +267,42 @@ The support helpers:
 - **Overview Earnings** (`financials-overview.spec.ts`):
   - A card switches to Annual: the four newest years and the next, dated.
   - Without the quote document Annual is disabled and Quarterly is dated as in Phase 3.
+- **Overview profile and Segment revenue** (`financials-overview.spec.ts`, AAOI):
+  - Key facts' eight values in order, ending "1997", "4.69 K", "Chih Hsiang Lin", "ao-inc.com".
+    The Website link has `href` `http://www.ao-inc.com/`, `target="_blank"`, the `rel` and one
+    `svg.fin-ext`.
+  - About: the text box is 72px tall. Focus "Show more" and press Enter: "Show less" is focused,
+    `aria-expanded="true"`, 8px under the text; click it to collapse. An `about` of "A short
+    text." has no button.
+  - Hover the By source/business donut at (12, 79) inside its SVG, Data Center's middle at
+    9 o'clock on the 68px ring. The tooltip's text matches `/195\.65\sMUSD \(42\.93%\)/`: the
+    unit is its own span, so the text content has no space before it.
+  - `readPendingFinancialsFixture('aaoi', 'quote')` twice, then the ready fixture: three slot
+    skeletons, three About lines and two donut skeletons while the scan facts render, then "1997".
+  - `readQuoteRevisionOneFixture('aaoi')`: "Not available yet" in the three slots and under About,
+    the Segment revenue line, and no Segments chevron.
+  - `readQuoteWithoutSegmentsFixture('aaoi', 'bySource')` and `('aaoi', 'both')` for the card line
+    and the section line.
+- **Segments** (`financials-segments.spec.ts`):
+  - Select the `Segments` tab in the `Financials sections` navigation; the view opens on
+    Overview. The wide tests run at 1916×1038 (a 1565px analysis area).
+  - The blocks are regions named "By source" and "By country"; each chart is the `img` named
+    "By source revenue, stacked by segment, 2019 to 2025".
+  - A year's stack is the `g[clip-path]` centred on its year label. AAOI 2025 By source: clip
+    rect y 14.08, width 116, height 126.92, rx 2; four segments from the base at 137, no "Other".
+  - "Earlier periods" pages one block (2012–2018, then 2010–2016) while the other stays, and the
+    axis labels stay 480.00 M … 0.00.
+  - Hover a column for the tooltip. By country's box bottom sits 4px above the top rule (SVG
+    y 3.5); By source's sits lower because `ChartTooltip` keeps every tab's first chart's
+    tooltip inside the scroller.
+  - AAPL's axis tops at 440.00 B with 13 chips; KO's 14th chip and its row accent are
+    `rgb(247, 82, 95)`; JPM's axis tops at 200.00 B, Reconciling Items is chip 8 and draws nothing
+    in 2025.
+  - Loading: a pending quote, and `{ ...readQuoteRevisionOneFixture('aaoi'), refreshing: true }`,
+    each followed by the ready fixture.
+  - The lines: one mock answering per chart key, AAOI at revision 1, AAPL with `quote: null` and
+    `sections.quote: 'unavailable'`, KO with both breakdowns missing, JPM without By country.
+  - 750px: a 1101×1038 window; the `More sections` menu holds Segments and the bars are 33.54px.
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as
   TradingView does.
   - Statements → Balance sheet: click `Show Total assets breakdown`, then `Show Total current
@@ -249,13 +339,21 @@ The specs cannot prove these:
   No spec runs that sequence.
 - **Live data after a deploy.** Use the first-deploy check in `docs/architecture/financials.md`
   § Operations: the quote status row, `financials_runs.quote_sessions`, and a ready
-  `tradingview-quote` document for a viewed symbol. The mocks never open a socket or ask Yahoo.
+  `tradingview-quote` document for a viewed symbol. For the profile and segments, use the content
+  revision 2 check there: the revision, block-status and `aboutSource` queries. The mocks never
+  open a socket, call the symbol description endpoint or ask Yahoo.
+- **About against TradingView's chart.** The fixtures hold stand-ins, so only live data proves the
+  text. On a signed-in production session, compare the About's length with the in-chart About on
+  TradingView (KO 793 characters, JPM 1540) and check that Show more appears.
+- **Colours past the fourteenth series.** No fixture has more than 14 labels. The 19-colour cycle
+  (series 20 takes colour 1) is unit-tested in `financials-segment-series.test.mts`; a company
+  with more labels needs a live document.
 
 ## App ↔ gallery parity
 
 The approved design is `design/gallery/components/financials-statements.html`,
 `financials-overview.html`, `financials-statistics.html`, `financials-charts.html`,
-`financials-earnings-dividends.html` and `financials-view.html`. Cover every drawn specimen in both themes, not only the default view. Compare them with a throwaway spec (`tests/e2e/zz-*.tmp.spec.ts`, deleted
+`financials-earnings-dividends.html`, `financials-segments.html` and `financials-view.html`. Cover every drawn specimen in both themes, not only the default view. Compare them with a throwaway spec (`tests/e2e/zz-*.tmp.spec.ts`, deleted
 afterwards) that does the following:
 - opens the view at a 1916×1038 viewport with a real stored document. AAPL's SEC and TradingView
   documents can be read from production with read-only psql
@@ -269,6 +367,18 @@ Switch themes through the stored layout and a reload (Gotchas below), never by p
 column, bar heights) and in the analysis-area width (1565 against 1566, the widget bar's own
 width). For a second engine, open the gallery page in Selenium and compare its screenshot with
 Playwright's.
+
+- **Segments and the Overview's Phase 5 specimens.** The gallery draws them from the committed
+  fixtures' data, so the app matches cell for cell. Open the app at 1917×1038: that gives the
+  gallery's 1566px area, where 1916 gives 1565.
+- Known differences, so nobody chases them:
+  - the app's By source tooltip sits about 31px lower than the specimen's, because `ChartTooltip`
+    keeps the first chart's tooltip inside the scroller;
+  - "Show more" (and every other button label, such as the Annual toggle) renders with the app
+    body's `-webkit-font-smoothing: antialiased`, which the gallery does not set;
+  - in the gallery, the table thumbs of lower Segments blocks stick to the bottom of the browser
+    window (`position: sticky`); the app places them correctly;
+  - a live pager carries `aria-disabled="false"` in the app and no attribute in the gallery.
 
 ## Gotchas
 

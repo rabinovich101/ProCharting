@@ -68,8 +68,8 @@ export const readTradingViewSymbolDescription = (body: unknown): string | null =
  * The profile with its About chosen: the symbol description when there is one (the status is then
  * `ok`), else the `business_description` the normalizer kept. Built as a literal in the interface's
  * key order, so the change-only hash depends only on the values.
- * @param description `readTradingViewSymbolDescription`'s text, or `null` when the call failed, was
- *   not made, or had no text.
+ * @param description `readTradingViewSymbolDescription`'s text, or the stored one the quote step
+ *   keeps when its call got no answer; `null` when there is neither.
  * @returns The profile as it is when neither text exists.
  */
 export const withSymbolDescription = (

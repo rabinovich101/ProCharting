@@ -21,16 +21,6 @@ import { roundCoordinate } from '@/features/financials/lib/scale';
 /** The Valuation summary track's tooltip dot: TradingView's grey Market Cap swatch. */
 const TRACK_COLOR_VAR = '--viz-estimate-mark';
 
-/**
- * `DonutChartProps` with the Segment revenue donut's options: no centre text when `centerText` is
- * absent, no track when `hasTrack` is false, and the shortest drawn arc (`minArcShare`, default 1%).
- */
-type DonutChartComponentProps = Omit<DonutChartProps, 'centerText'> & {
-  centerText?: string;
-  hasTrack?: boolean;
-  minArcShare?: number;
-};
-
 interface DonutHover {
   hit: DonutHit;
   /** Pointer position in the donut box. */
@@ -57,7 +47,7 @@ export function DonutChart({
   track,
   hasTrack = true,
   minArcShare = MIN_ARC_SHARE,
-}: DonutChartComponentProps) {
+}: DonutChartProps) {
   const boxRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useDismissibleHover<DonutHover>();
   const geometry = resolveDonutGeometry(layout, size);
