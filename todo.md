@@ -4905,3 +4905,76 @@ menu, and the `•••` pill follows the visible pills.
   - Unchanged here: the app's Share is disabled while the specimens draw it enabled; the
     light-theme menu shadow is `rgba(0, 0, 0, 0.42)` in `.toolbar-menu` against the gallery's
     `rgba(31, 22, 51, 0.18)`.
+
+# Financials tab bar: the ••• menu clipped at the analysis area's right edge (2026-10-12)
+
+The `•••` pill's menu (`.toolbar-menu.fin-overflow-menu`) opened left-aligned under the pill, and
+`section.fin-view` has `overflow: hidden`, so the menu lost its right border and corners at every
+area width ≤750. DESIGN.md § Financials view, Layout ≤750 placed it "6px below" the pill and did
+not say how it aligns.
+
+- [x] Measure the menu at windows 320 to 1101 with Playwright (signed-in e2e harness, AAOI).
+- [x] Design first: the alignment rule in DESIGN.md, the specimen in `financials-view.html`.
+- [x] Fix at the root, in the financials region of `globals.css`.
+- [x] e2e: the open menu lies inside the analysis area at 450 and 750 (`financials.spec.ts`).
+- [x] Light-theme menu shadow: `.toolbar-menu` against the gallery's `.pc-menu`.
+- [x] Verify: Playwright and Selenium against the gallery in both themes, verify-procharting.
+- [x] Docs: `docs/architecture/financials.md` § The view, the verify-procharting feature map.
+- [x] PR #630. The merge is the user's.
+
+## Review
+
+- **Cause.** `.toolbar-menu` anchors at `left: 0`, which suits the command bar's left-hand
+  triggers. The `•••` pill sits near the tab bar's trailing end, so 198px from its left edge ran
+  past `.fin-view`: 101.69px at every width this branch measured, 88.63px at 750 (the pill there
+  is 8px after Earnings, not against Share). `elementFromPoint` at the cut-off end hit the widget
+  bar. A second fault at the same root: at a window of 560px or less, the command bar's phone rule
+  makes every `.toolbar-menu` a fixed sheet (`left/right: 10px`, `top: topbar + 8px`), so the
+  overflow menu sat at y 46 over its own pill (pill bottom 99) at 375 to 560.
+- **Design.** DESIGN.md § Layout ≤750 now says the menu's right edge aligns with the pill's, so it
+  opens inside the analysis area at every width, phone included (the settings tooltip and the
+  Metrics menu already align right edges for the same reason). The gallery specimen
+  "overflow · menu open" is drawn with right edges aligned. No new token.
+- **Fix.** `.fin-overflow > .fin-overflow-menu` sets `left: auto; right: 0`, and restates
+  `position: absolute`, `top: calc(100% + 6px)` and `min-width: 198px` so the ≤560 rule cannot
+  take it over. The existing `.align-right` modifier would not do: the ≤900 rule sets it back to
+  `left: 0`, which is the 450 area's window.
+- **Shadow.** `.toolbar-menu` wrote out the dark `--shadow-menu` value, so its light theme had
+  `rgba(0, 0, 0, 0.42)` where DESIGN's `menu` recipe and `.pc-menu` use the token
+  (`rgba(31, 22, 51, 0.18)`). It now reads `var(--shadow-menu)`. Its users (the Timeframe and
+  Chart type dropdowns, the indicator picker panel, the Metrics menu and this menu, all inside
+  `.chart-terminal`, which declares the token) were measured in both themes: dark is
+  byte-identical to before, light is the token. The dropdowns, Metrics and this menu are drawn as
+  `.pc-menu` (`menus.html`, `financials-view.html`), so they now match their specimens. The
+  indicator picker panel's rows are drawn in `.pc-menu` specimens, but its shell's nearest
+  specimen is the picker variant in `dialogs.html`, a `.pc-modal` with `--shadow-modal`; the panel
+  had the menu shadow before and has it now, so whether it takes the modal shadow is left open.
+  `test:design-token-parity` passes and the diff adds no hardcoded colour.
+- **Measured after the fix.** Windows 1101, 1000, 900, 801, 767, 700, 600, 561, 560, 430, 390,
+  375, 320: the menu is inside the view, its right edge on the pill's, its top 6px below the pill,
+  and `elementFromPoint` hits the menu at both ends. With PR #629's pill move applied on top
+  (temporarily), the same holds, with 28.05px left of the menu at 390 and below, where only
+  Overview shows.
+- **e2e.** New test "the overflow menu opens inside the analysis area at 450 and 750px": 801×1038
+  then 1101×1038, the menu inside `section.fin-view`, right edge offset 0, gap 6, and its right
+  edge painted. It fails on the old CSS (offset 155.69, outside, not painted).
+- **Parity with the gallery.** Playwright, both themes: at the 750 area the app's menu (one
+  committed Segments row) and the specimen have the same size, background, border, radius,
+  padding, gap, min-width, shadow, row size, padding and colours, and the same pill; right edge
+  offset 0 and gap 6 in both. Pixel diffs inside the menu sit on the "Segments" glyphs (the app
+  root's `-webkit-font-smoothing: antialiased`, a known page-wide difference) and on the pill's
+  edges (subpixel x .94 against .39). Selenium on self-contained snapshots of the app at 801 and
+  1101 in both themes against Playwright: 12 to 13 pixels over 48/255 around the menu (max 70).
+  Selenium on the gallery page against Playwright: same placement, diffs on glyph and pill edges.
+- **verify-procharting.** `tsc --noEmit` clean; `test:financials-view` 352 passed;
+  `test:design-token-parity` passed; e2e `financials.spec.ts` 18, `financials-statistics` 15,
+  `financials-overview` 17, `financials-earnings` 15 and `financials-dividends` 7, all passed,
+  run one at a time (the feature map said 14 for Earnings; corrected). A DevTools drive (CDP
+  Runtime and Network): open at 450, ArrowDown and Enter on Dividends (menu closes, pill committed
+  and focused), Escape returns focus, open at 750 and 390 (inside each time), Back to chart. No
+  exception or console error; the 503s are `/api/indicators` and `/api/telemetry` (unconfigured
+  locally), the aborted requests the default BTCUSDT fetches and telemetry beacons.
+- **Merged with main after #629 landed.** The docs bullets and this file kept both sides (#629's
+  first); the feature map's `financials.spec.ts` count is 19. The new test asserts positions
+  relative to the pill and the view, so it holds with #629's pill move, as the pre-merge probe
+  with #629 applied had shown.

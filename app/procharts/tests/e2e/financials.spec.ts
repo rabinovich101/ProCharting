@@ -414,6 +414,55 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Total revenue')).toBeVisible({ timeout: 10_000 });
   });
 
+  // The ••• pill sits at the tab bar's trailing end and the view clips its overflow, so the
+  // menu opens 6px below the pill with right edges aligned (DESIGN.md § Financials view, ≤750).
+  test('the overflow menu opens inside the analysis area at 450 and 750px', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    const overflowPill = financialsView(page).getByRole('button', { name: 'More sections' });
+    const menu = page.getByRole('menu', { name: 'More sections' });
+    const narrowAreas = [
+      { windowWidth: 801, areaWidth: 450 },
+      { windowWidth: 1101, areaWidth: 750 },
+    ];
+    for (const { windowWidth, areaWidth } of narrowAreas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      await overflowPill.click();
+      await expect(menu).toBeVisible();
+      const placement = await menu.evaluate((menuElement) => {
+        const round = (value: number) => Math.round(value * 100) / 100;
+        const menuBox = menuElement.getBoundingClientRect();
+        const viewBox = menuElement.closest('section.fin-view')!.getBoundingClientRect();
+        const pillBox = menuElement.previousElementSibling!.getBoundingClientRect();
+        // A box can lie inside the view and still be painted under another layer.
+        const topmost = document.elementFromPoint(
+          menuBox.right - 2,
+          menuBox.top + menuBox.height / 2,
+        );
+        return {
+          insideView:
+            menuBox.left >= viewBox.left &&
+            menuBox.right <= viewBox.right &&
+            menuBox.bottom <= viewBox.bottom,
+          rightEdgeFromPill: round(menuBox.right - pillBox.right),
+          gapBelowPill: round(menuBox.top - pillBox.bottom),
+          paintsItsRightEdge: topmost !== null && menuElement.contains(topmost),
+        };
+      });
+      expect(placement).toEqual({
+        insideView: true,
+        rightEdgeFromPill: 0,
+        gapBelowPill: 6,
+        paintsItsRightEdge: true,
+      });
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+    }
+  });
+
   test('a narrow analysis area moves Segments into the overflow menu', async ({ page }) => {
     // 1100px of window leaves about 749px of analysis area beside the widget bar.
     await page.setViewportSize({ width: 1100, height: 900 });
