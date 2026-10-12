@@ -5055,7 +5055,7 @@ Research (seven read-only agents; probe captures in the session scratchpad):
 - [x] Docs: `financials.md`, `ARCHITECTURE.md`, `services/scanner/README.md`, the verify-procharting
   feature map.
 - [x] verify-procharting proof; full app `npm test`; scanner `npm test` with Postgres.
-- [ ] Commit, push, PR. The merge is the user's.
+- [x] Commit, push, PR #631. The merge is the user's.
 
 ## Review (Phase 5)
 
