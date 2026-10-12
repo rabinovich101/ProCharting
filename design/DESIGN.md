@@ -3715,7 +3715,9 @@ fill: track < hover < thumb.
   - ≤750: Segments goes into a `•••` overflow pill. Below that, any pill that no longer fits
     joins it whole; a pill is never clipped. The `•••` pill opens a `menu` of the hidden tabs, 6px
     below it, with the open tab committed; the pill itself is committed while it holds the open
-    tab.
+    tab. The menu's right edge aligns with the pill's: the pill sits near the bar's trailing end
+    and the view clips what crosses its edge, so the menu opens inside the analysis area at every
+    width, phone included.
   - ≤450: one fact per row, and a donut card wraps its legend under the donut at full width.
   - Below about 1000px of window: Back to chart becomes icon-only.
 

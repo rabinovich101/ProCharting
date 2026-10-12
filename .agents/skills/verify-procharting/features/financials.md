@@ -143,7 +143,7 @@ The support helpers:
 | `readPendingFinancialsFixture(name, section)` | Takes `'tradingview' \| 'prices' \| 'quote' \| 'yahooDividends'`. For `quote` and `yahooDividends` it also sets `refreshing: true`, as the scanner only reports those pending while the symbol refreshes |
 
 - **Run.** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
-  (17 tests), then the next specs one at a time (the e2e server port is fixed):
+  (18 tests), then the next specs one at a time (the e2e server port is fixed):
   `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (17),
   `financials-earnings.spec.ts` (14) and `financials-dividends.spec.ts` (7).
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
@@ -168,6 +168,10 @@ The support helpers:
   then press the real Shift+Tab to the oldest and Tab back. On each link, check
   `toBeInViewport()` and `readGapRightOfLabelColumn` ≥ 2 (support file), and check that head and
   body `scrollLeft` match.
+- **Overflow menu:** at 801×1038 (450px of analysis area) and 1101×1038 (750px), open
+  `More sections`. The menu lies inside `section.fin-view`, its right edge on the pill's right
+  edge and its top 6px below the pill, and `elementFromPoint` just inside its right edge hits the
+  menu, not the widget bar.
 - **States:** a 202 followed by ready shows "Preparing financial data for AAOI" and then the
   table. A 503 shows an alert with Retry.
 - **Earnings** (`financials-earnings.spec.ts`, AAOI):

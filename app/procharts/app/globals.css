@@ -3100,9 +3100,7 @@ button.watchlist-advanced-row:hover {
   background: color-mix(in srgb, var(--surface-1) 97%, #000000);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  box-shadow:
-    0 18px 52px rgba(0, 0, 0, 0.42),
-    0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: var(--shadow-menu);
   display: grid;
   gap: 2px;
   left: 0;
@@ -14132,12 +14130,22 @@ button.watchlist-advanced-row:hover {
 .fin-pill.is-overflow {
   padding: 0 11px;
 }
-/* The ••• pill and its menu (.wb-wlmenu) sit beside the tablist; shown at ≤750 only. */
+/* The ••• pill and its menu (.toolbar-menu) sit beside the tablist; shown at ≤750 only. */
 .fin-overflow {
   display: flex;
   flex: none;
   margin-left: 8px;
   position: relative;
+}
+/* 6px below the pill with right edges aligned: the pill sits near the bar's trailing end and
+   .fin-view clips its overflow. The whole placement is restated because the ≤560 rule makes every
+   .toolbar-menu a fixed sheet under the command bar, which would cover the pill. */
+.fin-overflow > .fin-overflow-menu {
+  left: auto;
+  min-width: 198px;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
 }
 
 /* ---------- scroller and sections ---------- */
