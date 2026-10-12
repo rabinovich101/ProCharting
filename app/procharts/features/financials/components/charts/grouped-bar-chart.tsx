@@ -14,10 +14,18 @@ import {
   SeriesTooltipRow,
 } from '@/features/financials/components/charts/chart-tooltip';
 import type { GroupedBarChartFormatProps } from '@/features/financials/components/charts/chart-types';
-import { useCanvasAxisWidth } from '@/features/financials/components/charts/use-axis-width';
+import {
+  useAxisWidth,
+  useCanvasAxisWidth,
+} from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
-import { AXIS_GAP, LARGE_FRAME, TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
+import {
+  AXIS_GAP,
+  LARGE_FRAME,
+  TOOLTIP_OFFSET,
+  type ChartFrame,
+} from '@/features/financials/lib/chart-frame';
 import { resolveForecastZone } from '@/features/financials/lib/forecast-zone';
 import {
   describePeriodRange,
@@ -39,6 +47,11 @@ import { NO_VALUE, formatCompactFigure } from '@/lib/financial-number-format';
 // 32.5 apart, x labels centred 16 under the bottom rule, the y labels right-aligned 16 off the plot.
 const FRAME = LARGE_FRAME;
 const RULE_ROWS = FRAME.ruleRows;
+/**
+ * The Earnings tab follows financials-charts.html's large chart: the y labels centre on their rule.
+ * Statements and Statistics keep the Statements specimen's 1px offset.
+ */
+const CENTRED_LABEL_FRAME: ChartFrame = { ...LARGE_FRAME, tickLabelOffset: 0 };
 
 export type { ChartColumn };
 
@@ -57,6 +70,11 @@ interface GroupedBarChartProps extends GroupedBarChartFormatProps {
   /** 0 is the newest page. */
   pageFromNewest: number;
   onPageChange: (pageFromNewest: number) => void;
+  /**
+   * The Earnings tab's y labels (financials-charts.html, Y axis): centred on their rules, the column
+   * measured as rendered. Statements and Statistics keep the Statements specimen's labels.
+   */
+  centreAxisLabels?: boolean;
 }
 
 /**
@@ -79,9 +97,11 @@ export function GroupedBarChart({
   unit,
   forecastFromIndex = null,
   renderTooltip,
+  centreAxisLabels = false,
 }: GroupedBarChartProps) {
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const axisSampleRef = useRef<SVGTextElement>(null);
+  const axisRef = useRef<SVGGElement>(null);
   const boxWidth = usePlotBoxWidth(plotBoxRef);
   const tooltipUnit = unit === undefined ? currency : unit;
 
@@ -94,8 +114,12 @@ export function GroupedBarChart({
   const tickLabels = scale.ticks.map((tick) => formatScaleTick(tick));
 
   const hasPlot = boxWidth > 0;
-  // The y label column is the widest label as rendered.
-  const axisWidth = useCanvasAxisWidth(tickLabels, axisSampleRef, hasValues && hasPlot);
+  // The y label column is the widest label. Centred labels measure it as rendered, tabular figures
+  // included (financials-charts.html, Y axis); Statements and Statistics keep the canvas measure,
+  // which runs short when a label has a narrow digit ("−1.60").
+  const canvasAxisWidth = useCanvasAxisWidth(tickLabels, axisSampleRef, hasValues && hasPlot);
+  const renderedAxisWidth = useAxisWidth(axisRef, tickLabels.join('|'), hasValues && hasPlot);
+  const axisWidth = centreAxisLabels ? renderedAxisWidth : canvasAxisWidth;
   const plotWidth = hasValues ? Math.max(boxWidth - AXIS_GAP - axisWidth, 0) : boxWidth;
   const pitch = plotWidth / PERIODS_PER_PAGE;
   const zeroY = RULE_ROWS[scale.zeroIndex];
@@ -187,13 +211,15 @@ export function GroupedBarChart({
                     })
                   : null}
                 {hasValues ? (
-                  <ValueAxis
-                    frame={FRAME}
-                    labels={tickLabels}
-                    x={boxWidth}
-                    boldIndex={null}
-                    sampleRef={axisSampleRef}
-                  />
+                  <g ref={axisRef}>
+                    <ValueAxis
+                      frame={centreAxisLabels ? CENTRED_LABEL_FRAME : FRAME}
+                      labels={tickLabels}
+                      x={boxWidth}
+                      boldIndex={null}
+                      sampleRef={axisSampleRef}
+                    />
+                  </g>
                 ) : null}
                 <CategoryAxis
                   frame={FRAME}

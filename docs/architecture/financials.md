@@ -1433,7 +1433,7 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
   can read coarser than its logged-out page: KO's 29 quarters of cash flow give ±16 B where
   TradingView's eight show ±7 B.
 - Earnings Surprise is computed on unrounded figures: AAOI's 2023 revenue Surprise prints −9.70 M,
-  where the gallery's −9.69 M subtracted the rounded cells.
+  not the −9.69 M of the rounded cells (the galleries draw −9.70 M).
 
 ## The view
 
@@ -1605,12 +1605,18 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - It is marked from the quote document's `publicationType`: 10 (not confirmed) prints "≈ "
       before the date, spoken "approximately"; 11 adds a sun glyph (before the open); 12 a moon
       (after the close); 13 no mark.
+    - The sun or moon is an 18px glyph 4px after the date, on the date's line: `display: inline`
+      overrides the base layer's block svg. A screen reader hears ", before market open" or
+      ", after market close" after the date.
     - The marks show only when the quote document's next date is the same instant as the scan
       document's.
     - Under 7 calendar days away the value prints relative and in the negative ink: "Today",
       "Tomorrow", "In N days". Days count from New York's date now to the report's UTC day.
   - **Blocks.** Two, EPS (adjusted) and Revenue. Each has its own Annual | Quarterly segment, its
     own page and a chart over its table. The tab opens both on Annual.
+    - The view holds each metric's mode (`earningsPeriods` in `financials-view.tsx`, passed down
+      as `EarningsPeriodControl`), not the block, so a switch made in a loading frame (States
+      below) is kept. A tab change or a new symbol resets both to Annual.
     - Quarterly: the scan document's every reported quarter and the next 4 forecasts.
     - Annual: the quote document's every reported year and at most 4 forecast years.
     - A forecast is an unreported period with an estimate, so a company without analyst coverage
@@ -1630,12 +1636,22 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       document's `annualReleasedAt` (Annual). Other columns have no Date.
   - **Annual availability.**
     - Loading while the quote readiness is `loading`: the block keeps the drawn loading shape and
-      its segment stays live; Quarterly renders at once.
+      its segment stays live; Quarterly renders at once. The block is `aria-busy`, and an sr-only
+      status reads "Loading annual EPS (adjusted)" or "Loading annual Revenue".
     - Disabled, with the block on Quarterly, when the document is unavailable or absent, has no
       reported year, or has a null currency or one that differs from the scan document's.
+    - An Annual button disabled while it has focus (the poll cap, a failed quote) hands focus to
+      Quarterly, the pressed button.
   - **States.**
-    - TradingView loading: the tab's loading frame, with real labels and titles. That frame is
-      `inert`, so a period switch cannot be queued during it.
+    - The loading frame (`earnings-tab-skeleton.tsx`), with real labels and titles. The view draws
+      it while the document loads or is prepared; the tab draws it on a ready answer with
+      TradingView pending.
+      - The titles and segments are live, and the rest is inert. A switch made there is the
+        block's mode once the figures arrive.
+      - A frame that gives way (the view's to the tab's, or the tab's to the blocks) with a segment
+        button focused hands focus to the same metric's button in the same place, or to the
+        pressed one when that one is disabled (`useHandedSegmentFocus`). Focus outside the frame
+        stays, and a frame replaced by a line or the failed card hands nothing on.
     - No scan document: one line, even with the quote ready.
     - A metric with neither mode: the title and one muted line.
 - **Dividends tab** (`dividends-tab.tsx`, `dividend-payout-history.tsx`, `dividends-tab-skeleton.tsx`,
@@ -1794,8 +1810,11 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   `stocks`.
   - It raises an issue for a source when one of these holds, in this order:
     1. `reason = 'protocol'`. The repair detail is `quote_protocol_review`.
-    2. The state is `enabled` or `paused`, `last_failure_at` is newer than `last_success_at`, and
-       there has been no success in 24 hours. The repair detail is `source_outage_review`.
+    2. The state is `enabled` or `paused`, `failures` is at least 3, and `last_failure_at` is
+       within 24 hours and newer than `last_success_at`. The repair detail is
+       `source_outage_review`. `failures` counts failures in a row, and a new leader keeps it only
+       while the stored pause runs ([Restart memory](#tradingview-quote-websocket)), so an open
+       issue can close at a restart and reopen after three more failures.
     3. `beat_at` is more than 10 minutes old while the worker's heartbeat is fresh. That is a
        worker from before the sources (a rollback), or a status write that keeps failing. The
        repair detail is `source_status_writer`.

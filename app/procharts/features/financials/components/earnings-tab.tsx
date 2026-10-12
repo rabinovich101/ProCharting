@@ -33,6 +33,7 @@ export function EarningsTab({
   onRetry,
   selectedPeriods,
   onPeriodChange,
+  handedSegmentFocusRef,
 }: EarningsTabProps) {
   // Hour precision: the model only counts New York calendar days to the next report date, and New
   // York's midnight falls on the hour.
@@ -50,7 +51,11 @@ export function EarningsTab({
             <PreparingLine displaySymbol={displaySymbol} stillPreparing onRetry={onRetry} />
           </div>
         ) : null}
-        <EarningsTabSkeleton selectedPeriods={selectedPeriods} onPeriodChange={onPeriodChange} />
+        <EarningsTabSkeleton
+          selectedPeriods={selectedPeriods}
+          onPeriodChange={onPeriodChange}
+          handedSegmentFocusRef={handedSegmentFocusRef}
+        />
       </>
     );
   }
@@ -68,6 +73,7 @@ export function EarningsTab({
           block={block}
           selectedPeriod={selectedPeriods[block.metric]}
           onPeriodChange={(period) => onPeriodChange(block.metric, period)}
+          handedSegmentFocusRef={handedSegmentFocusRef}
         />
       ))}
     </>

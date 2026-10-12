@@ -45,6 +45,8 @@ const blocksOf = (response: FinancialsReady, isPolling = false) => {
 
 type EarningsPeriodSelection = typeof DEFAULT_EARNINGS_PERIOD_SELECTION;
 const ignorePeriodChange = () => {};
+/** The frame's focus hand-off runs in layout effects, which a server render never runs. */
+const createHandedSegmentFocusRef = () => ({ current: null });
 
 const renderBlock = (block: EarningsBlockModel, selectedPeriod: FinancialsPeriodMode = 'annual') =>
   readable(
@@ -53,6 +55,7 @@ const renderBlock = (block: EarningsBlockModel, selectedPeriod: FinancialsPeriod
         block,
         selectedPeriod,
         onPeriodChange: ignorePeriodChange,
+        handedSegmentFocusRef: createHandedSegmentFocusRef(),
       }),
     ),
   );
@@ -76,6 +79,7 @@ const renderTab = (
         ...props,
         selectedPeriods,
         onPeriodChange: ignorePeriodChange,
+        handedSegmentFocusRef: createHandedSegmentFocusRef(),
       }),
     ),
   );
@@ -89,6 +93,7 @@ const renderSkeleton = (
       React.createElement(EarningsTabSkeleton, {
         selectedPeriods,
         onPeriodChange: ignorePeriodChange,
+        handedSegmentFocusRef: createHandedSegmentFocusRef(),
       }),
     ),
   );
@@ -294,6 +299,7 @@ test('the loading frame keeps a switch: each segment shows the mode chosen for i
     EarningsTabSkeleton({
       selectedPeriods: DEFAULT_EARNINGS_PERIOD_SELECTION,
       onPeriodChange: (metric, period) => changes.push(`${metric} ${period}`),
+      handedSegmentFocusRef: createHandedSegmentFocusRef(),
     }),
   );
   assert.equal(handlers.length, 2);

@@ -6225,6 +6225,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   font-weight: var(--type-button-cap-light-weight);
   height: 28px;
   line-height: var(--type-input-leading);
+  padding: 0; /* the app's base layer zeroes button padding; the 88px track sets the width */
 }
 .pc-fin-segment-btn:hover, .pc-fin-segment-btn.is-hover { background: var(--fin-fill-hover); }
 .pc-fin-segment-btn.is-active, .pc-fin-segment-btn[aria-pressed="true"] {
