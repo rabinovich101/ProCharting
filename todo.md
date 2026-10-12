@@ -4680,7 +4680,7 @@ menu, and the `•••` pill follows the visible pills.
 - [x] e2e: the `•••` position at 450 and 750 (`financials.spec.ts`).
 - [x] Verify: Playwright and Selenium against the gallery in both themes, verify-procharting.
 - [x] Docs: `docs/architecture/financials.md` § The view, the verify-procharting feature map.
-- [x] PR. The merge is the user's.
+- [x] PR #629. The merge is the user's.
 
 ## Review
 
