@@ -46,6 +46,7 @@ export const FIXTURE_NOW_MS = Date.UTC(2026, 9, 10, 12);
 export const COMPANY_FIXTURE_NAMES = [
   'aaoi',
   'aaoi-revision-1',
+  'aaoi-quote-revision-1',
   'aapl',
   'nvda',
   'ko',

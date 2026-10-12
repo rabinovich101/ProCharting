@@ -25,6 +25,12 @@
   .fo-skel-card { height: 194px; position: relative; }
   .fo-skel-card > .pc-skeleton { position: absolute; }
   .fo-frozen .pc-skeleton::after { animation-play-state: paused; animation-delay: -350ms; }
+  .fo-slot { width: 335.5px; }
+  .fo-about-state { width: 664px; }
+  /* Donut-card skeleton: title, a 160 circle 26 under the 24px head, chips 8 under it. */
+  .fo-skel-donut { align-items: center; display: flex; flex-direction: column; height: 234px; }
+  .fo-skel-donut > .pc-skeleton:first-child { align-self: flex-start; margin: 2px 0 28px; }
+  .fo-skel-chips { display: flex; gap: 16px; justify-content: center; margin-top: 10px; }
 </style>
 </head>
 <body class="spec-page">
@@ -96,13 +102,13 @@
             <div><a class="pc-fin-fact-label">Basic EPS (TTM)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">−0.78<span class="pc-fin-unit">USD</span></div></div>
             <div><div class="pc-fin-fact-label">Founded</div><div class="pc-fin-fact-value">1997</div></div>
             <div><a class="pc-fin-fact-label">Employees (FY)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">4.69 K</div></div>
-            <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value">Chih Hsiang Lin</div></div>
-            <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value"><a class="pc-fin-link">ao-inc.com</a><svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></div></div>
+            <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value is-text">Chih Hsiang Lin</div></div>
+            <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value is-text"><a class="pc-fin-ext-link" href="http://www.ao-inc.com/" target="_blank" rel="noopener noreferrer">ao-inc.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div>
           </div>
           <div class="pc-fin-about">
             <div class="pc-fin-fact-label">About</div>
-            <p>Applied Optoelectronics, Inc. makes fiber-optic networking products, among them lasers, optical transceivers and broadband access equipment, which it sells to data-center operators, cable television operators, telecom carriers and fiber-to-the-home builders. Production is vertically integrated across plants in Texas, Taiwan and mainland China.</p>
-            <a class="pc-fin-link pc-fin-more">Show more</a>
+            <p id="fo-about-main">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more" type="button" aria-expanded="false" aria-controls="fo-about-main">Show more</button>
           </div>
           <div class="pc-fin-cards">
             <div class="pc-fin-card">
@@ -170,14 +176,14 @@
             <div class="pc-fin-card">
               <div class="pc-fin-card-head"><h3 class="pc-fin-h3">By source/business<svg class="pc-fin-help" aria-hidden="true"><use href="#i-help"/></svg></h3><span class="pc-fin-meta">Period: <span class="value">2025</span></span></div>
               <div class="pc-fin-donut-stack">
-                <svg class="pc-fin-donut" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Revenue by source, 2025"><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-1)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="53.8 100" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-2)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="42.9 100" stroke-dashoffset="-53.8" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-3)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="3.1 100" stroke-dashoffset="-96.7" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-4)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="0.2 100" stroke-dashoffset="-99.8" transform="rotate(-90 80 80)"/></svg>
+                <svg class="pc-fin-donut" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Revenue by source, 2025: Cable Television 53.79%, Data Center 42.93%, Telecom 3.01%, Fiber-to-the-Home and Other 0.27%"><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-1)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="53.79 100" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-2)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="42.93 100" stroke-dashoffset="-53.79" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-3)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="3.01 100" stroke-dashoffset="-96.72" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-4)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="0.27 100" stroke-dashoffset="-99.73" transform="rotate(-90 80 80)"/></svg>
                 <div class="pc-fin-legend"><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>Cable Television</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-2)"></span>Data Center</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-3)"></span>Telecom</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-4)"></span>Fiber-to-the-Home and Other</span></div>
               </div>
             </div>
             <div class="pc-fin-card">
               <div class="pc-fin-card-head"><h3 class="pc-fin-h3">By country<svg class="pc-fin-help" aria-hidden="true"><use href="#i-help"/></svg></h3><span class="pc-fin-meta">Period: <span class="value">2025</span></span></div>
               <div class="pc-fin-donut-stack">
-                <svg class="pc-fin-donut" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Revenue by country, 2025"><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-1)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="57.5 100" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-2)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="38.2 100" stroke-dashoffset="-57.5" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-3)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="4.3 100" stroke-dashoffset="-95.7" transform="rotate(-90 80 80)"/></svg>
+                <svg class="pc-fin-donut" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Revenue by country, 2025: China 57.52%, Taiwan 38.22%, United States 4.25%"><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-1)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="57.52 100" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-2)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="38.22 100" stroke-dashoffset="-57.52" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-3)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="4.25 100" stroke-dashoffset="-95.75" transform="rotate(-90 80 80)"/></svg>
                 <div class="pc-fin-legend"><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>China</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-2)"></span>Taiwan</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-3)"></span>United States</span></div>
               </div>
             </div>
@@ -223,7 +229,7 @@
       </div>
     </div>
     <p class="spec-note">Sections 80 apart, the first 24 under the tab bar; section head 52 + 16. Key facts, then About 24 below, then cards 24 below. Card head 24 (28 with the toggle) + 8. Chart block 161 + 8 + 16 legend; the 129px plot has 5 grid lines (rows 7, 40, 72, 105, 137 of the chart) with labels centred on them.</p>
-    <p class="spec-note">Card sources, one per card: Key facts, Ownership, Capital structure, Valuation summary, Earnings and Dividend summary are TradingView. Valuation ratios, Performance, Revenue to profit conversion, Dividend history and Financial health are SEC, with lake closes for the ratios. Segment revenue comes from SEC 10-K segment data. The Earnings cards: Quarterly from the scanner history, Annual from TradingView's quote websocket (every year's actual, its consensus estimate and the report dates). The cards open on Quarterly (tv-08), and Annual is disabled without the quote document (drawn below).</p>
+    <p class="spec-note">Card sources, one per card: Key facts, Ownership, Capital structure, Valuation summary, Earnings and Dividend summary are TradingView. Valuation ratios, Performance, Revenue to profit conversion, Dividend history and Financial health are SEC, with lake closes for the ratios. Founded, CEO and Website (Key facts) and both Segment revenue cards come from TradingView's quote websocket, content revision 2 (founded, ceo, web_site_url, revenue_seg_by_business_h, revenue_seg_by_region_h). About is TradingView's symbol description (GET /api/v1/symbol-ast-description/), stored in the same document's profile.about; the websocket's business_description stands in on a 404, a 200 with no text, or with no client, and a call with no answer (an unreadable 200 included) keeps a stored symbol description. The About text on every gallery page is a placeholder of the same length (427 characters, six lines at 664px), not TradingView's text. The Earnings cards: Quarterly from the scanner history, Annual from TradingView's quote websocket (every year's actual, its consensus estimate and the report dates). The cards open on Quarterly (tv-08), and Annual is disabled without the quote document (drawn below).</p>
     <p class="spec-note">Donuts 160: Ownership and Segments ring 24, Summary two 16px bands. Waterfall bars 40 in 3px-padded columns with dashed connectors at the running total. Bars: Performance 30.6, Debt level 22.3, Financial position 80. Earnings dots 16, the estimate ring (16, 1px muted ink, hollow) under the actual. Connectors dash 3 on, 2 off.</p>
   </section>
 
@@ -346,7 +352,7 @@
       <div class="pc-fin-scroll">
         <section class="pc-fin-section">
           <div class="pc-fin-section-head"><h2 class="pc-fin-h2">Segment revenue</h2><p class="pc-fin-sub">Revenue streams and regions a business earns money from</p></div>
-          <p class="pc-fin-unavailable">Segment data isn’t reported for this company.</p>
+          <p class="pc-fin-unavailable">Segment revenue isn’t in this company’s TradingView figures.</p>
         </section>
         <section class="pc-fin-section" aria-busy="true" aria-label="Earnings, loading">
           <div class="fo-skel-head"><span class="pc-skeleton" style="width: 180px; height: 28px"></span><span class="pc-skeleton" style="width: 450px; height: 20px; margin-top: 6px"></span></div>
@@ -502,37 +508,6 @@
 
   <!-- ============================================================ -->
   <section class="spec-section">
-    <h2>not available yet — the Phase 5 profile facts and Segment revenue (AAOI, excerpt)</h2>
-    <div class="pc-fin-frame fo-frame">
-      <div class="pc-fin-scroll">
-        <section class="pc-fin-section">
-          <div class="pc-fin-section-head has-meta"><h2 class="pc-fin-h2">Key facts</h2><span class="pc-fin-meta">Price as of <span class="value">Oct 8, 2026</span></span></div>
-          <div class="pc-fin-facts">
-            <div><div class="pc-fin-fact-label">Market capitalization</div><div class="pc-fin-fact-value">8.99 B<span class="pc-fin-unit">USD</span></div></div>
-            <div><a class="pc-fin-fact-label">Dividend yield (indicated)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
-            <div><a class="pc-fin-fact-label">Price to earnings Ratio (TTM)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
-            <div><a class="pc-fin-fact-label">Basic EPS (TTM)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">−0.78<span class="pc-fin-unit">USD</span></div></div>
-            <div><div class="pc-fin-fact-label">Founded</div><div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available yet</span></div></div>
-            <div><a class="pc-fin-fact-label">Employees (FY)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">4.69 K</div></div>
-            <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available yet</span></div></div>
-            <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available yet</span></div></div>
-          </div>
-          <div class="pc-fin-about">
-            <div class="pc-fin-fact-label">About</div>
-            <div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available yet</span></div>
-          </div>
-        </section>
-        <section class="pc-fin-section">
-          <div class="pc-fin-section-head"><h2 class="pc-fin-h2">Segment revenue</h2><p class="pc-fin-sub">Revenue streams and regions a business earns money from</p></div>
-          <p class="pc-fin-unavailable">Segment revenue is not available yet.</p>
-        </section>
-      </div>
-    </div>
-    <p class="spec-note">Founded, CEO, Website, About (Wikidata, 10-K Item 1) and Segment revenue (10-K segment data) arrive in Phase 5. "Not available yet" is a limit of this release, not a fact about the company, so it does not take the unavailable copy, and it never shows an em dash, which means "fetched, no value". It takes Phase 2's grammar for tabs that are not built ("&lt;Tab&gt; is not available yet."): the same plain muted line, with the copy carrying the difference. There is no dashed frame and no skeleton, because nothing fills in during this visit. Facts keep their label and slot, so the grid does not reflow when Phase 5 lands. Segment revenue gets one line for the section, since both cards share one source, and drops the chevron, since the Segments tab is not built either. The Ownership and Capital structure cards, which follow About, are cut from this excerpt.</p>
-  </section>
-
-  <!-- ============================================================ -->
-  <section class="spec-section">
     <h2>card head controls — toggle states · earnings tooltips (beat, miss, estimate only)</h2>
     <div class="pc-fin-frame fo-pad">
       <div class="fo-states">
@@ -581,6 +556,208 @@
     <p class="spec-note">A linked label opens its tab (Dividends, Statistics, Statements); hover turns the label and its chevron --fin-link, no underline. A missing value is an em dash at value size.</p>
   </section>
 
+  <!-- ============================================================ -->
+  <section class="spec-section fo-frozen">
+    <h2>key facts — profile slots (Founded, CEO, Website) and About: link states, loading, not stored yet, TradingView unavailable, null</h2>
+    <div class="pc-fin-frame fo-pad">
+      <div class="fo-states">
+        <div class="fo-state fo-slot"><span class="tone">Website · rest</span><div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value is-text"><a class="pc-fin-ext-link" href="http://www.ao-inc.com/" target="_blank" rel="noopener noreferrer">ao-inc.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div></div>
+        <div class="fo-state fo-slot"><span class="tone">Website · hover (host and glyph --fin-link, no underline)</span><div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value is-text"><a class="pc-fin-ext-link is-hover" href="http://www.ao-inc.com/" target="_blank" rel="noopener noreferrer">ao-inc.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div></div>
+        <div class="fo-state fo-slot"><span class="tone">Website · focus-visible</span><div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value is-text"><a class="pc-fin-ext-link is-focus" href="http://www.ao-inc.com/" target="_blank" rel="noopener noreferrer">ao-inc.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div></div>
+        <div class="fo-state fo-slot"><span class="tone">a field the document does not send prints —</span><div><div class="pc-fin-fact-label">Founded</div><div class="pc-fin-fact-value">—</div></div></div>
+        <div class="fo-state fo-slot"><span class="tone">a long value wraps (.is-text)</span><div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value is-text">Coimbatore Sundararajan Venkatakrishnan</div></div></div>
+      </div>
+    </div>
+    <p class="spec-note">Website: one link, opened in a new tab (target _blank, rel noopener noreferrer), to the stored URL (http://www.ao-inc.com/, new URL().href of web_site_url); it shows the host without the scheme, "www." or any path, then the 18px external glyph 4px after the text, inside the link. Rest: the host in the value ink, the glyph --fin-ink-muted; hover: both --fin-link, no underline; keyboard focus: the 2px ring. CEO is printed as sent ("Chih Hsiang Lin"); Founded as the year. A field the quote document leaves out prints — in its slot (XOM sends no founded or web_site_url; ORCL no ceo). CEO and Website wrap in their column (.pc-fin-fact-value.is-text): the longest sent CEO name, 398 px in Rubik 20, is wider than the 335.5px column at a 1566px area.</p>
+    <div class="pc-fin-frame fo-frame" style="margin-top: 16px">
+      <div class="pc-fin-scroll">
+        <section class="pc-fin-section">
+          <div class="pc-fin-section-head has-meta"><h2 class="pc-fin-h2">Key facts</h2><span class="pc-fin-meta">Price as of <span class="value">Oct 8, 2026</span></span></div>
+          <div class="pc-fin-facts">
+            <div><div class="pc-fin-fact-label">Market capitalization</div><div class="pc-fin-fact-value">8.99 B<span class="pc-fin-unit">USD</span></div></div>
+            <div><a class="pc-fin-fact-label">Dividend yield (indicated)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
+            <div><a class="pc-fin-fact-label">Price to earnings Ratio (TTM)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
+            <div><a class="pc-fin-fact-label">Basic EPS (TTM)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">−0.78<span class="pc-fin-unit">USD</span></div></div>
+            <div><div class="pc-fin-fact-label">Founded</div><div class="pc-fin-fact-value"><span class="pc-skeleton"></span></div></div>
+            <div><a class="pc-fin-fact-label">Employees (FY)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">4.69 K</div></div>
+            <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value"><span class="pc-skeleton"></span></div></div>
+            <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value"><span class="pc-skeleton"></span></div></div>
+          </div>
+          <div class="pc-fin-about is-loading">
+            <div class="pc-fin-fact-label">About</div>
+            <span class="pc-skeleton" style="width: 664px"></span><span class="pc-skeleton" style="width: 640px"></span><span class="pc-skeleton" style="width: 420px"></span>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="spec-note">Loading (the quote document is pending while polling, or a stored document older than revision 2 is being refreshed): each profile slot is the 120 × 20 value skeleton (the Earnings key-fact grammar) and About is three 16px lines on its 24px pitch (664 / 640 / 420). The rest of Key facts renders: the profile is its own Overview field, so a pending quote document never turns Key facts into the page skeleton.</p>
+    <div class="pc-fin-frame fo-frame" style="margin-top: 16px">
+      <div class="pc-fin-scroll">
+        <section class="pc-fin-section">
+          <div class="pc-fin-section-head has-meta"><h2 class="pc-fin-h2">Key facts</h2><span class="pc-fin-meta">Price as of <span class="value">Oct 8, 2026</span></span></div>
+          <div class="pc-fin-facts">
+            <div><div class="pc-fin-fact-label">Market capitalization</div><div class="pc-fin-fact-value">8.99 B<span class="pc-fin-unit">USD</span></div></div>
+            <div><a class="pc-fin-fact-label">Dividend yield (indicated)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
+            <div><a class="pc-fin-fact-label">Price to earnings Ratio (TTM)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
+            <div><a class="pc-fin-fact-label">Basic EPS (TTM)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">−0.78<span class="pc-fin-unit">USD</span></div></div>
+            <div><div class="pc-fin-fact-label">Founded</div><div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available yet</span></div></div>
+            <div><a class="pc-fin-fact-label">Employees (FY)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">4.69 K</div></div>
+            <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available yet</span></div></div>
+            <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available yet</span></div></div>
+          </div>
+          <div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p class="pc-fin-unavailable">Not available yet</p>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="spec-note">Not stored yet (the stored document is older than revision 2 and polling has stopped): "Not available yet" in each slot and under About, the muted 14/18 line. Facts keep their label and slot, so the grid does not move when the refresh lands.</p>
+    <div class="pc-fin-frame fo-frame" style="margin-top: 16px">
+      <div class="pc-fin-scroll">
+        <section class="pc-fin-section">
+          <div class="pc-fin-section-head has-meta"><h2 class="pc-fin-h2">Key facts</h2><span class="pc-fin-meta">Price as of <span class="value">Oct 8, 2026</span></span></div>
+          <div class="pc-fin-facts">
+            <div><div class="pc-fin-fact-label">Market capitalization</div><div class="pc-fin-fact-value">8.99 B<span class="pc-fin-unit">USD</span></div></div>
+            <div><a class="pc-fin-fact-label">Dividend yield (indicated)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
+            <div><a class="pc-fin-fact-label">Price to earnings Ratio (TTM)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">—</div></div>
+            <div><a class="pc-fin-fact-label">Basic EPS (TTM)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">−0.78<span class="pc-fin-unit">USD</span></div></div>
+            <div><div class="pc-fin-fact-label">Founded</div><div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available right now</span></div></div>
+            <div><a class="pc-fin-fact-label">Employees (FY)<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">4.69 K</div></div>
+            <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available right now</span></div></div>
+            <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value"><span class="pc-fin-unavailable">Not available right now</span></div></div>
+          </div>
+          <div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p class="pc-fin-unavailable">Not available right now</p>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="spec-note">TradingView unavailable (the quote document is unavailable, failed or malformed): "Not available right now" in each slot and under About. Neither line is ever —, which means the document was read and the field was empty.</p>
+    <div class="pc-fin-frame fo-pad" style="margin-top: 16px">
+      <div class="fo-states">
+        <div class="fo-state fo-about-state"><span class="tone">About · collapsed, Show more at rest</span><div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p id="fo-about-a">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more" type="button" aria-expanded="false" aria-controls="fo-about-a">Show more</button>
+          </div></div>
+        <div class="fo-state fo-about-state"><span class="tone">About · Show more focus-visible</span><div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p id="fo-about-b">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more is-focus" type="button" aria-expanded="false" aria-controls="fo-about-b">Show more</button>
+          </div></div>
+        <div class="fo-state fo-about-state"><span class="tone">About · expanded, Show less 8px under the text</span><div class="pc-fin-about is-expanded">
+            <div class="pc-fin-fact-label">About</div>
+            <p id="fo-about-c">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more" type="button" aria-expanded="true" aria-controls="fo-about-c">Show less</button>
+          </div></div>
+        <div class="fo-state fo-about-state"><span class="tone">About · text that fits in three lines: no control</span><div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p>Short stand-in description that fits in three lines, so no Show more control is rendered.</p>
+          </div></div>
+      </div>
+    </div>
+    <p class="spec-note">About: 16/24 in 664px, collapsed by height (max-height 72, overflow hidden, no ellipsis), as TradingView draws it. "Show more" is a button (aria-expanded, aria-controls the paragraph), 16/24 600 in --fin-link on the page tone, absolute at the end of line 3 over a 50px fade (box-shadow −50px 0 20px −20px in --fin-bg), 4px of padding before the text; TradingView's control is a div that takes no keyboard focus (Deviations). Clicked, the text shows whole and the control becomes a static "Show less" block 8px under it; clicking that collapses it again. The control is not rendered when the text fits in three lines. The text is a placeholder of the AAOI paragraph's length (427 characters, six lines at 664px): the gallery and the app fixtures never carry TradingView's description.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section fo-frozen">
+    <h2>Segment revenue — hover · a negative segment (JPM) · one card missing · no segment data · loading</h2>
+    <div class="pc-fin-frame fo-frame">
+      <div class="pc-fin-scroll" style="padding-top: 24px">
+        <section class="pc-fin-section">
+          <div class="pc-fin-section-head"><h2 class="pc-fin-h2">Segment revenue<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></h2><p class="pc-fin-sub">Revenue streams and regions a business earns money from</p></div>
+          <div class="pc-fin-cards">
+            <div class="pc-fin-card">
+              <div class="pc-fin-card-head"><h3 class="pc-fin-h3">By source/business<svg class="pc-fin-help" aria-hidden="true"><use href="#i-help"/></svg></h3><span class="pc-fin-meta">Period: <span class="value">2025</span></span></div>
+              <div class="pc-fin-donut-stack">
+                <figure><svg class="pc-fin-donut" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Revenue by source, 2025: Cable Television 53.79%, Data Center 42.93%, Telecom 3.01%, Fiber-to-the-Home and Other 0.27%"><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-1)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="53.79 100" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-2)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="42.93 100" stroke-dashoffset="-53.79" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-3)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="3.01 100" stroke-dashoffset="-96.72" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-4)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="0.27 100" stroke-dashoffset="-99.73" transform="rotate(-90 80 80)"/></svg><div class="pc-fin-tip" style="left: 12.01px; top: 74.91px"><div class="pc-fin-tooltip has-arrow" role="tooltip"><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-2)"></i>Data Center</span><span class="value">195.65 M<span class="pc-fin-unit">USD</span> <span class="pc-fin-paren">(</span>42.93%<span class="pc-fin-paren">)</span></span></div></div></figure>
+                <div class="pc-fin-legend"><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>Cable Television</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-2)"></span>Data Center</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-3)"></span>Telecom</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-4)"></span>Fiber-to-the-Home and Other</span></div>
+              </div>
+            </div>
+            <div class="pc-fin-card">
+              <div class="pc-fin-card-head"><h3 class="pc-fin-h3">By country<svg class="pc-fin-help" aria-hidden="true"><use href="#i-help"/></svg></h3><span class="pc-fin-meta">Period: <span class="value">2025</span></span></div>
+              <div class="pc-fin-donut-stack">
+                <figure><svg class="pc-fin-donut" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Revenue by country, 2025: China 57.52%, Taiwan 38.22%, United States 4.25%"><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-1)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="57.52 100" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-2)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="38.22 100" stroke-dashoffset="-57.52" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-3)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="4.25 100" stroke-dashoffset="-95.75" transform="rotate(-90 80 80)"/></svg><div class="pc-fin-tip" style="left: 70.94px; top: 8.61px"><div class="pc-fin-tooltip has-arrow" role="tooltip"><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-3)"></i>United States</span><span class="value">19.38 M<span class="pc-fin-unit">USD</span> <span class="pc-fin-paren">(</span>4.25%<span class="pc-fin-paren">)</span></span></div></div></figure>
+                <div class="pc-fin-legend"><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>China</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-2)"></span>Taiwan</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-3)"></span>United States</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="spec-note">AAOI, the newest period (2025) only. Arcs: the period's segments with a value above zero, largest first, coloured by that rank (--viz-series-1, 2, …), from 12 o'clock clockwise, each its exact share of the positive sum with no minimum arc: By source 53.79 / 42.93 / 3.01 / 0.27 (offsets 0 / -53.79 / -96.72 / -99.73), By country 57.52 / 38.22 / 4.25. Fiber-to-the-Home and Other draws about 1px. No track, no centre text, 160px with a 24px ring, 26 under the head. Other has no 2025 value, so it has no arc and no chip: the legend lists exactly the drawn segments in donut order, 8 under the donut. A card's colours follow its own ranks, so they can differ from the Segments tab's for the same label. Meta: "Period: 2025", the newest period of that breakdown. Hover: the app's donut tooltip, 4px above the pointer: label, value, currency unit and the bracketed percent.</p>
+    <div class="pc-fin-frame fo-frame" style="margin-top: 16px">
+      <div class="pc-fin-scroll" style="padding-top: 24px">
+        <section class="pc-fin-section">
+          <div class="pc-fin-section-head"><h2 class="pc-fin-h2">Segment revenue<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></h2><p class="pc-fin-sub">Revenue streams and regions a business earns money from</p></div>
+          <div class="pc-fin-cards">
+            <div class="pc-fin-card">
+              <div class="pc-fin-card-head"><h3 class="pc-fin-h3">By source/business<svg class="pc-fin-help" aria-hidden="true"><use href="#i-help"/></svg></h3><span class="pc-fin-meta">Period: <span class="value">2025</span></span></div>
+              <div class="pc-fin-donut-stack">
+                <figure><svg class="pc-fin-donut" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Revenue by source, 2025: Commercial &amp; Investment Bank 43%, Consumer &amp; Community Banking 41.67%, Asset &amp; Wealth Management 13.19%, Corporate Segment 3.85%"><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-1)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="42.27 100" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-2)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="40.97 100" stroke-dashoffset="-42.27" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-3)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="12.97 100" stroke-dashoffset="-83.24" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-4)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="3.79 100" stroke-dashoffset="-96.21" transform="rotate(-90 80 80)"/></svg><div class="pc-fin-tip" style="left: 146.01px; top: 59.66px"><div class="pc-fin-tooltip has-arrow" role="tooltip"><span class="label"><i class="pc-fin-dot" style="--s: var(--viz-series-1)"></i>Commercial &amp; Investment Bank</span><span class="value">78.45 B<span class="pc-fin-unit">USD</span> <span class="pc-fin-paren">(</span>43%<span class="pc-fin-paren">)</span></span></div></div></figure>
+                <div class="pc-fin-legend"><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>Commercial &amp; Investment Bank</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-2)"></span>Consumer &amp; Community Banking</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-3)"></span>Asset &amp; Wealth Management</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-4)"></span>Corporate Segment</span></div>
+              </div>
+            </div>
+            <div class="pc-fin-card">
+              <div class="pc-fin-card-head"><h3 class="pc-fin-h3">By country<svg class="pc-fin-help" aria-hidden="true"><use href="#i-help"/></svg></h3><span class="pc-fin-meta">Period: <span class="value">2025</span></span></div>
+              <div class="pc-fin-donut-stack">
+                <svg class="pc-fin-donut" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Revenue by country, 2025: North America 76.56%, Europe/Middle East/Africa 13.42%, Asia-Pacific 7.71%, Latin America/Caribbean 2.31%"><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-1)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="76.56 100" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-2)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="13.42 100" stroke-dashoffset="-76.56" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-3)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="7.71 100" stroke-dashoffset="-89.98" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-4)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="2.31 100" stroke-dashoffset="-97.69" transform="rotate(-90 80 80)"/></svg>
+                <div class="pc-fin-legend"><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>North America</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-2)"></span>Europe/Middle East/Africa</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-3)"></span>Asia-Pacific</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-4)"></span>Latin America/Caribbean</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="spec-note">JPM 2025 By source sends Reconciling Items at −3.13 B. A negative segment has no arc and no chip. Arcs are shares of the positive sum (185.58 B: 42.27 / 40.97 / 12.97 / 3.79); the tooltip percent is TradingView's, the value over the sum of every value of the period, negatives included (182.45 B), printed with up to two decimals and trailing zeros dropped: Commercial &amp; Investment Bank reads "43%" while its arc is 42.27%, so the percents of one card can add up past 100.</p>
+    <div class="pc-fin-frame fo-frame" style="margin-top: 16px">
+      <div class="pc-fin-scroll" style="padding-top: 24px">
+        <section class="pc-fin-section">
+          <div class="pc-fin-section-head"><h2 class="pc-fin-h2">Segment revenue<svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></h2><p class="pc-fin-sub">Revenue streams and regions a business earns money from</p></div>
+          <div class="pc-fin-cards">
+            <div class="pc-fin-card">
+              <div class="pc-fin-card-head"><h3 class="pc-fin-h3">By source/business<svg class="pc-fin-help" aria-hidden="true"><use href="#i-help"/></svg></h3></div>
+              <p class="pc-fin-unavailable">Revenue by source isn’t in this company’s TradingView figures.</p>
+            </div>
+            <div class="pc-fin-card">
+              <div class="pc-fin-card-head"><h3 class="pc-fin-h3">By country<svg class="pc-fin-help" aria-hidden="true"><use href="#i-help"/></svg></h3><span class="pc-fin-meta">Period: <span class="value">2025</span></span></div>
+              <div class="pc-fin-donut-stack">
+                <svg class="pc-fin-donut" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Revenue by country, 2025: China 57.52%, Taiwan 38.22%, United States 4.25%"><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-1)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="57.52 100" stroke-dashoffset="0" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-2)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="38.22 100" stroke-dashoffset="-57.52" transform="rotate(-90 80 80)"/><circle class="pc-fin-donut-seg" style="--s: var(--viz-series-3)" cx="80" cy="80" r="68" stroke-width="24" pathLength="100" stroke-dasharray="4.25 100" stroke-dashoffset="-95.75" transform="rotate(-90 80 80)"/></svg>
+                <div class="pc-fin-legend"><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>China</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-2)"></span>Taiwan</span><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-3)"></span>United States</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="pc-fin-section">
+          <div class="pc-fin-section-head"><h2 class="pc-fin-h2">Segment revenue</h2><p class="pc-fin-sub">Revenue streams and regions a business earns money from</p></div>
+          <p class="pc-fin-unavailable">Segment revenue isn’t in this company’s TradingView figures.</p>
+        </section>
+        <section class="pc-fin-section" aria-busy="true" aria-label="Segment revenue, loading">
+          <div class="fo-skel-head"><span class="pc-skeleton" style="width: 180px; height: 28px"></span><span class="pc-skeleton" style="width: 450px; height: 20px; margin-top: 6px"></span></div>
+          <div class="pc-fin-cards">
+            <div class="pc-fin-card fo-skel-donut" aria-hidden="true"><span class="pc-skeleton" style="width: 140px; height: 20px"></span><span class="pc-skeleton pc-skeleton-circle" style="width: 160px; height: 160px"></span><span class="fo-skel-chips"><span class="pc-skeleton" style="width: 96px; height: 12px"></span><span class="pc-skeleton" style="width: 72px; height: 12px"></span><span class="pc-skeleton" style="width: 64px; height: 12px"></span></span></div>
+            <div class="pc-fin-card fo-skel-donut" aria-hidden="true"><span class="pc-skeleton" style="width: 140px; height: 20px"></span><span class="pc-skeleton pc-skeleton-circle" style="width: 160px; height: 160px"></span><span class="fo-skel-chips"><span class="pc-skeleton" style="width: 96px; height: 12px"></span><span class="pc-skeleton" style="width: 72px; height: 12px"></span><span class="pc-skeleton" style="width: 64px; height: 12px"></span></span></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <p class="spec-note">One card missing (its breakdown is none or absent, or its newest period has no value above zero): the card keeps its head without the meta and shows its line 8 under it; the other card renders, and the h2 chevron stays because the Segments tab has data. The copies are "Revenue by source isn’t in this company’s TradingView figures." and "Revenue by country isn’t in this company’s TradingView figures." Both cards without data: the section shows one line, "Segment revenue isn’t in this company’s TradingView figures.", 16 under its head, and the chevron goes. TradingView unavailable, and a document older than revision 2 after polling stops, use the section copies "TradingView data isn’t available for this company right now." and "Segment revenue isn’t available for this company yet." (the Segments tab's lines). TradingView omits a missing card or section instead (Deviations). Loading: the partial-section skeleton with a donut card shape: the 140 × 20 title, a 160 circle 26 under the head, three 12px chips 8 under it.</p>
+  </section>
+
   <script src="../preview.js"></script>
+  <script>
+    /* About: Show more / Show less toggles the paragraph (the static specimens above show each state). */
+    document.querySelectorAll(".pc-fin-about .pc-fin-more").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var about = button.closest(".pc-fin-about");
+        var expanded = !about.classList.contains("is-expanded");
+        about.classList.toggle("is-expanded", expanded);
+        button.setAttribute("aria-expanded", String(expanded));
+        button.textContent = expanded ? "Show less" : "Show more";
+      });
+    });
+  </script>
 </body>
 </html>

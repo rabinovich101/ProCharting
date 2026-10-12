@@ -6,7 +6,12 @@
  */
 import type { ReactNode } from 'react';
 
-import type { CardChartSeries, ChartColumn, WaterfallStepKind } from '@/features/financials/types';
+import type {
+  CardChartSeries,
+  ChartColumn,
+  StatementChartSeries,
+  WaterfallStepKind,
+} from '@/features/financials/types';
 
 export type { CardChartSeries, ChartColumn };
 
@@ -101,7 +106,10 @@ export interface DonutArcInput {
   /** The tooltip label: "Revenue (TTM)". */
   label: string;
   colorVar: string;
-  /** Percent, signed; a non-zero share draws at least 1; a negative one runs counter-clockwise. */
+  /**
+   * Percent, signed; a non-zero share draws at least the chart's `minArcShare` (1 by default); a
+   * negative one runs counter-clockwise.
+   */
   share: number | null;
   /** The tooltip value without its unit or share: "595.97 M". */
   valueText: string;
@@ -116,17 +124,22 @@ export interface DonutArcInput {
 export interface DonutChartProps {
   title: string;
   /**
-   * `segments`: consecutive arcs on one ring (Ownership, Dividend payout). `rings`: one arc per
-   * band on a track (Valuation summary).
+   * `segments`: consecutive arcs on one ring (Ownership, Dividend payout, Segment revenue).
+   * `rings`: one arc per band on a track (Valuation summary).
    */
   layout: 'segments' | 'rings';
   size: 160 | 120;
   arcs: readonly DonutArcInput[];
-  centerText: string;
+  /** The centre text; absent draws none (Segment revenue). */
+  centerText?: string;
   /** The `.is-series` centre (Dividend payout: `--viz-beat`). */
   centerColorVar?: string;
   /** Rings layout: the track's tooltip ("Market Cap", "8.99 B" and the unit "USD"). */
   track?: { label: string; valueText: string; unit?: string | null };
+  /** Draws the track circle under the arcs; default `true`, `false` for Segment revenue. */
+  hasTrack?: boolean;
+  /** The shortest arc a non-zero share draws, in percent; default 1, 0 for Segment revenue. */
+  minArcShare?: number;
 }
 
 export interface DotPlotPointInput {
@@ -172,6 +185,24 @@ export interface GroupedBarChartFormatProps extends GroupedBarChartPhase4Props {
   formatValue?: (value: number) => string;
   /** Default: the `currency` prop. `null` prints no unit (Statistics). */
   unit?: string | null;
+}
+
+/**
+ * `components/charts/stacked-bar-chart.tsx` (financials-segments.html): one breakdown's revenue,
+ * one stacked bar per fiscal year, paged seven years from the newest.
+ */
+export interface StackedBarChartProps {
+  /** The block title the accessible name starts with: "By source". */
+  title: string;
+  /** Oldest → newest; each series' values are aligned to it. */
+  columns: readonly ChartColumn[];
+  /** Series 1 first: it stacks at the bottom. Values are `null` where nothing is charted. */
+  series: readonly StatementChartSeries[];
+  /** ISO 4217, the unit after each tooltip figure. */
+  currency: string;
+  /** 0 is the newest page. */
+  pageFromNewest: number;
+  onPageChange: (pageFromNewest: number) => void;
 }
 
 export interface ChartLegendItem {

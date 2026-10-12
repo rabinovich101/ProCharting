@@ -208,6 +208,12 @@ colors-viz:
   viz-series-11: "#82b1ff"
   viz-series-12: "#ffab40"
   viz-series-13: "#66bb6a"
+  viz-series-14: "#f7525f"
+  viz-series-15: "#4dd0e1"
+  viz-series-16: "#fdd835"
+  viz-series-17: "#ff4081"
+  viz-series-18: "#90bff9"
+  viz-series-19: "#f57f17"
   viz-start: "#24b29b"
   viz-add: "#ffa726"
   viz-subtract: "#ff4081"
@@ -2060,6 +2066,7 @@ components-admin:
     minHeight: 24px
     marginBottom: 8px
     help: "18px glyph, {colors-financials.fin-ink-faint}"
+    meta: "{typography.body-dense}, key {colors-financials.fin-ink-muted}, value {colors-financials.fin-ink} tabular; right edge, 4px down (\"Period: 2025\", \"Next: Nov 5, 2026\")"
   financials-fact:
     labelTypography: "{typography.body-strong}"
     valueTypography: "{typography.heading-sm} at weight 400, leading 1.5"
@@ -2157,6 +2164,50 @@ components-admin:
     rows: "every distribution of the source, newest first, no Show more"
     note: "{typography.body-dense} at leading 18px, {colors-financials.fin-ink-muted}, padding 0 20px 9px"
     blockGap: 48px
+  financials-pager:
+    size: 28px
+    rounded: "{rounded.md}"
+    border: "1px solid {colors-financials.fin-rule-strong}"
+    backgroundColor: "{colors-financials.fin-bg}"
+    textColor: "{colors-financials.fin-ink}"
+    icon: 18px
+    placement: "8px beside the plot, 58.5px down: centred on the 145px band"
+    names: "Earlier periods / Later periods"
+    disabled: "aria-disabled at either end (keeps focus), {colors-financials.fin-ink-faint} at 45%, no hover; full strength while focused, so the ring reads"
+  financials-pager-hover:
+    backgroundColor: "{colors-financials.fin-fill}"
+  financials-stacked-bar:
+    width: "clamp(3px, pitch − gap, 116px), centred, no inset; gap 48px above a 979px window, 32 / 24 / 16 at ≤979 / ≤767 / ≤479"
+    segments: "square marks in series order, series 1 at the bottom; values above zero only"
+    outline: "clipPath rect from the stack top to 4px under the base, rx 2: only the top corners round"
+    base: "0.5px above the zero rule"
+    axis: "bounded rule over the largest positive column total of every column held"
+    fewColumns: "under 7 columns: no pagers, the plot takes their space, pitch = plot / count"
+  financials-segment-block:
+    title: "{typography.body-strong}, padding 0 20px"
+    chart: "padding 5px 20px 48px; legend 8px under the 162px band"
+    table: "flush at x20; every fiscal year held, opened at the newest; drawn 4px thumb"
+    gap: "48px between blocks; the first 24px under the tab bar"
+    palette: "series n takes viz-series-((n − 1) mod 19 + 1)"
+    unavailable: "{typography.caption}, {colors-financials.fin-ink-muted}, 5px under the title"
+  financials-donut-stack:
+    size: 160px
+    ring: 24px
+    track: none
+    offset: "26px under the card head; the chip legend 8px under the donut"
+    arcs: "the newest period's values above zero, largest first, coloured by rank, exact shares (no minimum arc)"
+  financials-external-link:
+    textColor: "{colors-financials.fin-ink}"
+    glyph: "18px, {colors-financials.fin-ink-muted}, 4px after the host, inside the link"
+    hover: "host and glyph {colors-financials.fin-link}, no underline"
+    focus: "2px {colors.focus-ring} ring"
+  financials-about:
+    typography: "{typography.body-lg} at leading 24px"
+    width: 664px
+    collapsed: "max-height 72px, overflow hidden, no ellipsis"
+    control: "Show more button, {typography.body-strong} in {colors-financials.fin-link}, absolute at line 3's end over a 50px fade in {colors-financials.fin-bg}; not rendered when the text fits"
+  financials-about-expanded:
+    control: "Show less, a static block 8px under the text"
 ---
 
 # ProCharting Design System
@@ -3666,11 +3717,17 @@ not on a route of its own.
 - There are two Financial-health cyans (`viz-free-cash-flow`, `viz-liabilities`) and the waterfall
   roles (`viz-start`, `viz-add`, `viz-subtract`, `viz-total`). Free cash flow and Liabilities
   always take their own cyan, never `viz-series-2`: tv-08 shows two distinct cyans.
+- `viz-series-1` … `viz-series-19` is TradingView's 19-colour series cycle: 15 and 19 repeat 2 and
+  3, as TradingView's do, and series 20 takes colour 1 again. Series n takes
+  `viz-series-((n − 1) mod 19 + 1)`.
 - Overview cards use fixed per-metric colours (tv-08: Debt is `viz-series-10`, not series 1). Large
-  tab charts give the n-th charted row `viz-series-n`. The Overview Dividend history card
-  (`viz-series-9` bars, `viz-reported-revenue` line) and the Dividends tab chart (`viz-series-1`,
-  `viz-series-2`, matching its table accents) are different surfaces, so both stand. No reference
-  frame shows a payer, so the card's colours stay unverified until one is captured.
+  tab charts give the n-th charted row `viz-series-n`, wrapping after 19 (above). The Overview
+  Segment revenue donuts colour each card's segments by their rank in that card (largest first), so
+  a label can take a different colour there than on the Segments tab, as on TradingView. The
+  Overview Dividend history card (`viz-series-9` bars, `viz-reported-revenue` line) and the
+  Dividends tab chart (`viz-series-1`, `viz-series-2`, matching its table accents) are different
+  surfaces, so both stand. No reference frame shows a payer, so the card's colours stay unverified
+  until one is captured.
 
 **The inverted pill is the second sanctioned tab deviation.** The tab row and the
 Income/Balance/Cash flow switch are filled pills at rest. `accent-soft` on one of them would be
@@ -3731,6 +3788,15 @@ fill: track < hover < thumb.
   plot. Seven periods a page; the newest page is the default and its › is `aria-disabled`.
 - Grouped bars: slot = (pitch − 48) / n, inset max(2, slot / 24) a side, cap 80; one rule for
   every paged chart.
+- Stacked bars (Segments, TradingView's stack measured 2026-10-12): one bar per column,
+  clamp(3, pitch − gap, 116) wide and centred, with no slot inset. The gap follows the window
+  width, as TradingView's media queries do: 48 above 979px, 32 at ≤979, 24 at ≤767, 16 at ≤479.
+  Segments are square and stack bottom-up in series order (series 1 at the bottom) from the base,
+  0.5 above the zero rule like every bar; only values above zero draw. The stack is clipped to
+  one outline whose rect runs from its top to 4px under the base with a 2px radius, so only the
+  top corners round, however thin the top segment. With fewer than 7 columns there are no pagers,
+  the plot takes their space and the columns divide it (pitch = plot / count): ACHR's one year
+  draws one 116 bar centred on the whole plot.
 - Value axes. Every chart takes TradingView's axis rule, measured 2026-10-11 from its page bundle:
   Statements, Statistics, the Earnings and Dividends tabs, and every Overview chart (Valuation
   ratios, Performance, Revenue to profit conversion, the Earnings dot plots, Dividend history,
@@ -3738,6 +3804,10 @@ fill: track < hover < thumb.
   - Five rules, four bands, zero always on a rule except on an axis without zero (below). The
     axis covers every value of every series in every column the chart holds, not the visible
     page, so paging never changes it.
+  - A stacked chart's column value is its positive total: the axis spans the largest sum of a
+    column's values above zero, over every column held (AAOI 2025, 455.72 M, gives 0–480 M by
+    120 M; JPM's 185.58 B of positive segments gives 0–200 B by 50 B). Zero and negative
+    segments are not drawn and add nothing.
   - One sign: zero is the bottom rule (all values positive) or the top rule (all negative), and
     the step is the largest magnitude over four bands.
   - Both signs: the larger side takes two or three of the four bands, ⌈3 × its share of the
@@ -3818,6 +3888,61 @@ fill: track < hover < thumb.
   - A Date comes from the quote websocket's report dates (eight per cadence), so a period older
     than the newest eight has no Date row. The first forecast period takes the next report date.
     Without the websocket, Quarterly dates only the newest reported quarter and the next one.
+  - On Segments the rows are the hovered column's series that have a value, in series order, each
+    with the currency unit. There is no Period row, no total and no — row; the period is in the
+    chart's accessible name and the table. A zero prints its row and draws nothing. A column with
+    no value draws the band and no tooltip.
+
+**Segments tab** (`financials-segments.html`; TradingView's tab measured 2026-10-12, its data from
+the quote websocket).
+
+- Two blocks, "By source" and "By country", 48 apart, the first 24 under the tab bar. A block is
+  its title (16/24/600 at x40), the paged stacked chart 5 under it (chart padding 5 20 48), the
+  chip legend 8 under the band, and the table 48 under the legend. Each block pages on its own.
+- Data: `revenue_seg_by_business_h` and `revenue_seg_by_region_h`, values as published, every
+  fiscal year the document holds (AAOI 16 years, 2010–2025; AAPL, KO, JPM, NVDA and TSM 20).
+- Series order is TradingView's: scan the years newest first, entries in the order sent within a
+  year; a label takes its slot at its first value ≥ 0 (AAOI 2024 lists Fiber-to-the-Home and
+  Other, 3.00 K, before Other). The order is never sorted by value. Series n takes
+  `viz-series-((n − 1) mod 19 + 1)` in its bar, legend dot and table accent (KO By country's 14th
+  chip is `viz-series-14`).
+- Negative values are not values: a negative is treated as no value, so it draws nothing, adds
+  nothing to the axis, has no tooltip row and prints — in the table. A label with no value ≥ 0 in
+  any year has no row, chip or colour. JPM's Reconciling Items, negative in 19 of 20 years, keeps
+  series 8 through its one positive year (2012).
+- Chart: the stacked bars and the stacked axis rule (Charts, above), seven columns a page from
+  the newest, 12/17 y labels right-aligned at the SVG edge and centred on their rules, x labels
+  centred at 153.5. Pagers: "Earlier periods" / "Later periods", `aria-disabled` at either end so
+  the pager keeps focus; AAOI pages 2019–2025, 2012–2018, 2010–2016.
+- Legend: every series in series order, historic ones included (AAPL's 13, KO's 14, JPM's 12),
+  wrapping and centred. No hover state; a click changes nothing (TradingView un-charts a row).
+- Table: the period-metrics table with one static year cell per fiscal year (no glyph, no date
+  line), every row charted, cells in the compact figure format ("490.00 K", "3.00 K", "—"). It
+  opens scrolled to the newest columns with the drawn 4px thumb; a history shorter than the wrap
+  pins its columns to the right edge and draws no thumb. The table is named "Revenue by source"
+  or "Revenue by country"; the chart, "By source revenue, stacked by segment, 2019 to 2025", or
+  "…, 2025" when it holds one year.
+- Narrow areas: the block keeps its 48 gap and the 370 frozen label column. At a 750px area (a
+  1100px window, gap 48) the SVG is 638 and the bars 33.54 wide; Segments sits in the `•••` pill.
+
+**Overview Segment revenue** (`financials-overview.html`, `financials-charts.html` § donuts).
+
+- Two cards, "By source/business" and "By country", each with the meta "Period: <year>", the
+  newest period of its breakdown, and the card help glyph (decorative, as on every card).
+- The donut shows the newest period only: its segments with a value above zero, largest first,
+  coloured by that rank (`viz-series-1`, 2, …), from 12 o'clock clockwise, each its exact share of
+  the positive sum with no minimum arc (AAOI 2025 By source 53.79 / 42.93 / 3.01 / 0.27, the last
+  about 1px; By country 57.52 / 38.22 / 4.25). No track, no centre text, 160 with a 24px ring, 26
+  under the head.
+- The legend lists exactly the drawn segments in donut order, 8 under the donut.
+- Tooltip: the app's donut tooltip, 4px above the pointer: label, value, currency unit and the
+  bracketed percent. The percent is TradingView's: the value over the sum of every value of the
+  period, negatives included, with up to two decimals and trailing zeros dropped ("43%", "39.9%").
+  JPM's Commercial & Investment Bank reads 43% on a 42.27% arc, so one card's percents can add up
+  past 100.
+- A breakdown that is none or absent, or whose newest period has no value above zero, shows the
+  card line 8 under the head. With both cards in that state the section shows one line and drops
+  the chevron; the chevron opens Segments while either card has data.
 
 **Next report date (Earnings key facts)**, as TradingView prints it (measured 2026-10-11 on its
 public earnings pages):
@@ -3848,7 +3973,8 @@ public earnings pages):
 - Period cell: an 18px document glyph, the year, then the period-end date under it. The period
   name links to that period's SEC filing when the table's source is SEC. When the source is
   TradingView it is static, with no glyph, and the date line is the month-anchored period end, as
-  on Statistics (`financials-statements.html`, TSM). TTM has no date line.
+  on Statistics (`financials-statements.html`, TSM). TTM has no date line. Segments' cells are the
+  fiscal year alone, static with no date line: the quote document carries only the year.
 - Label column: 370px, frozen. Once the table scrolls horizontally, a `fin-seam` shade separates
   it; the seam is a light rule in light and a dark shade in dark.
 - Rows are 40px; a row with a YoY line is 56px. Negative values are signed with U+2212 and never
@@ -3910,6 +4036,35 @@ public earnings pages):
   the meta is absent then, and with no price at all. The Overview skeleton draws no block for it,
   as for card metas.
 
+**Key facts profile and About** (`financials-overview.html`; TradingView's quote document, content
+revision 2: websocket fields plus the symbol-description About).
+
+- Founded is slot 5, CEO slot 7, Website slot 8. Founded prints the year ("1997"); CEO prints the
+  name as sent ("Chih Hsiang Lin", "Jen Hsun Huang"). CEO and Website wrap in their column
+  (`.fin-fact-value.is-text`): the longest sent CEO name is wider than the column.
+- Website (`financials-external-link`): one link to the stored URL (`new URL().href`, http or https
+  only), opened in a new tab with `rel="noopener noreferrer"`. It shows the host without the
+  scheme, "www." or any path ("ao-inc.com"), then the 18px external glyph 4px after the text,
+  inside the link. Rest: the host in the value ink and the glyph `fin-ink-muted`; hover: both
+  `fin-link`, no underline; keyboard focus: the 2px ring.
+- About (`financials-about`): 16/24 in 664px, collapsed to three lines by height (max-height 72,
+  overflow hidden, no ellipsis), as TradingView does. "Show more" is a button with `aria-expanded`
+  and `aria-controls`, 16/24 600 in `fin-link`, absolute at the end of line 3 over a 50px fade in
+  the page tone. Clicked, the text shows whole and the control becomes a static "Show less" block
+  8px under it (`financials-about-expanded`); clicking that collapses it. The control is not
+  rendered when the text fits in three lines. The gallery and the app fixtures use a placeholder
+  of the same length, never TradingView's text.
+- States, the profile being its own Overview field (a pending quote document never turns Key
+  facts into the page skeleton; the other facts render):
+  - Ready: the value; a field the document does not send prints —.
+  - Loading (the quote document pending while polling, or a stored document older than revision 2
+    being refreshed): a 120 × 20 value skeleton per slot, and About three 16px lines on its 24px
+    pitch (664 / 640 / 420).
+  - Not stored yet (a stored document older than revision 2 after polling stops): the muted "Not
+    available yet" in each slot and under About.
+  - TradingView unavailable (the document unavailable, failed or malformed): the muted "Not
+    available right now" in each slot and under About.
+
 **Row sources.** Each table or chart has one source. A row from any other source carries the
 "TV" `financials-source-badge` on its label. Phase 1's document schema is built from this list.
 
@@ -3919,9 +4074,9 @@ public earnings pages):
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
 | Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows are TradingView's forward ratios from its quote websocket, badged "TV" ("Forward ratio from TradingView"); history is TradingView's own basis, so the EV rows do not recompose from this table's EV. Current re-prices them at the settled close on TradingView's share count over the websocket's next-twelve-month estimates; Price to earnings forward Current differs from TradingView's, which uses the previous session's close. The rows are present only once the quote document is ready, and absent while it is pending or unavailable |
 | Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others, the six forward rows included, are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
-| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Quarterly (tv-08). The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date |
+| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Quarterly (tv-08). The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date. Key facts Founded, CEO and Website: the quote websocket (`founded`, `ceo`, `web_site_url`), content revision 2. About: TradingView's symbol description (`GET /api/v1/symbol-ast-description/`), stored in the same document's `profile.about`; the websocket's `business_description` on a 404, a 200 with no text, or with no client; a call with no answer (an unreadable 200 included) keeps a stored symbol description. The four have their own loading and unavailable states |
 | Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
-| Overview and tab: Segment revenue | SEC 10-K segment XBRL | — |
+| Overview and tab: Segment revenue | TradingView quote websocket (`revenue_seg_by_business_h`, `revenue_seg_by_region_h`), content revision 2: every fiscal year it holds (16–20) | Negative values are treated as no value: not drawn, not in the axis or tooltip, — in the table; a label with no value ≥ 0 has no row. The Overview cards show the newest period only |
 | Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (every reported quarter + the next 4 forecast quarters) | Annual and its forward years (at most 4), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels (NVDA reads one year behind Statements). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
 | Dividends tab: top stats | TradingView scalars | — |
 | Dividends tab: FY chart and Metrics table | SEC dividends declared per share, Statistics' diluted EPS, lake closes at each fiscal-year end; every SEC fiscal year, no cap | Without SEC statements: TradingView's annual DPS and EPS, no badge, the "USD · per ADR" note row for ADRs. One share class, a revision-1 document, quarters only, untagged DPS, the split window: the card line in place of the chart and table. Non-USD statements: yield —. No period control: annual only |
@@ -3940,6 +4095,15 @@ public earnings pages):
     - skeleton: the figure slots (fact value 120 × 20, Currency line 96 × 12, period head
       40 × 12, payout-history cell 72 × 12);
     - each chart is five full-width grid rules, with no pagers, axes or marks.
+  - Segments loads in the same grammar (`financials-segments.html`): both block titles are real
+    (one quote document feeds both blocks, so they load together); each chart is five full-width
+    rules; the skeleton is five legend chips (96 / 72 / 64 / 150 / 48 × 12, centred 16 apart in
+    the legend's 16px row), the Currency line, 12 period heads and three row labels (120 / 96 /
+    72 × 12) with no accents, since the series are not known yet. The region is `aria-busy` with
+    a "Loading segments" status.
+  - Key facts' profile slots and About load on their own (Key facts profile and About, above);
+    Segment revenue is the partial-section skeleton with a donut card shape: the 140 × 20 title, a
+    160 circle 26 under the head, three 12px chips 8 under it.
   - A block whose source has not arrived keeps that shape while the rest renders (Partial):
     - the Earnings Annual mode while the quote document is pending;
     - the Dividends chart and Metrics while statements or prices are pending;
@@ -3954,9 +4118,11 @@ public earnings pages):
     the line. It sits under the tab title, and the segment goes.
   - One Overview card with no source keeps its head without the toggle and shows the line 8
     under it. If no card in a section has a source, the section shows one line instead. The h2
-    chevron stays while the tab it opens has data (`financials-overview.html`, a bank).
+    chevron stays while the tab it opens has data (`financials-overview.html`, a bank), except
+    Segment revenue's, which stays while either card has data (Overview Segment revenue, above).
   - The copies (`financials-overview.html`). A section that shows one line uses the card copy,
-    except Financial health with both cards not reported.
+    except Financial health with both cards not reported and Segment revenue with neither card
+    reported.
     - No statements at all (Statistics, every SEC card): "No financial statements are available
       for this company."
     - Revenue to profit conversion, SEC: "Cost of goods sold and operating income aren't
@@ -3987,13 +4153,27 @@ public earnings pages):
     - Dividends tab: the Dividend history copies above, as one line in place of the chart and
       Metrics table, where the chart block would start (24 into it). The stats and the payout
       history stay.
-- Not available yet: content a later phase adds (Phase 5: Founded, CEO, Website, About, Segment
-  revenue) uses the same muted line with "not available yet" copy, as Phase 2's unbuilt tabs do
-  (`financials-overview.html`).
+    - Segments tab and Overview Segment revenue (`financials-segments.html`,
+      `financials-overview.html`):
+      - no segment data in the quote document (both breakdowns none or absent): "Segment revenue
+        isn't in this company's TradingView figures.", the tab's one line 24 under the tab bar
+        (`.pc-fin-tab-line`) and the Overview section's line;
+      - one breakdown missing: "Revenue by source isn't in this company's TradingView figures." or
+        "Revenue by country isn't in this company's TradingView figures.", 5 under the block
+        title on the tab and 8 under the card head on Overview; the other block or card renders;
+      - the quote document unavailable or failed: "TradingView data isn't available for this
+        company right now.";
+      - a stored document older than revision 2 after polling stops: "Segment revenue isn't
+        available for this company yet."
+    - Key facts profile slots and About: "Not available yet" (a document older than revision 2
+      after polling stops) and "Not available right now" (TradingView unavailable), in each slot
+      and under About; a field the document does not send prints —.
+- Not available yet: a tab that is not built yet (Phase 2's grammar, "<Tab> is not available
+  yet.", kept for the fund Profile's unbuilt tabs) uses the same muted line with "not available
+  yet" copy.
   - The copy, not a frame, separates a limit of this release from a fact about the company.
   - There is no dashed frame and no skeleton, because nothing fills in during the visit. It is
     never `—`, which means fetched with no value.
-  - Facts keep their label and slot, so the grid does not move when Phase 5 lands.
 - Failed: `route-error` grammar inside the view, with Retry and Back to chart.
 - "No dividends" is a **settled fact**, not an empty state:
   - the tab shows the frameless centred illustration 67px below the scroller (tv-20);
@@ -4039,6 +4219,26 @@ public earnings pages):
   - Payout history Amount prints three decimals.
   - Price to earnings forward Current divides the settled close; TradingView uses the previous
     session's close.
+- Segments, Segment revenue and the profile (Phase 5):
+  - About's Show more is a button with `aria-expanded` and `aria-controls`, reachable by keyboard
+    with the focus ring; TradingView's is a div that takes no focus.
+  - A missing breakdown, no segment data, an unavailable quote document and a document not
+    stored yet each get an explicit muted line (Segments blocks and tab, Overview cards and
+    section). TradingView shows the block titles over blank five-rule bands, and on Overview
+    leaves the card or the section out.
+  - Large charts map a value to the rules' centres, so the band from the top rule to zero is 130
+    (LARGE_FRAME, 7.5 … 137.5); TradingView maps it to the top rule's inner edge, 129. Every
+    shipped large chart has carried this ≤0.5px difference; it is kept (AAOI 2025's stack top is
+    14.08 rather than 14.53).
+  - The stacked axis spans every year the document holds; TradingView's logged-out page reads
+    only its unlocked five years. KO By country reads 0–52 B by 13 B here (2012's 48.02 B total)
+    and 0–48 B by 12 B there; the other sampled blocks agree.
+  - The donut tooltip keeps the app's donut grammar: one row, centred 4px above the pointer with
+    the 12 × 4 notch, 13/18 on the tooltip tone. TradingView's is a two-line 14/21 box 20px beside
+    the pointer with a side ear, and the hovered arc grows a 1.05 halo.
+  - Segments pagers are named "Earlier periods" / "Later periods" and `aria-disabled` at either
+    end; TradingView's have no name and use `disabled`. A click on a table row changes nothing;
+    TradingView un-charts the row.
 
 ## Workbench — full-page surfaces
 

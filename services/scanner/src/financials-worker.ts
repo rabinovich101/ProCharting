@@ -28,6 +28,7 @@ import {
 import type {
   FinancialsQuoteClient,
   FinancialsSourcesContext,
+  FinancialsSymbolDescriptionClient,
   FinancialsYahooClient,
   GatedSource,
   NormalizeTradingViewQuote,
@@ -55,6 +56,7 @@ import {
   TradingViewQuoteClient,
   type QuoteSocketFactory,
 } from './tradingview-quote.ts';
+import { TradingViewSymbolDescriptionClient } from './tradingview-symbol-description.ts';
 import { YahooDividendsClient } from './yahoo-dividends.ts';
 
 /**
@@ -112,6 +114,8 @@ export interface FinancialsWorkerDependencies {
   quoteClient?: FinancialsQuoteClient | null;
   /** The Yahoo chart client; `null` or absent runs the source disabled. */
   yahooClient?: FinancialsYahooClient | null;
+  /** The quote step's About source; `null` or absent keeps the quote's text. */
+  symbolDescriptionClient?: FinancialsSymbolDescriptionClient | null;
   normalizeQuote?: NormalizeTradingViewQuote;
   normalizeYahoo?: NormalizeYahooDividends;
   /**
@@ -121,6 +125,8 @@ export interface FinancialsWorkerDependencies {
   quoteSocketFactory?: QuoteSocketFactory | null;
   /** `createFinancialsWorker` only: what its Yahoo client fetches with (the global `fetch`). */
   yahooFetch?: typeof fetch;
+  /** `createFinancialsWorker` only: what its symbol description client fetches with. */
+  symbolDescriptionFetch?: typeof fetch;
 }
 
 const readErrorMessage = (error: unknown): string =>
@@ -184,6 +190,7 @@ export class FinancialsWorker {
     this.sources = {
       quote: this.quoteClient,
       yahoo: this.yahooClient,
+      symbolDescription: dependencies.symbolDescriptionClient ?? null,
       normalizeQuote: dependencies.normalizeQuote ?? normalizeTradingViewQuote,
       normalizeYahoo: dependencies.normalizeYahoo ?? normalizeYahooDividends,
       onStatementError: (error) => this.handleSourceStatementError(error),
@@ -505,12 +512,16 @@ export interface FinancialsWorkerSettings extends FinancialsWorkerOptions {
  * logs a warning when the User-Agent is missing, which an API pod that never calls SEC must not,
  * and no API pod ever opens a TradingView socket or asks Yahoo. A switched-off quote or Yahoo
  * client (or a runtime without a global WebSocket) is still built, disabled, so its status row
- * reads `disabled`.
+ * reads `disabled`. The symbol description client follows the quote's switch: off, it is not
+ * built.
  */
 export const createFinancialsWorker = (
   db: Db,
   settings: FinancialsWorkerSettings,
-  dependencies: Omit<FinancialsWorkerDependencies, 'sec' | 'quoteClient' | 'yahooClient'> = {},
+  dependencies: Omit<
+    FinancialsWorkerDependencies,
+    'sec' | 'quoteClient' | 'yahooClient' | 'symbolDescriptionClient'
+  > = {},
 ): FinancialsWorker | null => {
   if (!settings.enabled) return null;
   const sec = new SecEdgarClient({
@@ -532,5 +543,15 @@ export const createFinancialsWorker = (
     fetch: dependencies.yahooFetch,
     now: dependencies.now,
   });
-  return new FinancialsWorker(db, settings, { ...dependencies, sec, quoteClient, yahooClient });
+  // Its spacing is wall-clock time, never the loop's injected clock.
+  const symbolDescriptionClient = settings.quoteEnabled
+    ? new TradingViewSymbolDescriptionClient({ fetch: dependencies.symbolDescriptionFetch })
+    : null;
+  return new FinancialsWorker(db, settings, {
+    ...dependencies,
+    sec,
+    quoteClient,
+    yahooClient,
+    symbolDescriptionClient,
+  });
 };

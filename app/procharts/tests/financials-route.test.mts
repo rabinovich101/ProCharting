@@ -856,6 +856,61 @@ test('T-A10: a body without the Phase 4 keys (older scanner, or cached before th
   }
 });
 
+test('T-A11: a quote revision-2 answer is a settled 200; malformed blocks pass through', async () => {
+  const fixture = loadReadyFixture('aaoi');
+  assert.equal(fixture.quote?.contentRevision, 2);
+  assert.ok(fixture.quote?.profile && fixture.quote.segments);
+  const cases: [name: string, body: unknown][] = [
+    ['revision 2', fixture],
+    // The route never reads `quote`: the view model's block readers reject these.
+    ['segments as text', { ...fixture, quote: { ...fixture.quote, segments: 'no segments' } }],
+    ['profile as null', { ...fixture, quote: { ...fixture.quote, profile: null } }],
+  ];
+  for (const [name, body] of cases) {
+    const { handler, scanner } = createHarness(() => scannerJson(body));
+    const token = signIn();
+    for (let request = 0; request < 2; request += 1) {
+      const response = await requestFinancials(handler, 'STOCK:AAOI', token);
+      assert.equal(response.status, 200, name);
+      assert.equal(await response.text(), scannerText(body), name);
+    }
+    assert.deepEqual(scanner.calls, ['AAOI'], `${name}: settled and cached`);
+  }
+});
+
+test('T-A12: a quote revision-1 answer is fresh only when the worker is not refreshing it', async () => {
+  const revisionOne = loadReadyFixture('aaoi-quote-revision-1');
+  assert.equal(revisionOne.quote?.contentRevision, 1);
+  assert.equal(revisionOne.quote && 'profile' in revisionOne.quote, false);
+  const revisionTwo = loadReadyFixture('aaoi');
+  let refreshed = false;
+  const { handler, scanner } = createHarness(() =>
+    scannerJson(refreshed ? revisionTwo : { ...revisionOne, refreshing: true }),
+  );
+  const token = signIn();
+  const readAnswer = async () =>
+    (await (await requestFinancials(handler, 'STOCK:AAOI', token)).json()) as FinancialsReady;
+  // Refreshing: every request reaches the scanner until revision 2 is stored.
+  for (let request = 0; request < 2; request += 1) {
+    const answer = await readAnswer();
+    assert.deepEqual([answer.quote?.contentRevision, answer.refreshing], [1, true]);
+  }
+  refreshed = true;
+  const answer = await readAnswer();
+  assert.deepEqual([answer.quote?.contentRevision, answer.refreshing], [2, false]);
+  await readAnswer();
+  assert.deepEqual(scanner.calls, ['AAOI', 'AAOI', 'AAOI']);
+
+  // Not refreshing (the worker is paused or its row is still at revision 1): settled and cached.
+  const settled = createHarness(() => scannerJson(revisionOne));
+  const settledToken = signIn();
+  for (let request = 0; request < 2; request += 1) {
+    const response = await requestFinancials(settled.handler, 'STOCK:AAOI', settledToken);
+    assert.equal(await response.text(), scannerText(revisionOne));
+  }
+  assert.deepEqual(settled.scanner.calls, ['AAOI']);
+});
+
 test('a settled "no data" answer is cached like a ready one', async () => {
   const noData: FinancialsUnavailable = { status: 'unavailable', symbol: 'SPY', reason: 'no-data' };
   const { handler, scanner } = createHarness(() => scannerJson(noData));

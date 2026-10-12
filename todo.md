@@ -4994,3 +4994,131 @@ not say how it aligns.
   first); the feature map's `financials.spec.ts` count is 19. The new test asserts positions
   relative to the pill and the view, so it holds with #629's pill move, as the pre-merge probe
   with #629 applied had shown.
+
+# Financials Phase 5: Segments tab, Segment revenue, profile facts (2026-10-12)
+
+The Segments tab (By source and By country), the Overview's Segment revenue cards, and the Key
+facts Founded, CEO and Website with the About paragraph. Design: `design/DESIGN.md` § Financials
+view (#613). Data: Phases 1 and 4 (#614, #623). Branch `claude/finnish-phases-completion-e74271`,
+from `79fc6803` (#630).
+
+Status at the start: Phases 0–4 merged (#613–#630); Phases 5, 6 (fund view) and 7 (mobile, MCP)
+not started. Phase 4's time-gated production checks (daily refresh after 14:46 UTC today, earnings
+day 2026-10-13, ASML 2026-10-14) are still open in its entry above.
+
+Decisions the user made on 2026-10-12, after the research below:
+- Founded, CEO, Website and About come from **TradingView's quote websocket** (`ceo`, `founded`,
+  `web_site_url`, `business_description`), not Wikidata and 10-K Item 1. Key facts stays one
+  source, as DESIGN.md's row-source table already says.
+- Segments come from **TradingView's quote websocket** (`revenue_seg_by_business_h`,
+  `revenue_seg_by_region_h`), not 10-K XBRL instances. No new migration, no new scanner source.
+
+Research (seven read-only agents; probe captures in the session scratchpad):
+- Quote websocket, one anonymous session: all six fields answer for AAOI, AAPL, KO, NVDA, JPM and
+  TSM in 1.4 s. Across the 503-symbol registry (production pacing): founded 98.0%, ceo 91.5% (43
+  null, mostly co-CEO firms), web_site_url 99.8% (XOM null), business_description 100%. The four
+  profile fields add a median 956 characters per symbol; the segment arrays 2.2–8.2 KB.
+- Segments: 16–20 years per symbol (AAOI 2010–2025), `{date, segments: [{label, value}]}`, newest
+  first, TradingView fiscal years (NVDA 2025 = FY ending Jan 2026). AAOI By source 2014–2025 and
+  AAPL's 13 rows equal the gallery; AAOI By country 2015 differs from the gallery's SEC cells
+  (TradingView 20.64 / 115.27 / 54.00 M). Negative rows exist (JPM Reconciling Items, TSM
+  Adjustments & Elimination 2006–2008); KO By country has 14 rows; float artifacts
+  (`32959000.000000004`). The logged-out page locks 2010–2020; the socket sends them, and DESIGN
+  already replaces lock cells with values.
+- AAOI's About on tv-03 is `business_description` verbatim; the gallery paragraph is hand-written.
+- TradingView's scanner REST returns none of these fields.
+- Not used: Wikidata (Founded 50%, CEO 31%, 31 of 134 overlapping CEOs stale), 10-K Item 1 (at
+  most 43% of symbols, first person), SEC segment XBRL (52/60 AAOI cells, 7 rows against 5, 10-K
+  filers only, about 2.5 GB of instances for full history).
+- SEC requests: the probes sent about 305 EDGAR requests with the approved fixture-capture
+  User-Agent (env var only). None of those captures is needed now.
+
+## Checklist — orchestrator
+
+- [x] Status check of every phase; Phase 5 is next.
+- [x] Fresh-worktree installs (app npm ci, root pnpm, scanner npm ci).
+- [x] Understand workflow: scanner, app, design spec, tests and infra; SEC, TradingView and
+  profile probes.
+- [x] Source decisions (user, above).
+- [x] Design workflow: TradingView's Segments tab and Overview measured, data contract (two
+  proposals, synthesis), UI plan.
+- [x] Wave 1 (`67f27660`): contracts (quote fields, document types, normalizer, revision 2, app
+  readers, shared segment rules), one-socket capture with length-preserving description
+  stand-ins, fixtures; scanner 855/855, `test:financials-view` 384, `test:financials-route` 35.
+- [x] Design first: gallery specimens regenerated from quote data with the app's geometry
+  functions, DESIGN.md promoted, `viz-series-14…19`.
+- [x] In-chart About check: TradingView's chart shows `/api/v1/symbol-ast-description/`, not the
+  websocket field (KO 793 vs 349 characters). The user chose that REST text, with the websocket
+  field as fallback.
+- [x] Gate: gallery specimen cells against the normalizer: 908 cells, 0 mismatches.
+- [x] Wave 2 (`141952c0`): Segments tab and stacked chart; Overview profile, About and Segment
+  revenue; the scanner's symbol-description About. App against gallery within 0.5 px (Segments)
+  and 0.00 px (Overview), both themes; scanner 873/873.
+- [x] Wave 3 (`25de233e`): a failed symbol-description call keeps the stored REST About (I7's
+  principle); type cleanups; test list; docs and the feature map. Scanner 876/876; app `npm test`
+  rc 0 (1,472 tests, 3 real-Redis skips); `test:financials-view` 442; `test:financials-route` 35;
+  e2e financials 19, overview 24, statistics 15, earnings 15, dividends 7, segments 9; DevTools
+  drive clean (0 exceptions, 0 console errors; the known local 503s).
+- [x] Adversarial review workflow (six read-only dimensions, a skeptic per finding): 16 of 20
+  upheld, all fixed with tests that fail under the mutation they target (`e3e11051`).
+- [x] Parity: Playwright and Selenium against the gallery, both themes; TradingView's tv-07 and
+  tv-23; Phase 2–4 surfaces against 79fc6803.
+- [x] Docs: `financials.md`, `ARCHITECTURE.md`, `services/scanner/README.md`, the verify-procharting
+  feature map.
+- [x] verify-procharting proof; full app `npm test`; scanner `npm test` with Postgres.
+- [x] Commit, push, PR #631. The merge is the user's.
+
+## Review (Phase 5)
+
+- **Sources.** Every Phase 5 value is TradingView's, from the quote document the scanner already
+  fetches (user decisions above). The quote session gains `ceo`, `founded`, `web_site_url`,
+  `business_description`, `revenue_seg_by_business_h` and `revenue_seg_by_region_h`
+  (`TRADINGVIEW_QUOTE_CONTENT_REVISION` 2). About is the in-chart text, from
+  `GET /api/v1/symbol-ast-description/`, one call per stored quote answer: the websocket's
+  `business_description` differs for about half of symbols (KO 349 against 793 characters), found
+  by checking TradingView's in-chart view after the first decision. A 404 or a root with no text
+  uses the websocket text; a failed or unreadable call keeps the stored REST text (Phase 4's
+  "a degraded answer never replaces a ready document"). No migration, no new wire section, no new
+  scanner source or switch.
+- **Built.**
+  - Scanner: optional `profile` and `segments` blocks with their own statuses (never in `groups`,
+    so I7, the canary and the null-document rule are unchanged); session warnings that log and
+    never pause; the symbol-description client (5 s timeout, 250 ms spacing, 64,000-character cap,
+    60 s pass budget, stop after 2 failures) and its flattener; the stored REST text read for the
+    carry-forward.
+  - App: the Segments tab (stacked bars on TradingView's measured rules: positive column totals
+    over every held year, `clamp(3, pitch − gap, 116)` with the window-width gap, top-only radius,
+    fewer than 7 years stretch; first non-negative appearance order; negatives dropped; the
+    19-colour cycle, `viz-series-14…19`; every year in the table); Key facts Founded, CEO and
+    Website (link with the glyph inside, `noopener noreferrer`); About (72 px, Show more/less
+    button, hidden when it fits, focus handed to the text when the control unmounts); the Segment
+    revenue donut cards (newest period, largest first, coloured by rank, percent over all values);
+    the profile states (loading, "—", not stored yet, not available right now).
+  - Design first: every Segments, Overview and chart specimen regenerated from TradingView's data
+    with the app's own geometry functions, then promoted to DESIGN.md; the gate between them held
+    908 cells equal.
+- **Decisions not in the plan:** TradingView's quote source replaced SEC segment XBRL, Wikidata and
+  10-K Item 1 (user); About from the REST text (user); the app's explicit unavailable lines instead
+  of TradingView's blank bands; the About control is a focusable button (TradingView's is not); the
+  axis covers every year, so KO reads 0–52 B where TradingView's logged-out 5-year window reads
+  0–48 B. Gallery fixtures and specimens use length-preserving stand-ins for TradingView's
+  description prose; the app shows the real text at runtime.
+- **Verification (HEAD `e3e11051` plus the pager specimen fix).** App: tsc clean;
+  `test:financials-view` 444; `test:financials-route` 35; `test:design-token-parity`; full
+  `npm test` rc 0 (1,474 tests, 3 real-Redis skips). Scanner: 877/877 against Postgres; build
+  clean. e2e one spec at a time: financials 19, overview 25, statistics 15, earnings 15,
+  dividends 7, segments 12. Parity, both themes: every Phase 5 specimen within 0.04 px in
+  Playwright and Selenium; Phase 2–4 surfaces unchanged against 79fc6803; tv-23 and tv-07 grid
+  rules and rows within 2.3 CSS px after scaling. DevTools drive: 0 exceptions, 0 console errors
+  (the known local `/api/indicators` and `/api/telemetry` 503s). No TradingView description prose
+  in any committed file (40-character window check).
+- **Open:**
+  - Pre-existing, not Phase 5: Overview card lines print a straight apostrophe where the gallery
+    draws `’`; the app's Share is disabled where the specimens draw it enabled.
+  - TradingView's in-chart earlier-periods pager glyph looks as faint as its disabled one on tv-23;
+    one frame cannot say why.
+  - Deploy: the revision bump makes the ~9 viewed quote documents due on their next view, and it
+    masks Phase 4's ASML "reported since" check (2026-10-14 from 12:00 UTC). Hold the scanner
+    deploy until that check has run, or accept it as confounded. No merge 08:00–09:30 local.
+  - A retired symbol-description endpoint that answers 404 everywhere falls back silently; the
+    ops query on `aboutSource` in `docs/architecture/financials.md` shows it.

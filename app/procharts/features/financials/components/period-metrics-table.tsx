@@ -194,7 +194,7 @@ export function PeriodMetricsTableSkeleton({
     >
       {rowLabels.map((row, index) => (
         <tr
-          key={row.label}
+          key={row.label ?? index}
           className={cn(
             'fin-row',
             row.colorVar !== null && 'is-charted',
@@ -203,7 +203,7 @@ export function PeriodMetricsTableSkeleton({
           style={readRowStyle(row.colorVar)}
         >
           <th className="lead" scope="row">
-            {row.label}
+            {row.label === null ? <Skeleton width={row.labelWidth} height={12} /> : row.label}
           </th>
           <td className="fin-fill" />
           {columns.map((column) => (

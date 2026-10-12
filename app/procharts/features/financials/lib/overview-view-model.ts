@@ -6,8 +6,10 @@
  * Each card reads one source and reports its own state: `loading` while that source is still
  * being fetched and the hook polls (the section then shows its skeleton), `unavailable` with the
  * card's line, or `ready`. TradingView feeds Key facts, Ownership, Capital structure, Valuation
- * summary, Earnings and Dividend summary; statements feed the rest. The quote document only adds
- * the Earnings cards' Annual mode and report dates: no card waits for it.
+ * summary, Earnings and Dividend summary; statements feed the rest. The quote document feeds the
+ * profile (Founded, CEO, Website, About) and the Segment revenue cards, and adds the Earnings
+ * cards' Annual mode and report dates; the profile is its own field, so Key facts never waits
+ * for the quote document.
  */
 import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
 import {
@@ -34,7 +36,13 @@ import {
   isDividendNonPayer,
   type TradingViewCardContext,
 } from '@/features/financials/lib/overview/overview-tradingview';
-import { readQuoteDocument } from '@/features/financials/lib/quote-document';
+import { buildCompanyProfileCard } from '@/features/financials/lib/overview/overview-profile';
+import { buildSegmentRevenueCard } from '@/features/financials/lib/overview/overview-segments';
+import {
+  readQuoteDocument,
+  readQuoteProfileState,
+  readQuoteSegmentsState,
+} from '@/features/financials/lib/quote-document';
 import { resolveOverviewPrice } from '@/features/financials/lib/statistics/price-closes';
 import {
   computeAnswerStatistics,
@@ -95,19 +103,21 @@ export const buildOverviewModel = ({
     statistics: computeAnswerStatistics(response, readiness, nowMs),
     isPolling,
   };
-  const quote = readQuoteDocument(
-    response,
-    readSourceReadiness(response.sections.quote, isPolling),
-  );
+  const quoteReadiness = readSourceReadiness(response.sections.quote, isPolling);
+  const quote = readQuoteDocument(response, quoteReadiness);
   const earnings = buildEarningsCards(response, tradingViewContext, quote);
+  const segments = readQuoteSegmentsState(response, quoteReadiness, isPolling);
   return {
     keyFacts: buildKeyFacts(response, tradingViewContext),
+    profile: buildCompanyProfileCard(readQuoteProfileState(response, quoteReadiness, isPolling)),
     ownership: buildOwnership(response, tradingViewContext),
     capitalStructure: buildCapitalStructure(response, tradingViewContext),
     valuationSummary: buildValuationSummary(response, tradingViewContext),
     valuationRatios: buildValuationRatiosCard(response, statementContext),
     performance: buildPerformanceCard(response, statementContext),
     revenueConversion: buildRevenueConversionCard(response, statementContext),
+    segmentsBySource: buildSegmentRevenueCard(segments, 'bySource'),
+    segmentsByCountry: buildSegmentRevenueCard(segments, 'byCountry'),
     earningsRevenue: earnings.revenue,
     earningsEps: earnings.eps,
     dividends: buildDividendsSection(response, tradingViewContext, statementContext, displaySymbol),

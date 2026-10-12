@@ -23,6 +23,7 @@ import {
   selectFinancialsHeartbeat,
   selectFinancialsListing,
   selectFinancialsSymbol,
+  writeFinancialsDocument,
   writeFinancialsHeartbeat,
 } from '../src/financials-db.ts';
 import {
@@ -35,6 +36,7 @@ import {
   isQuoteDue,
   QuoteUnavailableError,
   YahooUnavailableError,
+  type FinancialsSymbolDescriptionClient,
   type NormalizeTradingViewQuote,
   type NormalizeYahooDividends,
   type QuotePauseReason,
@@ -510,7 +512,10 @@ const createYahooClientDouble = (time: SourceClock, enabled = true) => {
 };
 type YahooClientDouble = ReturnType<typeof createYahooClientDouble>;
 
-/** A quote document with the asked groups; dividends from `exDates` (amount 0.27 each). */
+/**
+ * A quote document at the current revision with the asked groups, dividends from `exDates`
+ * (amount 0.27 each), and both blocks `ok`.
+ */
 const buildQuoteDocument = (
   ticker: string,
   groups: Record<TradingViewQuoteGroup, QuoteGroupStatus>,
@@ -550,6 +555,25 @@ const buildQuoteDocument = (
           frequency: 'Quarterly',
         }))
       : [],
+  profile: {
+    status: 'ok',
+    ceo: 'Jane Doe',
+    founded: 1976,
+    website: 'https://www.example.com/',
+    about: 'A test company.',
+  },
+  segments: {
+    bySource: {
+      status: 'ok',
+      periods: ['2024', '2025'],
+      series: [{ label: 'Products', values: [290_000_000_000, 300_000_000_000] }],
+    },
+    byCountry: {
+      status: 'ok',
+      periods: ['2024', '2025'],
+      series: [{ label: 'United States', values: [140_000_000_000, 150_000_000_000] }],
+    },
+  },
 });
 
 /** Stands in for `normalizeTradingViewQuote`: reads the double's `QuoteContent`. */
@@ -2691,7 +2715,10 @@ await test(
                           },
                           [],
                         ),
-                        contentRevision: quoteState === 'ready-old-revision' ? 0 : 1,
+                        contentRevision:
+                          quoteState === 'ready-old-revision'
+                            ? TRADINGVIEW_QUOTE_CONTENT_REVISION - 1
+                            : TRADINGVIEW_QUOTE_CONTENT_REVISION,
                       };
                   await db.query(
                     `insert into public.financials_documents
@@ -2783,6 +2810,135 @@ await test(
         },
       );
 
+      await t.test(
+        'T-R19: a viewed revision-1 document is served while refreshing, then refetched to revision 2 in one pass',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAPL', { exDates: AAPL_PAYOUTS });
+          await sources.publish();
+          // AAPL's quote document as a Phase 4 worker stored it: fresh and ready, without blocks.
+          const {
+            profile: _profile,
+            segments: _segments,
+            ...phase4Document
+          } = buildQuoteDocument(
+            'NASDAQ:AAPL',
+            { earnings: 'ok', reportDates: 'ok', forward: 'none', dividends: 'ok' },
+            AAPL_PAYOUTS,
+          );
+          await writeFinancialsDocument(db, {
+            source: 'tradingview-quote',
+            entityKey: 'AAPL',
+            document: { ...phase4Document, contentRevision: 1 },
+            asOf: '2026-07-30',
+          });
+
+          // The view serves the revision-1 text as stored and asks the worker for revision 2.
+          const before = (await getFinancials('AAPL')).body;
+          assert.equal(before.sections.quote, 'ready');
+          assert.equal(before.refreshing, true);
+          assert.equal(before.quote.contentRevision, 1);
+          assert.equal('profile' in before.quote, false);
+          assert.equal((await symbolRow('AAPL')).requested_at !== null, true);
+
+          const { claims, summary } = await sources.pass();
+          assert.deepEqual(
+            claims.map((claim) => claim.symbol),
+            ['AAPL'],
+          );
+          assert.deepEqual(
+            [
+              summary.completed,
+              summary.quoteSessions,
+              summary.quoteSymbols,
+              summary.sourceFailures,
+            ],
+            [1, 1, 1, 0],
+          );
+          assert.deepEqual(
+            sources.quote?.state.sessions.map((session) => session.tickers),
+            [['NASDAQ:AAPL']],
+          );
+
+          const after = (await getFinancials('AAPL')).body;
+          assert.equal(after.refreshing, false);
+          assert.equal(after.quote.contentRevision, TRADINGVIEW_QUOTE_CONTENT_REVISION);
+          assert.equal(after.quote.profile.status, 'ok');
+          assert.equal(after.quote.segments.bySource.status, 'ok');
+          assert.equal(after.quote.segments.byCountry.status, 'ok');
+          assert.equal(statementErrors.length, 0);
+        },
+      );
+
+      await t.test(
+        "T-R20: a symbol description call with no answer keeps the stored text; an answer without text gives the quote's",
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          sources.quote?.state.content.set('NASDAQ:AAPL', { exDates: AAPL_PAYOUTS });
+          await sources.publish();
+          let answer = async (): Promise<string | null> => 'The chart text.';
+          const symbolDescription: FinancialsSymbolDescriptionClient = {
+            fetchDescription: () => answer(),
+          };
+          /** A view finds AAPL's quote document stale; the pass it asks for writes the About. */
+          const passAfterView = async () => {
+            await db.query(
+              `update public.financials_documents set checked_at = now() - interval '25 hours'
+                where source = 'tradingview-quote' and entity_key = 'AAPL'`,
+            );
+            await getFinancials('AAPL');
+            const { summary } = await sources.pass({
+              sources: { ...sources.sourcesContext, symbolDescription },
+            });
+            assert.deepEqual(
+              [summary.completed, summary.quoteSessions, summary.sourceFailures],
+              [1, 1, 0],
+            );
+            const row = await sourceDocument('tradingview-quote', 'AAPL');
+            const { about, aboutSource } = (row?.document as TradingViewQuoteDocument).profile!;
+            return { about, aboutSource, contentHash: row?.content_hash };
+          };
+
+          await getFinancials('AAPL');
+          await sources.pass({ sources: { ...sources.sourcesContext, symbolDescription } });
+          const described = await sourceDocument('tradingview-quote', 'AAPL');
+          assert.equal(
+            (described?.document as TradingViewQuoteDocument).profile?.aboutSource,
+            'symbol-description',
+          );
+
+          // A failed call keeps the stored text: the document is unchanged.
+          answer = async () => {
+            throw new Error('TradingView symbol description returned HTTP 500.');
+          };
+          assert.deepEqual(await passAfterView(), {
+            about: 'The chart text.',
+            aboutSource: 'symbol-description',
+            contentHash: described?.content_hash,
+          });
+
+          // No text (a 404): the quote's text replaces it.
+          answer = async () => null;
+          const quoteText = await passAfterView();
+          assert.deepEqual([quoteText.about, quoteText.aboutSource], ['A test company.', 'quote']);
+
+          // A stored quote text is not kept by a failed call; a later answer replaces it.
+          answer = async () => {
+            throw new Error('TradingView symbol description timed out after 5000 ms.');
+          };
+          assert.deepEqual(await passAfterView(), quoteText);
+          answer = async () => 'The new chart text.';
+          const renewed = await passAfterView();
+          assert.deepEqual(
+            [renewed.about, renewed.aboutSource],
+            ['The new chart text.', 'symbol-description'],
+          );
+          assert.equal(statementErrors.length, 0);
+        },
+      );
+
       // -------------------------------------------------------------------------------------
       // The passes whose outcome S1's real clients decide, run with them: the quote client over
       // a socket replaying the captured session, the Yahoo client over a stubbed fetch, both on
@@ -2864,7 +3020,23 @@ await test(
           for (const symbol of ['AAPL', 'AAOI', 'BRK.B']) {
             assert.equal((await getFinancials(symbol)).body.sections.quote, 'pending', symbol);
           }
-          const { claims, summary } = await sources.pass();
+          // The 2026-10-11 capture never asked for the profile and segment fields: the session
+          // logs its warning once per block and still writes every document.
+          const warnings: unknown[] = [];
+          const consoleWarn = console.warn;
+          console.warn = (message: unknown) => warnings.push(message);
+          let pass: Awaited<ReturnType<typeof sources.pass>>;
+          try {
+            pass = await sources.pass();
+          } finally {
+            console.warn = consoleWarn;
+          }
+          assert.deepEqual(warnings, [
+            '[scanner] financials quote session: profile fields absent',
+            '[scanner] financials quote session: revenue_seg_by_business_h absent',
+            '[scanner] financials quote session: revenue_seg_by_region_h absent',
+          ]);
+          const { claims, summary } = pass;
           assert.deepEqual(
             claims.map((claim) => claim.symbol),
             ['AAPL', 'AAOI', 'BRK.B'],
@@ -2911,6 +3083,8 @@ await test(
           });
           assert.equal(apple.quote.forward.ntm['book-value-per-share'], 37.210823);
           assert.equal(apple.quote.dividends.at(-1).exDate, '2026-08-10');
+          assert.equal(apple.quote.contentRevision, TRADINGVIEW_QUOTE_CONTENT_REVISION);
+          assert.equal(apple.quote.profile.status, 'absent');
           assert.deepEqual(sources.yahooRequests, []);
           assert.deepEqual(await sourceStatusRow('tradingview-quote'), {
             state: 'enabled',

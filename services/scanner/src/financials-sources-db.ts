@@ -281,6 +281,9 @@ const readQuoteGroups = (
 const readQuoteGroupStatus = (value: unknown): QuoteGroupStatus | null =>
   value === 'ok' || value === 'none' || value === 'absent' ? value : null;
 
+const readText = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value : null;
+
 const readStatus = (value: unknown): 'ready' | 'empty' | null =>
   value === 'ready' || value === 'empty' ? value : null;
 
@@ -322,6 +325,7 @@ export const readSourceRefreshStates = async (
             quote.status as quote_status, quote.checked_at as quote_checked_at,
             quote.stale as quote_stale, quote.content_revision, quote.dividends_group,
             quote.newest_ex_date, quote.groups as quote_groups,
+            quote.symbol_description as quote_symbol_description,
             yahoo.status as yahoo_status, yahoo.checked_at as yahoo_checked_at,
             yahoo.stale as yahoo_stale,
             exists (select 1 from public.financials_source_failures as f
@@ -350,7 +354,10 @@ export const readSourceRefreshStates = async (
                 case when status = 'ready' then ${QUOTE_REVISION_SQL} end as content_revision,
                 case when status = 'ready' then ${QUOTE_DIVIDENDS_GROUP_SQL} end as dividends_group,
                 case when status = 'ready' then ${QUOTE_NEWEST_EX_DATE_SQL} end as newest_ex_date,
-                case when status = 'ready' then document -> 'groups' end as groups
+                case when status = 'ready' then document -> 'groups' end as groups,
+                case when status = 'ready'
+                       and document -> 'profile' ->> 'aboutSource' = 'symbol-description'
+                     then document -> 'profile' ->> 'about' end as symbol_description
            from public.financials_documents
           where entity_kind = 'symbol' and entity_key = wanted.symbol
             and source = 'tradingview-quote' and schema_version = $2
@@ -404,6 +411,7 @@ export const readSourceRefreshStates = async (
       quoteBackingOff: row.quote_backing_off === true,
       yahooBackingOff: row.yahoo_backing_off === true,
       quoteGroups: readQuoteGroups(row.quote_groups),
+      quoteSymbolDescription: readText(row.quote_symbol_description),
     });
   }
   return states;

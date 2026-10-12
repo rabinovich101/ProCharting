@@ -105,18 +105,18 @@
             <div><a class="pc-fin-fact-label">Basic EPS (TTM)<svg class="pc-fin-chev" width="18" height="18"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">−0.78<span class="pc-fin-unit">USD</span></div></div>
             <div><div class="pc-fin-fact-label">Founded</div><div class="pc-fin-fact-value">1997</div></div>
             <div><a class="pc-fin-fact-label">Employees (FY)<svg class="pc-fin-chev" width="18" height="18"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">4.69K</div></div>
-            <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value">Chih-Hsiang Lin</div></div>
-            <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value"><a class="pc-fin-link">ao-inc.com</a><svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></div></div>
+            <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value is-text">Chih Hsiang Lin</div></div>
+            <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value is-text"><a class="pc-fin-ext-link" href="http://www.ao-inc.com/" target="_blank" rel="noopener noreferrer">ao-inc.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div>
           </div>
           <div class="pc-fin-about">
             <div class="pc-fin-fact-label">About</div>
-            <p>Applied Optoelectronics, Inc. designs and manufactures fiber-optic networking products — lasers, transceivers and broadband equipment — for internet data centers, cable television operators, telecom networks and fiber-to-the-home deployments, from vertically integrated plants in Texas, Taiwan and China.</p>
-            <a class="pc-fin-link pc-fin-more">Show more</a>
+            <p id="fv-about">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more" type="button" aria-expanded="false" aria-controls="fv-about">Show more</button>
           </div>
         </section>
       </div>
     </div>
-    <p class="spec-note">Header 56 · tab bar 34 + 9/9 · content x40 · key facts 4 × (gap 16 × 48) · About clamps to 3 lines in 664px. Fluid: no max-width at any ancestor.</p>
+    <p class="spec-note">Header 56 · tab bar 34 + 9/9 · content x40 · key facts 4 × (gap 16 × 48) · About collapses to 3 lines in 664px (a length-preserving placeholder, not TradingView's text). Fluid: no max-width at any ancestor.</p>
   </section>
 
   <!-- ============================================================ -->
@@ -194,13 +194,13 @@
 
   <!-- ============================================================ -->
   <section class="spec-section">
-    <h2>narrow analysis area — 950px: icon-only Back, Segments in the overflow pill, header padding 20</h2>
+    <h2>narrow analysis area — 950px: header and tab bar pad 20, all six pills still fit (the ••• pill starts at ≤750)</h2>
     <div class="pc-fin-frame fv-frame is-narrow">
       <header class="pc-fin-header" style="padding: 15px 20px 7px">
         <span class="pc-fin-logo">AO</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back is-compact" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
       </header>
       <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Financials sections">
         <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -211,12 +211,13 @@
           <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
           <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
           <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
-          <button class="pc-fin-pill is-overflow" type="button" aria-label="More sections">•••</button>
+          <button class="pc-fin-pill" role="tab" type="button">Segments</button>
         </div>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
       </nav>
     </div>
+    <p class="spec-note">At a 950px analysis area (a 1300px window with the widget bar) the six pills end near x749 and Share starts near x895, so every pill fits; pills move into the ••• pill only at ≤750 (financials-earnings-dividends.html, financials-segments.html). Back to chart turns icon-only below a 1000px window, whatever the area.</p>
   </section>
 
   <!-- ============================================================ -->
@@ -299,7 +300,7 @@
       <div class="fv-state"><span class="tone">section unavailable — one source missing for this symbol</span>
         <div class="pc-fin-frame fv-pad" style="width: 740px">
           <div class="pc-fin-section-head" style="margin:0 0 8px"><h2 class="pc-fin-h2">Segment revenue</h2><p class="pc-fin-sub">Revenue streams and regions a business earns money from</p></div>
-          <p class="pc-fin-unavailable" style="margin:0">Segment data isn't reported for this company.</p>
+          <p class="pc-fin-unavailable" style="margin:0">Segment revenue isn't in this company's TradingView figures.</p>
         </div>
       </div>
     </div>

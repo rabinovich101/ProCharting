@@ -416,6 +416,12 @@
   --viz-series-11: #82b1ff;
   --viz-series-12: #ffab40;
   --viz-series-13: #66bb6a;
+  --viz-series-14: #f7525f;
+  --viz-series-15: #4dd0e1;
+  --viz-series-16: #fdd835;
+  --viz-series-17: #ff4081;
+  --viz-series-18: #90bff9;
+  --viz-series-19: #f57f17;
   /* Waterfall roles: the opening bar, an addition, a subtraction, a (sub)total. */
   --viz-start: #24b29b;
   --viz-add: #ffa726;

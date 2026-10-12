@@ -6,6 +6,10 @@
  */
 import type { ReactNode } from 'react';
 import type {
+  ChartLegendItem,
+  DonutArcInput,
+} from '@/features/financials/components/charts/chart-types';
+import type {
   FinancialsReady,
   FinancialsSectionState,
   FinancialsUnavailableReason,
@@ -38,8 +42,8 @@ export interface FinancialsTabDefinition {
 }
 
 /**
- * TradingView's order. Phase 3 builds Overview and Statistics, Phase 4 Dividends and Earnings; the
- * view opens on Overview.
+ * TradingView's order. Every tab here is built (Segments since Phase 5); only the fund Profile tabs
+ * below are not. The view opens on Overview.
  */
 export const FINANCIALS_TABS: readonly FinancialsTabDefinition[] = [
   { id: 'overview', label: 'Overview', built: true },
@@ -47,7 +51,7 @@ export const FINANCIALS_TABS: readonly FinancialsTabDefinition[] = [
   { id: 'statistics', label: 'Statistics', built: true },
   { id: 'dividends', label: 'Dividends', built: true },
   { id: 'earnings', label: 'Earnings', built: true },
-  { id: 'segments', label: 'Segments', built: false },
+  { id: 'segments', label: 'Segments', built: true },
 ];
 
 export const DEFAULT_FINANCIALS_TAB: FinancialsTabId = 'overview';
@@ -506,7 +510,10 @@ export interface KeyFact {
   linkTab: FinancialsTabId | null;
 }
 
-/** Founded, CEO, Website and About render as the drawn "Not available yet" slots (no model). */
+/**
+ * TradingView's scan facts. Founded, CEO, Website and About are the quote document's
+ * (`OverviewModel.profile`), so a pending quote never holds the rest of Key facts.
+ */
 export interface KeyFactsModel {
   facts: KeyFact[];
   price: PriceBasis | null;
@@ -667,12 +674,17 @@ export type DividendsSectionModel =
 
 export interface OverviewModel {
   keyFacts: OverviewCard<KeyFactsModel>;
+  /** Key facts Founded, CEO, Website and About: the quote document's own state. */
+  profile: OverviewCard<CompanyProfileModel>;
   ownership: OverviewCard<OwnershipModel>;
   capitalStructure: OverviewCard<CapitalStructureModel>;
   valuationSummary: OverviewCard<ValuationSummaryModel>;
   valuationRatios: OverviewCard<PeriodModels<CardChartModel>>;
   performance: OverviewCard<PeriodModels<CardChartModel>>;
   revenueConversion: OverviewCard<PeriodModels<RevenueConversionModel>>;
+  /** Segment revenue "By source/business" and "By country": the newest period's donut each. */
+  segmentsBySource: OverviewCard<SegmentRevenueCardModel>;
+  segmentsByCountry: OverviewCard<SegmentRevenueCardModel>;
   /**
    * Annual is `null` unless the quote document is ready with a reported year in the TradingView
    * document's currency.
@@ -698,8 +710,8 @@ export interface OverviewViewModelInput {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * A data tab's body in the view's ready branch: Statistics, Earnings and Dividends. Each renders
- * what is stored and shows its own loading per source; none reads the view's `pending`.
+ * A data tab's body in the view's ready branch: Statistics, Earnings, Dividends and Segments. Each
+ * renders what is stored and shows its own loading per source; none reads the view's `pending`.
  */
 export interface FinancialsTabBodyProps {
   response: FinancialsReady;
@@ -810,8 +822,71 @@ export interface PeriodMetricsTableProps {
 
 /** `components/period-metrics-table.tsx`, `PeriodMetricsTableSkeleton`: the loading frame. */
 export interface PeriodMetricsTableSkeletonProps {
-  /** The real row labels and accents; heads and currency are skeleton. */
-  rowLabels: readonly { label: string; colorVar: string | null }[];
+  /**
+   * Each row's real label and accent, or, when the rows are not known yet (Segments), a label
+   * skeleton `labelWidth` px wide with no accent. Heads and currency are skeleton.
+   */
+  rowLabels: readonly (
+    | { label: string; colorVar: string | null }
+    | { label: null; labelWidth: number; colorVar: null }
+  )[];
   /** Skeleton period heads. */
   columnCount: number;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Phase 5: the company profile and segment revenue (the quote document's revision-2 blocks)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Key facts Founded, CEO and Website, and About, from `readQuoteProfileState`. The Overview card
+ * is `OverviewCard<CompanyProfileModel>`:
+ * - `ready`: each value, or "—" for a `null` field;
+ * - `loading`: a value skeleton per slot and three About lines;
+ * - `unavailable` (`source-unavailable`) with the not-stored-yet message ("Not available yet") or
+ *   the source message ("Not available right now"), printed muted in each slot and under About.
+ */
+export interface CompanyProfileModel {
+  /** "1997". */
+  founded: string | null;
+  /** As sent ("Chih Hsiang Lin"). */
+  ceo: string | null;
+  /** `host` is printed ("ao-inc.com"); `href` is the stored URL the link opens. */
+  website: { host: string; href: string } | null;
+  about: string | null;
+}
+
+/** An Overview Segment revenue donut card: the newest period's positive segments. */
+export interface SegmentRevenueCardModel {
+  /** The newest period's label, for "Period: 2025". */
+  periodLabel: string;
+  /** Largest first, coloured by that rank. */
+  arcs: DonutArcInput[];
+  /** Exactly the drawn arcs, in donut order. */
+  legend: ChartLegendItem[];
+  ariaLabel: string;
+}
+
+export type SegmentBlockId = 'source' | 'country';
+
+export type SegmentBlockTitle = 'By source' | 'By country';
+
+/** One breakdown on the Segments tab: its stacked chart and table, or its own line. */
+export type SegmentBlockModel =
+  | {
+      status: 'ready';
+      id: SegmentBlockId;
+      title: SegmentBlockTitle;
+      /** Every stored year, oldest → newest. */
+      columns: ChartColumn[];
+      /** Charted series in stored order (`readChartedSegments`), series 1 at the bottom. */
+      series: StatementChartSeries[];
+      currency: string;
+      table: PeriodMetricsTableModel;
+    }
+  | { status: 'unavailable'; id: SegmentBlockId; title: SegmentBlockTitle; message: string };
+
+export type SegmentsTabModel =
+  | { kind: 'loading' }
+  | { kind: 'unavailable'; message: string }
+  | { kind: 'ready'; blocks: readonly [SegmentBlockModel, SegmentBlockModel] };

@@ -8,6 +8,9 @@ const TICK_TOPS = [28, 66.5, 105, 143.5, 182] as const;
 const DOT_TOPS = [96, 130, 66, 96, 82] as const;
 const PERIOD_TICK_TOP = 180;
 const CARD_COUNT = 2;
+// The Segment revenue card (financials-overview.html, loading): the title, the 160 donut and
+// three chips under it.
+const DONUT_CHIP_WIDTHS = [96, 72, 64] as const;
 
 /** `left` of a block `width` wide centred on column `index` of the five. */
 const centerOnColumn = (index: number, width: number) =>
@@ -41,12 +44,34 @@ function CardSkeleton() {
   );
 }
 
+function DonutCardSkeleton() {
+  return (
+    <div className="fin-card fin-overview-skel-donut">
+      <Skeleton width={140} height={20} />
+      <Skeleton variant="circle" width={160} height={160} />
+      <span className="fin-overview-skel-chips">
+        {DONUT_CHIP_WIDTHS.map((width) => (
+          <Skeleton key={width} width={width} height={12} />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+export type SectionSkeletonCardShape = 'dot-plot' | 'donut';
+
+interface SectionSkeletonProps {
+  title: string;
+  /** The cards' shape: the dot chart (default) or the Segment revenue donut. */
+  cardShape?: SectionSkeletonCardShape;
+}
+
 /**
  * A section whose cards are still loading while the sections around it render (DESIGN § States,
  * Partial): the head as a 180 × 28 title over a 450 × 20 sub line, then two card skeletons. No
  * legend line.
  */
-export function SectionSkeleton({ title }: { title: string }) {
+export function SectionSkeleton({ title, cardShape = 'dot-plot' }: SectionSkeletonProps) {
   return (
     <section className="fin-section" aria-busy="true" aria-label={`${title}, loading`}>
       <div className="fin-overview-skel-head" aria-hidden="true">
@@ -54,9 +79,9 @@ export function SectionSkeleton({ title }: { title: string }) {
         <Skeleton width={450} height={20} />
       </div>
       <div className="fin-cards" aria-hidden="true">
-        {Array.from({ length: CARD_COUNT }, (_unused, index) => (
-          <CardSkeleton key={index} />
-        ))}
+        {Array.from({ length: CARD_COUNT }, (_unused, index) =>
+          cardShape === 'donut' ? <DonutCardSkeleton key={index} /> : <CardSkeleton key={index} />,
+        )}
       </div>
     </section>
   );

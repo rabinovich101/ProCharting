@@ -17,7 +17,10 @@ import {
 } from '@/features/financials/components/overview/overview-card';
 import { OwnershipCard } from '@/features/financials/components/overview/ownership-card';
 import { RevenueConversionCard } from '@/features/financials/components/overview/revenue-conversion-card';
-import { SectionSkeleton } from '@/features/financials/components/overview/section-skeleton';
+import {
+  SectionSkeleton,
+  type SectionSkeletonCardShape,
+} from '@/features/financials/components/overview/section-skeleton';
 import { SegmentRevenueSection } from '@/features/financials/components/overview/segment-revenue-section';
 import { ValuationSummaryCard } from '@/features/financials/components/overview/valuation-summary-card';
 import { OverviewSkeleton } from '@/features/financials/components/overview-skeleton';
@@ -57,6 +60,8 @@ interface OverviewSectionProps {
   onTabSelect: (tab: FinancialsTabId) => void;
   /** Shown on the title row while the section renders its cards. */
   meta?: ReactNode;
+  /** The loading skeleton's card shape (Segment revenue: donuts). */
+  skeletonCardShape?: SectionSkeletonCardShape;
   children: ReactNode;
 }
 
@@ -67,9 +72,12 @@ function OverviewSection({
   view,
   onTabSelect,
   meta = null,
+  skeletonCardShape,
   children,
 }: OverviewSectionProps) {
-  if (view.kind === 'loading') return <SectionSkeleton title={title} />;
+  if (view.kind === 'loading') {
+    return <SectionSkeleton title={title} cardShape={skeletonCardShape} />;
+  }
   return (
     <section className="fin-section">
       <OverviewSectionHead
@@ -125,6 +133,10 @@ export function OverviewTab({
   const earningsLink: FinancialsTabId | null =
     model.earningsRevenue.status === 'ready' ? 'earnings' : null;
   const dividendsLink: FinancialsTabId | null = dividends.status === 'ready' ? 'dividends' : null;
+  const segmentsLink: FinancialsTabId | null =
+    model.segmentsBySource.status === 'ready' || model.segmentsByCountry.status === 'ready'
+      ? 'segments'
+      : null;
   const isStillPreparing = stillPreparing && isPolling && hasPendingSection(response);
 
   const keyFactsView = resolveSectionView('key-facts', [
@@ -153,7 +165,13 @@ export function OverviewTab({
           meta={priceDateLabel === null ? null : <KeyFactsPriceMeta dateLabel={priceDateLabel} />}
         >
           {model.keyFacts.status === 'ready' ? (
-            <KeyFacts model={model.keyFacts.model} onTabSelect={onTabSelect} />
+            // A new symbol remounts it, so About opens collapsed.
+            <KeyFacts
+              key={response.symbol}
+              model={model.keyFacts.model}
+              profile={model.profile}
+              onTabSelect={onTabSelect}
+            />
           ) : null}
           <div className="fin-cards">
             <OwnershipCard card={model.ownership} />
@@ -188,7 +206,22 @@ export function OverviewTab({
           <RevenueConversionCard card={model.revenueConversion} />
         </div>
       </OverviewSection>
-      <SegmentRevenueSection />
+      <OverviewSection
+        title="Segment revenue"
+        sub="Revenue streams and regions a business earns money from"
+        linkTab={segmentsLink}
+        view={resolveSectionView('segment-revenue', [
+          model.segmentsBySource,
+          model.segmentsByCountry,
+        ])}
+        onTabSelect={onTabSelect}
+        skeletonCardShape="donut"
+      >
+        <SegmentRevenueSection
+          bySource={model.segmentsBySource}
+          byCountry={model.segmentsByCountry}
+        />
+      </OverviewSection>
       <OverviewSection
         title="Earnings"
         sub="Revenue and Earnings forecasts and estimates accuracy"

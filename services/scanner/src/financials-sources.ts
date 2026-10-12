@@ -11,6 +11,7 @@ import {
   type TradingViewQuoteValues,
 } from '../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
 import type { NormalizeYahooDividendsOptions } from '../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
+import { withSymbolDescription } from '../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 import { TRADINGVIEW_QUOTE_GROUP_KEYS } from '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 
 import type { DbQueryExecutor } from './db.ts';
@@ -186,6 +187,20 @@ export interface FinancialsQuoteClient {
   ): void;
 }
 
+/**
+ * TradingView's symbol description endpoint as the quote step uses it
+ * (`TradingViewSymbolDescriptionClient`): the text its chart's About shows.
+ */
+export interface FinancialsSymbolDescriptionClient {
+  /**
+   * One call through the client's 250 ms spacing.
+   * @returns The trimmed text, or `null` when the answer has none (a 404 included).
+   * @throws on another status, a timeout, a network error or an unreadable answer;
+   *   `signal.reason` when the signal aborts.
+   */
+  fetchDescription(ticker: string, signal: AbortSignal): Promise<string | null>;
+}
+
 /** A Yahoo chart answer for one symbol. */
 export interface YahooChartAnswer {
   /** The spelling that answered (`BRK-B`), stored as `YahooDividendsDocument.yahooSymbol`. */
@@ -349,6 +364,11 @@ export interface StoredSourceDocuments {
   yahooBackingOff: boolean;
   /** The worker's read only: a ready quote document's `groups`, for I7. */
   quoteGroups?: Partial<Record<TradingViewQuoteGroup, QuoteGroupStatus>> | null;
+  /**
+   * The worker's read only: a ready quote document's `profile.about` when its `aboutSource` is
+   * `symbol-description`, kept by a pass whose symbol description call gets no answer.
+   */
+  quoteSymbolDescription?: string | null;
 }
 
 /** The listing fields eligibility reads; `null` when the directory no longer lists the symbol. */
@@ -509,6 +529,11 @@ export interface FinancialsSourcesContext {
   quote: FinancialsQuoteClient | null;
   /** `null` while `SCANNER_FINANCIALS_YAHOO_ENABLED=0`. */
   yahoo: FinancialsYahooClient | null;
+  /**
+   * The quote step's About source. Absent or `null`: no call, and every written About is the
+   * quote's `business_description`.
+   */
+  symbolDescription?: FinancialsSymbolDescriptionClient | null;
   normalizeQuote: NormalizeTradingViewQuote;
   normalizeYahoo: NormalizeYahooDividends;
   /** Every error a source statement threw: 42P01 or 42703 turns the sources off. */
@@ -654,8 +679,108 @@ export const judgeQuoteSession = (entries: readonly QuoteSessionEntry[]): string
 };
 
 /**
+ * The blocks' warning: at least 2 documents in the session, every one missing a block the whole
+ * registry carries, points at the field list, not the symbols. Unlike the canary it never pauses,
+ * charges or blocks a write: the four groups still decide what is stored. A document without the
+ * block at all reads as missing.
+ * @returns `profile fields absent`, `revenue_seg_by_business_h absent`,
+ *   `revenue_seg_by_region_h absent`, each at most once.
+ */
+export const readQuoteSessionWarnings = (
+  documents: readonly TradingViewQuoteDocument[],
+): string[] => {
+  if (documents.length < 2) return [];
+  const checks: ReadonlyArray<[string, (document: TradingViewQuoteDocument) => boolean]> = [
+    ['profile fields absent', (document) => (document.profile?.status ?? 'absent') === 'absent'],
+    [
+      'revenue_seg_by_business_h absent',
+      (document) => (document.segments?.bySource.status ?? 'absent') === 'absent',
+    ],
+    [
+      'revenue_seg_by_region_h absent',
+      (document) => (document.segments?.byCountry.status ?? 'absent') === 'absent',
+    ],
+  ];
+  return checks.flatMap(([warning, isMissing]) => (documents.every(isMissing) ? [warning] : []));
+};
+
+/** The longest the quote step spends on symbol descriptions in one pass. */
+export const SYMBOL_DESCRIPTION_PASS_BUDGET_MS = 60_000;
+/** Failed symbol description calls in a row that end the calls for the rest of the pass. */
+export const SYMBOL_DESCRIPTION_STOP_FAILURES = 2;
+
+/**
+ * Finishes a document the quote step is about to write. Never throws.
+ * @param storedDescription `StoredSourceDocuments.quoteSymbolDescription`, or `null`.
+ */
+export type PrepareQuoteDocument = (
+  document: TradingViewQuoteDocument,
+  storedDescription: string | null,
+) => Promise<TradingViewQuoteDocument>;
+
+/** A symbol description call's outcome: its text (`null`: none, a 404 included), or no answer. */
+type SymbolDescriptionRead = { answered: true; text: string | null } | { answered: false };
+
+const NO_DESCRIPTION_ANSWER: SymbolDescriptionRead = { answered: false };
+
+/**
+ * One pass's About: for each document the quote step writes, a heartbeat and one symbol
+ * description call, then `withSymbolDescription`. An answer without text (a 404 included) gives
+ * the quote's text. A call with no answer (it failed, the pass stopped calling, or the worker
+ * stopped) keeps the stored symbol description when there is one, else gives the quote's text:
+ * a degraded answer never replaces a ready document. Neither is the symbol's failure: no backoff,
+ * pause or claim reads it. After 2 failures in a row, or once `SYMBOL_DESCRIPTION_PASS_BUDGET_MS`
+ * is spent, the rest of the pass makes no call, and the stop is logged once.
+ */
+const createAboutStep = (context: SourceStepContext): PrepareQuoteDocument => {
+  const client = context.sources.symbolDescription ?? null;
+  const deadline = context.now() + SYMBOL_DESCRIPTION_PASS_BUDGET_MS;
+  let stopped = false;
+  let failuresInARow = 0;
+  const stop = (reason: string): void => {
+    stopped = true;
+    console.warn(
+      `[scanner] financials symbol descriptions stopped for this pass: ${reason}; the rest keep their stored symbol description or the quote's text`,
+    );
+  };
+  const readDescription = async (ticker: string): Promise<SymbolDescriptionRead> => {
+    if (client === null || stopped || context.signal.aborted) return NO_DESCRIPTION_ANSWER;
+    if (context.now() >= deadline) {
+      stop(`${SYMBOL_DESCRIPTION_PASS_BUDGET_MS / 1_000} s spent`);
+      return NO_DESCRIPTION_ANSWER;
+    }
+    try {
+      // A failing heartbeat counts as a failed call: it must not keep the document from its write.
+      await context.beat();
+      const text = await client.fetchDescription(ticker, context.signal);
+      failuresInARow = 0;
+      return { answered: true, text };
+    } catch (error) {
+      if (context.signal.aborted) return NO_DESCRIPTION_ANSWER;
+      failuresInARow += 1;
+      if (failuresInARow >= SYMBOL_DESCRIPTION_STOP_FAILURES) {
+        stop(`${failuresInARow} failures in a row (${readErrorMessage(error)})`);
+      }
+      return NO_DESCRIPTION_ANSWER;
+    }
+  };
+  return async (document, storedDescription) => {
+    if (document.profile === undefined) return document;
+    const read = await readDescription(document.ticker);
+    // Without a client no call is made and nothing is kept: the About is the quote's text.
+    const kept = client === null ? null : storedDescription;
+    return {
+      ...document,
+      profile: withSymbolDescription(document.profile, read.answered ? read.text : kept),
+    };
+  };
+};
+
+/**
  * Stores one ticker's answer. A degraded answer never replaces a ready document (I7): it is the
  * symbol's failure and the stored document stays.
+ * @param prepare runs only on a document that is written (the quote step's About), with the
+ *   stored symbol description.
  * @returns `null` when the symbol was served (written, or settled as empty), else its failure.
  */
 export const storeQuoteAnswer = async (
@@ -664,6 +789,7 @@ export const storeQuoteAnswer = async (
   answer: QuoteSymbolAnswer,
   normalized: NormalizedTradingViewQuote | Error | undefined,
   stored: StoredSourceDocuments,
+  prepare: PrepareQuoteDocument = async (document) => document,
 ): Promise<string | null> => {
   const storedReady = stored.quote?.status === 'ready';
   const write = (document: TradingViewQuoteDocument | null) =>
@@ -694,7 +820,7 @@ export const storeQuoteAnswer = async (
         )
       : undefined;
     if (lost !== undefined) return `quote: ${lost} fields missing`;
-    await write(document);
+    await write(await prepare(document, stored.quoteSymbolDescription ?? null));
     return null;
   } catch (error) {
     return `quote: ${readErrorMessage(error)}`;
@@ -771,7 +897,15 @@ const runQuoteSession = async (
     await context.beat();
     return outcomes;
   }
+  const documents = [...normalized.values()].flatMap((read) =>
+    read instanceof Error || read.document === null ? [] : [read.document],
+  );
+  // Judged on the websocket's own fields: a symbol description must not hide a lost one.
+  for (const warning of readQuoteSessionWarnings(documents)) {
+    console.warn(`[scanner] financials quote session: ${warning}`);
+  }
 
+  const prepareDocument = createAboutStep(context);
   for (const { work, stored } of due) {
     if (context.signal.aborted) break;
     const failure = await storeQuoteAnswer(
@@ -780,6 +914,7 @@ const runQuoteSession = async (
       answers.get(work.ticker) ?? SILENT_ANSWER,
       normalized.get(work.ticker),
       stored,
+      prepareDocument,
     );
     if (failure === null) outcomes.served.push(work.symbol);
     else outcomes.failures.set(work.symbol, failure);
@@ -790,8 +925,9 @@ const runQuoteSession = async (
 
 /**
  * The quote step, after the scan write and before SEC: one socket for every due symbol of the
- * batch. Its outcomes stay outside the claim (I1), and nothing it does escapes into the pass (I2).
- * Spacing is never a reason to skip: `fetchQuotes` waits for its slot.
+ * batch, then one symbol description call per document it writes (`createAboutStep`). Its outcomes
+ * stay outside the claim (I1), and nothing it does escapes into the pass (I2). Spacing is never a
+ * reason to skip: `fetchQuotes` waits for its slot.
  */
 export const refreshQuoteDocuments = async (
   context: SourceStepContext,

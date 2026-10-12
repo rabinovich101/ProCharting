@@ -14,7 +14,9 @@ import type {
   TradingViewPayout,
   TradingViewQuoteDocument,
   TradingViewQuoteGroup,
+  TradingViewQuoteProfile,
   TradingViewReportDate,
+  TradingViewSegmentBreakdown,
 } from './document.ts';
 import { TRADINGVIEW_QUOTE_GROUP_KEYS } from './tradingview-quote-fields.ts';
 import type { TradingViewQuoteField } from './tradingview-quote-fields.ts';
@@ -248,6 +250,92 @@ const readCurrency = (values: TradingViewQuoteValues): string | null => {
   return typeof code === 'string' && code.trim() ? code.trim() : null;
 };
 
+/** Trimmed text, or `null` for anything else or blank text. */
+const readTrimmedText = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+
+const isYear = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 9999;
+
+/** `new URL(text).href` for an http(s) URL with no username or password, else `null`. */
+const readWebsite = (value: unknown): string | null => {
+  const text = readTrimmedText(value);
+  if (text === null) return null;
+  try {
+    const url = new URL(text);
+    const isWeb = url.protocol === 'http:' || url.protocol === 'https:';
+    return isWeb && url.username === '' && url.password === '' ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The status reads `business_description` alone; the other fields only fill their slots. */
+const readProfile = (values: TradingViewQuoteValues): TradingViewQuoteProfile => {
+  const description = readField(values, 'business_description');
+  const about = readTrimmedText(description);
+  const founded = readField(values, 'founded');
+  return {
+    status:
+      description === undefined || description === null ? 'absent' : about === null ? 'none' : 'ok',
+    ceo: readTrimmedText(readField(values, 'ceo')),
+    founded: isYear(founded) ? founded : null,
+    website: readWebsite(readField(values, 'web_site_url')),
+    about,
+  };
+};
+
+/**
+ * `revenue_seg_by_*_h`: `[{ date, segments: [{ label, value }] }]`, newest year first as sent.
+ * - A year needs an integer `date` 1–9999; a repeated date keeps its first entry. A year whose
+ *   `segments` is not an array stays, with no values (MFG By source 2014–2025).
+ * - Within a year an entry needs a label with text left after trimming and a finite value; the
+ *   first such entry of a label wins. Values are stored as published, negatives included.
+ * - Series order is TradingView's: years newest first (sorted here, not trusted as sent), entries
+ *   in the order sent, a label entering at its first value `>= 0`. Labels never `>= 0` follow, in
+ *   the order first seen. Maps keep a `__proto__` label an ordinary label.
+ */
+const readSegmentBreakdown = (value: unknown): TradingViewSegmentBreakdown => {
+  if (value === undefined || value === null) {
+    return { status: 'absent', periods: [], series: [] };
+  }
+  if (!Array.isArray(value)) return { status: 'none', periods: [], series: [] };
+  const segmentsByYear = new Map<number, unknown>();
+  for (const entry of value) {
+    if (!isRecord(entry) || !isYear(entry.date) || segmentsByYear.has(entry.date)) continue;
+    segmentsByYear.set(entry.date, entry.segments);
+  }
+  const yearsNewestFirst = [...segmentsByYear.keys()].sort((left, right) => right - left);
+  const valuesByYear = new Map<number, Map<string, number>>();
+  const charted = new Set<string>();
+  const seen = new Set<string>();
+  for (const year of yearsNewestFirst) {
+    const yearValues = new Map<string, number>();
+    valuesByYear.set(year, yearValues);
+    const segments = segmentsByYear.get(year);
+    if (!Array.isArray(segments)) continue;
+    for (const segment of segments) {
+      if (!isRecord(segment) || typeof segment.label !== 'string') continue;
+      const label = segment.label.trim();
+      const amount = toFiniteNumber(segment.value);
+      if (label === '' || yearValues.has(label) || amount === null) continue;
+      yearValues.set(label, amount);
+      seen.add(label);
+      if (amount >= 0) charted.add(label);
+    }
+  }
+  const labels = [...charted, ...[...seen].filter((label) => !charted.has(label))];
+  const yearsOldestFirst = [...yearsNewestFirst].reverse();
+  return {
+    status: labels.length > 0 ? 'ok' : 'none',
+    periods: yearsOldestFirst.map((year) => String(year)),
+    series: labels.map((label) => ({
+      label,
+      values: yearsOldestFirst.map((year) => valuesByYear.get(year)?.get(label) ?? null),
+    })),
+  };
+};
+
 /**
  * One ticker's quote answer as a document, and each group's status.
  * @throws when the payout arrays are misaligned (a per-symbol failure: the stored document stays).
@@ -313,6 +401,11 @@ export const normalizeTradingViewQuote = (
       },
     },
     dividends: groups.dividends === 'ok' ? readPayouts(ticker, values) : [],
+    profile: readProfile(values),
+    segments: {
+      bySource: readSegmentBreakdown(readField(values, 'revenue_seg_by_business_h')),
+      byCountry: readSegmentBreakdown(readField(values, 'revenue_seg_by_region_h')),
+    },
   };
   return { document, groups };
 };

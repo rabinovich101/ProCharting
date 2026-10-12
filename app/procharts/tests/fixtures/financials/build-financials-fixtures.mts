@@ -15,15 +15,23 @@
  * - googl, brk-b: multi-class issuers; per-share figures come per class from TradingView.
  * - tsm: a 20-F ADR; SEC has no us-gaap statements, so its tables are TradingView's.
  * - aaoi-revision-1: AAOI as stored before content revision 2 (no supplementary rows).
+ * - aaoi-quote-revision-1: AAOI whose quote document is as stored before quote content revision 2
+ *   (no `profile` or `segments` block, `contentRevision: 1`).
  * - aapl-yahoo-dividends: AAPL whose quote answer has no payout fields (`groups.dividends`
  *   `absent`), so its payout history comes from Yahoo's document, as the scanner splices it.
  *
- * Every response carries the quote document (`sections.quote: 'ready'`): the ticker's answer in
- * the quote websocket capture (tradingview-quote-frames.json, 2026-10-11), decoded with the
- * scanner's frame codec, merged and settled as `TradingViewQuoteClient` does, and normalized with
- * `normalizeTradingViewQuote`. A fixture ticker without an `ok` answer in the capture fails the
- * build. `yahooDividends` is `null` and its section `unavailable`, except in aapl-yahoo-dividends,
- * whose Yahoo document is yahoo-dividends-aapl.json's body through `normalizeYahooDividends`.
+ * Every response carries the quote document (`sections.quote: 'ready'`): the ticker's answers in
+ * the two quote websocket captures, decoded with the scanner's frame codec, merged and settled as
+ * `TradingViewQuoteClient` does, and normalized with `normalizeTradingViewQuote`. The Phase 4
+ * fields come from tradingview-quote-frames.json (2026-10-11) and only the 6 revision-2 fields
+ * (profile and segments) from tradingview-quote-frames-revision-2.json (2026-10-12), so the Phase 4
+ * pins do not move with the newer capture. Its business descriptions are length-preserving
+ * stand-ins. A fixture ticker without an `ok` answer in either capture fails the build. The About
+ * is the ticker's answer in tradingview-symbol-descriptions.json (also stand-ins), put in as the
+ * worker's quote step does (`withSymbolDescription`, `aboutSource: 'symbol-description'`); a
+ * ticker without text there fails the build.
+ * `yahooDividends` is `null` and its section `unavailable`, except in aapl-yahoo-dividends, whose
+ * Yahoo document is yahoo-dividends-aapl.json's body through `normalizeYahooDividends`.
  *
  * `prices/<symbol>.json` (wire shape `FinancialsPrices`) holds Yahoo's public chart-API daily
  * closes (split-adjusted, not dividend-adjusted: the lake's basis), fetched 2026-10-10, at every
@@ -45,7 +53,12 @@ import { normalizeCompanyFacts } from '../../../../../packages/scanner-core/src/
 import { normalizeTradingViewHistory } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-history.ts';
 import { normalizeTradingViewQuote } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
 import { normalizeYahooDividends } from '../../../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
+import {
+  readTradingViewSymbolDescription,
+  withSymbolDescription,
+} from '../../../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 import { FINANCIALS_HISTORY_COLUMNS } from '../../../../../packages/scanner-core/src/financials/tradingview-fields.ts';
+import type { TradingViewQuoteField } from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
 import {
   decodeQuoteFrames,
@@ -90,15 +103,26 @@ type QuoteValues = Record<string, unknown>;
 
 type CapturedQuoteAnswer = { kind: 'ok'; values: QuoteValues } | { kind: 'error'; message: string };
 
+const PHASE_4_QUOTE_CAPTURE = 'tradingview-quote-frames.json';
+const REVISION_2_QUOTE_CAPTURE = 'tradingview-quote-frames-revision-2.json';
+
+/** The fields quote content revision 2 added: the `profile` and `segments` blocks. */
+const REVISION_2_QUOTE_FIELDS: readonly TradingViewQuoteField[] = [
+  'ceo',
+  'founded',
+  'web_site_url',
+  'business_description',
+  'revenue_seg_by_business_h',
+  'revenue_seg_by_region_h',
+];
+
 /**
- * Every ticker's answer in the quote capture. Each received message goes through the frame codec
+ * Every ticker's answer in one quote capture. Each received message goes through the frame codec
  * with the previous message's unfinished frame in front; a ticker's `qsd` `ok` values merge field
  * by field until `quote_completed` settles it, and a `qsd` `error` settles it at once.
  */
-const readQuoteAnswers = (): Map<string, CapturedQuoteAnswer> => {
-  const { timeline } = readSourceJson<{ timeline: { dir: 'in' | 'out'; text: string }[] }>(
-    'tradingview-quote-frames.json',
-  );
+const readQuoteAnswers = (file: string): Map<string, CapturedQuoteAnswer> => {
+  const { timeline } = readSourceJson<{ timeline: { dir: 'in' | 'out'; text: string }[] }>(file);
   const merged = new Map<string, QuoteValues>();
   const answers = new Map<string, CapturedQuoteAnswer>();
   let rest = '';
@@ -128,19 +152,46 @@ const readQuoteAnswers = (): Map<string, CapturedQuoteAnswer> => {
       }
     }
   }
-  if (rest !== '') throw new Error('tradingview-quote-frames.json ends inside a frame');
+  if (rest !== '') throw new Error(`${file} ends inside a frame`);
   return answers;
 };
 
-const quoteAnswers = readQuoteAnswers();
+const quoteAnswersByCapture = new Map(
+  [PHASE_4_QUOTE_CAPTURE, REVISION_2_QUOTE_CAPTURE].map((file) => [file, readQuoteAnswers(file)]),
+);
 
-const readQuoteValues = (ticker: string): QuoteValues => {
-  const answer = quoteAnswers.get(ticker);
-  if (!answer) throw new Error(`${ticker} has no settled answer in tradingview-quote-frames.json`);
-  if (answer.kind === 'error') {
-    throw new Error(`${ticker} answered ${answer.message} in tradingview-quote-frames.json`);
-  }
+const readCapturedValues = (file: string, ticker: string): QuoteValues => {
+  const answer = quoteAnswersByCapture.get(file)?.get(ticker);
+  if (!answer) throw new Error(`${ticker} has no settled answer in ${file}`);
+  if (answer.kind === 'error') throw new Error(`${ticker} answered ${answer.message} in ${file}`);
   return answer.values;
+};
+
+/** The ticker's 2026-10-11 values with only the revision-2 fields of the 2026-10-12 capture. */
+const readQuoteValues = (ticker: string): QuoteValues => {
+  const values: QuoteValues = Object.assign(
+    Object.create(null),
+    readCapturedValues(PHASE_4_QUOTE_CAPTURE, ticker),
+  );
+  const revisionTwo = readCapturedValues(REVISION_2_QUOTE_CAPTURE, ticker);
+  for (const field of REVISION_2_QUOTE_FIELDS) {
+    if (Object.hasOwn(revisionTwo, field)) values[field] = revisionTwo[field];
+  }
+  return values;
+};
+
+const symbolDescriptionAnswers = readSourceJson<{
+  answers: { ticker: string; status: number; body: unknown }[];
+}>('tradingview-symbol-descriptions.json').answers;
+
+/** The ticker's text in tradingview-symbol-descriptions.json. */
+const readSymbolDescription = (ticker: string): string => {
+  const answer = symbolDescriptionAnswers.find((entry) => entry.ticker === ticker);
+  const text = answer?.status === 200 ? readTradingViewSymbolDescription(answer.body) : null;
+  if (text === null) {
+    throw new Error(`${ticker} has no text in tradingview-symbol-descriptions.json`);
+  }
+  return text;
 };
 
 const buildQuoteDocument = (
@@ -149,7 +200,11 @@ const buildQuoteDocument = (
 ): TradingViewQuoteDocument => {
   const { document } = normalizeTradingViewQuote(ticker, values);
   if (!document) throw new Error(`${ticker}'s quote answer normalized to null`);
-  return document;
+  if (!document.profile) throw new Error(`${ticker}'s quote document has no profile`);
+  return {
+    ...document,
+    profile: withSymbolDescription(document.profile, readSymbolDescription(ticker)),
+  };
 };
 
 /** `yahoo-dividends-<file>.json`'s body, with the capture instant as today. */
@@ -307,6 +362,14 @@ for (const company of COMPANIES) {
     delete revisionOne.contentRevision;
     delete revisionOne.supplementaryRows;
     writeResponse('aaoi-revision-1', { ...response, statements: revisionOne });
+    // AAOI's quote as a Phase 4 worker stored it: no profile or segments block, revision 1.
+    const quoteRevisionOne = {
+      ...(response.quote as TradingViewQuoteDocument),
+      contentRevision: 1,
+    };
+    delete quoteRevisionOne.profile;
+    delete quoteRevisionOne.segments;
+    writeResponse('aaoi-quote-revision-1', { ...response, quote: quoteRevisionOne });
   });
 }
 

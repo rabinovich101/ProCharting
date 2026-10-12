@@ -9,6 +9,8 @@ import {
   readFinancialsFixture,
   readPendingFinancialsFixture,
   readPrePhase4FinancialsFixture,
+  readQuoteRevisionOneFixture,
+  readQuoteWithoutSegmentsFixture,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -42,14 +44,19 @@ const loadingSection = (page: Page, title: string) =>
   financialsView(page).locator(`section[aria-busy="true"][aria-label="${title}, loading"]`);
 const sectionChevrons = (page: Page) =>
   financialsView(page).getByRole('heading', { level: 2 }).getByRole('button');
-/** The h2 titles whose chevron opens a tab: every built tab with data (not Segments). */
+/** The h2 titles whose chevron opens a tab: every built tab with data. */
 const LINKED_SECTIONS = [
   'Valuation',
   'Growth and Profitability',
+  'Segment revenue',
   'Earnings',
   'Dividends',
   'Financial health',
 ];
+/** Segment revenue with no data (no quote document, or neither breakdown): no chevron. */
+const LINKED_SECTIONS_WITHOUT_SEGMENTS = LINKED_SECTIONS.filter(
+  (title) => title !== 'Segment revenue',
+);
 
 const openOverview = async (page: Page, chartKey: string) => {
   await page.goto(`/?symbol=${chartKey}`);
@@ -74,7 +81,7 @@ test.describe('signed in', () => {
     await installFinancialsFixtureClock(page);
   });
 
-  test('AAOI: key facts, the TradingView cards, the SEC charts and the drawn placeholders', async ({
+  test('AAOI: key facts and its profile, the TradingView cards, the SEC charts and the segment donuts', async ({
     page,
   }) => {
     await installFinancialsMocks(page);
@@ -89,10 +96,10 @@ test.describe('signed in', () => {
       'Dividends',
       'Financial health',
     ]);
-    // Chevrons only toward built tabs: Statistics, Statements, Earnings and Dividends.
+    // Chevrons toward built tabs: Statistics, Statements, Segments, Earnings and Dividends.
     await expect(sectionChevrons(page)).toHaveText(LINKED_SECTIONS);
 
-    // Key facts: TradingView's grid with the Phase 5 slots in place, never —.
+    // Key facts: TradingView's grid, with the quote document's profile in slots 5, 7 and 8.
     const keyFacts = overviewSection(page, 'Key facts');
     // Every price on the page is the settled lake close; its head dates it.
     await expect(keyFacts.locator('.fin-section-head > .fin-meta')).toHaveText(
@@ -113,12 +120,25 @@ test.describe('signed in', () => {
       '—',
       '—',
       '−0.78USD',
-      'Not available yet',
+      '1997',
       '4.69 K',
-      'Not available yet',
-      'Not available yet',
+      'Chih Hsiang Lin',
+      'ao-inc.com',
     ]);
-    await expect(keyFacts.locator('.fin-about')).toHaveText('AboutNot available yet');
+    // Website: one link to the stored URL in a new tab, the glyph inside it.
+    const website = keyFacts.getByRole('link', { name: 'ao-inc.com' });
+    await expect(website).toHaveAttribute('href', 'http://www.ao-inc.com/');
+    await expect(website).toHaveAttribute('target', '_blank');
+    await expect(website).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(website.locator('svg.fin-ext')).toHaveCount(1);
+    // About: the fixture's placeholder text, collapsed to three lines with Show more.
+    await expect(keyFacts.locator('.fin-about-text')).toContainText(
+      'Applied Optoelectronics, Inc. names the company in this specimen',
+    );
+    await expect(keyFacts.getByRole('button', { name: 'Show more' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     // Labels link only to built tabs.
     await expect(keyFacts.locator('.fin-facts').getByRole('button')).toHaveText([
       'Dividend yield (indicated)',
@@ -159,9 +179,24 @@ test.describe('signed in', () => {
     await expect(valuationRatios.locator('circle.fin-point')).toHaveCount(5);
     await expect(valuationRatios.locator('.fin-chip')).toHaveText(['P/S']);
 
-    await expect(overviewSection(page, 'Segment revenue')).toContainText(
-      'Segment revenue is not available yet.',
+    // Segment revenue: the newest period's donut per breakdown, largest first, no track.
+    const bySource = overviewCard(page, 'By source/business');
+    await expect(bySource.locator('.fin-meta')).toHaveText('Period: 2025');
+    await expect(bySource.locator('circle.fin-donut-seg')).toHaveCount(4);
+    await expect(bySource.locator('circle.fin-donut-track')).toHaveCount(0);
+    await expect(bySource.locator('svg.fin-donut text')).toHaveCount(0);
+    await expect(bySource.locator('.fin-chip')).toHaveText([
+      'Cable Television',
+      'Data Center',
+      'Telecom',
+      'Fiber-to-the-Home and Other',
+    ]);
+    await expect(bySource.locator('svg.fin-donut')).toHaveAccessibleName(
+      'Revenue by source, 2025: Cable Television 53.79%, Data Center 42.93%, Telecom 3.01%, Fiber-to-the-Home and Other 0.27%',
     );
+    const byCountry = overviewCard(page, 'By country');
+    await expect(byCountry.locator('.fin-meta')).toHaveText('Period: 2025');
+    await expect(byCountry.locator('.fin-chip')).toHaveText(['China', 'Taiwan', 'United States']);
 
     // Earnings: Quarterly by default (tv-08); Annual from the quote document.
     for (const title of ['Revenue', 'Earnings']) {
@@ -307,8 +342,12 @@ test.describe('signed in', () => {
     const chart = overviewCard(page, 'Revenue').locator('svg.fin-chart');
     await expect(chart).toHaveAccessibleName(/ Q1 '26: Actual /);
     await expect(chart).toHaveAccessibleName(/ Q2 '26: Date Aug 6, 2026, Actual /);
-    // The Earnings and Dividends tabs read TradingView's document: their chevrons stay.
-    await expect(sectionChevrons(page)).toHaveText(LINKED_SECTIONS);
+    // The Earnings and Dividends tabs read TradingView's document: their chevrons stay. Segment
+    // revenue needs the quote document.
+    await expect(sectionChevrons(page)).toHaveText(LINKED_SECTIONS_WITHOUT_SEGMENTS);
+    await expect(overviewSection(page, 'Segment revenue').locator('.fin-unavailable')).toHaveText(
+      "TradingView data isn't available for this company right now.",
+    );
   });
 
   test('a key-fact label and a section title open their tabs', async ({ page }) => {
@@ -337,6 +376,7 @@ test.describe('signed in', () => {
     await expect(sectionTab(page, 'Dividends')).toHaveAttribute('aria-selected', 'true');
 
     for (const [title, tab] of [
+      ['Segment revenue', 'Segments'],
       ['Earnings', 'Earnings'],
       ['Dividends', 'Dividends'],
     ] as const) {
@@ -535,10 +575,12 @@ test.describe('signed in', () => {
     const copy = "TradingView data isn't available for this company right now.";
     await expect(overviewSection(page, 'Key facts').locator('.fin-unavailable')).toHaveText(copy);
     await expect(overviewSection(page, 'Earnings').locator('.fin-unavailable')).toHaveText(copy);
-    // The Earnings and Dividends tabs would be empty too: no chevron.
+    // The Earnings and Dividends tabs would be empty too: no chevron. Segments reads the quote
+    // document, which is stored.
     await expect(sectionChevrons(page)).toHaveText([
       'Valuation',
       'Growth and Profitability',
+      'Segment revenue',
       'Financial health',
     ]);
     await expect(overviewCard(page, 'Summary').locator('.fin-unavailable')).toHaveText(copy);
@@ -622,5 +664,241 @@ test.describe('signed in', () => {
     );
     expect(Math.round(second!.y)).toBe(Math.round(first!.y));
     expect(third!.y).toBeGreaterThan(first!.y);
+  });
+
+  test('About: Show more expands the text, Show less 8px under it collapses it', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+
+    const about = overviewSection(page, 'Key facts').locator('.fin-about');
+    const text = about.locator('.fin-about-text');
+    const showMore = about.getByRole('button', { name: 'Show more' });
+    const textId = await text.getAttribute('id');
+    expect(textId).toBeTruthy();
+    await expect(showMore).toHaveAttribute('aria-controls', textId!);
+    // Collapsed to three 24px lines by height.
+    expect((await text.boundingBox())!.height).toBe(72);
+
+    // From the keyboard: the same button stays focused and reads Show less.
+    await showMore.focus();
+    await page.keyboard.press('Enter');
+    const showLess = about.getByRole('button', { name: 'Show less' });
+    await expect(showLess).toHaveAttribute('aria-expanded', 'true');
+    await expect(showLess).toBeFocused();
+    const textBox = (await text.boundingBox())!;
+    expect(textBox.height).toBeGreaterThan(72);
+    const lessBox = (await showLess.boundingBox())!;
+    expect(Math.round(lessBox.y - (textBox.y + textBox.height))).toBe(8);
+
+    await showLess.click();
+    await expect(about.getByRole('button', { name: 'Show more' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect((await text.boundingBox())!.height).toBe(72);
+  });
+
+  test('About that fits in three lines has no Show more', async ({ page }) => {
+    const body = readFinancialsFixture('aaoi') as FixtureBody & {
+      quote: { profile: Record<string, unknown> };
+    };
+    const quote = { ...body.quote, profile: { ...body.quote.profile, about: 'A short text.' } };
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, { ...body, quote }),
+    });
+    await openOverview(page, 'STOCK:AAOI');
+
+    const about = overviewSection(page, 'Key facts').locator('.fin-about');
+    await expect(about.locator('.fin-about-text')).toHaveText('A short text.');
+    await expect(about.getByRole('button')).toHaveCount(0);
+  });
+
+  test('About: a control dropped under focus hands focus to the text, with no ring', async ({
+    page,
+  }) => {
+    // Three lines or fewer at About's 664px (a 1280px window), more in a 450px analysis area (801).
+    const aboutText =
+      'Example Optics designs lasers and optical modules for cable networks and data centres. ' +
+      'This stand-in is long enough to pass three lines in a narrow analysis area and short ' +
+      'enough to fit them at full width.';
+    const body = readFinancialsFixture('aaoi') as FixtureBody & {
+      quote: { profile: Record<string, unknown> };
+    };
+    const quote = { ...body.quote, profile: { ...body.quote.profile, about: aboutText } };
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, { ...body, quote }),
+    });
+    await page.setViewportSize({ width: 801, height: 900 });
+    await openOverview(page, 'STOCK:AAOI');
+
+    const about = overviewSection(page, 'Key facts').locator('.fin-about');
+    const text = about.locator('.fin-about-text');
+    const showMore = about.getByRole('button', { name: 'Show more' });
+    const showLess = about.getByRole('button', { name: 'Show less' });
+    const readOutlineStyle = () =>
+      text.evaluate((element) => getComputedStyle(element).outlineStyle);
+
+    // Keyboard: expand, widen until the text fits, then Show less.
+    await showMore.focus();
+    await page.keyboard.press('Enter');
+    await expect(showLess).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect.poll(async () => (await text.boundingBox())!.height).toBeLessThanOrEqual(72);
+    await page.keyboard.press('Enter');
+    await expect(about.getByRole('button')).toHaveCount(0);
+    await expect(text).toBeFocused();
+    expect(await readOutlineStyle()).toBe('none');
+
+    // Show more focused while the area widens: the resize drops it.
+    await page.setViewportSize({ width: 801, height: 900 });
+    await showMore.focus();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(about.getByRole('button')).toHaveCount(0);
+    await expect(text).toBeFocused();
+
+    // Mouse: the same hand-off.
+    await page.setViewportSize({ width: 801, height: 900 });
+    await showMore.click();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await showLess.click();
+    await expect(about.getByRole('button')).toHaveCount(0);
+    await expect(text).toBeFocused();
+    expect(await readOutlineStyle()).toBe('none');
+  });
+
+  test('Segment revenue: hovering an arc shows its value, unit and percent', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+
+    // Data Center runs 53.79 … 96.72% of the circle: its middle is at 9 o'clock on the r68 ring.
+    const donut = overviewCard(page, 'By source/business').locator('svg.fin-donut');
+    await donut.scrollIntoViewIfNeeded();
+    await donut.hover({ position: { x: 12, y: 79 } });
+    const tooltip = page.locator('.fin-tooltip');
+    await expect(tooltip).toContainText('Data Center');
+    await expect(tooltip).toContainText(/195\.65\sMUSD \(42\.93%\)/);
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toHaveCount(0);
+  });
+
+  test('the quote document pending: the profile and Segment revenue load while Key facts renders', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: createFinancialsSequence([
+        // Pending twice: the skeletons hold through two polls (about 4 s).
+        { body: readPendingFinancialsFixture('aaoi', 'quote') },
+        { body: readPendingFinancialsFixture('aaoi', 'quote') },
+        { body: readFinancialsFixture('aaoi') },
+      ]),
+    });
+    await openOverview(page, 'STOCK:AAOI');
+
+    const keyFacts = overviewSection(page, 'Key facts');
+    await expect(keyFacts.locator('.fin-fact-value').first()).toHaveText('8.99 BUSD');
+    await expect(keyFacts.locator('.fin-fact-value > .skeleton')).toHaveCount(3);
+    await expect(keyFacts.locator('.fin-about > .skeleton')).toHaveCount(3);
+    const segmentsLoading = loadingSection(page, 'Segment revenue');
+    await expect(segmentsLoading.locator('.fin-overview-skel-donut')).toHaveCount(2);
+    /** The top of `selector` inside `card`, from the card's top. */
+    const readTopInCard = (card: Locator, selector: string) =>
+      card.evaluate(
+        (element, target) =>
+          element.querySelector(target)!.getBoundingClientRect().top -
+          element.getBoundingClientRect().top,
+        selector,
+      );
+    // About's three lines sit on the text's 24px pitch, so the block is the collapsed text's 96px.
+    const about = keyFacts.locator('.fin-about');
+    const loadingAbout = await about.evaluate((block) => {
+      const box = block.getBoundingClientRect();
+      return {
+        height: box.height,
+        lineTops: [...block.querySelectorAll(':scope > .skeleton')].map(
+          (line) => line.getBoundingClientRect().top - box.top,
+        ),
+      };
+    });
+    expect(loadingAbout).toEqual({ height: 96, lineTops: [28, 52, 76] });
+    const skeletonCircleTop = await readTopInCard(
+      segmentsLoading.locator('.fin-overview-skel-donut').first(),
+      '.skeleton-circle',
+    );
+
+    await expect(keyFacts.locator('.fin-fact-value').nth(4)).toHaveText('1997', {
+      timeout: 10_000,
+    });
+    await expect(segmentsLoading).toHaveCount(0);
+    await expect(overviewCard(page, 'By country').locator('.fin-chip')).toHaveCount(3);
+    expect((await about.boundingBox())!.height).toBe(96);
+    // The donut renders where its skeleton circle was.
+    for (const title of ['By source/business', 'By country']) {
+      expect(await readTopInCard(overviewCard(page, title), 'svg.fin-donut')).toBe(
+        skeletonCircleTop,
+      );
+    }
+  });
+
+  test('a revision 1 quote document not being refreshed: the profile and Segment revenue lines', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, readQuoteRevisionOneFixture('aaoi')),
+    });
+    await openOverview(page, 'STOCK:AAOI');
+
+    const keyFacts = overviewSection(page, 'Key facts');
+    await expect(keyFacts.locator('.fin-facts .fin-fact-value')).toHaveText([
+      '8.99 BUSD',
+      '—',
+      '—',
+      '−0.78USD',
+      'Not available yet',
+      '4.69 K',
+      'Not available yet',
+      'Not available yet',
+    ]);
+    await expect(keyFacts.locator('.fin-about')).toHaveText('AboutNot available yet');
+    await expect(overviewSection(page, 'Segment revenue').locator('.fin-unavailable')).toHaveText(
+      "Segment revenue isn't available for this company yet.",
+    );
+    await expect(sectionChevrons(page)).toHaveText(LINKED_SECTIONS_WITHOUT_SEGMENTS);
+  });
+
+  test('Segment revenue: one breakdown missing keeps the chevron and shows its card line', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(route, readQuoteWithoutSegmentsFixture('aaoi', 'bySource')),
+    });
+    await openOverview(page, 'STOCK:AAOI');
+
+    const bySource = overviewCard(page, 'By source/business');
+    await expect(bySource.locator('.fin-unavailable')).toHaveText(
+      "Revenue by source isn't in this company's TradingView figures.",
+    );
+    await expect(bySource.locator('.fin-meta')).toHaveCount(0);
+    await expect(overviewCard(page, 'By country').locator('.fin-chip')).toHaveCount(3);
+    await expect(sectionChevrons(page)).toHaveText(LINKED_SECTIONS);
+  });
+
+  test('Segment revenue: both breakdowns missing is one section line with no chevron', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(route, readQuoteWithoutSegmentsFixture('aaoi', 'both')),
+    });
+    await openOverview(page, 'STOCK:AAOI');
+
+    const section = overviewSection(page, 'Segment revenue');
+    await expect(section.locator('.fin-unavailable')).toHaveText(
+      "Segment revenue isn't in this company's TradingView figures.",
+    );
+    await expect(section.locator('.fin-card')).toHaveCount(0);
+    await expect(sectionChevrons(page)).toHaveText(LINKED_SECTIONS_WITHOUT_SEGMENTS);
   });
 });

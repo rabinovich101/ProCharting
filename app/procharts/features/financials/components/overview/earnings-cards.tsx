@@ -39,7 +39,8 @@ export const toDotPoint = (point: EarningsPoint): DotPlotPointInput => ({
   },
 });
 
-function CardMeta({ text }: { text: string }) {
+/** A card head's meta: "Next: Nov 5, 2026", "Period: 2025". */
+export function CardMeta({ text }: { text: string }) {
   const { key, value } = splitMetaText(text);
   return (
     <span className="fin-meta">

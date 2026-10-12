@@ -12,6 +12,7 @@ import { TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
 import {
   findDonutHit,
   layoutDonutArcs,
+  MIN_ARC_SHARE,
   resolveDonutGeometry,
   type DonutHit,
 } from '@/features/financials/lib/donut';
@@ -29,10 +30,12 @@ interface DonutHover {
 
 /**
  * A donut (financials-charts.html § donuts): `segments` lays arcs end to end on one ring from 12
- * o'clock (Ownership, Dividend payout); `rings` draws one arc per ring on a wide track (Valuation
- * summary), a negative share running counter-clockwise. Any non-zero share draws at least 1%. The
- * tooltip hangs 4px above the pointer over an arc (its value, unit and bracketed share), or over
- * the track when it has one. The legend beside it is the card's (`SideLegend`, `ChartLegend`).
+ * o'clock (Ownership, Dividend payout, Segment revenue); `rings` draws one arc per ring on a wide
+ * track (Valuation summary), a negative share running counter-clockwise. A non-zero share draws at
+ * least `minArcShare` (1%; the Segment revenue donuts draw exact shares with no track and no centre
+ * text). The tooltip hangs 4px above the pointer over an arc (its value, unit and bracketed share),
+ * or over the track when it has one. The legend beside it is the card's (`SideLegend`,
+ * `ChartLegend`).
  */
 export function DonutChart({
   title,
@@ -42,11 +45,13 @@ export function DonutChart({
   centerText,
   centerColorVar,
   track,
+  hasTrack = true,
+  minArcShare = MIN_ARC_SHARE,
 }: DonutChartProps) {
   const boxRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useDismissibleHover<DonutHover>();
   const geometry = resolveDonutGeometry(layout, size);
-  const placed = layoutDonutArcs(arcs, layout);
+  const placed = layoutDonutArcs(arcs, layout, minArcShare);
   const center = geometry.center;
 
   const handlePointerMove = (event: PointerEvent<SVGSVGElement>) => {
@@ -74,13 +79,15 @@ export function DonutChart({
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
       >
-        <circle
-          className="fin-donut-track"
-          cx={center}
-          cy={center}
-          r={geometry.track.radius}
-          strokeWidth={geometry.track.width}
-        />
+        {hasTrack ? (
+          <circle
+            className="fin-donut-track"
+            cx={center}
+            cy={center}
+            r={geometry.track.radius}
+            strokeWidth={geometry.track.width}
+          />
+        ) : null}
         {placed.map((arc) => {
           const ring = geometry.rings[layout === 'rings' ? arc.index : 0];
           const input = arcs[arc.index];
@@ -101,18 +108,20 @@ export function DonutChart({
             />
           );
         })}
-        <text
-          className={centerColorVar ? 'fin-donut-center is-series' : 'fin-donut-center'}
-          style={
-            centerColorVar ? ({ '--s': `var(${centerColorVar})` } as CSSProperties) : undefined
-          }
-          x={center}
-          y={center}
-          textAnchor="middle"
-          dominantBaseline="central"
-        >
-          {centerText}
-        </text>
+        {centerText === undefined ? null : (
+          <text
+            className={centerColorVar ? 'fin-donut-center is-series' : 'fin-donut-center'}
+            style={
+              centerColorVar ? ({ '--s': `var(${centerColorVar})` } as CSSProperties) : undefined
+            }
+            x={center}
+            y={center}
+            textAnchor="middle"
+            dominantBaseline="central"
+          >
+            {centerText}
+          </text>
+        )}
       </svg>
       <ChartTooltip
         boxRef={boxRef}

@@ -1,22 +1,34 @@
 'use client';
 
+import { Skeleton } from '@/components/ui/skeleton';
 import { FinancialsIcon } from '@/features/financials/components/financials-icons';
-import type { FinancialsTabId, KeyFact, KeyFactsModel } from '@/features/financials/types';
+import { CompanyAbout } from '@/features/financials/components/overview/company-about';
+import type {
+  CompanyProfileModel,
+  FinancialsTabId,
+  KeyFact,
+  KeyFactsModel,
+  OverviewCard,
+} from '@/features/financials/types';
+import { NO_VALUE } from '@/lib/financial-number-format';
+import { cn } from '@/lib/utils';
 
-/** One slot of the facts grid: a TradingView fact, or a Phase 5 fact that is not available yet. */
-export type KeyFactSlot = { kind: 'fact'; fact: KeyFact } | { kind: 'not-yet'; label: string };
+export type ProfileFactId = 'founded' | 'ceo' | 'website';
 
-/**
- * The Phase 5 facts (Wikidata, 10-K Item 1) at their places in TradingView's grid, so the grid
- * does not move when they land.
- */
-const NOT_YET_FACTS: ReadonlyArray<{ label: string; index: number }> = [
-  { label: 'Founded', index: 4 },
-  { label: 'CEO', index: 6 },
-  { label: 'Website', index: 7 },
+/** One slot of the facts grid: a TradingView scan fact, or a profile fact of the quote document. */
+export type KeyFactSlot =
+  | { kind: 'fact'; fact: KeyFact }
+  | { kind: 'profile'; id: ProfileFactId; label: string };
+
+/** The profile facts at their places in TradingView's grid: slots 5, 7 and 8. */
+const PROFILE_FACTS: ReadonlyArray<{ id: ProfileFactId; label: string; index: number }> = [
+  { id: 'founded', label: 'Founded', index: 4 },
+  { id: 'ceo', label: 'CEO', index: 6 },
+  { id: 'website', label: 'Website', index: 7 },
 ];
 
-const NOT_YET_COPY = 'Not available yet';
+/** About while the profile loads: three 16px lines. */
+const ABOUT_SKELETON_WIDTHS = [664, 640, 420] as const;
 
 /**
  * TradingView's order: Market capitalization, Dividend yield (indicated), Price to earnings Ratio
@@ -24,8 +36,8 @@ const NOT_YET_COPY = 'Not available yet';
  */
 export const listKeyFactSlots = (facts: readonly KeyFact[]): KeyFactSlot[] => {
   const slots: KeyFactSlot[] = facts.map((fact) => ({ kind: 'fact', fact }));
-  for (const { label, index } of NOT_YET_FACTS) {
-    slots.splice(Math.min(index, slots.length), 0, { kind: 'not-yet', label });
+  for (const { id, label, index } of PROFILE_FACTS) {
+    slots.splice(Math.min(index, slots.length), 0, { kind: 'profile', id, label });
   }
   return slots;
 };
@@ -39,34 +51,93 @@ export function KeyFactsPriceMeta({ dateLabel }: { dateLabel: string }) {
   );
 }
 
-function NotYetValue() {
+interface ProfileFactValueProps {
+  id: ProfileFactId;
+  profile: OverviewCard<CompanyProfileModel>;
+}
+
+/**
+ * A profile slot's value: the 120 × 20 skeleton while loading, the muted line when unavailable,
+ * else the value or — for a field the document does not send. CEO and Website wrap in their
+ * column; Website is one link to the stored URL in a new tab, the glyph inside it.
+ */
+function ProfileFactValue({ id, profile }: ProfileFactValueProps) {
+  if (profile.status === 'loading') {
+    return (
+      <div className="fin-fact-value">
+        <Skeleton width={120} height={20} />
+      </div>
+    );
+  }
+  if (profile.status === 'unavailable') {
+    return (
+      <div className="fin-fact-value">
+        <span className="fin-unavailable">{profile.message}</span>
+      </div>
+    );
+  }
+  const { model } = profile;
+  if (id === 'founded') return <div className="fin-fact-value">{model.founded ?? NO_VALUE}</div>;
+  if (id === 'ceo') return <div className="fin-fact-value is-text">{model.ceo ?? NO_VALUE}</div>;
   return (
-    <div className="fin-fact-value">
-      <span className="fin-unavailable">{NOT_YET_COPY}</span>
+    <div className="fin-fact-value is-text">
+      {model.website === null ? (
+        NO_VALUE
+      ) : (
+        <a
+          className="fin-ext-link"
+          href={model.website.href}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {model.website.host}
+          <FinancialsIcon name="external" className="fin-ext" />
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** About under the grid: the collapsible text, or its skeleton, muted line or —. */
+function ProfileAbout({ profile }: { profile: OverviewCard<CompanyProfileModel> }) {
+  if (profile.status === 'ready' && profile.model.about !== null) {
+    return <CompanyAbout text={profile.model.about} />;
+  }
+  return (
+    <div className={cn('fin-about', profile.status === 'loading' && 'is-loading')}>
+      <div className="fin-fact-label">About</div>
+      {profile.status === 'loading' ? (
+        ABOUT_SKELETON_WIDTHS.map((width) => <Skeleton key={width} width={width} height={16} />)
+      ) : (
+        <p className={profile.status === 'unavailable' ? 'fin-unavailable' : 'fin-about-text'}>
+          {profile.status === 'unavailable' ? profile.message : NO_VALUE}
+        </p>
+      )}
     </div>
   );
 }
 
 interface KeyFactsProps {
   model: KeyFactsModel;
+  /** Founded, CEO, Website and About: their own state, so the rest renders while they load. */
+  profile: OverviewCard<CompanyProfileModel>;
   onTabSelect: (tab: FinancialsTabId) => void;
 }
 
 /**
  * The Key facts grid and About (financials-overview.html): a fact whose tab is built opens it
- * from its label; Founded, CEO, Website and About keep their label and slot with "Not available
- * yet", never —, which means fetched with no value.
+ * from its label; the profile facts keep their label and slot in every state.
  */
-export function KeyFacts({ model, onTabSelect }: KeyFactsProps) {
+export function KeyFacts({ model, profile, onTabSelect }: KeyFactsProps) {
   return (
     <>
       <div className="fin-facts">
         {listKeyFactSlots(model.facts).map((slot) => {
-          if (slot.kind === 'not-yet') {
+          if (slot.kind === 'profile') {
             return (
-              <div key={slot.label}>
+              <div key={slot.id}>
                 <div className="fin-fact-label">{slot.label}</div>
-                <NotYetValue />
+                <ProfileFactValue id={slot.id} profile={profile} />
               </div>
             );
           }
@@ -94,10 +165,7 @@ export function KeyFacts({ model, onTabSelect }: KeyFactsProps) {
           );
         })}
       </div>
-      <div className="fin-about">
-        <div className="fin-fact-label">About</div>
-        <NotYetValue />
-      </div>
+      <ProfileAbout profile={profile} />
     </>
   );
 }

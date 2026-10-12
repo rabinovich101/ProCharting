@@ -996,6 +996,28 @@ const createYahooFetchStub = () => {
   return { fetch: fetchStub, urls };
 };
 
+const symbolDescriptionCapture = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/financials/tradingview-symbol-descriptions.json', import.meta.url),
+    'utf8',
+  ),
+) as { answers: { ticker: string; status: number; body: unknown }[] };
+
+/** TradingView's symbol description as captured; a ticker the capture lacks is a 404. */
+const createSymbolDescriptionFetchStub = () => {
+  const tickers: string[] = [];
+  const fetchStub = (async (input: string | URL | Request) => {
+    const ticker = new URL(String(input)).searchParams.get('symbol') ?? '';
+    tickers.push(ticker);
+    const answer = symbolDescriptionCapture.answers.find((entry) => entry.ticker === ticker);
+    return new Response(JSON.stringify(answer?.body ?? { code: 'not_found' }), {
+      status: answer?.status ?? 404,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+  return { fetch: fetchStub, tickers };
+};
+
 const workerSettings = (
   overrides: Partial<FinancialsWorkerSettings> = {},
 ): FinancialsWorkerSettings => ({
@@ -1076,6 +1098,8 @@ test('createFinancialsWorker builds both clients, disabled when switched off or 
             fetchHistory: async () => new Map(),
             quoteSocketFactory,
             yahooFetch: (async () => assert.fail('Yahoo was asked')) as typeof fetch,
+            symbolDescriptionFetch: (async () =>
+              assert.fail('a symbol description was asked')) as typeof fetch,
             ...clock,
           });
           assert.ok(worker instanceof FinancialsWorker);
@@ -1132,6 +1156,7 @@ test('a pass of createFinancialsWorker opens one socket for the batch and asks Y
     },
   });
   const yahoo = createYahooFetchStub();
+  const symbolDescriptions = createSymbolDescriptionFetchStub();
   let sockets: ReturnType<typeof createCapturedQuoteSockets>['sockets'] = [];
   await collectingWarnings(() =>
     runOnFakeClock(
@@ -1143,6 +1168,7 @@ test('a pass of createFinancialsWorker opens one socket for the batch and asks Y
           fetchHistory: async () => new Map(),
           quoteSocketFactory: tradingView.factory,
           yahooFetch: yahoo.fetch,
+          symbolDescriptionFetch: symbolDescriptions.fetch,
           ...clock,
         })!;
       },
@@ -1160,6 +1186,19 @@ test('a pass of createFinancialsWorker opens one socket for the batch and asks Y
   assert.equal(ko?.dividends_group, 'ok');
   assert.equal(ko?.newest_ex_date, '2026-09-15');
   assert.equal(writtenQuote('DAL')?.quote_status, 'empty');
+  // One symbol description call, for the one document written. The 2026-10-11 capture has no
+  // profile fields, so KO's About and its status come from that call alone.
+  assert.deepEqual(symbolDescriptions.tickers, ['NYSE:KO']);
+  const koWrite = fake.statements.find(
+    (statement) =>
+      statement.text.includes('insert into public.financials_documents') &&
+      statement.params[1] === 'KO' &&
+      statement.params[2] === 'tradingview-quote',
+  );
+  const koProfile = (JSON.parse(String(koWrite?.params[6])) as TradingViewQuoteDocument).profile;
+  assert.equal(koProfile?.status, 'ok');
+  assert.equal(koProfile?.about?.length, 793);
+  assert.equal(koProfile?.aboutSource, 'symbol-description');
   // KO's payouts are covered by the serving quote; only DAL goes to Yahoo, over the 8-year window.
   assert.equal(yahoo.urls.length, 1);
   const url = new URL(yahoo.urls[0]);
@@ -1230,6 +1269,7 @@ test('a new leader with the real clients keeps the stored quote pause and the se
           fetchHistory: async () => new Map(),
           quoteSocketFactory: tradingView.factory,
           yahooFetch: yahoo.fetch,
+          symbolDescriptionFetch: createSymbolDescriptionFetchStub().fetch,
           ...clock,
         })!;
       },
@@ -1272,6 +1312,7 @@ test('the sources coming back after a missing-table error never refill the hour 
           fetchHistory: async () => new Map(),
           quoteSocketFactory: () => assert.fail('nothing was due'),
           yahooFetch: (async () => assert.fail('nothing was due')) as typeof fetch,
+          symbolDescriptionFetch: (async () => assert.fail('nothing was due')) as typeof fetch,
           ...clock,
         })!,
       () => statusWrites(fake).length >= 3,
