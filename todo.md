@@ -4682,14 +4682,20 @@ gallery's text-rendering setting.
 ## Checklist — production (read-only: `ssh -o BatchMode=yes procharts`, `psql` with `default_transaction_read_only = on` and a statement_timeout)
 
 - [x] Baseline, 2026-10-12 01:40 UTC.
-- [ ] Daily refresh, after 14:46 UTC 2026-10-12: the 9 quote documents' `checked_at` moved,
-  `financials_runs.quote_sessions` grew, `financials_source_status` still `enabled` with 0
-  failures.
+- [x] Daily refresh, checked 2026-10-12 15:07 UTC. One pass at 14:51:10 UTC, about 5 minutes
+  after the documents turned 24 h old (the triggers run at most every 10 minutes): 9 symbols,
+  1 TradingView request, 1 quote session for 9 symbols, 0 Yahoo requests, `succeeded`. Every quote
+  document's `checked_at` reads 14:51:15. Six were rewritten (ASH, CRM, WDC, AMZN, APP, ASML) and
+  three only confirmed (AVGO, VST, STRL: `fetched_at` still 2026-10-11), so change-only writes
+  hold. `financials_source_status`: quote `enabled`, 0 failures, `last_success_at` 14:51:15;
+  Yahoo `enabled`, never called. `financials_source_failures` empty. The VM's 05:00 UTC reboot
+  came between the two passes; the new leader kept both sources `enabled`.
 - [ ] Earnings day, 2026-10-13 (from 17:00 UTC): the reporters' `scanner_fundamentals.earnings_date`
   moved, the earnings trigger raised them, the pass refreshed the scan document and fetched the
   quote document, and the quote's newest report period is the new quarter.
 - [ ] "Reported since" on an existing quote document: ASML, 2026-10-14 from 12:00 UTC.
-- [ ] Yahoo: still 0 requests while quote documents carry payouts.
+- [ ] Yahoo: still 0 requests while quote documents carry payouts (true at 2026-10-12 15:07 UTC:
+  `yahoo_requests` 0 in every run, no `yahoo-dividends` document).
 - [x] Logs, 2026-10-12 01:50 UTC: the scanner logged no line about financials, quote or Yahoo
   since its start (2026-10-11 14:45:58 UTC); the worker logs only failures. The app container (up
   since 01:35) logged no `/api/financials` error; its 58 errors are all `502 UNAVAILABLE` on
@@ -4700,6 +4706,11 @@ gallery's text-rendering setting.
   `scanner_snapshot_stale` of 2026-09-20. No `scanner:financials*` issue exists in
   `data_quality_issues`, open or resolved.
 - [ ] Repeat the audit and log checks at each later check (the 08:00 reboot resets the leader).
+  2026-10-12 15:07 UTC: no `scanner:financials*` issue; the scanner log since the reboot has no
+  financials, quote or Yahoo line (post-reboot `coverage abandoned` lines 05:37–05:45 UTC, and
+  `fundamentals refresh removed … symbols` lines, 160 at 13:45, none of them a reporter below); the
+  app (blue, #630's image) logged no `/api/financials` error in 14 h (2,073 `502` on
+  `/api/stocks/[resource]`, 5 `500` on `/api/binance`).
 
 ## Checklist — gallery
 
@@ -4730,7 +4741,8 @@ gallery's text-rendering setting.
 - [x] Remote branches `claude/financials-phase4`, `claude/financials-phase4-followup`,
   `claude/financials-phase4-final`: deleted by GitHub (404 on 2026-10-12 01:44 UTC);
   `git fetch --prune` dropped the local tracking refs.
-- [x] Rebased onto main after #627; PR #628. The merge is the user's.
+- [x] Rebased onto main after #627; PR #628, merged by the user 2026-10-12 02:09 UTC. Later
+  findings go on `claude/financials-phase4-prod-check-2` from main.
 
 ## Baseline (2026-10-12 01:40 UTC)
 
@@ -4801,6 +4813,10 @@ Timing: the VM runs on Asia/Jerusalem time and reboots at 08:00 local (05:00 UTC
 shows 08:00 every day). The financials quiet window is 07:55–08:50 local, 04:55–05:50 UTC. ASML's
 05:00 UTC report falls inside it, so the first pass after it can run from 05:50 UTC, about 50
 minutes after the release. The 2026-10-13 reporters (10:45–13:30 UTC) fall outside it.
+
+PGR: `scanner_fundamentals.earnings_next_date` read 2026-10-12 12:00 UTC (TradingView's projected
+date), and at 15:07 UTC its `earnings_date` was still 2026-07-15: no report, nothing to trigger.
+At 15:07 UTC the other reporters were unchanged from the 02:05 baseline.
 
 ## Review
 
