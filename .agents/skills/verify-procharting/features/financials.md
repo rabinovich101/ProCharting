@@ -145,7 +145,7 @@ The support helpers:
 - **Run.** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
   (18 tests), then the next specs one at a time (the e2e server port is fixed):
   `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (17),
-  `financials-earnings.spec.ts` (14) and `financials-dividends.spec.ts` (7).
+  `financials-earnings.spec.ts` (15) and `financials-dividends.spec.ts` (7).
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
   Without it, a week after the fixtures' latest close the settled close is dropped and the price
   cells read "—", and the Earnings tab's next report distances move.
