@@ -2012,7 +2012,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - The tooltip lists the hovered year's series that have a value, in series order, each with
       the currency, its box centred on the column 4px above the top rule. There is no Period, total
       or "—" row; a year with no value draws the band and no tooltip. The first block's tooltip
-      sits about 31px lower, because `ChartTooltip` keeps it inside the scroller, as on every
+      sits 27.5px lower (box bottom at SVG y 31.0), because `ChartTooltip` keeps it inside the scroller, as on every
       tab's first chart.
     - The chart's accessible name is "By source revenue, stacked by segment, 2019 to 2025", or
       "…, 2025" for one year (`describeStackedPeriodRange`).

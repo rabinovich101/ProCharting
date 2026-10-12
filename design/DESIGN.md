@@ -2173,7 +2173,7 @@ components-admin:
     icon: 18px
     placement: "8px beside the plot, 58.5px down: centred on the 145px band"
     names: "Earlier periods / Later periods"
-    disabled: "aria-disabled at either end (keeps focus), {colors-financials.fin-ink-faint}, no hover"
+    disabled: "aria-disabled at either end (keeps focus), {colors-financials.fin-ink-faint} at 45%, no hover; full strength while focused, so the ring reads"
   financials-pager-hover:
     backgroundColor: "{colors-financials.fin-fill}"
   financials-stacked-bar:

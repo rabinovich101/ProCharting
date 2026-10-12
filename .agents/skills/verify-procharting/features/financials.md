@@ -372,7 +372,8 @@ Playwright's.
   fixtures' data, so the app matches cell for cell. Open the app at 1917×1038: that gives the
   gallery's 1566px area, where 1916 gives 1565.
 - Known differences, so nobody chases them:
-  - the app's By source tooltip sits about 31px lower than the specimen's, because `ChartTooltip`
+  - the app's By source tooltip sits 27.5px lower than the specimen's (box bottom at SVG y 31.0
+    against 3.5), because `ChartTooltip`
     keeps the first chart's tooltip inside the scroller;
   - "Show more" (and every other button label, such as the Annual toggle) renders with the app
     body's `-webkit-font-smoothing: antialiased`, which the gallery does not set;

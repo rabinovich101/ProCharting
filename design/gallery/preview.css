@@ -6645,6 +6645,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* Pager focus; a disabled pager takes no hover, forced state included. */
 .pc-fin-pager:focus-visible, .pc-fin-pager.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 .pc-fin-pager.is-disabled.is-hover, .pc-fin-pager:disabled.is-hover { background: var(--fin-bg); }
+/* aria-disabled keeps the pager focusable; its focus ring stays at full strength. */
+.pc-fin-pager.is-disabled.is-focus { opacity: 1; }
 
 /* ---------- tooltip anchor ---------- */
 /* left = hovered column centre, top = top rule − 4 (donut, sunburst: the pointer and
