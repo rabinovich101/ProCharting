@@ -4871,9 +4871,14 @@ not say how it aligns.
   `left: 0`, which is the 450 area's window.
 - **Shadow.** `.toolbar-menu` wrote out the dark `--shadow-menu` value, so its light theme had
   `rgba(0, 0, 0, 0.42)` where DESIGN's `menu` recipe and `.pc-menu` use the token
-  (`rgba(31, 22, 51, 0.18)`). It now reads `var(--shadow-menu)`. Its four users (Timeframe, Chart
-  type, the indicator picker panel, Metrics, all inside `.chart-terminal`, which declares the
-  token) were measured in both themes: dark is byte-identical to before, light is the token.
+  (`rgba(31, 22, 51, 0.18)`). It now reads `var(--shadow-menu)`. Its users (the Timeframe and
+  Chart type dropdowns, the indicator picker panel, the Metrics menu and this menu, all inside
+  `.chart-terminal`, which declares the token) were measured in both themes: dark is
+  byte-identical to before, light is the token. The dropdowns, Metrics and this menu are drawn as
+  `.pc-menu` (`menus.html`, `financials-view.html`), so they now match their specimens. The
+  indicator picker panel's rows are drawn in `.pc-menu` specimens, but its shell's nearest
+  specimen is the picker variant in `dialogs.html`, a `.pc-modal` with `--shadow-modal`; the panel
+  had the menu shadow before and has it now, so whether it takes the modal shadow is left open.
   `test:design-token-parity` passes and the diff adds no hardcoded colour.
 - **Measured after the fix.** Windows 1101, 1000, 900, 801, 767, 700, 600, 561, 560, 430, 390,
   375, 320: the menu is inside the view, its right edge on the pill's, its top 6px below the pill,

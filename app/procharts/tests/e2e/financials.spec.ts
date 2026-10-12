@@ -414,8 +414,8 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Total revenue')).toBeVisible({ timeout: 10_000 });
   });
 
-  // The ••• pill sits at the tab bar's trailing end and the view clips its overflow, so the menu
-  // opens 6px below the pill with right edges aligned (DESIGN.md § Financials view, Layout ≤750).
+  // The ••• pill sits at the tab bar's trailing end and the view clips its overflow, so the
+  // menu opens 6px below the pill with right edges aligned (DESIGN.md § Financials view, ≤750).
   test('the overflow menu opens inside the analysis area at 450 and 750px', async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
@@ -438,7 +438,10 @@ test.describe('signed in', () => {
         const viewBox = menuElement.closest('section.fin-view')!.getBoundingClientRect();
         const pillBox = menuElement.previousElementSibling!.getBoundingClientRect();
         // A box can lie inside the view and still be painted under another layer.
-        const topmost = document.elementFromPoint(menuBox.right - 2, menuBox.top + menuBox.height / 2);
+        const topmost = document.elementFromPoint(
+          menuBox.right - 2,
+          menuBox.top + menuBox.height / 2,
+        );
         return {
           insideView:
             menuBox.left >= viewBox.left &&
