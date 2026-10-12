@@ -4667,3 +4667,171 @@ Branch `claude/sleepy-jemison-d96c84`, merged with main after the Phase 4 follow
 - **Left open.** KO's Capital structure on TradingView stacks a minority-interest bar ours does not
   have; NVDA's Debt level cash includes short-term investments. Both are data, outside this task.
   An all-zero series still draws 4 / 3 / 2 / 1 / 0, where TradingView draws one 0.00 rule.
+
+# Financials Phase 4: production checks after deploy, gallery fixes (2026-10-12)
+
+Follow-up to the Phase 4 entry above. #623 and #624 were merged and deployed; #627 merged at
+2026-10-12 01:28 UTC and deployed at 01:38 UTC (app, observability and data-quality images; the
+scanner keeps #623's image, since #624 and #627 changed only its README and tests). GitHub deleted
+all three Phase 4 branches on merge.
+
+Not decided here (the user's): the Statistics sticky-header table thumb, forward-row Current under
+the SEC-lag and split guards, `aria-disabled` against `disabled` on the period toggle, the
+gallery's text-rendering setting.
+
+## Checklist — production (read-only: `ssh -o BatchMode=yes procharts`, `psql` with `default_transaction_read_only = on` and a statement_timeout)
+
+- [x] Baseline, 2026-10-12 01:40 UTC.
+- [ ] Daily refresh, after 14:46 UTC 2026-10-12: the 9 quote documents' `checked_at` moved,
+  `financials_runs.quote_sessions` grew, `financials_source_status` still `enabled` with 0
+  failures.
+- [ ] Earnings day, 2026-10-13 (from 17:00 UTC): the reporters' `scanner_fundamentals.earnings_date`
+  moved, the earnings trigger raised them, the pass refreshed the scan document and fetched the
+  quote document, and the quote's newest report period is the new quarter.
+- [ ] "Reported since" on an existing quote document: ASML, 2026-10-14 from 12:00 UTC.
+- [ ] Yahoo: still 0 requests while quote documents carry payouts.
+- [x] Logs, 2026-10-12 01:50 UTC: the scanner logged no line about financials, quote or Yahoo
+  since its start (2026-10-11 14:45:58 UTC); the worker logs only failures. The app container (up
+  since 01:35) logged no `/api/financials` error; its 58 errors are all `502 UNAVAILABLE` on
+  `/api/stocks/[resource]`, a few a minute, coinciding with the data-quality quote audit's
+  `unavailable` lines for OTC symbols (outside this task).
+- [x] After #627 deployed: the scanner audit pass at 01:47:03 UTC ran #627's rule set (the
+  financials rules run in every pass, recent and full) and reported 1 issue, the open
+  `scanner_snapshot_stale` of 2026-09-20. No `scanner:financials*` issue exists in
+  `data_quality_issues`, open or resolved.
+- [ ] Repeat the audit and log checks at each later check (the 08:00 reboot resets the leader).
+
+## Checklist — gallery
+
+- [x] Grid rows: the six Dividends grid groups in `financials-earnings-dividends.html` move from
+  40.5/105.5 to 40/105 (`LARGE_FRAME.gridRows`).
+- [x] Statistics: every AAOI cell regenerated from `buildStatisticsTabModel` on
+  `aaoi-ready.json`; notes rewritten.
+- [x] Both pages over file:// in Playwright, both themes: 0 console errors, every chart's rules at
+  7.5/40/72.5/105/137.5. `npm run test:design-token-parity` passes.
+- [x] App against gallery (temporary Playwright spec, deleted): AAOI Statistics, every specimen
+  cell equals the app's rendered cell (Annual: the table, the sticky copy, both sheets and the
+  row-state excerpts, 1,336 cells; Quarterly 96). AAPL Dividends chart at a 1917 window: every y
+  coordinate equal, x within 0.11 (the app rounds to 0.1). It found the Dividends y labels 2 and 4
+  still centred on the old rows (44.5/109.5); moved to 44/109, as the Earnings specimens and the
+  app (`tickLabelOffset: 0` on `LARGE_FRAME.ruleRows`).
+- [x] Selenium (headless Chrome, page-tall window) against Playwright, both pages, both themes:
+  Earnings/Dividends 0 pixels differ by 64 levels or more; Statistics 119 (light) and 166 (dark),
+  antialiasing on a chrome icon's strokes.
+
+## Checklist — cleanup (after #627 merges)
+
+- [x] Worktree `focused-roentgen-a31784`: clean (HEAD `c43b0202`, tree equal to main). The app's
+  cleanup (`clean_up_worktrees`) only takes sessions idle 30+ days, so its session ("Build
+  Financials Phase 4", last active 2026-10-12 00:57 UTC) was archived instead. The app detached the
+  worktree and holds it in its reuse pool ("kept ready for new sessions", 1.2 GB), which it reuses
+  or reaps itself. The archive can be undone from the Archived list. Local branches
+  `claude/financials-phase4*` and `claude/focused-roentgen-a31784` are left in place.
+- [x] Remote branches `claude/financials-phase4`, `claude/financials-phase4-followup`,
+  `claude/financials-phase4-final`: deleted by GitHub (404 on 2026-10-12 01:44 UTC);
+  `git fetch --prune` dropped the local tracking refs.
+- [x] Rebased onto main after #627; PR #628. The merge is the user's.
+
+## Baseline (2026-10-12 01:40 UTC)
+
+- `financials_source_status`: `tradingview-quote` and `yahoo-dividends` both `enabled`, 0
+  failures, no pause, beat 12 s old. Quote `last_success_at` 2026-10-11 14:46:02 UTC; Yahoo none.
+- `financials_source_failures`: empty.
+- Quote documents: 9 ready (AMZN, APP, ASH, ASML, AVGO, CRM, STRL, VST, WDC), `checked_at`
+  2026-10-11 14:46:02–14:46:03 UTC. No `yahoo-dividends` documents.
+- `financials_runs` since 2026-10-10: one run with a quote session (14:00 UTC hour, 1 session,
+  9 symbols), `yahoo_requests` 0 everywhere.
+- Registry: 503 symbols, all `company`. Every reporter of 2026-10-12–15 is a prewarmed symbol
+  (never viewed, priority 3, no quote document): PGR (TradingView's projected 2026-10-12 12:00),
+  JNJ, JPM, WFC, GS, C, UNH (2026-10-13), ASMLF, BAC, MS, BLK (2026-10-14), and nine more on
+  2026-10-15. Their scan documents were last confirmed 2026-10-09 21:06–22:12 UTC. ASML (viewed
+  2026-10-10, quote document ready) reports 2026-10-14 05:00 UTC; it is not in
+  `scanner_fundamentals`, so the trigger reads its scan document's `earningsReleaseNextDate`.
+- ASML's quote `reportDates.quarterly` ends at 2026-Q2 (released 2026-07-15 05:01 UTC);
+  `nextReport.releasedAt` 2026-10-14 05:00 UTC, publication type 11 (before the open).
+- `scanner_fundamentals` refreshes every 60 s (15 min staleness), so `earnings_date` should move
+  within about 15 minutes of TradingView publishing the report.
+
+What each later check runs (the session's reminders die with it):
+
+```sql
+-- Quote documents and the reporters' state.
+select q.entity_key, q.status, q.fetched_at, q.checked_at, s.last_viewed_at, s.priority, s.requested_at,
+       t.document->>'earningsReleaseDate' as scan_release, t.checked_at as scan_checked
+  from public.financials_documents q
+  join public.financials_symbols s on s.symbol = q.entity_key
+  left join public.financials_documents t
+    on t.entity_kind = 'symbol' and t.entity_key = q.entity_key and t.source = 'tradingview'
+ where q.source = 'tradingview-quote' order by 1;
+-- Each reporter: the trigger's inputs, the scan document's release and newest reported quarter,
+-- and the quote document's newest report period.
+select s.symbol, s.priority, s.requested_at, s.tradingview_checked_at,
+       to_timestamp(f.earnings_date / 1000) as fund_release,
+       to_timestamp((t.document ->> 'earningsReleaseDate')::bigint / 1000) as scan_release,
+       (select max(x ->> 'period') from jsonb_array_elements(t.document -> 'earnings') as x
+         where (x ->> 'reported')::boolean) as scan_newest_reported,
+       q.checked_at as quote_checked,
+       q.document -> 'reportDates' -> 'quarterly' -> -1 ->> 'period' as quote_newest
+  from public.financials_symbols as s
+  left join public.scanner_fundamentals as f on f.symbol = s.symbol
+  left join public.financials_documents as t
+    on t.entity_kind = 'symbol' and t.entity_key = s.symbol and t.source = 'tradingview'
+  left join public.financials_documents as q
+    on q.entity_kind = 'symbol' and q.entity_key = s.symbol and q.source = 'tradingview-quote'
+ where s.symbol in ('PGR', 'JPM', 'JNJ', 'WFC', 'GS', 'C', 'UNH', 'ASML', 'ASMLF', 'BAC', 'MS', 'BLK')
+ order by s.symbol;
+```
+
+The § Operations queries in `docs/architecture/financials.md` cover the status, failure and run
+rows. At 02:05 UTC every reporter above read `scan_newest_reported` 2026-Q2 and a July
+`scan_release`; ASML's quote read 2026-Q2.
+
+What would be a finding:
+- A reporter whose `scan_release` is the new report and whose quote document was confirmed after
+  it, but whose `quote_newest` is still 2026-Q2: the pass fetched the quote before TradingView
+  rolled its quote fields. A never-viewed symbol then keeps that document until a view finds it
+  24 h stale.
+- ASML (not a stock): the trigger fires once, when the announced `earningsReleaseNextDate`
+  passes, not when TradingView publishes the report. A pass that stores a July
+  `earningsReleaseDate` after 05:00 UTC moves `tradingview_checked_at` past the next date, and
+  neither the trigger nor the "reported since" term fires again; the daily viewed-stale refresh
+  fixes it within 24 h.
+
+Timing: the VM runs on Asia/Jerusalem time and reboots at 08:00 local (05:00 UTC; `last -x reboot`
+shows 08:00 every day). The financials quiet window is 07:55–08:50 local, 04:55–05:50 UTC. ASML's
+05:00 UTC report falls inside it, so the first pass after it can run from 05:50 UTC, about 50
+minutes after the release. The 2026-10-13 reporters (10:45–13:30 UTC) fall outside it.
+
+## Review
+
+- **Grid rows: the app's `LARGE_FRAME` wins over `financials-charts.html`.** The app draws every
+  large chart (Statements, Statistics, Earnings, Dividends) on `LARGE_FRAME`, whose `gridRows`
+  equal its value rows (7.5/40/72.5/105/137.5); `BarLineChart` takes it for the large Dividends
+  chart and `dividends-tab-skeleton.tsx` reads it directly. Only cards use `CARD_FRAME`, which
+  moves rows 2 and 4 half a pixel onto whole pixel rows (40.5/105.5, DESIGN's card "rows
+  7/40/72/105/137"). `financials-statements.html` and `financials-statistics.html`, where
+  `LARGE_FRAME` was drawn from (#616), use 40/105. The large specimens in `financials-charts.html`
+  (grouped-large, stacked, dual large, estimates) apply the card rows to large charts; they are
+  the remaining outlier and were left alone (not in this task). Both the app's `.fin-grid` and the
+  gallery's `.pc-fin-grid` render with `shape-rendering: crispEdges`: at DPR 1 a rule at y 40 and
+  one at 40.5 paint the same device row (measured), at DPR 2 they paint one device pixel apart,
+  both sharp. DESIGN's frontmatter token (`grid: … rows 7/40/72/105/137`) does not say it applies
+  to cards only; the prose does. TradingView's large-chart rows were not measured here. Whether
+  large charts should use whole-pixel rows is the user's decision.
+- **Dividends specimens.** Six grid groups and 16 y labels moved by half a pixel. Zero is on the
+  bottom rule in every Dividends specimen, so no bar base moved. The 0.5 px that #627 measured on
+  Dividends was this pair (rules and labels); after the change the app and the specimen agree on
+  every y coordinate.
+- **Statistics specimens.** All 1,436 AAOI cells on the page (Annual, Quarterly, sticky header,
+  both definition sheets, row states) are the app's text; 293 changed. The old cells were
+  TradingView's 2026-10-09 figures, including its Current at about 122.6 and 84.91 M shares. The
+  remaining gaps to TradingView are already listed in financials.md § Known limits of the ratio
+  tabs (AAOI's extension-namespace debt, capex, cash, gross profit, ROIC; Current EV and NCAV are
+  our definitions). Notes 966–967 now say where the cells come from; 966 no longer claims the AAPL
+  chart is ours.
+- **Open (gallery, no decision needed):** the AAPL chart specimen in `financials-statistics.html`
+  draws bars from TradingView's capture (2021–2025, 2019–2020 empty); the app on `aapl-ready.json`
+  has 2020–2025 and slightly different bar heights (2024 P/E bar 0.44 px lower in the specimen).
+  The large specimens in `financials-charts.html` draw card grid rows.
+- **Production:** see the checklist; the time-gated checks (daily refresh, earnings day, ASML) are
+  still to run.
