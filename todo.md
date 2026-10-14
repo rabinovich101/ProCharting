@@ -4716,9 +4716,25 @@ gallery's text-rendering setting.
   `isQuoteDue`'s revision term intends. All 15 quote documents now read revision 2, the status row
   `content_revision` 2. The daily refresh moved with it: 2026-10-13 16:33 UTC, 9 symbols, 1
   session.
-- [ ] "Reported since" on an existing quote document: ASML, 2026-10-14 from 12:00 UTC.
-- [ ] Yahoo: still 0 requests while quote documents carry payouts (true at 2026-10-12 15:07 UTC
-  and 2026-10-13 17:03 UTC: `yahoo_requests` 0 in every run, no `yahoo-dividends` document).
+- [x] "Reported since" on an existing quote document: ASML, checked 2026-10-14 12:03 UTC.
+  **Finding:** the earnings trigger raised ASML at 05:50:01, the first cycle after the quiet window
+  (04:55–05:50 UTC) and 50 minutes after its 05:00 release. That pass stored a scan document that
+  still read the July release and announced 05:00 as the next one: TradingView had not shown the
+  release yet. `tradingview_checked_at` moved to 05:50, past the announced date, so the non-stock
+  clause (next date later than the last check) could not fire again, and the quote stayed at
+  2026-Q2 (`checked_at` 2026-10-13 16:33). ASMLF, the same company's ordinary shares on the stock
+  path, was raised at 08:40 once `scanner_fundamentals.earnings_date` moved, and read 2026-Q3.
+  Root cause and fix: § Fix below.
+- [x] The other reporters, 2026-10-14 12:03 UTC: BAC (10:45, raised 11:01) and MS (11:30, raised
+  11:52) on the stock path, scan and quote at 2026-Q3. BLK's `earnings_date` reads 13:30 UTC
+  today, still in the future at 12:03, so the trigger waits. The other one-symbol passes were
+  views (COP, KDP, CL) and prewarm entries (NEMCL, TAK: priority 3, which skips the quote by
+  design). In every scan document that showed a new release this week, TradingView had also rolled
+  the next date; the only stored documents announcing a passed date were ASML (not shown yet) and
+  PGR (a stock, unrefreshed since 2026-10-09).
+- [x] Yahoo: still 0 requests while quote documents carry payouts (2026-10-12 15:07, 2026-10-13
+  17:03 and 2026-10-14 12:03 UTC: `yahoo_requests` 0 in every run, no `yahoo-dividends`
+  document; 21 ready quote documents).
 - [x] Logs, 2026-10-12 01:50 UTC: the scanner logged no line about financials, quote or Yahoo
   since its start (2026-10-11 14:45:58 UTC); the worker logs only failures. The app container (up
   since 01:35) logged no `/api/financials` error; its 58 errors are all `502 UNAVAILABLE` on
@@ -4728,7 +4744,7 @@ gallery's text-rendering setting.
   financials rules run in every pass, recent and full) and reported 1 issue, the open
   `scanner_snapshot_stale` of 2026-09-20. No `scanner:financials*` issue exists in
   `data_quality_issues`, open or resolved.
-- [ ] Repeat the audit and log checks at each later check (the 08:00 reboot resets the leader).
+- [x] Repeat the audit and log checks at each later check (the 08:00 reboot resets the leader).
   2026-10-12 15:07 UTC: no `scanner:financials*` issue; the scanner log since the reboot has no
   financials, quote or Yahoo line (post-reboot `coverage abandoned` lines 05:37–05:45 UTC, and
   `fundamentals refresh removed … symbols` lines, 160 at 13:45, none of them a reporter below); the
@@ -4739,6 +4755,9 @@ gallery's text-rendering setting.
   leadership attempt (the database was still starting) and came up 2 s later, then `financials
   prune: 8 symbols, 12 documents, 4 filers, 0 runs removed` at 05:50; no quote or Yahoo line. The
   app (#631's image) logged no `/api/financials` error in 13 h.
+  2026-10-14 12:03 UTC: no `scanner:financials*` issue; both status rows `enabled`, 0 failures,
+  quote `last_success_at` 11:52. The scanner (restarted by the 05:00 UTC reboot) logged no
+  financials, quote or Yahoo line; the app logged no `/api/financials` error in 20 h.
 
 ## Checklist — gallery
 
@@ -4757,6 +4776,34 @@ gallery's text-rendering setting.
 - [x] Selenium (headless Chrome, page-tall window) against Playwright, both pages, both themes:
   Earnings/Dividends 0 pixels differ by 64 levels or more; Statistics 119 (light) and 166 (dark),
   antialiasing on a chrome icon's strokes.
+
+## Checklist — fix: a receipt checked before TradingView shows its release
+
+- [x] Production evidence (above): ASML's pass at 05:50 stored an unrolled document; 139 of the
+  505 registry symbols are outside `scanner_fundamentals` and take the same clause.
+- [x] Root cause: `enqueueEarningsRefresh`'s non-stock clause raises a symbol only while the
+  stored `earningsReleaseNextDate` is later than `tradingview_checked_at`, so it fires once, on the
+  first cycle after the announced date, and a check before TradingView shows the release consumes
+  it.
+- [x] Fix (`services/scanner/src/financials-db.ts`): the clause also raises the symbol while its
+  stored document still announces a passed date and its last check is at least
+  `EARNINGS_RELEASE_RETRY_MS` (30 minutes) old, for at most `EARNINGS_RELEASE_RETRY_WINDOW_MS`
+  (2 days) after that date. The stock clause is unchanged.
+- [x] Tests against Postgres 15 (throwaway container on tmpfs):
+  `financials-storage-postgres` new subtest (retry, spacing, the 2-day window, a rolled document,
+  the first raise) and `financials-refresh-postgres` T-R7b (the full flow on TSM: an early pass
+  opens no quote session, TradingView shows the release, 31 minutes later the trigger asks again,
+  the pass rolls the scan document and opens the quote session through "reported since", then
+  nothing more is raised). Both fail on the old SQL (`still announced, checked 40 min ago`; `still
+  announced: asked again`) and pass on the new one: 34/34 and 55/55. `financials-worker` 23/23
+  (the fake database's statement markers are untouched). Scanner `npm run build` clean, `npm
+  test` 767 tests, 0 failures, 18 database-gated skips.
+- [x] Docs: `docs/architecture/financials.md` (the priority-1 row, the receipt paragraph under the
+  triggers).
+- [ ] Live: NRDBY (2026-10-15 04:30 UTC, raised just before the quiet window) and TSM (12:00 UTC)
+  report before this can deploy; check whether they repeat ASML's case. ASML's own quote should
+  reach 2026-Q3 at the daily refresh (about 16:33 UTC today).
+- [ ] PR; the merge is the user's.
 
 ## Checklist — cleanup (after #627 merges)
 
@@ -4878,8 +4925,24 @@ At 15:07 UTC the other reporters were unchanged from the 02:05 baseline.
   draws bars from TradingView's capture (2021–2025, 2019–2020 empty); the app on `aapl-ready.json`
   has 2020–2025 and slightly different bar heights (2024 P/E bar 0.44 px lower in the specimen).
   The large specimens in `financials-charts.html` draw card grid rows.
-- **Production:** see the checklist; the time-gated checks (daily refresh, earnings day, ASML) are
-  still to run.
+- **Production, 2026-10-12 to 2026-10-14.** The quote source did what Phase 4 designed: the daily
+  refresh of viewed symbols (one session for 9), change-only writes, the content-revision bump of
+  #631 converging in one session, and the earnings trigger on the stock path (JPM, JNJ, WFC, GS,
+  C, UNH, ASMLF, BAC, MS: each quote at 2026-Q3 within one trigger cycle of the upstream release
+  date). Yahoo made no request, the status rows stayed `enabled` with 0 failures, the audit opened
+  no financials issue across three daily reboots, and no log line reported a quote, Yahoo or
+  `/api/financials` error.
+- **The defect.** A depositary receipt (or any listing outside `scanner_fundamentals`) was asked
+  once, on the first trigger cycle after its announced release, which comes before TradingView
+  shows the release. That check made the scan document look fresh (confirmed minutes ago, under
+  24 h old), so a view on report day refreshed nothing and the quote's "reported since" term never
+  held: for up to about 24 h the Earnings tab kept the new quarter as a forecast, on the day people
+  look most. A viewed receipt recovered at its daily quote refresh; an unviewed one at the first
+  view after its documents turned 24 h old. The fix asks such a symbol again every 30 minutes
+  while TradingView still announces the passed date, for at most 2 days.
+- **Not fixed here.** `/api/stocks/[resource]` answers `502` a few times a minute in production
+  (603 in 20 h on 2026-10-14), timed with the data-quality quote audit's `unavailable` lines for
+  OTC symbols; outside this task.
 
 # Financials tab bar: the ••• pill at a 450px analysis area (2026-10-12)
 

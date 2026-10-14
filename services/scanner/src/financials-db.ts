@@ -1002,11 +1002,28 @@ export const REFRESHABLE_LISTING = `s.view_kind <> 'none'
   and exists (select 1 from public.symbol_directory as directory where directory.symbol = s.symbol)`;
 
 /**
+ * A listing outside `scanner_fundamentals` whose announced release has passed while its stored
+ * TradingView document still announces it is asked again this often: TradingView shows a release
+ * minutes to hours after the company publishes it (ASML 2026-10-14: still not shown 50 minutes
+ * after 05:00 UTC; its ordinary shares' release date arrived about 3.5 hours after).
+ */
+export const EARNINGS_RELEASE_RETRY_MS = 30 * 60_000;
+/**
+ * For this long after the announced date, so a release TradingView never shows stops costing
+ * requests.
+ */
+export const EARNINGS_RELEASE_RETRY_WINDOW_MS = 2 * 24 * 3_600_000;
+
+/**
  * Priority 1: a symbol whose company reported since TradingView was last asked. A stock's latest
  * release is `scanner_fundamentals.earnings_date` (epoch ms); any other listing (a depositary
  * receipt is not in that stock-only table) uses the next release date its stored TradingView
- * document announced, once that date has passed. A symbol never checked is left to the view and
- * prewarm triggers.
+ * document announced, once that date has passed. Its first check after that date usually comes
+ * before TradingView publishes the release, and the document it stores still announces the passed
+ * date (TradingView moves the release and next dates together), so the symbol is asked again every
+ * `EARNINGS_RELEASE_RETRY_MS` until the document rolls, for at most
+ * `EARNINGS_RELEASE_RETRY_WINDOW_MS`. A symbol never checked is left to the view and prewarm
+ * triggers.
  */
 export const enqueueEarningsRefresh = async (db: DbQueryExecutor): Promise<number> => {
   const result = await db.query(
@@ -1034,11 +1051,20 @@ export const enqueueEarningsRefresh = async (db: DbQueryExecutor): Promise<numbe
                  and stored.source = 'tradingview' and stored.status = 'ready'
                  and (stored.document ->> 'earningsReleaseNextDate')::double precision
                      <= extract(epoch from now()) * 1000
-                 and (stored.document ->> 'earningsReleaseNextDate')::double precision
+                 and (
+                   (stored.document ->> 'earningsReleaseNextDate')::double precision
                      > extract(epoch from s.tradingview_checked_at) * 1000
+                   or (
+                     s.tradingview_checked_at < now() - make_interval(secs => $1::double precision)
+                     and (stored.document ->> 'earningsReleaseNextDate')::double precision
+                         > extract(epoch from now() - make_interval(secs => $2::double precision))
+                           * 1000
+                   )
+                 )
             )
           )
         )`,
+    [EARNINGS_RELEASE_RETRY_MS / 1_000, EARNINGS_RELEASE_RETRY_WINDOW_MS / 1_000],
   );
   return result.rowCount ?? 0;
 };

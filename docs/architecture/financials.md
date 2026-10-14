@@ -930,7 +930,7 @@ claimable. A 500-symbol prewarm therefore takes about 50 minutes.
 | Priority | Raised by | When |
 | --- | --- | --- |
 | 0 | A view (`GET /financials`) | A document the view needs is missing or was last confirmed more than 24 h ago, or the quote or Yahoo document is due by the shared rules ([Quote and Yahoo steps](#quote-and-yahoo-steps)) |
-| 1 | Earnings trigger | The company reported since TradingView was last asked. For a stock that is `scanner_fundamentals.earnings_date`; for anything else, the release date its stored TradingView document announced. No quote clause: the pass refetches the scan document first, and the quote's "reported since" rule then makes the quote document due in the same pass |
+| 1 | Earnings trigger | The company reported since TradingView was last asked. For a stock that is `scanner_fundamentals.earnings_date`; for anything else, the release date its stored TradingView document announced, asked again every 30 minutes until TradingView publishes it (below). No quote clause: the pass refetches the scan document first, and the quote's "reported since" rule then makes the quote document due in the same pass |
 | 2 | Viewed-stale trigger | Viewed in the last 7 days, and its TradingView document is missing, in another schema version or unconfirmed for 24 h. While SEC is enabled, the same for a company's SEC document, and a company whose CIK was never looked up. With 045, a company whose quote document is due (the quote clause below) |
 | 3 | Prewarm trigger | One of the `SCANNER_FINANCIALS_PREWARM_COUNT` (500) largest directory stocks and depositary receipts by market cap, excluding preferred, ETF and fund typespecs, with no TradingView document in the current schema version. While SEC is enabled, also one whose CIK was never looked up (it was prewarmed while SEC was disabled). A count of 0 prewarms nothing. A prewarm claim never fetches the quote or Yahoo |
 
@@ -939,6 +939,22 @@ viewed-stale triggers raise only a symbol that is still in the directory with a 
 than `none`: a pass skips any other, so its documents would never become fresh and the trigger
 would raise it again every cycle. For the same reason the viewed-stale trigger leaves SEC documents
 alone while SEC is disabled.
+
+**A listing outside `scanner_fundamentals`** (a depositary receipt, about 140 of the 505 registry
+symbols on 2026-10-14) has only the release date its stored scan document announced. The trigger
+raises it on its first cycle after that date, which usually comes before TradingView publishes the
+release: ASML on 2026-10-14 was checked at 05:50 UTC, 50 minutes after its 05:00 release, and
+TradingView still announced 05:00 with the July release; the stock line ASMLF got its release date
+about 3.5 hours after. TradingView moves the release and next dates together (every document that
+showed a new release that week also showed a rolled next date), so a stored next date in the past
+means TradingView has not published yet. The trigger therefore raises such a symbol again whenever
+its last check is at least `EARNINGS_RELEASE_RETRY_MS` (30 minutes) old, for at most
+`EARNINGS_RELEASE_RETRY_WINDOW_MS` (2 days) after the announced date. The pass that stores the
+rolled document makes the quote due through "reported since". Each retry costs one scan request
+shared with the batch and the claim's SEC submissions check. Before this rule (2026-10-14), such a
+receipt kept the previous quarter until the daily viewed-stale refresh (viewed) or a view that
+found its documents 24 hours old (unviewed): the failed check made the scan document look fresh,
+so a view on report day refreshed nothing.
 
 **The viewed-stale quote clause** (`enqueueFinancialsQuoteViewedRefresh`, priority 2).
 
