@@ -137,7 +137,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [mcp-server.md](docs/architecture/mcp-server.md) | MCP tools, transports, capability discovery, candle windowing, durable runs |
 | [chart-workspace.md](docs/architecture/chart-workspace.md) | `/` page ownership, startup path, split panes, the Financials view's workspace gates, navigation, time zone, edit history, deep link |
 | [chart-canvas.md](docs/architecture/chart-canvas.md) | ChartWorkspace modules, render loop (and its Financials paint gate) and dismiss contracts, drawings and their persistence |
-| [chart-widget-bar.md](docs/architecture/chart-widget-bar.md) | Widget bar, watchlist, Metrics menu, asset details, performance block, live browser title |
+| [chart-widget-bar.md](docs/architecture/chart-widget-bar.md) | Widget bar, watchlist and its menu (recently used lists), Metrics menu, asset details, performance block, live browser title |
 | [chart-controls.md](docs/architecture/chart-controls.md) | Command bar, dialogs, legends, painters, bar replay, price scale, time axis, ratio expressions, alerts |
 | [mobile.md](docs/architecture/mobile.md) | Expo app, saved watchlists, native candle freshness, chart-state limits and runtime telemetry, mobile web chart shell, finger drawing |
 

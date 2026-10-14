@@ -5151,3 +5151,71 @@ Research (seven read-only agents; probe captures in the session scratchpad):
     deploy until that check has run, or accept it as confounded. No merge 08:00–09:30 local.
   - A retired symbol-description endpoint that answers 404 everywhere falls back silently; the
     ops query on `aboutSource` in `docs/architecture/financials.md` shows it.
+
+# Watchlist menu: Recently used (5 lists), fit to short windows (2026-10-14)
+
+Request: the Watchlist ⌄ menu lists the lists opened last, capped at 5, with `Open list…` for the
+rest, as TradingView's does; check how it behaves at lower resolutions.
+
+## Checklist
+
+- [x] TradingView read from its bundles: `recentSymbolListsService.add` is `[list, ...rest].slice(0, 5)`,
+  stored under `symbollist.recents`; menu order and the missing divider after Share list.
+- [x] TradingView measured logged out by writing hot-list tokens to that key: row, label, divider,
+  current-row and hover values in both themes; 523px menu; fit rule at 900/700/600/560/520/480 high;
+  panel behaviour at 17 widths and on iPhone/iPad profiles.
+- [x] Design first: `design/gallery/components/watchlist-menu.html`, `.pc-wl-menu*` recipes,
+  `--wb-menu-current-bg/-text`, `--wb-menu-shadow`, DESIGN.md § Watchlist menu.
+- [x] Pure `lib/watchlist-recents.ts` and `lib/menu-viewport-fit.ts` with unit tests.
+- [x] `lib/use-recent-watchlist-ids.ts`; `ChartWorkspace.activateWatchlist` records only user actions.
+- [x] Menu markup and CSS: block, current row, fixed positioning, content width 210–320px, focus ring.
+- [x] Removed the divider after Share list; moved the main menu's row insets to TradingView's.
+- [x] e2e `watchlist-recents.spec.ts`; feature map, architecture doc, memory updated.
+- [x] Compared with TradingView in Playwright and Selenium until the geometry matched.
+- [x] Independent review (25 agents), findings fixed, tests re-run.
+- [ ] Commit, push, merge, clean.
+
+## Review
+
+- **Behaviour.** Recents are ids, newest first, max 5, per account in browser storage
+  (`procharting:watchlist-recents:v1:<guest|user:id>`); written only when a user action opens a list
+  (Open list, Create, Make a copy, Upload, delete fallback, a recents click), never on load. The first
+  activation also keeps the list the user left. Names resolve from live lists; deleted lists drop out and
+  are not refilled. Hidden with no history. Not synced across devices (TradingView's is); `SavedWatchlists`
+  is unchanged because the native app shares it.
+- **Lower resolutions.** The menu is `position: fixed` and placed by `fitMenuToViewport`: under the trigger,
+  slid up until its bottom meets the window's, then pinned at `top: 0` and scrolled. Measured on both
+  sites at 1440 wide: 600 → top 77, 560 → 37, 520 → 0 and scrolling, 480 → 0 and scrolling. The panel
+  survives to 700px on TradingView and collapses at 600; ours is a drawer below 768px, where the menu
+  opens inside it (390×844 fits; 667×375 pins and scrolls). TradingView's phone web has no reachable
+  watchlist menu, so the drawer has no reference.
+- **Decisions not in the request.** Dropped the divider after Share list and aligned the row insets (text
+  at 14px, icons at 10px, right edge 8px) because TradingView's current menu has them; the 523px height
+  now equals TradingView's. Dark shadow for this menu is `.4` (was `.2`). The Share switch's off track is
+  `--wb-switch-off` (`#9c9c9c` light), scoped to this menu, since the shared `--surface-2` track was nearly
+  invisible on white. No favourites star: we have no favourites. Horizontal clamp so a long name cannot
+  push the menu past the right edge.
+- **Bug found by looking.** Pinned at `top: 0` the top bar (z-index 90) painted over the menu's first rows
+  because `.wb-container` is 40. The lift `.chart-stage .wb-container.wb-container:has(.wb-wlmenu--watchlists)`
+  is (0,4,0) because the Financials view (44) and the phone drawer (60) set z-index at (0,3,0) later; the
+  review caught the first version at (0,2,0).
+- **Review findings fixed.** Stale ids held slots and blocked the first-activation rule; two tabs overwrote
+  each other (storage re-read at write time plus a `storage` listener); a resize reset a scrolled menu; the
+  z-index specificity above; docs claiming the menu is unreachable on a phone, and "two dividers" for the
+  no-recents case (one divider is omitted). Three findings were refuted.
+- **Verification.** tsc clean; `test:watchlist-recents` 12, `test:menu-viewport-fit` 6,
+  `test:design-token-parity` (2471 var() references declared), `test:watchlist-persistence` 11. e2e
+  `watchlist-recents.spec.ts` 10 tests × 3 runs = 30/30, then 11/11 with the Share switch test; mutation checks: reverting the z-index selector
+  fails the Financials and drawer tests, reverting the tab-safe read and listener fails the two-tab test.
+  CI: the two unit scripts are added to the app job's list in `ci.yml`; the e2e spec is not in CI (only
+  `pane-stale` is), like the other watchlist specs. `production-main-page-repairs` QA-03 (phone drawer)
+  fails at its first assertion, "More chart actions" not found at 390px, identically on detached
+  `origin/main` `fbc0ec6e`; it is not caused by this change. Neighbouring specs: the other seven watchlist specs 24 passed and 1 failed once (`column widths survive a
+  reload`, while review agents were loading the CPU; it passes alone), `financials.spec.ts` 19/19. Parity at 1440×900: light and
+  dark menu against TradingView's, rows, label, dividers, current pill and hover within 1px (Rubik versus the
+  system font moves text about 1px); the same snapshot in Playwright and Selenium differs on 0.18–0.21%
+  of pixels (anti-aliasing) at 900 and 480 high, light and dark.
+- **Not matched, left as is.** Width stays 210 where TradingView's sample measured 224 (its test labels and
+  star slot); the Create new list… glyph has three text lines where TradingView's has two; our panel
+  breakpoint is 768px against TradingView's ~640px.
+  `design/DESIGN.md` frontmatter line ~1992 does not parse as strict YAML at HEAD; untouched.

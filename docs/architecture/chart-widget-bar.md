@@ -53,6 +53,41 @@ The chart's right-hand widget bar, watchlist, asset details and tab title, under
   always in the Advanced view; the extended price stays out of the row (no room; legend and details
   print it). The extended-hours details block shows only for a relay `pre`/`post` session.
 
+## Watchlist menu (Recently used)
+
+The "Watchlist ⌄" menu follows TradingView's: Share list, Add alert, Make a copy, Rename, Add
+section, Clear list | Create new list, Upload list | RECENTLY USED | Open list… (no divider after
+Share list). Spec: DESIGN.md § Watchlist menu; specimen `design/gallery/components/watchlist-menu.html`.
+
+- **Recents** are ids only, newest first, capped at 5 (`lib/watchlist-recents.ts`, pure, tested in
+  `tests/watchlist-recents.test.mts`). They live in `procharting:watchlist-recents:v1:<guest|user:id>`
+  in browser storage via `lib/use-recent-watchlist-ids.ts`, not in `SavedWatchlists`: that type is the
+  account row the native app shares. TradingView syncs its recents across devices; ours does not.
+- **Writes** happen only when a user action opens a list: `ChartWorkspace.activateWatchlist` (Open
+  list dialog, Create, Make a copy, Upload, the delete-fallback list) and `selectRecentWatchlist`.
+  Hydration and the account refresh never write. The first activation on an account also records the
+  list the user came from. A delete removes the id.
+- **Names are resolved at render** (`resolveRecentWatchlists`), so a rename follows and a list deleted
+  on another device drops out; a short history is not padded to 5. The block, with its leading
+  divider, is omitted when nothing resolves (the divider above Open list… stays), as for a signed-out
+  visitor with one list.
+- The open list is the inverted row (`--wb-menu-current-bg/-text`); a click on any other row switches
+  list and closes the menu. TradingView's hover-only favourites star is not built; we have no favourites.
+- **Position.** `.wb-wlmenu--watchlists` is `position: fixed`; `WatchlistPage` writes left/top (and a
+  height) in a layout effect from `lib/menu-viewport-fit.ts`: under the trigger with a 2px gap, slid
+  up until its bottom edge meets the window's, then pinned to `top: 0` at window height and scrolled.
+  Measured on TradingView for a 523px menu: window height 600 → top 77, 560 → 37, 520 → 0 and
+  scrolling. Width follows the content between 210 and 320px, and the menu slides left rather than
+  cross the right edge.
+- Pinned at `top: 0` the menu covers the top bar, whose controls sit at z-index 90 while
+  `.wb-container` is 40; `.wb-container:has(.wb-wlmenu--watchlists)` lifts it to 100 while the menu
+  is open. Drop that rule and the first rows hide under the bar on a short window.
+- Below 768px the widget bar is a drawer (mobile Menu → Watchlist) and the same menu opens inside it:
+  at 390×844 under the trigger, at 667×375 pinned and scrolling. The drawer container is z-index 60 and
+  the Financials view's is 44, both (0,3,0), so the lift rule is written at (0,4,0) to beat them.
+  TradingView's phone web has no reachable watchlist menu; on desktop its panel was open at 700px and
+  collapsed at 600px.
+
 ## Metrics menu
 
 The details header's grid button is **Metrics**, as on TradingView
@@ -219,5 +254,7 @@ restores the original title on unmount and adds no state, layout field or endpoi
 - List: the `watchlist-add-symbol`, `-ordering`, `-columns`, `-layout-persistence`,
   `-extended-hours`, `-account-sync` and `-previous-close` specs. Shell: `signed-out-auth.spec.ts`;
   object tree: `drawing-timeframe-anchors.spec.ts`; alerts: `chart-alerts.spec.ts`.
-- No spec opens the Data window or drives the "Watchlist ⌄" menu actions; of the ⋯ menu only the
-  Ext% checkbox is driven. Changes there need a throwaway probe.
+- `watchlist-recents.spec.ts` drives the "Watchlist ⌄" menu's Recently used block (seven lists: cap,
+  order, current row, click-to-switch, delete, reload, a 480px-high window, two tabs, the phone drawer); the other menu actions
+  and the Data window have no spec, and of the ⋯ menu only the Ext% checkbox is driven. Changes
+  there need a throwaway probe. Unit: `test:watchlist-recents`, `test:menu-viewport-fit`.

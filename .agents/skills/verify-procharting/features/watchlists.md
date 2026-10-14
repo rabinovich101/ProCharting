@@ -14,6 +14,7 @@ panel layout to remain after a reload.
   `/api/asset-details` serves. A day range or volume Yahoo does not publish prints `—`; forex has no
   volume row.
 - `watchlist-details-performance`: the details pane's last section, TradingView's Performance (stocks) / Returns (ETFs, with a Price | Total switch) tiles.
+- `watchlist-recents`: the "Watchlist ⌄" menu's RECENTLY USED block: the five lists opened last, newest first; older lists only through `Open list…`.
 
 ## How to get to it (user POV)
 
@@ -39,6 +40,41 @@ Symbol-add tests use the bundled catalog and stub remote search responses.
   their measured bounding boxes. Reload and verify collapse state or retained geometry.
 - **Proof:** capture the action, visible rows, unchanged chart, and post-reload result.
   Use the suite's `watchlistSymbols` read as corroborating storage evidence.
+
+## Watchlist menu: Recently used
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/watchlist-recents.spec.ts --trace on`,
+then `rtk pnpm --dir app/procharts run test:watchlist-recents` and `... run test:menu-viewport-fit`.
+The spec signs in, stubs `user_watchlists` with seven lists (`Watchlist`, `Sectors`, `Asia`,
+`governmentBonds`, `FUTURES`, `Crypto majors`, `Earnings week`) and no history.
+
+- **No history:** click the button `Watchlist`. The menu `Watchlist actions` has no `Recently used`
+  text, no `menuitemradio` row and two separators; `Open list…` is present.
+- **Fill and cap:** open each list through `Open list…` → `.watchlist-open-row`. The block lists five
+  `menuitemradio` rows, newest first (`Earnings week`, `Crypto majors`, `FUTURES`, `governmentBonds`,
+  `Asia`) and three separators; `Watchlist` and `Sectors` are only in the dialog.
+- **Current row:** the open list has `aria-checked="true"` and a filled background; the others are
+  transparent.
+- **Click:** a row switches the list (`.wb-title-text`), closes the menu and moves to the top.
+- **Delete:** `Delete <name>` in the dialog removes the row; the block is not refilled.
+- **Reload:** the order and the open list survive `page.reload()`.
+- **Short window:** with five recents the menu is 523px tall. At a window height 30px under its bottom
+  edge it slides up until its bottom edge equals the window height; at 480px it is pinned at
+  `y: 0`, 480px high, scrolls, shows `Share list` above the top bar (check with `elementsFromPoint`,
+  not a screenshot) and `Open list…` is reachable by scrolling.
+- **Phone drawer:** at 667×375 with touch, `.mobile-menu-command` → `button.account-row` `Watchlist`
+  opens the widget drawer; the menu pins at `y: 0`, 375px high, and its `Share list` row is the topmost
+  element at its centre (the drawer's z-index 60 is lifted to 100 while the menu is open). At 390×844 the
+  523px menu fits under the trigger. The Financials view sets `data-workspace-view="financials"` on
+  `.chart-stage` (z-index 44 on `.wb-container`); the lift must still read 100.
+- **Two tabs:** a second tab in the same context that opens a list adds to the first tab's history
+  (`storage` event plus a storage re-read at write time) instead of replacing it.
+- **Reference:** TradingView hides this block for a guest with one list. To see it without an
+  account, set `localStorage['tradingview.symbollist.recents']` on `tradingview.com/chart` to hot-list
+  tokens (`{type:'hot', id, exchange, group}`) before load; the cap is `.slice(0, 5)` in its
+  `recentSymbolListsService.add`. Phone web has no reachable watchlist panel.
+- **Limits:** recents are browser storage per account, so another browser starts empty; the favourites
+  star is not built. The e2e stub proves the client; the account row is unchanged by this feature.
 
 ## Daily stock percentage
 

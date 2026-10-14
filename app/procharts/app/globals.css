@@ -10090,6 +10090,10 @@ button.watchlist-advanced-row:hover {
   --wb-primary-bg: var(--accent);
   --wb-primary-text: var(--accent-contrast);
   --wb-selected-outline: var(--text-strong);
+  --wb-menu-current-bg: var(--text-strong);
+  --wb-menu-current-text: var(--surface-0);
+  --wb-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  --wb-switch-off: color-mix(in srgb, var(--text-muted) 50%, var(--surface-1));
   --wb-font: var(--font-ui);
   /* Performance / Returns tiles (design/DESIGN.md § Symbol performance). The dark tint ladder is
      8/16/24% rather than TradingView's 10/20/30%: down ink on a 30% down tint is 4.04:1, on 24%
@@ -10125,6 +10129,10 @@ button.watchlist-advanced-row:hover {
   --wb-primary-bg: #2e2e2e;
   --wb-primary-text: #ffffff;
   --wb-selected-outline: #0f0f0f;
+  --wb-menu-current-bg: var(--wb-primary-bg);
+  --wb-menu-current-text: var(--wb-primary-text);
+  --wb-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+  --wb-switch-off: #9c9c9c;
   --wb-perf-up: #089981;
   --wb-perf-down-tint: #f7525f;
   --wb-perf-tint-low: 10%;
@@ -10242,6 +10250,13 @@ button.watchlist-advanced-row:hover {
   min-height: 0;
   position: relative;
   z-index: 40;
+}
+
+/* On a short window the Watchlist menu pins to the viewport's top edge, which is under the top bar's
+   controls (z-index 90) unless the container that holds the menu is lifted above them. Specificity
+   (0,4,0) so it also beats the Financials view's 44 and the phone drawer's 60, both (0,3,0), declared later. */
+.chart-stage .wb-container.wb-container:has(.wb-wlmenu--watchlists) {
+  z-index: 100;
 }
 
 /* Absolutely positioned so the panel's content can never inflate the chart
@@ -10741,6 +10756,74 @@ button.watchlist-advanced-row:hover {
   flex: none;
   height: 1px;
   margin: 6px 2px;
+}
+
+/*
+  The Watchlist list menu (not the settings menu). Its width follows its content between 210 and
+  320px, and it is fixed so it can leave the widget bar: WatchlistPage writes left/top from the
+  trigger's rect, and a height once the menu is taller than the viewport and has to scroll.
+  DESIGN.md § Watchlist menu.
+*/
+.wb-wlmenu--watchlists {
+  box-shadow: var(--wb-menu-shadow);
+  left: auto;
+  max-width: 320px;
+  min-width: 210px;
+  overflow-y: auto;
+  position: fixed;
+  scrollbar-color: color-mix(in srgb, var(--border-strong) 72%, transparent) transparent;
+  scrollbar-width: thin;
+  top: auto;
+  width: max-content;
+}
+
+.wb-wlmenu-recent-label {
+  color: var(--wb-muted);
+  display: block;
+  font-size: var(--type-label-dense-size);
+  font-weight: 400;
+  letter-spacing: 0.4px;
+  line-height: 16px;
+  padding: 4px 8px;
+  text-transform: uppercase;
+}
+
+.wb-wlmenu--watchlists .wb-wlmenu-row {
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.wb-wlmenu--watchlists .wb-wlmenu-icon {
+  margin-left: -4px;
+}
+
+.wb-wlmenu--watchlists .wb-wlmenu-switch-wrap {
+  display: flex;
+}
+
+/* The shared switch's off track is --surface-2, nearly invisible on the light menu. */
+.wb-wlmenu--watchlists .layout-sync-input:not(:checked) + .layout-sync-switch {
+  background: var(--wb-switch-off);
+}
+
+.wb-wlmenu--watchlists .wb-wlmenu-divider {
+  margin: 6px 0;
+}
+
+.wb-wlmenu--watchlists .wb-wlmenu-row:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+.wb-wlmenu-recent-row[data-current='true'],
+.wb-wlmenu-recent-row[data-current='true']:hover {
+  background: var(--wb-menu-current-bg);
+  color: var(--wb-menu-current-text);
+}
+
+/* --focus-ring on the inverted fill is 1.8:1 in dark; the inner --wb-bg line lets it read against the menu. */
+.wb-wlmenu-recent-row[data-current='true']:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring), inset 0 0 0 4px var(--wb-bg);
 }
 
 /* --- "Settings" (⋯) dropdown: table view / customize columns / symbol display --- */

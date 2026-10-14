@@ -192,6 +192,33 @@ colors-financials-light:
   fin-down: "#f23645"
   fin-link: "#2962ff"
   fin-scroll-thumb: "#dbdbdb"
+# Widget bar aliases the Watchlist menu reads (§ Watchlist menu). A subset of the app's --wb-* set,
+# values verbatim from globals.css. Dark resolves to the brand ladder; light carries TradingView's
+# measured neutrals. wb-menu-* are new: the open list's inverted pill and the menu's own shadow.
+colors-widgetbar:
+  wb-bg: "color-mix(in srgb, {colors.surface-1} 94%, {colors.surface-0})"
+  wb-text: "{colors.text-strong}"
+  wb-muted: "{colors.text-muted}"
+  wb-divider: "{colors.border-subtle}"
+  wb-hover: "rgba(255, 255, 255, 0.06)"
+  wb-primary-bg: "{colors.accent}"
+  wb-primary-text: "{colors.accent-contrast}"
+  wb-menu-current-bg: "{colors.text-strong}"
+  wb-menu-current-text: "{colors.surface-0}"
+  wb-menu-shadow: "0 2px 4px rgba(0, 0, 0, 0.4)"
+  wb-switch-off: "color-mix(in srgb, {colors.text-muted} 50%, {colors.surface-1})"
+colors-widgetbar-light:
+  wb-bg: "#ffffff"
+  wb-text: "#0f0f0f"
+  wb-muted: "#707070"
+  wb-divider: "#ebebeb"
+  wb-hover: "#f2f2f2"
+  wb-primary-bg: "#2e2e2e"
+  wb-primary-text: "#ffffff"
+  wb-menu-current-bg: "{colors-widgetbar-light.wb-primary-bg}"
+  wb-menu-current-text: "{colors-widgetbar-light.wb-primary-text}"
+  wb-menu-shadow: "0 2px 4px rgba(0, 0, 0, 0.2)"
+  wb-switch-off: "#9c9c9c"
 # Financials data marks: TradingView's series palette, identical in both themes except the
 # two estimate neutrals (light: #ebebeb / #a8a8a8).
 colors-viz:
@@ -1261,6 +1288,47 @@ components:
     border: "1px solid {colors.border-subtle}"
     headerTypography: "{typography.body-strong}"
     rowTypography: "{typography.body-dense}"
+  watchlist-menu:
+    backgroundColor: "{colors-widgetbar.wb-bg}"
+    textColor: "{colors-widgetbar.wb-text}"
+    typography: "{typography.input} size, 400 weight, 18px leading"
+    rounded: "{rounded.sm}"
+    shadow: "{colors-widgetbar.wb-menu-shadow}"
+    border: none
+    padding: 6px
+    width: "fit to content, 210px minimum, 320px maximum"
+    anatomy: "Share list (switch) · Add alert on the list… · Make a copy… · Rename · Add section · Clear list · divider · Create new list… · Upload list… · divider · RECENTLY USED + 1-5 rows · divider · Open list… (⇧ W); the block and its leading divider are omitted without recents"
+    height: "523px with five recents (6 + 6×32 + 13 + 2×32 + 13 + 184 + 13 + 32 + 6), 326px without"
+    position: "2px below the trigger, left edge on the trigger's left edge; slides up to the viewport bottom, then pins to top 0 and scrolls"
+    reference: "gallery/components/watchlist-menu.html"
+    scope: "Right widget bar and the phone widget drawer, Watchlist header dropdown"
+  watchlist-menu-row:
+    textColor: "{colors-widgetbar.wb-text}"
+    typography: "{typography.input} size, 400 weight, 18px leading"
+    rounded: "{rounded.sm}"
+    height: 32px
+    padding: "0 8px 0 4px; label 4px further in, so 8px from the row edge, or 36px after a 28px icon"
+    iconSize: 28px
+    hotkeyTypography: "{typography.control} size, {colors-widgetbar.wb-muted}"
+    switchSize: "38px × 20px, 14px thumb (the sync switch)"
+  watchlist-menu-row-hover:
+    backgroundColor: "{colors-widgetbar.wb-hover}"
+  watchlist-menu-row-focused:
+    boxShadow: "inset 0 0 0 2px {colors.focus-ring}"
+  watchlist-menu-row-current:
+    backgroundColor: "{colors-widgetbar.wb-menu-current-bg}"
+    textColor: "{colors-widgetbar.wb-menu-current-text}"
+    hover: "no change"
+    focused: "inset 0 0 0 2px {colors.focus-ring}, then inset 0 0 0 4px {colors-widgetbar.wb-bg}"
+  watchlist-menu-recent-label:
+    textColor: "{colors-widgetbar.wb-muted}"
+    typography: "{typography.label-dense} size, 400 weight, 16px leading, 0.4px tracking, uppercase"
+    height: 24px
+    padding: "4px 8px"
+    note: "not a row: no hit target, no state"
+  watchlist-menu-divider:
+    backgroundColor: "{colors-widgetbar.wb-divider}"
+    height: "1px line inside a 13px block (6px above, 6px below), full row width"
   divider:
     backgroundColor: "{colors.border-subtle}"
     size: "1px (24px tall inside 38px bars)"
@@ -2515,6 +2583,10 @@ Both floating shadows carry a faint 1px lime ring (8–9% accent) — the brand'
 "powered edge". No other glow effects exist; specifically, nothing in the chart
 plane ever casts a shadow.
 
+Exception: the Watchlist menu is level 2 but takes `{colors-widgetbar.wb-menu-shadow}`
+(0 2px 4px) and no border, because it matches TradingView's widget-bar menu, whose
+measured shadow is that tight.
+
 ## Shapes
 
 | Token | Value | Use |
@@ -3300,6 +3372,105 @@ The dialog **names the thing in its title** and **states the consequences in ful
 in the body — who loses it, what survives, and that it cannot be undone — rather
 than compressing that into "are you sure?". The footer is `button-ghost` +
 `button-danger`.
+
+### Watchlist menu (`watchlist-menu`)
+
+> Drawn in `gallery/components/watchlist-menu.html`. Geometry measured on TradingView's
+> Watchlist menu, light theme, 1440×900, 2026-10-14.
+
+**Order, top to bottom**
+1. Share list: a switch on the right, no icon.
+2. Add alert on the list…, Make a copy…, Rename, Add section, Clear list: 28px icon rows. No divider after Share list.
+3. Divider.
+4. Create new list…, Upload list….
+5. Divider.
+6. RECENTLY USED label and one to five list rows.
+7. Divider.
+8. Open list… with the `⇧ W` hotkey on the right.
+
+That is three dividers with recents and two without. Full height is 523px with five recents
+(6 + 6×32 + 13 + 2×32 + 13 + 184 + 13 + 32 + 6) and 326px without.
+
+**Recently used block**
+- Lists the lists opened last, newest first, at most 5. Anything older is reached through
+  Open list…, which opens the list dialog.
+- The first list opened on an account also keeps the list the user came from, so one switch
+  shows two rows. A list deleted elsewhere drops out; the block is not padded to 5.
+- No recents: the label, the rows and the divider above them are omitted; the divider above
+  Open list… stays. A signed-out visitor with one list sees this menu.
+- The open list's row is `watchlist-menu-row-current`: `{colors-widgetbar.wb-menu-current-bg}` fill,
+  `{colors-widgetbar.wb-menu-current-text}` ink, unchanged on hover. The pill follows the open
+  list, not the position; normally that is row 1.
+- Rows carry no icon: the label sits 8px from the row's left edge, flush with Share list.
+  A long name ends in an ellipsis and its full text is the row's `title`.
+- The label (`watchlist-menu-recent-label`) is 11px/16px, weight 400, 0.4px tracking, uppercase,
+  `{colors-widgetbar.wb-muted}`, in a 24px block (4px above and below). No type token has
+  11px/400/0.4px, so the values are literal. The widget bar's own `.wb-wlmenu-section-label`
+  (600, 0.25px, Settings menu) is a different recipe and stays.
+- Block height is 24 + n×32: 184px at 5 rows.
+
+**Shell**
+- `{colors-widgetbar.wb-bg}`, `{rounded.sm}` (6px, not `{rounded.md}`), no border, 6px padding,
+  `{colors-widgetbar.wb-menu-shadow}` instead of `{shadow-menu}`.
+- Rows are 32px with a 6px radius and sit 6px in from each shell edge. Dividers span the row width.
+- Width fits the widest row, minimum 210px, maximum 320px. Labels past the maximum take the ellipsis.
+- Icons are the app's `WB_ICON_PATHS` 28×28 glyphs (`wl-menu-alert`, `ot-clone`, `wl-menu-rename`,
+  `wl-menu-section`, `wl-menu-clear`, `wl-menu-create`, `wl-menu-upload`, `wl-menu-open`), 4px in
+  from the row edge with the label 4px after the glyph box.
+- The Share list switch and the hotkey end 8px from the row's right edge. The switch is the app's
+  `.layout-sync-switch`: 38×20, 14px thumb, `{colors-widgetbar.wb-switch-off}` off in this menu, `{colors.accent}` on.
+
+**States**: rest is transparent; hover `{colors-widgetbar.wb-hover}`; keyboard focus a 2px inset
+`{colors.focus-ring}`. On the current row the ring takes a 2px `{colors-widgetbar.wb-bg}` inner line:
+the focus ring on the dark pill is 1.8:1, and the line makes it read against the menu.
+
+**Placement**: the menu opens 2px below the trigger, left edge on the trigger's left edge. If its bottom
+would cross the viewport bottom it moves up until its bottom edge sits on the viewport's, with no
+margin. If it is still taller than the viewport it pins to top 0, takes the viewport height and
+scrolls inside (`overflow-y: scroll`). Measured for a 224×523 menu: viewport 900 → top 85;
+600 → 77; 560 → 37; 520 → top 0 and a 520px scrolling box; 480 → top 0, 480px, scrolls.
+
+**Tokens** (`design/tokens.css`; `--wb-*` is the widget-bar alias layer, the same construction as `--fin-*`)
+
+| Alias | Dark | Light | Role |
+|---|---|---|---|
+| `--wb-bg` | `color-mix(surface-1 94%, surface-0)` | `#ffffff` | shell fill |
+| `--wb-text` | `--text-strong` | `#0f0f0f` | row ink |
+| `--wb-muted` | `--text-muted` | `#707070` | section label, hotkey |
+| `--wb-divider` | `--border-subtle` | `#ebebeb` | divider line |
+| `--wb-hover` | `rgba(255, 255, 255, 0.06)` | `#f2f2f2` | row hover |
+| `--wb-primary-bg` / `--wb-primary-text` | `--accent` / `--accent-contrast` | `#2e2e2e` / `#ffffff` | existing; light feeds the current pill |
+| `--wb-menu-current-bg` | `--text-strong` | `var(--wb-primary-bg)` | open list's fill. New |
+| `--wb-menu-current-text` | `--surface-0` | `var(--wb-primary-text)` | open list's ink. New |
+| `--wb-menu-shadow` | `0 2px 4px rgba(0, 0, 0, 0.4)` | `0 2px 4px rgba(0, 0, 0, 0.2)` | shell shadow. New |
+| `--wb-switch-off` | `color-mix(in srgb, var(--text-muted) 50%, var(--surface-1))` | `#9c9c9c` | Share list switch, off track. New |
+
+- The first seven were already declared by `app/procharts/app/globals.css` on `.chart-terminal`;
+  `tokens.css` had none, so the gallery mirrors the ones the menu reads with the app's values.
+- `--wb-menu-current-*`: the inverted pill, as `--fin-pill-active-bg` / `--fin-pill-active-ink`.
+  Dark is `--text-strong` on `--surface-0` rather than TradingView's `#f2f2f2` on `#0f0f0f`.
+- `--wb-menu-shadow`: `--shadow-menu` (18px/52px plus an accent ring) is a different elevation.
+  The values are TradingView's measured light `0 2px 4px rgba(0,0,0,.2)` and dark `.4`. The app
+  shipped `.2` in both themes; dark becomes `.4`.
+- `--wb-switch-off`: the shared switch's off track is `--surface-2`, nearly invisible on the light menu.
+  TradingView's measured track is `#9c9c9c` light and `#636363` dark; dark here mixes `--text-muted` into
+  `--surface-1` so it keeps the brand hue. The on track stays `{colors.accent}` and the thumb is unchanged.
+
+**Not built**
+- Favourites star on a recents row: TradingView shows one on hover. ProCharting has no favourites.
+  Without it the rows have no right-hand slot, so the shell does not widen for it.
+- A phone-specific variant. Below 768px the widget bar is a drawer (Menu → Watchlist) and this same menu
+  opens inside it under the same fit rule: at 390×844 it opens under the trigger at top 126; at 667×375 it
+  pins to top 0, 375px high, and scrolls. The drawer container is z-index 60; it is lifted to 100 while the
+  menu is open so a pinned menu clears the top bar. TradingView's phone web has no reachable watchlist
+  menu, so there is no reference for this; the desktop panel was open at 700px there and collapsed at 600px.
+
+**Differences from TradingView, by design**
+- Rubik instead of the system font, so label widths differ. TradingView measured 224px with its sample
+  labels, most likely because its recents rows reserve room for the hover star. Ours have no star, and
+  the same labels fit the 210px minimum.
+- Dark palette is the brand ladder, not TradingView's `#1f1f1f` / `#dbdbdb` / `#8c8c8c`.
+- Create new list… keeps the app's glyph, which has three text lines; TradingView's has two.
 
 ### Chart alerts (`chart-alert-*`)
 

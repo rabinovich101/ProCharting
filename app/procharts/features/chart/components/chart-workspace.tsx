@@ -629,6 +629,8 @@ import {
 import { useDismissLayer } from '@/lib/useDismissLayer';
 import { useChartLayoutPersistence } from '@/features/chart/lib/use-chart-layout-persistence';
 import { useWatchlistPersistence } from '@/features/chart/lib/use-watchlist-persistence';
+import { useRecentWatchlistIds } from '@/features/chart/lib/use-recent-watchlist-ids';
+import { resolveRecentWatchlists } from '@/features/chart/lib/watchlist-recents';
 import { readChartLayoutPresentation } from '@/features/chart/lib/chart-layout-presentation';
 import { DEFAULT_CHART_THEME } from '@/features/chart/lib/use-chart-theme';
 import type {
@@ -3454,6 +3456,15 @@ function ChartWorkspaceContent() {
   });
   const watchlistLists = watchlistPersistence.lists;
   const activeWatchlistId = watchlistPersistence.activeId ?? DEFAULT_WATCHLIST_ID;
+  const {
+    recentIds: recentWatchlistIds,
+    recordActivation: recordRecentWatchlist,
+    forget: forgetRecentWatchlist,
+  } = useRecentWatchlistIds(authUser?.id ?? null);
+  const recentWatchlists = useMemo(
+    () => resolveRecentWatchlists(recentWatchlistIds, watchlistLists),
+    [recentWatchlistIds, watchlistLists]
+  );
   const [watchlistMenuOpen, setWatchlistMenuOpen] = useState(false);
   const [watchlistNameDialog, setWatchlistNameDialog] = useState<WatchlistNameDialogState | null>(null);
   const [watchlistOpenPickerOpen, setWatchlistOpenPickerOpen] = useState(false);
@@ -3564,6 +3575,11 @@ function ChartWorkspaceContent() {
 
   const persistWatchlistLists = watchlistPersistence.controller.replaceLists;
   const setPersistedActiveWatchlistId = watchlistPersistence.controller.setActiveId;
+  /** Open a list because the user asked for it; only these moves count as "recently used". */
+  const activateWatchlist = (id: string, previousId: string | null = activeWatchlistId) => {
+    recordRecentWatchlist(id, previousId, new Set(watchlistLists.map((list) => list.id)));
+    setPersistedActiveWatchlistId(id);
+  };
 
   // Watchlist management mirrors TV: browsing the menu is free, but every
   // mutating action (rename, create, copy, clear, share, upload, open) requires
@@ -3796,7 +3812,7 @@ function ChartWorkspaceContent() {
         })),
       };
       persistWatchlistLists([clone, ...watchlistLists]);
-      setPersistedActiveWatchlistId(clone.id);
+      activateWatchlist(clone.id);
     } else {
       const name = trimmed.length > 0 ? trimmed : `List ${watchlistLists.length + 1}`;
       const created: WatchlistList = {
@@ -3808,7 +3824,7 @@ function ChartWorkspaceContent() {
         sections: [],
       };
       persistWatchlistLists([created, ...watchlistLists]);
-      setPersistedActiveWatchlistId(created.id);
+      activateWatchlist(created.id);
     }
     setWatchlistNameDialog(null);
   };
@@ -3900,16 +3916,22 @@ function ChartWorkspaceContent() {
   };
 
   const switchActiveWatchlist = (id: string) => {
-    setPersistedActiveWatchlistId(id);
+    activateWatchlist(id);
     setWatchlistOpenPickerOpen(false);
+  };
+
+  const selectRecentWatchlist = (id: string) => {
+    setWatchlistMenuOpen(false);
+    if (id !== activeWatchlistId) activateWatchlist(id);
   };
 
   const deleteWatchlistList = (id: string) => {
     if (watchlistLists.length <= 1) return;
     const next = watchlistLists.filter((list) => list.id !== id);
     persistWatchlistLists(next);
+    forgetRecentWatchlist(id);
     if (activeWatchlistId === id) {
-      setPersistedActiveWatchlistId(next[0].id);
+      activateWatchlist(next[0].id, null);
     }
   };
 
@@ -3940,7 +3962,7 @@ function ChartWorkspaceContent() {
         sections: [{ id: `section-${now}`, name: 'Imported', collapsed: false, symbols }],
       };
       persistWatchlistLists([created, ...watchlistLists]);
-      setPersistedActiveWatchlistId(created.id);
+      activateWatchlist(created.id);
     });
   };
 
@@ -15949,6 +15971,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       openWatchlistNameDialog={openWatchlistNameDialog}
       openWatchlistPicker={openWatchlistPicker}
       openWatchlistSymbolSearch={openWatchlistSymbolSearch}
+      recentWatchlists={recentWatchlists}
+      selectRecentWatchlist={selectRecentWatchlist}
       moveWatchlistSection={moveActiveWatchlistSection}
       moveWatchlistSymbol={moveActiveWatchlistSymbol}
       removeSymbolFromActiveWatchlist={removeSymbolFromActiveWatchlist}

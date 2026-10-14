@@ -19,7 +19,7 @@ not a claim that every ProCharting feature is covered.
 | Feature | User entry points | Existing harness |
 | --- | --- | --- |
 | [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts`, `market-breadth.spec.ts` |
-| [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control, symbol details widget | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, `stock-symbols.spec.ts`, account-sync suites |
+| [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control, symbol details widget, "Watchlist ⌄" menu (Recently used) | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, `watchlist-recents.spec.ts`, `stock-symbols.spec.ts`, account-sync suites |
 | [Details performance tiles](watchlists.md#details-performance-tiles) | Chart right panel details, `/?symbol=STOCK:...`, Price / Total switch | `symbol-performance.spec.ts`, `test:widgetbar-performance-format`, `test:asset-details` |
 | [Chart VWAP indicator](chart.md#vwap) | Indicators picker → VWAP, legend `Settings for VWAP`, `/?symbol=STOCK:...` for event anchors | `chart-vwap-settings.spec.ts`, `test:vwap`, `test:stock-events`, `test:snr` |
 | [Chart Auto Trend Lines](chart.md#auto-trend-lines) | Indicators picker → Auto Trend Lines, legend `Settings for Auto Trend Lines`, `/?symbol=STOCK:COST` on 1W | `auto-trend-lines.spec.ts`, `test:indicators` |

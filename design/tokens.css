@@ -359,6 +359,52 @@
 }
 
 /* ============================================================================
+ * Widget bar aliases — the subset the Watchlist menu reads
+ * ----------------------------------------------------------------------------
+ * design/DESIGN.md § Watchlist menu. app/procharts/app/globals.css declares the
+ * full --wb-* set on .chart-terminal; the gallery had none, so this block mirrors
+ * only the aliases the menu consumes, with the app's values verbatim. Dark
+ * resolves to the brand ladder; light carries TradingView's measured neutrals.
+ * Extend this block from globals.css when another widget-bar surface is drawn.
+ *
+ * --wb-menu-current-* is the inverted pill on the open list's row: light is the
+ * bar's own primary pair, dark is the same inversion as --fin-pill-active-*.
+ * --wb-menu-shadow is TradingView's 0 2px 4px, measured; --shadow-menu is a
+ * different elevation (18px/52px + accent ring) and is not close.
+ * ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  --wb-bg: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
+  --wb-text: var(--text-strong);
+  --wb-muted: var(--text-muted);
+  --wb-divider: var(--border-subtle);
+  --wb-hover: rgba(255, 255, 255, 0.06);
+  --wb-primary-bg: var(--accent);
+  --wb-primary-text: var(--accent-contrast);
+
+  --wb-menu-current-bg: var(--text-strong);
+  --wb-menu-current-text: var(--surface-0);
+  --wb-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  --wb-switch-off: color-mix(in srgb, var(--text-muted) 50%, var(--surface-1));
+}
+
+[data-theme="light"] {
+  --wb-bg: #ffffff;
+  --wb-text: #0f0f0f;
+  --wb-muted: #707070;
+  --wb-divider: #ebebeb;
+  --wb-hover: #f2f2f2;
+  --wb-primary-bg: #2e2e2e;
+  --wb-primary-text: #ffffff;
+
+  --wb-menu-current-bg: var(--wb-primary-bg);
+  --wb-menu-current-text: var(--wb-primary-text);
+  --wb-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+  --wb-switch-off: #9c9c9c;
+}
+
+/* ============================================================================
  * Financials view — the in-workspace page that replaces the chart canvas
  * ----------------------------------------------------------------------------
  * design/DESIGN.md § Financials view. Two layers:
