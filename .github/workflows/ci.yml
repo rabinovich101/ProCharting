@@ -474,6 +474,8 @@ jobs:
         npm run test:chart-alerts &&
         npm run test:watchlist-columns &&
         npm run test:watchlist-symbols &&
+        npm run test:watchlist-recents &&
+        npm run test:menu-viewport-fit &&
         npm run test:scanner-volume-zones &&
         npm run test:scanner-supertrend &&
         npm run test:scanner-proscript-signals &&

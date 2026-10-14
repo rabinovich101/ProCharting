@@ -1,4 +1,5 @@
 import {
+  useLayoutEffect,
   useRef,
   type ChangeEvent,
   type DragEvent as ReactDragEvent,
@@ -31,6 +32,7 @@ import {
   visibleWatchlistColumns,
   watchlistGridTemplate as buildWatchlistGridTemplate,
 } from '@/features/chart/lib/watchlist-columns';
+import { fitMenuToViewport } from '@/features/chart/lib/menu-viewport-fit';
 import type { WatchlistResizableColumn } from '@/features/chart/lib/use-widgetbar-resize-controller';
 import type { WatchlistDropPosition } from '@/features/chart/lib/watchlist-symbols';
 import type { SymbolSearchOption } from '@/features/chart/types/market';
@@ -92,6 +94,10 @@ type WatchlistDropIndicator = WatchlistDropPosition | 'inside';
 
 const WATCHLIST_REORDER_INSTRUCTIONS_ID = 'watchlist-reorder-instructions';
 
+/** The menu opens this far under its trigger, as TradingView's does. */
+const WATCHLIST_MENU_GAP_PX = 2;
+const WATCHLIST_RECENT_LABEL_ID = 'wb-wlmenu-recent-label';
+
 const pointerDropPosition = (event: ReactDragEvent<HTMLElement>): WatchlistDropPosition => {
   const bounds = event.currentTarget.getBoundingClientRect();
   return event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
@@ -127,6 +133,9 @@ interface WatchlistPageProps {
   openWatchlistNameDialog: (mode: 'rename' | 'create' | 'copy') => void;
   openWatchlistPicker: () => void;
   openWatchlistSymbolSearch: () => void;
+  /** The lists opened last, newest first, at most five; the block is hidden when empty. */
+  recentWatchlists: readonly WatchlistList[];
+  selectRecentWatchlist: (id: string) => void;
   moveWatchlistSection: (
     sourceSectionId: string,
     targetSectionId: string,
@@ -205,6 +214,8 @@ export function WatchlistPage({
   openWatchlistNameDialog,
   openWatchlistPicker,
   openWatchlistSymbolSearch,
+  recentWatchlists,
+  selectRecentWatchlist,
   moveWatchlistSection,
   moveWatchlistSymbol,
   removeSymbolFromActiveWatchlist,
@@ -256,6 +267,38 @@ export function WatchlistPage({
       closeWatchlistSettingsMenu();
     },
   });
+
+  // The menu is `position: fixed`; its left and top (and a height, once it has to scroll) come
+  // from the trigger's rect. Imperative DOM writes keep this component free of React state.
+  const watchlistMenuAnchorRef = useRef<HTMLDivElement | null>(null);
+  const watchlistMenuRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const anchor = watchlistMenuAnchorRef.current;
+    const menu = watchlistMenuRef.current;
+    if (!watchlistMenuOpen || !anchor || !menu) return;
+    const place = () => {
+      // Clearing the height collapses the scroller, which would reset a menu the user scrolled.
+      const scrolled = menu.scrollTop;
+      menu.style.height = '';
+      const trigger = anchor.getBoundingClientRect();
+      const fit = fitMenuToViewport({
+        anchorLeft: trigger.left,
+        anchorBottom: trigger.bottom,
+        gap: WATCHLIST_MENU_GAP_PX,
+        menuWidth: menu.offsetWidth,
+        menuHeight: menu.offsetHeight,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+      });
+      menu.style.left = `${fit.left}px`;
+      menu.style.top = `${fit.top}px`;
+      menu.style.height = fit.height === null ? '' : `${fit.height}px`;
+      menu.scrollTop = scrolled;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [watchlistMenuOpen, recentWatchlists.length]);
 
   const selectedQuote = resolveWatchlistQuote(activeSymbol);
   const selectedQuotePending = isQuotePending(activeSymbol);
@@ -513,7 +556,7 @@ export function WatchlistPage({
     <div className="wb-page wb-page-watchlist">
       <div className="wb-widget wb-watchlist" style={{ flexBasis: `${watchlistSplit * 100}%` }}>
         <div className="wb-widget-header">
-          <div className="wb-watchlists-menu-anchor">
+          <div className="wb-watchlists-menu-anchor" ref={watchlistMenuAnchorRef}>
             <button
               type="button"
               className="wb-title-button"
@@ -528,7 +571,12 @@ export function WatchlistPage({
             {watchlistMenuOpen && (
               <>
                 <div className="wb-menu-scrim" onClick={closeWatchlistMenu} />
-                <div className="wb-wlmenu" role="menu" aria-label="Watchlist actions">
+                <div
+                  ref={watchlistMenuRef}
+                  className="wb-wlmenu wb-wlmenu--watchlists"
+                  role="menu"
+                  aria-label="Watchlist actions"
+                >
                   <div
                     className="wb-wlmenu-row wb-wlmenu-switch-row"
                     role="menuitemcheckbox"
@@ -545,7 +593,6 @@ export function WatchlistPage({
                       <span className="layout-sync-switch" aria-hidden="true" />
                     </label>
                   </div>
-                  <div className="wb-wlmenu-divider" role="separator" />
                   <button type="button" className="wb-wlmenu-row" role="menuitem" onClick={handleAddAlertOnList}>
                     <WbIcon name="wl-menu-alert" className="wb-wlmenu-icon" />
                     <span className="wb-wlmenu-title">Add alert on the list…</span>
@@ -590,6 +637,33 @@ export function WatchlistPage({
                     <WbIcon name="wl-menu-upload" className="wb-wlmenu-icon" />
                     <span className="wb-wlmenu-title">Upload list…</span>
                   </button>
+                  {recentWatchlists.length > 0 && (
+                    <>
+                      <div className="wb-wlmenu-divider" role="separator" />
+                      <div role="group" aria-labelledby={WATCHLIST_RECENT_LABEL_ID}>
+                        <span id={WATCHLIST_RECENT_LABEL_ID} className="wb-wlmenu-recent-label">
+                          Recently used
+                        </span>
+                        {recentWatchlists.map((list) => {
+                          const isCurrent = list.id === activeWatchlistList.id;
+                          return (
+                            <button
+                              key={list.id}
+                              type="button"
+                              className="wb-wlmenu-row wb-wlmenu-recent-row"
+                              role="menuitemradio"
+                              aria-checked={isCurrent}
+                              data-current={isCurrent}
+                              title={list.name}
+                              onClick={() => selectRecentWatchlist(list.id)}
+                            >
+                              <span className="wb-wlmenu-title">{list.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                   <div className="wb-wlmenu-divider" role="separator" />
                   <button type="button" className="wb-wlmenu-row" role="menuitem" onClick={openWatchlistPicker}>
                     <WbIcon name="wl-menu-open" className="wb-wlmenu-icon" />

@@ -7189,3 +7189,149 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-fact-value.is-soon { color: var(--fin-down); }
 .pc-fin-fact-value > .pc-fin-session { color: var(--fin-ink-muted); height: 18px; margin-left: 4px; vertical-align: -3px; width: 18px; }
 /* @financials-p4-gallery-end */
+
+/* ============================================================================
+ * Watchlist menu — the "Watchlist ⌄" dropdown of the right widget bar
+ * design/DESIGN.md § Watchlist menu · gallery/components/watchlist-menu.html
+ * Geometry is TradingView's, measured 2026-10-14 at 1440x900. The shell is the
+ * widget bar's own surface (--wb-* aliases), not the pc-menu shell: no border,
+ * 6px radius, a 0 2px 4px shadow. Row height does not depend on the font, so the
+ * 523px full-menu height holds in Rubik; only the fit-to-content width differs.
+ * ========================================================================== */
+
+.pc-wl-menu {
+  -webkit-font-smoothing: antialiased;
+  background: var(--wb-bg);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--wb-menu-shadow);
+  color: var(--wb-text);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-ui);
+  font-size: var(--type-input-size);
+  font-weight: 400;
+  line-height: 18px;
+  max-width: 320px;
+  min-width: 210px;
+  padding: 6px;
+  text-rendering: optimizeLegibility;
+  width: fit-content;
+}
+/* Taller than the viewport: pinned to the top at viewport height, scrolling inside. */
+.pc-wl-menu.is-scroll { overflow-y: scroll; scrollbar-width: thin; }
+
+/* Row: 32px, 6px radius. Label starts 8px in; with an icon the 28px glyph box starts 4px in
+   and the label 36px in. Right edge keeps 8px for the switch or the hotkey. */
+.pc-wl-menu-row {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex: none;
+  font: inherit;
+  height: 32px;
+  margin: 0;
+  outline: 0;
+  padding: 0 8px 0 4px;
+  text-align: left;
+}
+.pc-wl-menu-row:hover,
+.pc-wl-menu-row.is-hover { background: var(--wb-hover); }
+.pc-wl-menu-row:focus-visible,
+.pc-wl-menu-row.is-focus { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+/* The open list: inverted pill. Hover keeps the same fill. */
+.pc-wl-menu-row.is-current,
+.pc-wl-menu-row.is-current:hover,
+.pc-wl-menu-row.is-current.is-hover {
+  background: var(--wb-menu-current-bg);
+  color: var(--wb-menu-current-text);
+}
+/* --focus-ring on the inverted fill is 1.8:1 in dark, so the ring takes a 2px --wb-bg inner
+   line and reads against the menu instead of against the pill. */
+.pc-wl-menu-row.is-current:focus-visible,
+.pc-wl-menu-row.is-current.is-focus {
+  box-shadow: inset 0 0 0 2px var(--focus-ring), inset 0 0 0 4px var(--wb-bg);
+}
+
+.pc-wl-menu-icon { display: block; flex: none; height: 28px; width: 28px; }
+.pc-wl-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-wl-menu-hotkey {
+  color: var(--wb-muted);
+  flex: none;
+  font-size: var(--type-control-size);
+  padding-left: 8px;
+}
+
+/* Divider: 13px block, a 1px line with 6px above and below, full row width. */
+.pc-wl-menu-sep { background: var(--wb-divider); flex: none; height: 1px; margin: 6px 0; }
+
+/* RECENTLY USED: 24px block (4 + 16 + 4), label 8px in. No 11px/400/0.4px token exists;
+   the values are literal. */
+.pc-wl-menu-recents { display: flex; flex: none; flex-direction: column; }
+.pc-wl-menu-eyebrow {
+  color: var(--wb-muted);
+  flex: none;
+  font-size: var(--type-label-dense-size);
+  font-weight: 400;
+  letter-spacing: 0.4px;
+  line-height: 16px;
+  padding: 4px 8px;
+  text-transform: uppercase;
+}
+
+/* Share list switch: the app's .layout-sync-switch, 38x20 pill, 14px thumb. */
+.pc-wl-menu-switch {
+  background: var(--wb-switch-off);
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  flex: none;
+  height: 20px;
+  padding: 3px;
+  width: 38px;
+}
+.pc-wl-menu-switch::before {
+  background: var(--surface-light);
+  border-radius: var(--radius-circle);
+  content: "";
+  height: 14px;
+  width: 14px;
+}
+.pc-wl-menu-switch.is-on { background: var(--accent); }
+.pc-wl-menu-switch.is-on::before { transform: translateX(18px); }
+
+/* Static viewport frames: the trigger's bottom edge sits at y 83, the menu opens 2px below it. */
+.pc-wl-menu-frame {
+  background: var(--surface-0);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  margin: 1px;
+  overflow: hidden;
+  position: relative;
+  width: 264px;
+}
+.pc-wl-menu-frame-top { background: var(--surface-1); height: 45px; }
+.pc-wl-menu-frame-head { align-items: center; display: flex; height: 38px; padding-left: 12px; }
+.pc-wl-menu-frame > .pc-wl-menu { left: 12px; position: absolute; z-index: 1; }
+.pc-wl-menu-trigger {
+  align-items: center;
+  background: var(--wb-hover);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--wb-text);
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-input-size);
+  font-weight: var(--type-body-strong-weight);
+  gap: 6px;
+  height: 38px;
+  padding: 0 8px;
+}
