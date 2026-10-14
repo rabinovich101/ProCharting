@@ -4690,12 +4690,35 @@ gallery's text-rendering setting.
   hold. `financials_source_status`: quote `enabled`, 0 failures, `last_success_at` 14:51:15;
   Yahoo `enabled`, never called. `financials_source_failures` empty. The VM's 05:00 UTC reboot
   came between the two passes; the new leader kept both sources `enabled`.
-- [ ] Earnings day, 2026-10-13 (from 17:00 UTC): the reporters' `scanner_fundamentals.earnings_date`
-  moved, the earnings trigger raised them, the pass refreshed the scan document and fetched the
-  quote document, and the quote's newest report period is the new quarter.
+- [x] Earnings day, checked 2026-10-13 17:03 UTC. All six reporters went through the trigger:
+  `scanner_fundamentals.earnings_date` moved to the report, the earnings trigger raised each to
+  priority 1, the pass refreshed the scan document (newest reported quarter 2026-Q3) and fetched a
+  new quote document whose newest report period is 2026-Q3, confirmed after the release.
+
+  | Symbol | Released (fundamentals) | Pass | Quote `checked_at` | Quote newest |
+  | --- | --- | --- | --- | --- |
+  | JNJ | 10:20 | 11:00:42 | 11:00:46 | 2026-Q3 |
+  | JPM | 10:47 | 11:00:42 | 11:00:46 | 2026-Q3 |
+  | WFC | 10:33 | 11:00:42 | 11:00:46 | 2026-Q3 |
+  | GS | 11:27 | 11:51:01 | 11:51:03 | 2026-Q3 |
+  | C | 12:06 | 12:31:16 | 12:31:18 | 2026-Q3 |
+  | UNH | 09:56 | 12:41:29 | 12:41:31 | 2026-Q3 |
+
+  - The failure case (a quote fetched before TradingView rolled its fields) did not occur.
+  - The passes fall on the triggers' 10-minute cycle (11:00, 11:51, 12:31, 12:41), each taking a
+    symbol on the first cycle after its `earnings_date` changed. UNH published at 09:56 (TradingView
+    had projected 13:30) but was taken at 12:41, so its `earnings_date` changed between 12:31 and
+    12:41: the delay is in the upstream field, not the trigger, which ran every cycle in between.
+  - Each pass: 1 TradingView request, 1 quote session, SEC requests for the claim, 0 Yahoo,
+    `succeeded`; no failure rows, no `attempts` or `last_error` on any symbol.
+- [x] Content revision 2 (#631, Phase 5, deployed 2026-10-12 16:25 UTC): the restarted worker's
+  first pass (16:25:20, 9 symbols, 1 quote session for 9) re-fetched the 9 revision-1 documents, as
+  `isQuoteDue`'s revision term intends. All 15 quote documents now read revision 2, the status row
+  `content_revision` 2. The daily refresh moved with it: 2026-10-13 16:33 UTC, 9 symbols, 1
+  session.
 - [ ] "Reported since" on an existing quote document: ASML, 2026-10-14 from 12:00 UTC.
-- [ ] Yahoo: still 0 requests while quote documents carry payouts (true at 2026-10-12 15:07 UTC:
-  `yahoo_requests` 0 in every run, no `yahoo-dividends` document).
+- [ ] Yahoo: still 0 requests while quote documents carry payouts (true at 2026-10-12 15:07 UTC
+  and 2026-10-13 17:03 UTC: `yahoo_requests` 0 in every run, no `yahoo-dividends` document).
 - [x] Logs, 2026-10-12 01:50 UTC: the scanner logged no line about financials, quote or Yahoo
   since its start (2026-10-11 14:45:58 UTC); the worker logs only failures. The app container (up
   since 01:35) logged no `/api/financials` error; its 58 errors are all `502 UNAVAILABLE` on
@@ -4711,6 +4734,11 @@ gallery's text-rendering setting.
   `fundamentals refresh removed … symbols` lines, 160 at 13:45, none of them a reporter below); the
   app (blue, #630's image) logged no `/api/financials` error in 14 h (2,073 `502` on
   `/api/stocks/[resource]`, 5 `500` on `/api/binance`).
+  2026-10-13 17:03 UTC: no `scanner:financials*` issue; status rows `enabled`, 0 failures. The
+  scanner (#631's image, restarted by the 05:00 UTC reboot) logged one `ECONNREFUSED` on its first
+  leadership attempt (the database was still starting) and came up 2 s later, then `financials
+  prune: 8 symbols, 12 documents, 4 filers, 0 runs removed` at 05:50; no quote or Yahoo line. The
+  app (#631's image) logged no `/api/financials` error in 13 h.
 
 ## Checklist — gallery
 
@@ -4741,8 +4769,9 @@ gallery's text-rendering setting.
 - [x] Remote branches `claude/financials-phase4`, `claude/financials-phase4-followup`,
   `claude/financials-phase4-final`: deleted by GitHub (404 on 2026-10-12 01:44 UTC);
   `git fetch --prune` dropped the local tracking refs.
-- [x] Rebased onto main after #627; PR #628, merged by the user 2026-10-12 02:09 UTC. Later
-  findings go on `claude/financials-phase4-prod-check-2` from main.
+- [x] Rebased onto main after #627; PR #628, merged by the user 2026-10-12 02:09 UTC. The daily
+  refresh check went in as #632; the earnings-day check is on
+  `claude/financials-phase4-prod-check-3`.
 
 ## Baseline (2026-10-12 01:40 UTC)
 
