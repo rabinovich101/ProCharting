@@ -4803,7 +4803,10 @@ gallery's text-rendering setting.
 - [ ] Live: NRDBY (2026-10-15 04:30 UTC, raised just before the quiet window) and TSM (12:00 UTC)
   report before this can deploy; check whether they repeat ASML's case. ASML's own quote should
   reach 2026-Q3 at the daily refresh (about 16:33 UTC today).
-- [ ] PR; the merge is the user's.
+- [x] Read-only preview on production (2026-10-14 12:17 UTC) of the fixed clause with its
+  guards: it would raise exactly one symbol, ASML (the old clause: no). No receipt's stored
+  document announces a date more than 2 days past.
+- [x] PR #635; the merge is the user's.
 
 ## Checklist — cleanup (after #627 merges)
 

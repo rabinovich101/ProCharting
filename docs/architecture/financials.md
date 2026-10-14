@@ -1682,6 +1682,12 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
   TradingView's eight show ±7 B.
 - Earnings Surprise is computed on unrounded figures: AAOI's 2023 revenue Surprise prints −9.70 M,
   not the −9.69 M of the rounded cells (the galleries draw −9.70 M).
+- A receipt's release reaches the Earnings tab only through TradingView's scan document. If
+  TradingView still announces a passed date 2 days after it, the earnings trigger stops asking
+  (`EARNINGS_RELEASE_RETRY_WINDOW_MS`), and the symbol waits for the daily refresh (viewed) or a
+  view that finds its documents 24 hours old. The rule that the release and next dates roll
+  together was observed on stocks (9 of 9 that week); no receipt had shown a release yet when it
+  was written.
 
 ## The view
 
