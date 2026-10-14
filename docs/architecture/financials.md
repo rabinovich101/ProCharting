@@ -1686,8 +1686,8 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
   TradingView still announces a passed date 2 days after it, the earnings trigger stops asking
   (`EARNINGS_RELEASE_RETRY_WINDOW_MS`), and the symbol waits for the daily refresh (viewed) or a
   view that finds its documents 24 hours old. The rule that the release and next dates roll
-  together was observed on stocks (9 of 9 that week); no receipt had shown a release yet when it
-  was written.
+  together was observed on 10 stocks in the week of 2026-10-13 and on the receipt ASML (its
+  2026-10-14 16:33 UTC refresh stored the 05:01 release with the next date 2027-01-27).
 
 ## The view
 

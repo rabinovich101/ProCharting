@@ -4800,9 +4800,22 @@ gallery's text-rendering setting.
   test` 767 tests, 0 failures, 18 database-gated skips.
 - [x] Docs: `docs/architecture/financials.md` (the priority-1 row, the receipt paragraph under the
   triggers).
+- [x] ASML, checked 2026-10-14 16:53 UTC: the daily viewed-stale pass at 16:33 (9 symbols, 1
+  session) stored the scan document with the 05:01 release and the next date 2027-01-27 in the
+  same row, and the quote at 2026-Q3: the release and next dates roll together on a receipt too.
+  Without the fix, ASML's Earnings tab was a quarter behind for 11.5 hours after its release. The
+  clause preview now returns no row.
+- [x] BLK (stock path): `earnings_date` 13:30 UTC, raised and refreshed at 13:32:49, scan and quote
+  at 2026-Q3.
+- [x] First Yahoo request (12:42 UTC): PGR (a never-viewed payer) reported at 12:17; the earnings
+  trigger's pass at 12:42 timed out on its quote session (`no answer within 15000 ms`; PGR charged
+  alone, back-off 30 minutes, the quote client paused 300 s). With no quote document the Yahoo
+  step found PGR relevant and stored its 34 payouts (`as_of` 2026-10-01). The quote status row's
+  failure count went back to 0 at the next session (BLK, 13:32), so `financials_source_degraded`
+  (3 in a row) stayed silent. Nothing raises a never-viewed symbol after its back-off, so PGR's
+  quote document waits for its first view, which fetches it at priority 0 (by design).
 - [ ] Live: NRDBY (2026-10-15 04:30 UTC, raised just before the quiet window) and TSM (12:00 UTC)
-  report before this can deploy; check whether they repeat ASML's case. ASML's own quote should
-  reach 2026-Q3 at the daily refresh (about 16:33 UTC today).
+  report before this can deploy unless it merges first; check them against the deploy time.
 - [x] Read-only preview on production (2026-10-14 12:17 UTC) of the fixed clause with its
   guards: it would raise exactly one symbol, ASML (the old clause: no). No receipt's stored
   document announces a date more than 2 days past.
