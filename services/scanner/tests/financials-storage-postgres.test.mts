@@ -993,6 +993,80 @@ await test(
       );
 
       await t.test(
+        'the earnings trigger asks a receipt again while its document announces a passed date',
+        async () => {
+          await reset();
+          // Receipts outside scanner_fundamentals, each checked after (or before) its announced
+          // release. The document a check stored still announces the passed date until
+          // TradingView publishes the release.
+          const receipts: Array<[string, string, string]> = [
+            // [symbol, announced release relative to now, last check relative to now]
+            ['ASML', '-1 hour', '-40 minutes'],
+            ['NVO', '-1 hour', '-10 minutes'],
+            ['SONY', '-3 days', '-1 hour'],
+            ['TM', '+80 days', '-40 minutes'],
+            ['TSM', '-1 hour', '-2 hours'],
+          ];
+          for (const [symbol, announced, checked] of receipts) {
+            if (symbol !== 'TSM') {
+              await db.query(
+                `insert into public.symbol_directory
+                   (symbol, name, exchange, instrument_type, instrument_typespecs, source_version)
+                 values ($1, $1, 'NYSE', 'dr', '{}', 'test')`,
+                [symbol],
+              );
+            }
+            await db.query(
+              `insert into public.financials_symbols (symbol, tradingview_checked_at, priority)
+               values ($1, now() + $2::interval, 2)`,
+              [symbol, checked],
+            );
+            const announcedMs = Number(
+              (
+                await db.query('select extract(epoch from now() + $1::interval) * 1000 as ms', [
+                  announced,
+                ])
+              ).rows[0].ms,
+            );
+            await writeFinancialsDocument(db, {
+              source: 'tradingview',
+              entityKey: symbol,
+              document: {
+                ...aaplTradingViewDocument(),
+                ticker: `NYSE:${symbol}`,
+                earningsReleaseNextDate: announcedMs,
+              },
+              asOf: null,
+            });
+          }
+          assert.equal(await enqueueEarningsRefresh(db), 2);
+          assert.equal(
+            (await symbolState('ASML')).priority,
+            1,
+            'still announced, checked 40 min ago',
+          );
+          assert.equal((await symbolState('TSM')).priority, 1, 'first check after the date');
+          assert.equal((await symbolState('NVO')).requestedAt, null, 'checked 10 minutes ago');
+          assert.equal((await symbolState('SONY')).requestedAt, null, 'announced over 2 days ago');
+          assert.equal((await symbolState('TM')).requestedAt, null, 'the document rolled');
+
+          // A pass checks ASML again and TradingView still announces the passed date.
+          await db.query(
+            `update public.financials_symbols
+                set requested_at = null, priority = 2, tradingview_checked_at = now()
+              where symbol = 'ASML'`,
+          );
+          assert.equal(await enqueueEarningsRefresh(db), 0, 'checked moments ago');
+          await db.query(
+            `update public.financials_symbols
+                set tradingview_checked_at = now() - interval '31 minutes'
+              where symbol = 'ASML'`,
+          );
+          assert.equal(await enqueueEarningsRefresh(db), 1, '30 minutes later');
+        },
+      );
+
+      await t.test(
         'the view trigger requests recently viewed symbols with old documents',
         async () => {
           await reset();

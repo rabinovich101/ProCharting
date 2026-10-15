@@ -2229,6 +2229,97 @@ await test(
       );
 
       await t.test(
+        'T-R7b: a receipt checked before its release shows is asked again until it shows',
+        async () => {
+          await resetSources();
+          const sources = createSources();
+          await sources.publish();
+          await getFinancials('TSM');
+          await sources.pass();
+          assert.equal((await sourceDocument('tradingview-quote', 'TSM'))?.status, 'ready');
+          const tsm = tradingViewRows['NYSE:TSM'];
+          const fixtureRelease = tsm.earnings_release_date;
+          const fixtureNext = tsm.earnings_release_next_date;
+          const announcedAtS = Math.floor((await dbNowMs()) / 1_000) - 3_600;
+          const storedScanDates = async () => {
+            const document = (await sourceDocument('tradingview', 'TSM'))?.document as
+              | { earningsReleaseDate: number; earningsReleaseNextDate: number }
+              | undefined;
+            return [document?.earningsReleaseDate, document?.earningsReleaseNextDate];
+          };
+          const setStoredScanDates = (releaseS: unknown, nextS: number) =>
+            db.query(
+              `update public.financials_documents
+                  set document = jsonb_set(jsonb_set(document, '{earningsReleaseDate}', $1::jsonb),
+                                           '{earningsReleaseNextDate}', $2::jsonb)
+                where source = 'tradingview' and entity_key = 'TSM'`,
+              [JSON.stringify(Number(releaseS) * 1_000), JSON.stringify(nextS * 1_000)],
+            );
+          try {
+            // The release was announced for an hour ago; TradingView still shows the last one.
+            tsm.earnings_release_next_date = announcedAtS;
+            await setStoredScanDates(fixtureRelease, announcedAtS);
+            await db.query(
+              `update public.financials_symbols
+                  set tradingview_checked_at = now() - interval '2 hours'
+                where symbol = 'TSM'`,
+            );
+            await db.query(
+              `update public.financials_documents set checked_at = now() - interval '2 hours'
+                where source = 'tradingview-quote' and entity_key = 'TSM'`,
+            );
+            assert.equal(await enqueueEarningsRefresh(db), 1, 'the announced date has passed');
+            sources.time.nowMs += QUOTE_SPACING_MS;
+            const early = await sources.pass();
+            assert.equal(early.summary.quoteSessions, 0, 'nothing published yet');
+            assert.deepEqual(await storedScanDates(), [
+              Number(fixtureRelease) * 1_000,
+              announcedAtS * 1_000,
+            ]);
+            assert.equal(await enqueueEarningsRefresh(db), 0, 'checked moments ago');
+
+            // TradingView publishes. The trigger cycle 31 minutes after that check, still after the
+            // announced date, asks again.
+            tsm.earnings_release_date = announcedAtS;
+            tsm.earnings_release_next_date = announcedAtS + 90 * 24 * 3_600;
+            await db.query(
+              `update public.financials_symbols
+                  set tradingview_checked_at = now() - interval '31 minutes'
+                where symbol = 'TSM'`,
+            );
+            assert.equal(await enqueueEarningsRefresh(db), 1, 'still announced: asked again');
+            assert.equal((await symbolRow('TSM')).priority, 1);
+            sources.time.nowMs += QUOTE_SPACING_MS;
+            const published = await sources.pass();
+            assert.equal(
+              published.summary.quoteSessions,
+              1,
+              'reported since the quote was confirmed',
+            );
+            assert.deepEqual(await storedScanDates(), [
+              announcedAtS * 1_000,
+              (announcedAtS + 90 * 24 * 3_600) * 1_000,
+            ]);
+
+            // The document rolled: no more requests, however long ago the check was.
+            await db.query(
+              `update public.financials_symbols
+                  set tradingview_checked_at = now() - interval '31 minutes'
+                where symbol = 'TSM'`,
+            );
+            assert.equal(await enqueueEarningsRefresh(db), 0, 'published');
+          } finally {
+            tsm.earnings_release_date = fixtureRelease;
+            tsm.earnings_release_next_date = fixtureNext;
+          }
+          // The fixture's scan document again, for what follows.
+          await requestRefresh('TSM', 'NYSE');
+          sources.time.nowMs += QUOTE_SPACING_MS;
+          await sources.pass();
+        },
+      );
+
+      await t.test(
         'T-R8: a stop mid-session records nothing and hands the claim back',
         async () => {
           await resetSources();
