@@ -1979,6 +1979,19 @@ await test(
         });
         assert.equal((await selectFinancialsListing(db, 'TSM'))?.viewKind, 'company');
         assert.equal(await selectFinancialsListing(db, 'NOPE'), null);
+        // A fund no directory pass has typed yet (NULL typespecs) is neither a fund nor a company.
+        await db.query(
+          `insert into public.symbol_directory
+             (symbol, name, exchange, instrument_type, source_version)
+           values ('NEWF', 'NEWF', 'AMEX', 'fund', 'test')`,
+        );
+        assert.deepEqual(await selectFinancialsListing(db, 'NEWF'), {
+          symbol: 'NEWF',
+          exchange: 'AMEX',
+          instrumentType: 'fund',
+          typespecs: null,
+          viewKind: 'untyped',
+        });
         assert.deepEqual(
           [
             ...(await selectCommonStockSymbols(db, [

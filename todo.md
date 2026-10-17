@@ -5414,7 +5414,7 @@ built until the decisions below are answered.
 - [ ] Wave 1: migration 046 (if decision 1), core types and normalizers, fund capture and
   fixtures, app pure libs (labels, regions, exposure, series).
 - [ ] Wave 2: scanner transport options, fund session and due rules, endpoint fund answer,
-  NULL-typespecs fix.
+  NULL-typespecs fix (landed on its own: "an untyped fund answers pending" below).
 - [ ] Wave 3: app contract, fund components, wiring, e2e.
 - [ ] Wave 4 (if decision 5): AUM and Fund Flows series and charts.
 - [ ] Adversarial review, Playwright and Selenium parity in both themes, docs, verify-procharting,
@@ -5674,3 +5674,58 @@ double tap to reset the chart.
   `pane-stale`); the unit test is in the CI list. The header still scrolls away when the page
   scrolls down (its sticky container is the table viewport, which never scrolls vertically); this
   is unchanged and is a separate change.
+
+# Financials: an untyped fund answers pending, not company (2026-10-17)
+
+Phase 6 wave 2's NULL-typespecs fix, landed on its own (no fund-document work). Branch
+`claude/charming-swanson-c9affc`.
+
+## Checklist
+
+- [x] Read the view-kind path: `selectFinancialsListing`, `resolveFinancialsViewKind`, the
+  endpoint, the refresh identity step and the triggers.
+- [x] Tests first, each failing on `main` at 2e99a92b: the pure rule (`financials-db.test.mts`),
+  the directory read (storage suite) and an end-to-end subtest (refresh suite).
+- [x] Fix in `financials-db.ts`, `financials-endpoint.ts` and `financials-refresh.ts`.
+- [x] `services/scanner` `npm test` with all 11 Postgres databases; `tsc --noEmit`.
+- [x] Docs: `docs/architecture/financials.md`, verify-procharting `features/financials.md`.
+- [ ] Commit, push, PR. The merge is the user's.
+
+## Review
+
+- Cause: `selectFinancialsListing` read `coalesce(instrument_typespecs, '{}')`. A `fund` row no
+  directory pass had written looked like a fund with no fund typespec and resolved to `company`.
+  A view registered it as a company, and the worker ran the SEC path for it.
+- Fix:
+  - `resolveFinancialsViewKind` takes `typespecs: string[] | null`. `fund` with NULL is
+    `untyped`, a listing-only kind: `FinancialsStoredViewKind` and the `view_kind` check are
+    unchanged. `fund` with `{}` stays `company` (closed-end funds included), and so do `stock`
+    and `dr` with NULL.
+  - `GET /financials` answers an untyped fund 202 `pending` (both sections `pending`,
+    `retryAfterMs` 600,000) from the directory row alone: no registry row, no request, no SEC
+    work, no heartbeat check.
+  - A pass that claims an existing row for it (one registered as a company earlier) fetches
+    nothing, clears the CIK and stores it as `none`. No trigger raises a `none` row again, and the
+    prune drops any SEC document the CIK left. Once the directory types it, the next view raises a
+    request and the pass stores `fund`.
+  - No app change: `getMetricsEntry` already sends a fund with no typespecs to Financials, and the
+    route and the hook accept the 202 body as it is.
+- Checks: scanner `npm test` 880 pass, 0 fail, 1 skipped (the S/R Vol suite; CI does not set its
+  database variable either). `tsc -p tsconfig.json --noEmit` clean. On the unchanged code the new
+  tests failed with `company` for `('fund', null)`, Retry-After `2` instead of `600`, and the
+  listing read as typespecs `[]`, kind `company`.
+- Not verified:
+  - The number of production rows: SSH to the VM failed at the proxmox hop (publickey).
+  - No browser run: the change is scanner-side, and the app's Preparing state is unchanged.
+- For the user to decide (not changed here):
+  - `upsertSymbolDirectory` stores `string_to_array(..., ',')`, which is `{}` when there are no
+    tokens, and the directory parser reads a missing `typespecs` field as `[]`. Every directory
+    run is a full snapshot with a prune. So NULL survives only on a row no identity pass has
+    rewritten since migration 041, and a new listing that TradingView sends without typespecs is
+    stored as `fund` `{}`, which still resolves to `company`. If that lag is real, the fix belongs
+    in the directory writer (NULL for a missing field) or in the rule for `fund` `{}`. Query:
+    `select instrument_typespecs is null as untyped, count(*) from public.symbol_directory where
+    instrument_type = 'fund' and coalesce(instrument_typespecs, '{}') = '{}' group by 1`.
+  - A row parked as `none` that already has a fresh TradingView document opens as a fund once
+    typed (the endpoint reads the directory) but keeps `none` stored until that document is a day
+    old. Only the triggers read the stored kind.

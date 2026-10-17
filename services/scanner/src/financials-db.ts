@@ -67,17 +67,22 @@ export const hashFinancialsDocument = (json: string): string =>
   createHash('sha256').update(json).digest('hex');
 
 export type FinancialsStoredViewKind = 'company' | 'fund' | 'none';
+/** A listing's view kind. `untyped` is never stored: the worker parks such a row as `none`. */
+export type FinancialsListingViewKind = FinancialsStoredViewKind | 'untyped';
 
 /**
  * Which view a directory listing opens: `fund` for ETFs and mutual funds (TradingView's own rule,
  * `isFundListing`), `company` for stocks, depositary receipts and other funds (closed-end funds
- * report statements), `none` for anything else.
+ * report statements), `none` for anything else. A fund whose typespecs no directory pass has
+ * written (NULL, unlike the written empty array) is `untyped`: an ETF cannot be told from a
+ * closed-end fund until they arrive.
  */
 export const resolveFinancialsViewKind = (
   instrumentType: string,
-  typespecs: readonly string[],
-): FinancialsStoredViewKind => {
-  if (isFundListing(instrumentType, typespecs)) return 'fund';
+  typespecs: readonly string[] | null,
+): FinancialsListingViewKind => {
+  if (typespecs === null && instrumentType === 'fund') return 'untyped';
+  if (isFundListing(instrumentType, typespecs ?? [])) return 'fund';
   if (instrumentType === 'stock' || instrumentType === 'dr' || instrumentType === 'fund') {
     return 'company';
   }
@@ -996,7 +1001,8 @@ export const deleteOldFinancialsRuns = async (
 /**
  * Row `s` is a listing a refresh can serve. A symbol that left the directory, or turned into an
  * instrument with no financials view, is skipped by the worker's pass, so its documents never
- * become fresh: a trigger that raised it would raise it again every cycle.
+ * become fresh: a trigger that raised it would raise it again every cycle. An untyped fund is
+ * stored as `none` for the same reason, so only a view raises it again.
  */
 export const REFRESHABLE_LISTING = `s.view_kind <> 'none'
   and exists (select 1 from public.symbol_directory as directory where directory.symbol = s.symbol)`;
@@ -1214,8 +1220,9 @@ export interface FinancialsListing {
   symbol: string;
   exchange: string;
   instrumentType: string;
-  typespecs: string[];
-  viewKind: FinancialsStoredViewKind;
+  /** `null` until a directory pass writes the row's typespecs. */
+  typespecs: string[] | null;
+  viewKind: FinancialsListingViewKind;
 }
 
 /** The directory row behind a symbol, or `null` when the symbol is not listed. */
@@ -1224,14 +1231,15 @@ export const selectFinancialsListing = async (
   symbol: string,
 ): Promise<FinancialsListing | null> => {
   const result = await db.query(
-    `select symbol, exchange, instrument_type, coalesce(instrument_typespecs, '{}') as typespecs
+    `select symbol, exchange, instrument_type, instrument_typespecs as typespecs
        from public.symbol_directory where symbol = $1`,
     [symbol],
   );
   const row = result.rows[0] as Record<string, unknown> | undefined;
   if (!row) return null;
   const instrumentType = String(row.instrument_type);
-  const typespecs = (row.typespecs as string[]).filter((spec) => spec !== '');
+  const typespecs =
+    row.typespecs === null ? null : (row.typespecs as string[]).filter((spec) => spec !== '');
   return {
     symbol: String(row.symbol),
     exchange: String(row.exchange),
