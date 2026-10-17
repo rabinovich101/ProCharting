@@ -23,6 +23,7 @@ not a claim that every ProCharting feature is covered.
 | [Details performance tiles](watchlists.md#details-performance-tiles) | Chart right panel details, `/?symbol=STOCK:...`, Price / Total switch | `symbol-performance.spec.ts`, `test:widgetbar-performance-format`, `test:asset-details` |
 | [Chart VWAP indicator](chart.md#vwap) | Indicators picker → VWAP, legend `Settings for VWAP`, `/?symbol=STOCK:...` for event anchors | `chart-vwap-settings.spec.ts`, `test:vwap`, `test:stock-events`, `test:snr` |
 | [Chart Auto Trend Lines](chart.md#auto-trend-lines) | Indicators picker → Auto Trend Lines, legend `Settings for Auto Trend Lines`, `/?symbol=STOCK:COST` on 1W | `auto-trend-lines.spec.ts`, `test:indicators` |
+| [Chart Moving Average Distance](chart.md#moving-average-distance) | Indicators picker → Moving Average Distance, legend `Settings for Moving Average Distance`, Timeframe and Chart type menus | `ma-distance.spec.ts`, `test:indicators` |
 | [Chart S/R Vol and SNR](chart.md#sr-vol-and-snr) | Indicators picker → S/R Vol or SNR, `/?symbol=STOCK:IBM` (history from 1970) | `services/market-data` `npm test`, `test:health`, `test:snr`, `test:stock-route` |
 | [Financials view](financials.md) | Chart right panel details → Metrics → Financials (stocks: Overview, Statements, Statistics, Dividends, Earnings, Segments) or Profile (funds), Back to chart | `financials.spec.ts`, `financials-statistics.spec.ts`, `financials-overview.spec.ts`, `financials-earnings.spec.ts`, `financials-dividends.spec.ts`, `financials-segments.spec.ts`, `test:financials-view`, `test:financials-route`, `test:asset-details`; the scanner's quote, symbol description and Yahoo sources in `services/scanner` `npm test` |
 | [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets, Strategies control | `scanner.spec.ts`, `scanner-proscript-signals.spec.ts` |
@@ -38,7 +39,7 @@ not a claim that every ProCharting feature is covered.
 | [Chart drawings: parallel channel, regression trend, info line](drawings.md) | Chart left rail, line-tools menu | `drawing-tv-parity.spec.ts`, `test:drawing-tv-parity` |
 | [GitHub Actions runner cleanup, restart policy and placement](github-actions.md) | Actions job logs, Runners settings, Actions variables, **CI runner** workflow, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, `scripts/tests/ci-runner-budget.test.mjs`, live job logs and disk measurements, `systemctl show` restart settings, container `oom_score_adj`, the stale-chip and app-image steps' `memory-report.sh` summaries |
 
-Native mobile, the other chart drawings, indicators other than VWAP, S/R Vol, SNR and Auto Trend Lines, alerts, replay, custom strategies,
+Native mobile, the other chart drawings, indicators other than VWAP, S/R Vol, SNR, Auto Trend Lines and Moving Average Distance, alerts, replay, custom strategies,
 backtest runs and results (beyond the universe picker), admin, and other MCP/service operations have additional tests elsewhere in the repo.
 Add a feature file when a task needs their reusable user-flow verification.
 

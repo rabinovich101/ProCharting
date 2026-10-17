@@ -5522,3 +5522,53 @@ built until the decisions below are answered.
   colours in code; whether `figi` and `homepage` come back in a filtered session; whether a free
   signed-in account sees more than 10 holdings; production counts of `view_kind 'fund'` rows (no
   SQL ran this session); how often TradingView adds classification codes.
+
+# Chart indicator: Moving Average Distance (2026-10-17)
+
+## Ask
+
+A new indicator in its own pane below the chart: per bar, on any timeframe and chart type, the
+percent distance between the close and a moving average. Settings change the MA length and type
+(the ask named SMA, MA and EMA). Check first that it does not exist.
+
+## Checklist
+
+- [x] Existence check: no built-in, ProScript sample, scanner field or mobile code plots
+  `(close - MA) / MA * 100`. Nearest: PPO (two MAs; equal only with Fast length 1), DPO (absolute,
+  displaced SMA), ROC (no MA), Envelope (price overlay).
+- [x] `ma-distance` formula and definition (`Moving Average Distance`, `MA Distance %`,
+  Momentum, oscillator pane), defaults Length 20 / Source close / MA type SMA.
+- [x] MA type on the existing `smoothingType` key (RMA, SMA, EMA, WMA); its select label now goes
+  through `getIndicatorSettingLabel` (`MA type` here, `Smoothing` for ATR). `IndicatorMaType`
+  left at EMA/SMA: widening it would change RSI, MACD, MACD Divergence, PPO and Envelope.
+- [x] Legend suffix `20 close SMA`; a zero average plots a gap, not 0.
+- [x] Unit tests in `tests/indicators.test.mts`: four MA types against naive references, custom
+  length, hl2 source, warm-up, golden series, zero average, legend suffix, labels.
+- [x] `tests/e2e/ma-distance.spec.ts`: picker, pane below the price row, dialog inputs and
+  options, length and type edits, exact values on 1h / 1D / 1W, Heikin Ashi / Line / Bars / Renko.
+- [x] Live check on real BTCUSDT 1D and 1W with screenshots (throwaway spec, deleted).
+- [x] Docs: `docs/architecture/indicators.md`, `chart-controls.md`, `ARCHITECTURE.md` index cell,
+  `design/DESIGN.md` catalog note, verify-procharting `features/chart.md` and README row.
+- [ ] Commit, push, PR, CI, merge.
+
+## Review
+
+- Changed code: `packages/scanner-core/src/indicators.ts` (formula literal),
+  `app/procharts/lib/indicators.ts` (compute case, definition, legend suffix, labels),
+  `indicator-settings-fields.tsx` (one label). No scanner, ProScript, mobile or painter change.
+- Checks:
+  - `test:indicators` 118,691 checks pass (94 technical + 26 fundamental definitions).
+  - App `npm test` exit 0; `services/scanner` 749 pass / 0 fail / 18 skipped.
+  - `pnpm run typecheck` (packages + app) clean. ESLint on the changed files: 10 errors, all in
+    untouched `scanner-core` lines (`emptySeries`, pivot helpers).
+  - `ma-distance.spec.ts` 3/3 with `--repeat-each 3`; `session-volume-profile.spec.ts` 3/3.
+    `macd-divergence.spec.ts` failed 2 of 3 on its known 503 console error.
+  - Live BTCUSDT 1D: legend `-2.34`, and the same value computed from the 300 klines the app
+    received (close 81,510.65, SMA 20 83,466.61). 1W legend `13.92` against the price pane's
+    `SMA 20 close 71.55K`.
+- Behavior to know:
+  - On Heikin Ashi the distance uses real closes; on Renko, Kagi and the other non-time styles the
+    pane stays on time bars, like every oscillator.
+  - Values print with 2 decimals and no `%` suffix, like ROC and PPO.
+- Not verified: no reference image was given, so the Selenium comparison step had nothing to
+  compare against; the pane was compared with the existing ROC/PPO panes and the SMA overlay.

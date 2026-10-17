@@ -2009,6 +2009,92 @@ const automaticTrendLineOptions = {
   // refEMA comparisons above assert exactly.
 }
 
+// ---------- Moving Average Distance ----------
+
+{
+  const refDistance = (values: number[], average: S): S =>
+    values.map((value, i) => {
+      const averageValue = average[i];
+      if (averageValue === null || averageValue === 0) return null;
+      return ((value - averageValue) / averageValue) * 100;
+    });
+
+  const definition = getIndicatorDefinition('ma-distance');
+  assert(definition.id === 'ma-distance', 'ma-distance is registered');
+  assert(definition.pane === 'oscillator', 'ma-distance plots in its own pane below the chart');
+  assert(
+    definition.defaults.period === 20 &&
+      definition.defaults.source === 'close' &&
+      definition.defaults.smoothingType === 'SMA',
+    'ma-distance defaults to a 20-bar SMA of the close',
+  );
+
+  const computed = computeById('ma-distance');
+  assert(computed.lines.length === 1, 'ma-distance plots one line');
+  assert(
+    computed.lines[0].label === 'MA Distance %',
+    `ma-distance line labelled MA Distance %, got ${computed.lines[0].label}`,
+  );
+  assertSeriesEqual(
+    computed.lines[0].values,
+    refDistance(closes, refSMA(closes, 20)),
+    'ma-distance default (close vs SMA 20)',
+  );
+  assert(
+    computed.lines[0].values.findIndex((value) => value !== null) === 19,
+    'ma-distance starts on the first bar with a full 20-bar average',
+  );
+  assert(computed.guideLines?.some((guide) => guide.value === 0) === true, 'ma-distance draws a zero line');
+
+  const references = { SMA: refSMA, EMA: refEMA, WMA: refWMA, RMA: refRMA };
+  for (const [maType, reference] of Object.entries(references)) {
+    const custom = computeById('ma-distance', { period: 50, smoothingType: maType });
+    assertSeriesEqual(
+      custom.lines[0].values,
+      refDistance(closes, reference(closes, 50)),
+      `ma-distance close vs ${maType} 50`,
+    );
+  }
+
+  const hl2 = candles.map((candle) => (candle.high + candle.low) / 2);
+  assertSeriesEqual(
+    computeById('ma-distance', { source: 'hl2', period: 9, smoothingType: 'EMA' }).lines[0].values,
+    refDistance(hl2, refEMA(hl2, 9)),
+    'ma-distance honours the source for both price and average',
+  );
+
+  // SMA(3) of these closes is 11, 11, 12, 32/3: 13 sits 2/11 above, 9 sits 5/32 below.
+  const makeCloses = (values: number[]): Candle[] =>
+    values.map((value, i) => ({ time: i * 86_400_000, open: value, high: value, low: value, close: value, volume: 1 }));
+  const golden = computeIndicatorSeries(
+    { id: 'ma-distance-golden', definitionId: 'ma-distance', visible: true, settings: { period: 3 } },
+    makeCloses([10, 10, 13, 10, 13, 9]),
+  );
+  assertSeriesEqual(
+    golden.lines[0].values,
+    [null, null, 200 / 11, -100 / 11, 25 / 3, -15.625],
+    'golden ma-distance',
+  );
+
+  const zeroAverage = computeIndicatorSeries(
+    { id: 'ma-distance-zero', definitionId: 'ma-distance', visible: true, settings: { period: 3 } },
+    makeCloses([0, 0, 0, 3]),
+  );
+  assertSeriesEqual(zeroAverage.lines[0].values, [null, null, null, 200], 'ma-distance leaves a gap on a zero average');
+
+  assert(
+    getIndicatorLegendSuffix(definition, {}) === '20 close SMA',
+    `ma-distance legend shows length, source and MA type, got ${getIndicatorLegendSuffix(definition, {})}`,
+  );
+  assert(
+    getIndicatorLegendSuffix(definition, { period: 50, smoothingType: 'EMA' }) === '50 close EMA',
+    'ma-distance legend follows edited settings',
+  );
+  assert(getIndicatorSettingLabel('ma-distance', 'smoothingType') === 'MA type', 'ma-distance labels its average MA type');
+  assert(getIndicatorSettingLabel('ma-distance', 'period') === 'Length', 'ma-distance labels its period Length');
+  assert(getIndicatorSettingLabel('atr', 'smoothingType') === 'Smoothing', 'atr keeps its Smoothing label');
+}
+
 // ---------- volume-scored support & resistance ----------
 
 console.log('Volume-scored support & resistance');
