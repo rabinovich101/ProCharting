@@ -5680,7 +5680,7 @@ double tap to reset the chart.
 Request (follow-up to the phone titles fix, #640): on `/scanner` the results header scrolls away
 with the page, on phones and on desktop, so a reader deep in the list cannot tell Price from Mkt
 cap. Keep the titles under the sticky topbar while the rows scroll, in step with the rows
-sideways, with the frozen Symbol column. Stacked on #640 (same table cells, not merged yet).
+sideways, with the frozen Symbol column. Built on #640's table cells; #640 merged first.
 
 ## Checklist
 
@@ -5698,7 +5698,7 @@ sideways, with the frozen Symbol column. Stacked on #640 (same table cells, not 
   phone test (390px); `readFrozenSymbolColumn` reads the body viewport explicitly.
 - [x] WebKit (iPhone 13, Desktop Safari) from throwaway copies of the spec, deleted afterwards.
 - [x] Docs: `scanner-fields.md`, the ARCHITECTURE.md index row, the verify-procharting scanner map.
-- [ ] Commit, push, PR (stacked on #640), merge (the user's), clean.
+- [ ] Commit, push, PR against main, merge (the user's), clean.
 
 ## Review
 
