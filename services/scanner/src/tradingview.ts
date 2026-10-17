@@ -511,6 +511,8 @@ export interface FinancialsHistoryFetchOptions {
   signal?: AbortSignal;
   /** Injected in tests. */
   fetch?: typeof fetch;
+  /** `FINANCIALS_HISTORY_COLUMNS` by default; a fund's scan asks `FUND_SCAN_COLUMNS`. */
+  columns?: readonly string[];
 }
 
 /** TradingView refused or failed a financials request with an HTTP error. */
@@ -527,7 +529,7 @@ export class TradingViewRequestError extends Error {
   }
 }
 
-const readFinancialsHistoryRows = (payload: unknown): Map<string, unknown[]> => {
+const readFinancialsHistoryRows = (payload: unknown, columnCount: number): Map<string, unknown[]> => {
   if (!isRecord(payload) || !Array.isArray(payload.data)) {
     throw new Error('The financials history provider returned an unexpected payload.');
   }
@@ -535,7 +537,7 @@ const readFinancialsHistoryRows = (payload: unknown): Map<string, unknown[]> => 
   for (const entry of payload.data) {
     if (!isRecord(entry) || typeof entry.s !== 'string' || !Array.isArray(entry.d)) continue;
     // A row of another length would put every value under the wrong column.
-    if (entry.d.length !== FINANCIALS_HISTORY_COLUMNS.length) continue;
+    if (entry.d.length !== columnCount) continue;
     rows.set(entry.s, entry.d);
   }
   return rows;
@@ -543,7 +545,7 @@ const readFinancialsHistoryRows = (payload: unknown): Map<string, unknown[]> => 
 
 /**
  * One POST for up to 50 `EXCHANGE:SYMBOL` tickers. Rows come back keyed by the ticker TradingView
- * returns, values in `FINANCIALS_HISTORY_COLUMNS` order. A ticker the scanner does not know is left
+ * returns, values in the order of the columns asked (`FINANCIALS_HISTORY_COLUMNS` by default). A ticker the scanner does not know is left
  * out of its answer, so it is absent here too: that means "no data", not a failure, and an answer
  * with no rows at all is valid.
  *
@@ -562,6 +564,7 @@ export const fetchFinancialsHistory = async (
   // The scanner reads an empty ticker list as "every symbol", which is how fetchFundamentals pulls
   // the whole market. Here it would be a 13,000-row download nobody asked for.
   if (tickers.length === 0) return new Map();
+  const columns = options.columns ?? FINANCIALS_HISTORY_COLUMNS;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs);
@@ -574,7 +577,7 @@ export const fetchFinancialsHistory = async (
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         symbols: { tickers, query: { types: [] } },
-        columns: FINANCIALS_HISTORY_COLUMNS,
+        columns,
       }),
       signal,
     });
@@ -585,7 +588,7 @@ export const fetchFinancialsHistory = async (
         response.headers.get('retry-after'),
       );
     }
-    return readFinancialsHistoryRows(await response.json());
+    return readFinancialsHistoryRows(await response.json(), columns.length);
   } finally {
     clearTimeout(timeout);
   }

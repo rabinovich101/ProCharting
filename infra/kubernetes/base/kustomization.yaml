@@ -71,6 +71,8 @@ configMapGenerator:
       # read the state from financials_source_status.
       - SCANNER_FINANCIALS_QUOTE_ENABLED=1
       - SCANNER_FINANCIALS_YAHOO_ENABLED=1
+      # A fund's websocket sources (profile, holdings, AUM and flows); `0` switches them off.
+      - SCANNER_FINANCIALS_FUND_ENABLED=1
       - SCANNER_LEADER_HEARTBEAT_INTERVAL_MS=5000
       - SCANNER_LEADER_HEARTBEAT_TIMEOUT_MS=3000
       # Keep active provider calls inside the graceful-shutdown deadline so

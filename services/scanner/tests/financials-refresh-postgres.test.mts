@@ -7,6 +7,7 @@ import pg from 'pg';
 
 import {
   FINANCIALS_SCHEMA_VERSION,
+  TRADINGVIEW_FUND_CONTENT_REVISION,
   TRADINGVIEW_QUOTE_CONTENT_REVISION,
   type QuoteGroupStatus,
   type TradingViewQuoteDocument,
@@ -15,6 +16,9 @@ import {
 import { normalizeTradingViewQuote } from '../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
 import { normalizeYahooDividends } from '../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
 import { FINANCIALS_HISTORY_COLUMNS } from '../../../packages/scanner-core/src/financials/tradingview-fields.ts';
+import { FUND_SCAN_COLUMNS } from '../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
+import { normalizeTradingViewFund } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
+import { normalizeTradingViewFundScan } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund-scan.ts';
 import {
   claimFinancialsRefresh,
   enqueueEarningsRefresh,
@@ -34,6 +38,7 @@ import {
 } from '../src/financials-refresh.ts';
 import {
   buildSourceRefreshState,
+  isFundDue,
   isQuoteDue,
   QuoteUnavailableError,
   YahooUnavailableError,
@@ -47,6 +52,7 @@ import {
   type YahooPauseReason,
 } from '../src/financials-sources.ts';
 import {
+  enqueueFinancialsFundViewedRefresh,
   enqueueFinancialsQuoteViewedRefresh,
   readSourceRefreshStates,
   selectFinancialsSourceStatus,
@@ -166,16 +172,37 @@ const tradingViewRows = Object.fromEntries(
   ).filter(([ticker]) => !PHASE_3_TICKERS.has(ticker)),
 );
 
+/** The funds' scan rows captured 2026-10-17 (`FUND_SCAN_COLUMNS`). */
+const fundScanRows = (
+  JSON.parse(readFixtureText('tradingview-fund-scan.json')) as {
+    rows: Record<string, Record<string, unknown>>;
+  }
+).rows;
+
 /**
- * TradingView's scanner: the fixture rows, in `FINANCIALS_HISTORY_COLUMNS` order. `failure` fails
- * the whole request; a `malformed` ticker comes back as a row too short to read.
+ * TradingView's scanner: the fixture rows, in `FINANCIALS_HISTORY_COLUMNS` order, or a fund's in
+ * `FUND_SCAN_COLUMNS` order when the request asks for those (`fundRequests`). `failure` fails the
+ * whole request; a `malformed` ticker comes back as a row too short to read.
  */
 const createTradingViewStub = () => {
   const requests: string[][] = [];
+  const fundRequests: string[][] = [];
   const omitted = new Set<string>();
   const malformed = new Set<string>();
   const state: { failure: Error | null } = { failure: null };
-  const fetchHistory = async (tickers: string[]): Promise<Map<string, unknown[]>> => {
+  const fetchHistory = async (
+    tickers: string[],
+    options?: { columns?: readonly string[] },
+  ): Promise<Map<string, unknown[]>> => {
+    if (options?.columns === FUND_SCAN_COLUMNS) {
+      fundRequests.push(tickers);
+      if (state.failure !== null) throw state.failure;
+      return new Map(
+        tickers
+          .filter((ticker) => fundScanRows[ticker] !== undefined && !omitted.has(ticker))
+          .map((ticker) => [ticker, FUND_SCAN_COLUMNS.map((column) => fundScanRows[ticker][column])]),
+      );
+    }
     requests.push(tickers);
     if (state.failure !== null) throw state.failure;
     return new Map(
@@ -189,7 +216,8 @@ const createTradingViewStub = () => {
         ]),
     );
   };
-  return { requests, omitted, malformed, state, fetchHistory };
+  const fetchFundScan = (tickers: string[]) => fetchHistory(tickers, { columns: FUND_SCAN_COLUMNS });
+  return { requests, fundRequests, omitted, malformed, state, fetchHistory, fetchFundScan };
 };
 
 /** Type, typespecs and market cap from TradingView's scanner on 2026-10-09. */
@@ -740,6 +768,7 @@ await test(
         '041_symbol_directory_fund_details.sql',
         '044_company_financials.sql',
         '045_financials_quote_sources.sql',
+        '046_financials_fund_sources.sql',
       ]) {
         await db.query(await readMigration(migration));
       }
@@ -831,6 +860,7 @@ await test(
             db,
             sec: secClient,
             fetchHistory: tradingView.fetchHistory,
+            fetchFundScan: tradingView.fetchFundScan,
             signal: new AbortController().signal,
             now: clock,
             beat: async () => {},
@@ -906,26 +936,22 @@ await test(
           completed: 7,
           failed: 0,
           postponed: 0,
-          tradingviewRequests: 1,
+          // The companies' request and the funds', each with its own columns.
+          tradingviewRequests: 2,
           tradingviewPause: null,
           firstError: null,
           quoteSessions: 0,
           quoteSymbols: 0,
           yahooRequests: 0,
+          fundSessions: 0,
+          fundSymbols: 0,
           sourceFailures: 0,
           firstSourceError: null,
         });
         assert.deepEqual(tradingView.requests, [
-          [
-            'NASDAQ:AAPL',
-            'NYSE:BRK.B',
-            'NYSE:BRK.A',
-            'NYSE:TSM',
-            'AMEX:SPY',
-            'NASDAQ:AAOI',
-            'NYSE:JPM',
-          ],
+          ['NASDAQ:AAPL', 'NYSE:BRK.B', 'NYSE:BRK.A', 'NYSE:TSM', 'NASDAQ:AAOI', 'NYSE:JPM'],
         ]);
+        assert.deepEqual(tradingView.fundRequests, [['AMEX:SPY']]);
         // One submissions request per filer and companyfacts only for a new filing. BRK.A and
         // BRK.B share one; SPY is a fund and asks SEC nothing; JPM's CIK has no fixture (a 404).
         assert.deepEqual(sec.requests, [
@@ -994,7 +1020,8 @@ await test(
             ['tradingview', 'BRK.A', 'empty', null],
             ['tradingview', 'BRK.B', 'ready', '2026-06-30'],
             ['tradingview', 'JPM', 'empty', null],
-            ['tradingview', 'SPY', 'empty', null],
+            // A fund's scan document: ready with every figure TradingView sent.
+            ['tradingview', 'SPY', 'ready', null],
             ['tradingview', 'TSM', 'ready', '2026-06-30'],
           ],
         );
@@ -1100,7 +1127,8 @@ await test(
         assert.deepEqual(tsmc.prices, { symbol: 'TSM', closes: [], latest: null });
         assert.equal(tsmc.tradingview.ticker, 'NYSE:TSM');
 
-        // An ETF opens the fund view even though neither source has statements for it.
+        // An ETF opens the fund view on its scan document; no worker has written a fund status
+        // row, so the fund and series sections read `unavailable`.
         const { response: spyResponse, body: spy } = await getFinancials('SPY');
         assert.equal(spyResponse.status, 200);
         assert.deepEqual(spy, {
@@ -1113,10 +1141,12 @@ await test(
           statementSource: null,
           sections: {
             statements: 'unavailable',
-            tradingview: 'unavailable',
+            tradingview: 'ready',
             prices: 'unavailable',
             quote: 'unavailable',
             yahooDividends: 'unavailable',
+            fund: 'unavailable',
+            fundSeries: 'unavailable',
           },
           refreshing: false,
           statements: null,
@@ -1124,7 +1154,14 @@ await test(
           prices: null,
           quote: null,
           yahooDividends: null,
+          fundScan: normalizeTradingViewFundScan(
+            'AMEX:SPY',
+            FUND_SCAN_COLUMNS.map((column) => fundScanRows['AMEX:SPY'][column]),
+          ),
+          fund: null,
+          fundSeries: null,
         });
+        assert.equal(spy.fundScan.keyStats.expenseRatio, 0.0945);
 
         const { response: jpmResponse, body: jpm } = await getFinancials('JPM');
         assert.equal(jpmResponse.status, 200);
@@ -1169,7 +1206,7 @@ await test(
                   requested_at, priority)
                values ('NEWF', 'AMEX', 'company', '0009999999', now(), now(), now(), 0)`,
             );
-            const tradingViewBefore = tradingView.requests.length;
+            const tradingViewBefore = tradingView.requests.length + tradingView.fundRequests.length;
             const secBefore = sec.requests.length;
             const { claims, summary } = await runPass();
             assert.deepEqual(
@@ -1177,7 +1214,11 @@ await test(
               ['NEWF'],
             );
             assert.equal(summary.completed, 1);
-            assert.equal(tradingView.requests.length, tradingViewBefore, 'no scan request');
+            assert.equal(
+              tradingView.requests.length + tradingView.fundRequests.length,
+              tradingViewBefore,
+              'no scan request',
+            );
             assert.equal(sec.requests.length, secBefore, 'no SEC request');
             const parked = await symbolRow('NEWF');
             assert.equal(parked.view_kind, 'none');
@@ -1213,14 +1254,16 @@ await test(
               (await runPass()).claims.map((claim) => claim.symbol),
               ['NEWF'],
             );
-            assert.deepEqual(tradingView.requests.at(-1), ['AMEX:NEWF']);
+            assert.deepEqual(tradingView.fundRequests.at(-1), ['AMEX:NEWF']);
             assert.equal(sec.requests.length, secBefore, 'a fund asks SEC nothing');
             const fund = await symbolRow('NEWF');
             assert.equal(fund.view_kind, 'fund');
             assert.equal(fund.requested_at, null);
+            // TradingView's scan leaves NEWF out: a scan document with every figure null.
             const opened = await getFinancials('NEWF');
             assert.equal(opened.response.status, 200);
             assert.equal(opened.body.viewKind, 'fund');
+            assert.equal(opened.body.fundScan.keyStats.aum, null);
           } finally {
             await db.query("delete from public.financials_symbols where symbol = 'NEWF'");
             await db.query("delete from public.financials_documents where entity_key = 'NEWF'");
@@ -1852,7 +1895,7 @@ await test(
           { batchSize: 10, idlePollMs: 50, prewarmCount: 1, tradingviewTimeoutMs: 5_000 },
           {
             sec: sec.createClient(CONTACT_USER_AGENT),
-            fetchHistory: (tickers) => tradingView.fetchHistory(tickers),
+            fetchHistory: (tickers, options) => tradingView.fetchHistory(tickers, options),
             now: () => NOON_MS + (Date.now() - startedAt),
             wait: (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 20))),
           },
@@ -2003,6 +2046,8 @@ await test(
             quoteSessions: 1,
             quoteSymbols: 3,
             yahooRequests: 0,
+            fundSessions: 0,
+            fundSymbols: 0,
             sourceFailures: 0,
             firstSourceError: null,
           });
@@ -2731,9 +2776,9 @@ await test(
                 now: time.now,
                 warn: () => {},
               }),
-              fetchHistory: (tickers) => {
+              fetchHistory: (tickers, options) => {
                 scans.push({ atMs: time.now(), tickers: [...tickers] });
-                return tradingView.fetchHistory(tickers);
+                return tradingView.fetchHistory(tickers, options);
               },
               now: time.now,
               wait: time.wait,
@@ -2976,6 +3021,157 @@ await test(
           assert.ok(
             expected.length >= 10 && expected.length < symbols.length / 2,
             `${expected.length}`,
+          );
+          await db.query(
+            'delete from public.financials_documents where entity_key = any($1::text[])',
+            [symbols],
+          );
+          await db.query('delete from public.financials_symbols where symbol = any($1::text[])', [
+            symbols,
+          ]);
+          await db.query('delete from public.symbol_directory where symbol = any($1::text[])', [
+            symbols,
+          ]);
+          await clearRequests();
+        },
+      );
+
+      await t.test(
+        'T-R17b: the viewed fund trigger raises exactly the funds isFundDue names',
+        async () => {
+          await resetSources();
+          const fundStates = [
+            'none',
+            'ready',
+            'ready-stale',
+            'empty',
+            'empty-stale',
+            'ready-other-schema',
+            'ready-old-revision',
+          ] as const;
+          const failureStates = ['none', 'backing-off', 'expired'] as const;
+          const symbols: string[] = [];
+          let index = 0;
+          for (const fundState of fundStates) {
+            for (const failureState of failureStates) {
+              for (const viewKind of ['company', 'fund'] as const) {
+                index += 1;
+                const symbol = `F${String(index).padStart(3, '0')}`;
+                symbols.push(symbol);
+                await db.query(
+                  `insert into public.symbol_directory
+                     (symbol, name, exchange, instrument_type, instrument_typespecs, source_version)
+                   values ($1, $1, 'AMEX', $2, $3, 'test')`,
+                  [
+                    symbol,
+                    viewKind === 'fund' ? 'fund' : 'stock',
+                    viewKind === 'fund' ? ['etf'] : ['common'],
+                  ],
+                );
+                await db.query(
+                  `insert into public.financials_symbols (symbol, exchange, view_kind, last_viewed_at)
+                   values ($1, 'AMEX', $2, now())`,
+                  [symbol, viewKind],
+                );
+                if (fundState !== 'none') {
+                  const empty = fundState.startsWith('empty');
+                  const document = empty
+                    ? null
+                    : {
+                        ...normalizeTradingViewFund(`AMEX:${symbol}`, {
+                          legal_structure: 'open-ended-fund',
+                          issuer: 'Example Advisors',
+                        }).document,
+                        contentRevision:
+                          fundState === 'ready-old-revision'
+                            ? TRADINGVIEW_FUND_CONTENT_REVISION - 1
+                            : TRADINGVIEW_FUND_CONTENT_REVISION,
+                      };
+                  await db.query(
+                    `insert into public.financials_documents
+                       (entity_kind, entity_key, source, schema_version, status, content_hash,
+                        document, checked_at)
+                     values ('symbol', $1, 'tradingview-fund', $2, $3, $4, $5::jsonb,
+                             now() - make_interval(secs => $6::double precision))`,
+                    [
+                      symbol,
+                      fundState === 'ready-other-schema'
+                        ? FINANCIALS_SCHEMA_VERSION - 1
+                        : FINANCIALS_SCHEMA_VERSION,
+                      empty ? 'empty' : 'ready',
+                      empty ? null : 'c'.repeat(64),
+                      document === null ? null : JSON.stringify(document),
+                      fundState.endsWith('stale') ? 25 * 3_600 : 60,
+                    ],
+                  );
+                }
+                if (failureState !== 'none') {
+                  await db.query(
+                    `insert into public.financials_source_failures
+                       (symbol, source, attempts, next_attempt_at, last_error)
+                     values ($1, 'tradingview-fund', 1,
+                             now() + case when $2 then interval '20 minutes' else interval '-1 minute' end,
+                             'fund: x')`,
+                    [symbol, failureState === 'backing-off'],
+                  );
+                }
+              }
+            }
+          }
+          const states = await readSourceRefreshStates(db, symbols, {
+            quote: FINANCIALS_DOCUMENT_STALE_MS,
+            yahoo: FINANCIALS_DOCUMENT_STALE_MS,
+          });
+          const expected: string[] = [];
+          for (const symbol of symbols) {
+            const listing = await selectFinancialsListing(db, symbol);
+            const stored = states.get(symbol);
+            assert.ok(stored, symbol);
+            const due = isFundDue(buildSourceRefreshState(listing, stored), {
+              open: true,
+              contentRevision: TRADINGVIEW_FUND_CONTENT_REVISION,
+            });
+            if (due) expected.push(symbol);
+          }
+          await db.query(
+            `update public.financials_symbols set requested_at = now(), priority = 0
+              where not (symbol = any($1::text[]))`,
+            [symbols],
+          );
+          const trigger = (fundGateOpen: boolean, seriesGateOpen: boolean) =>
+            enqueueFinancialsFundViewedRefresh(db, {
+              viewedWithinMs: 7 * 24 * HOUR_MS,
+              staleAfterMs: FINANCIALS_DOCUMENT_STALE_MS,
+              fundGateOpen,
+              seriesGateOpen,
+            });
+          assert.equal(await trigger(false, false), 0, 'both gates shut: nothing');
+          const raised = await trigger(true, false);
+          const requested = await db.query<{ symbol: string }>(
+            `select symbol from public.financials_symbols
+              where symbol = any($1::text[]) and requested_at is not null and priority = 2
+              order by symbol`,
+            [symbols],
+          );
+          assert.deepEqual(
+            requested.rows.map((row) => row.symbol),
+            expected,
+          );
+          assert.equal(raised, expected.length);
+          // Every due row is a fund not backing off; the matrix holds both answers.
+          assert.ok(expected.length >= 8 && expected.length < symbols.length / 2, `${expected.length}`);
+
+          // The series gate alone: every fund without a series document is due.
+          await db.query(
+            'update public.financials_symbols set requested_at = null where symbol = any($1::text[])',
+            [symbols],
+          );
+          const fundCount = symbols.length / 2;
+          assert.equal(await trigger(false, true), fundCount);
+
+          await db.query(
+            'delete from public.financials_source_failures where symbol = any($1::text[])',
+            [symbols],
           );
           await db.query(
             'delete from public.financials_documents where entity_key = any($1::text[])',

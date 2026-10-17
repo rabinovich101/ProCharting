@@ -6,6 +6,7 @@ import {
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import { toTradingViewTicker } from '../../../packages/scanner-core/src/financials/identity.ts';
 import { normalizeCompanyFacts } from '../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
+import { normalizeTradingViewFundScan } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund-scan.ts';
 import { normalizeTradingViewHistory } from '../../../packages/scanner-core/src/financials/normalize-tradingview-history.ts';
 
 import type { Db } from './db.ts';
@@ -13,6 +14,7 @@ import {
   completeFinancialsRefresh,
   confirmFinancialsFiler,
   confirmReadyFinancialsDocument,
+  confirmReadyFundScanDocument,
   postponeFinancialsRefresh,
   releaseFinancialsRefresh,
   selectCommonStockSymbols,
@@ -26,6 +28,7 @@ import {
   type FinancialsIdentity,
   type FinancialsListing,
 } from './financials-db.ts';
+import { refreshFundDocuments } from './financials-fund-sources.ts';
 import {
   readSourceStates,
   refreshQuoteDocuments,
@@ -60,9 +63,10 @@ import { TradingViewRequestError } from './tradingview.ts';
  *    stored document was built from.
  * 4. Every claim is completed, released as a failure, or handed back for later.
  *
- * TradingView's quote websocket (after the scan write, before SEC) and Yahoo's dividends (after
- * SEC) run beside the claim: their outcomes never complete, fail or postpone it
- * (`financials-sources.ts`).
+ * TradingView's quote websocket (after the scan write, before SEC), a fund's session of it (after
+ * the quote's) and Yahoo's dividends (after SEC) run beside the claim: their outcomes never
+ * complete, fail or postpone it (`financials-sources.ts`, `financials-fund-sources.ts`). A fund's
+ * scan asks the fund columns in a request of its own; it files no SEC statements.
  *
  * A source that cannot be asked for a reason that is not the symbol's (the worker is stopping,
  * SEC's circuit is open, SEC's ticker map cannot be read, a TradingView request failed as a whole,
@@ -107,6 +111,8 @@ export interface FinancialsRefreshContext {
   db: Db;
   sec: FinancialsSecClient;
   fetchHistory: FetchFinancialsHistory;
+  /** The same scan with `FUND_SCAN_COLUMNS`, for the batch's funds. */
+  fetchFundScan: FetchFinancialsHistory;
   /** Aborted when the worker stops: unfinished claims are handed back, not failed. */
   signal: AbortSignal;
   now: () => number;
@@ -135,6 +141,9 @@ export interface FinancialsBatchSummary {
   quoteSessions: number;
   quoteSymbols: number;
   yahooRequests: number;
+  /** Fund sockets opened and tickers asked in this pass. */
+  fundSessions: number;
+  fundSymbols: number;
   /** Per-symbol quote and Yahoo failures (outside the claim), and the first of them. */
   sourceFailures: number;
   firstSourceError: string | null;
@@ -340,6 +349,25 @@ const storeTradingViewDocument = async (
   });
 };
 
+/**
+ * Stores a fund's scan document. A ticker left out of the answer keeps a stored fund scan document;
+ * with none stored it is written with every figure `null`, never `empty`: a fund's `empty` row is
+ * one written before Phase 6, which the view reads as missing.
+ */
+const storeFundScanDocument = async (
+  db: Db,
+  work: ClaimWork,
+  row: unknown[] | undefined,
+): Promise<void> => {
+  if (row === undefined && (await confirmReadyFundScanDocument(db, work.claim.symbol))) return;
+  await writeFinancialsDocument(db, {
+    source: 'tradingview',
+    entityKey: work.claim.symbol,
+    document: normalizeTradingViewFundScan(work.ticker, row ?? null),
+    asOf: null,
+  });
+};
+
 /** A failed request's `Retry-After` when it sent one, capped; otherwise the fixed pause. */
 const readTradingViewPauseMs = (error: unknown, nowMs: number): number => {
   const retryAfterMs =
@@ -353,19 +381,20 @@ interface TradingViewRefresh {
 }
 
 /**
- * One TradingView request for every claim that needs one. A request that fails as a whole (an
- * HTTP error, a timeout, an unreadable answer) is TradingView's fault: every claim waits out the
- * pause uncounted. A row that cannot be normalized or stored fails its own symbol only.
+ * One request for a group of claims (the companies' or the funds'). A request that fails as a
+ * whole (an HTTP error, a timeout, an unreadable answer) is TradingView's fault: every claim of the
+ * group waits out the pause uncounted. A row that cannot be normalized or stored fails its own
+ * symbol only.
  */
-const refreshTradingView = async (
+const refreshTradingViewGroup = async (
   context: FinancialsRefreshContext,
-  works: readonly ClaimWork[],
-): Promise<TradingViewRefresh> => {
-  const pending = works.filter((work) => work.tradingview.kind === 'pending');
-  if (pending.length === 0) return { requests: 0, pause: null };
+  pending: readonly ClaimWork[],
+  fetchRows: FetchFinancialsHistory,
+  store: (work: ClaimWork, row: unknown[] | undefined) => Promise<void>,
+): Promise<TradingViewPause | null> => {
   let rows: Map<string, unknown[]>;
   try {
-    rows = await context.fetchHistory(
+    rows = await fetchRows(
       pending.map((work) => work.ticker),
       context.signal,
     );
@@ -379,7 +408,7 @@ const refreshTradingView = async (
     const outcome: PartOutcome =
       pause === null ? HANDED_BACK : { kind: 'postponed', delayMs: pause.delayMs };
     for (const work of pending) work.tradingview = outcome;
-    return { requests: 1, pause };
+    return pause;
   }
   for (const work of pending) {
     if (context.signal.aborted) {
@@ -387,9 +416,7 @@ const refreshTradingView = async (
       continue;
     }
     try {
-      const row = rows.get(work.ticker);
-      const document = row ? normalizeTradingViewHistory(work.ticker, row) : null;
-      await storeTradingViewDocument(context.db, work.claim.symbol, document);
+      await store(work, rows.get(work.ticker));
       work.tradingview = DONE;
     } catch (error) {
       work.tradingview = context.signal.aborted
@@ -398,11 +425,51 @@ const refreshTradingView = async (
     }
     await yieldToEventLoop();
   }
+  return null;
+};
+
+/**
+ * TradingView for every claim that needs it: one request for the companies (history columns) and
+ * one for the funds (fund columns). When either fails as a whole, its claims wait out the pause
+ * and the worker sends TradingView nothing until it ends; the other group is stored as usual.
+ */
+const refreshTradingView = async (
+  context: FinancialsRefreshContext,
+  works: readonly ClaimWork[],
+): Promise<TradingViewRefresh> => {
+  const pending = works.filter((work) => work.tradingview.kind === 'pending');
+  const funds = pending.filter((work) => work.listing?.viewKind === 'fund');
+  const companies = pending.filter((work) => work.listing?.viewKind !== 'fund');
+  let requests = 0;
+  let pause: TradingViewPause | null = null;
+  const keepLongest = (next: TradingViewPause | null): void => {
+    if (next !== null && (pause === null || next.delayMs > pause.delayMs)) pause = next;
+  };
+  if (companies.length > 0) {
+    requests += 1;
+    keepLongest(
+      await refreshTradingViewGroup(context, companies, context.fetchHistory, (work, row) =>
+        storeTradingViewDocument(
+          context.db,
+          work.claim.symbol,
+          row ? normalizeTradingViewHistory(work.ticker, row) : null,
+        ),
+      ),
+    );
+  }
+  if (funds.length > 0 && !context.signal.aborted) {
+    requests += 1;
+    keepLongest(
+      await refreshTradingViewGroup(context, funds, context.fetchFundScan, (work, row) =>
+        storeFundScanDocument(context.db, work, row),
+      ),
+    );
+  }
   await stampTradingViewChecked(
     context.db,
     pending.filter((work) => work.tradingview.kind === 'done').map((work) => work.claim.symbol),
   );
-  return { requests: 1, pause: null };
+  return { requests, pause };
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -586,6 +653,7 @@ const settleClaims = async (
 };
 
 const NO_QUOTE_STEP = { sessions: 0, symbols: 0, failed: 0, firstError: null };
+const NO_FUND_STEP = NO_QUOTE_STEP;
 const NO_YAHOO_STEP = { requests: 0, failed: 0, firstError: null };
 
 /** Refreshes one claimed batch end to end and settles every claim in it. */
@@ -620,15 +688,20 @@ export const refreshFinancialsBatch = async (
       }),
     );
   // After the scan write, so the quote step reads the release date this pass just stored.
+  const states = sourceContext === null ? null : await readSourceStates(sourceContext, sourceWorks);
   const quote =
     sourceContext === null
       ? NO_QUOTE_STEP
-      : await refreshQuoteDocuments(
-          sourceContext,
-          sourceWorks,
-          await readSourceStates(sourceContext, sourceWorks),
-          { scanPaused: tradingview.pause !== null },
-        );
+      : await refreshQuoteDocuments(sourceContext, sourceWorks, states, {
+          scanPaused: tradingview.pause !== null,
+        });
+  // The funds' session; the quote step wrote nothing it reads.
+  const fund =
+    sourceContext === null
+      ? NO_FUND_STEP
+      : await refreshFundDocuments(sourceContext, sourceWorks, states, {
+          scanPaused: tradingview.pause !== null,
+        });
   await refreshSecFilers(context, works);
   // After SEC: a slow Yahoo never delays Statements.
   const yahoo =
@@ -642,7 +715,9 @@ export const refreshFinancialsBatch = async (
     quoteSessions: quote.sessions,
     quoteSymbols: quote.symbols,
     yahooRequests: yahoo.requests,
-    sourceFailures: quote.failed + yahoo.failed,
-    firstSourceError: quote.firstError ?? yahoo.firstError,
+    fundSessions: fund.sessions,
+    fundSymbols: fund.symbols,
+    sourceFailures: quote.failed + fund.failed + yahoo.failed,
+    firstSourceError: quote.firstError ?? fund.firstError ?? yahoo.firstError,
   };
 };

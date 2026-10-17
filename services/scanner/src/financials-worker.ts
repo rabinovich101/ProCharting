@@ -1,5 +1,10 @@
-import { TRADINGVIEW_QUOTE_CONTENT_REVISION } from '../../../packages/scanner-core/src/financials/document.ts';
+import {
+  TRADINGVIEW_FUND_CONTENT_REVISION,
+  TRADINGVIEW_QUOTE_CONTENT_REVISION,
+} from '../../../packages/scanner-core/src/financials/document.ts';
+import { normalizeTradingViewFund } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
 import { normalizeTradingViewQuote } from '../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
+import { FUND_SCAN_COLUMNS } from '../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
 import { normalizeYahooDividends } from '../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
 
 import { CancellableSleep } from './cancellable-sleep.ts';
@@ -31,16 +36,21 @@ import type {
   FinancialsSymbolDescriptionClient,
   FinancialsYahooClient,
   GatedSource,
+  NormalizeTradingViewFund,
   NormalizeTradingViewQuote,
   NormalizeYahooDividends,
   SourceStatusSnapshot,
 } from './financials-sources.ts';
 import {
+  enqueueFinancialsFundViewedRefresh,
   enqueueFinancialsQuoteViewedRefresh,
   isSourceSchemaError,
+  probeFinancialsFundSchema,
   probeFinancialsSourceSchema,
   selectFinancialsSourceStatus,
+  selectFundSourceRunCounts,
   selectSourceRunCounts,
+  writeFinancialsRunFundCounts,
   writeFinancialsRunSourceCounts,
   writeFinancialsSourceStatus,
 } from './financials-sources-db.ts';
@@ -53,6 +63,8 @@ import {
 } from './tradingview.ts';
 import {
   createNodeQuoteSocket,
+  createSocketSpacing,
+  FUND_QUOTE_SESSION,
   TradingViewQuoteClient,
   type QuoteSocketFactory,
 } from './tradingview-quote.ts';
@@ -74,7 +86,8 @@ import { YahooDividendsClient } from './yahoo-dividends.ts';
  * pass sends one TradingView request, so a claim during the outage would only fail again.
  *
  * The quote and Yahoo sources run only once migration 045 is in place (probed at start, then every
- * 10 minutes while it is missing). Their status rows are written with every heartbeat.
+ * 10 minutes while it is missing), a fund's sources once 046 is in place too. Their status rows are
+ * written with every heartbeat.
  */
 
 const LEASE_MS = 10 * 60_000;
@@ -112,12 +125,15 @@ export interface FinancialsWorkerDependencies {
   wait?: (ms: number) => Promise<void>;
   /** The quote websocket client; `null` or absent runs the source disabled. */
   quoteClient?: FinancialsQuoteClient | null;
+  /** The fund session's client (`FUND_QUOTE_SESSION`); `null` or absent runs it disabled. */
+  fundClient?: FinancialsQuoteClient | null;
   /** The Yahoo chart client; `null` or absent runs the source disabled. */
   yahooClient?: FinancialsYahooClient | null;
   /** The quote step's About source; `null` or absent keeps the quote's text. */
   symbolDescriptionClient?: FinancialsSymbolDescriptionClient | null;
   normalizeQuote?: NormalizeTradingViewQuote;
   normalizeYahoo?: NormalizeYahooDividends;
+  normalizeFund?: NormalizeTradingViewFund;
   /**
    * `createFinancialsWorker` only: what its quote client opens sockets with. Absent means
    * `createNodeQuoteSocket`; `null` stands for a runtime without a global WebSocket.
@@ -158,11 +174,15 @@ export class FinancialsWorker {
   private readonly wait: (ms: number) => Promise<void>;
   private readonly quoteClient: FinancialsQuoteClient | null;
   private readonly yahooClient: FinancialsYahooClient | null;
+  private readonly fundClient: FinancialsQuoteClient | null;
   private readonly sources: FinancialsSourcesContext;
   /** Migration 045 is in place and the clients hold the stored pauses and budgets. */
   private sourcesReady = false;
   /** The clients took over the stored pauses and the last hour's runs (once per process). */
   private sourcesRestored = false;
+  /** Migration 046 is in place too: a fund's sources run and their status rows are written. */
+  private fundSourcesReady = false;
+  private fundSourcesRestored = false;
   private lastSourceProbeAt = Number.NEGATIVE_INFINITY;
   private lastStatusErrorLogAt = Number.NEGATIVE_INFINITY;
   private lastTradingViewRequestAt = Number.NEGATIVE_INFINITY;
@@ -187,14 +207,23 @@ export class FinancialsWorker {
     this.wait = dependencies.wait ?? ((ms): Promise<void> => this.idleSleep.wait(ms));
     this.quoteClient = dependencies.quoteClient ?? null;
     this.yahooClient = dependencies.yahooClient ?? null;
+    this.fundClient = dependencies.fundClient ?? null;
     this.sources = {
       quote: this.quoteClient,
       yahoo: this.yahooClient,
       symbolDescription: dependencies.symbolDescriptionClient ?? null,
       normalizeQuote: dependencies.normalizeQuote ?? normalizeTradingViewQuote,
       normalizeYahoo: dependencies.normalizeYahoo ?? normalizeYahooDividends,
+      fund: null,
+      normalizeFund: dependencies.normalizeFund ?? normalizeTradingViewFund,
       onStatementError: (error) => this.handleSourceStatementError(error),
     };
+  }
+
+  /** The pass's sources: none without 045, the fund client only with 046. */
+  private readPassSources(): FinancialsSourcesContext | null {
+    if (!this.sourcesReady) return null;
+    return { ...this.sources, fund: this.fundSourcesReady ? this.fundClient : null };
   }
 
   start(): void {
@@ -267,8 +296,17 @@ export class FinancialsWorker {
    */
   private async prepareSources(): Promise<void> {
     const now = this.now();
-    if (this.sourcesReady || now - this.lastSourceProbeAt < SOURCE_SCHEMA_PROBE_MS) return;
+    if (
+      (this.sourcesReady && this.fundSourcesReady) ||
+      now - this.lastSourceProbeAt < SOURCE_SCHEMA_PROBE_MS
+    ) {
+      return;
+    }
     this.lastSourceProbeAt = now;
+    if (this.sourcesReady) {
+      await this.prepareFundSources(now);
+      return;
+    }
     try {
       if (!(await probeFinancialsSourceSchema(this.db))) {
         console.log(
@@ -288,6 +326,34 @@ export class FinancialsWorker {
       this.sourcesReady = true;
     } catch (error) {
       console.error('[scanner] financials: the quote and Yahoo sources could not start:', error);
+      return;
+    }
+    await this.prepareFundSources(now);
+  }
+
+  /**
+   * A fund's sources, once migration 046 is in place beside 045: probed with the 045 probe's
+   * cadence, restored once per process from the fund status rows and the fund run counts.
+   */
+  private async prepareFundSources(now: number): Promise<void> {
+    try {
+      if (!(await probeFinancialsFundSchema(this.db))) {
+        console.log('[scanner] financials: migration 046 is not applied; the fund sources are off');
+        return;
+      }
+      if (!this.fundSourcesRestored) {
+        const statuses = await selectFinancialsSourceStatus(this.db, now);
+        const runs = await selectFundSourceRunCounts(this.db, now);
+        this.fundClient?.restore(
+          statuses.find((status) => status.source === 'tradingview-fund') ?? null,
+          runs,
+          now,
+        );
+        this.fundSourcesRestored = true;
+      }
+      this.fundSourcesReady = true;
+    } catch (error) {
+      console.error('[scanner] financials: the fund sources could not start:', error);
     }
   }
 
@@ -295,16 +361,25 @@ export class FinancialsWorker {
   private handleSourceStatementError(error: unknown): void {
     if (!this.sourcesReady || !isSourceSchemaError(error)) return;
     this.sourcesReady = false;
+    this.fundSourcesReady = false;
     this.lastSourceProbeAt = this.now();
-    console.warn('[scanner] financials: a migration 045 object is missing; sources are off');
+    console.warn('[scanner] financials: a migration 045 or 046 object is missing; sources are off');
   }
 
   private readSourceSnapshots(nowMs: number): SourceStatusSnapshot[] {
-    return [
+    const snapshots = [
       this.quoteClient?.snapshot(nowMs) ??
         disabledSnapshot('tradingview-quote', TRADINGVIEW_QUOTE_CONTENT_REVISION),
       this.yahooClient?.snapshot(nowMs) ?? disabledSnapshot('yahoo-dividends', 1),
     ];
+    // Without 046 the status table's check refuses a fund row.
+    if (this.fundSourcesReady) {
+      snapshots.push(
+        this.fundClient?.snapshot(nowMs) ??
+          disabledSnapshot('tradingview-fund', TRADINGVIEW_FUND_CONTENT_REVISION),
+      );
+    }
+    return snapshots;
   }
 
   /**
@@ -375,10 +450,18 @@ export class FinancialsWorker {
               signal: requestSignal,
             });
           },
+          fetchFundScan: (tickers, requestSignal) => {
+            tradingviewRequests += 1;
+            return this.fetchHistory(tickers, {
+              timeoutMs: this.options.tradingviewTimeoutMs,
+              signal: requestSignal,
+              columns: FUND_SCAN_COLUMNS,
+            });
+          },
           signal,
           now: this.now,
           beat: () => this.writeHeartbeat(this.readHeartbeatState('working')),
-          sources: this.sourcesReady ? this.sources : null,
+          sources: this.readPassSources(),
         },
         claims,
       );
@@ -428,11 +511,25 @@ export class FinancialsWorker {
       yahooRequests: summary.yahooRequests,
     };
     const sent = counts.quoteSessions + counts.quoteSymbols + counts.yahooRequests;
-    if (!this.sourcesReady || sent === 0) return;
+    if (this.sourcesReady && sent > 0) {
+      try {
+        await writeFinancialsRunSourceCounts(this.db, runId, counts);
+      } catch (error) {
+        console.error('[scanner] financials run source counts failed:', error);
+        this.handleSourceStatementError(error);
+      }
+    }
+    const fundCounts = {
+      fundSessions: summary.fundSessions,
+      fundSymbols: summary.fundSymbols,
+      fundSeriesSessions: 0,
+      fundSeriesSymbols: 0,
+    };
+    if (!this.fundSourcesReady || fundCounts.fundSessions + fundCounts.fundSymbols === 0) return;
     try {
-      await writeFinancialsRunSourceCounts(this.db, runId, counts);
+      await writeFinancialsRunFundCounts(this.db, runId, fundCounts);
     } catch (error) {
-      console.error('[scanner] financials run source counts failed:', error);
+      console.error('[scanner] financials run fund counts failed:', error);
       this.handleSourceStatementError(error);
     }
   }
@@ -458,6 +555,28 @@ export class FinancialsWorker {
   }
 
   /**
+   * Priority 2 for a fund's documents, after the quote's: only with migration 046, and for each
+   * source only while its gate is open.
+   */
+  private async enqueueFundViewedRefresh(now: number): Promise<number> {
+    if (!this.fundSourcesReady) return 0;
+    const fundGateOpen = this.fundClient !== null && this.fundClient.isAvailable(now);
+    if (!fundGateOpen) return 0;
+    try {
+      return await enqueueFinancialsFundViewedRefresh(this.db, {
+        viewedWithinMs: VIEWED_WITHIN_MS,
+        staleAfterMs: FINANCIALS_DOCUMENT_STALE_MS,
+        fundGateOpen,
+        seriesGateOpen: false,
+      });
+    } catch (error) {
+      console.error('[scanner] financials fund trigger failed:', error);
+      this.handleSourceStatementError(error);
+      return 0;
+    }
+  }
+
+  /**
    * The triggers (at most every 10 minutes) and the daily prune, run only when nothing was
    * claimable. @returns how many requests the triggers raised.
    */
@@ -477,6 +596,7 @@ export class FinancialsWorker {
         secEnabled: this.sec.enabled,
       });
       enqueued += await this.enqueueQuoteViewedRefresh(now);
+      enqueued += await this.enqueueFundViewedRefresh(now);
     }
     if (now - this.lastPruneAt >= PRUNE_INTERVAL_MS) {
       this.lastPruneAt = now;
@@ -504,23 +624,25 @@ export interface FinancialsWorkerSettings extends FinancialsWorkerOptions {
   quoteEnabled: boolean;
   /** `SCANNER_FINANCIALS_YAHOO_ENABLED` (on unless `0`). */
   yahooEnabled: boolean;
+  /** `SCANNER_FINANCIALS_FUND_ENABLED` (on unless `0`): a fund's two websocket sources. */
+  fundEnabled: boolean;
 }
 
 /**
- * The worker, or `null` when `SCANNER_FINANCIALS_WORKER_ENABLED` is off. The SEC, quote and Yahoo
- * clients are built only for an enabled worker, which runs only while this process leads: SEC's
- * logs a warning when the User-Agent is missing, which an API pod that never calls SEC must not,
- * and no API pod ever opens a TradingView socket or asks Yahoo. A switched-off quote or Yahoo
- * client (or a runtime without a global WebSocket) is still built, disabled, so its status row
- * reads `disabled`. The symbol description client follows the quote's switch: off, it is not
- * built.
+ * The worker, or `null` when `SCANNER_FINANCIALS_WORKER_ENABLED` is off. The SEC, quote, fund and
+ * Yahoo clients are built only for an enabled worker, which runs only while this process leads:
+ * SEC's logs a warning when the User-Agent is missing, which an API pod that never calls SEC must
+ * not, and no API pod ever opens a TradingView socket or asks Yahoo. A switched-off quote, fund or
+ * Yahoo client (or a runtime without a global WebSocket) is still built, disabled, so its status
+ * row reads `disabled`. The quote and fund clients share one socket spacing. The symbol
+ * description client is built while the quote or the fund switch is on.
  */
 export const createFinancialsWorker = (
   db: Db,
   settings: FinancialsWorkerSettings,
   dependencies: Omit<
     FinancialsWorkerDependencies,
-    'sec' | 'quoteClient' | 'yahooClient' | 'symbolDescriptionClient'
+    'sec' | 'quoteClient' | 'yahooClient' | 'symbolDescriptionClient' | 'fundClient'
   > = {},
 ): FinancialsWorker | null => {
   if (!settings.enabled) return null;
@@ -529,13 +651,24 @@ export const createFinancialsWorker = (
     spacingMs: settings.secSpacingMs,
     timeoutMs: settings.secTimeoutMs,
   });
+  // An explicit `null` stays `null`: the runtime has no WebSocket.
+  const socketFactory =
+    dependencies.quoteSocketFactory === undefined
+      ? createNodeQuoteSocket
+      : dependencies.quoteSocketFactory;
+  // Every socket to data.tradingview.com opens at least 30 s after the last, whichever client.
+  const spacing = createSocketSpacing();
   const quoteClient = new TradingViewQuoteClient({
     enabled: settings.quoteEnabled,
-    // An explicit `null` stays `null`: the runtime has no WebSocket.
-    socketFactory:
-      dependencies.quoteSocketFactory === undefined
-        ? createNodeQuoteSocket
-        : dependencies.quoteSocketFactory,
+    socketFactory,
+    spacing,
+    now: dependencies.now,
+  });
+  const fundClient = new TradingViewQuoteClient({
+    enabled: settings.fundEnabled,
+    session: FUND_QUOTE_SESSION,
+    socketFactory,
+    spacing,
     now: dependencies.now,
   });
   const yahooClient = new YahooDividendsClient({
@@ -544,14 +677,16 @@ export const createFinancialsWorker = (
     now: dependencies.now,
   });
   // Its spacing is wall-clock time, never the loop's injected clock.
-  const symbolDescriptionClient = settings.quoteEnabled
-    ? new TradingViewSymbolDescriptionClient({ fetch: dependencies.symbolDescriptionFetch })
-    : null;
+  const symbolDescriptionClient =
+    settings.quoteEnabled || settings.fundEnabled
+      ? new TradingViewSymbolDescriptionClient({ fetch: dependencies.symbolDescriptionFetch })
+      : null;
   return new FinancialsWorker(db, settings, {
     ...dependencies,
     sec,
     quoteClient,
     yahooClient,
+    fundClient,
     symbolDescriptionClient,
   });
 };

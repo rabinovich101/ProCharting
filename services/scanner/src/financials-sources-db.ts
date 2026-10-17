@@ -1,5 +1,7 @@
 import {
   FINANCIALS_SCHEMA_VERSION,
+  TRADINGVIEW_FUND_CONTENT_REVISION,
+  TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
   TRADINGVIEW_QUOTE_CONTENT_REVISION,
   type QuoteGroupStatus,
   type TradingViewQuoteGroup,
@@ -27,9 +29,10 @@ import type {
 } from './financials-sources.ts';
 
 /**
- * Every statement of the quote and Yahoo sources (migration 045): the schema probe, the status
- * rows, the per-symbol backoff, the worker's state read, the viewed-stale quote trigger, the run
- * counters and the new leader's restore reads. The jsonb fragments and the request helpers come
+ * Every statement of the quote and Yahoo sources (migration 045) and of a fund's two sources
+ * (migration 046): the schema probes, the status rows, the per-symbol backoff, the worker's state
+ * read, the viewed-stale quote and fund triggers, the run counters and the new leader's restore
+ * reads. The jsonb fragments and the request helpers come
  * from `financials-db.ts`; that module never imports this one.
  *
  * The worker's clock and the database's can differ (and do in tests), so every instant crosses as
@@ -61,6 +64,28 @@ export const probeFinancialsSourceSchema = async (db: DbQueryExecutor): Promise<
                      where conrelid = to_regclass('public.financials_documents')
                        and conname = 'financials_documents_source'
                        and pg_catalog.pg_get_constraintdef(oid) like '%''yahoo-dividends''%')
+          as ready`,
+  );
+  return (result.rows[0] as { ready?: unknown } | undefined)?.ready === true;
+};
+
+/**
+ * Every object of migration 046 the worker writes is in place: the widened source checks (the
+ * status table's, read here, widens with the other two) and the fund run counters.
+ */
+export const probeFinancialsFundSchema = async (db: DbQueryExecutor): Promise<boolean> => {
+  const result = await db.query(
+    `select exists (select 1 from pg_catalog.pg_attribute
+                     where attrelid = to_regclass('public.financials_runs')
+                       and attname = 'fund_series_symbols' and not attisdropped)
+        and exists (select 1 from pg_catalog.pg_constraint
+                     where conrelid = to_regclass('public.financials_source_status')
+                       and conname = 'financials_source_status_source'
+                       and pg_catalog.pg_get_constraintdef(oid) like '%''tradingview-fund-series''%')
+        and exists (select 1 from pg_catalog.pg_constraint
+                     where conrelid = to_regclass('public.financials_documents')
+                       and conname = 'financials_documents_source'
+                       and pg_catalog.pg_get_constraintdef(oid) like '%''tradingview-fund-series''%')
           as ready`,
   );
   return (result.rows[0] as { ready?: unknown } | undefined)?.ready === true;
@@ -130,7 +155,10 @@ export const writeFinancialsSourceStatus = async (
 };
 
 const isGatedSource = (value: unknown): value is GatedSource =>
-  value === 'tradingview-quote' || value === 'yahoo-dividends';
+  value === 'tradingview-quote' ||
+  value === 'yahoo-dividends' ||
+  value === 'tradingview-fund' ||
+  value === 'tradingview-fund-series';
 
 /**
  * The stored status rows, with every instant moved onto the caller's clock (`nowMs`): what a new
@@ -190,6 +218,54 @@ export const selectSourceRunCounts = async (
     quoteSymbols: Number(row.quote_symbols),
     yahooRequests: Number(row.yahoo_requests),
   }));
+};
+
+/**
+ * The runs of the last hour that opened a fund socket, each at its start on the caller's clock: a
+ * new leader refills the fund clients' budgets from them. Only with migration 046.
+ */
+export const selectFundSourceRunCounts = async (
+  db: DbQueryExecutor,
+  nowMs: number,
+): Promise<SourceRunCounts[]> => {
+  const result = await db.query(
+    `select extract(epoch from (started_at - now())) * 1000 as started_offset_ms,
+            fund_sessions, fund_symbols, fund_series_sessions, fund_series_symbols
+       from public.financials_runs
+      where started_at > now() - interval '1 hour'
+        and (fund_sessions > 0 or fund_series_sessions > 0)
+      order by started_at`,
+  );
+  return (result.rows as Array<Record<string, unknown>>).map((row) => ({
+    startedAtMs: nowMs + Number(row.started_offset_ms),
+    quoteSessions: 0,
+    quoteSymbols: 0,
+    yahooRequests: 0,
+    fundSessions: Number(row.fund_sessions),
+    fundSymbols: Number(row.fund_symbols),
+    fundSeriesSessions: Number(row.fund_series_sessions),
+    fundSeriesSymbols: Number(row.fund_series_symbols),
+  }));
+};
+
+/** The pass's fund sockets and series, beside the quote and Yahoo counts. Only with 046. */
+export const writeFinancialsRunFundCounts = async (
+  db: DbQueryExecutor,
+  runId: number,
+  counts: {
+    fundSessions: number;
+    fundSymbols: number;
+    fundSeriesSessions: number;
+    fundSeriesSymbols: number;
+  },
+): Promise<void> => {
+  await db.query(
+    `update public.financials_runs
+        set fund_sessions = $2, fund_symbols = $3, fund_series_sessions = $4,
+            fund_series_symbols = $5
+      where id = $1`,
+    [runId, counts.fundSessions, counts.fundSymbols, counts.fundSeriesSessions, counts.fundSeriesSymbols],
+  );
 };
 
 /** The pass's requests to the two sources, beside `finishFinancialsRun`'s counters. */
@@ -281,6 +357,17 @@ const readQuoteGroups = (
 const readQuoteGroupStatus = (value: unknown): QuoteGroupStatus | null =>
   value === 'ok' || value === 'none' || value === 'absent' ? value : null;
 
+/** A stored fund document's block statuses, for I7 (`{ exposure, regions, holdings, payouts }`). */
+const readFundBlocks = (value: unknown): Partial<Record<string, QuoteGroupStatus>> | null => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const blocks: Partial<Record<string, QuoteGroupStatus>> = {};
+  for (const [block, status] of Object.entries(value as Record<string, unknown>)) {
+    const read = readQuoteGroupStatus(status);
+    if (read !== null) blocks[block] = read;
+  }
+  return blocks;
+};
+
 const readText = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() !== '' ? value : null;
 
@@ -306,8 +393,8 @@ const toFacts = (
 });
 
 /**
- * The stored scan, quote and Yahoo documents and both failure rows of each symbol, in one query on
- * the database clock. A document in another schema version reads as missing, as in
+ * The stored scan, quote, Yahoo, fund and fund-series documents and the four failure rows of each
+ * symbol, in one query on the database clock. The fund documents use the quote's freshness. A document in another schema version reads as missing, as in
  * `selectFinancialsDocuments`. Freshness is judged against the caller's thresholds: the worker
  * passes 23 h for Yahoo, a superset of what the endpoint's 24 h asks for.
  */
@@ -328,12 +415,23 @@ export const readSourceRefreshStates = async (
             quote.symbol_description as quote_symbol_description,
             yahoo.status as yahoo_status, yahoo.checked_at as yahoo_checked_at,
             yahoo.stale as yahoo_stale,
+            fund.status as fund_status, fund.checked_at as fund_checked_at,
+            fund.stale as fund_stale, fund.content_revision as fund_content_revision,
+            fund.blocks as fund_blocks, fund.symbol_description as fund_symbol_description,
+            series.status as series_status, series.checked_at as series_checked_at,
+            series.stale as series_stale, series.content_revision as series_content_revision,
             exists (select 1 from public.financials_source_failures as f
                      where f.symbol = wanted.symbol and f.source = 'tradingview-quote'
                        and f.next_attempt_at > now()) as quote_backing_off,
             exists (select 1 from public.financials_source_failures as f
                      where f.symbol = wanted.symbol and f.source = 'yahoo-dividends'
-                       and f.next_attempt_at > now()) as yahoo_backing_off
+                       and f.next_attempt_at > now()) as yahoo_backing_off,
+            exists (select 1 from public.financials_source_failures as f
+                     where f.symbol = wanted.symbol and f.source = 'tradingview-fund'
+                       and f.next_attempt_at > now()) as fund_backing_off,
+            exists (select 1 from public.financials_source_failures as f
+                     where f.symbol = wanted.symbol and f.source = 'tradingview-fund-series'
+                       and f.next_attempt_at > now()) as series_backing_off
        from unnest($1::text[]) as wanted(symbol)
        left join lateral (
          select status,
@@ -368,7 +466,31 @@ export const readSourceRefreshStates = async (
            from public.financials_documents
           where entity_kind = 'symbol' and entity_key = wanted.symbol
             and source = 'yahoo-dividends' and schema_version = $2
-       ) as yahoo on true`,
+       ) as yahoo on true
+       left join lateral (
+         select status, checked_at,
+                checked_at < now() - make_interval(secs => $3::double precision) as stale,
+                case when status = 'ready' then ${QUOTE_REVISION_SQL} end as content_revision,
+                case when status = 'ready' then jsonb_build_object(
+                  'exposure', document -> 'exposure' ->> 'status',
+                  'regions', document -> 'regions' ->> 'status',
+                  'holdings', document -> 'holdings' ->> 'status',
+                  'payouts', document -> 'payouts' ->> 'status') end as blocks,
+                case when status = 'ready'
+                       and document -> 'profile' ->> 'aboutSource' = 'symbol-description'
+                     then document -> 'profile' ->> 'about' end as symbol_description
+           from public.financials_documents
+          where entity_kind = 'symbol' and entity_key = wanted.symbol
+            and source = 'tradingview-fund' and schema_version = $2
+       ) as fund on true
+       left join lateral (
+         select status, checked_at,
+                checked_at < now() - make_interval(secs => $3::double precision) as stale,
+                case when status = 'ready' then ${QUOTE_REVISION_SQL} end as content_revision
+           from public.financials_documents
+          where entity_kind = 'symbol' and entity_key = wanted.symbol
+            and source = 'tradingview-fund-series' and schema_version = $2
+       ) as series on true`,
     [
       [...new Set(symbols)],
       FINANCIALS_SCHEMA_VERSION,
@@ -380,6 +502,8 @@ export const readSourceRefreshStates = async (
     const scanStatus = readStatus(row.scan_status);
     const quoteStatus = readStatus(row.quote_status);
     const yahooStatus = readStatus(row.yahoo_status);
+    const fundStatus = readStatus(row.fund_status);
+    const seriesStatus = readStatus(row.series_status);
     states.set(String(row.symbol), {
       nowMs: Number(row.now_ms),
       scan:
@@ -412,6 +536,26 @@ export const readSourceRefreshStates = async (
       yahooBackingOff: row.yahoo_backing_off === true,
       quoteGroups: readQuoteGroups(row.quote_groups),
       quoteSymbolDescription: readText(row.quote_symbol_description),
+      fund:
+        fundStatus === null
+          ? null
+          : toFacts(fundStatus, {
+              stale: row.fund_stale === true,
+              checkedAt: row.fund_checked_at as Date,
+              contentRevision: readNumber(row.fund_content_revision),
+            }),
+      fundSeries:
+        seriesStatus === null
+          ? null
+          : toFacts(seriesStatus, {
+              stale: row.series_stale === true,
+              checkedAt: row.series_checked_at as Date,
+              contentRevision: readNumber(row.series_content_revision),
+            }),
+      fundBackingOff: row.fund_backing_off === true,
+      fundSeriesBackingOff: row.series_backing_off === true,
+      fundBlocks: readFundBlocks(row.fund_blocks),
+      fundSymbolDescription: readText(row.fund_symbol_description),
     });
   }
   return states;
@@ -440,9 +584,12 @@ export interface FinancialsSourceReading {
   /** `null` when no worker has written the row. */
   quote: FinancialsSourceStatusReading | null;
   yahoo: FinancialsSourceStatusReading | null;
+  /** The fund sources' rows; `null` before 046 or before a worker with 046 beats. */
+  fund: FinancialsSourceStatusReading | null;
+  fundSeries: FinancialsSourceStatusReading | null;
 }
 
-/** Both status rows and the symbol's failure rows, read after the heartbeat. */
+/** Every status row and the symbol's failure rows, read after the heartbeat. */
 export const selectFinancialsSourceReading = async (
   db: DbQueryExecutor,
   symbol: string,
@@ -475,6 +622,8 @@ export const selectFinancialsSourceReading = async (
     nowMs: Number(rows[0]?.db_now_ms),
     quote: readRow('tradingview-quote'),
     yahoo: readRow('yahoo-dividends'),
+    fund: readRow('tradingview-fund'),
+    fundSeries: readRow('tradingview-fund-series'),
   };
 };
 
@@ -523,6 +672,59 @@ export const enqueueFinancialsQuoteViewedRefresh = async (
       options.staleAfterMs / 1_000,
       FINANCIALS_SCHEMA_VERSION,
       TRADINGVIEW_QUOTE_CONTENT_REVISION,
+    ],
+  );
+  return result.rowCount ?? 0;
+};
+
+/**
+ * Priority 2 for a fund's documents: a fund viewed within `viewedWithinMs` and still listed whose
+ * fund document (while `fundGateOpen`) or series document (while `seriesGateOpen`) is due by
+ * `isFundDue` / `isFundSeriesDue`: not backing off for that source, and missing, in another schema
+ * version, older than `staleAfterMs` or below the writer's revision. A view raises it the rest of
+ * the time; there is no prewarm and no earnings clause for funds.
+ */
+export const enqueueFinancialsFundViewedRefresh = async (
+  db: DbQueryExecutor,
+  options: {
+    viewedWithinMs: number;
+    staleAfterMs: number;
+    fundGateOpen: boolean;
+    seriesGateOpen: boolean;
+  },
+): Promise<number> => {
+  if (!options.fundGateOpen && !options.seriesGateOpen) return 0;
+  const dueClause = (source: string, gate: string, revision: string): string => `(
+    ${gate}::boolean
+    and not exists (
+      select 1 from public.financials_source_failures as f
+       where f.symbol = s.symbol and f.source = '${source}' and f.next_attempt_at > now()
+    )
+    and not exists (
+      select 1 from public.financials_documents as d
+       where d.entity_kind = 'symbol' and d.entity_key = s.symbol
+         and d.source = '${source}' and d.schema_version = $3
+         and d.checked_at > now() - make_interval(secs => $2::double precision)
+         and (d.status = 'empty' or ${QUOTE_REVISION_SQL} >= ${revision})
+    ))`;
+  const result = await db.query(
+    `update public.financials_symbols as s
+        set ${raiseRequestAssignments('2', ACCEPTS_REQUEST)}
+      where ${ACCEPTS_REQUEST}
+        and (s.requested_at is null or s.priority > 2)
+        and s.view_kind = 'fund'
+        and now() - make_interval(secs => $1::double precision) < s.last_viewed_at
+        and ${REFRESHABLE_LISTING}
+        and (${dueClause('tradingview-fund', '$4', '$6')}
+             or ${dueClause('tradingview-fund-series', '$5', '$7')})`,
+    [
+      options.viewedWithinMs / 1_000,
+      options.staleAfterMs / 1_000,
+      FINANCIALS_SCHEMA_VERSION,
+      options.fundGateOpen,
+      options.seriesGateOpen,
+      TRADINGVIEW_FUND_CONTENT_REVISION,
+      TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
     ],
   );
   return result.rowCount ?? 0;

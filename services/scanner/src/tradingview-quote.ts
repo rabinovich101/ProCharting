@@ -681,13 +681,13 @@ export class TradingViewQuoteClient implements FinancialsQuoteClient {
         this.failures = status.failures;
       }
     }
+    // Each client refills its own budget: the companies' from the quote counts, funds' from 046's.
+    const isFund = this.session.source === 'tradingview-fund';
     for (const run of runs) {
-      if (run.quoteSessions <= 0 && run.quoteSymbols <= 0) continue;
-      this.usage.push({
-        atMs: run.startedAtMs,
-        sessions: run.quoteSessions,
-        symbols: run.quoteSymbols,
-      });
+      const sessions = isFund ? (run.fundSessions ?? 0) : run.quoteSessions;
+      const symbols = isFund ? (run.fundSymbols ?? 0) : run.quoteSymbols;
+      if (sessions <= 0 && symbols <= 0) continue;
+      this.usage.push({ atMs: run.startedAtMs, sessions, symbols });
     }
   }
 

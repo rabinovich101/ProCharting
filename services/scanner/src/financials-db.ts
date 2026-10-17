@@ -546,6 +546,24 @@ export const confirmReadyFinancialsDocument = async (
   return (result.rowCount ?? 0) > 0;
 };
 
+/**
+ * Moves `checked_at` on a fund's stored scan document (a ready `tradingview` row of kind
+ * `fund-scan`) without rewriting it: TradingView left the ticker out of one answer.
+ * @returns false when no fund scan document is stored.
+ */
+export const confirmReadyFundScanDocument = async (
+  db: DbQueryExecutor,
+  symbol: string,
+): Promise<boolean> => {
+  const result = await db.query(
+    `update public.financials_documents set checked_at = now()
+      where entity_kind = 'symbol' and entity_key = $1 and source = 'tradingview'
+        and status = 'ready' and ${SCAN_IS_FUND_SQL}`,
+    [symbol],
+  );
+  return (result.rowCount ?? 0) > 0;
+};
+
 export interface StoredFinancialsDocument {
   status: 'ready' | 'empty';
   /** The stored JSON as text, for splicing into a response without parsing it; null when empty. */
@@ -577,6 +595,11 @@ export interface StoredFinancialsDocument {
   scanRecentExDateMs: number | null;
   /** A ready scan document's `earningsReleaseDate` (epoch ms); `null` for any other. */
   scanLatestReleaseAtMs: number | null;
+  /**
+   * A ready `tradingview` document that is a fund's scan document (`kind: 'fund-scan'`). A fund's
+   * `empty` row, or a ready one of another kind, was written before Phase 6 and reads as missing.
+   */
+  isFundScan: boolean;
 }
 
 export interface StoredFinancialsDocuments {
@@ -584,15 +607,22 @@ export interface StoredFinancialsDocuments {
   tradingview: StoredFinancialsDocument | null;
   quote: StoredFinancialsDocument | null;
   yahooDividends: StoredFinancialsDocument | null;
+  /** A fund's quote-websocket document (046); `contentRevision` read as the quote's is. */
+  fund?: StoredFinancialsDocument | null;
+  /** A fund's AUM and flows series document (046). */
+  fundSeries?: StoredFinancialsDocument | null;
 }
 
 /**
  * The jsonb expressions behind the due and relevance rules (`financials-sources.ts`). They read the
  * unqualified `document` column of one `financials_documents` row: the quote fragments a
  * `tradingview-quote` row, the scan fragments a `tradingview` row. The endpoint reads them here and
- * the worker in `readSourceRefreshStates`, so both sides judge the same expressions.
+ * the worker in `readSourceRefreshStates`, so both sides judge the same expressions. The revision
+ * fragment reads a fund or fund-series row the same way.
  */
 export const QUOTE_REVISION_SQL = `coalesce((document ->> 'contentRevision')::int, 1)`;
+/** A `tradingview` row holds a fund's scan document. */
+export const SCAN_IS_FUND_SQL = `document ->> 'kind' = 'fund-scan'`;
 export const QUOTE_DIVIDENDS_GROUP_SQL = `document -> 'groups' ->> 'dividends'`;
 export const QUOTE_NEWEST_EX_DATE_SQL = `document -> 'dividends' -> -1 ->> 'exDate'`;
 export const SCAN_PAYS_DIVIDENDS_SQL = `(
@@ -644,7 +674,8 @@ export const selectFinancialsDocuments = async (
                        coalesce(document -> 'periods' -> 'annual', '[]'::jsonb) ||
                        coalesce(document -> 'periods' -> 'quarterly', '[]'::jsonb)) as period
             ) end as period_ends,
-            case when source = 'tradingview-quote' and status = 'ready'
+            case when source in ('tradingview-quote', 'tradingview-fund', 'tradingview-fund-series')
+                  and status = 'ready'
               then ${QUOTE_REVISION_SQL} end as content_revision,
             case when source = 'tradingview-quote' and status = 'ready'
               then ${QUOTE_DIVIDENDS_GROUP_SQL} end as quote_dividends_group,
@@ -658,11 +689,14 @@ export const selectFinancialsDocuments = async (
             case when source = 'tradingview' and status = 'ready'
               then ${SCAN_RECENT_EX_DATE_MS_SQL} end as scan_recent_ex_date_ms,
             case when source = 'tradingview' and status = 'ready'
-              then ${SCAN_LATEST_RELEASE_MS_SQL} end as scan_latest_release_ms
+              then ${SCAN_LATEST_RELEASE_MS_SQL} end as scan_latest_release_ms,
+            coalesce(source = 'tradingview' and status = 'ready' and ${SCAN_IS_FUND_SQL}, false)
+              as is_fund_scan
        from public.financials_documents
       where ((entity_kind = 'cik' and entity_key = $1 and source = 'sec-statements')
           or (entity_kind = 'symbol' and entity_key = $2
-              and source in ('tradingview', 'tradingview-quote', 'yahoo-dividends')))
+              and source in ('tradingview', 'tradingview-quote', 'yahoo-dividends',
+                             'tradingview-fund', 'tradingview-fund-series')))
         and schema_version = $4`,
     [keys.cik, keys.symbol, staleAfterMs / 1_000, FINANCIALS_SCHEMA_VERSION],
   );
@@ -671,6 +705,8 @@ export const selectFinancialsDocuments = async (
     tradingview: null,
     quote: null,
     yahooDividends: null,
+    fund: null,
+    fundSeries: null,
   };
   for (const row of result.rows as Array<Record<string, unknown>>) {
     const stored: StoredFinancialsDocument = {
@@ -690,12 +726,15 @@ export const selectFinancialsDocuments = async (
       scanHasQuarterlyEstimates: row.scan_has_quarterly_estimates === true,
       scanRecentExDateMs: readNumber(row.scan_recent_ex_date_ms),
       scanLatestReleaseAtMs: readNumber(row.scan_latest_release_ms),
+      isFundScan: row.is_fund_scan === true,
     };
     // One branch per source: a row this read does not know is never filed under another source.
     if (row.source === 'sec-statements') documents.secStatements = stored;
     else if (row.source === 'tradingview') documents.tradingview = stored;
     else if (row.source === 'tradingview-quote') documents.quote = stored;
     else if (row.source === 'yahoo-dividends') documents.yahooDividends = stored;
+    else if (row.source === 'tradingview-fund') documents.fund = stored;
+    else if (row.source === 'tradingview-fund-series') documents.fundSeries = stored;
   }
   return documents;
 };
@@ -1029,7 +1068,7 @@ export const EARNINGS_RELEASE_RETRY_WINDOW_MS = 2 * 24 * 3_600_000;
  * date (TradingView moves the release and next dates together), so the symbol is asked again every
  * `EARNINGS_RELEASE_RETRY_MS` until the document rolls, for at most
  * `EARNINGS_RELEASE_RETRY_WINDOW_MS`. A symbol never checked is left to the view and prewarm
- * triggers.
+ * triggers. A fund reports no earnings: none is raised here.
  */
 export const enqueueEarningsRefresh = async (db: DbQueryExecutor): Promise<number> => {
   const result = await db.query(
@@ -1038,6 +1077,7 @@ export const enqueueEarningsRefresh = async (db: DbQueryExecutor): Promise<numbe
       where ${ACCEPTS_REQUEST}
         and (s.requested_at is null or s.priority > 1)
         and s.tradingview_checked_at is not null
+        and s.view_kind <> 'fund'
         and ${REFRESHABLE_LISTING}
         and (
           exists (
@@ -1080,7 +1120,8 @@ export const enqueueEarningsRefresh = async (db: DbQueryExecutor): Promise<numbe
  * is missing, in another schema version, or was last confirmed more than `staleAfterMs` ago. While
  * SEC is enabled the same goes for a company's SEC document, and a company whose CIK was never
  * looked up (it was refreshed while SEC was disabled) is raised to look it up. While SEC is
- * disabled the SEC document is left out: no pass can refresh it.
+ * disabled the SEC document is left out: no pass can refresh it. A fund's TradingView document
+ * counts only as a ready fund scan document, so a row written before Phase 6 is raised too.
  */
 export const enqueueViewedStaleRefresh = async (
   db: DbQueryExecutor,
@@ -1099,6 +1140,7 @@ export const enqueueViewedStaleRefresh = async (
              where stored.entity_kind = 'symbol' and stored.entity_key = s.symbol
                and stored.source = 'tradingview' and stored.schema_version = $3
                and stored.checked_at > now() - make_interval(secs => $2::double precision)
+               and (s.view_kind <> 'fund' or (stored.status = 'ready' and ${SCAN_IS_FUND_SQL}))
           )
           or (
             $4::boolean and s.view_kind = 'company'
