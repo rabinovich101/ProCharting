@@ -5409,7 +5409,7 @@ built until the decisions below are answered.
   TQQQ, VXX, PDI, AAPL control), its in-chart Profile panel logged out, and its bundles.
 - [x] Design workflow: two contract proposals (minimal, parity-first), synthesis.
 - [x] Decisions from the user (answered 2026-10-17, "Decisions" below).
-- [ ] Design first: update `financials-profile.html`, `financials-charts.html`, `preview.css`,
+- [x] Design first: update `financials-profile.html`, `financials-charts.html`, `preview.css`,
   reference frames in `design/qa/2026-10-17-fund-profile/`, promote to DESIGN.md.
 - [ ] Wave 1: migration 046 (if decision 1), core types and normalizers, fund capture and
   fixtures, app pure libs (labels, regions, exposure, series).

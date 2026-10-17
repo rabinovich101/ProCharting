@@ -10179,6 +10179,7 @@ button.watchlist-advanced-row:hover {
   --fin-hover-band: color-mix(in srgb, var(--text-strong) 4%, var(--surface-0));
   --fin-tooltip-bg: var(--surface-3);
   --fin-tooltip-ink: var(--text-strong);
+  --fin-crosshair: color-mix(in srgb, var(--text-strong) 24%, var(--surface-0));
   --fin-up: var(--positive-dense);
   --fin-down: var(--negative-dense);
   --fin-link: var(--accent);
@@ -10243,6 +10244,7 @@ button.watchlist-advanced-row:hover {
   --fin-hover-band: #f8f8f8;
   --fin-tooltip-bg: #3d3d3d;
   --fin-tooltip-ink: #ffffff;
+  --fin-crosshair: #dbdbdb;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;
