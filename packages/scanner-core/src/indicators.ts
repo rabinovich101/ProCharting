@@ -83,6 +83,7 @@ export type IndicatorFormula =
   | 'roc'
   | 'dpo'
   | 'ppo'
+  | 'ma-distance'
   | 'awesome'
   | 'adx'
   | 'dmi'

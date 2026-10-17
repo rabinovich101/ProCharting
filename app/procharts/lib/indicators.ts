@@ -1429,6 +1429,17 @@ export const computeIndicatorSeries = (
       return { lines: [{ label: shortName, color, values: ppo }], guideLines: [{ value: 0 }] };
     }
 
+    case 'ma-distance': {
+      const average = smoothedAverageBy(values, period, smoothingType);
+      // A zero average has no percent distance, so it plots a gap rather than PPO's 0.
+      const distance = values.map((value, index) => {
+        const averageValue = average[index];
+        if (averageValue === null || averageValue === 0) return null;
+        return ((value - averageValue) / averageValue) * 100;
+      });
+      return { lines: [{ label: shortName, color, values: distance }], guideLines: [{ value: 0 }] };
+    }
+
     case 'awesome': {
       const median = candles.map((candle) => (candle.high + candle.low) / 2);
       const ao = subtractSeries(
@@ -2848,6 +2859,16 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     defaults: { period: 14, color: '#7e57c2' },
   },
   {
+    id: 'ma-distance',
+    name: 'Moving Average Distance',
+    shortName: 'MA Distance %',
+    description: 'Percent distance of price from a moving average',
+    category: 'Momentum',
+    pane: 'oscillator',
+    formula: 'ma-distance',
+    defaults: { period: 20, source: 'close', smoothingType: 'SMA', color: '#2962ff' },
+  },
+  {
     id: 'ema',
     name: 'Moving Average Exponential',
     shortName: 'EMA',
@@ -3623,6 +3644,8 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
       return `${period} ${period2}`;
     case 'atr':
       return `${period} ${settings.smoothingType ?? defaults.smoothingType ?? 'RMA'}`;
+    case 'ma-distance':
+      return `${period} ${source} ${settings.smoothingType ?? defaults.smoothingType ?? 'RMA'}`;
     case 'rvi':
       return `${period} ${period2}`;
     case 'woodies-cci':
@@ -3655,6 +3678,7 @@ const GENERIC_SETTING_LABELS: Record<string, string> = {
   increment: 'Increment',
   maxValue: 'Max value',
   showBreaks: 'Show Breaks',
+  smoothingType: 'Smoothing',
 };
 
 const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, string>>> = {
@@ -3692,6 +3716,7 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
   'ema-cross': { period: 'Short length', period2: 'Long length' },
   tema: { period: 'Fast length', period2: 'Medium length', period3: 'Slow length' },
   'ema-ma': { period: 'EMA length', period2: 'MA length' },
+  'ma-distance': { smoothingType: 'MA type' },
   'ma-ribbon': { period: 'Length 1', period2: 'Length 2', period3: 'Length 3', period4: 'Length 4' },
   alligator: { period: 'Jaw length', period2: 'Teeth length', period3: 'Lips length' },
   'pivots-hl': { period: 'Pivot high bars', period2: 'Pivot low bars' },
