@@ -5298,3 +5298,99 @@ rest, as TradingView's does; check how it behaves at lower resolutions.
   star slot); the Create new list… glyph has three text lines where TradingView's has two; our panel
   breakpoint is 768px against TradingView's ~640px.
   `design/DESIGN.md` frontmatter line ~1992 does not parse as strict YAML at HEAD; untouched.
+
+# Financials: production checks after #635, Phase 5 queries (2026-10-17)
+
+Scheduled follow-up to "Financials Phase 4: production checks after deploy" and "Financials
+Phase 5". State at the start: #631 (Phase 5) merged 2026-10-12 15:54 UTC, deployed 16:28 UTC;
+#635 (the receipt retry) merged 2026-10-15 16:15 UTC, `Deploy VM` finished 16:27 UTC. Main is
+`a084f977`.
+
+## Checklist
+
+- [x] Access. `ssh -o BatchMode=yes procharts` is refused by the jump host
+  (`root@192.168.1.160: Permission denied`) and `ssh-add -l` reads "The agent has no
+  identities": the key is not loaded, which only the user can do (passphrase). No SQL ran.
+  The read-only health API (`PROCHARTS_HEALTH_URL`) was used instead; its logs reach back 24 h.
+- [x] Health API, 2026-10-17 11:02 UTC: every financials-related service `healthy` (app,
+  scanner, data-quality, supabase-postgres); scanner and app up since the 05:01 UTC reboot.
+- [x] Scanner log since 2026-10-16 11:00 UTC: no `financials quote session:` warning, no
+  `financials symbol descriptions stopped` line, no Yahoo line. After the reboot the leader
+  failed 8 times between 05:01:25 and 05:01:45 (`ECONNREFUSED`, then "the database system is not
+  accepting connections") and started at 05:01:58; `financials prune: 7 symbols, 11 documents,
+  3 filers, 0 runs removed` at 05:50:16. This is the known reboot pattern.
+- [x] Data-quality log, same window: no line matching `financials` (no
+  `financials_source_degraded` or `financials_worker_stale`).
+- [x] App errors: the newest 500 retained entries (08:18–11:04 UTC) are 497 `502` on
+  `/api/stocks/[resource]`, 2 on `/api/stocks`, 1 `500` on `/api/binance`; none on
+  `/api/financials`.
+- [ ] NRDBY and TSM against #635's deploy. Both reported before it went live (NRDBY 2026-10-15
+  04:30 UTC, TSM 12:00 UTC, deploy 16:27 UTC), so both went through the old clause. The fix
+  retries for 2 days after the announced date: NRDBY's window closed 2026-10-17 04:30 UTC and
+  TSM's closes 12:00 UTC. After that only a view (or the viewed-stale refresh, if viewed in
+  the last 7 days) refetches a quote still at 2026-Q2. Needs SQL (below).
+- [ ] Phase 5 block statuses and `aboutSource`: never recorded. Logs cannot answer it: a retired
+  symbol-description endpoint answers 404 and logs nothing. Needs SQL (below).
+- [ ] Routine rows since 2026-10-14: `financials_source_status`, `financials_source_failures`,
+  `yahoo_requests` per hour, open `scanner:financials*` issues. Needs SQL (below).
+
+## SQL to run (read-only)
+
+`ssh-add ~/.ssh/id_ed25519`, then `ssh -o BatchMode=yes procharts`, `cd
+/home/ooo/procharts-supabase/runtime && docker compose exec -T db psql -U postgres -d postgres`,
+and first `set default_transaction_read_only = on; set statement_timeout = '30s';`.
+
+```sql
+-- NRDBY and TSM: scan document release/next date, newest reported quarter, quote state.
+select s.symbol, s.priority, s.requested_at, s.tradingview_checked_at, s.last_viewed_at,
+       to_timestamp((t.document ->> 'earningsReleaseDate')::bigint / 1000) as scan_release,
+       to_timestamp((t.document ->> 'earningsReleaseNextDate')::bigint / 1000) as scan_next,
+       (select max(x ->> 'period') from jsonb_array_elements(t.document -> 'earnings') as x
+         where (x ->> 'reported')::boolean) as scan_newest_reported,
+       q.checked_at as quote_checked,
+       q.document -> 'reportDates' -> 'quarterly' -> -1 ->> 'period' as quote_newest
+  from public.financials_symbols as s
+  left join public.financials_documents as t
+    on t.entity_kind = 'symbol' and t.entity_key = s.symbol and t.source = 'tradingview'
+  left join public.financials_documents as q
+    on q.entity_kind = 'symbol' and q.entity_key = s.symbol and q.source = 'tradingview-quote'
+ where s.symbol in ('NRDBY', 'TSM') order by 1;
+-- Passes around the deploy and since.
+select started_at, status, symbols_processed, quote_sessions, quote_symbols, tradingview_requests,
+       yahoo_requests, error
+  from public.financials_runs
+ where started_at between '2026-10-15 04:00+00' and '2026-10-17 12:00+00'
+   and (quote_sessions > 0 or symbols_processed <= 3) order by started_at;
+-- Phase 5: revisions, block statuses, About source.
+select coalesce((document->>'contentRevision')::int, 1) as revision, count(*)
+  from public.financials_documents
+ where source = 'tradingview-quote' and status = 'ready' group by 1;
+select document->'profile'->>'status' as profile,
+       document->'segments'->'bySource'->>'status' as by_source,
+       document->'segments'->'byCountry'->>'status' as by_country, count(*)
+  from public.financials_documents
+ where source = 'tradingview-quote' and status = 'ready'
+   and coalesce((document->>'contentRevision')::int, 1) >= 2 group by 1, 2, 3;
+select document->'profile'->>'aboutSource' as about_source, count(*)
+  from public.financials_documents
+ where source = 'tradingview-quote' and status = 'ready' group by 1;
+-- Sources, failures, Yahoo, audit.
+select source, state, reason, failures, last_success_at, last_failure_at, last_error,
+       content_revision, now() - beat_at as age from public.financials_source_status;
+select source, count(*), max(attempts) from public.financials_source_failures group by 1;
+select date_trunc('day', started_at), count(*), sum(quote_sessions), sum(yahoo_requests)
+  from public.financials_runs where started_at > '2026-10-14' group by 1 order by 1;
+select issue_key, status, first_seen_at, last_seen_at, resolved_at from public.data_quality_issues
+ where issue_key like 'scanner:financials%' order by last_seen_at desc limit 10;
+```
+
+What would be a finding: TSM or NRDBY with `scan_next` in the past and `quote_newest` 2026-Q2
+(the old clause consumed the trigger and nothing has repaired it); `about_source` mostly `quote`
+on revision-2 documents (the symbol-description endpoint is refused from the VM); any block
+status `absent` across many documents (a renamed field).
+
+## Review
+
+- Checked by logs only; every database question is open until the key is loaded. Nothing in
+  24 h of scanner, data-quality and app logs points at the financials worker.
+- The `data_quality_issues` columns are from migration 037.
