@@ -1055,6 +1055,56 @@ components:
   legend-row-touch-open:
     backgroundColor: "{colors.accent-soft}"
     textColor: "{colors.text-strong}"
+  chart-navigation-controls:
+    buttons: "Zoom out, Zoom in | Scroll to the left, Scroll to the right | Reset chart view"
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 94%, {colors.surface-0})"
+    border: "1px solid color-mix(in srgb, {colors.border-subtle} 88%, transparent)"
+    rounded: 5px
+    shadow: "0 4px 14px color-mix(in srgb, #000000 22%, transparent)"
+    padding: 3px
+    gap: "3px between groups and dividers, 2px inside a group"
+    size: "160 x 34"
+    position: "absolute, centred (left 50%), bottom 34px above the price pane's bottom edge, so it clears the time scale"
+    bottomOffset: "plus 42px per collapsed pane row below the time-scale owner"
+    zIndex: 18
+    buttonSize: 26px
+    buttonRounded: 3px
+    buttonBackgroundColor: transparent
+    buttonTextColor: "{colors.text-muted}"
+    buttonHover: "color-mix(in srgb, {colors.surface-2} 84%, {colors.accent}) fill, {colors.text-strong} ink"
+    buttonFocus: "2px solid {colors.accent} outline, 1px offset"
+    buttonDisabled: "opacity 0.42, no hover fill; all five are disabled while the pane has no candles"
+    icons: "lucide minus 15px, plus 15px, chevron-left 16px, chevron-right 16px, rotate-ccw 15px; stroke 2"
+    divider: "1px x 16px, color-mix(in srgb, {colors.border-subtle} 78%, transparent), margin 0 1px"
+    rest: "opacity 0, transform translate(-50%, 4px), pointer-events none"
+    transition: "opacity and transform {motion.fast}"
+  chart-navigation-controls-revealed:
+    opacity: 1
+    transform: "translate(-50%, 0)"
+    pointerEvents: auto
+    hook: "data-nav-controls='visible' on the pane stack, written by the pane for mouse proximity and touch"
+    mouse: "pointerType mouse inside the 72px band at the bottom of the price pane (chart-navigation-controls-trigger, pointer-events none, hit-tested from pointer events), or :hover on the bar itself"
+    focus: "after mouse input, :focus-within inside the bar; after touch input only :focus-visible"
+  chart-navigation-controls-touch:
+    appliesTo: "every pointer whose pointerType is not mouse (touch, pen)"
+    rest: hidden
+    reveal: "any touch that goes down on the pane stack, except on another control there (the price-scale menu button, a legend action): iOS Safari drops the click of a tap that makes content appear"
+    hideDelay: "3000ms after the last finger lifts"
+    barTouch: "a touch on the bar restarts the 3000ms timer"
+    revealingTouch: "inert: the click of the touch that revealed the bar (within 600ms of it going down) is dropped; a touch that goes down on the visible bar presses it, whatever showed it"
+    keyboardClick: "never blocked (event.detail 0)"
+    stickyStates: "ignored: iOS's sticky :hover and Android Chrome's :focus-within on a tapped button never hold the bar open"
+    inputHook: "data-nav-input='touch' or 'mouse' on the pane stack, from the last pointer, not (hover: none): a touch laptop gets the touch rules and an iPad driven by a trackpad keeps the mouse rules"
+    compatibilityMouseEvents: "ignored: the desktop band filters on pointerType mouse, so the mousemove/mouseleave after a tap cannot hide the bar the touch revealed"
+    paneControls: "after a touch, a row's chart-pane-controls (move, maximize, delete) follow the same timer: the tapped row keeps :hover, which would otherwise hold them until the next tap elsewhere"
+  chart-touch-reset-gesture:
+    gesture: "two-finger double tap on any chart canvas of the pane (price pane or indicator panes)"
+    action: "what Reset chart view does: setActivePaneIndex(paneIndex), then resetView(paneIndex); nothing while the pane has no candles"
+    tap: "exactly two fingers, both down, then both lifted"
+    maxTravel: "24px per finger"
+    maxTapDuration: "333ms from the first finger down to the last lift"
+    maxInterval: "300ms from the first tap's last lift to the second tap's first touch"
+    ignored: "three fingers, a single tap, a slow second tap, a moved finger, touchcancel"
   session-glyph:
     size: 12px
     dotSize: 8px
@@ -1445,6 +1495,21 @@ components:
     shadow: "1px 0 0 {colors.border-subtle}"
     position: sticky
     align: left
+  scanner-results-symbol-col:
+    inherits: data-table-sticky-col
+    position: "sticky, left 0"
+    width: 330px
+    phoneWidth: "194px at max-width 720px (TradingView's screener frozen column, measured 194px at 390px and 402px)"
+    padding: "0 12px; content 306px, 170px at phone width"
+    headerWidth: "the Symbol header cell is exactly as wide as the body symbol cells, in every engine"
+    rowHeight: "41px, 43px at max-width 720px"
+    cellDisplay: table-cell
+    layout: "an inner flex wrapper holds badge, ticker chip and name; the cell itself is never display flex"
+    reason: "a display flex td is not a table cell: the table's min-width surplus flows into column 0, the sticky header grows to ~393px and covers the titles that scroll under it, and in WebKit the body cell's sticky containing block becomes an anonymous wrapper cell, so it scrolls away after ~63px"
+    contentRow: "24px circle badge, 9px gap, ticker chip, 10px gap, company name; one line"
+    chip: "unchanged: {colors.surface-2} fill, 5px radius, 4px 9px padding, 11px, 0.04em tracking; keeps its width while the name gives way"
+    nameOverflow: "ellipsis; the name takes whatever width is left and can shrink to nothing (210px cap on desktop)"
+    longTicker: "a ticker wider than the room beside the badge ellipsizes inside the chip; the column never widens"
   data-table-row-hover:
     backgroundColor: "{colors.surface-2}"
   data-table-lead:
@@ -2924,6 +2989,58 @@ the brand badge rather than showing a clipped list; the chevron reopens it and i
 from there, and any explicit click outranks the automatic choice from then on. Rows have no
 fill of their own until hover, so a tall stack reads as text over the chart, which is what
 lets it claim the height in the first place.
+
+### Chart navigation bar (`chart-navigation-controls`)
+
+Five 26px buttons centred near the bottom of each price pane, in three groups split by
+16px dividers: Zoom out and Zoom in, Scroll to the left and Scroll to the right, Reset
+chart view. The bar is floating chrome: 5px radius, a `{colors.surface-1}` /
+`{colors.surface-0}` mix, a hairline and a soft shadow. Its bottom edge sits 34px above the
+pane's bottom edge, which clears the time scale. All five buttons are disabled while the
+pane has no candles.
+
+**It is hidden at rest on every device.** With a mouse it fades in (opacity and a 4px rise,
+`{motion.fast}`) while the pointer is inside the 72px band at the bottom of the pane or
+over the bar, and fades out when the pointer leaves. Focus inside the bar
+(`:focus-within`) also holds it open; after a touch only keyboard focus
+(`:focus-visible`) does, as described below.
+
+**On touch, touching the chart reveals it.** TradingView keeps this bar hidden on phones
+altogether. We reveal it on touch and fade it out again, the desktop's behaviour, as
+requested: the buttons are still useful on a phone, and a bar that is always on covers
+candles. Any touch that goes down on the pane stack reveals it, except one on another
+control there (the price-scale menu button, a legend action), because iOS Safari drops the
+click of a tap that makes content appear. It fades out 3000ms after the last finger lifts,
+and a touch on the bar restarts that timer. Pens follow the touch
+rules: the split is `pointerType === 'mouse'` against everything else.
+
+**The touch that reveals the bar never presses a button.** iOS Safari hit-tests the click
+that follows `touchend` at the tap point, so a tap where the bar is about to appear would
+land on a button the reader has not seen yet. Only a touch that goes down on the visible
+bar can press it, whatever showed the bar (the touch timer, the mouse band or keyboard
+focus): a hidden bar is `pointer-events: none`, so nothing else can land on it. Only the
+revealing tap's own click is dropped, within 600ms of the touch going down; later clicks
+(assistive technology included) and keyboard clicks (`event.detail === 0`) pass.
+
+**Sticky states do not hold it open after a touch.** iOS keeps `:hover` on the last tapped
+element and Android Chrome keeps `:focus-within` on a tapped button; neither reveals the
+bar, while `:focus-visible` from a keyboard still does. The rule keys on the last input
+(`data-nav-input` on the pane stack), not on `(hover: none)`: a touch laptop reports a
+hovering pointer and still needs it, and an iPad driven by a trackpad keeps the mouse band.
+The desktop band listens to pointer events filtered on `pointerType === 'mouse'`, so the
+compatibility `mousemove` / `mouseleave` that follow a tap cannot hide the bar the touch
+just revealed. The same timer governs each row's pane controls (move, maximize, delete)
+after a touch: they show on the tapped row with the bar and fade with it, where the row's
+sticky `:hover` used to keep them on screen until the next tap elsewhere.
+
+**A two-finger double tap resets the view** (`chart-touch-reset-gesture`). On any chart
+canvas of the pane, price pane or indicator pane, it does exactly what Reset chart view
+does, and nothing while the pane has no candles. A two-finger tap is exactly two fingers
+down and then both lifted, each finger moving at most 24px, within 333ms from the first
+finger down to the last lift. The second tap must start within 300ms of the first tap's
+last lift. Three fingers, a single tap, a slow second tap, a moved finger or a
+`touchcancel` do not reset, so a pinch or a two-finger pan never does. Drawn in
+`gallery/components/mobile-shell.html`.
 
 ### Market session (`session-glyph`, `session-quote`)
 
@@ -4893,6 +5010,31 @@ the last numeric column stops `{spacing.s4}` short of the table's edge and carri
 another `{spacing.s4}` of its own padding, and the first cell's content clears the
 row's marker track by the same total. Both measured off TradingView's watchlist at
 its 300px default, which this table tracks.
+
+#### Scanner frozen symbol column (`scanner-results-symbol-col`)
+
+The scanner results table's Symbol column is `data-table-sticky-col`: sticky at left 0,
+opaque `{colors.surface-1}`, and the 1px `{colors.border-subtle}` cast on its right edge.
+It is 330px wide on desktop and **194px at phone width** (≤720px), which is the width of
+TradingView's screener frozen column, measured at both 390px and 402px viewports. The
+cell padding stays `0 12px`, so the content is 306px on desktop and 170px on a phone.
+
+**The frozen cell stays a real table cell.** The badge, ticker chip and name are laid out
+by a flex wrapper inside the cell, never by the `<td>` itself. A `display: flex` `<td>` is
+not a table cell in either engine, so its width rules stop sizing the column. The table's
+min-width surplus then flows into column 0, and the sticky Symbol header grows to about
+393px and covers every header title that scrolls under it (Price, Chg %, Mkt cap). In
+WebKit (iPhone Safari) the body cell's sticky containing block also becomes an anonymous
+wrapper cell, so the frozen cell scrolls away after about 63px.
+
+At phone width a row reads on one line, like TradingView's: the 24px circle badge, 9px,
+the ticker chip (unchanged recipe), 10px, then the company name, ellipsized into whatever
+width is left. The name gives way first and can shrink to nothing; the chip keeps its
+width. A ticker wider than the room beside the badge ellipsizes inside its chip and does
+not widen the column. Row height (43px
+on a phone) and the header are unchanged, and the header cell of column 0 is exactly as
+wide as the body symbol cells in every engine. Drawn in
+`gallery/components/data-table.html`.
 
 ### Metrics (`metric-tile`, `metric-band`)
 

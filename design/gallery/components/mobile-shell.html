@@ -11,6 +11,7 @@
   .frame-note { color: var(--text-muted); font-size: var(--type-micro-cap-size); font-family: var(--font-mono); margin-top: 8px; }
   .measure { border-top: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); font-family: var(--font-mono); font-size: var(--type-micro-cap-size); padding-top: 3px; }
   .two-up { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 24px; }
+  .nav-column { width: 393px; }
 </style>
 </head>
 <body class="spec-page">
@@ -251,6 +252,198 @@
         The rail stays a <em>rail</em> on a phone — it does not become a sheet. It is 44px wide with
         38px rows, scrolls vertically when the twelve tool groups exceed the height, and pads its
         bottom by <code>env(safe-area-inset-bottom)</code> so the last tool clears the home indicator.
+      </p>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Navigation bar on touch — hidden at rest, a touch on the chart reveals it</h2>
+    <svg width="0" height="0" style="position: absolute;" aria-hidden="true">
+      <defs>
+        <g id="pc-chart-nav-candle-strip">
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="10" x2="10" y1="66" y2="117" /><rect x="6" y="88" width="8" height="22" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="23" x2="23" y1="92" y2="134" /><rect x="19" y="110" width="8" height="11" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="36" x2="36" y1="103" y2="145" /><rect x="32" y="121" width="8" height="6" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="49" x2="49" y1="106" y2="142" /><rect x="45" y="123" width="8" height="4" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="62" x2="62" y1="99" y2="131" /><rect x="58" y="105" width="8" height="18" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="75" x2="75" y1="76" y2="106" /><rect x="71" y="93" width="8" height="12" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="88" x2="88" y1="70" y2="115" /><rect x="84" y="81" width="8" height="12" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="101" x2="101" y1="61" y2="94" /><rect x="97" y="64" width="8" height="17" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="114" x2="114" y1="25" y2="80" /><rect x="110" y="42" width="8" height="22" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="127" x2="127" y1="14" y2="63" /><rect x="123" y="36" width="8" height="6" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="140" x2="140" y1="28" y2="59" /><rect x="136" y="36" width="8" height="3" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="153" x2="153" y1="36" y2="52" /><rect x="149" y="39" width="8" height="6" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="166" x2="166" y1="38" y2="68" /><rect x="162" y="45" width="8" height="1" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="179" x2="179" y1="24" y2="67" /><rect x="175" y="41" width="8" height="5" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="192" x2="192" y1="34" y2="73" /><rect x="188" y="41" width="8" height="19" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="205" x2="205" y1="47" y2="64" /><rect x="201" y="57" width="8" height="3" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="218" x2="218" y1="34" y2="66" /><rect x="214" y="35" width="8" height="22" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="231" x2="231" y1="19" y2="62" /><rect x="227" y="35" width="8" height="5" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="244" x2="244" y1="33" y2="50" /><rect x="240" y="37" width="8" height="3" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="257" x2="257" y1="28" y2="55" /><rect x="253" y="37" width="8" height="8" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="270" x2="270" y1="32" y2="65" /><rect x="266" y="45" width="8" height="5" /></g>
+        <g style="fill: var(--chart-bear); stroke: var(--chart-bear);"><line x1="283" x2="283" y1="29" y2="72" /><rect x="279" y="50" width="8" height="11" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="296" x2="296" y1="26" y2="76" /><rect x="292" y="41" width="8" height="20" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="309" x2="309" y1="26" y2="58" /><rect x="305" y="38" width="8" height="3" /></g>
+        <g style="fill: var(--chart-bull); stroke: var(--chart-bull);"><line x1="322" x2="322" y1="5" y2="55" /><rect x="318" y="14" width="8" height="24" /></g>
+        </g>
+      </defs>
+    </svg>
+    <div class="spec-stage">
+      <div class="two-up">
+        <div class="nav-column">
+          <div class="pc-chart-nav-stage">
+            <div class="pc-mshell-chart">
+              <div class="pc-mshell-legend">
+                <strong>Costco Wholesale Cor…</strong>
+                <span>971.40 +23.66 (+2.50%)</span>
+              </div>
+              <div class="pc-mshell-plot"></div>
+              <svg class="pc-chart-nav-candles" viewBox="0 0 333 150" aria-hidden="true"><use href="#pc-chart-nav-candle-strip" /></svg>
+              <div class="pc-mshell-axis is-price">1 040.00</div>
+              <div class="pc-mshell-axis is-time"><span>2024</span><span>2025</span><span>2026</span></div>
+            </div>
+            <span class="pc-chart-nav-slot" aria-hidden="true"></span>
+            <div class="pc-chart-nav" role="toolbar" aria-label="Chart navigation for pane 1">
+              <div class="pc-chart-nav-group"><button type="button" aria-label="Zoom out" title="Zoom out"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /></svg></button><button type="button" aria-label="Zoom in" title="Zoom in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button></div>
+              <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+              <div class="pc-chart-nav-group"><button type="button" aria-label="Scroll to the left" title="Scroll to the left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button><button type="button" aria-label="Scroll to the right" title="Scroll to the right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button></div>
+              <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+              <button type="button" aria-label="Reset chart view" title="Reset chart view"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg></button>
+            </div>
+          </div>
+          <p class="measure">rest · opacity 0 · translate(-50%, 4px) · pointer-events none</p>
+          <p class="frame-note">no touch yet, or 3000ms after the last finger lifted · dashed = where it appears</p>
+        </div>
+        <div class="nav-column">
+          <div class="pc-chart-nav-stage">
+            <div class="pc-mshell-chart">
+              <div class="pc-mshell-legend">
+                <strong>Costco Wholesale Cor…</strong>
+                <span>971.40 +23.66 (+2.50%)</span>
+              </div>
+              <div class="pc-mshell-plot"></div>
+              <svg class="pc-chart-nav-candles" viewBox="0 0 333 150" aria-hidden="true"><use href="#pc-chart-nav-candle-strip" /></svg>
+              <div class="pc-mshell-axis is-price">1 040.00</div>
+              <div class="pc-mshell-axis is-time"><span>2024</span><span>2025</span><span>2026</span></div>
+            </div>
+            <span class="pc-chart-nav-touch" style="left: 118px; top: 104px;" aria-hidden="true"></span>
+            <span class="pc-chart-nav-note" style="left: 140px; top: 96px;">touch down</span>
+            <div class="pc-chart-nav is-revealed" role="toolbar" aria-label="Chart navigation for pane 1">
+              <div class="pc-chart-nav-group"><button type="button" aria-label="Zoom out" title="Zoom out"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /></svg></button><button type="button" aria-label="Zoom in" title="Zoom in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button></div>
+              <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+              <div class="pc-chart-nav-group"><button type="button" aria-label="Scroll to the left" title="Scroll to the left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button><button type="button" aria-label="Scroll to the right" title="Scroll to the right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button></div>
+              <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+              <button type="button" aria-label="Reset chart view" title="Reset chart view"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg></button>
+            </div>
+          </div>
+          <p class="measure">revealed · 160 × 34 · bottom 34px · 120ms fade and 4px rise</p>
+          <p class="frame-note">any touch on the pane stack reveals it; that touch cannot press a button</p>
+        </div>
+        <div class="nav-column">
+          <div class="pc-chart-nav-stage">
+            <div class="pc-mshell-chart">
+              <div class="pc-mshell-legend">
+                <strong>Costco Wholesale Cor…</strong>
+                <span>971.40 +23.66 (+2.50%)</span>
+              </div>
+              <div class="pc-mshell-plot"></div>
+              <svg class="pc-chart-nav-candles" viewBox="0 0 333 150" aria-hidden="true"><use href="#pc-chart-nav-candle-strip" /></svg>
+              <div class="pc-mshell-axis is-price">1 040.00</div>
+              <div class="pc-mshell-axis is-time"><span>2024</span><span>2025</span><span>2026</span></div>
+            </div>
+            <span class="pc-chart-nav-touch" style="left: 150px; top: 96px;" aria-hidden="true"></span>
+            <span class="pc-chart-nav-touch" style="left: 214px; top: 112px;" aria-hidden="true"></span>
+            <span class="pc-chart-nav-note" style="left: 236px; top: 78px;">2 fingers × 2 taps</span>
+            <div class="pc-chart-nav is-revealed" role="toolbar" aria-label="Chart navigation for pane 1">
+              <div class="pc-chart-nav-group"><button type="button" aria-label="Zoom out" title="Zoom out"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /></svg></button><button type="button" aria-label="Zoom in" title="Zoom in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button></div>
+              <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+              <div class="pc-chart-nav-group"><button type="button" aria-label="Scroll to the left" title="Scroll to the left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button><button type="button" aria-label="Scroll to the right" title="Scroll to the right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button></div>
+              <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+              <button type="button" aria-label="Reset chart view" title="Reset chart view"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg></button>
+            </div>
+          </div>
+          <p class="measure">two-finger double tap → Reset chart view</p>
+          <p class="frame-note">each tap ≤ 333ms · each finger ≤ 24px · second tap within 300ms of the first lift</p>
+        </div>
+      </div>
+      <p class="spec-note">
+        TradingView keeps this bar hidden on phones altogether. Here a touch anywhere on the pane stack
+        (except on another control, such as the price-scale menu button) reveals it with the desktop's fade, and it fades out <strong>3000ms after the last finger
+        lifts</strong>; a touch on the bar restarts that timer. The touch that reveals the bar never presses
+        a button, because iOS Safari hit-tests the click after <code>touchend</code> at the tap point, which
+        would land on the button that just appeared. Only that tap's own click is dropped (within 600ms); a
+        touch that goes down on the visible bar presses it, whatever showed the bar, and keyboard clicks (<code>event.detail === 0</code>) are never blocked.
+      </p>
+      <p class="spec-note">
+        Sticky states do not hold it open after a touch: iOS keeps <code>:hover</code> on the last tapped
+        element and Android Chrome keeps <code>:focus-within</code> on a tapped button. <code>:focus-visible</code>
+        inside the bar still reveals it. The rule keys on the last input (<code>data-nav-input</code> on the
+        pane stack), not on <code>(hover: none)</code>, so a touch laptop gets it too. The desktop band listens to pointer events filtered on
+        <code>pointerType === 'mouse'</code>, so the compatibility mouse events after a tap cannot hide what
+        the touch revealed. Each row's pane controls (move, maximize, delete) show and fade on the same
+        timer after a touch.
+      </p>
+      <p class="spec-note">
+        <strong>Two-finger double tap resets the view</strong> on any chart canvas of the pane, price or
+        indicator, exactly like the Reset chart view button, and does nothing while the pane has no
+        candles. A two-finger tap is exactly two fingers down and then both lifted, each moving at most 24px,
+        within 333ms from the first down to the last lift; the second tap starts within 300ms of the first
+        tap's last lift. Three fingers, a single tap, a slow second tap, a moved finger or a
+        <code>touchcancel</code> do not reset, so pinch-zoom and two-finger pans never trigger it.
+      </p>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Navigation bar states — 26px buttons, 160 × 34</h2>
+    <div class="spec-stage">
+      <div class="spec-row" style="align-items: flex-start; gap: 24px;">
+        <div class="spec-item">
+          <div class="pc-chart-nav is-static is-revealed" role="toolbar" aria-label="Chart navigation for pane 1">
+            <div class="pc-chart-nav-group"><button type="button" aria-label="Zoom out" title="Zoom out"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /></svg></button><button type="button" aria-label="Zoom in" title="Zoom in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button></div>
+            <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+            <div class="pc-chart-nav-group"><button type="button" aria-label="Scroll to the left" title="Scroll to the left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button><button type="button" aria-label="Scroll to the right" title="Scroll to the right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button></div>
+            <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+            <button type="button" aria-label="Reset chart view" title="Reset chart view"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg></button>
+          </div>
+          <span class="spec-tag">rest · --text-muted</span>
+        </div>
+        <div class="spec-item">
+          <div class="pc-chart-nav is-static is-revealed" role="toolbar" aria-label="Chart navigation for pane 1">
+            <div class="pc-chart-nav-group"><button type="button" aria-label="Zoom out" title="Zoom out"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /></svg></button><button type="button" class="is-hover" aria-label="Zoom in" title="Zoom in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button></div>
+            <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+            <div class="pc-chart-nav-group"><button type="button" aria-label="Scroll to the left" title="Scroll to the left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button><button type="button" aria-label="Scroll to the right" title="Scroll to the right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button></div>
+            <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+            <button type="button" aria-label="Reset chart view" title="Reset chart view"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg></button>
+          </div>
+          <span class="spec-tag">hover (mouse) · surface-2 84% + accent</span>
+        </div>
+        <div class="spec-item">
+          <div class="pc-chart-nav is-static is-revealed" role="toolbar" aria-label="Chart navigation for pane 1">
+            <div class="pc-chart-nav-group"><button type="button" aria-label="Zoom out" title="Zoom out"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /></svg></button><button type="button" aria-label="Zoom in" title="Zoom in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button></div>
+            <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+            <div class="pc-chart-nav-group"><button type="button" aria-label="Scroll to the left" title="Scroll to the left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button><button type="button" aria-label="Scroll to the right" title="Scroll to the right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button></div>
+            <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+            <button type="button" class="is-focus" aria-label="Reset chart view" title="Reset chart view"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg></button>
+          </div>
+          <span class="spec-tag">keyboard focus · 2px --accent, 1px offset</span>
+        </div>
+        <div class="spec-item">
+          <div class="pc-chart-nav is-static is-revealed" role="toolbar" aria-label="Chart navigation for pane 1">
+            <div class="pc-chart-nav-group"><button type="button" class="is-disabled" aria-label="Zoom out" title="Zoom out" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /></svg></button><button type="button" class="is-disabled" aria-label="Zoom in" title="Zoom in" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg></button></div>
+            <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+            <div class="pc-chart-nav-group"><button type="button" class="is-disabled" aria-label="Scroll to the left" title="Scroll to the left" disabled><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button><button type="button" class="is-disabled" aria-label="Scroll to the right" title="Scroll to the right" disabled><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button></div>
+            <span class="pc-chart-nav-divider" aria-hidden="true"></span>
+            <button type="button" class="is-disabled" aria-label="Reset chart view" title="Reset chart view" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg></button>
+          </div>
+          <span class="spec-tag">no candles · all disabled, opacity 0.42</span>
+        </div>
+      </div>
+      <p class="spec-note">
+        Values are the app's <code>.chart-navigation-controls</code>: 3px padding, 3px between groups and
+        dividers, 2px inside a group, 1px × 16px dividers, 5px outer radius and 3px button radius, lucide
+        icons at 15/15/16/16/15px with stroke 2. Hover is a mouse state only; on touch the bar has no hover.
       </p>
     </div>
   </section>

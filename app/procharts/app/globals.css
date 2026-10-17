@@ -7444,6 +7444,14 @@ button.watchlist-advanced-row:hover {
   pointer-events: auto;
 }
 
+/* After a touch the tapped row keeps :hover, so the row's controls follow the navigation bar's
+ * touch timer instead (ChartPane's data-nav-controls, cleared 3s after the last finger lifts). */
+.chart-pane-stack[data-nav-input='touch']:not([data-nav-controls='visible'])
+  .chart-pane-controls:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .chart-pane-controls button {
   align-items: center;
   background: color-mix(in srgb, var(--surface-1) 96%, var(--surface-0));
@@ -7580,7 +7588,7 @@ button.watchlist-advanced-row:hover {
   left: 0;
   /* Geometry only: this band sits above the pane canvases, so anything hit-testable here
      would swallow the crosshair and the time-scale drag of the bottom pane. ChartPane
-     hit-tests this rect from a bubbled mousemove instead of relying on `:hover`. */
+     hit-tests this rect from a bubbled mouse pointermove instead of relying on `:hover`. */
   pointer-events: none;
   position: absolute;
   right: 0;
@@ -7612,6 +7620,18 @@ button.watchlist-advanced-row:hover {
   opacity: 1;
   pointer-events: auto;
   transform: translate(-50%, 0);
+}
+
+/* After a touch, only data-nav-controls shows the controls: ChartPane sets it when a finger goes
+ * down and clears it 3s after the last one lifts. iOS keeps :hover on the last tapped element and
+ * Android Chrome keeps :focus-within on a tapped button, so neither may hold them open; keyboard
+ * focus still does. Keyed on ChartPane's data-nav-input rather than on (hover: none), so a touch
+ * laptop gets this rule and an iPad driven by a trackpad keeps the mouse rules above. */
+.chart-pane-stack[data-nav-input='touch']:not([data-nav-controls='visible'])
+  .chart-navigation-controls:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
 }
 
 .chart-navigation-controls-group {
@@ -7823,16 +7843,6 @@ button.watchlist-advanced-row:hover {
 }
 
 @media (hover: none) {
-  .chart-navigation-controls-trigger {
-    display: none;
-  }
-
-  .chart-navigation-controls {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translate(-50%, 0);
-  }
-
   /* ---- The legend row a finger can reach (design/DESIGN.md § Legends) --------------
    * Phones and tablets alike: a hover-revealed action cluster is not a smaller
    * affordance here, it is no affordance at all — none of the four buttons could ever

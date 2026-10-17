@@ -68,7 +68,15 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
     <tr key={`skeleton:${skeletonRow}`}>
       {columns.map((column, columnIndex) => (
         <td
-          className={column.numeric ? styles.numeric : undefined}
+          // The frozen Symbol cell keeps its width and position while loading, so the column
+          // does not jump when the rows arrive.
+          className={
+            column.key === 'symbol'
+              ? styles.symbolCell
+              : column.numeric
+                ? styles.numeric
+                : undefined
+          }
           key={`skeleton:${column.key}:${column.levelFilterIdentity ?? column.sublabel ?? ''}`}
         >
           <Skeleton
@@ -143,36 +151,38 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
                     if (column.key === 'symbol') {
                       return (
                         <td className={styles.symbolCell} key={column.key}>
-                          <span
-                            className={styles.assetBadge}
-                            data-asset-icon={row.symbol}
-                            style={
-                              {
-                                '--asset-color': row.color ?? '#5078ff',
-                              } as CSSProperties
-                            }
-                          >
-                            <span className={styles.assetBadgeFallback}>
-                              {getAssetIconFallback(row.symbol)}
+                          <div className={styles.symbolCellContent}>
+                            <span
+                              className={styles.assetBadge}
+                              data-asset-icon={row.symbol}
+                              style={
+                                {
+                                  '--asset-color': row.color ?? '#5078ff',
+                                } as CSSProperties
+                              }
+                            >
+                              <span className={styles.assetBadgeFallback}>
+                                {getAssetIconFallback(row.symbol)}
+                              </span>
+                              {row.iconUrl && (
+                                <img
+                                  key={row.iconUrl}
+                                  src={row.iconUrl}
+                                  alt=""
+                                  loading="lazy"
+                                  decoding="async"
+                                  draggable={false}
+                                  onError={(event) => {
+                                    event.currentTarget.style.display = 'none';
+                                  }}
+                                />
+                              )}
                             </span>
-                            {row.iconUrl && (
-                              <img
-                                key={row.iconUrl}
-                                src={row.iconUrl}
-                                alt=""
-                                loading="lazy"
-                                decoding="async"
-                                draggable={false}
-                                onError={(event) => {
-                                  event.currentTarget.style.display = 'none';
-                                }}
-                              />
-                            )}
-                          </span>
-                          <span>
-                            <strong>{row.symbol}</strong>
-                            <small>{row.name}</small>
-                          </span>
+                            <span>
+                              <strong>{row.symbol}</strong>
+                              <small>{row.name}</small>
+                            </span>
+                          </div>
                         </td>
                       );
                     }

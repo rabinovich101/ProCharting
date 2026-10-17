@@ -5580,3 +5580,97 @@ percent distance between the close and a moving average. Settings change the MA 
   - Rejected: "wrong sign on a negative MA" (the defined formula, same as ROC and PPO).
 - Not verified: no reference image was given, so the Selenium comparison step had nothing to
   compare against; the pane was compared with the existing ROC/PPO panes and the SMA overlay.
+
+# Phone web: scanner column titles, chart controls that fade on touch (2026-10-17)
+
+Request (screen recording from iPhone Safari): on `/scanner` the column titles (Price, Market cap
+and the rest) are missing; on the chart the zoom/scroll/reset bar stays on screen instead of fading
+as on the desktop. Make it fade if possible, otherwise remove it and use fingers, with a two-finger
+double tap to reset the chart.
+
+## Checklist
+
+- [x] Frames read from the recording: the header row shows only "Symbol"; the body has scrolled
+  sideways with no frozen symbol cell; the bar sits over the MACD pane in every frame.
+- [x] Root cause proved in Chromium and WebKit at iPhone sizes (read-only workflow, in-page
+  counterfactual).
+- [x] TradingView measured on a phone: screener frozen column 194px at 390 and 402px; the chart bar
+  is hidden on phones and never revealed by touch; reset there is a double tap on an axis.
+- [x] Design first: `scanner-results-symbol-col`, `chart-navigation-controls` (+ `-revealed`,
+  `-touch`) and `chart-touch-reset-gesture` in DESIGN.md; specimens in `data-table.html` and
+  `mobile-shell.html`, recipes `.pc-scanner-results*` and `.pc-chart-nav*`.
+- [x] Scanner: the symbol `<td>` is a real table cell again, layout on `.symbolCellContent`, one
+  `--scanner-symbol-column-width` (330px, 194px at <=720px).
+- [x] Chart: touch reveals the bar, it hides 3s after the last lift, the revealing tap is inert,
+  sticky `:hover`/`:focus-within` ignored after a touch; the rows' pane controls follow the same
+  timer; two-finger double tap resets the view.
+- [x] Independent review of both changes; the three chart findings fixed with tests.
+- [x] Docs: `chart-controls.md`, `chart-workspace.md`, `mobile.md`, `scanner-fields.md`, the
+  ARCHITECTURE.md index row, the verify-procharting feature maps.
+- [ ] Commit, push, PR, merge (the merge is the user's), clean.
+
+## Review
+
+- **Scanner cause.** `.symbolCell` was `display: flex` on the `<td>`. A flex `<td>` is not a table
+  cell, so its 330px stopped sizing the column: the table's spare width (min-width 1420px) went
+  into column 0, and the sticky "Symbol" header grew to about 393px and covered every title that
+  scrolled under it (measured: Price, Chg %, Chg % 1W covered at scrollLeft 200). In WebKit the
+  cell's sticky box is also confined to an anonymous wrapper cell, so the frozen symbol cells
+  scrolled away after about 63px, which is the iPhone video. Desktop had the milder form: at 1280px
+  the Price and Chg % titles were covered once the table scrolled.
+- **Scanner fix.** The cell keeps sticky `left: 0` and its background; the flex row moved to an
+  inner `div`. One custom property sizes the header, the body cells, the skeleton cell and the
+  wrapper. At <=720px the column is 194px like TradingView's phone screener (badge, chip, name on
+  one line; the name ellipsizes, a ticker wider than the room ellipsizes inside its chip), so two
+  or three data columns fit beside it. Also added the 1px `data-table-sticky-col` cast the spec
+  already required.
+- **Chart, the decision.** TradingView keeps its bar hidden on phones. The request preferred the
+  desktop's fade, and a fade is possible, so the bar fades; the two-finger double tap was the
+  fallback in the request and is added as well, since it costs nothing and resets without first
+  revealing the bar.
+- **Chart, how.** `ChartPane` writes `data-nav-controls` (shown) and `data-nav-input` (last input)
+  on `.chart-pane-stack`. Mouse: the 72px band, now read from pointer events with
+  `pointerType === 'mouse'` because a tap's compatibility `mousemove` hid the bar 4ms after a touch
+  showed it. Touch/pen: pointerdown (capture phase, the resize handle stops bubbling) shows it; lifts
+  are watched on `window` (WebKit sends the pointerup to whatever is under the finger) and hide it
+  after 3000ms. iOS hit-tests the click after `touchend`, so the revealing tap would press the button
+  that just appeared; the click is swallowed unless the pointer went down on the bar itself.
+  After a touch, CSS hides the bar unless `data-nav-controls` is set or keyboard focus is visible
+  inside it, keyed on `data-nav-input` rather than `(hover: none)`. The gesture rules are pure
+  functions in `features/chart/lib/two-finger-double-tap.ts` (two fingers, 24px travel, 333ms
+  contact, 300ms between taps), fed from touch events on the stack so indicator canvases (which
+  have no touch handlers) count too.
+- **Not in the request, done anyway.** The video also shows the pane buttons (move, maximize)
+  staying on a tapped pane: its row keeps `:hover`. After a touch they now follow the bar's timer.
+  Said so in the PR.
+- **Review findings fixed.** (1) The sticky-state rule was under `(hover: none)`, so a touch laptop
+  kept the bar after tapping a button: moved to `data-nav-input`, test at 1280px with CDP touch.
+  (2) A tap on a bar shown by keyboard focus was swallowed: "armed" now means the pointer went down
+  on the bar. (3) One lost `touchend` disabled the gesture for good: a touch with no other finger
+  down starts a fresh contact. Removing the `(hover: none)` `display: none` on the band also gives
+  an iPad driven by a trackpad the mouse band.
+- **Second review (advisor).** iOS Safari drops the click of a tap that makes content appear, so a
+  tap on another control in the pane (the price-scale gear, a legend action) no longer reveals the
+  bar; test: the gear opens its menu and the bar stays hidden. The revealing tap's click guard now
+  covers only 600ms after that touch, so a later assistive-technology click is not swallowed.
+- **Verification.** `scanner.spec.ts`, `scanner-extended-hours.spec.ts`, `scanner-peg.spec.ts`:
+  121 passed; the new frozen-column assertions failed on the old code (header 397 vs 330/194,
+  covered headers). `mobile-chart-shell.spec.ts`: 44 passed (37 before, 7 new); without the click
+  guard the revealing tap zoomed, and with mouse-event proximity the bar hid right after a tap.
+  `test:two-finger-double-tap` 14, `tsc` clean, `test:design-token-parity` clean. Desktop:
+  `signed-out-auth -g "TradingView-style controls"` passes. `indicator-pane-sizes :1107` and
+  `signed-out-auth :2162` fail on their console-error assertions (local `/api/indicators` 503),
+  identically on a detached `8f507925`.
+- **WebKit (local only, CI is Chromium).** iPhone 13 and 402x874: bar opacity 1 about 150ms after a
+  tap, hidden by 3.15s; a tap on the hidden Zoom in leaves the view; the second tap zooms; Reset
+  restores the load view; sticky `:hover` stays on the button and the bar still hides. Scanner:
+  194/194, symbol cells at left 0 at every scroll offset, every visible title on top of its column.
+  Playwright's WebKit cannot send two fingers, so the gesture is proved in Chromium only.
+- **Parity.** App against the gallery in Chromium and WebKit, both themes: the bar matches exactly;
+  the scanner geometry matched, and the specimen's line-height, numerals and one-letter badges were
+  back-ported from the app. Selenium (Chrome) on self-contained snapshots: 0.01-0.1% of pixels
+  differ (antialiasing).
+- **Not verified.** A real iPhone or Android device. The new e2e cases are not in CI (CI runs only
+  `pane-stale`); the unit test is in the CI list. The header still scrolls away when the page
+  scrolls down (its sticky container is the table viewport, which never scrolls vertically); this
+  is unchanged and is a separate change.

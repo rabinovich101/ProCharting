@@ -1238,6 +1238,9 @@
   position: relative;
 }
 .table {
+  /* The frozen Symbol column (`scanner-results-symbol-col`). Its header, body and skeleton
+     cells and the content inside them all read this one width. */
+  --scanner-symbol-column-width: 330px;
   border-collapse: separate;
   border-spacing: 0;
   min-width: 1420px;
@@ -1321,41 +1324,59 @@
   color: var(--text-muted) !important;
 }
 
+/* The frozen cell stays a real table cell. A flex <td> is not one: its width stops sizing the
+   column, so the header grew over the cells scrolling under it, and in WebKit the sticky cell
+   scrolled away with the row. The row layout lives on .symbolCellContent instead. */
 .symbolCell {
-  align-items: center;
-  display: flex;
-  gap: 9px;
-  max-width: 330px;
-  min-width: 330px;
+  max-width: var(--scanner-symbol-column-width);
+  min-width: var(--scanner-symbol-column-width);
   position: sticky;
   left: 0;
   z-index: 2;
   background: var(--surface-1);
-  width: 330px;
+  box-shadow: 1px 0 0 var(--border-subtle);
+  width: var(--scanner-symbol-column-width);
 }
 .table th:first-child {
+  box-shadow: 1px 0 0 var(--border-subtle);
   left: 0;
+  width: var(--scanner-symbol-column-width);
   z-index: 5;
 }
 .table tbody tr:hover .symbolCell,
 .table tbody tr:focus-visible .symbolCell {
   background: var(--surface-2);
 }
-.symbolCell > span:last-child {
+.symbolCellContent {
+  align-items: center;
+  display: flex;
+  gap: 9px;
+  overflow: hidden;
+  /* A set width, not 100%, so a long ticker or name can never widen the column. 24px is the
+     cell's side padding. */
+  width: calc(var(--scanner-symbol-column-width) - 24px);
+}
+.symbolCellContent > span:last-child {
   align-items: center;
   display: flex;
   gap: 10px;
   min-width: 0;
 }
-.symbolCell strong {
+/* The ticker keeps its width and the name gives way; only a ticker wider than the room beside
+   the badge is cut. */
+.symbolCellContent strong {
   background: var(--surface-2);
   border-radius: 5px;
   color: var(--text-strong);
+  flex: 0 0 auto;
   font-size: var(--type-label-dense-size);
   letter-spacing: 0.04em;
+  max-width: 100%;
+  overflow: hidden;
   padding: 4px 9px;
+  text-overflow: ellipsis;
 }
-.symbolCell small {
+.symbolCellContent small {
   color: var(--text-muted);
   font-size: var(--type-control-size);
   max-width: 210px;
@@ -1578,6 +1599,10 @@
     border-left: 0;
     border-right: 0;
     margin: 0;
+  }
+  /* TradingView's phone screener freezes a 194px symbol column at 390 and 402px widths. */
+  .table {
+    --scanner-symbol-column-width: 194px;
   }
   .table td {
     height: 43px;

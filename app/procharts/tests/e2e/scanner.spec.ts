@@ -3781,6 +3781,57 @@ test('keeps the filter catalog stable, removable, and inside every viewport', as
   await expect(page.getByRole('button', { name: 'Market is NASDAQ' })).toBeVisible();
 });
 
+/**
+ * Scrolls the results table sideways and reads the frozen Symbol column. A header cell counts as
+ * covered when a point in the part of it right of the frozen body cell does not hit it: that is
+ * what a Symbol header wider than its column does to Price and Chg %. elementFromPoint, because
+ * toBeVisible passes on a cell another cell is painted over.
+ */
+const readFrozenSymbolColumn = (page: Page, scrollLeft: number | 'end') =>
+  page.evaluate(async (target) => {
+    const table = document.querySelector('table') as HTMLTableElement;
+    const tableViewport = table.parentElement as HTMLElement;
+    tableViewport.scrollLeft =
+      target === 'end' ? tableViewport.scrollWidth - tableViewport.clientWidth : target;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const viewportBox = tableViewport.getBoundingClientRect();
+    const headerCells = Array.from(table.querySelectorAll<HTMLElement>('thead th'));
+    const symbolCell = table.querySelector<HTMLElement>('tbody tr td') as HTMLElement;
+    const symbolCellBox = symbolCell.getBoundingClientRect();
+    const coveredHeaders = headerCells.slice(1).flatMap((headerCell) => {
+      const box = headerCell.getBoundingClientRect();
+      const left = Math.max(box.left, symbolCellBox.right);
+      const right = Math.min(box.right, viewportBox.right);
+      if (right - left < 1) return [];
+      const hit = document.elementFromPoint((left + right) / 2, box.top + box.height / 2);
+      return hit?.closest('th') === headerCell ? [] : [headerCell.textContent ?? ''];
+    });
+    return {
+      headerWidth: headerCells[0].offsetWidth,
+      symbolCellWidth: symbolCell.offsetWidth,
+      headerOffset: headerCells[0].getBoundingClientRect().left - viewportBox.left,
+      symbolCellOffset: symbolCellBox.left - viewportBox.left,
+      coveredHeaders,
+    };
+  }, scrollLeft);
+
+test('keeps the frozen Symbol column and its header one width on desktop', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installMocks(page);
+  await page.goto('/scanner');
+  await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
+
+  for (const scrollLeft of ['end', 0] as const) {
+    expect(await readFrozenSymbolColumn(page, scrollLeft)).toEqual({
+      headerWidth: 330,
+      symbolCellWidth: 330,
+      headerOffset: 0,
+      symbolCellOffset: 0,
+      coveredHeaders: [],
+    });
+  }
+});
+
 test('keeps scanner controls and results usable on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installMocks(page);
@@ -3807,6 +3858,17 @@ test('keeps scanner controls and results usable on mobile', async ({ page }) => 
   });
 
   expect(layout).toEqual({ pageFitsViewport: true, tableScrolls: true, filtersFit: true });
+  // TradingView's phone screener freezes a 194px Symbol column. Scrolled sideways, the column
+  // stays at the left edge and every header that scrolls past it stays readable.
+  for (const scrollLeft of [200, 'end', 0] as const) {
+    expect(await readFrozenSymbolColumn(page, scrollLeft)).toEqual({
+      headerWidth: 194,
+      symbolCellWidth: 194,
+      headerOffset: 0,
+      symbolCellOffset: 0,
+      coveredHeaders: [],
+    });
+  }
   await page.getByRole('button', { name: 'Add filter' }).click();
   await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
   await page.getByRole('button', { name: 'Close filters' }).click();
