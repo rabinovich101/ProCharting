@@ -149,6 +149,22 @@ const answerUnavailable = (symbol: string, reason: FinancialsUnavailableReason):
   answerJson(200, { status: 'unavailable', symbol, reason });
 
 /**
+ * An untyped fund: nothing is registered or requested, because whether it files statements is
+ * unknown. Only the directory's next pass can answer, so the client is asked to wait the longest.
+ */
+const answerUntyped = (symbol: string): FinancialsAnswer =>
+  answerJson(
+    202,
+    {
+      status: 'pending',
+      symbol,
+      sections: { statements: 'pending', tradingview: 'pending' },
+      retryAfterMs: MAX_PENDING_RETRY_MS,
+    },
+    { 'retry-after': String(MAX_PENDING_RETRY_MS / 1_000) },
+  );
+
+/**
  * Whether the view waits for an SEC document. A fund files no 10-K; a company waits until the
  * worker has resolved its CIK, then only if it has one; and while the worker runs with SEC
  * disabled nothing would ever arrive.
@@ -502,6 +518,7 @@ export const answerFinancialsRequest = async (
     const listing = await selectFinancialsListing(client, symbol);
     if (listing === null) return answerUnavailable(symbol, 'not-listed');
     if (listing.viewKind === 'none') return answerUnavailable(symbol, 'unsupported-instrument');
+    if (listing.viewKind === 'untyped') return answerUntyped(symbol);
     const state = await selectFinancialsSymbol(client, symbol);
     const documents = await selectFinancialsDocuments(
       client,
