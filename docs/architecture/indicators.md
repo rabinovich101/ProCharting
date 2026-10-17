@@ -1,8 +1,8 @@
 # Indicators
 
 How built-in and custom indicators are computed, drawn and screened: shared indicator math, VWAP,
-MACD divergence, Supertrend, the scanner slope condition, Custom ProScript indicators and their
-scanner signals, and the footprint, session volume profile and TPO chart styles.
+MACD divergence, Moving Average Distance, Supertrend, the scanner slope condition, Custom ProScript
+indicators and their scanner signals, and the footprint, session volume profile and TPO chart styles.
 
 ## Ownership
 
@@ -146,6 +146,24 @@ field `macdDivergence` reads the precomputed key `MPD[|timeframe]` (`macd-pivot-
 that it agrees bar by bar with the indicator's signals, which makes a scanner hit the badge the
 chart paints. Only the non-repainting `confirmedIndex` bar reports a signal, so "Buy signal now"
 is literal; if both confirm on one bar the later pivot wins. Chip: `tests/e2e/scanner.spec.ts`.
+
+## Moving Average Distance
+
+`ma-distance` (`lib/indicators.ts`) plots in its own pane how far the source is from its moving
+average, in percent: `(source - MA) / MA * 100`, one value per bar of the pane's timeframe.
+Defaults are Length 20, Source close, MA type SMA. A zero average plots a gap; PPO plots 0 there.
+
+- The MA type is the `smoothingType` key (RMA, SMA, EMA, WMA through `smoothedAverageBy`), shared
+  with ATR. The dialog labels it per formula through `getIndicatorSettingLabel`: `MA type` here,
+  `Smoothing` for ATR.
+- `oscillatorMaType` stays EMA/SMA. `calculateMovingAverageValues` reads anything but `'SMA'` as
+  EMA, and PPO and Envelope read anything but `'EMA'` as SMA, so a third value would silently
+  change RSI, MACD, MACD Divergence, PPO and Envelope.
+- Series compute on `pane.candles`, so on Heikin Ashi the distance uses real closes, and on Renko,
+  Line break, Kagi, Point & figure and Range the pane stays on time bars, as every oscillator does.
+- Values print without a `%` suffix, like ROC and PPO: `formatIndicatorNumber` has no unit.
+
+Tests: `tests/indicators.test.mts`, `tests/e2e/ma-distance.spec.ts`.
 
 ## Supertrend
 

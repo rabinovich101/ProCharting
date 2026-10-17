@@ -279,6 +279,35 @@ A failed page drops the whole history and the legend shows only the title and in
   - A headless repro must use the paged history the pane holds, not one `/api/stocks` page:
     the lookback and several thresholds scale with the bar count.
 
+## Moving Average Distance
+
+`chart-ma-distance`: `ma-distance` in `app/procharts/lib/indicators.ts` plots
+`(source - MA) / MA * 100` per bar in its own pane; rules are in
+`docs/architecture/indicators.md`.
+
+- **Run:**
+  - `rtk pnpm --dir app/procharts run test:indicators`: the four MA types against naive
+    references, a hand-computed golden series, the zero-average gap, legend suffix and labels.
+  - `rtk pnpm --dir app/procharts exec playwright test tests/e2e/ma-distance.spec.ts --trace on`.
+- **Drive:** `Indicators, N active` → search `Moving Average Distance` → the `menuitemcheckbox`
+  whose name starts `Moving Average Distance`. Hover the legend row and click
+  `Settings for Moving Average Distance`; the dialog is `MA Distance %` with Length, Source and
+  MA type (RMA, SMA, EMA, WMA).
+- **States to require:**
+  - Defaults: pane canvas `MA Distance % 20 close SMA indicator pane`, below the price row.
+  - The spec's closes are a rising wave with a 0.5 / 1 / 2 step on 1h / 1D / 1W, and the spec
+    computes the expected values from them: `1.24` at 20 SMA on 1h; `0.94`, `1.18`, `1.35` at
+    10 EMA on 1h, 1D, 1W (10 SMA would print `1.09` on 1h).
+  - Heikin Ashi, Line, Bars and Renko keep the pane and `1.35`: series compute on the real bars.
+    Heikin Ashi bars would print `1.20`.
+- **Proof:** legend value text and the pane canvas `aria-label`, with no console or page errors.
+  A live check on real BTCUSDT 1D (2026-10-17: close 81,510.65, SMA 20 83,466.61) printed
+  `-2.34`, the value computed from the same klines.
+- **Gotchas:**
+  - Indicators need a signed-in chart (`signInAsTestUser`).
+  - The default layout already shows `SMA 20 close` on the price pane; its line crosses the
+    candles where the distance crosses zero.
+
 ## Market breadth
 
 `tests/e2e/market-breadth.spec.ts` mocks `/api/breadth`; the route and the constituent screens

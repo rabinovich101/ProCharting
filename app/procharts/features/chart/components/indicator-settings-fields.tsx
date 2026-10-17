@@ -1057,7 +1057,7 @@ export function IndicatorSettingsFields({
       )}
       {canEditSmoothingType && (
         <label>
-          <span>Smoothing</span>
+          <span>{settingLabel('smoothingType')}</span>
           <select
             value={settings.smoothingType ?? defaults.smoothingType ?? 'RMA'}
             onChange={(event) =>

@@ -4644,6 +4644,11 @@ Six existing style color wells control Resistance Daily, Support Daily, Resistan
 Support Weekly, Resistance Monthly and Support Monthly independently, matching the reference video.
 The plot-style menu recipe above supplies the same eleven choices and Price line toggle for each row; no new chrome token is introduced.
 
+The chart catalog exposes **Moving Average Distance** (`MA Distance %`) through the existing
+picker, input dialog, oscillator pane and legend. Its MA type is the Inputs tab's existing select
+row, labelled `MA type`; the `#2962ff` line is an editable data color. No new chrome token is
+introduced.
+
 The scanner separates commands from committed state. Its first lane is stable:
 
 `[Search symbols] [Choose indices] [+ Add filter] [Strategies] ······ [Reset]`

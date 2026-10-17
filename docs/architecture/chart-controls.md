@@ -38,8 +38,11 @@ splitting them risks draw order, DOM, timing or saved-layout behaviour. Extracte
 ## Indicator settings dialog
 
 `components/indicator-settings-dialog.tsx` is the shell and `indicator-settings-fields.tsx` the
-stateless tab body built from `definition.defaults` (no `stdDev` default, so no deviation row);
-types are in `types/indicator-settings.ts`, defaults in
+stateless tab body built from `definition.defaults` (no `stdDev` default, so no deviation row).
+Numeric rows (except MACD's Fast length, Slow length and Signal smoothing) and the
+`smoothingType` select take their label from `getIndicatorSettingLabel`, so a formula can rename
+them (`MA type` for Moving Average Distance); the Source, `oscillatorMaType` and `signalMaType`
+labels are fixed. Types are in `types/indicator-settings.ts`, defaults in
 `features/chart/lib/indicator-settings-defaults.ts`. Legend state keeps only indicator id and pane
 index; the dialog renders once in a root-level backdrop so the height-capped legend overlay cannot
 clip it.
@@ -52,8 +55,9 @@ are judged against the pane's own timeframe ([indicators.md](indicators.md)). On
 persist Style-row choices (`hasPersistedPlotStyles`); other Style rows and the output-value and
 timeframe-visibility controls are dialog-local.
 
-Tests: `snr-multi-timeframe.spec.ts`, `chart-vwap-settings.spec.ts` and, for canvas output (control
-text alone is not evidence the renderer changed), `tests/indicator-plot-styles.test.mts`.
+Tests: `snr-multi-timeframe.spec.ts`, `chart-vwap-settings.spec.ts`, `ma-distance.spec.ts` and,
+for canvas output (control text alone is not evidence the renderer changed),
+`tests/indicator-plot-styles.test.mts`.
 
 ## Pane legends
 
