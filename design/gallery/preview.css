@@ -2052,6 +2052,97 @@ html, body {
   text-overflow: ellipsis;
 }
 
+/* scanner-results-pinned-header. `.pc-scanner-page` stands in for the document: it is the
+   vertical scroller, with the topbar sticky at its top. */
+.pc-scanner-page {
+  --pc-scanner-symbol-width: 330px;
+  --pc-scanner-topbar-height: 64px;
+  background: var(--surface-1);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  font-family: var(--font-ui);
+  height: 560px;
+  margin: 1px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.pc-scanner-page::-webkit-scrollbar { display: none; }
+.pc-scanner-page.is-phone {
+  --pc-scanner-symbol-width: 194px;
+  --pc-scanner-topbar-height: 48px;
+  width: 393px;
+}
+.pc-scanner-page-topbar {
+  align-items: center;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  display: flex;
+  font-size: var(--type-label-dense-size);
+  height: var(--pc-scanner-topbar-height);
+  padding: 0 12px;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+.pc-scanner-page-controls {
+  color: var(--text-muted);
+  display: grid;
+  font-size: var(--type-label-dense-size);
+  gap: 8px;
+  padding: 16px 12px;
+}
+.pc-scanner-page-controls span {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  height: 34px;
+}
+/* The header table sits above the viewport, sticky under the topbar for the whole panel.
+   It scrolls sideways with the rows (both ways: a swipe on the titles moves the rows too), and
+   its scrollbar is hidden so it never takes height from the titles. */
+.pc-scanner-results-head {
+  background: var(--surface-1);
+  overflow-x: auto;
+  position: sticky;
+  scrollbar-width: none;
+  top: var(--pc-scanner-topbar-height);
+  z-index: 20;
+}
+.pc-scanner-results-head::-webkit-scrollbar { display: none; }
+.pc-scanner-results-body {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pc-scanner-results-body::-webkit-scrollbar { display: none; }
+/* The header table takes its column widths from <col>s written from the sizer row below. */
+.pc-table.pc-scanner-results-table.is-head { table-layout: fixed; }
+.pc-scanner-results-head .pc-table.pc-scanner-results-table thead th { position: static; }
+.pc-scanner-results-head .pc-table.pc-scanner-results-table thead th:first-child {
+  left: 0;
+  position: sticky;
+}
+/* The sizer row: a zero-height copy of the titles inside the body table, so the content-sized
+   columns still count every title. Hidden from assistive tech and from the pointer. */
+.pc-table.pc-scanner-results-table .pc-scanner-results-sizer th {
+  border-bottom: 0;
+  height: 0;
+  padding-bottom: 0;
+  padding-top: 0;
+}
+.pc-scanner-results-sizer-cell {
+  height: 0;
+  overflow: hidden;
+}
+.pc-scanner-results-footer {
+  align-items: center;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  display: flex;
+  font-size: var(--type-label-dense-size);
+  height: 48px;
+  justify-content: space-between;
+  padding: 0 10px;
+}
+
 /* ---------- pager ---------- */
 
 .pc-pager {

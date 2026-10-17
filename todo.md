@@ -5414,7 +5414,7 @@ built until the decisions below are answered.
 - [x] Wave 1: migration 046 (if decision 1), core types and normalizers, fund capture and
   fixtures, app pure libs (labels, regions, exposure, series).
 - [ ] Wave 2: scanner transport options, fund session and due rules, endpoint fund answer,
-  NULL-typespecs fix.
+  NULL-typespecs fix (landed on its own: "an untyped fund answers pending" below).
 - [ ] Wave 3: app contract, fund components, wiring, e2e.
 - [ ] Wave 4 (if decision 5): AUM and Fund Flows series and charts.
 - [ ] Adversarial review, Playwright and Selenium parity in both themes, docs, verify-procharting,
@@ -5706,3 +5706,133 @@ double tap to reset the chart.
   `pane-stale`); the unit test is in the CI list. The header still scrolls away when the page
   scrolls down (its sticky container is the table viewport, which never scrolls vertically); this
   is unchanged and is a separate change.
+
+# Financials: an untyped fund answers pending, not company (2026-10-17)
+
+Phase 6 wave 2's NULL-typespecs fix, landed on its own (no fund-document work). Branch
+`claude/charming-swanson-c9affc`.
+
+## Checklist
+
+- [x] Read the view-kind path: `selectFinancialsListing`, `resolveFinancialsViewKind`, the
+  endpoint, the refresh identity step and the triggers.
+- [x] Tests first, each failing on `main` at 2e99a92b: the pure rule (`financials-db.test.mts`),
+  the directory read (storage suite) and an end-to-end subtest (refresh suite).
+- [x] Fix in `financials-db.ts`, `financials-endpoint.ts` and `financials-refresh.ts`.
+- [x] `services/scanner` `npm test` with all 11 Postgres databases; `tsc --noEmit`.
+- [x] Docs: `docs/architecture/financials.md`, verify-procharting `features/financials.md`.
+- [ ] Commit, push, PR. The merge is the user's.
+
+## Review
+
+- Cause: `selectFinancialsListing` read `coalesce(instrument_typespecs, '{}')`. A `fund` row no
+  directory pass had written looked like a fund with no fund typespec and resolved to `company`.
+  A view registered it as a company, and the worker ran the SEC path for it.
+- Fix:
+  - `resolveFinancialsViewKind` takes `typespecs: string[] | null`. `fund` with NULL is
+    `untyped`, a listing-only kind: `FinancialsStoredViewKind` and the `view_kind` check are
+    unchanged. `fund` with `{}` stays `company` (closed-end funds included), and so do `stock`
+    and `dr` with NULL.
+  - `GET /financials` answers an untyped fund 202 `pending` (both sections `pending`,
+    `retryAfterMs` 600,000) from the directory row alone: no registry row, no request, no SEC
+    work, no heartbeat check.
+  - A pass that claims an existing row for it (one registered as a company earlier) fetches
+    nothing, clears the CIK and stores it as `none`. No trigger raises a `none` row again, and the
+    prune drops any SEC document the CIK left. Once the directory types it, the next view raises a
+    request and the pass stores `fund`.
+  - No app change: `getMetricsEntry` already sends a fund with no typespecs to Financials, and the
+    route and the hook accept the 202 body as it is.
+- Checks: scanner `npm test` 880 pass, 0 fail, 1 skipped (the S/R Vol suite; CI does not set its
+  database variable either). `tsc -p tsconfig.json --noEmit` clean. On the unchanged code the new
+  tests failed with `company` for `('fund', null)`, Retry-After `2` instead of `600`, and the
+  listing read as typespecs `[]`, kind `company`.
+- Not verified:
+  - The number of production rows: SSH to the VM failed at the proxmox hop (publickey).
+  - No browser run: the change is scanner-side, and the app's Preparing state is unchanged.
+- For the user to decide (not changed here):
+  - `upsertSymbolDirectory` stores `string_to_array(..., ',')`, which is `{}` when there are no
+    tokens, and the directory parser reads a missing `typespecs` field as `[]`. Every directory
+    run is a full snapshot with a prune. So NULL survives only on a row no identity pass has
+    rewritten since migration 041, and a new listing that TradingView sends without typespecs is
+    stored as `fund` `{}`, which still resolves to `company`. If that lag is real, the fix belongs
+    in the directory writer (NULL for a missing field) or in the rule for `fund` `{}`. Query:
+    `select instrument_typespecs is null as untyped, count(*) from public.symbol_directory where
+    instrument_type = 'fund' and coalesce(instrument_typespecs, '{}') = '{}' group by 1`.
+  - A row parked as `none` that already has a fresh TradingView document opens as a fund once
+    typed (the endpoint reads the directory) but keeps `none` stored until that document is a day
+    old. Only the triggers read the stored kind.
+
+# Scanner: column titles stay under the topbar while the page scrolls (2026-10-17)
+
+Request (follow-up to the phone titles fix, #640): on `/scanner` the results header scrolls away
+with the page, on phones and on desktop, so a reader deep in the list cannot tell Price from Mkt
+cap. Keep the titles under the sticky topbar while the rows scroll, in step with the rows
+sideways, with the frozen Symbol column. Built on #640's table cells; #640 merged first.
+
+## Checklist
+
+- [x] Cause: `.table th { position: sticky; top: 0 }` resolved against `.tableViewport`
+  (`overflow: auto`, no height limit), which never scrolls vertically; the document does.
+- [x] Option picked: a detached header (b), not a bounded vertically scrolling viewport (a).
+- [x] Width mirroring prototyped in the gallery first and measured in Chromium and WebKit, both
+  themes: 0 misaligned or covered titles, header 0px under the topbar, sizer row 0px.
+- [x] Design first: `scanner-results-pinned-header` in DESIGN.md (frontmatter and prose);
+  specimen in `data-table.html` (at rest, and scrolled 350px down and 200px sideways); recipes
+  `.pc-scanner-page*`, `.pc-scanner-results-head/-body/-sizer*/-footer`.
+- [x] App: header-only table in `.tableHead` (sticky at `--scanner-topbar-height`, z-index 20),
+  zero-height `aria-hidden`/`inert` sizer row in the rows' table, `use-detached-table-header.ts`.
+- [x] Tests: `readPinnedHeader` in `scanner.spec.ts`, run in the paging test (1280px) and a new
+  phone test (390px); `readFrozenSymbolColumn` reads the body viewport explicitly.
+- [x] WebKit (iPhone 13, Desktop Safari) from throwaway copies of the spec, deleted afterwards.
+- [x] Docs: `scanner-fields.md`, the ARCHITECTURE.md index row, the verify-procharting scanner map.
+- [ ] Commit, push, PR against main, merge (the user's), clean.
+
+## Review
+
+- **Why not (a).** TradingView pins its phone header by making the table wrapper the only
+  scroller, but its whole page is a fixed-height frame. Here the page scrolls the document. A
+  viewport bounded to `100dvh - topbar` would be a scroller nested in a scrolling page: at the top
+  of the page its bottom is below the fold, and a swipe or wheel that starts on the rows scrolls
+  them while the filters stay on screen. Making the whole page a fixed frame instead would change
+  the page model (and the short-window cases the suite covers, 1024x320). It would also move the
+  load-more sentinel into the viewport and give its observer a new root.
+- **What (b) costs, and how it is paid.** The columns are content-sized (auto table layout), so a
+  separate header table cannot size itself, and some titles are wider than any value under them.
+  The rows' table keeps a zero-height copy of the title row (`.tableSizer`, same markup inside a
+  `height: 0; overflow: hidden` wrapper, no `data-sort`, no `aria-sort`, `aria-hidden`, `inert`).
+  The header table is `table-layout: fixed`, and a `ResizeObserver` on the sizer cells writes
+  each width onto its `<col>` after layout and before paint. That covers new rows, skeletons,
+  the Symbol count and web fonts. Direct DOM writes, so the memoized table never re-renders.
+- **Sideways.** Both containers scroll sideways (the header's scrollbar is hidden), so a swipe,
+  wheel or Tab focus on the titles moves the rows too, as before. The one the reader scrolls
+  leads; a position the hook wrote into the other one is ignored as an echo, so momentum is
+  never dragged back. A scroll of the follower that is not an echo (focus, find-in-page) makes
+  it the leader.
+- **Untouched.** Paging: `loadMoreRef` stays in the footer and its observer still watches the
+  document, so the page requests are byte-for-byte the same code path. The page still has one
+  vertical scroller. `getByRole('columnheader')` and `thead th` (first match) reach the real
+  header; the sizer is invisible to both.
+- **Small side change.** The topbar's height now comes from `--scanner-topbar-height` (64px,
+  48px at <=720px), the same property the header's `top` reads, so they cannot drift apart.
+- **Verification (Chromium).** `scanner.spec.ts`, `scanner-extended-hours.spec.ts`,
+  `scanner-peg.spec.ts`: 122 passed (121 before, 1 new). Deep in the list (page scrolled 1500px
+  past the panel top) at scrollLeft 0, 200 and end: header top 64 at 1280px and 48 at 390px,
+  equal to the topbar's bottom; every title's left edge and width within 0.5px of the first row
+  under it; `elementFromPoint` on every visible title returns it. The paging test still records
+  exactly `[0, 100]` across those scrolls and `[0, 100, 200]` at the end. Mutations: without
+  `position: sticky` on `.tableHead` both tests fail (header top -1500, titles covered); without
+  the width writes both fail (misaligned titles).
+- **Verification (WebKit, local only; CI is Chromium).** iPhone 13: the phone pinned test and
+  `usable on mobile` (194/194 frozen column) pass. Desktop Safari: the paging test (pinned at 64)
+  and the 330px frozen-column test pass. Engine confirmed with `browserType().name()`.
+- **Overlays.** With the index selector or the filter dialog open over the header, at rest and
+  with the header pinned, at 1280 and 390px, `elementFromPoint` in the overlap hits the dialog.
+- **Parity.** App against the gallery specimen at 390px in both themes: head container (sticky,
+  z-index 20, overflow-x auto, scrollbar none, background), title cell (48px, fill, ink, 11px/500,
+  rule, 12px padding), Symbol 194px, sizer row 0px, first row flush under the header: identical.
+  Selenium (Chrome) against Playwright on the isolated specimen: 13 (dark) and 6 (light) pixels
+  of 591,300 differ (antialiasing). `test:design-token-parity` clean, `tsc` clean, no hardcoded
+  color added.
+- **Not verified.** A real iPhone or Android device (momentum scrolling of the two containers,
+  and how quickly the header follows a fling of the rows). The new e2e cases are not in CI (CI
+  runs only `pane-stale`).

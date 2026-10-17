@@ -107,6 +107,11 @@ One stock has five spellings (`identity.ts`):
     same one `app/procharts/lib/asset-performance.ts` uses.
   - `company` for stocks, depositary receipts and other funds (closed-end funds file statements).
   - `none` for anything else, which `/financials` answers as `unsupported-instrument`.
+  - `untyped` for a `fund` whose `instrument_typespecs` is NULL: no directory pass has written
+    them, so an ETF cannot be told from a closed-end fund. The written empty array is an answer and
+    still resolves to `company`. `/financials` answers 202 without registering the symbol, and a
+    pass that claims an existing row fetches nothing and stores it as `none`
+    ([Scanner endpoint](#scanner-endpoint), [Worker](#worker)). `untyped` is never stored.
 - **CIK.** It comes from SEC's ticker map and is resolved only for the `company` view kind. A
   symbol with no CIK gets its statements from TradingView.
   - `identity_checked_at` records that the lookup ran. A checked row without a CIK means SEC lists
@@ -937,8 +942,9 @@ claimable. A 500-symbol prewarm therefore takes about 50 minutes.
 The triggers run at most every 10 minutes, and only when nothing is claimable. The earnings and
 viewed-stale triggers raise only a symbol that is still in the directory with a view kind other
 than `none`: a pass skips any other, so its documents would never become fresh and the trigger
-would raise it again every cycle. For the same reason the viewed-stale trigger leaves SEC documents
-alone while SEC is disabled.
+would raise it again every cycle. For the same reason a pass stores an `untyped` fund as `none`, so
+only a view raises it again, and the viewed-stale trigger leaves SEC documents alone while SEC is
+disabled.
 
 **A listing outside `scanner_fundamentals`** (a depositary receipt, about 140 of the 505 registry
 symbols on 2026-10-14) has only the release date its stored scan document announced. The trigger
@@ -986,7 +992,7 @@ There is no prewarm clause and no Yahoo clause.
 **One pass** (`refreshFinancialsBatch`):
 
 1. **Identity.** Exchange and view kind come from the directory; the CIK and share classes come
-   from the ticker map.
+   from the ticker map. An `untyped` fund is asked nothing and stored as `none` with no CIK.
 2. **TradingView.** One request covers every claim.
 3. **Quote** (with 045). After the scan write, so the "reported since" rule reads the release date
    this pass just stored: one state read for the batch's claims below priority 3, then one socket
@@ -1290,7 +1296,9 @@ with daylight saving time.
 
 - **Symbol.** It must already be a directory key; anything else (`BRK-B`, `brk.b`) is 400. A symbol
   missing from `symbol_directory` is 200 `unavailable` `not-listed`. A view kind of `none` is
-  `unsupported-instrument`.
+  `unsupported-instrument`. An `untyped` fund is 202 `pending` with both sections `pending` and
+  `retryAfterMs` 600,000 (10 minutes), read from the directory row alone: no registry row, no
+  request and no heartbeat check, because only the directory's next pass can type it.
 - **Connection.** It uses one API-pool connection for the whole request, in a transaction with a
   5 s `statement_timeout`. It reads these in turn:
   - the directory row and the registry row;
@@ -2370,7 +2378,8 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
   - `financials-refresh-postgres` reads `SCANNER_FINANCIALS_WORKER_TEST_DATABASE_URL`.
     - It covers the provider outages (a TradingView outage over five passes, a 30-minute SEC
       outage, an unreadable ticker map), the companyfacts lag and the switch from SEC disabled to
-      enabled.
+      enabled. It also covers an `untyped` fund: 202 with no registry row, a claimed row parked as
+      `none` with no request sent, then the fund view once the typespecs arrive.
     - T-R1 to T-R18 cover the quote and Yahoo steps: a normal pass, a refused socket and the busy
       loop, a normalizer failure, the protocol canary, the quote switched off, earnings day, a stop
       mid-session, the quiet window, a poison ticker, the four Yahoo relevance cases, a

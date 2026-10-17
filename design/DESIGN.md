@@ -1512,6 +1512,15 @@ components:
     chip: "unchanged: {colors.surface-2} fill, 5px radius, 4px 9px padding, 11px, 0.04em tracking; keeps its width while the name gives way"
     nameOverflow: "ellipsis; the name takes whatever width is left and can shrink to nothing (210px cap on desktop)"
     longTicker: "a ticker wider than the room beside the badge ellipsizes inside the chip; the column never widens"
+  scanner-results-pinned-header:
+    inherits: data-table-detached-header
+    position: "sticky, top = the topbar height (64px, 48px at max-width 720px), for the whole results panel"
+    zIndex: "20: over the frozen Symbol cells (2-5), under the topbar (30) and the scanner's dialogs and menus (40+)"
+    structure: "a header-only table above the rows' viewport; the rows' table keeps a zero-height copy of the title row (aria-hidden, inert)"
+    columnWidths: "each sizer cell's rendered width is written onto the header table's col (table-layout fixed), before paint, whenever one changes"
+    sidewaysScroll: "both containers scroll sideways and follow the one the reader last touched, wheeled or focused"
+    scrollbar: "hidden on the header; the rows' viewport keeps its own"
+    reason: "the page scrolls the document and the rows' viewport scrolls only sideways, so a sticky header row inside that viewport left with the first rows"
   data-table-row-hover:
     backgroundColor: "{colors.surface-2}"
   data-table-lead:
@@ -5124,6 +5133,35 @@ not widen the column. Row height (43px
 on a phone) and the header are unchanged, and the header cell of column 0 is exactly as
 wide as the body symbol cells in every engine. Drawn in
 `gallery/components/data-table.html`.
+
+#### Scanner pinned header (`scanner-results-pinned-header`)
+
+The scanner page scrolls the document, and the results viewport scrolls only sideways. A
+sticky header row inside that viewport has nothing to stick to, so it used to leave with the
+first rows, and a reader deep in the list could not tell Price from Mkt cap. The titles are
+now a `data-table-detached-header`: their own table above the viewport, sticky at the
+topbar's height (64px, 48px at phone width) for the whole results panel, at z-index 20. That
+is over the frozen Symbol cells and under the topbar (30) and every scanner dialog and menu
+(40 and up). The header leaves with the footer at the end of the panel.
+
+The page keeps its single scroller on purpose. A viewport with its own bounded height, which is
+how TradingView's screener pins its header, only works when the whole page is one fixed-height
+frame. On this page it would be a scroller nested inside a scrolling page: a swipe that starts
+on the rows would scroll them while the filters stayed on screen and the bottom of the
+viewport stayed below the fold.
+
+**One set of column widths.** The columns are sized by their content, so the header table
+cannot size itself. A zero-height copy of the title row stays inside the rows' table
+(`aria-hidden`, `inert`), so every title still counts in the column widths. Each of its cells'
+widths is written onto the header table's `<col>`s (`table-layout: fixed`) whenever one
+changes, before paint. The frozen Symbol column keeps `scanner-results-symbol-col` in both
+tables.
+
+**Sideways, in step.** Both containers scroll sideways and follow each other, so a swipe or a
+wheel on the titles moves the rows too, as it did when they shared a scroller. Only the
+container the reader last touched, wheeled or focused is followed, so the position copied to
+the other one never echoes back during momentum. The header's scrollbar is hidden; the rows'
+viewport keeps its own. Drawn in `gallery/components/data-table.html`.
 
 ### Metrics (`metric-tile`, `metric-band`)
 

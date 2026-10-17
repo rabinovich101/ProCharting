@@ -10,6 +10,9 @@ must leave the chart exactly as it was on Back.
   - Stocks and depositary receipts get Financials live. Documents, ANALYSIS and ASSETS rows are
     unavailable.
   - Funds get Profile live, which opens the Profile shell; its two tabs are not built yet.
+  - A fund whose directory row has no typespecs yet has no `instrument`, so it gets Financials.
+    The scanner answers 202 (Preparing, then "Still preparing") with a 10-minute retry, registers
+    nothing and asks SEC nothing, until the directory's next pass types it.
   - Crypto, forex, futures, commodities, bonds and indices get a disabled button titled "There
     are currently no metrics for this symbol".
   - Advanced view stays on the watchlist header.

@@ -3,6 +3,8 @@
      is the chart's fixed canvas (a flex column, clipped, exactly the viewport on mobile);
      this page scrolls the document and keeps its topbar sticky, so the canvas layout is
      undone here. */
+  /* The sticky topbar's height, which the pinned results header sits under. */
+  --scanner-topbar-height: 64px;
   background: var(--surface-1);
   color: var(--text-strong);
   color-scheme: dark;
@@ -27,7 +29,7 @@
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 12%, transparent);
   display: flex;
-  height: 64px;
+  height: var(--scanner-topbar-height);
   justify-content: space-between;
   padding: 0 20px;
   position: sticky;
@@ -1232,6 +1234,25 @@
   margin: 0 -20px;
   min-height: 520px;
 }
+/* scanner-results-pinned-header. The page scrolls the document and .tableViewport scrolls only
+   sideways, so a sticky header row inside it left with the first rows. The titles are their own
+   table here, sticky under the topbar for the whole panel: over the frozen Symbol cells, under
+   the topbar (30) and the scanner's dialogs and menus (40+). Its <col> widths are copied from the
+   sizer row by useDetachedTableHeader, and it follows the rows sideways. */
+.tableHead {
+  background: var(--surface-1);
+  overflow-x: auto;
+  position: sticky;
+  scrollbar-width: none;
+  top: var(--scanner-topbar-height);
+  z-index: 20;
+}
+.tableHead::-webkit-scrollbar {
+  display: none;
+}
+.tableHead .table {
+  table-layout: fixed;
+}
 .tableViewport {
   min-height: 430px;
   overflow: auto;
@@ -1254,11 +1275,20 @@
   font-weight: var(--type-input-weight);
   height: 48px;
   padding: 0 12px;
-  position: sticky;
   text-align: left;
-  top: 0;
   white-space: nowrap;
-  z-index: 4;
+}
+/* The sizer row in the rows' table: a zero-height copy of the titles, so the content-sized
+   columns still count every title. The header table copies its widths. */
+.table .tableSizer th {
+  border-bottom: 0;
+  height: 0;
+  padding-bottom: 0;
+  padding-top: 0;
+}
+.tableSizerCell {
+  height: 0;
+  overflow: hidden;
 }
 .table th button {
   align-items: center;
@@ -1340,6 +1370,7 @@
 .table th:first-child {
   box-shadow: 1px 0 0 var(--border-subtle);
   left: 0;
+  position: sticky;
   width: var(--scanner-symbol-column-width);
   z-index: 5;
 }
@@ -1486,8 +1517,10 @@
 }
 
 @media (max-width: 720px) {
+  .shell {
+    --scanner-topbar-height: 48px;
+  }
   .topbar {
-    height: 48px;
     padding: 0 12px;
   }
   .brandLogo {
