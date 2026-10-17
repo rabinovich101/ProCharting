@@ -61,6 +61,19 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   scroll under it, and in WebKit its sticky box is confined to an anonymous wrapper cell and
   scrolls away. `--scanner-symbol-column-width` (330px, 194px at <=720px as on TradingView's
   phone screener) sizes the header, the body cells and the wrapper together.
+- The column titles are a header-only table in `.tableHead`, above the rows' `.tableViewport`
+  and sticky at `--scanner-topbar-height` (64px, 48px at <=720px; the topbar's own height).
+  `.tableViewport` scrolls only sideways and the document scrolls the rows, so a header row inside
+  it had nothing to stick to and left with the first rows. A bounded, vertically scrolling
+  viewport (TradingView's way) was rejected: inside this scrolling page it is a nested scroller
+  that keeps the filters on screen while the rows move, and it would need a new root for the
+  paging observer. The rows' table keeps a zero-height `aria-hidden`, `inert` sizer copy of the
+  title row (`.tableSizer`), so the content-sized columns still count every title.
+  `hooks/use-detached-table-header.ts` copies each sizer cell's width onto the header's `<col>`s
+  (`table-layout: fixed`) from a `ResizeObserver`, before paint, and keeps the two containers
+  scrolled sideways in step: the one the reader scrolls leads, and the position it writes into
+  the other is ignored as an echo. Paging is untouched: `loadMoreRef` is still in the footer and
+  its `IntersectionObserver` still watches the document.
 
 ## Presets
 

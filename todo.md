@@ -5729,3 +5729,78 @@ Phase 6 wave 2's NULL-typespecs fix, landed on its own (no fund-document work). 
   - A row parked as `none` that already has a fresh TradingView document opens as a fund once
     typed (the endpoint reads the directory) but keeps `none` stored until that document is a day
     old. Only the triggers read the stored kind.
+
+# Scanner: column titles stay under the topbar while the page scrolls (2026-10-17)
+
+Request (follow-up to the phone titles fix, #640): on `/scanner` the results header scrolls away
+with the page, on phones and on desktop, so a reader deep in the list cannot tell Price from Mkt
+cap. Keep the titles under the sticky topbar while the rows scroll, in step with the rows
+sideways, with the frozen Symbol column. Built on #640's table cells; #640 merged first.
+
+## Checklist
+
+- [x] Cause: `.table th { position: sticky; top: 0 }` resolved against `.tableViewport`
+  (`overflow: auto`, no height limit), which never scrolls vertically; the document does.
+- [x] Option picked: a detached header (b), not a bounded vertically scrolling viewport (a).
+- [x] Width mirroring prototyped in the gallery first and measured in Chromium and WebKit, both
+  themes: 0 misaligned or covered titles, header 0px under the topbar, sizer row 0px.
+- [x] Design first: `scanner-results-pinned-header` in DESIGN.md (frontmatter and prose);
+  specimen in `data-table.html` (at rest, and scrolled 350px down and 200px sideways); recipes
+  `.pc-scanner-page*`, `.pc-scanner-results-head/-body/-sizer*/-footer`.
+- [x] App: header-only table in `.tableHead` (sticky at `--scanner-topbar-height`, z-index 20),
+  zero-height `aria-hidden`/`inert` sizer row in the rows' table, `use-detached-table-header.ts`.
+- [x] Tests: `readPinnedHeader` in `scanner.spec.ts`, run in the paging test (1280px) and a new
+  phone test (390px); `readFrozenSymbolColumn` reads the body viewport explicitly.
+- [x] WebKit (iPhone 13, Desktop Safari) from throwaway copies of the spec, deleted afterwards.
+- [x] Docs: `scanner-fields.md`, the ARCHITECTURE.md index row, the verify-procharting scanner map.
+- [ ] Commit, push, PR against main, merge (the user's), clean.
+
+## Review
+
+- **Why not (a).** TradingView pins its phone header by making the table wrapper the only
+  scroller, but its whole page is a fixed-height frame. Here the page scrolls the document. A
+  viewport bounded to `100dvh - topbar` would be a scroller nested in a scrolling page: at the top
+  of the page its bottom is below the fold, and a swipe or wheel that starts on the rows scrolls
+  them while the filters stay on screen. Making the whole page a fixed frame instead would change
+  the page model (and the short-window cases the suite covers, 1024x320). It would also move the
+  load-more sentinel into the viewport and give its observer a new root.
+- **What (b) costs, and how it is paid.** The columns are content-sized (auto table layout), so a
+  separate header table cannot size itself, and some titles are wider than any value under them.
+  The rows' table keeps a zero-height copy of the title row (`.tableSizer`, same markup inside a
+  `height: 0; overflow: hidden` wrapper, no `data-sort`, no `aria-sort`, `aria-hidden`, `inert`).
+  The header table is `table-layout: fixed`, and a `ResizeObserver` on the sizer cells writes
+  each width onto its `<col>` after layout and before paint. That covers new rows, skeletons,
+  the Symbol count and web fonts. Direct DOM writes, so the memoized table never re-renders.
+- **Sideways.** Both containers scroll sideways (the header's scrollbar is hidden), so a swipe,
+  wheel or Tab focus on the titles moves the rows too, as before. The one the reader scrolls
+  leads; a position the hook wrote into the other one is ignored as an echo, so momentum is
+  never dragged back. A scroll of the follower that is not an echo (focus, find-in-page) makes
+  it the leader.
+- **Untouched.** Paging: `loadMoreRef` stays in the footer and its observer still watches the
+  document, so the page requests are byte-for-byte the same code path. The page still has one
+  vertical scroller. `getByRole('columnheader')` and `thead th` (first match) reach the real
+  header; the sizer is invisible to both.
+- **Small side change.** The topbar's height now comes from `--scanner-topbar-height` (64px,
+  48px at <=720px), the same property the header's `top` reads, so they cannot drift apart.
+- **Verification (Chromium).** `scanner.spec.ts`, `scanner-extended-hours.spec.ts`,
+  `scanner-peg.spec.ts`: 122 passed (121 before, 1 new). Deep in the list (page scrolled 1500px
+  past the panel top) at scrollLeft 0, 200 and end: header top 64 at 1280px and 48 at 390px,
+  equal to the topbar's bottom; every title's left edge and width within 0.5px of the first row
+  under it; `elementFromPoint` on every visible title returns it. The paging test still records
+  exactly `[0, 100]` across those scrolls and `[0, 100, 200]` at the end. Mutations: without
+  `position: sticky` on `.tableHead` both tests fail (header top -1500, titles covered); without
+  the width writes both fail (misaligned titles).
+- **Verification (WebKit, local only; CI is Chromium).** iPhone 13: the phone pinned test and
+  `usable on mobile` (194/194 frozen column) pass. Desktop Safari: the paging test (pinned at 64)
+  and the 330px frozen-column test pass. Engine confirmed with `browserType().name()`.
+- **Overlays.** With the index selector or the filter dialog open over the header, at rest and
+  with the header pinned, at 1280 and 390px, `elementFromPoint` in the overlap hits the dialog.
+- **Parity.** App against the gallery specimen at 390px in both themes: head container (sticky,
+  z-index 20, overflow-x auto, scrollbar none, background), title cell (48px, fill, ink, 11px/500,
+  rule, 12px padding), Symbol 194px, sizer row 0px, first row flush under the header: identical.
+  Selenium (Chrome) against Playwright on the isolated specimen: 13 (dark) and 6 (light) pixels
+  of 591,300 differ (antialiasing). `test:design-token-parity` clean, `tsc` clean, no hardcoded
+  color added.
+- **Not verified.** A real iPhone or Android device (momentum scrolling of the two containers,
+  and how quickly the header follows a fling of the rows). The new e2e cases are not in CI (CI
+  runs only `pane-stale`).
