@@ -5411,7 +5411,7 @@ built until the decisions below are answered.
 - [x] Decisions from the user (answered 2026-10-17, "Decisions" below).
 - [x] Design first: update `financials-profile.html`, `financials-charts.html`, `preview.css`,
   reference frames in `design/qa/2026-10-17-fund-profile/`, promote to DESIGN.md.
-- [ ] Wave 1: migration 046 (if decision 1), core types and normalizers, fund capture and
+- [x] Wave 1: migration 046 (if decision 1), core types and normalizers, fund capture and
   fixtures, app pure libs (labels, regions, exposure, series).
 - [ ] Wave 2: scanner transport options, fund session and due rules, endpoint fund answer,
   NULL-typespecs fix.

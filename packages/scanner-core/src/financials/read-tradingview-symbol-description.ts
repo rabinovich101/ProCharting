@@ -13,7 +13,7 @@
  * line breaks as `\n`, trimmed. KO flattens to 793 characters and JPM to 1540, the lengths of their
  * in-chart About.
  */
-import type { TradingViewQuoteProfile } from './document.ts';
+import type { TradingViewFundProfile, TradingViewQuoteProfile } from './document.ts';
 
 /** Deeper nesting than any answer seen (2 levels). */
 const MAX_DEPTH = 16;
@@ -94,6 +94,19 @@ export const withSymbolDescription = (
     ceo: profile.ceo,
     founded: profile.founded,
     website: profile.website,
+    about: description ?? profile.about,
+    aboutSource: description === null ? 'quote' : 'symbol-description',
+  };
+};
+
+/** `withSymbolDescription` for a fund's About, which has no CEO, year or website. */
+export const withFundSymbolDescription = (
+  profile: TradingViewFundProfile,
+  description: string | null,
+): TradingViewFundProfile => {
+  if (description === null && profile.about === null) return profile;
+  return {
+    status: description === null ? profile.status : 'ok',
     about: description ?? profile.about,
     aboutSource: description === null ? 'quote' : 'symbol-description',
   };

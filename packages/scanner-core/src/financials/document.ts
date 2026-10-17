@@ -25,13 +25,17 @@ export const readContentRevision = (document: { contentRevision?: number }): num
 
 /**
  * Which provider produced a document. One document per (entity, source). `tradingview-quote` and
- * `yahoo-dividends` are symbol-keyed like `tradingview` (migration 045).
+ * `yahoo-dividends` are symbol-keyed like `tradingview` (migration 045), and so are a fund's
+ * `tradingview-fund` and `tradingview-fund-series` (migration 046). A fund's scan document is
+ * stored under `tradingview` (`TradingViewFundScanDocument`, `kind: 'fund-scan'`).
  */
 export type FinancialsSource =
   | 'sec-statements'
   | 'tradingview'
   | 'tradingview-quote'
-  | 'yahoo-dividends';
+  | 'yahoo-dividends'
+  | 'tradingview-fund'
+  | 'tradingview-fund-series';
 
 /**
  * Additive content level of a quote document, read as `readContentRevision`. Absent means 1. A
@@ -350,8 +354,212 @@ export interface YahooDividendsDocument {
   payouts: { exDate: string; amount: number }[];
 }
 
+// ---------------------------------------------------------------------------------------------
+// Funds (keyed by symbol): the scan, the quote websocket's fund session, the chart websocket
+// ---------------------------------------------------------------------------------------------
+
+/** Additive content level of a fund document, read as `readContentRevision`; absent means 1. */
+export const TRADINGVIEW_FUND_CONTENT_REVISION = 1;
+/** Additive content level of a fund series document; absent means 1. */
+export const TRADINGVIEW_FUND_SERIES_CONTENT_REVISION = 1;
+
+/** The Returns table's periods. */
+export type FundReturnPeriod = '1M' | '3M' | 'YTD' | '1Y' | '3Y' | '5Y';
+
+/**
+ * A fund's scan document: TradingView's `america/scan` with the fund columns. Stored under the
+ * `tradingview` source, where a company keeps its history document; `kind` tells them apart. A
+ * ticker the scan leaves out is stored with every figure `null`, so `empty` under this source
+ * always means a document written before Phase 6.
+ */
+export interface TradingViewFundScanDocument {
+  schemaVersion: typeof FINANCIALS_SCHEMA_VERSION;
+  source: 'tradingview';
+  kind: 'fund-scan';
+  /** `EXCHANGE:SYMBOL`. */
+  ticker: string;
+  /** `currency`: the unit of AUM and fund flows (`USD`). */
+  currency: string | null;
+  /** Key stats, as TradingView's scan publishes them; percents in percent. */
+  keyStats: {
+    aum: number | null;
+    /** `fund_flows.1Y`. */
+    fundFlows1Y: number | null;
+    /** `dividends_yield`: TradingView's indicated yield. */
+    dividendYieldIndicated: number | null;
+    navDiscountPremium: number | null;
+    sharesOutstanding: number | null;
+    expenseRatio: number | null;
+  };
+  /** `Perf.*` and `nav_total_return.*`, in percent. */
+  returns: {
+    price: Record<FundReturnPeriod, number | null>;
+    navTotal: Record<FundReturnPeriod, number | null>;
+  };
+}
+
+/** Fund info, as the socket sends it; readable codes are kept as codes. */
+export interface TradingViewFundInfo {
+  issuer: string | null;
+  brand: string | null;
+  /** `homepage` through `new URL()`: `.href` when http(s) with no credentials, else `null`. */
+  homepage: string | null;
+  /** `launch_date`, the UTC day (`YYYY-MM-DD`). */
+  launchDate: string | null;
+  indexTracked: string | null;
+  /** `replication_method` as sent: `physical`, `synthetic`. */
+  replicationMethod: string | null;
+  /** `actively_managed`: `'1'` true, `'0'` false. */
+  activelyManaged: boolean | null;
+  /** `dividend_treatment` as sent: `Distributes`, `Capitalizes`. */
+  dividendTreatment: string | null;
+  /** `tax_type_dist` as sent: `qualified-dividends`, `ordinary-income`, `no-distributions`, … */
+  distributionTaxTreatment: string | null;
+  /** `tax_type` as sent: `capital-gains`, `collectibles`, `60-40`. */
+  incomeTaxType: string | null;
+  /** In percent. */
+  maxShortTermCapitalGainsRate: number | null;
+  maxLongTermCapitalGainsRate: number | null;
+  primaryAdvisor: string | null;
+  distributor: string | null;
+  isin: string | null;
+  cusip: string | null;
+  /** `figi['country-composite']`, else `figi['exchange-level']`. */
+  figi: string | null;
+  cfiCode: string | null;
+}
+
+/**
+ * Classification codes as sent. Only the app turns them into labels; a code it has no label for
+ * hides its row.
+ */
+export interface TradingViewFundClassification {
+  assetClass: string | null;
+  category: string | null;
+  focus: string | null;
+  niche: string | null;
+  strategy: string | null;
+  /** `holdings_region_specific`: an ISO country code (`US`) or a numeric region code (`59`). */
+  geography: string | null;
+  weightingScheme: string | null;
+  selectionCriteria: string | null;
+}
+
+/** One weighted name of an exposure breakdown, in percent (negative when TradingView says so). */
+export interface TradingViewFundWeight {
+  name: string;
+  weight: number | null;
+}
+
+/** `etf_asset_type_exposure`: types (Stock, Bond, Cash, Fund, Other) with their members. */
+export interface TradingViewFundExposure {
+  /** `ok`: at least one type; `none`: sent, but nothing readable; `absent`: not sent (an ETN). */
+  status: QuoteGroupStatus;
+  /** In the order sent. */
+  types: (TradingViewFundWeight & { members: TradingViewFundWeight[] })[];
+}
+
+/** `etf_region_exposure`, raw: the seven regions plus Cash and N/A, as sent. */
+export interface TradingViewFundRegions {
+  status: QuoteGroupStatus;
+  regions: TradingViewFundWeight[];
+}
+
+/**
+ * One holding, compact (a fund answer carries up to 1,000): the `EXCHANGE:SYMBOL` as sent or
+ * `null` (cash, an unlisted bond), the name, the weight in percent, shares and market value.
+ */
+export type TradingViewFundHolding = [
+  symbol: string | null,
+  name: string,
+  weight: number | null,
+  shares: number | null,
+  marketValue: number | null,
+];
+
+/** The most rows a fund document keeps; TradingView's socket sends at most this many. */
+export const FUND_HOLDINGS_LIMIT = 1_000;
+
+export interface TradingViewFundHoldings {
+  /** `ok`: at least one row; `none`: sent with no row; `absent`: not sent (an ETN). */
+  status: QuoteGroupStatus;
+  /** `holding_report_date`, the UTC day. */
+  asOf: string | null;
+  /** `etf_holdings_count`: every holding, not only the rows kept. */
+  total: number | null;
+  /** `weight_top_10`, in percent. */
+  weightTop10: number | null;
+  /** The rows' `iso_currency` when every row agrees, else `null`. */
+  currency: string | null;
+  /** Largest weight first, at most `FUND_HOLDINGS_LIMIT`. */
+  rows: TradingViewFundHolding[];
+  /** `total` is above the rows kept. */
+  truncated: boolean;
+}
+
+/** About: TradingView's symbol description, else `business_description`. */
+export interface TradingViewFundProfile {
+  /** As `TradingViewQuoteProfile.status`. */
+  status: QuoteGroupStatus;
+  about: string | null;
+  aboutSource?: 'symbol-description' | 'quote';
+}
+
+/** A fund's quote-websocket answer (its own fund session, not the companies'). */
+export interface TradingViewFundDocument {
+  schemaVersion: typeof FINANCIALS_SCHEMA_VERSION;
+  source: 'tradingview-fund';
+  /** `TRADINGVIEW_FUND_CONTENT_REVISION` when written. */
+  contentRevision: number;
+  /** `EXCHANGE:SYMBOL` as asked. */
+  ticker: string;
+  /** `legal_structure` as sent: `exchange-traded-note` makes the listing an ETN. */
+  legalStructure: string | null;
+  info: TradingViewFundInfo;
+  classification: TradingViewFundClassification;
+  exposure: TradingViewFundExposure;
+  regions: TradingViewFundRegions;
+  holdings: TradingViewFundHoldings;
+  /** Phase 4's payout rows, oldest first; `status` judged on `dividend_ex_date_h`. */
+  payouts: { status: QuoteGroupStatus; rows: TradingViewPayout[] };
+  profile: TradingViewFundProfile;
+}
+
+/**
+ * One daily fund series from the chart websocket, compact: parallel arrays, oldest first. A day is
+ * the UTC day number (days since 1970-01-01) of the session; a value is whole dollars.
+ */
+export interface TradingViewFundDailySeries {
+  /** `ok`: at least one point; `none`: resolved with no bars; `absent`: TradingView has no series. */
+  status: QuoteGroupStatus;
+  days: number[];
+  values: number[];
+}
+
+/** How many days of fund flows are kept: TradingView's longest flows range is one year. */
+export const FUND_FLOWS_SERIES_DAYS = 400;
+
+/** A fund's AUM and flows history: `FUND:{EX};{SYM};AUM_D` and `FUND_FLOWS_D`. */
+export interface TradingViewFundSeriesDocument {
+  schemaVersion: typeof FINANCIALS_SCHEMA_VERSION;
+  source: 'tradingview-fund-series';
+  /** `TRADINGVIEW_FUND_SERIES_CONTENT_REVISION` when written. */
+  contentRevision: number;
+  /** `EXCHANGE:SYMBOL` of the fund. */
+  ticker: string;
+  /** The series' `currency_code` (`USD`). */
+  currency: string | null;
+  /** Every session TradingView holds (SPY from 1993). */
+  aum: TradingViewFundDailySeries;
+  /** The last `FUND_FLOWS_SERIES_DAYS` days. */
+  flows: TradingViewFundDailySeries;
+}
+
 export type FinancialsDocument =
   | SecStatementsDocument
   | TradingViewHistoryDocument
+  | TradingViewFundScanDocument
   | TradingViewQuoteDocument
-  | YahooDividendsDocument;
+  | YahooDividendsDocument
+  | TradingViewFundDocument
+  | TradingViewFundSeriesDocument;

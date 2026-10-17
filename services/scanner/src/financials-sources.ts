@@ -40,8 +40,18 @@ import { isInQuietWindow } from './quiet-window.ts';
  * `financials-sources-db.ts`.
  */
 
-/** The two sources with a status row and per-symbol backoff. */
-export type GatedSource = 'tradingview-quote' | 'yahoo-dividends';
+/**
+ * The sources with a status row and per-symbol backoff: the companies' quote and Yahoo (045), and a
+ * fund's quote session and chart series (046).
+ */
+export type GatedSource =
+  | 'tradingview-quote'
+  | 'yahoo-dividends'
+  | 'tradingview-fund'
+  | 'tradingview-fund-series';
+
+/** The quote websocket's two kinds of session, each with a client of its own. */
+export type QuoteSource = 'tradingview-quote' | 'tradingview-fund';
 
 /**
  * Why the quote client is paused: `refused` (the socket never opened), `timeout`, `closed` (the

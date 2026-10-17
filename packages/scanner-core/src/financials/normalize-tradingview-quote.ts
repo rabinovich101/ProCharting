@@ -215,11 +215,14 @@ const comparePayouts = (left: TradingViewPayout, right: TradingViewPayout): numb
 
 /**
  * The five parallel payout arrays (newest first) as rows, oldest first, declared future rows
- * included. A row without an ex-date or an amount is dropped.
+ * included. A row without an ex-date or an amount is dropped. A fund's document reads them too.
  * @throws when the arrays are not all present with one length: zipping them would put dates
  * against another distribution's amount.
  */
-const readPayouts = (ticker: string, values: TradingViewQuoteValues): TradingViewPayout[] => {
+export const readTradingViewPayouts = (
+  ticker: string,
+  values: TradingViewQuoteValues,
+): TradingViewPayout[] => {
   const columns = DIVIDEND_FIELDS.map((field) => readField(values, field));
   const [exDates, recordDates, paymentDates, amounts, types] = columns as unknown[][];
   if (!columns.every(Array.isArray) || columns.some((column) => column.length !== exDates.length)) {
@@ -257,8 +260,11 @@ const readTrimmedText = (value: unknown): string | null =>
 const isYear = (value: unknown): value is number =>
   Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 9999;
 
-/** `new URL(text).href` for an http(s) URL with no username or password, else `null`. */
-const readWebsite = (value: unknown): string | null => {
+/**
+ * `new URL(text).href` for an http(s) URL with no username or password, else `null`. A fund's
+ * home page reads it too.
+ */
+export const readTradingViewWebsite = (value: unknown): string | null => {
   const text = readTrimmedText(value);
   if (text === null) return null;
   try {
@@ -280,7 +286,7 @@ const readProfile = (values: TradingViewQuoteValues): TradingViewQuoteProfile =>
       description === undefined || description === null ? 'absent' : about === null ? 'none' : 'ok',
     ceo: readTrimmedText(readField(values, 'ceo')),
     founded: isYear(founded) ? founded : null,
-    website: readWebsite(readField(values, 'web_site_url')),
+    website: readTradingViewWebsite(readField(values, 'web_site_url')),
     about,
   };
 };
@@ -400,7 +406,7 @@ export const normalizeTradingViewQuote = (
         ),
       },
     },
-    dividends: groups.dividends === 'ok' ? readPayouts(ticker, values) : [],
+    dividends: groups.dividends === 'ok' ? readTradingViewPayouts(ticker, values) : [],
     profile: readProfile(values),
     segments: {
       bySource: readSegmentBreakdown(readField(values, 'revenue_seg_by_business_h')),
