@@ -92,11 +92,14 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    financials worker (opt-in flag, on for the VM) fetches SEC companyfacts, TradingView statement
    history, TradingView's quote websocket (paced, budgeted, outside the claim; it also carries the
    company profile and segment revenue, with About from TradingView's symbol description) and
-   Yahoo's payout fallback on demand, and the first two for a prewarm list. It stores them in
-   migrations 044 and 045's tables. The chart's Financials view (the details header's Metrics menu)
-   reads it over the analysis area and computes Statistics and the Overview in the browser. All six
-   company tabs are built: Overview, Statements, Statistics, Dividends, Earnings and Segments.
-   [financials.md](docs/architecture/financials.md)
+   Yahoo's payout fallback on demand, and the first two for a prewarm list. For ETFs and ETNs it
+   also fetches the fund scan, the quote websocket's fund session (holdings, exposure, payouts) and
+   TradingView's chart websocket (AUM and flows), each a source of its own behind one shared socket
+   gate. It stores them in migrations 044, 045 and 046's tables. The chart's Financials view (the
+   details header's Metrics menu) reads it over the analysis area and computes Statistics and the
+   Overview in the browser. All six company tabs are built (Overview, Statements, Statistics,
+   Dividends, Earnings, Segments), and a fund's Profile (Overview, Holdings); the view follows the
+   answer's view kind. [financials.md](docs/architecture/financials.md)
 
 ## Cross-cutting contracts
 
@@ -128,7 +131,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
 | [quotes-and-symbols.md](docs/architecture/quotes-and-symbols.md) | Instruments, sessions and extended hours, snapshots, price flash, symbol search, market breadth |
 | [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md) | Scanner service, pools and leadership, shared snapshot reads, support diagnostics, refresh queue, sweeps, fundamentals, symbol directory, where the financials worker and `/financials` sit |
-| [financials.md](docs/architecture/financials.md) | SEC statements, TradingView history, the TradingView quote websocket (profile and segment blocks), TradingView's symbol description (About) and the Yahoo payout fallback: sources per view section, identity, normalizers and their known limits, migrations 044 and 045, worker triggers and the quote and Yahoo steps, content revision convergence, provider outages and quiet window, SEC budget, scanner and app API contracts and version skew, ratio data (lake closes, settled close, the browser ratio engine, guards, forward rows, known limits), the Financials view (shell, data hook, Overview with profile and Segment revenue, Statements, Statistics, Earnings, Dividends and Segments tabs, chart primitives, value axis), operations |
+| [financials.md](docs/architecture/financials.md) | SEC statements, TradingView history, the TradingView quote websocket (profile and segment blocks), TradingView's symbol description (About) and the Yahoo payout fallback, and the fund Profile's sources (fund scan, fund session, chart websocket, the shared socket gate): sources per view section, identity, normalizers and their known limits, migrations 044, 045 and 046, worker triggers and the quote, Yahoo and fund steps, content revision convergence, provider outages and quiet window, SEC budget, scanner and app API contracts and version skew, ratio data (lake closes, settled close, the browser ratio engine, guards, forward rows, known limits), the Financials view (shell, data hook, Overview with profile and Segment revenue, Statements, Statistics, Earnings, Dividends and Segments tabs, chart primitives, value axis), operations |
 | [scanner-fields.md](docs/architecture/scanner-fields.md) | `/scanner` request path, paging, export, filter builder and its typed-value checks, field families, table views and the pinned header, presets |
 | [indicators.md](docs/architecture/indicators.md) | VWAP, MACD divergence, Moving Average Distance, Supertrend, slope, Custom ProScript indicators, community signals, volume studies |
 | [support-resistance.md](docs/architecture/support-resistance.md) | Multi-timeframe SNR, S/R Vol zones, S/R Breaks, and their scanner filters |

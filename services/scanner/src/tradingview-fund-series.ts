@@ -102,7 +102,7 @@ interface FundSeriesSessionOptions {
  * after `close` are ignored.
  */
 class FundSeriesSession {
-  /** Some series resolved with bars: the socket works and serves data. */
+  /** Some series resolved (with or without bars): the socket works and serves data. */
   hasOkAnswer = false;
   /** Some series settled (bars or an error): the socket works, so a silent fund is its own. */
   private hasAnswer = false;

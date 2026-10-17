@@ -1,11 +1,12 @@
 'use client';
 
-import { useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useId, useRef, type CSSProperties, type PointerEvent } from 'react';
 
 import {
   ChartTooltip,
   SeriesTooltipRow,
 } from '@/features/financials/components/charts/chart-tooltip';
+import { useDismissibleHover } from '@/features/financials/components/charts/use-chart-hover';
 import {
   FUND_SUNBURST,
   layoutFundSunburstLabels,
@@ -54,12 +55,12 @@ interface FundSunburstProps {
  * The exposure sunburst (financials-profile.html § What's in the fund): the group ring inside in a
  * tint of each group's colour, the member ring outside in the full colour, "Exposure type" in the
  * centre, the group's name along a large inner arc and the three largest members named outside.
- * Hovering a member arc darkens it and shows its weight.
+ * Hovering a member arc darkens it and shows its weight; leaving the arc drops both.
  */
 export function FundSunburst({ model }: FundSunburstProps) {
   const idBase = useId();
   const boxRef = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [hover, setHover] = useDismissibleHover<{ id: string; x: number; y: number }>();
   const groupsById = new Map(model.groups.map((group) => [group.id, group]));
   const members = new Map(
     model.groups.flatMap((group) => group.members.map((member) => [member.id, { group, member }])),
@@ -107,6 +108,7 @@ export function FundSunburst({ model }: FundSunburstProps) {
               transform={`rotate(-90 ${CENTER} ${CENTER})`}
               style={{ '--s': `var(${colorVar})` } as CSSProperties}
               onPointerMove={arc.ring === 'outer' ? handlePointerMove(arc.id) : undefined}
+              onPointerLeave={arc.ring === 'outer' ? () => setHover(null) : undefined}
             />
           );
         })}

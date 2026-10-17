@@ -5413,12 +5413,12 @@ built until the decisions below are answered.
   reference frames in `design/qa/2026-10-17-fund-profile/`, promote to DESIGN.md.
 - [x] Wave 1: migration 046 (if decision 1), core types and normalizers, fund capture and
   fixtures, app pure libs (labels, regions, exposure, series).
-- [ ] Wave 2: scanner transport options, fund session and due rules, endpoint fund answer,
+- [x] Wave 2: scanner transport options, fund session and due rules, endpoint fund answer,
   NULL-typespecs fix (landed on its own: "an untyped fund answers pending" below).
-- [ ] Wave 3: app contract, fund components, wiring, e2e.
-- [ ] Wave 4 (if decision 5): AUM and Fund Flows series and charts.
-- [ ] Adversarial review, Playwright and Selenium parity in both themes, docs, verify-procharting,
-  PR.
+- [x] Wave 3: app contract, fund components, wiring, e2e.
+- [x] Wave 4 (if decision 5): AUM and Fund Flows series and charts.
+- [x] Adversarial review, Playwright and Selenium parity in both themes, docs, verify-procharting.
+- [ ] PR (the merge is the user's). Review: "Financials Phase 6: build" below.
 
 ## Findings
 
@@ -5836,3 +5836,131 @@ sideways, with the frozen Symbol column. Built on #640's table cells; #640 merge
 - **Not verified.** A real iPhone or Android device (momentum scrolling of the two containers,
   and how quickly the header follows a fling of the rows). The new e2e cases are not in CI (CI
   runs only `pane-stale`).
+
+# Financials Phase 6: build (2026-10-17)
+
+The four waves of the plan above ("Financials Phase 6: fund Profile, research and plan"), on
+branch `claude/youthful-chatterjee-d65cdd`, in one PR. The merge is the user's.
+
+## Checklist
+
+- [x] Wave 1: decisions recorded, design (gallery, charts, `preview.css`, QA frames, DESIGN.md),
+  migration 046, core documents and normalizers, fund capture, app pure libs (`2d3afa06`).
+- [x] Wave 2: fund session (`FUND_QUOTE_SESSION`), fund scan request, fund step with I7, endpoint
+  fund answer, viewed fund trigger, worker wiring, `SCANNER_FINANCIALS_FUND_ENABLED` (`d0e9db22`);
+  the two scan requests of a pass 5 s apart, none after a paused one (`78af93bd`).
+- [x] Wave 3: route contract and cache key revision, poll rules, the Profile components, the view
+  following `viewKind` with the header, SPY/BND/VXX fixtures, e2e (`9ba5ec23`).
+- [x] Wave 4: `TradingViewFundSeriesClient` on the chart websocket, `TradingViewSocketGate`
+  shared by the three socket clients, the series step, the AUM and Fund Flows charts (`df2603f0`).
+- [x] Parity, docs, the verify map, the adversarial review (this commit).
+- [ ] PR; the user merges.
+
+## Review
+
+- **What changed.**
+  - Scanner: a fund's three documents each from its own source (`tradingview` kind `fund-scan`,
+    `tradingview-fund`, `tradingview-fund-series`), each with its own cap, pause, failure counts and
+    status row; one `TradingViewSocketGate` for the quote, fund and series clients (pause, rolling
+    hour, status row) and one shared 30 s socket spacing; the endpoint answers a fund 202 until its
+    scan document is stored, then the fund envelope, never `no-data`.
+  - App: `features/financials/components/fund/` (Overview, Holdings, sunburst, dividends chart,
+    series charts with hover and keyboard) and `features/financials/lib/fund/`; the route's contract
+    revision 2 in the cache key; the CSS port between `Financials: fund Profile (Phase 6)` and
+    `@financials-fund-profile-end` in `globals.css`.
+- **Decisions taken while building** (each in the PR body):
+  - `fund {}` (a fund with no typespecs answered) stays `company`: the scan has no `fund` rows
+    without typespecs (6,131 etf, 237 unit, 392 closedend, 1 reit), and #641 already answers an
+    untyped fund pending.
+  - An ETN shows AUM and Fund Flows (TradingView does; decision 9 does not exclude them) and no
+    Classification (decision 9, although TradingView draws it for VXX).
+  - The Issuer prints as text: TradingView links an issuer page we do not have. The gallery and
+    DESIGN.md were changed to match.
+  - A range whose start precedes the stored series is disabled; ALL never is.
+- **Checks.**
+  - Scanner `npm test` against Postgres 15 (all eleven database URLs): 917 pass, 0 fail, 1
+    skipped. New: `financials-fund-sources` 8, `financials-fund-series` 7, endpoint fund suites
+    (31 in the file), worker fund suites (28 in the file), Postgres `T-F1` and `T-R17b`, the 046
+    replay in the storage suite.
+  - App: `test:financials-view` 463 pass, `test:financials-route` 39 pass,
+    `test:design-token-parity` clean, `tsc --noEmit` clean.
+  - e2e: every `financials*.spec.ts` together 104/104 after the review fixes (3.9 min).
+- **Parity** (throwaway `tests/e2e/zz-fund-parity.tmp.spec.ts`, deleted): SPY's Profile at the
+  gallery's 1566px area, both themes, every `.fin-*` paired with its `.pc-fin-*` relative to its
+  section. Every rect matched within 1px except: the series axis column (Rubik-measured 69.7
+  against the specimen's TradingView 72, so labels and badge sit ~2px right), the dividend history
+  title's 8px as padding instead of margin (same text position), the stat unit after a different
+  AUM figure, and the "Stocks" arc label following its arc's middle. One real defect found and
+  fixed: the sunburst's "Exposure type" took the 11px axis size (`.fin-chart text` won); it is
+  16px now. Hover on 06 Oct '26 reads 814.28 B (AUM) and −4.18 B (flows), as TradingView's frames.
+  Selenium (Chrome) against Playwright on a serialized snapshot of the rendered Profile: 0.024% of
+  pixels differ in dark and 0.025% in light (antialiasing).
+- **Adversarial review** (one reviewer over the branch, each finding then re-checked by one or two
+  read-only skeptics). Five findings held and are fixed with tests that fail without the fix:
+  - Series store (medium): a ready series document could be replaced by one that lost its flows,
+    or by bars that resolve with no readable day, and the canary saw neither. Now an answer with
+    no readable day on either series is no data (`empty`, or refused over a ready document); a
+    series stored `ok` that reads absent is refused (I7, the worker reads `fundSeriesBlocks`); the
+    canary counts a fund with no readable day. The same change lets a flows-only fund refresh: the
+    old "AUM missing" rule refused it on every pass after its first.
+  - Mixed batch: a failed funds' scan request also skipped the companies' quote step (the pause of
+    the last request decided both). The quote step now reads `companiesPaused` only.
+  - Sunburst: the tooltip and darkened arc stayed after the pointer left the member ring inward;
+    each member arc clears them on leave, and a scroll drops them (`useDismissibleHover`).
+  - AUM and Fund Flows: a click or tap focused the chart and pinned the last point; only a keyboard
+    focus (`:focus-visible`) opens on it now.
+  - Identifiers popover: Escape from a copy button inside it dropped focus to `<body>`; it uses
+    `useDismissLayer` and hands focus back to "+2 more".
+  - Refuted: "the quote normalizer ships in the client chunk": a production webpack build keeps
+    only the one-line ETN check.
+  - A second read-only review of the fixes (three lenses, each finding refuted or kept): the verify
+    skill's Run recipe and feature index left out `financials-profile.spec.ts` (added, with the
+    overview and segments counts brought to 25 and 12). Kept as designed: one series that resolves
+    with no day replaces its stored series (`none`, as the quote's and fund's I7 treat it); both
+    series without a day is refused and trips the canary.
+  - After the fixes: scanner `npm test` 919 pass, 0 fail, 0 skipped (all twelve database URLs);
+    app `npm test` exit 0 (1,529 tests), `test:financials-view` 463, `test:financials-route` 39,
+    `tsc` clean; `financials-profile.spec.ts` 11/11 (the four new or changed tests fail on the
+    old components), every `financials*.spec.ts` 104/104.
+- **Answer size.** The largest fund answers are about 230 KB (BND's fund document 109 KB, SPY's
+  AUM history 171 KB as stored); the app's Redis cache has no per-value cap.
+- **Not verified here.** No socket to TradingView ran inside the app or the worker against
+  production: the fixtures are recorded live sessions replayed. After deploy, run the queries
+  below.
+
+## SQL to run after deploy (read-only, production)
+
+`ssh procharts` needs the key loaded; these are for the user.
+
+```sql
+-- 046 applied and both fund status rows beating.
+select source, state, reason, paused_until, failures, last_error, beat_at
+  from public.financials_source_status
+ where source in ('tradingview-fund', 'tradingview-fund-series');
+-- Fund documents by status, and the largest (expect about 350 K chars for AGG's fund document).
+select source, status, count(*), max(length(document::text)) as largest_chars
+  from public.financials_documents
+ where source in ('tradingview-fund', 'tradingview-fund-series')
+    or (source = 'tradingview' and document ->> 'kind' = 'fund-scan')
+ group by 1, 2 order by 1, 2;
+-- Pre-Phase-6 fund rows still waiting for their fund scan document (should fall as funds are viewed).
+select count(*) from public.financials_documents d
+  join public.financials_symbols s on s.symbol = d.entity_key and s.view_kind = 'fund'
+ where d.source = 'tradingview' and coalesce(d.document ->> 'kind', '') <> 'fund-scan';
+-- Fund sockets of the last day.
+select date_trunc('hour', started_at) as hour, sum(fund_sessions), sum(fund_symbols),
+       sum(fund_series_sessions), sum(fund_series_symbols)
+  from public.financials_runs where started_at > now() - interval '1 day' group by 1 order by 1;
+-- Funds backing off.
+select source, symbol, attempts, next_attempt_at, last_error
+  from public.financials_source_failures
+ where source in ('tradingview-fund', 'tradingview-fund-series')
+ order by next_attempt_at desc limit 50;
+```
+
+## Follow-ups
+
+- BND has no recorded series: its fixture's AUM and Fund Flows read unavailable. A recording with
+  a bond fund would cover a series whose flows are mostly small.
+- The fixtures' About texts are stand-ins; only live data proves the symbol description path for
+  funds (compare SPY's About with TradingView's in-chart About after deploy).

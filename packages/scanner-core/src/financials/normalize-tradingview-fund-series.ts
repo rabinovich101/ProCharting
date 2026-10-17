@@ -64,7 +64,7 @@ const readCurrency = (answer: FundSeriesAnswer): string | null =>
     : null;
 
 /**
- * The series document of one fund, or `null` when TradingView has neither series (the worker
+ * The series document of one fund, or `null` when neither series has a readable day (the worker
  * stores `empty`). AUM keeps every session; flows the last `FUND_FLOWS_SERIES_DAYS` days.
  */
 export const normalizeTradingViewFundSeries = (
@@ -73,7 +73,7 @@ export const normalizeTradingViewFundSeries = (
 ): TradingViewFundSeriesDocument | null => {
   const aum = readDailySeries(answers.aum, null);
   const flows = readDailySeries(answers.flows, FUND_FLOWS_SERIES_DAYS);
-  if (aum.status === 'absent' && flows.status === 'absent') return null;
+  if (aum.status !== 'ok' && flows.status !== 'ok') return null;
   return {
     schemaVersion: FINANCIALS_SCHEMA_VERSION,
     source: 'tradingview-fund-series',

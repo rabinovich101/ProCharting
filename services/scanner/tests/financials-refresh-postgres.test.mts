@@ -3304,6 +3304,14 @@ await test(
           assert.equal((await sourceDocument('tradingview-fund', 'SPY'))?.status, 'ready');
           assert.equal((await sourceDocument('tradingview-fund-series', 'SPY'))?.status, 'ready');
           assert.deepEqual(statementErrors, []);
+          // The worker's next read carries the series statuses I7 compares against.
+          const spyState = (
+            await readSourceRefreshStates(db, ['SPY'], {
+              quote: FINANCIALS_DOCUMENT_STALE_MS,
+              yahoo: FINANCIALS_DOCUMENT_STALE_MS,
+            })
+          ).get('SPY');
+          assert.deepEqual(spyState?.fundSeriesBlocks, { aum: 'ok', flows: 'ok' });
 
           const after = await getFinancials('SPY');
           assert.deepEqual(

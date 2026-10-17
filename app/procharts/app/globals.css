@@ -17167,8 +17167,11 @@ button.fin-fact-label:focus-visible {
   letter-spacing: 1px;
 }
 
-.fin-donut-center.is-strong {
+/* The sunburst's centre title: .fin-chart text would otherwise set the 11px axis size. */
+.fin-chart text.fin-donut-center.is-strong {
+  font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-strong-weight);
+  letter-spacing: 0;
 }
 
 /* Category names and the centre title are labels: .fin-chart text sets tnum for axis figures. */

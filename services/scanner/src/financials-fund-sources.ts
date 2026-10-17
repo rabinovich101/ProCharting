@@ -298,21 +298,26 @@ const WORKER_FUND_SERIES_DUE_GATE: SourceGate = {
 const SILENT_SERIES_ANSWER: FundSeriesSymbolAnswer = { kind: 'silent' };
 
 /**
- * The series session's canary: TradingView renaming its fund series looks like every answered
- * fund at once having neither series. A verdict pauses the series client only.
+ * The series session's canary: TradingView renaming its fund series, or moving or reshaping their
+ * bars, looks like every answered fund at once having no readable day on either series. A verdict
+ * pauses the series client only.
  * @returns the verdict, or `null` when the session looks sound.
  */
 export const judgeFundSeriesSession = (answers: readonly FundSeriesSymbolAnswer[]): string | null => {
   const answered = answers.filter((answer) => answer.kind === 'ok');
   return answered.length >= 2 &&
-    answered.every((answer) => answer.aum.kind === 'missing' && answer.flows.kind === 'missing')
+    answered.every((answer) => normalizeTradingViewFundSeries('', answer) === null)
     ? 'fund series absent'
     : null;
 };
 
+/** The series I7 reads. */
+const FUND_SERIES_KEYS = ['aum', 'flows'] as const;
+
 /**
- * Stores one fund's series. A ready document is never replaced by one without its AUM series (I7)
- * or by an answer with neither series: those are the fund's failure, the stored document stays.
+ * Stores one fund's series. A ready document is never replaced by one with no readable day, nor
+ * by one missing a series it stored `ok` (I7): those are the fund's failure, the stored document
+ * stays.
  * @returns `null` when the fund was served (written, or settled as empty), else its failure.
  */
 export const storeFundSeriesAnswer = async (
@@ -337,7 +342,10 @@ export const storeFundSeriesAnswer = async (
       await write(null);
       return null;
     }
-    if (storedReady && document.aum.status === 'absent') return 'series: AUM series missing';
+    const lost = storedReady
+      ? FUND_SERIES_KEYS.find((key) => stored.fundSeriesBlocks?.[key] === 'ok' && document[key].status === 'absent')
+      : undefined;
+    if (lost !== undefined) return `series: ${lost === 'aum' ? 'AUM' : 'flows'} series missing`;
     await write(document);
     return null;
   } catch (error) {

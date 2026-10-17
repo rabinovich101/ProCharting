@@ -381,6 +381,8 @@ const readTradingViewPauseMs = (error: unknown, nowMs: number): number => {
 interface TradingViewRefresh {
   requests: number;
   pause: TradingViewPause | null;
+  /** The companies' request failed as a whole: their claims wait out `pause` (I6). */
+  companiesPaused: boolean;
 }
 
 /**
@@ -435,7 +437,8 @@ const refreshTradingViewGroup = async (
  * TradingView for every claim that needs it: one request for the companies (history columns), then
  * one for the funds (fund columns; the worker spaces the two like passes). A request that fails as
  * a whole pauses TradingView: its claims wait out the pause, and after a failed companies' request
- * the funds' is not sent and its claims wait too.
+ * the funds' is not sent and its claims wait too. A failed funds' request postpones the funds'
+ * claims only: the companies' are done.
  */
 const refreshTradingView = async (
   context: FinancialsRefreshContext,
@@ -456,6 +459,7 @@ const refreshTradingView = async (
       ),
     );
   }
+  const companiesPaused = pause !== null;
   if (funds.length > 0 && pause !== null) {
     const waiting: PartOutcome = { kind: 'postponed', delayMs: pause.delayMs };
     for (const work of funds) work.tradingview = waiting;
@@ -469,7 +473,7 @@ const refreshTradingView = async (
     context.db,
     pending.filter((work) => work.tradingview.kind === 'done').map((work) => work.claim.symbol),
   );
-  return { requests, pause };
+  return { requests, pause, companiesPaused };
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -693,7 +697,7 @@ export const refreshFinancialsBatch = async (
     sourceContext === null
       ? NO_QUOTE_STEP
       : await refreshQuoteDocuments(sourceContext, sourceWorks, states, {
-          scanPaused: tradingview.pause !== null,
+          scanPaused: tradingview.companiesPaused,
         });
   // The funds' session; the quote step wrote nothing it reads.
   const fund =

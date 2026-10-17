@@ -420,6 +420,7 @@ export const readSourceRefreshStates = async (
             fund.blocks as fund_blocks, fund.symbol_description as fund_symbol_description,
             series.status as series_status, series.checked_at as series_checked_at,
             series.stale as series_stale, series.content_revision as series_content_revision,
+            series.blocks as series_blocks,
             exists (select 1 from public.financials_source_failures as f
                      where f.symbol = wanted.symbol and f.source = 'tradingview-quote'
                        and f.next_attempt_at > now()) as quote_backing_off,
@@ -486,7 +487,10 @@ export const readSourceRefreshStates = async (
        left join lateral (
          select status, checked_at,
                 checked_at < now() - make_interval(secs => $3::double precision) as stale,
-                case when status = 'ready' then ${QUOTE_REVISION_SQL} end as content_revision
+                case when status = 'ready' then ${QUOTE_REVISION_SQL} end as content_revision,
+                case when status = 'ready' then jsonb_build_object(
+                  'aum', document -> 'aum' ->> 'status',
+                  'flows', document -> 'flows' ->> 'status') end as blocks
            from public.financials_documents
           where entity_kind = 'symbol' and entity_key = wanted.symbol
             and source = 'tradingview-fund-series' and schema_version = $2
@@ -555,6 +559,7 @@ export const readSourceRefreshStates = async (
       fundBackingOff: row.fund_backing_off === true,
       fundSeriesBackingOff: row.series_backing_off === true,
       fundBlocks: readFundBlocks(row.fund_blocks),
+      fundSeriesBlocks: readFundBlocks(row.series_blocks),
       fundSymbolDescription: readText(row.fund_symbol_description),
     });
   }

@@ -4625,6 +4625,15 @@ revision 2: websocket fields plus the symbol-description About).
     TradingView's is #3d3d3d in both themes. It has no shadow.
   - The ETN Holdings tab says why there are no holdings; TradingView prints "fund data isn't
     available".
+  - The Issuer prints as text with its logo letter; TradingView links it to an issuer page this
+    product does not have.
+  - The AUM and Fund Flows value axis is sized to the widest label in Rubik plus 10 a side
+    (SPY's AUM 69.7 against TradingView's 72), so the axis labels and the badge sit about 2px
+    right of TradingView's.
+  - A range whose first day precedes the stored series is disabled rather than hidden; ALL is
+    never disabled. TradingView signed out shows only the ranges it serves free.
+  - The chart takes keyboard focus (Left, Right, Home, End move the point, with a live-region
+    announcement); TradingView's chart does not.
 
 ## Workbench — full-page surfaces
 

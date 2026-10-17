@@ -316,12 +316,26 @@ test('the series document keeps every AUM day and the last 400 days of flows', (
     normalizeTradingViewFundSeries('X:Y', { aum: { kind: 'missing' }, flows: { kind: 'missing' } }),
     null,
   );
+  // No readable day on either series is no data, however the series resolved.
+  assert.equal(
+    normalizeTradingViewFundSeries('X:Y', {
+      aum: { kind: 'missing' },
+      flows: { kind: 'ok', currency: null, bars: [{ v: ['bad'] }] },
+    }),
+    null,
+  );
   const flowsOnly = normalizeTradingViewFundSeries('X:Y', {
     aum: { kind: 'missing' },
-    flows: { kind: 'ok', currency: null, bars: [{ v: ['bad'] }] },
+    flows: { kind: 'ok', currency: null, bars: bars('2026-01-05', 3, (index) => index - 1) },
   });
   assert.deepEqual(flowsOnly?.aum, { status: 'absent', days: [], values: [] });
-  assert.deepEqual(flowsOnly?.flows, { status: 'none', days: [], values: [] });
+  assert.equal(flowsOnly?.flows.status, 'ok');
+  assert.deepEqual(flowsOnly?.flows.values, [-1, 0, 1]);
+  const aumWithoutFlowDays = normalizeTradingViewFundSeries('X:Y', {
+    aum: { kind: 'ok', currency: 'USD', bars: bars('2026-01-05', 3, () => 5) },
+    flows: { kind: 'ok', currency: 'USD', bars: [] },
+  });
+  assert.deepEqual(aumWithoutFlowDays?.flows, { status: 'none', days: [], values: [] });
 });
 
 test('a fund series symbol is FUND:{EX};{SYM};{KIND}', () => {

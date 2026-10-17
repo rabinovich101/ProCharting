@@ -12,6 +12,7 @@ import {
 import { CompanyAbout } from '@/features/financials/components/overview/company-about';
 import type { FundDocumentState } from '@/features/financials/lib/fund/fund-document';
 import { buildFundInfoRows, type FundInfoRow } from '@/features/financials/lib/fund/fund-info';
+import { useDismissLayer } from '@/lib/useDismissLayer';
 import { cn } from '@/lib/utils';
 
 import type { TradingViewFundDocument } from '../../../../../../packages/scanner-core/src/financials/document.ts';
@@ -75,23 +76,24 @@ type IdentifiersRow = Extract<FundInfoRow, { kind: 'identifiers' }>;
 function IdentifiersValue({ row }: { row: IdentifiersRow }) {
   const listId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
+  const tagRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setIsOpen(false);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsOpen(false);
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen]);
+  useDismissLayer({
+    active: isOpen,
+    priority: 'popup',
+    onEscape: (event) => {
+      // Focus inside the popover would fall to <body> when it unmounts: it goes back to the tag.
+      const hadFocus = event.target instanceof Node && popoverRef.current?.contains(event.target);
+      setIsOpen(false);
+      if (hadFocus) tagRef.current?.focus();
+    },
+    onOutsidePointer: (event) => {
+      if (event.target instanceof Node && containerRef.current?.contains(event.target)) return;
+      setIsOpen(false);
+    },
+  });
 
   return (
     <div ref={containerRef} className="fin-stat-value is-row is-identifiers">
@@ -99,6 +101,7 @@ function IdentifiersValue({ row }: { row: IdentifiersRow }) {
       <CopyButton value={row.primary.value} name={row.primary.name} />
       {row.more.length > 0 ? (
         <button
+          ref={tagRef}
           type="button"
           className="fin-tag"
           aria-expanded={isOpen}
@@ -109,7 +112,13 @@ function IdentifiersValue({ row }: { row: IdentifiersRow }) {
         </button>
       ) : null}
       {isOpen ? (
-        <div id={listId} className="fin-id-popover" role="group" aria-label="Other identifiers">
+        <div
+          ref={popoverRef}
+          id={listId}
+          className="fin-id-popover"
+          role="group"
+          aria-label="Other identifiers"
+        >
           {row.more.map((identifier) => (
             <div key={identifier.name} className="fin-id-row">
               <span>{`${identifier.name} ${identifier.value}`}</span>

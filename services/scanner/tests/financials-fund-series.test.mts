@@ -341,29 +341,49 @@ const MISSING_ANSWER: FundSeriesSymbolAnswer = {
   aum: { kind: 'missing' },
   flows: { kind: 'missing' },
 };
+/** Both series resolved without a readable day: bars moved off `sds_1.s`, or reshaped. */
+const NO_DAY_ANSWER: FundSeriesSymbolAnswer = {
+  kind: 'ok',
+  aum: { kind: 'ok', currency: 'USD', bars: [] },
+  flows: { kind: 'ok', currency: 'USD', bars: [{ i: 0, v: ['reshaped'] }] },
+};
 
-test('the series canary: every answered fund with neither series, at two funds or more', () => {
+test('the series canary: every answered fund with no readable day, at two funds or more', () => {
   assert.equal(judgeFundSeriesSession([MISSING_ANSWER, MISSING_ANSWER]), 'fund series absent');
+  assert.equal(judgeFundSeriesSession([NO_DAY_ANSWER, NO_DAY_ANSWER]), 'fund series absent');
+  assert.equal(judgeFundSeriesSession([NO_DAY_ANSWER, MISSING_ANSWER]), 'fund series absent');
   assert.equal(judgeFundSeriesSession([MISSING_ANSWER]), null);
   assert.equal(judgeFundSeriesSession([MISSING_ANSWER, OK_ANSWER]), null);
+  assert.equal(judgeFundSeriesSession([NO_DAY_ANSWER, OK_ANSWER]), null);
   assert.equal(judgeFundSeriesSession([MISSING_ANSWER, { kind: 'silent' }]), null);
 });
 
-test('each series answer is stored, settled empty or charged; a ready document keeps its AUM', async () => {
+test('each series answer is stored, settled empty or charged; a ready document keeps its series', async () => {
   const run = async (answer: FundSeriesSymbolAnswer, stored: StoredSourceDocuments) => {
     const fake = createDb();
     const failure = await storeFundSeriesAnswer(fake.db, work('SPY'), answer, stored);
     return { failure, writes: fake.writes().map(({ source, status }) => [source, status]) };
   };
-  const storedReady = nothingStored({ fundSeries: readyFacts });
+  const storedReady = nothingStored({ fundSeries: readyFacts, fundSeriesBlocks: { aum: 'ok', flows: 'ok' } });
+  const storedFlowsOnly = nothingStored({ fundSeries: readyFacts, fundSeriesBlocks: { aum: 'absent', flows: 'ok' } });
   const withoutAum: FundSeriesSymbolAnswer = { ...OK_ANSWER, aum: { kind: 'missing' } } as FundSeriesSymbolAnswer;
+  const withoutFlows: FundSeriesSymbolAnswer = { ...OK_ANSWER, flows: { kind: 'missing' } } as FundSeriesSymbolAnswer;
+  const flowsWithoutDays: FundSeriesSymbolAnswer = {
+    ...OK_ANSWER,
+    flows: { kind: 'ok', currency: 'USD', bars: [] },
+  } as FundSeriesSymbolAnswer;
   const cases: Array<[string, Awaited<ReturnType<typeof run>>, string | null, string[][]]> = [
     ['ready', await run(OK_ANSWER, nothingStored()), null, [['tradingview-fund-series', 'ready']]],
     ['silent', await run({ kind: 'silent' }, nothingStored()), 'series: no answer within 20 s', []],
     ['no series, nothing stored', await run(MISSING_ANSWER, nothingStored()), null, [['tradingview-fund-series', 'empty']]],
     ['no series, ready stored', await run(MISSING_ANSWER, storedReady), 'series: answer has no data', []],
+    ['no day, nothing stored', await run(NO_DAY_ANSWER, nothingStored()), null, [['tradingview-fund-series', 'empty']]],
+    ['no day, ready stored', await run(NO_DAY_ANSWER, storedReady), 'series: answer has no data', []],
     ['AUM lost', await run(withoutAum, storedReady), 'series: AUM series missing', []],
     ['AUM lost, nothing stored', await run(withoutAum, nothingStored()), null, [['tradingview-fund-series', 'ready']]],
+    ['flows lost', await run(withoutFlows, storedReady), 'series: flows series missing', []],
+    ['flows without a day', await run(flowsWithoutDays, storedReady), null, [['tradingview-fund-series', 'ready']]],
+    ['a flows-only fund refreshes', await run(withoutAum, storedFlowsOnly), null, [['tradingview-fund-series', 'ready']]],
   ];
   for (const [label, outcome, failure, writes] of cases) {
     assert.equal(outcome.failure, failure, label);

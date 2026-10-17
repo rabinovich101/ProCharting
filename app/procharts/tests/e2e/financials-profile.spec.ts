@@ -105,11 +105,20 @@ test.describe('signed in', () => {
     await expect(tip.locator('.date')).toHaveText(/^\d{2} [A-Z][a-z]{2} '\d{2}$/);
     const tipBox = (await tip.boundingBox())!;
     expect(tipBox.x).toBeGreaterThan(box.x + box.width * 0.5);
+    // A click focuses the chart without moving the point to the last day.
+    const hoveredDate = await tip.locator('.date').textContent();
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(tip.locator('.date')).toHaveText(hoveredDate ?? '');
+    await expect(tip.locator('.value')).not.toHaveText(/^818\.71\sB$/);
     await page.mouse.move(box.x + box.width * 0.5, box.y - 40);
     await expect(tip).toHaveCount(0);
 
-    // Keyboard: focus shows the last point, Home the first, Right the next.
-    await aum.focus();
+    // Keyboard: a keyboard focus shows the last point, Home the first, Right the next.
+    await page.keyboard.press('Shift+Tab');
+    await expect(tip).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(aum).toBeFocused();
     await expect(tip.locator('.value')).toHaveText(/^818\.71\sB$/);
     await page.keyboard.press('Home');
     const first = await tip.locator('.date').textContent();
@@ -137,6 +146,63 @@ test.describe('signed in', () => {
     await expect(flows.locator('.fin-series-crosshair')).toHaveCount(1);
     await expect(flows.locator('.fin-series-dot')).toHaveCount(0);
     await expect(flows.locator('.fin-series-tip .value')).toHaveText(/^−?\d+(\.\d{2})?\s[KMB]$/);
+  });
+
+  test('SPY: the sunburst tooltip follows the member arcs only', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const sunburst = financialsView(page).locator('.fin-sunburst');
+    await sunburst.scrollIntoViewIfNeeded();
+    // The middle of the largest member arc, and two points off the member ring.
+    const points = await sunburst.locator('svg').evaluate((svg) => {
+      const box = svg.getBoundingClientRect();
+      const at = (radius: number, turn: number) => ({
+        x: box.left + 160 + radius * Math.sin(turn * 2 * Math.PI),
+        y: box.top + 160 - radius * Math.cos(turn * 2 * Math.PI),
+      });
+      const members = [...svg.querySelectorAll('circle.fin-donut-seg:not(.is-tint)')].map((circle) => ({
+        length: Number.parseFloat(circle.getAttribute('stroke-dasharray') ?? '0'),
+        start: -Number.parseFloat(circle.getAttribute('stroke-dashoffset') ?? '0'),
+      }));
+      const largest = members.reduce((best, member) => (member.length > best.length ? member : best));
+      const turn = (largest.start + largest.length / 2) / 100;
+      return { member: at(145.5, turn), inner: at(115, turn), center: at(0, 0) };
+    });
+    const tip = page.locator('.fin-tip');
+    const hovered = sunburst.locator('.fin-donut-seg.is-hover');
+    await page.mouse.move(points.member.x, points.member.y);
+    await expect(tip).toHaveCount(1);
+    await expect(hovered).toHaveCount(1);
+    // Onto the group ring, then the centre: the member's tooltip and darkening go.
+    await page.mouse.move(points.inner.x, points.inner.y);
+    await expect(tip).toHaveCount(0);
+    await expect(hovered).toHaveCount(0);
+    await page.mouse.move(points.member.x, points.member.y);
+    await expect(tip).toHaveCount(1);
+    await page.mouse.move(points.center.x, points.center.y);
+    await expect(tip).toHaveCount(0);
+    await expect(hovered).toHaveCount(0);
+  });
+
+  test('SPY: Escape in the identifiers popover returns focus to its tag', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const tag = financialsView(page).getByRole('button', { name: '+2 more' });
+    const popover = financialsView(page).getByRole('group', { name: 'Other identifiers' });
+    await tag.focus();
+    await page.keyboard.press('Enter');
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(popover.getByRole('button', { name: 'Copy CUSIP' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+    await expect(tag).toBeFocused();
+    await expect(tag).toHaveAttribute('aria-expanded', 'false');
+    // An outside click closes it too.
+    await tag.click();
+    await expect(popover).toBeVisible();
+    await financialsView(page).getByRole('heading', { name: 'Fund info' }).click();
+    await expect(popover).toHaveCount(0);
   });
 
   test('BND: the Holdings tab lists the 1,000 stored rows and says the list is cut', async ({ page }) => {
@@ -259,5 +325,26 @@ test.describe('signed in', () => {
     await openProfile(page, 'STOCK:SPY');
     await expect(financialsView(page).locator('.fin-preparing')).toBeVisible();
     await expect(financialsView(page).getByRole('heading', { name: 'Key stats' })).toHaveCount(0);
+  });
+});
+
+test.describe('signed in, touch', () => {
+  test.use({ hasTouch: true });
+
+  test.beforeEach(async ({ page }) => {
+    await signInAsTestUser(page);
+    await installFinancialsFixtureClock(page);
+  });
+
+  test('SPY: a tap on the AUM chart does not pin the last point', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const aum = financialsView(page).getByRole('group', { name: /^Assets under management \(AUM\), last month/ });
+    await aum.scrollIntoViewIfNeeded();
+    await expect(aum.locator('.fin-series-line')).toBeVisible();
+    const box = (await aum.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width * 0.4, box.y + 100);
+    await expect(aum).toBeFocused();
+    await expect(aum.locator('.fin-series-tip')).toHaveCount(0);
   });
 });

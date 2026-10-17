@@ -8,7 +8,10 @@ stores one document per entity and source:
 - TradingView's quote websocket: annual estimates, report dates, forward ratios, payout history,
   the company profile and segment revenue. The quote step also asks TradingView's symbol
   description endpoint for the About text;
-- Yahoo's dividend events, the payout fallback.
+- Yahoo's dividend events, the payout fallback;
+- for funds (Phase 6): the quote websocket's fund session (fund info, classification, exposure,
+  regions, up to 1,000 holdings, payouts) and TradingView's chart websocket (daily AUM and fund
+  flows) ([Fund Profile](#fund-profile-phase-6)).
 
 The scanner serves them on `GET /financials`. The app's `GET /api/financials` puts an account
 check, per-account limits and a cache in front, and adds the lake closes the ratio tabs need
@@ -21,7 +24,8 @@ check, per-account limits and a cache in front, and adds the lake closes the rat
   cards' Annual mode and the Statistics forward rows.
 - Phase 5 built the Segments tab, the Overview's Segment revenue cards and the Key facts profile
   (Founded, CEO, Website and About), all from the quote document's content revision 2.
-- The fund Profile comes in Phase 6, listed in `todo.md`.
+- Phase 6 built the fund Profile (Overview and Holdings) for ETFs and ETNs, with its own sources:
+  the fund scan, the fund session and the fund series ([Fund Profile](#fund-profile-phase-6)).
 
 ## Data path
 
@@ -29,9 +33,10 @@ check, per-account limits and a cache in front, and adds the lake closes the rat
 SEC: ticker map, submissions, companyfacts ───────┐
 TradingView america/scan history columns ─────────┤
 TradingView quote websocket (data.tradingview.com) ┼─> financials worker (scanner leader only)
+TradingView chart websocket (fund AUM and flows) ──┤
 TradingView symbol description (About, REST) ─────┤
 Yahoo v8 chart dividend events (payout fallback) ──┘
-  -> financials_* tables (migrations 044 and 045)
+  -> financials_* tables (migrations 044, 045 and 046)
   -> scanner GET /financials?symbol=BRK.B  (+ period-end and settled closes from market_candles)
   -> app GET /api/financials?symbol=STOCK:BRK-B (Bearer session, admission, memory + Redis cache)
   -> the view computes Statistics and the Overview in the browser (features/financials/lib/)
@@ -53,9 +58,10 @@ Yahoo v8 chart dividend events (payout fallback) ──┘
 ## Sources per section
 
 Each table or chart in the view has one source. A row from any other source carries the "TV" badge
-(`design/DESIGN.md` § Financials view, Row sources). The worker stores four documents: SEC
-statements, the TradingView scan document, the TradingView quote document and the Yahoo dividends
-document. The other sources come with the phase that needs them.
+(`design/DESIGN.md` § Financials view, Row sources). The worker stores six documents: SEC
+statements, the TradingView scan document (a company's history, or a fund's scan document), the
+TradingView quote document, the Yahoo dividends document, and for a fund its fund document and its
+series document.
 
 | Surface | Source | Stored today | Rows that differ, and their treatment |
 | --- | --- | --- | --- |
@@ -70,14 +76,17 @@ document. The other sources come with the phase that needs them.
 | Dividends tab: top stats | TradingView scalars | Yes | — |
 | Dividends tab: FY chart and Metrics table | SEC dividends declared per share, the engine's diluted EPS, lake closes; without SEC statements, TradingView's annual dividends per share and EPS | Yes | — |
 | Dividends tab: payout history | The quote document's payouts, else Yahoo's dividend events (ex-date and amount only) | Yes | One source per table, never merged. Yahoo rows print — for record date, payment date and frequency, under a source note |
-| Fund Profile | TradingView scanner scalars | No | Holdings, exposure, region, dividend history, AUM and flow history: the quote websocket (Phase 6) |
+| Fund Profile: Key stats, Returns | The fund scan document (`america/scan`, `FUND_SCAN_COLUMNS`) | Yes | — |
+| Fund Profile: Fund info, About, Classification, What's in the fund, Top 10, Holdings, Dividends | The fund document (the quote websocket's fund session, `tradingview-fund`) | Yes | Classification codes print our own labels; a code we have no label for hides its row. An ETN draws no Classification, exposure, holdings or dividends |
+| Fund Profile: AUM, Fund Flows | The series document (the chart websocket, `tradingview-fund-series`) | Yes | AUM keeps every session, flows the last 400 days |
 
 Decisions behind the table:
 
 - **TradingView quote websocket.** A leader-only adapter in the scanner's financials worker
-  ([TradingView quote websocket](#tradingview-quote-websocket)). Phase 6 reuses the
-  `tradingview-quote` source for funds. It is an unofficial protocol, so it runs paced, budgeted
-  and behind a circuit, outside the claim that TradingView's scan and SEC settle.
+  ([TradingView quote websocket](#tradingview-quote-websocket)). Funds have sources of their own
+  (`tradingview-fund`, `tradingview-fund-series`), each with its own size cap, pause and failure
+  counts ([Fund Profile](#fund-profile-phase-6)). It is an unofficial protocol, so it runs paced,
+  budgeted and behind a circuit, outside the claim that TradingView's scan and SEC settle.
 - **Yahoo dividend fallback.** Payout history falls back to Yahoo's dividend events (ex-date and
   amount) for a payer whose quote document does not cover its payouts, never for a depositary
   receipt ([Yahoo payout fallback](#yahoo-payout-fallback)).
@@ -795,10 +804,74 @@ the scanner image cannot import the app.
   the websocket's text at their next write, which the `aboutSource` query
   ([Operations](#operations)) shows as a rise in `quote`.
 - **About line breaks.** Texts that are not a company's can hold `\n` (TVC:DXY); no company text
-  did in the probe. The About paragraph collapses them into spaces, so a later fund view needs
-  `white-space: pre-line`.
+  did in the probe. The company About collapses them into spaces; the fund About keeps them
+  (`white-space: pre-line`, `.fin-about.is-fund`).
 
-## Storage (migrations 044 and 045)
+## Fund Profile (Phase 6)
+
+The Profile of an ETF or an ETN (`isFundListing`: `fund` with `etf` or `mutual`, `stock` with
+`fund` and `etf`, `structured` with `etn`). Closed-end funds and unit trusts stay on company
+Financials; mutual funds are not listed. A fund reads three documents, each from its own source,
+under the TradingView source label (no vendor text):
+
+| Document | Source and request | Stored as | Freshness |
+| --- | --- | --- | --- |
+| Fund scan: Key stats (AUM, fund flows 1Y, indicated yield, NAV discount, shares outstanding, expense ratio) and Returns (price and NAV total return, 1M to 5Y) | `america/scan` with `FUND_SCAN_COLUMNS` (19 columns), a request of its own after the companies' | `tradingview`, `document.kind = 'fund-scan'` (`TradingViewFundScanDocument`) | The claim's, like a company's scan document |
+| Fund document: info, classification codes, exposure, regions, holdings (the 1,000 largest, `total`, `truncated`), payouts, About | The quote websocket's fund session (`FUND_QUOTE_SESSION`: the 39 `TRADINGVIEW_FUND_FIELDS`) | `tradingview-fund` (`TradingViewFundDocument`) | 24 h, or below `TRADINGVIEW_FUND_CONTENT_REVISION` |
+| Series document: AUM (every session) and flows (the last 400 days) | The chart websocket: `FUND:{EX};{SYM};AUM_D` and `FUND_FLOWS_D` | `tradingview-fund-series` (`TradingViewFundSeriesDocument`: parallel `days` and `values`) | 24 h, or below `TRADINGVIEW_FUND_SERIES_CONTENT_REVISION` |
+
+- **A pre-Phase-6 fund row.** A fund's `tradingview` row written before Phase 6 is `empty` (the
+  history columns hold nothing for a fund). It reads as missing everywhere: the endpoint answers
+  202, the viewed-stale trigger raises the fund, and the pass stores its fund scan document.
+- **The fund scan.** `refreshTradingView` sends the companies' request, then the funds' request
+  (`fetchFundScan`). The worker spaces the two like passes (5 s), and a failed companies' request
+  postpones the funds' claims by the same pause instead of sending theirs. A failed funds' request
+  postpones the funds' claims only: the companies' are done, and their quote step runs
+  (`companiesPaused`). A ticker the scan leaves out still gets a document with every figure
+  `null`, so a fund never answers `no-data`.
+- **The fund session.** One socket of the fund client (`TradingViewQuoteClient` with
+  `FUND_QUOTE_SESSION`) per pass for every due fund, after the companies' quote step. Its cap is
+  1,000,000 characters per fund (AGG's answer is 344,361 with its 1,000 holdings). The store table
+  is the quote's, with I7 on the blocks `exposure`, `regions`, `holdings` and `payouts`: a block
+  stored `ok` that now reads `absent` is the fund's failure, and the stored document stays. The
+  canary pauses the fund client only: two answered funds with no fund field (`fund fields absent`)
+  or three refusals (`every symbol refused`). The About is TradingView's symbol description, the
+  socket's `business_description` when it has no text (`withFundSymbolDescription`).
+- **The chart websocket.** `TradingViewFundSeriesClient` (`tradingview-fund-series.ts`): one socket
+  per pass; an anonymous chart session takes one series, so each series gets its own
+  (`chart_create_session`, `resolve_symbol` with `adjustment: 'splits'`, `create_series` 1D, 10,000
+  bars for AUM and 300 for flows), a fund's two together, one fund at a time, each session deleted
+  once it settles. `symbol_error` or `series_error` is a missing series. The cap is 6,000,000
+  characters per fund. A document needs a readable day on one series at least; an answer with
+  none is no data (`empty` when nothing is stored). The canary: two answered funds, none with a
+  readable day (`fund series absent`), which catches renamed series and bars moved or reshaped
+  alike. A ready document is never replaced by an answer with no data, nor by one missing a series
+  it stored `ok` (I7, from the worker's `fundSeriesBlocks`); a series that resolves with no day
+  replaces a stored one, as a quote group's `none` does.
+- **One gate for every TradingView socket.** `TradingViewSocketGate` (`tradingview-quote.ts`) holds a
+  client's pause (refused 30 min doubling, timeout or close 5 min doubling, protocol 6 h), its
+  rolling hour (60 sessions, 600 symbols) and its status row. The quote, fund and fund series
+  clients each have one, and share one `SocketSpacing`: every socket to data.tradingview.com opens
+  at least 30 s after the last, whichever client opened it.
+- **Trigger.** `enqueueFinancialsFundViewedRefresh` raises priority 2 for a fund viewed within 7
+  days whose fund or series document is due by `isFundDue` / `isFundSeriesDue`, each only while its
+  client's gate is open. No prewarm and no earnings clause for funds.
+- **Switch.** `SCANNER_FINANCIALS_FUND_ENABLED` (on unless `0`) builds both fund clients disabled;
+  their status rows read `disabled` and stored documents are still served. Both sources need
+  migration 046 (`probeFinancialsFundSchema`, probed with 045's cadence); without it no fund row is
+  written and the fund clients are not in the pass.
+- **Answer size.** The largest fund answers run to about 230 KB: BND's fund document is 109 KB,
+  SPY's AUM history (8,795 sessions) 171 KB as stored. The app's cache has no per-value cap.
+- **The view.** `features/financials/components/fund/`: `FundProfileOverview` (Key stats, Fund info
+  and About, Classification, Returns, What's in the fund with the sunburst, the region list and the
+  Top 10, Dividends, AUM, Fund Flows) and `FundHoldingsTab` (every stored row, sortable, the cut
+  note). Pure libraries in `features/financials/lib/fund/`; the documents are read only through
+  `fund-document.ts`, which shape-checks them. An ETN (`legal_structure` `exchange-traded-note`)
+  draws no Classification, What's in the fund or Dividends, and its Holdings tab is the "No
+  holdings" fact. The view follows the answer's `viewKind` both ways and tells the workspace
+  (`onAnswerKindChange`), so the header follows too.
+
+## Storage (migrations 044, 045 and 046)
 
 All seven tables have RLS on and are granted to `service_role` only. No browser session reaches
 them.
@@ -884,6 +957,19 @@ key carries the version. The view's readers reject a quote or Yahoo document in 
   defaults fill.
 - **Prune.** The daily prune deletes the quote and Yahoo documents with their symbol, as it does
   the scan document.
+
+**Migration 046** (`046_financials_fund_sources.sql`, Phase 6).
+
+- Widens the three source checks (`financials_documents_source`, `financials_source_status_source`,
+  `financials_source_failures_source`) to `tradingview-fund` and `tradingview-fund-series`, and
+  adds `financials_runs.fund_sessions`, `fund_symbols`, `fund_series_sessions` and
+  `fund_series_symbols` (`not null default 0`).
+- The same grammar as 045: catalog-guarded and replay-safe (the guards read the quoted rendering, so
+  `'tradingview-fund'` never matches the series' name), 2 s lock attempts retried in the endpoint's
+  read order, every check a superset, so a scanner older than the file runs against it unchanged.
+  `infra/supabase/tests/046_financials_fund_sources.test.sql` asserts the checks and the replay.
+- The worker's 046 probe (`probeFinancialsFundSchema`) reads the run column and both checks; until
+  it holds, no fund status row is written and the fund clients stay out of the pass.
 
 **Schema probe.** Without 045, TradingView and SEC behave statement for statement as before 045.
 
@@ -1094,8 +1180,8 @@ uninitialized bindings.
 - **I4.** Without 045, TradingView and SEC behave as before.
 - **I5.** Only a status row whose `beat_at` is under 2 minutes old opens the endpoint's gate, so an
   older worker's heartbeat never makes a source look live.
-- **I6.** The quote step never sets the scan pause, and it skips a pass whose scan request failed
-  as a whole.
+- **I6.** The quote step never sets the scan pause, and it skips a pass whose companies' scan
+  request failed as a whole.
 - **I7.** A degraded answer never replaces a ready document. For the quote, "degraded" is read on
   the four groups only; the profile and segments blocks never decide it.
 
@@ -1127,8 +1213,8 @@ both failure rows.
 
 1. It does nothing when 045 is missing, the client is disabled, the state read failed, or no claim
    below priority 3 is due.
-2. When the scan request failed as a whole in this pass, it returns. TradingView's own outcome
-   postpones those claims (I6).
+2. When the companies' scan request failed as a whole in this pass, it returns. TradingView's own
+   outcome postpones those claims (I6). A failed funds' request does not stop it.
 3. When the quiet window has begun (a pass that straddles 07:55), it returns without connecting.
    The quote stays due for after the window.
 4. When the client is paused or the hour is spent, it writes the heartbeat, so the status row reads
@@ -1328,8 +1414,15 @@ with daylight saving time.
 - **Prices.** After the view write, a company answer that will be 200 `ready` reads the lake closes
   in a savepoint ([Ratio data](#ratio-data)). `sections.prices` and `prices` join the body.
 - **Answers:**
-  - **200 `ready`** when either the statements or the TradingView section is `ready`, or for a fund
-    once TradingView has answered at all. It carries:
+  - **A fund** (`buildFundAnswer`) is 200 `ready` once its fund scan document is stored, never
+    `no-data`; otherwise 503 without a live worker, else 202 with `sections =
+    {statements: 'unavailable', tradingview}`. Its ready body (`buildFundReadyBody`) has every
+    company document `null` and its sections `unavailable`, then `fundScan`, `fund` and
+    `fundSeries`, each spliced as text and `null` unless its section is `ready`. `sections.fund`
+    and `sections.fundSeries` follow the quote section's rows (`readFundSection`,
+    `readFundSeriesSection`): `pending` only with `refreshing`. A stale or missing fund scan
+    document raises the request.
+  - **200 `ready`** when either the statements or the TradingView section is `ready`. It carries:
     - `viewKind`, `cik`, `multiClassIssuer`, `statementSource`, `sections` and `refreshing`;
     - the SEC and scan documents;
     - `prices`, `null` unless `sections.prices` is `ready`;
@@ -1410,15 +1503,20 @@ with daylight saving time.
   symbol must match, and the SEC and scan documents must carry the current schema version.
 - **Cache.**
   - A 64-entry in-process map sits in front of Redis
-    (`financials:v<FINANCIALS_SCHEMA_VERSION>:<symbol>`), so after a schema bump no old-shape body
-    is served, fresh or stale.
+    (`financials:v<FINANCIALS_SCHEMA_VERSION>:r<RESPONSE_CONTRACT_REVISION>:<symbol>`), so after a
+    schema bump or a contract change no old-shape body is served, fresh or stale. Revision 2 (Phase
+    6) is the fund answer carrying its scan document: a fund body cached before it read as settled
+    with nothing to show.
   - A settled answer is fresh for 10 minutes. Settled means `unavailable`, or `ready` with nothing
-    pending (statements, TradingView, prices, quote or Yahoo dividends) and nothing refreshing. A
+    pending (statements, TradingView, prices, quote, Yahoo dividends, fund or fund series), nothing
+    refreshing, and a fund's scan document present. A
     `prices: 'pending'` answer (the read ran out of time) is therefore never fresh; `failed` is
     settled, so a persistent fault causes no retry storm.
-  - The shape check (`isOptionalSectionState`) accepts `sections.prices`, `sections.quote` and
-    `sections.yahooDividends` absent (an older scanner, a 202) or one of the four states. Any other
-    state is a 502. The `prices`, `quote` and `yahooDividends` bodies pass through unchecked, so a
+  - The shape check (`isOptionalSectionState`) accepts `sections.prices`, `sections.quote`,
+    `sections.yahooDividends`, `sections.fund` and `sections.fundSeries` absent (an older scanner, a
+    202) or one of the four states. Any other state is a 502. A fund whose `sections.tradingview` is
+    `ready` must carry a `fundScan` of kind `fund-scan` (`hasFundScan`); `fund` and `fundSeries`
+    pass through unchecked and the view shape-checks them (`fund-document.ts`). The `prices`, `quote` and `yahooDividends` bodies pass through unchecked, so a
     malformed optional document cannot 502 an answer whose SEC and TradingView parts are good. The
     view reads them defensively (`features/financials/lib/quote-document.ts` for the two Phase 4
     documents).
@@ -1444,6 +1542,8 @@ The Phase 4 sections and the quote's content revision 2 hold in each case:
 | Skew | Behaviour |
 | --- | --- |
 | New scanner, old app | The old shape check reads three section keys and ignores the rest, and the old ready check ignores extra top-level keys: 200, no 502. A new section is `pending` only with `refreshing: true`, which the old settled rule already refuses, so no pending answer is cached fresh. A test runs the d89f965f validators verbatim (`tests/fixtures/financials/phase3-route-contract.mts`) over Phase 4 bodies |
+| Phase 6 scanner, pre-Phase-6 app | The old route passes a fund answer (extra keys are ignored) and the old view opened a fund's Profile without asking anything, so nothing breaks; a fund section is `pending` only with `refreshing: true`. A 202 for a fund before its scan document is a 202 the old app already handles |
+| Pre-Phase-6 scanner, Phase 6 app | A fund answer has no `fundScan`: the route passes it but never caches it fresh, and the Profile reads it as still preparing and polls (`isFundScanMissing`) up to the ready-answer cap |
 | Old scanner, new app; bodies cached before the deploy | The new sections and documents are absent, read as `unavailable`, and the answer is settled: the Phase 3 view plus the two tabs. A cached body lasts at most 10 minutes fresh, 7 days stale |
 | New endpoint, old worker | No status row, or a row older than 2 minutes: a section with no stored document reads `unavailable`, and nothing is raised (I5) |
 | Old endpoint, new worker | The old document read names two sources and never sees the new rows. The new trigger raises quote work the new worker serves |
@@ -1721,7 +1821,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       so the left-aligned menu of `.toolbar-menu` ran past the area's right edge (88.63px at 750,
       59.14px at 450). `.fin-overflow > .fin-overflow-menu` restates the whole placement, because
       the ≤560 window rule turns every `.toolbar-menu` into a fixed sheet under the command bar.
-  - A fund's Profile has two tabs and no search or Share.
+  - A fund's Profile has two tabs, Overview and Holdings, and no search or Share
+    ([Fund Profile](#fund-profile-phase-6)). A fund answer without its scan document (an older
+    scanner) is still preparing and polls (`isFundScanMissing`).
   - All six company tabs are built (`FINANCIALS_TABS[].built`): Overview, Statements,
     Statistics, Dividends, Earnings and Segments. The view opens on Overview, as TradingView's
     does.
@@ -2141,10 +2243,18 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - `aapl-yahoo-dividends` is AAPL's answer without the payout fields
       (`groups.dividends: 'absent'`), with Yahoo's document from `yahoo-dividends-aapl.json`.
     - `prices/<symbol>.json` holds Yahoo's public daily closes (the lake's basis) in the wire shape.
+    - `spy`, `bnd` and `vxx` are fund answers in `buildFundReadyBody`'s shape: the fund scan row of
+      `tradingview-fund-scan.json`, the fund session of `tradingview-fund-frames.json` and, for SPY
+      and VXX, the 300 recorded sessions of `tradingview-fund-series-frames.json`.
   - **e2e.** `tests/e2e/financials.spec.ts` (the Metrics menu, the gates, Statements, the data
     states, Profile, the crypto button), `financials-statistics.spec.ts`,
-    `financials-overview.spec.ts`, `financials-earnings.spec.ts`, `financials-dividends.spec.ts`
-    and `financials-segments.spec.ts`. The specs from Phase 3 on pin the browser date
+    `financials-overview.spec.ts`, `financials-earnings.spec.ts`, `financials-dividends.spec.ts`,
+    `financials-segments.spec.ts` and `financials-profile.spec.ts` (SPY's Overview and sortable
+    Holdings, BND's 1,000 rows and cut note, VXX's note layout, the AUM and Fund Flows hover,
+    keyboard and ranges, a click or tap that focuses a chart without pinning its last point, the
+    sunburst tooltip on member arcs only, Escape in the identifiers popover, the view kind
+    following the answer both ways, a fund pending until its
+    scan document, an older scanner's fund answer). The specs from Phase 3 on pin the browser date
     (`installFinancialsFixtureClock`), because the settled close is dropped after 7 days.
   - The verification map is `.agents/skills/verify-procharting/features/financials.md`.
 
@@ -2185,6 +2295,45 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     available for this company right now." With the source still on, the next view fetches them
     again.
   - **Stop Yahoo.** Set `SCANNER_FINANCIALS_YAHOO_ENABLED=0` and recreate the scanner.
+  - **Stop the fund sources.** Set `SCANNER_FINANCIALS_FUND_ENABLED=0` and recreate the scanner.
+    Both fund status rows read `disabled`, no fund or chart socket opens, and stored fund documents
+    keep being served. The fund scan (Key stats, Returns) is the scan request and keeps running.
+  - **Fund source health** (production SQL):
+
+    ```sql
+    -- The two fund status rows: state, pause, failures, last error.
+    select source, state, reason, paused_until, failures, last_error, beat_at
+      from public.financials_source_status
+     where source in ('tradingview-fund', 'tradingview-fund-series');
+    -- Funds backing off per source, newest first.
+    select source, symbol, attempts, next_attempt_at, last_error
+      from public.financials_source_failures
+     where source in ('tradingview-fund', 'tradingview-fund-series')
+     order by next_attempt_at desc limit 50;
+    -- Stored fund documents by status, and the largest.
+    select source, status, count(*), max(length(document::text)) as largest_chars
+      from public.financials_documents
+     where source in ('tradingview-fund', 'tradingview-fund-series')
+        or (source = 'tradingview' and document ->> 'kind' = 'fund-scan')
+     group by 1, 2 order by 1, 2;
+    -- Funds whose blocks are absent (an I7 watch: a field TradingView stopped sending).
+    select entity_key, document -> 'holdings' ->> 'status' as holdings,
+           document -> 'exposure' ->> 'status' as exposure
+      from public.financials_documents
+     where source = 'tradingview-fund' and status = 'ready'
+       and 'absent' in (document -> 'holdings' ->> 'status', document -> 'exposure' ->> 'status');
+    -- The fund sockets of the last day.
+    select date_trunc('hour', started_at) as hour, sum(fund_sessions) as fund_sockets,
+           sum(fund_symbols) as funds, sum(fund_series_sessions) as series_sockets
+      from public.financials_runs
+     where started_at > now() - interval '1 day'
+     group by 1 order by 1;
+    ```
+
+  - **A fund protocol pause** (`fund fields absent`, `fund series absent`, or an oversized answer)
+    pauses only that client for 6 h. Compare a live answer with
+    `services/scanner/tests/fixtures/financials/tradingview-fund-frames.json` or
+    `tradingview-fund-series-frames.json`.
   - **A protocol pause** (6 h, `console.error`) ends by itself. If it recurs, TradingView changed
     what its quote session answers: compare a live answer with
     `services/scanner/tests/fixtures/financials/tradingview-quote-frames-revision-2.json` (all 40
@@ -2326,6 +2475,19 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     body that is not a root and a root past the text bound as failures, abort;
   - `tradingview-quote-frames`: several frames to a message, UTF-16 lengths, a frame split across
     messages, the heartbeat, an oversized declared length;
+  - Phase 6: `financials-tradingview-fund` (the fund session capture: SPY's every holding, BND cut at
+    1,000 of 17,397, VXX's note, the fund scan document, the series document's 400-day flows);
+    `financials-fund-sources` (the fund canary, every `storeFundAnswer` row with I7, the session
+    gating, a closed session's charges, the About); `financials-fund-series` (the chart socket
+    replayed from `tradingview-fund-series-frames.json`: two sessions a fund, an unknown ticker
+    missing, a silent fund, refused and oversized sessions, the shared spacing and own budget; the
+    series store table and step); `financials-endpoint` (a fund pending until its fund scan
+    document, the fund envelope, both fund section truth tables, the property test over the fund
+    sections); `financials-worker` (the 046 probe, the fund restore and status rows, the fund
+    trigger, the fund run counts, the 5 s spacing of a pass's two scan requests, a failed funds'
+    request leaving the companies' quote step running); and in the
+    Postgres suites the 046 replay, a fund pass writing its scan, fund and series documents, and
+    `T-R17b`, the viewed fund trigger against `isFundDue`;
   - `tradingview-quote`: the sent sequence and field list, the two-`qsd` merge,
     `no_such_symbol`, SPY with no `qsd`, refused (30 then 60 minutes), timeout, closed, a silent
     ticker, `critical_error`, the size cap, 9 per add with remove and add, the 30 s spacing wait,
@@ -2400,12 +2562,19 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     (settled). For revision 2: a revision-2 body is a 200 and settled when not refreshing,
     `quote.segments` as a string is still a 200, and a revision-1 body with `refreshing: true` is
     never fresh.
+  - Phase 6: the route takes SPY, BND and VXX fund bodies byte for byte (`T-F1`), refuses a fund
+    section outside the four or a fund scan that is not one (`T-F2`), never serves a pending fund
+    section fresh (`T-F3`) or a pre-Phase-6 fund body (`T-F4`), and never serves a copy cached
+    under the old contract key. `financials-fund-libs` and `financials-fund-profile-ui` cover the
+    pure libraries (labels, regions, exposure and sunburst, holdings sort, the series geometry
+    against TradingView's measured ticks) and the Profile's markup on the three fixtures;
+    `financials-poll` the fund sections and a fund answer without its scan document.
   - The e2e specs are listed under [The view](#the-view).
 - **data-quality.** `scanner-audit` and `scanner-audit-postgres` cover `financials_worker_stale`
   and `financials_source_degraded`: each of its three rules, and silence without the table, without
   a row, and for a `disabled` source.
-- **Migrations.** `infra/supabase/tests/044_company_financials.test.sql` and
-  `045_financials_quote_sources.test.sql`. `scripts/tests/supabase-migrations.test.sh` runs each in
+- **Migrations.** `infra/supabase/tests/044_company_financials.test.sql`,
+  `045_financials_quote_sources.test.sql` and `046_financials_fund_sources.test.sql`. `scripts/tests/supabase-migrations.test.sh` runs each in
   a database of its own, because both migrations commit their tables. That script runs in CI's
   `market-data` job, which runs on a change under `infra/supabase/` or `scripts/`. The 045 test
   checks:

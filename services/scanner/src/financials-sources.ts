@@ -455,6 +455,8 @@ export interface StoredSourceDocuments {
   fundSeriesBackingOff?: boolean;
   /** The worker's read only: a ready fund document's block statuses, for I7. */
   fundBlocks?: Partial<Record<string, QuoteGroupStatus>> | null;
+  /** The worker's read only: a ready series document's `aum` and `flows` statuses, for I7. */
+  fundSeriesBlocks?: Partial<Record<string, QuoteGroupStatus>> | null;
   /** The worker's read only: a ready fund document's stored symbol description, as the quote's. */
   fundSymbolDescription?: string | null;
   /** The worker's read only: a ready quote document's `groups`, for I7. */

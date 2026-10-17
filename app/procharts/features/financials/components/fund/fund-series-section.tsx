@@ -216,7 +216,10 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
       onPointerLeave={() => setHover((current) => (current?.isKeyboard ? current : null))}
       onKeyDown={handleKeyDown}
       onFocus={(event) => {
-        if (event.target === event.currentTarget && points.length > 0) focusPoint(points.length - 1);
+        // A click or tap focuses the box too: only a keyboard focus opens on the last point.
+        const isKeyboardFocus =
+          event.target === event.currentTarget && event.currentTarget.matches(':focus-visible');
+        if (isKeyboardFocus && points.length > 0) focusPoint(points.length - 1);
       }}
       onBlur={() => setHover(null)}
     >
