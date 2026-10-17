@@ -5408,7 +5408,7 @@ built until the decisions below are answered.
   designed fund view; probes of TradingView's quote websocket (SPY, QQQ, BND, AGG, TLT, VXUS,
   TQQQ, VXX, PDI, AAPL control), its in-chart Profile panel logged out, and its bundles.
 - [x] Design workflow: two contract proposals (minimal, parity-first), synthesis.
-- [ ] Decisions from the user (below).
+- [x] Decisions from the user (answered 2026-10-17, "Decisions" below).
 - [ ] Design first: update `financials-profile.html`, `financials-charts.html`, `preview.css`,
   reference frames in `design/qa/2026-10-17-fund-profile/`, promote to DESIGN.md.
 - [ ] Wave 1: migration 046 (if decision 1), core types and normalizers, fund capture and
@@ -5515,6 +5515,38 @@ built until the decisions below are answered.
 9. Scope: ETNs get the Profile without holdings, exposure and classification; closed-end funds
    and unit trusts stay on company Financials; mutual funds out (recommended).
 10. Signed-out Profile entry: keep the sign-in gate (recommended), or open it signed out.
+
+## Decisions (the user, 2026-10-17)
+
+1. Separate `tradingview-fund` and `tradingview-fund-series` sources in migration 046, added to
+   the three source checks of 045 (`financials_documents_source`, `financials_source_status_source`,
+   `financials_source_failures_source`). Funds get their own size cap, pause and failure counts, so
+   a fund problem never pauses stock quotes.
+2. Holdings: up to 1,000 rows inline in the fund answer, not top 10. The fund session needs a
+   per-symbol cap above AGG's 386 K characters; check the app's memory and Redis cache entries and
+   the route's response size; keep `total` and `truncated` (BND 1,000 of 17,397).
+3. Show TradingView-relayed fund data (exposures, regions, payouts, holdings) under the TradingView
+   source label the stock tabs use. No vendor (FactSet) text.
+4. Classification labels: our own labels, only for the codes that occur across the `fund` rows of
+   `symbol_directory` / the fund documents. An unknown code hides its row. TradingView's label maps
+   are not copied into the repo.
+5. AUM and Fund Flows charts: wave 4, the last wave of Phase 6, in the same PR, through a
+   chart-websocket client for `FUND:{EX};{SYM};AUM_D` and `FUND_FLOWS_D`. Overview and Holdings
+   are built and verified first.
+6. Fund chart hover: TradingView's grammar. A thin solid vertical crosshair, a dot on the AUM line,
+   a dark tooltip beside the cursor with the value bold and the date (`dd MMM 'yy`) below; Fund
+   Flows the same through the bar centre. The gallery is redrawn to it first.
+7. Breakdown by region: a percentage list of the 7 regions (Cash dropped, the rest rescaled to
+   100). Our own map is a later item; TradingView's map artwork is not copied.
+8. Logged-out locks: every stored value shows (Returns 5Y, payouts past 730 days, AUM 5Y/ALL, all
+   holdings), per DESIGN.md's rule. No lock icons or upgrade prompts.
+9. Scope: ETFs get the full Profile. ETNs (`legal_structure` `exchange-traded-note`, VXX) get Key
+   stats, Returns and Fund info, without holdings, exposure or classification. Closed-end funds and
+   unit trusts stay on company Financials; mutual funds are out.
+10. Sign-in: the gate stays. The Profile row is locked signed out and opens the sign-in dialog; the
+    server checks the Bearer session, as for Financials.
+
+The wave 2 "NULL-typespecs fix" is done separately in PR #641 (`fund` + NULL answers pending).
 
 ## Unknowns
 
