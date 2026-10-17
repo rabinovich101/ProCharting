@@ -274,7 +274,7 @@ const resolveClaimIdentities = async (
       ticker: toTradingViewTicker(listing?.exchange ?? claim.exchange, claim.symbol),
       cik: isCompany ? claim.cik : null,
       multiClassIssuer: isCompany && claim.multiClassIssuer,
-      tradingview: listing !== null && listing.viewKind !== 'none' ? PENDING : DONE,
+      tradingview: isCompany || listing?.viewKind === 'fund' ? PENDING : DONE,
       statements: isCompany && context.sec.enabled ? PENDING : DONE,
     });
   }
@@ -299,16 +299,18 @@ const resolveClaimIdentities = async (
   }
   await updateFinancialsIdentity(
     context.db,
-    listed.map(
-      (work): FinancialsIdentity => ({
+    listed.map((work): FinancialsIdentity => {
+      const viewKind = work.listing?.viewKind ?? work.claim.viewKind;
+      return {
         symbol: work.claim.symbol,
         exchange: work.listing?.exchange ?? work.claim.exchange,
-        viewKind: work.listing?.viewKind ?? work.claim.viewKind,
+        // Parked until a view finds it typed: as `none`, no trigger raises it again.
+        viewKind: viewKind === 'untyped' ? 'none' : viewKind,
         cik: work.cik,
         multiClassIssuer: work.multiClassIssuer,
-        checked: work.listing?.viewKind !== 'company' || context.sec.enabled,
-      }),
-    ),
+        checked: viewKind !== 'company' || context.sec.enabled,
+      };
+    }),
   );
   return works;
 };

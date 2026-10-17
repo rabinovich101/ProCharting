@@ -18,6 +18,7 @@ import { FINANCIALS_HISTORY_COLUMNS } from '../../../packages/scanner-core/src/f
 import {
   claimFinancialsRefresh,
   enqueueEarningsRefresh,
+  enqueueViewedStaleRefresh,
   FINANCIALS_MAX_ATTEMPTS,
   recordFinancialsView,
   selectFinancialsHeartbeat,
@@ -1138,6 +1139,95 @@ await test(
         assert.deepEqual(after.last_viewed_at, before.last_viewed_at);
         assert.equal(after.requested_at, null);
       });
+
+      await t.test(
+        'a fund the directory has not typed yet is pending, fetches nothing, then opens as a fund',
+        async () => {
+          // `fund` with NULL typespecs: no directory pass has written them, so an ETF cannot be
+          // told from a closed-end fund yet.
+          await db.query(
+            `insert into public.symbol_directory
+               (symbol, name, exchange, instrument_type, source_version)
+             values ('NEWF', 'NEWF', 'AMEX', 'fund', 'test')`,
+          );
+          try {
+            const { response, body } = await getFinancials('NEWF');
+            assert.equal(response.status, 202);
+            assert.equal(response.headers.get('retry-after'), '600');
+            assert.deepEqual(body, {
+              status: 'pending',
+              symbol: 'NEWF',
+              sections: { statements: 'pending', tradingview: 'pending' },
+              retryAfterMs: 600_000,
+            });
+            assert.equal(await selectFinancialsSymbol(db, 'NEWF'), null, 'no row, no request');
+
+            // A row registered as a company before the typespecs were read, with a request.
+            await db.query(
+              `insert into public.financials_symbols
+                 (symbol, exchange, view_kind, cik, identity_checked_at, last_viewed_at,
+                  requested_at, priority)
+               values ('NEWF', 'AMEX', 'company', '0009999999', now(), now(), now(), 0)`,
+            );
+            const tradingViewBefore = tradingView.requests.length;
+            const secBefore = sec.requests.length;
+            const { claims, summary } = await runPass();
+            assert.deepEqual(
+              claims.map((claim) => claim.symbol),
+              ['NEWF'],
+            );
+            assert.equal(summary.completed, 1);
+            assert.equal(tradingView.requests.length, tradingViewBefore, 'no scan request');
+            assert.equal(sec.requests.length, secBefore, 'no SEC request');
+            const parked = await symbolRow('NEWF');
+            assert.equal(parked.view_kind, 'none');
+            assert.equal(parked.cik, null);
+            assert.equal(parked.requested_at, null);
+            assert.equal(parked.next_attempt_at, null);
+            assert.equal(parked.attempts, 0);
+            assert.equal(await documentRow('tradingview', 'NEWF'), undefined);
+            assert.equal(await documentRow('sec-statements', '0009999999'), undefined);
+            // Viewed today with no document: as `none` no trigger raises it again.
+            assert.equal(
+              await enqueueViewedStaleRefresh(db, {
+                viewedWithinMs: 7 * 24 * HOUR_MS,
+                staleAfterMs: FINANCIALS_DOCUMENT_STALE_MS,
+                secEnabled: true,
+              }),
+              0,
+            );
+
+            // The directory writes the typespecs: the next view asks for the fund's documents.
+            await db.query(
+              `update public.symbol_directory set instrument_typespecs = '{etf}'
+                where symbol = 'NEWF'`,
+            );
+            await writeFinancialsHeartbeat(db, 'idle');
+            const typed = await getFinancials('NEWF');
+            assert.equal(typed.response.status, 202);
+            assert.deepEqual(typed.body.sections, {
+              statements: 'unavailable',
+              tradingview: 'pending',
+            });
+            assert.deepEqual(
+              (await runPass()).claims.map((claim) => claim.symbol),
+              ['NEWF'],
+            );
+            assert.deepEqual(tradingView.requests.at(-1), ['AMEX:NEWF']);
+            assert.equal(sec.requests.length, secBefore, 'a fund asks SEC nothing');
+            const fund = await symbolRow('NEWF');
+            assert.equal(fund.view_kind, 'fund');
+            assert.equal(fund.requested_at, null);
+            const opened = await getFinancials('NEWF');
+            assert.equal(opened.response.status, 200);
+            assert.equal(opened.body.viewKind, 'fund');
+          } finally {
+            await db.query("delete from public.financials_symbols where symbol = 'NEWF'");
+            await db.query("delete from public.financials_documents where entity_key = 'NEWF'");
+            await db.query("delete from public.symbol_directory where symbol = 'NEWF'");
+          }
+        },
+      );
 
       await t.test(
         'an unchanged filer costs one submissions request and rewrites nothing',

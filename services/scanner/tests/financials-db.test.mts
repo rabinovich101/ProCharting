@@ -57,3 +57,12 @@ test('view kinds follow TradingView: ETFs and mutual funds get the fund view', (
   assert.equal(resolveFinancialsViewKind('structured', []), 'none', 'SOMN');
   assert.equal(resolveFinancialsViewKind('index', []), 'none');
 });
+
+test('a fund whose typespecs no directory pass has written is untyped, not a company', () => {
+  assert.equal(resolveFinancialsViewKind('fund', null), 'untyped');
+  // An empty array is a written answer: a fund with no fund-like typespec keeps the company view.
+  assert.equal(resolveFinancialsViewKind('fund', []), 'company');
+  assert.equal(resolveFinancialsViewKind('stock', null), 'company');
+  assert.equal(resolveFinancialsViewKind('dr', null), 'company');
+  assert.equal(resolveFinancialsViewKind('index', null), 'none');
+});
