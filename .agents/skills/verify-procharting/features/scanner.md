@@ -24,6 +24,9 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-phone-table`: at <=720px the frozen Symbol column is 194px (330px on desktop), and after
   the table scrolls sideways every header title stays above its column and the symbol cells stay
   at the left edge.
+- `scanner-pinned-header`: deep in the list the column titles stay under the topbar (64px, 48px at
+  <=720px), each over its column after the rows scroll sideways; a swipe on the titles moves the
+  rows; paging still asks for each next 100 rows once.
 - `scanner-mcp`: discover fields and submit the same scanner filter settings through MCP.
 
 ## Phone table
@@ -36,6 +39,22 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - The WebKit-only half of the old bug (the body symbol cell scrolling away after about 63px) only
   shows in WebKit; CI runs Chromium, so check it with a throwaway spec that sets
   `browserName: 'webkit'` and the iPhone 13 descriptor.
+
+## Pinned header
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts -g "continuously appends|pins the column titles|frozen Symbol column|usable on mobile"`.
+- The check is `readPinnedHeader` in `scanner.spec.ts`. It scrolls the page 1500px past the
+  results panel's top and the rows sideways (0, 200, end), then expects the header's top at the
+  topbar's bottom (64 at 1280px, 48 at 390px), the header and rows at one `scrollLeft`, every
+  title's left edge and width within 0.5px of the first row under it, and `elementFromPoint` at
+  every visible title returning that title. The paging test keeps exact request offsets
+  (`[0, 100]`, then `[0, 100, 200]`) across these scrolls.
+- The header is a separate table above `.tableViewport`; the rows' table holds an `aria-hidden`
+  sizer copy of the titles. Select header cells from the first table in
+  `section[aria-label="Scanner results"]` and body cells from the second; `getByRole('columnheader')`
+  already ignores the sizer.
+- WebKit: run the same tests from throwaway copies of the spec, one with the iPhone 13 descriptor
+  and `browserName: 'webkit'`, one with Desktop Safari. Delete them afterwards.
 
 ## How to get to it (user POV)
 

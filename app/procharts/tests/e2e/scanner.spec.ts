@@ -792,8 +792,8 @@ test('filters stocks by one or more searchable indices', async ({ page }) => {
   );
 });
 
-test('continuously appends scanner results without numbered pages', async ({ page }) => {
-  await installMocks(page);
+/** Serves 205 rows in pages of the requested size and records each requested offset. */
+const routeLazyScannerRows = async (page: Page) => {
   const requestOffsets: number[] = [];
   const lazyRows = Array.from({ length: 205 }, (_, index) => {
     const number = String(index + 1).padStart(3, '0');
@@ -826,6 +826,57 @@ test('continuously appends scanner results without numbered pages', async ({ pag
       }),
     });
   });
+  return requestOffsets;
+};
+
+/**
+ * Scrolls the page until the results panel's top is far above the topbar and the rows sideways,
+ * then reads the detached header: its top against the topbar's bottom, and each title against
+ * the first row under it. elementFromPoint, because toBeVisible passes on a covered title.
+ */
+const readPinnedHeader = (page: Page, scrollLeft: number | 'end') =>
+  page.evaluate(async (target) => {
+    const panel = document.querySelector('section[aria-label="Scanner results"]') as HTMLElement;
+    const [headTable, bodyTable] = Array.from(panel.querySelectorAll('table'));
+    const head = headTable.parentElement as HTMLElement;
+    const body = bodyTable.parentElement as HTMLElement;
+    const topbar = document.querySelector('main header') as HTMLElement;
+    window.scrollTo(0, window.scrollY + panel.getBoundingClientRect().top + 1500);
+    body.scrollLeft = target === 'end' ? body.scrollWidth - body.clientWidth : target;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const headBox = head.getBoundingClientRect();
+    const firstRowUnderHeader = Array.from(bodyTable.tBodies[0].rows).find(
+      (row) => row.getBoundingClientRect().top >= headBox.bottom - 0.5,
+    ) as HTMLTableRowElement;
+    const headerCells = Array.from((headTable.tHead as HTMLTableSectionElement).rows[0].cells);
+    const frozenRight = headerCells[0].getBoundingClientRect().right;
+    return {
+      panelTopAboveTopbar:
+        panel.getBoundingClientRect().top < topbar.getBoundingClientRect().bottom - 1000,
+      headerTop: Math.round(headBox.top),
+      topbarBottom: Math.round(topbar.getBoundingClientRect().bottom),
+      headerScrollLeft: head.scrollLeft,
+      bodyScrollLeft: body.scrollLeft,
+      misalignedTitles: headerCells.flatMap((cell, index) => {
+        const title = cell.getBoundingClientRect();
+        const column = firstRowUnderHeader.cells[index].getBoundingClientRect();
+        const offset = Math.abs(title.left - column.left) + Math.abs(title.width - column.width);
+        return offset > 0.5 ? [cell.textContent ?? ''] : [];
+      }),
+      coveredTitles: headerCells.flatMap((cell, index) => {
+        const box = cell.getBoundingClientRect();
+        const left = index === 0 ? box.left : Math.max(box.left, frozenRight);
+        const right = Math.min(box.right, headBox.right);
+        if (right - left < 1) return [];
+        const hit = document.elementFromPoint((left + right) / 2, box.top + box.height / 2);
+        return hit?.closest('th') === cell ? [] : [cell.textContent ?? ''];
+      }),
+    };
+  }, scrollLeft);
+
+test('continuously appends scanner results without numbered pages', async ({ page }) => {
+  await installMocks(page);
+  const requestOffsets = await routeLazyScannerRows(page);
 
   await page.goto('/scanner');
   const resultRows = page.locator('tbody tr[role="link"]');
@@ -839,11 +890,61 @@ test('continuously appends scanner results without numbered pages', async ({ pag
   await expect.poll(() => requestOffsets).toEqual([0, 100]);
   await expect(page.getByText('200 of 205 results loaded')).toBeVisible();
 
+  // Deep in the list the titles stay under the 64px topbar, each over its column, after a
+  // sideways scroll too; reading them asks for no page.
+  for (const scrollLeft of [0, 200, 'end'] as const) {
+    const pinnedHeader = await readPinnedHeader(page, scrollLeft);
+    expect(pinnedHeader).toEqual({
+      panelTopAboveTopbar: true,
+      headerTop: 64,
+      topbarBottom: 64,
+      headerScrollLeft: pinnedHeader.bodyScrollLeft,
+      bodyScrollLeft: pinnedHeader.bodyScrollLeft,
+      misalignedTitles: [],
+      coveredTitles: [],
+    });
+  }
+  expect(requestOffsets).toEqual([0, 100]);
+
   await page.getByText('Scroll to load more').scrollIntoViewIfNeeded();
   await expect(resultRows).toHaveCount(205);
   await expect.poll(() => requestOffsets).toEqual([0, 100, 200]);
   await expect(page.getByText('205 of 205 results loaded')).toBeVisible();
   await expect(page.getByText('All results loaded')).toBeVisible();
+  expect(requestOffsets).toEqual([0, 100, 200]);
+});
+
+test('pins the column titles under the phone topbar while the rows scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installMocks(page);
+  const requestOffsets = await routeLazyScannerRows(page);
+  await page.goto('/scanner');
+  await expect(page.locator('tbody tr[role="link"]')).toHaveCount(100);
+
+  for (const scrollLeft of [0, 200, 'end'] as const) {
+    const pinnedHeader = await readPinnedHeader(page, scrollLeft);
+    expect(pinnedHeader).toEqual({
+      panelTopAboveTopbar: true,
+      headerTop: 48,
+      topbarBottom: 48,
+      headerScrollLeft: pinnedHeader.bodyScrollLeft,
+      bodyScrollLeft: pinnedHeader.bodyScrollLeft,
+      misalignedTitles: [],
+      coveredTitles: [],
+    });
+  }
+  // A swipe on the titles moves the rows too.
+  const followed = await page.evaluate(async () => {
+    const [headTable, bodyTable] = Array.from(
+      document.querySelectorAll('section[aria-label="Scanner results"] table'),
+    );
+    const head = headTable.parentElement as HTMLElement;
+    head.scrollLeft = 120;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return { head: head.scrollLeft, body: (bodyTable.parentElement as HTMLElement).scrollLeft };
+  });
+  expect(followed).toEqual({ head: 120, body: 120 });
+  expect(requestOffsets).toEqual([0]);
 });
 
 test('shows the normal empty state and clears it immediately when filters reset', async ({
@@ -3789,14 +3890,18 @@ test('keeps the filter catalog stable, removable, and inside every viewport', as
  */
 const readFrozenSymbolColumn = (page: Page, scrollLeft: number | 'end') =>
   page.evaluate(async (target) => {
-    const table = document.querySelector('table') as HTMLTableElement;
-    const tableViewport = table.parentElement as HTMLElement;
+    // The header is its own table above the rows' viewport (design/DESIGN.md § Scanner pinned
+    // header) and follows the rows sideways.
+    const [headTable, bodyTable] = Array.from(
+      document.querySelectorAll<HTMLTableElement>('section[aria-label="Scanner results"] table'),
+    );
+    const tableViewport = bodyTable.parentElement as HTMLElement;
     tableViewport.scrollLeft =
       target === 'end' ? tableViewport.scrollWidth - tableViewport.clientWidth : target;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const viewportBox = tableViewport.getBoundingClientRect();
-    const headerCells = Array.from(table.querySelectorAll<HTMLElement>('thead th'));
-    const symbolCell = table.querySelector<HTMLElement>('tbody tr td') as HTMLElement;
+    const headerCells = Array.from(headTable.querySelectorAll<HTMLElement>('thead th'));
+    const symbolCell = bodyTable.querySelector<HTMLElement>('tbody tr td') as HTMLElement;
     const symbolCellBox = symbolCell.getBoundingClientRect();
     const coveredHeaders = headerCells.slice(1).flatMap((headerCell) => {
       const box = headerCell.getBoundingClientRect();

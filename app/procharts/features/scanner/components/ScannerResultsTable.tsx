@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import type { CSSProperties, RefObject } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { getAssetIconFallback } from '@/lib/assetIcons';
@@ -12,6 +12,7 @@ import {
 } from '@/lib/scanner';
 import { formatScannerTableValue, type ScannerTableColumn } from '@/lib/scannerTable';
 
+import { useDetachedTableHeader } from '../hooks/use-detached-table-header';
 import { getScannerTableValueTone } from '../lib/scanner-client';
 import styles from '../scanner.module.css';
 
@@ -64,6 +65,40 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
   rows,
   total,
 }: ScannerResultsTableProps) {
+  const { headRef, headTableRef, bodyRef, bodyTableRef, handleHeadScroll, handleBodyScroll } =
+    useDetachedTableHeader(columns);
+
+  const renderHeaderRow = (sizer: boolean) => (
+    <tr>
+      {columns.map((column) => {
+        const sort =
+          column.sort ?? (column.numeric && isScannerSortKey(column.key) ? column.key : undefined);
+        return sort ? (
+          <SortHeader
+            key={`${column.key}:${column.levelFilterIdentity ?? column.sublabel ?? ''}`}
+            label={column.label}
+            sublabel={column.key === 'symbol' ? total.toLocaleString() : column.sublabel}
+            sort={sort}
+            filters={filters}
+            onSort={onSort}
+            numeric={column.numeric}
+            sizer={sizer}
+          />
+        ) : (
+          <th
+            className={column.numeric ? styles.numeric : undefined}
+            key={`${column.key}:${column.levelFilterIdentity ?? column.sublabel ?? ''}`}
+          >
+            <HeaderCellContent sizer={sizer}>
+              <span>{column.label}</span>
+              {column.sublabel && <small>{column.sublabel}</small>}
+            </HeaderCellContent>
+          </th>
+        );
+      })}
+    </tr>
+  );
+
   const renderSkeletonRow = (skeletonRow: number) => (
     <tr key={`skeleton:${skeletonRow}`}>
       {columns.map((column, columnIndex) => (
@@ -97,35 +132,28 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
 
   return (
     <section className={styles.tablePanel} aria-label="Scanner results">
-      <div className={styles.tableViewport} aria-busy={loading}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              {columns.map((column) => {
-                const sort =
-                  column.sort ??
-                  (column.numeric && isScannerSortKey(column.key) ? column.key : undefined);
-                return sort ? (
-                  <SortHeader
-                    key={`${column.key}:${column.levelFilterIdentity ?? column.sublabel ?? ''}`}
-                    label={column.label}
-                    sublabel={column.key === 'symbol' ? total.toLocaleString() : column.sublabel}
-                    sort={sort}
-                    filters={filters}
-                    onSort={onSort}
-                    numeric={column.numeric}
-                  />
-                ) : (
-                  <th
-                    className={column.numeric ? styles.numeric : undefined}
-                    key={`${column.key}:${column.levelFilterIdentity ?? column.sublabel ?? ''}`}
-                  >
-                    <span>{column.label}</span>
-                    {column.sublabel && <small>{column.sublabel}</small>}
-                  </th>
-                );
-              })}
-            </tr>
+      {/* The titles stay under the topbar while the page scrolls the rows past them
+          (design/DESIGN.md § Scanner pinned header). */}
+      <div ref={headRef} className={styles.tableHead} onScroll={handleHeadScroll}>
+        <table ref={headTableRef} className={styles.table}>
+          <colgroup>
+            {columns.map((column) => (
+              <col key={`${column.key}:${column.levelFilterIdentity ?? column.sublabel ?? ''}`} />
+            ))}
+          </colgroup>
+          <thead>{renderHeaderRow(false)}</thead>
+        </table>
+      </div>
+      <div
+        ref={bodyRef}
+        className={styles.tableViewport}
+        aria-busy={loading}
+        onScroll={handleBodyScroll}
+      >
+        <table ref={bodyTableRef} className={styles.table}>
+          {/* Zero height: it only keeps every title counted in the column widths. */}
+          <thead className={styles.tableSizer} aria-hidden="true" inert>
+            {renderHeaderRow(true)}
           </thead>
           <tbody>
             {/* The first page fills the whole body; a later page appends a few rows
@@ -259,31 +287,53 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
   );
 });
 
+/** A sizer cell lays its title out at full width and zero height. */
+function HeaderCellContent({ children, sizer }: { children: ReactNode; sizer: boolean }) {
+  return sizer ? <div className={styles.tableSizerCell}>{children}</div> : children;
+}
+
 interface SortHeaderProps {
   filters: ScannerFilterState;
   label: string;
   numeric?: boolean;
   onSort: (sort: ScannerSort) => void;
+  /** The inert copy in the sizer row: same layout, no sort state or control. */
+  sizer: boolean;
   sort: ScannerSort;
   sublabel?: string;
 }
 
-function SortHeader({ filters, label, numeric = false, onSort, sort, sublabel }: SortHeaderProps) {
+function SortHeader({
+  filters,
+  label,
+  numeric = false,
+  onSort,
+  sizer,
+  sort,
+  sublabel,
+}: SortHeaderProps) {
   const active = filters.sort === sort;
+  const activeSort = filters.direction === 'asc' ? 'ascending' : 'descending';
   return (
     <th
       className={numeric ? styles.numeric : undefined}
-      aria-sort={active ? (filters.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+      aria-sort={sizer ? undefined : active ? activeSort : 'none'}
     >
-      <button type="button" data-sort={sort} onClick={() => onSort(sort)}>
-        <span className={styles.headerLabel}>
-          {label}
-          {sublabel && <small>{sublabel}</small>}
-        </span>
-        <span className={styles.sortArrow} aria-hidden="true">
-          {active ? (filters.direction === 'asc' ? '↑' : '↓') : '↕'}
-        </span>
-      </button>
+      <HeaderCellContent sizer={sizer}>
+        <button
+          type="button"
+          data-sort={sizer ? undefined : sort}
+          onClick={sizer ? undefined : () => onSort(sort)}
+        >
+          <span className={styles.headerLabel}>
+            {label}
+            {sublabel && <small>{sublabel}</small>}
+          </span>
+          <span className={styles.sortArrow} aria-hidden="true">
+            {active ? (filters.direction === 'asc' ? '↑' : '↓') : '↕'}
+          </span>
+        </button>
+      </HeaderCellContent>
     </th>
   );
 }
