@@ -933,17 +933,23 @@ test('pins the column titles under the phone topbar while the rows scroll', asyn
       coveredTitles: [],
     });
   }
-  // A swipe on the titles moves the rows too.
+  // A swipe on the titles moves the rows too, and the rows lead again once they are scrolled.
   const followed = await page.evaluate(async () => {
     const [headTable, bodyTable] = Array.from(
       document.querySelectorAll('section[aria-label="Scanner results"] table'),
     );
     const head = headTable.parentElement as HTMLElement;
+    const body = bodyTable.parentElement as HTMLElement;
+    const nextFrames = () =>
+      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     head.scrollLeft = 120;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    return { head: head.scrollLeft, body: (bodyTable.parentElement as HTMLElement).scrollLeft };
+    await nextFrames();
+    const headLed = { head: head.scrollLeft, body: body.scrollLeft };
+    body.scrollLeft = 40;
+    await nextFrames();
+    return { headLed, bodyLed: { head: head.scrollLeft, body: body.scrollLeft } };
   });
-  expect(followed).toEqual({ head: 120, body: 120 });
+  expect(followed).toEqual({ headLed: { head: 120, body: 120 }, bodyLed: { head: 40, body: 40 } });
   expect(requestOffsets).toEqual([0]);
 });
 
