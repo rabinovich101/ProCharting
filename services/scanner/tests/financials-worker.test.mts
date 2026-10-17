@@ -1105,6 +1105,64 @@ test('a pass with 046 asks for the fund scan columns, runs the fund session and 
   assert.equal(fake.countStatements('set quote_sessions = $2'), 0);
 });
 
+test('a mixed batch sends the funds\' scan 5 s after the companies\', and not at all after a failed one', async () => {
+  const run = async (companiesFail: boolean) => {
+    let claims = 0;
+    const requests: Array<{ atMs: number; fund: boolean }> = [];
+    const fake = createFakeDb({
+      claim: (minPriority) =>
+        minPriority === 0 && claims++ === 0
+          ? [claimRow('AAPL', 0), { ...claimRow('SPY', 0), view_kind: 'fund' }]
+          : [],
+      directoryRow: (symbol) =>
+        symbol === 'SPY'
+          ? { symbol, exchange: 'AMEX', instrument_type: 'fund', typespecs: ['etf'] }
+          : { symbol, exchange: 'NASDAQ', instrument_type: 'stock', typespecs: ['common'] },
+    });
+    await runOnFakeClock(
+      NOON_MS,
+      (clock) =>
+        new FinancialsWorker(fake.db, OPTIONS, {
+          sec: disabledSec(),
+          fetchHistory: async (_tickers, options) => {
+            const fund = options?.columns === FUND_SCAN_COLUMNS;
+            requests.push({ atMs: clock.now(), fund });
+            if (!fund && companiesFail) {
+              throw new TradingViewRequestError('HTTP 429', 429, null);
+            }
+            return new Map();
+          },
+          ...clock,
+        }),
+      () => fake.countStatements('finished_at = now()') > 0,
+    );
+    return { requests, fake };
+  };
+
+  const spaced = await run(false);
+  assert.deepEqual(
+    spaced.requests.map((request) => request.fund),
+    [false, true],
+  );
+  assert.ok(
+    spaced.requests[1].atMs - spaced.requests[0].atMs >= 5_000,
+    `${spaced.requests[1].atMs - spaced.requests[0].atMs} ms apart`,
+  );
+
+  // A 429 on the companies' request pauses TradingView: the fund waits out the same pause.
+  const paused = await run(true);
+  assert.deepEqual(
+    paused.requests.map((request) => request.fund),
+    [false],
+  );
+  const postponed = paused.fake.statements.find((statement) =>
+    statement.text.includes(
+      'next_attempt_at = now() + make_interval(secs => $2::double precision)',
+    ),
+  );
+  assert.deepEqual(postponed?.params, [['AAPL', 'SPY'], TRADINGVIEW_FAILURE_PAUSE_MS / 1_000]);
+});
+
 test('SCANNER_FINANCIALS_QUOTE_ENABLED and _YAHOO_ENABLED are on unless exactly 0', async () => {
   const names = ['SCANNER_FINANCIALS_QUOTE_ENABLED', 'SCANNER_FINANCIALS_YAHOO_ENABLED'] as const;
   const originals = names.map((name) => process.env[name]);

@@ -429,9 +429,10 @@ const refreshTradingViewGroup = async (
 };
 
 /**
- * TradingView for every claim that needs it: one request for the companies (history columns) and
- * one for the funds (fund columns). When either fails as a whole, its claims wait out the pause
- * and the worker sends TradingView nothing until it ends; the other group is stored as usual.
+ * TradingView for every claim that needs it: one request for the companies (history columns), then
+ * one for the funds (fund columns; the worker spaces the two like passes). A request that fails as
+ * a whole pauses TradingView: its claims wait out the pause, and after a failed companies' request
+ * the funds' is not sent and its claims wait too.
  */
 const refreshTradingView = async (
   context: FinancialsRefreshContext,
@@ -442,27 +443,23 @@ const refreshTradingView = async (
   const companies = pending.filter((work) => work.listing?.viewKind !== 'fund');
   let requests = 0;
   let pause: TradingViewPause | null = null;
-  const keepLongest = (next: TradingViewPause | null): void => {
-    if (next !== null && (pause === null || next.delayMs > pause.delayMs)) pause = next;
-  };
   if (companies.length > 0) {
     requests += 1;
-    keepLongest(
-      await refreshTradingViewGroup(context, companies, context.fetchHistory, (work, row) =>
-        storeTradingViewDocument(
-          context.db,
-          work.claim.symbol,
-          row ? normalizeTradingViewHistory(work.ticker, row) : null,
-        ),
+    pause = await refreshTradingViewGroup(context, companies, context.fetchHistory, (work, row) =>
+      storeTradingViewDocument(
+        context.db,
+        work.claim.symbol,
+        row ? normalizeTradingViewHistory(work.ticker, row) : null,
       ),
     );
   }
-  if (funds.length > 0 && !context.signal.aborted) {
+  if (funds.length > 0 && pause !== null) {
+    const waiting: PartOutcome = { kind: 'postponed', delayMs: pause.delayMs };
+    for (const work of funds) work.tradingview = waiting;
+  } else if (funds.length > 0 && !context.signal.aborted) {
     requests += 1;
-    keepLongest(
-      await refreshTradingViewGroup(context, funds, context.fetchFundScan, (work, row) =>
-        storeFundScanDocument(context.db, work, row),
-      ),
+    pause = await refreshTradingViewGroup(context, funds, context.fetchFundScan, (work, row) =>
+      storeFundScanDocument(context.db, work, row),
     );
   }
   await stampTradingViewChecked(

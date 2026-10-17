@@ -438,26 +438,34 @@ export class FinancialsWorker {
         tradingviewRequests,
         error: error ?? undefined,
       });
+    // A pass sends at most two requests (the companies' and the funds'), as far apart as passes.
+    let lastRequestEndedAt = Number.NEGATIVE_INFINITY;
+    const fetchSpaced = async (
+      tickers: string[],
+      requestSignal: AbortSignal,
+      columns?: readonly string[],
+    ): Promise<Map<string, unknown[]>> => {
+      const waitMs = lastRequestEndedAt + TRADINGVIEW_SPACING_MS - this.now();
+      if (waitMs > 0) await this.wait(waitMs);
+      tradingviewRequests += 1;
+      try {
+        return await this.fetchHistory(tickers, {
+          timeoutMs: this.options.tradingviewTimeoutMs,
+          signal: requestSignal,
+          columns,
+        });
+      } finally {
+        lastRequestEndedAt = this.now();
+      }
+    };
     try {
       const summary = await refreshFinancialsBatch(
         {
           db: this.db,
           sec: this.sec,
-          fetchHistory: (tickers, requestSignal) => {
-            tradingviewRequests += 1;
-            return this.fetchHistory(tickers, {
-              timeoutMs: this.options.tradingviewTimeoutMs,
-              signal: requestSignal,
-            });
-          },
-          fetchFundScan: (tickers, requestSignal) => {
-            tradingviewRequests += 1;
-            return this.fetchHistory(tickers, {
-              timeoutMs: this.options.tradingviewTimeoutMs,
-              signal: requestSignal,
-              columns: FUND_SCAN_COLUMNS,
-            });
-          },
+          fetchHistory: (tickers, requestSignal) => fetchSpaced(tickers, requestSignal),
+          fetchFundScan: (tickers, requestSignal) =>
+            fetchSpaced(tickers, requestSignal, FUND_SCAN_COLUMNS),
           signal,
           now: this.now,
           beat: () => this.writeHeartbeat(this.readHeartbeatState('working')),
