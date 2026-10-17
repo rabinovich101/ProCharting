@@ -295,10 +295,11 @@ A failed page drops the whole history and the legend shows only the title and in
   MA type (RMA, SMA, EMA, WMA).
 - **States to require:**
   - Defaults: pane canvas `MA Distance % 20 close SMA indicator pane`, below the price row.
-  - The spec's closes rise by 0.5 / 1 / 2 per bar on 1h / 1D / 1W, so the last value is exact:
-    `1.94` at 20 SMA on 1h; `0.91`, `1.14`, `1.31` at 10 EMA on 1h, 1D, 1W.
-  - Heikin Ashi, Line, Bars and Renko keep the pane and its value: series compute on the real
-    bars, not on the drawn chart type.
+  - The spec's closes are a rising wave with a 0.5 / 1 / 2 step on 1h / 1D / 1W, and the spec
+    computes the expected values from them: `1.24` at 20 SMA on 1h; `0.94`, `1.18`, `1.35` at
+    10 EMA on 1h, 1D, 1W (10 SMA would print `1.09` on 1h).
+  - Heikin Ashi, Line, Bars and Renko keep the pane and `1.35`: series compute on the real bars.
+    Heikin Ashi bars would print `1.20`.
 - **Proof:** legend value text and the pane canvas `aria-label`, with no console or page errors.
   A live check on real BTCUSDT 1D (2026-10-17: close 81,510.65, SMA 20 83,466.61) printed
   `-2.34`, the value computed from the same klines.

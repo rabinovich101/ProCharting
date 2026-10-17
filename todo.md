@@ -5570,5 +5570,13 @@ percent distance between the close and a moving average. Settings change the MA 
   - On Heikin Ashi the distance uses real closes; on Renko, Kagi and the other non-time styles the
     pane stays on time bars, like every oscillator.
   - Values print with 2 decimals and no `%` suffix, like ROC and PPO.
+- Review (4 read-only lenses, each finding checked by a skeptic): two confirmed and fixed.
+  - The e2e fixture was a straight ramp, on which SMA and EMA lag equally and the Heikin Ashi
+    close is a constant shift, so neither the MA type nor the Heikin Ashi step could fail. It is now
+    a rising wave with bars opening at the previous close; the spec computes its expectations and
+    asserts the Heikin Ashi value (`1.20`) differs from the real one (`1.35`). Ignoring the MA type
+    in the compute case now fails the spec (expected `0.94`, received `1.09`).
+  - `chart-controls.md` claimed every numeric row label is routed; MACD's are not.
+  - Rejected: "wrong sign on a negative MA" (the defined formula, same as ROC and PPO).
 - Not verified: no reference image was given, so the Selenium comparison step had nothing to
   compare against; the pane was compared with the existing ROC/PPO panes and the SMA overlay.

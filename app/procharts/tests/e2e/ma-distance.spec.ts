@@ -6,9 +6,10 @@ import { E2E_BASE_URL, signInAsTestUser } from './support/session';
  * Moving Average Distance end to end: its own pane below the chart, the Length / Source / MA type
  * inputs, and one value per bar on every timeframe and chart type.
  *
- * Closes rise by a fixed step per bar, so every average lags the close by a known amount and the
- * expected percent is exact: an SMA(n) lags by step * (n - 1) / 2, a converged EMA(n) by
- * step * (n - 1) / 2 too. The step differs per timeframe, so each timeframe shows its own value.
+ * Closes follow a rising wave whose step differs per timeframe, so each timeframe, each length and
+ * SMA vs EMA print different values. Each bar opens at the previous close, so a Heikin Ashi close
+ * (open + high + low + close) / 4 differs from the real close by a varying amount: a pane computed
+ * on Heikin Ashi bars would print a different value than one computed on the real bars.
  */
 
 const DAY_MS = 86_400_000;
@@ -23,43 +24,75 @@ const INTERVAL_MS: Record<string, number> = {
 };
 const CLOSE_STEP: Record<string, number> = { '1h': 0.5, '1d': 1, '1w': 2 };
 
+interface FixtureBar {
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+const createBars = (interval: string): FixtureBar[] => {
+  const step = CLOSE_STEP[interval] ?? 0.5;
+  const bars: FixtureBar[] = [];
+  for (let index = 0; index < BAR_COUNT; index += 1) {
+    const close = Number((100 + step * index + 6 * step * Math.sin(index / 4)).toFixed(2));
+    const open = bars[index - 1]?.close ?? close - step;
+    bars.push({ open, high: Math.max(open, close) + 1, low: Math.min(open, close) - 1, close });
+  }
+  return bars;
+};
+
 const lastBarStart = (intervalMs: number) =>
   intervalMs >= DAY_MS ? LAST_DAY_START : LAST_DAY_START + DAY_MS - intervalMs;
 
 const createKlines = (interval: string, endTime?: number) => {
   const intervalMs = INTERVAL_MS[interval] ?? HOUR_MS;
-  const step = CLOSE_STEP[interval] ?? 0.5;
-  const last = lastBarStart(intervalMs);
-  const first = last - (BAR_COUNT - 1) * intervalMs;
+  const first = lastBarStart(intervalMs) - (BAR_COUNT - 1) * intervalMs;
 
-  return Array.from({ length: BAR_COUNT }, (_unused, index) => {
-    const time = first + index * intervalMs;
-    const close = 100 + step * index;
-    const open = close - step;
-    return [
-      time,
-      open.toFixed(2),
-      (close + 1).toFixed(2),
-      (open - 1).toFixed(2),
-      close.toFixed(2),
-      '1000.000',
-      time + intervalMs - 1,
-      (1000 * close).toFixed(2),
-      120,
-      '550.000',
-      (550 * close).toFixed(2),
-      '0',
-    ];
-  }).filter(([time]) => endTime === undefined || Number(time) <= endTime);
+  return createBars(interval)
+    .map((bar, index) => {
+      const time = first + index * intervalMs;
+      return [
+        time,
+        bar.open.toFixed(2),
+        bar.high.toFixed(2),
+        bar.low.toFixed(2),
+        bar.close.toFixed(2),
+        '1000.000',
+        time + intervalMs - 1,
+        (1000 * bar.close).toFixed(2),
+        120,
+        '550.000',
+        (550 * bar.close).toFixed(2),
+        '0',
+      ];
+    })
+    .filter(([time]) => endTime === undefined || Number(time) <= endTime);
+};
+
+/** Pine `ta.sma` / `ta.ema` (seeded with the first SMA) at the last bar. */
+const lastAverage = (values: number[], length: number, maType: 'SMA' | 'EMA') => {
+  const seed = values.slice(0, length).reduce((sum, value) => sum + value, 0) / length;
+  if (maType === 'SMA') {
+    return values.slice(-length).reduce((sum, value) => sum + value, 0) / length;
+  }
+  const alpha = 2 / (length + 1);
+  return values.slice(length).reduce((average, value) => alpha * value + (1 - alpha) * average, seed);
 };
 
 /** Percent distance of the last close from its average, as the legend prints it. */
-const expectedLastDistance = (interval: string, length: number) => {
-  const step = CLOSE_STEP[interval] ?? 0.5;
-  const lastClose = 100 + step * (BAR_COUNT - 1);
-  const average = lastClose - (step * (length - 1)) / 2;
-  return (((lastClose - average) / average) * 100).toFixed(2);
+const expectedLastDistance = (
+  interval: string,
+  length: number,
+  maType: 'SMA' | 'EMA',
+  closeOf: (bar: FixtureBar) => number = (bar) => bar.close,
+) => {
+  const closes = createBars(interval).map(closeOf);
+  const average = lastAverage(closes, length, maType);
+  return (((closes.at(-1)! - average) / average) * 100).toFixed(2);
 };
+
+const heikinAshiClose = (bar: FixtureBar) => (bar.open + bar.high + bar.low + bar.close) / 4;
 
 const installChartMocks = async (page: Page) => {
   await page.addInitScript(() => {
@@ -179,7 +212,7 @@ test('Moving Average Distance plots close vs MA percent below the chart on every
   const legendRow = page.locator('.indicator-legend-row').filter({ has: settingsButton });
   const legendValue = legendRow.locator('.indicator-legend-value');
   await expect(legendRow.locator('.indicator-legend-title')).toContainText('MA Distance % 20 close SMA');
-  await expect(legendValue).toHaveText(expectedLastDistance('1h', 20));
+  await expect(legendValue).toHaveText(expectedLastDistance('1h', 20, 'SMA'));
 
   await legendRow.hover();
   await settingsButton.click();
@@ -201,18 +234,21 @@ test('Moving Average Distance plots close vs MA percent below the chart on every
     'aria-label',
     'MA Distance % 10 close EMA indicator pane',
   );
-  await expect(legendValue).toHaveText(expectedLastDistance('1h', 10));
+  await expect(legendValue).toHaveText(expectedLastDistance('1h', 10, 'EMA'));
+  expect(expectedLastDistance('1h', 10, 'EMA')).not.toBe(expectedLastDistance('1h', 10, 'SMA'));
 
   for (const timeframe of ['1d', '1w']) {
     await pick(page, 'timeframe', timeframe);
-    await expect(legendValue).toHaveText(expectedLastDistance(timeframe, 10));
+    await expect(legendValue).toHaveText(expectedLastDistance(timeframe, 10, 'EMA'));
   }
 
-  // Other chart types redraw the price pane only; the distance is still close vs MA per bar.
+  // Other chart types redraw the price pane only; the distance stays on the real closes.
+  const realCloseDistance = expectedLastDistance('1w', 10, 'EMA');
+  expect(expectedLastDistance('1w', 10, 'EMA', heikinAshiClose)).not.toBe(realCloseDistance);
   for (const chartStyle of ['heikin-ashi', 'line', 'bars', 'renko']) {
     await pick(page, 'chartStyle', chartStyle);
     await expect(paneRow).toHaveCount(1);
-    await expect(legendValue).toHaveText(expectedLastDistance('1w', 10));
+    await expect(legendValue).toHaveText(realCloseDistance);
   }
 
   expect(pageErrors).toEqual([]);
