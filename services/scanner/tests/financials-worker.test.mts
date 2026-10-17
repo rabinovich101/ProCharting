@@ -1015,7 +1015,12 @@ test('with 046 the fund client is restored from its own row and runs, then writt
   const writes = statusWriteSources(fake);
   assert.equal(writes.length, fake.heartbeats.length);
   for (const sources of writes) {
-    assert.deepEqual(sources, ['tradingview-quote', 'yahoo-dividends', 'tradingview-fund']);
+    assert.deepEqual(sources, [
+      'tradingview-quote',
+      'yahoo-dividends',
+      'tradingview-fund',
+      'tradingview-fund-series',
+    ]);
   }
   // The fund trigger runs every 10 minutes while the fund gate is open; the series gate is shut.
   assert.equal(fake.countStatements(FUND_TRIGGER), 2, 'at 0 and 10 minutes');

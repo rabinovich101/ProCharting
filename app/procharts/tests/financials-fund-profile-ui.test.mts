@@ -99,8 +99,16 @@ test('SPY: every Overview section in TradingView order, with the stored values',
   // Dividends: seven payout rows and "Show more"; no lock anywhere.
   assert.match(markup, />Show more</);
   assert.equal(/\b(lock|locked|upgrade)\b/i.test(markup), false, 'no tier lock');
-  // No series document yet: both charts keep their titles over the muted line.
-  assert.equal(count(markup, /TradingView data isn’t available for this fund right now\./g), 2);
+  // The series document: two focusable charts, each opening on 1M; 5Y needs history SPY's 300
+  // recorded sessions do not reach, ALL never does.
+  assert.equal(count(markup, /TradingView data isn’t available for this fund right now\./g), 0);
+  assert.equal(count(markup, /<div class="fin-series" tabindex="0" role="group"/g), 2);
+  assert.equal(count(markup, /aria-pressed="true"[^>]*>1M</g), 2);
+  assert.match(markup, /aria-pressed="false" disabled="">5Y</);
+  assert.match(markup, /aria-pressed="false">ALL</);
+  // BND has no series recorded: both chart sections keep their titles over the muted line.
+  const bnd = renderOverview(loadReadyFixture('bnd'));
+  assert.equal(count(bnd, /TradingView data isn’t available for this fund right now\./g), 2);
 });
 
 test('VXX: an exchange-traded note draws no Classification, exposure or dividends', () => {
@@ -157,9 +165,9 @@ test('fund document states: loading shapes, the unavailable line, and no section
   ]);
   assert.ok(count(loading, /class="fin-stat is-loading"/g) >= 12);
   assert.equal(count(loading, /class="fin-about is-fund is-loading"/g), 1);
-  // Unavailable: each section keeps its title over the line.
+  // Unavailable: each of the fund document's four sections keeps its title over the line.
   const unavailable = renderOverview(withSection('spy', 'fund', 'unavailable'));
-  assert.equal(count(unavailable, /TradingView data isn’t available for this fund right now\./g), 6);
+  assert.equal(count(unavailable, /TradingView data isn’t available for this fund right now\./g), 4);
   // The Holdings tab: five skeleton rows under the real head, or the tab line.
   const holdingsLoading = renderHoldings(withSection('spy', 'fund', 'pending'), true);
   assert.equal(count(holdingsLoading, /<div role="row" class="fin-drow" aria-hidden="true">/g), 5);

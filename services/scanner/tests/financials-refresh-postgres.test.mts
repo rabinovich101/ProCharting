@@ -8,6 +8,7 @@ import pg from 'pg';
 import {
   FINANCIALS_SCHEMA_VERSION,
   TRADINGVIEW_FUND_CONTENT_REVISION,
+  TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
   TRADINGVIEW_QUOTE_CONTENT_REVISION,
   type QuoteGroupStatus,
   type TradingViewQuoteDocument,
@@ -43,6 +44,7 @@ import {
   QuoteUnavailableError,
   YahooUnavailableError,
   type FinancialsSymbolDescriptionClient,
+  type FundSeriesSymbolAnswer,
   type NormalizeTradingViewQuote,
   type NormalizeYahooDividends,
   type QuotePauseReason,
@@ -945,6 +947,8 @@ await test(
           yahooRequests: 0,
           fundSessions: 0,
           fundSymbols: 0,
+          fundSeriesSessions: 0,
+          fundSeriesSymbols: 0,
           sourceFailures: 0,
           firstSourceError: null,
         });
@@ -2048,6 +2052,8 @@ await test(
             yahooRequests: 0,
             fundSessions: 0,
             fundSymbols: 0,
+            fundSeriesSessions: 0,
+            fundSeriesSymbols: 0,
             sourceFailures: 0,
             firstSourceError: null,
           });
@@ -3183,6 +3189,133 @@ await test(
           await db.query('delete from public.symbol_directory where symbol = any($1::text[])', [
             symbols,
           ]);
+          await clearRequests();
+        },
+      );
+
+      await t.test(
+        'T-F1: a fund view raises its fund documents; one pass writes both and the view serves them',
+        async () => {
+          await resetSources();
+          const fundStatus = (source: 'tradingview-fund' | 'tradingview-fund-series', revision: number) =>
+            (nowMs: number): SourceStatusSnapshot => ({
+              source,
+              state: 'enabled',
+              reason: null,
+              pausedUntil: null,
+              failures: 0,
+              lastSuccessAt: nowMs,
+              lastFailureAt: null,
+              lastError: null,
+              contentRevision: revision,
+            });
+          const fund = {
+            enabled: true,
+            sessionsSent: 0,
+            symbolsSent: 0,
+            isAvailable: () => true,
+            fetchQuotes: async (tickers: readonly string[]) => {
+              fund.sessionsSent += 1;
+              fund.symbolsSent += tickers.length;
+              return new Map(
+                tickers.map((ticker): [string, QuoteSymbolAnswer] => [ticker, { kind: 'ok', values: {} }]),
+              );
+            },
+            reportProtocolFailure: () => assert.fail('no canary verdict here'),
+            snapshot: fundStatus('tradingview-fund', TRADINGVIEW_FUND_CONTENT_REVISION),
+            restore: () => {},
+          };
+          const day = Date.UTC(2026, 9, 1, 13, 30) / 1000;
+          const bars = (value: number) =>
+            Array.from({ length: 5 }, (_, index) => ({
+              i: index,
+              v: [day + index * 86_400, value, value, value, value],
+            }));
+          const series = {
+            enabled: true,
+            sessionsSent: 0,
+            symbolsSent: 0,
+            isAvailable: () => true,
+            fetchSeries: async (tickers: readonly string[]) => {
+              series.sessionsSent += 1;
+              series.symbolsSent += tickers.length;
+              return new Map(
+                tickers.map((ticker): [string, FundSeriesSymbolAnswer] => [
+                  ticker,
+                  {
+                    kind: 'ok',
+                    aum: { kind: 'ok', currency: 'USD', bars: bars(818e9) },
+                    flows: { kind: 'ok', currency: 'USD', bars: bars(1e9) },
+                  },
+                ]),
+              );
+            },
+            reportProtocolFailure: () => assert.fail('no canary verdict here'),
+            snapshot: fundStatus('tradingview-fund-series', TRADINGVIEW_FUND_SERIES_CONTENT_REVISION),
+            restore: () => {},
+          };
+          const publish = async (): Promise<void> => {
+            await writeFinancialsHeartbeat(db, 'working');
+            await writeFinancialsSourceStatus(
+              db,
+              [
+                disabledStatus('tradingview-quote'),
+                disabledStatus('yahoo-dividends'),
+                fund.snapshot(NOON_MS),
+                series.snapshot(NOON_MS),
+              ],
+              NOON_MS,
+            );
+          };
+          await publish();
+          // SPY's fund scan document is stored and fresh: the view is ready, the two fund
+          // documents pending while the view's request waits.
+          const before = await getFinancials('SPY');
+          assert.equal(before.response.status, 200);
+          assert.deepEqual(
+            [before.body.sections.fund, before.body.sections.fundSeries, before.body.refreshing],
+            ['pending', 'pending', true],
+          );
+          const { claims, summary } = await runPass({
+            beat: publish,
+            sources: {
+              quote: null,
+              yahoo: null,
+              fund,
+              fundSeries: series,
+              normalizeQuote: normalizeQuoteDouble,
+              normalizeYahoo: normalizeYahooDouble,
+              normalizeFund: (ticker) =>
+                normalizeTradingViewFund(ticker, {
+                  legal_structure: 'unit-investment-trust',
+                  issuer: 'Example Advisors',
+                }),
+              onStatementError: (error: unknown) => statementErrors.push(error),
+            },
+          });
+          assert.deepEqual(
+            claims.map((claim) => claim.symbol),
+            ['SPY'],
+          );
+          assert.deepEqual(
+            [summary.fundSessions, summary.fundSymbols, summary.fundSeriesSessions, summary.fundSeriesSymbols],
+            [1, 1, 1, 1],
+          );
+          assert.equal((await sourceDocument('tradingview-fund', 'SPY'))?.status, 'ready');
+          assert.equal((await sourceDocument('tradingview-fund-series', 'SPY'))?.status, 'ready');
+          assert.deepEqual(statementErrors, []);
+
+          const after = await getFinancials('SPY');
+          assert.deepEqual(
+            [after.body.sections.fund, after.body.sections.fundSeries, after.body.refreshing],
+            ['ready', 'ready', false],
+          );
+          assert.equal(after.body.fund.legalStructure, 'unit-investment-trust');
+          assert.equal(after.body.fundSeries.aum.days.length, 5);
+          assert.equal(after.body.fundScan.kind, 'fund-scan');
+          await db.query(
+            "delete from public.financials_documents where source in ('tradingview-fund', 'tradingview-fund-series')",
+          );
           await clearRequests();
         },
       );

@@ -39,6 +39,9 @@
  *   `normalizeTradingViewFundScan`; `fund` its answer in tradingview-fund-frames.json (2026-10-17,
  *   descriptions already stand-ins) through `normalizeTradingViewFund`, with the socket's About
  *   (`aboutSource: 'quote'`, as the worker writes it when the symbol description has no text).
+ * - `fundSeries` (SPY, VXX) is the two series of tradingview-fund-series-frames.json (300 sessions
+ *   each, 2026-10-17) through `normalizeTradingViewFundSeries`; BND has none recorded, so its
+ *   section reads `unavailable`.
  *
  * `prices/<symbol>.json` (wire shape `FinancialsPrices`) holds Yahoo's public chart-API daily
  * closes (split-adjusted, not dividend-adjusted: the lake's basis), fetched 2026-10-10, at every
@@ -59,6 +62,10 @@ import type {
 import { normalizeCompanyFacts } from '../../../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
 import { normalizeTradingViewFund } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
 import { normalizeTradingViewFundScan } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-fund-scan.ts';
+import {
+  normalizeTradingViewFundSeries,
+  type FundSeriesAnswer,
+} from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-fund-series.ts';
 import { normalizeTradingViewHistory } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-history.ts';
 import { normalizeTradingViewQuote } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
 import { normalizeYahooDividends } from '../../../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
@@ -67,7 +74,10 @@ import {
   withSymbolDescription,
 } from '../../../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 import { FINANCIALS_HISTORY_COLUMNS } from '../../../../../packages/scanner-core/src/financials/tradingview-fields.ts';
-import { FUND_SCAN_COLUMNS } from '../../../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
+import {
+  FUND_SCAN_COLUMNS,
+  toFundSeriesSymbol,
+} from '../../../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
 import type { TradingViewQuoteField } from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
 import {
@@ -447,6 +457,57 @@ const fundScanRows = readSourceJson<{ rows: Record<string, Record<string, unknow
   'tradingview-fund-scan.json',
 ).rows;
 
+/**
+ * Every series answer in the chart capture, by its FUND: symbol: the bars of its
+ * `timescale_update`s and its currency once `series_completed`, `missing` on `symbol_error`.
+ */
+const readSeriesAnswers = (): Map<string, FundSeriesAnswer> => {
+  const { timeline } = readSourceJson<{ timeline: { dir: 'in' | 'out'; text: string }[] }>(
+    'tradingview-fund-series-frames.json',
+  );
+  const symbols = new Map<string, string>();
+  const pending = new Map<string, { currency: string | null; bars: unknown[] }>();
+  const answers = new Map<string, FundSeriesAnswer>();
+  for (const entry of timeline) {
+    for (const payload of decodeQuoteFrames(entry.text, 10_000_000).frames) {
+      if (isQuoteHeartbeat(payload)) continue;
+      const message = JSON.parse(payload) as { m?: string; p?: unknown[] };
+      const chartSession = String(message.p?.[0]);
+      if (entry.dir === 'out') {
+        if (message.m === 'resolve_symbol') {
+          const { symbol } = JSON.parse(String(message.p![2]).slice(1)) as { symbol: string };
+          symbols.set(chartSession, symbol);
+          pending.set(chartSession, { currency: null, bars: [] });
+        }
+        continue;
+      }
+      const series = pending.get(chartSession);
+      const symbol = symbols.get(chartSession);
+      if (!series || !symbol || answers.has(symbol)) continue;
+      const body = message.p?.[1] as { sds_1?: { s?: unknown[] } } | undefined;
+      const info = message.p?.[2] as { currency_code?: string } | undefined;
+      if (message.m === 'symbol_resolved') series.currency = info?.currency_code ?? null;
+      if (message.m === 'timescale_update' && Array.isArray(body?.sds_1?.s)) {
+        series.bars.push(...body.sds_1.s);
+      }
+      if (message.m === 'series_completed') {
+        answers.set(symbol, { kind: 'ok', currency: series.currency, bars: series.bars });
+      }
+      if (message.m === 'symbol_error') answers.set(symbol, { kind: 'missing' });
+    }
+  }
+  return answers;
+};
+
+const seriesAnswers = readSeriesAnswers();
+
+/** The fund's series document from the chart capture, or `null` when it was not recorded. */
+const buildFundSeriesDocument = (ticker: string) => {
+  const aum = seriesAnswers.get(toFundSeriesSymbol(ticker, 'AUM_D') ?? '');
+  const flows = seriesAnswers.get(toFundSeriesSymbol(ticker, 'FUND_FLOWS_D') ?? '');
+  return aum && flows ? normalizeTradingViewFundSeries(ticker, { aum, flows }) : null;
+};
+
 interface FundFixture {
   /** `spy` → `spy-ready.json`. */
   file: string;
@@ -468,6 +529,7 @@ const buildFundResponse = (fund: FundFixture): FinancialsReady => {
     readCapturedValues(FUND_QUOTE_CAPTURE, fund.ticker),
   );
   if (!document) throw new Error(`${fund.ticker}'s fund answer normalized to null`);
+  const fundSeries = buildFundSeriesDocument(fund.ticker);
   return {
     status: 'ready',
     symbol: fund.symbol,
@@ -483,7 +545,7 @@ const buildFundResponse = (fund: FundFixture): FinancialsReady => {
       quote: 'unavailable',
       yahooDividends: 'unavailable',
       fund: 'ready',
-      fundSeries: 'unavailable',
+      fundSeries: fundSeries === null ? 'unavailable' : 'ready',
     },
     refreshing: false,
     statements: null,
@@ -496,7 +558,7 @@ const buildFundResponse = (fund: FundFixture): FinancialsReady => {
       FUND_SCAN_COLUMNS.map((column) => row[column] ?? null),
     ),
     fund: document,
-    fundSeries: null,
+    fundSeries,
   };
 };
 

@@ -28,7 +28,7 @@ import {
   type FinancialsIdentity,
   type FinancialsListing,
 } from './financials-db.ts';
-import { refreshFundDocuments } from './financials-fund-sources.ts';
+import { refreshFundDocuments, refreshFundSeriesDocuments } from './financials-fund-sources.ts';
 import {
   readSourceStates,
   refreshQuoteDocuments,
@@ -144,7 +144,10 @@ export interface FinancialsBatchSummary {
   /** Fund sockets opened and tickers asked in this pass. */
   fundSessions: number;
   fundSymbols: number;
-  /** Per-symbol quote and Yahoo failures (outside the claim), and the first of them. */
+  /** Fund series (chart) sockets opened and funds asked in this pass. */
+  fundSeriesSessions: number;
+  fundSeriesSymbols: number;
+  /** Per-symbol quote, fund and Yahoo failures (outside the claim), and the first of them. */
   sourceFailures: number;
   firstSourceError: string | null;
 }
@@ -699,6 +702,13 @@ export const refreshFinancialsBatch = async (
       : await refreshFundDocuments(sourceContext, sourceWorks, states, {
           scanPaused: tradingview.pause !== null,
         });
+  // The funds' AUM and flows, on the chart socket.
+  const fundSeries =
+    sourceContext === null
+      ? NO_FUND_STEP
+      : await refreshFundSeriesDocuments(sourceContext, sourceWorks, states, {
+          scanPaused: tradingview.pause !== null,
+        });
   await refreshSecFilers(context, works);
   // After SEC: a slow Yahoo never delays Statements.
   const yahoo =
@@ -714,7 +724,10 @@ export const refreshFinancialsBatch = async (
     yahooRequests: yahoo.requests,
     fundSessions: fund.sessions,
     fundSymbols: fund.symbols,
-    sourceFailures: quote.failed + fund.failed + yahoo.failed,
-    firstSourceError: quote.firstError ?? fund.firstError ?? yahoo.firstError,
+    fundSeriesSessions: fundSeries.sessions,
+    fundSeriesSymbols: fundSeries.symbols,
+    sourceFailures: quote.failed + fund.failed + fundSeries.failed + yahoo.failed,
+    firstSourceError:
+      quote.firstError ?? fund.firstError ?? fundSeries.firstError ?? yahoo.firstError,
   };
 };

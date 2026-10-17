@@ -86,6 +86,59 @@ test.describe('signed in', () => {
     await expect(sharesHeader).toHaveAttribute('aria-sort', 'ascending');
   });
 
+  test('SPY: AUM and Fund Flows hover, step by keyboard and switch range', async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const aum = financialsView(page).getByRole('group', { name: /^Assets under management \(AUM\), last month/ });
+    await aum.scrollIntoViewIfNeeded();
+    await expect(aum.locator('.fin-series-line')).toBeVisible();
+    // The last value's badge on the axis.
+    await expect(aum.locator('.fin-value-badge')).toHaveText(/^818\.71\sB$/);
+
+    // Hover: the crosshair, the dot and the tooltip beside the pointer.
+    const box = (await aum.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.5, box.y + 100);
+    await expect(aum.locator('.fin-series-crosshair')).toHaveCount(1);
+    await expect(aum.locator('.fin-series-dot')).toHaveCount(1);
+    const tip = aum.locator('.fin-series-tip');
+    await expect(tip.locator('.value')).toHaveText(/^\d+(\.\d{2})?\sB$/);
+    await expect(tip.locator('.date')).toHaveText(/^\d{2} [A-Z][a-z]{2} '\d{2}$/);
+    const tipBox = (await tip.boundingBox())!;
+    expect(tipBox.x).toBeGreaterThan(box.x + box.width * 0.5);
+    await page.mouse.move(box.x + box.width * 0.5, box.y - 40);
+    await expect(tip).toHaveCount(0);
+
+    // Keyboard: focus shows the last point, Home the first, Right the next.
+    await aum.focus();
+    await expect(tip.locator('.value')).toHaveText(/^818\.71\sB$/);
+    await page.keyboard.press('Home');
+    const first = await tip.locator('.date').textContent();
+    await page.keyboard.press('ArrowRight');
+    await expect(tip.locator('.date')).not.toHaveText(first ?? '');
+
+    // Ranges: 3M redraws the chart; 5Y has no history in the recorded 300 sessions.
+    const aumSection = financialsView(page).locator('section.fin-section', {
+      has: page.getByRole('heading', { name: 'Assets under management (AUM)' }),
+    });
+    const aumRanges = aumSection.getByRole('group', { name: 'Range' });
+    await expect(aumRanges.getByRole('button', { name: '5Y' })).toBeDisabled();
+    await aumRanges.getByRole('button', { name: '3M' }).click();
+    await expect(aumRanges.getByRole('button', { name: '3M' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      financialsView(page).getByRole('group', { name: /^Assets under management \(AUM\), last 3 months/ }),
+    ).toBeVisible();
+
+    // Fund Flows: bars by sign, the crosshair over them, no dot.
+    const flows = financialsView(page).getByRole('group', { name: /^Daily fund flows, last month/ });
+    await flows.scrollIntoViewIfNeeded();
+    expect(await flows.locator('rect.fin-mark').count()).toBeGreaterThan(15);
+    const flowsBox = (await flows.boundingBox())!;
+    await page.mouse.move(flowsBox.x + flowsBox.width * 0.3, flowsBox.y + 120);
+    await expect(flows.locator('.fin-series-crosshair')).toHaveCount(1);
+    await expect(flows.locator('.fin-series-dot')).toHaveCount(0);
+    await expect(flows.locator('.fin-series-tip .value')).toHaveText(/^−?\d+(\.\d{2})?\s[KMB]$/);
+  });
+
   test('BND: the Holdings tab lists the 1,000 stored rows and says the list is cut', async ({ page }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:BND');

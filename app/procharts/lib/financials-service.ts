@@ -46,7 +46,10 @@ const SCANNER_URL = process.env.SCANNER_URL?.replace(/\/+$/, '');
 const SCANNER_TIMEOUT_MS = 4_000;
 const FRESH_MS = 10 * 60 * 1_000;
 const STALE_MS = 7 * 24 * 60 * 60 * 1_000;
-/** Bodies run to ~200 KB, so the in-process copy stays small and Redis holds the rest. */
+/**
+ * Bodies run to ~230 KB (a fund with 1,000 holdings and its AUM history), so the in-process copy
+ * stays small and Redis holds the rest.
+ */
 const MEMORY_CACHE_MAX_ENTRIES = 64;
 /**
  * The answer's shape beyond the documents' schema: 2 since a fund's answer carries its scan

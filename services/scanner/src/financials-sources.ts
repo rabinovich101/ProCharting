@@ -14,6 +14,7 @@ import type {
   NormalizedTradingViewFund,
   TradingViewFundValues,
 } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
+import type { FundSeriesAnswer } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund-series.ts';
 import type { NormalizeYahooDividendsOptions } from '../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
 import { withSymbolDescription } from '../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 import { TRADINGVIEW_QUOTE_GROUP_KEYS } from '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
@@ -200,6 +201,43 @@ export interface FinancialsQuoteClient {
    * A new leader's memory. A stored pause still running at `nowMs` is taken over with its reason,
    * failures and last success and failure; the last hour's runs refill the rolling budget.
    */
+  restore(
+    status: SourceStatusSnapshot | null,
+    runs: readonly SourceRunCounts[],
+    nowMs: number,
+  ): void;
+}
+
+/** One fund's answer on the chart websocket: its two series, or no answer within the timeout. */
+export type FundSeriesSymbolAnswer =
+  | { kind: 'ok'; aum: FundSeriesAnswer; flows: FundSeriesAnswer }
+  | { kind: 'silent' };
+
+/**
+ * TradingView's chart websocket as the fund series step uses it (`TradingViewFundSeriesClient`):
+ * a fund's daily AUM and flow series, under the same gate as the quote clients (pause, budget,
+ * the shared socket spacing, its own `tradingview-fund-series` status row).
+ */
+export interface FinancialsFundSeriesClient {
+  readonly enabled: boolean;
+  /** Sockets opened since start; a pass reads its own as the difference. */
+  readonly sessionsSent: number;
+  /** Funds asked since start (two series each). */
+  readonly symbolsSent: number;
+  isAvailable(nowMs: number): boolean;
+  /**
+   * One socket for `tickers` (`EXCHANGE:SYMBOL`), one fund at a time, with `beat` before the
+   * spacing wait and between funds. Every ticker asked has an answer in the map.
+   * @throws QuoteUnavailableError when the session failed as a whole or the hour is spent.
+   * @throws `signal.reason` when the signal aborts.
+   */
+  fetchSeries(
+    tickers: readonly string[],
+    signal: AbortSignal,
+    beat: () => Promise<void>,
+  ): Promise<Map<string, FundSeriesSymbolAnswer>>;
+  reportProtocolFailure(message: string): void;
+  snapshot(nowMs: number): SourceStatusSnapshot;
   restore(
     status: SourceStatusSnapshot | null,
     runs: readonly SourceRunCounts[],
@@ -666,6 +704,8 @@ export interface FinancialsSourcesContext {
    */
   fund?: FinancialsQuoteClient | null;
   normalizeFund?: NormalizeTradingViewFund;
+  /** The chart websocket's client for a fund's AUM and flows; absent or `null` as `fund`. */
+  fundSeries?: FinancialsFundSeriesClient | null;
   /** Every error a source statement threw: 42P01 or 42703 turns the sources off. */
   onStatementError: (error: unknown) => void;
 }

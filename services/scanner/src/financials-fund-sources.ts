@@ -1,6 +1,8 @@
 import {
   TRADINGVIEW_FUND_CONTENT_REVISION,
+  TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
   type TradingViewFundDocument,
+  type TradingViewFundSeriesDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import {
   normalizeTradingViewFund,
@@ -8,6 +10,10 @@ import {
   type NormalizedTradingViewFund,
   type TradingViewFundBlock,
 } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
+import {
+  normalizeTradingViewFundSeries,
+  readTradingViewFundSeriesAsOf,
+} from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund-series.ts';
 import { withFundSymbolDescription } from '../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 
 import type { DbQueryExecutor } from './db.ts';
@@ -16,8 +22,11 @@ import {
   buildSourceRefreshState,
   createSymbolDescriptionReader,
   isFundDue,
+  isFundSeriesDue,
   QuoteUnavailableError,
+  type FinancialsFundSeriesClient,
   type FinancialsQuoteClient,
+  type FundSeriesSymbolAnswer,
   type QuoteStepSummary,
   type QuoteSymbolAnswer,
   type SourceGate,
@@ -30,11 +39,14 @@ import { clearSourceFailures, recordSourceFailures } from './financials-sources-
 import { isInQuietWindow } from './quiet-window.ts';
 
 /**
- * A fund's quote-websocket document inside the financials worker's pass (Phase 6): one session of
- * the fund client (`FUND_QUOTE_SESSION`: its own field list, size cap, pause, failure count and
- * budget, and its own status row `tradingview-fund`) for every due fund of the batch, then one
- * symbol description call per document it writes. It runs beside the claim like the quote step
- * (I1, I2): nothing here completes, fails or postpones a claim, and nothing escapes into the pass.
+ * A fund's documents inside the financials worker's pass (Phase 6), each beside the claim like the
+ * quote step (I1, I2): nothing here completes, fails or postpones a claim, and nothing escapes
+ * into the pass.
+ * - The fund document: one session of the fund client (`FUND_QUOTE_SESSION`: its own field list,
+ *   size cap, pause, failure count and budget, and its own status row `tradingview-fund`) for every
+ *   due fund of the batch, then one symbol description call per document it writes.
+ * - The series document: one chart socket of the series client (`tradingview-fund-series`) for
+ *   every due fund, its AUM and flows.
  */
 
 /** The worker's due gate: due-ness reads the switch only; pause and budget are checked after. */
@@ -268,6 +280,169 @@ export const refreshFundDocuments = async (
     summary.firstError = outcomes.failures.values().next().value ?? null;
   } catch (error) {
     console.error('[scanner] financials fund step failed:', error);
+    context.sources.onStatementError(error);
+  }
+  summary.sessions = client.sessionsSent - sessionsBefore;
+  summary.symbols = client.symbolsSent - symbolsBefore;
+  return summary;
+};
+
+// ---------------------------------------------------------------------------------------------
+// The fund series step (the chart websocket: AUM and fund flows)
+// ---------------------------------------------------------------------------------------------
+
+const WORKER_FUND_SERIES_DUE_GATE: SourceGate = {
+  open: true,
+  contentRevision: TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
+};
+const SILENT_SERIES_ANSWER: FundSeriesSymbolAnswer = { kind: 'silent' };
+
+/**
+ * The series session's canary: TradingView renaming its fund series looks like every answered
+ * fund at once having neither series. A verdict pauses the series client only.
+ * @returns the verdict, or `null` when the session looks sound.
+ */
+export const judgeFundSeriesSession = (answers: readonly FundSeriesSymbolAnswer[]): string | null => {
+  const answered = answers.filter((answer) => answer.kind === 'ok');
+  return answered.length >= 2 &&
+    answered.every((answer) => answer.aum.kind === 'missing' && answer.flows.kind === 'missing')
+    ? 'fund series absent'
+    : null;
+};
+
+/**
+ * Stores one fund's series. A ready document is never replaced by one without its AUM series (I7)
+ * or by an answer with neither series: those are the fund's failure, the stored document stays.
+ * @returns `null` when the fund was served (written, or settled as empty), else its failure.
+ */
+export const storeFundSeriesAnswer = async (
+  db: DbQueryExecutor,
+  work: SourceWork,
+  answer: FundSeriesSymbolAnswer,
+  stored: StoredSourceDocuments,
+): Promise<string | null> => {
+  const storedReady = stored.fundSeries?.status === 'ready';
+  const write = (document: TradingViewFundSeriesDocument | null) =>
+    writeFinancialsDocument(db, {
+      source: 'tradingview-fund-series',
+      entityKey: work.symbol,
+      document,
+      asOf: document === null ? null : readTradingViewFundSeriesAsOf(document),
+    });
+  try {
+    if (answer.kind === 'silent') return 'series: no answer within 20 s';
+    const document = normalizeTradingViewFundSeries(work.ticker, answer);
+    if (document === null) {
+      if (storedReady) return 'series: answer has no data';
+      await write(null);
+      return null;
+    }
+    if (storedReady && document.aum.status === 'absent') return 'series: AUM series missing';
+    await write(document);
+    return null;
+  } catch (error) {
+    return `series: ${readErrorMessage(error)}`;
+  }
+};
+
+const runFundSeriesSession = async (
+  context: SourceStepContext,
+  client: FinancialsFundSeriesClient,
+  works: readonly SourceWork[],
+  states: ReadonlyMap<string, StoredSourceDocuments>,
+  options: { scanPaused: boolean },
+): Promise<FundOutcomes> => {
+  const outcomes: FundOutcomes = { served: [], failures: new Map() };
+  const due = works.flatMap((work) => {
+    const stored = states.get(work.symbol);
+    if (stored === undefined) return [];
+    const state = buildSourceRefreshState(work.listing, stored);
+    return isFundSeriesDue(state, WORKER_FUND_SERIES_DUE_GATE) ? [{ work, stored }] : [];
+  });
+  if (due.length === 0 || context.signal.aborted) return outcomes;
+  // I6: TradingView's own outcome postpones these claims; nothing completes.
+  if (options.scanPaused) return outcomes;
+  if (isInQuietWindow(context.now())) return outcomes;
+  if (!client.isAvailable(context.now())) {
+    await context.beat();
+    return outcomes;
+  }
+
+  let answers: Map<string, FundSeriesSymbolAnswer>;
+  try {
+    answers = await client.fetchSeries(
+      due.map(({ work }) => work.ticker),
+      context.signal,
+      context.beat,
+    );
+  } catch (error) {
+    if (context.signal.aborted) return outcomes;
+    if (!(error instanceof QuoteUnavailableError)) throw error;
+    const charged = new Set(error.chargedTickers);
+    for (const { work } of due) {
+      if (charged.has(work.ticker)) outcomes.failures.set(work.symbol, `series: ${error.message}`);
+    }
+    await context.beat();
+    return outcomes;
+  }
+
+  const verdict = judgeFundSeriesSession(
+    due.map(({ work }) => answers.get(work.ticker) ?? SILENT_SERIES_ANSWER),
+  );
+  if (verdict !== null) {
+    client.reportProtocolFailure(`TradingView fund series session: ${verdict}`);
+    await context.beat();
+    return outcomes;
+  }
+
+  for (const { work, stored } of due) {
+    if (context.signal.aborted) break;
+    const failure = await storeFundSeriesAnswer(
+      context.db,
+      work,
+      answers.get(work.ticker) ?? SILENT_SERIES_ANSWER,
+      stored,
+    );
+    if (failure === null) outcomes.served.push(work.symbol);
+    else outcomes.failures.set(work.symbol, failure);
+    await yieldToEventLoop();
+  }
+  return outcomes;
+};
+
+/**
+ * The fund series step, after the fund step: one chart socket for every due fund of the batch. Its
+ * outcomes stay outside the claim (I1), and nothing it does escapes into the pass (I2).
+ */
+export const refreshFundSeriesDocuments = async (
+  context: SourceStepContext,
+  works: readonly SourceWork[],
+  states: ReadonlyMap<string, StoredSourceDocuments> | null,
+  options: { scanPaused: boolean },
+): Promise<QuoteStepSummary> => {
+  const summary: QuoteStepSummary = { sessions: 0, symbols: 0, failed: 0, firstError: null };
+  const client = context.sources.fundSeries ?? null;
+  if (client === null || !client.enabled || states === null) return summary;
+  const sessionsBefore = client.sessionsSent;
+  const symbolsBefore = client.symbolsSent;
+  try {
+    const outcomes = await runFundSeriesSession(context, client, works, states, options);
+    try {
+      await clearSourceFailures(context.db, 'tradingview-fund-series', outcomes.served);
+    } catch (error) {
+      console.error('[scanner] financials tradingview-fund-series backoff clear failed:', error);
+      context.sources.onStatementError(error);
+    }
+    try {
+      await recordSourceFailures(context.db, 'tradingview-fund-series', outcomes.failures);
+    } catch (error) {
+      console.error('[scanner] financials tradingview-fund-series failure write failed:', error);
+      context.sources.onStatementError(error);
+    }
+    summary.failed = outcomes.failures.size;
+    summary.firstError = outcomes.failures.values().next().value ?? null;
+  } catch (error) {
+    console.error('[scanner] financials fund series step failed:', error);
     context.sources.onStatementError(error);
   }
   summary.sessions = client.sessionsSent - sessionsBefore;
