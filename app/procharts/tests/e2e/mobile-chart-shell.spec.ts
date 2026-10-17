@@ -1201,3 +1201,315 @@ test('disabling long-press values leaves the touch gesture as pan', async ({ pag
     .not.toBe(viewStart);
   await dispatchTouch(canvas, 'touchend', [], [end]);
 });
+
+/**
+ * The chart navigation bar (zoom out, zoom in, scroll left, scroll right, reset) on a touch
+ * screen. It is hidden at rest as on the desktop; a touch on the pane reveals it and it hides
+ * 3s after the last finger lifts. The tap that reveals it must not also press the button that
+ * appears under the finger: iOS Safari hit-tests the click after touchend, when the bar is
+ * already there.
+ */
+const NAVIGATION_CONTROLS_HIDE_DELAY_MS = 3000;
+
+const readViewRange = (canvas: Locator) =>
+  canvas.evaluate((node: HTMLCanvasElement) => ({
+    start: node.dataset.viewStart,
+    end: node.dataset.viewEnd,
+  }));
+
+const readOpacity = (locator: Locator) =>
+  locator.evaluate((node) => getComputedStyle(node).opacity);
+
+const readElementClassAt = (page: Page, x: number, y: number) =>
+  page.evaluate(
+    ([pointX, pointY]) => document.elementFromPoint(pointX, pointY)?.className ?? '',
+    [x, y],
+  );
+
+const trustedTap = async (session: CDPSession, clientX: number, clientY: number) => {
+  await dispatchTrustedTouch(session, 'touchStart', [{ clientX, clientY, identifier: 0 }]);
+  await dispatchTrustedTouch(session, 'touchEnd', []);
+};
+
+/** Two fingers 80px apart around the point; `travel` slides both sideways before they lift. */
+const trustedTwoFingerTap = async (
+  session: CDPSession,
+  centerX: number,
+  centerY: number,
+  travel = 0,
+) => {
+  const fingers = [
+    { clientX: centerX - 40, clientY: centerY, identifier: 0 },
+    { clientX: centerX + 40, clientY: centerY, identifier: 1 },
+  ];
+  await dispatchTrustedTouch(session, 'touchStart', fingers);
+  if (travel > 0) {
+    await dispatchTrustedTouch(
+      session,
+      'touchMove',
+      fingers.map((finger) => ({ ...finger, clientX: finger.clientX + travel })),
+    );
+  }
+  await dispatchTrustedTouch(session, 'touchEnd', []);
+};
+
+const trustedPan = async (session: CDPSession, fromX: number, toX: number, y: number) => {
+  await dispatchTrustedTouch(session, 'touchStart', [
+    { clientX: fromX, clientY: y, identifier: 0 },
+  ]);
+  for (const step of [0.25, 0.5, 0.75, 1]) {
+    await dispatchTrustedTouch(session, 'touchMove', [
+      { clientX: fromX + (toX - fromX) * step, clientY: y, identifier: 0 },
+    ]);
+  }
+  await dispatchTrustedTouch(session, 'touchEnd', []);
+};
+
+/** A two-finger tap can pair with one that ended up to 300ms earlier; wait that out. */
+const waitOutDoubleTapGap = (page: Page) => page.waitForTimeout(450);
+
+test('the navigation bar is hidden at rest and a tap shows it until 3s after the lift', async ({
+  page,
+}) => {
+  await openChart(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  const stack = page.locator('.chart-pane-stack').first();
+  const controls = page.getByRole('toolbar', { name: 'Chart navigation for pane 1' });
+  const box = (await canvas.boundingBox())!;
+
+  await expect(controls).toHaveCSS('opacity', '0');
+  await expect(controls).toHaveCSS('pointer-events', 'none');
+
+  await trustedTap(browserSession, box.x + box.width * 0.45, box.y + box.height * 0.4);
+  const liftedAt = Date.now();
+  await expect(controls).toHaveCSS('opacity', '1');
+  await expect(controls).toHaveCSS('pointer-events', 'auto');
+  await expect(page.locator('.chart-price-pane-row .chart-pane-controls').first()).toHaveCSS(
+    'opacity',
+    '1',
+  );
+
+  // The mousemove and mouseleave a tap fires after touchend must not undo the reveal.
+  await page.waitForTimeout(Math.max(0, 2000 - (Date.now() - liftedAt)));
+  await expect(stack).toHaveAttribute('data-nav-controls', 'visible');
+  expect(await readOpacity(controls)).toBe('1');
+
+  await expect.poll(() => readOpacity(controls), { intervals: [50], timeout: 5000 }).toBe('0');
+  const hiddenAfter = Date.now() - liftedAt;
+  expect(hiddenAfter).toBeGreaterThanOrEqual(NAVIGATION_CONTROLS_HIDE_DELAY_MS - 100);
+  expect(hiddenAfter).toBeLessThan(NAVIGATION_CONTROLS_HIDE_DELAY_MS + 900);
+  await expect(controls).toHaveCSS('pointer-events', 'none');
+  // The tapped row keeps :hover, which shows its pane controls on the desktop; after a touch
+  // they follow the same timer.
+  const priceRow = page.locator('.chart-price-pane-row').first();
+  expect(await priceRow.evaluate((node) => node.matches(':hover'))).toBe(true);
+  await expect(priceRow.locator('.chart-pane-controls')).toHaveCSS('opacity', '0');
+  await expect(priceRow.locator('.chart-pane-controls')).toHaveCSS('pointer-events', 'none');
+  await browserSession.detach();
+});
+
+test('the tap that reveals the bar does not press it, and a tap on the shown bar does', async ({
+  page,
+}) => {
+  await openChart(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  const controls = page.getByRole('toolbar', { name: 'Chart navigation for pane 1' });
+  const zoomIn = controls.getByRole('button', { name: 'Zoom in' });
+  await expect(canvas).not.toHaveAttribute('data-candle-count', '0');
+
+  const hiddenBox = (await zoomIn.boundingBox())!;
+  const tapX = hiddenBox.x + hiddenBox.width / 2;
+  const tapY = hiddenBox.y + hiddenBox.height / 2;
+  // While hidden the bar is not hit-testable, so the finger lands on the canvas.
+  expect(await readElementClassAt(page, tapX, tapY)).toContain('chart-canvas');
+  const before = await readViewRange(canvas);
+
+  await trustedTap(browserSession, tapX, tapY);
+  await expect(controls).toHaveCSS('opacity', '1');
+  // The click after touchend did land on the button (it took focus) and was swallowed.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''))
+    .toBe('Zoom in');
+  await page.waitForTimeout(400);
+  expect(await readViewRange(canvas)).toEqual(before);
+
+  const shownBox = (await zoomIn.boundingBox())!;
+  await trustedTap(
+    browserSession,
+    shownBox.x + shownBox.width / 2,
+    shownBox.y + shownBox.height / 2,
+  );
+  const liftedAt = Date.now();
+  const visibleBars = async () => {
+    const range = await readViewRange(canvas);
+    return Number(range.end) - Number(range.start);
+  };
+  await expect.poll(visibleBars).toBeLessThan(Number(before.end) - Number(before.start));
+
+  // A tapped button keeps focus on Android, which must not hold the bar open.
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe(
+    'Zoom in',
+  );
+  await expect.poll(() => readOpacity(controls), { intervals: [50], timeout: 5000 }).toBe('0');
+  expect(Date.now() - liftedAt).toBeGreaterThanOrEqual(NAVIGATION_CONTROLS_HIDE_DELAY_MS - 100);
+
+  // Keyboard focus still shows it.
+  await page.keyboard.press('Tab');
+  await expect(controls).toHaveCSS('opacity', '1');
+  await browserSession.detach();
+});
+
+test('a tap on a bar that keyboard focus shows presses it the first time', async ({ page }) => {
+  await openChart(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  const stack = page.locator('.chart-pane-stack').first();
+  const controls = page.getByRole('toolbar', { name: 'Chart navigation for pane 1' });
+  const scrollLeft = controls.getByRole('button', { name: 'Scroll to the left' });
+  await expect(canvas).not.toHaveAttribute('data-candle-count', '0');
+
+  // A touch first, so the touch rules are in force, then let the bar hide again.
+  const box = (await canvas.boundingBox())!;
+  await trustedTap(browserSession, box.x + box.width * 0.45, box.y + box.height * 0.4);
+  await expect(stack).toHaveAttribute('data-nav-input', 'touch');
+  await expect.poll(() => readOpacity(controls), { intervals: [50], timeout: 5000 }).toBe('0');
+
+  await scrollLeft.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(scrollLeft).toBeFocused();
+  await expect(controls).toHaveCSS('opacity', '1');
+  await expect(stack).not.toHaveAttribute('data-nav-controls', 'visible');
+  const before = await readViewRange(canvas);
+
+  const shownBox = (await scrollLeft.boundingBox())!;
+  await trustedTap(
+    browserSession,
+    shownBox.x + shownBox.width / 2,
+    shownBox.y + shownBox.height / 2,
+  );
+  await expect.poll(() => readViewRange(canvas)).not.toEqual(before);
+  await browserSession.detach();
+});
+
+test('a two-finger double tap restores the view a pan moved', async ({ page }) => {
+  await openChart(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  await expect(canvas).not.toHaveAttribute('data-candle-count', '0');
+  const box = (await canvas.boundingBox())!;
+  const centerX = box.x + box.width * 0.45;
+  const centerY = box.y + box.height * 0.5;
+  for (const x of [centerX - 40, centerX + 40]) {
+    expect(await readElementClassAt(page, x, centerY)).toContain('chart-canvas');
+  }
+  const initial = await readViewRange(canvas);
+
+  await trustedPan(browserSession, box.x + box.width * 0.7, box.x + box.width * 0.3, centerY);
+  await expect.poll(() => readViewRange(canvas)).not.toEqual(initial);
+  const panned = await readViewRange(canvas);
+  await waitOutDoubleTapGap(page);
+
+  // One two-finger tap is not a double tap.
+  await trustedTwoFingerTap(browserSession, centerX, centerY);
+  await waitOutDoubleTapGap(page);
+  expect(await readViewRange(canvas)).toEqual(panned);
+
+  // Nor are two taps more than 300ms apart.
+  await trustedTwoFingerTap(browserSession, centerX, centerY);
+  await waitOutDoubleTapGap(page);
+  await trustedTwoFingerTap(browserSession, centerX, centerY);
+  await waitOutDoubleTapGap(page);
+  expect(await readViewRange(canvas)).toEqual(panned);
+
+  // Nor is a second tap whose fingers slid 30px: that is a small two-finger pan.
+  await trustedTwoFingerTap(browserSession, centerX, centerY);
+  await trustedTwoFingerTap(browserSession, centerX, centerY, 30);
+  await waitOutDoubleTapGap(page);
+  expect(await readViewRange(canvas)).not.toEqual(initial);
+
+  await trustedTwoFingerTap(browserSession, centerX, centerY);
+  await trustedTwoFingerTap(browserSession, centerX, centerY);
+  await expect.poll(() => readViewRange(canvas)).toEqual(initial);
+  await browserSession.detach();
+});
+
+test('a two-finger double tap on an indicator pane resets the chart view too', async ({ page }) => {
+  await seedIndicatorStack(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  const indicatorCanvas = page.locator('.chart-indicator-canvas').last();
+  await expect(canvas).not.toHaveAttribute('data-candle-count', '0');
+  await expect(indicatorCanvas).toBeVisible();
+  const initial = await readViewRange(canvas);
+
+  const priceBox = (await canvas.boundingBox())!;
+  await trustedPan(
+    browserSession,
+    priceBox.x + priceBox.width * 0.7,
+    priceBox.x + priceBox.width * 0.3,
+    priceBox.y + priceBox.height * 0.6,
+  );
+  await expect.poll(() => readViewRange(canvas)).not.toEqual(initial);
+  await waitOutDoubleTapGap(page);
+
+  const indicatorBox = (await indicatorCanvas.boundingBox())!;
+  const centerX = indicatorBox.x + indicatorBox.width * 0.45;
+  const centerY = indicatorBox.y + indicatorBox.height * 0.55;
+  for (const x of [centerX - 40, centerX + 40]) {
+    expect(await readElementClassAt(page, x, centerY)).toContain('chart-indicator-canvas');
+  }
+  await trustedTwoFingerTap(browserSession, centerX, centerY);
+  await trustedTwoFingerTap(browserSession, centerX, centerY);
+  await expect.poll(() => readViewRange(canvas)).toEqual(initial);
+  await browserSession.detach();
+});
+
+test.describe('touch on a screen that also has a mouse', () => {
+  // A touch laptop reports (hover: hover), so the media query cannot tell a tap from a mouse.
+  test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false });
+
+  test('a tapped button does not hold the bar open past 3s', async ({ page }) => {
+    await openChart(page);
+
+    const browserSession = await page.context().newCDPSession(page);
+    const canvas = page.locator('.chart-canvas').first();
+    const controls = page.getByRole('toolbar', { name: 'Chart navigation for pane 1' });
+    const zoomIn = controls.getByRole('button', { name: 'Zoom in' });
+    await expect(canvas).not.toHaveAttribute('data-candle-count', '0');
+    expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(false);
+
+    const box = (await canvas.boundingBox())!;
+    await trustedTap(browserSession, box.x + box.width * 0.45, box.y + box.height * 0.4);
+    await expect(controls).toHaveCSS('opacity', '1');
+    const before = await readViewRange(canvas);
+
+    const shownBox = (await zoomIn.boundingBox())!;
+    await trustedTap(
+      browserSession,
+      shownBox.x + shownBox.width / 2,
+      shownBox.y + shownBox.height / 2,
+    );
+    const liftedAt = Date.now();
+    await expect.poll(() => readViewRange(canvas)).not.toEqual(before);
+    // The tap leaves :hover and focus on the button; neither may keep the bar up.
+    expect(
+      await zoomIn.evaluate((node) => node.matches(':hover') || node.matches(':focus')),
+    ).toBe(true);
+    await expect.poll(() => readOpacity(controls), { intervals: [50], timeout: 5000 }).toBe('0');
+    expect(Date.now() - liftedAt).toBeGreaterThanOrEqual(NAVIGATION_CONTROLS_HIDE_DELAY_MS - 100);
+    await expect(controls).toHaveCSS('pointer-events', 'none');
+
+    // The mouse takes over again: the band reveals the bar as it always did.
+    await page.locator('.chart-navigation-controls-trigger').first().hover({ force: true });
+    await expect(controls).toHaveCSS('opacity', '1');
+    await browserSession.detach();
+  });
+});

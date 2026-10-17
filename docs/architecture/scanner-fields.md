@@ -55,6 +55,12 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   stock-only cells show an em dash. `lib/assetIcons.ts` owns the icon rules chart search and
   watchlists share (CoinCap for Binance and Bybit base assets) and the two-character fallback kept
   under every image; renderers hide only an image that fails to load, so every row keeps an icon.
+- The Symbol column is frozen (`position: sticky; left: 0`) and must stay a real table cell, with
+  its flex layout on the inner `.symbolCellContent`. A `display: flex` `<td>` stops sizing the
+  column, so the table's spare width flows into it and the sticky header covers the titles that
+  scroll under it, and in WebKit its sticky box is confined to an anonymous wrapper cell and
+  scrolls away. `--scanner-symbol-column-width` (330px, 194px at <=720px as on TradingView's
+  phone screener) sizes the header, the body cells and the wrapper together.
 
 ## Presets
 

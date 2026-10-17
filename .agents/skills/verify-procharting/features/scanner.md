@@ -21,7 +21,21 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-request-validation`: `/api/scanner`, its export and the scanner service answer 400
   with a reason for a value the scan cannot read, instead of widening or emptying the scan.
 - `scanner-export`: download results as CSV or PDF and inspect the content.
+- `scanner-phone-table`: at <=720px the frozen Symbol column is 194px (330px on desktop), and after
+  the table scrolls sideways every header title stays above its column and the symbol cells stay
+  at the left edge.
 - `scanner-mcp`: discover fields and submit the same scanner filter settings through MCP.
+
+## Phone table
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts -g "keeps scanner controls and results usable on mobile|frozen Symbol column"`.
+- The check is `readFrozenSymbolColumn` in `scanner.spec.ts`: header and body widths of column 0
+  (194 at 390px, 330 at 1280px), both offsets 0 after setting the table viewport's `scrollLeft`,
+  and `elementFromPoint` at the centre of every visible header cell returning that header.
+  `toBeVisible` passes on a covered header, so do not use it for this.
+- The WebKit-only half of the old bug (the body symbol cell scrolling away after about 63px) only
+  shows in WebKit; CI runs Chromium, so check it with a throwaway spec that sets
+  `browserName: 'webkit'` and the iPhone 13 descriptor.
 
 ## How to get to it (user POV)
 

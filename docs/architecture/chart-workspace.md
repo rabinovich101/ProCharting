@@ -147,7 +147,11 @@ analysis area ([chart-widget-bar.md](chart-widget-bar.md#metrics-menu); the view
   zoom resize it around its center. The bottom-right scale menu only edits this state.
 - Touch: one finger pans, two fingers pinch around the moving midpoint. A still hold starts
   crosshair tracking when **Values tooltip on long press** (`procharting.valuesTooltipOnLongPress`,
-  default on) is set. Mouse events within 750 ms of touchend are ignored.
+  default on) is set. Mouse events within 750 ms of touchend are ignored. A two-finger double tap
+  on any canvas of the pane resets the view like the Reset button: `ChartPane` listens on
+  `.chart-pane-stack` (the indicator canvases have no touch handlers of their own) and the pure
+  rules (two fingers, 24px travel, 333ms contact, 300ms gap) live in
+  `features/chart/lib/two-finger-double-tap.ts`.
 - Pointer coordinates sit in a ref; React gets a coalesced legend refresh only when the snapped
   candle changes. Snapping is for crosshair and legend reads only: pan, wheel zoom and price-scale
   drag use continuous deltas. Cleanup must cancel that frame and clear its ref, or strict mode
