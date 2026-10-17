@@ -1088,10 +1088,10 @@ components:
   chart-navigation-controls-touch:
     appliesTo: "every pointer whose pointerType is not mouse (touch, pen)"
     rest: hidden
-    reveal: "any touch that goes down on the pane stack"
+    reveal: "any touch that goes down on the pane stack, except on another control there (the price-scale menu button, a legend action): iOS Safari drops the click of a tap that makes content appear"
     hideDelay: "3000ms after the last finger lifts"
     barTouch: "a touch on the bar restarts the 3000ms timer"
-    revealingTouch: "inert: the touch that reveals the bar never presses a control; only a touch that goes down on the visible bar can, whatever showed it"
+    revealingTouch: "inert: the click of the touch that revealed the bar (within 600ms of it going down) is dropped; a touch that goes down on the visible bar presses it, whatever showed it"
     keyboardClick: "never blocked (event.detail 0)"
     stickyStates: "ignored: iOS's sticky :hover and Android Chrome's :focus-within on a tapped button never hold the bar open"
     inputHook: "data-nav-input='touch' or 'mouse' on the pane stack, from the last pointer, not (hover: none): a touch laptop gets the touch rules and an iPad driven by a trackpad keeps the mouse rules"
@@ -3008,16 +3008,19 @@ over the bar, and fades out when the pointer leaves. Focus inside the bar
 **On touch, touching the chart reveals it.** TradingView keeps this bar hidden on phones
 altogether. We reveal it on touch and fade it out again, the desktop's behaviour, as
 requested: the buttons are still useful on a phone, and a bar that is always on covers
-candles. Any touch that goes down on the pane stack reveals it; it fades out 3000ms after
-the last finger lifts, and a touch on the bar restarts that timer. Pens follow the touch
+candles. Any touch that goes down on the pane stack reveals it, except one on another
+control there (the price-scale menu button, a legend action), because iOS Safari drops the
+click of a tap that makes content appear. It fades out 3000ms after the last finger lifts,
+and a touch on the bar restarts that timer. Pens follow the touch
 rules: the split is `pointerType === 'mouse'` against everything else.
 
 **The touch that reveals the bar never presses a button.** iOS Safari hit-tests the click
 that follows `touchend` at the tap point, so a tap where the bar is about to appear would
 land on a button the reader has not seen yet. Only a touch that goes down on the visible
 bar can press it, whatever showed the bar (the touch timer, the mouse band or keyboard
-focus): a hidden bar is `pointer-events: none`, so nothing else can land on it. Keyboard
-clicks (`event.detail === 0`) are never blocked.
+focus): a hidden bar is `pointer-events: none`, so nothing else can land on it. Only the
+revealing tap's own click is dropped, within 600ms of the touch going down; later clicks
+(assistive technology included) and keyboard clicks (`event.detail === 0`) pass.
 
 **Sticky states do not hold it open after a touch.** iOS keeps `:hover` on the last tapped
 element and Android Chrome keeps `:focus-within` on a tapped button; neither reveals the

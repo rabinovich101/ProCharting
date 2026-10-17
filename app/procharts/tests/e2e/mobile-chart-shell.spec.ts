@@ -1397,6 +1397,27 @@ test('a tap on a bar that keyboard focus shows presses it the first time', async
   await browserSession.detach();
 });
 
+test('a tap on another control opens it and leaves the bar hidden', async ({ page }) => {
+  await openChart(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  const controls = page.getByRole('toolbar', { name: 'Chart navigation for pane 1' });
+  const scaleSettings = page.getByRole('button', { name: 'Price scale settings' }).first();
+  await expect(canvas).not.toHaveAttribute('data-candle-count', '0');
+  await expect(controls).toHaveCSS('opacity', '0');
+
+  // iOS Safari drops the click of a tap that makes content appear, so this tap must not fade
+  // the bar in.
+  const box = (await scaleSettings.boundingBox())!;
+  await trustedTap(browserSession, box.x + box.width / 2, box.y + box.height / 2);
+  await expect(scaleSettings).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.chart-pane-stack').first()).toHaveAttribute('data-nav-input', 'touch');
+  await page.waitForTimeout(300);
+  expect(await readOpacity(controls)).toBe('0');
+  await browserSession.detach();
+});
+
 test('a two-finger double tap restores the view a pan moved', async ({ page }) => {
   await openChart(page);
 

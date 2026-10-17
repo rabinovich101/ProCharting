@@ -322,7 +322,8 @@ A failed page drops the whole history and the legend shows only the title and in
   `.chart-pane-stack`; it is back to opacity 0 about 3s after the lift.
 - **The revealing tap is inert:** a tap on the hidden `Zoom in` position reveals the bar and leaves
   the canvas `data-view-start`/`data-view-end` unchanged; a second tap zooms. A tapped button
-  keeps focus (and, on iOS, `:hover`); the bar must still hide.
+  keeps focus (and, on iOS, `:hover`); the bar must still hide. A tap on `Price scale settings`
+  opens its menu and leaves the bar hidden.
 - **Reset gesture:** pan, then two fingers 80px apart tapped twice within 300ms restore the view
   read right after load. One two-finger tap, two taps more than 300ms apart, or fingers that slid
   30px do not. The same on an MACD canvas (`seedIndicatorStack`).

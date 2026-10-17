@@ -69,6 +69,11 @@ const setNavigationInput = (stack: HTMLDivElement, input: 'mouse' | 'touch') => 
 
 /** How long the navigation controls stay up after the last touch or pen pointer lifts. */
 const NAVIGATION_CONTROLS_TOUCH_HIDE_DELAY_MS = 3000;
+/** How long after the touch that revealed the controls its own click can still arrive. */
+const NAVIGATION_CONTROLS_REVEALING_CLICK_MS = 600;
+const NAVIGATION_CONTROL_SELECTOR = '.chart-navigation-controls, .chart-pane-controls';
+const OTHER_CONTROL_SELECTOR =
+  'button, a, input, select, textarea, [role="button"], [role="menuitem"]';
 
 /**
  * Reveal the navigation controls while the mouse is inside their trigger band.
@@ -130,8 +135,9 @@ export function ChartPane({
   const touchStackRef = useRef<HTMLDivElement | null>(null);
   const touchPointerIdsRef = useRef(new Set<number>());
   const navigationControlsHideTimerRef = useRef<number | null>(null);
-  // Whether the last primary pointer went down on the controls, so they were already up.
-  const navigationControlsArmedRef = useRef(false);
+  // When the last primary touch went down off the controls and revealed them; null once a pointer
+  // went down on them or a mouse went down.
+  const revealingTouchDownAtRef = useRef<number | null>(null);
   const twoFingerDoubleTapRef = useRef(createTwoFingerDoubleTapState());
 
   const clearNavigationControlsHideTimer = () => {
@@ -176,15 +182,24 @@ export function ChartPane({
   // skip the reveal.
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const stack = event.currentTarget;
+    const target = event.target instanceof Element ? event.target : null;
     if (event.isPrimary) {
       // Hidden controls are pointer-events: none, so a pointer that went down on them proves they
       // were up, whatever showed them: the touch timer, the mouse band or keyboard focus.
-      navigationControlsArmedRef.current =
-        event.target instanceof Element &&
-        event.target.closest('.chart-navigation-controls') !== null;
+      const isOnControls = target?.closest('.chart-navigation-controls') != null;
+      revealingTouchDownAtRef.current =
+        event.pointerType !== 'mouse' && !isOnControls ? performance.now() : null;
     }
     setNavigationInput(stack, event.pointerType === 'mouse' ? 'mouse' : 'touch');
     if (event.pointerType === 'mouse') return;
+    // A tap on another control in the pane (the price-scale menu, a legend action) does not
+    // reveal the bar: iOS Safari drops the click of a tap that makes content appear.
+    if (
+      target?.closest(OTHER_CONTROL_SELECTOR) &&
+      !target.closest(NAVIGATION_CONTROL_SELECTOR)
+    ) {
+      return;
+    }
 
     if (event.isPrimary) {
       // No other touch is down, so any id still here lost its pointerup and must not pin the bar.
@@ -198,10 +213,11 @@ export function ChartPane({
 
   // iOS Safari hit-tests the click that follows a tap at the tap point after touchend, so the
   // tap that reveals the controls would also press the button that just appeared under it.
-  // Only a pointer that went down while the controls were up can press them. A keyboard click
-  // (detail 0) always passes.
+  // That click is dropped; any later one, or a keyboard click (detail 0), passes.
   const handleNavigationControlsClickCapture = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.detail === 0 || navigationControlsArmedRef.current) return;
+    const revealedAt = revealingTouchDownAtRef.current;
+    if (event.detail === 0 || revealedAt === null) return;
+    if (performance.now() - revealedAt > NAVIGATION_CONTROLS_REVEALING_CLICK_MS) return;
     if (!(event.target instanceof Element)) return;
     if (!event.target.closest('.chart-navigation-controls')) return;
 

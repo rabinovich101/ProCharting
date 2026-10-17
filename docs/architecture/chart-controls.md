@@ -261,9 +261,11 @@ price row has no Delete or Collapse.
 - The bottom navigation bar shows through `data-nav-controls="visible"` on `.chart-pane-stack`,
   written by `chart-pane.tsx`. A mouse shows it inside the 72px trigger band (pointer events
   filtered on `pointerType === 'mouse'`, so a tap's compatibility mouse events cannot hide it). A
-  touch or pen pointerdown shows it, and it hides 3 s after the last finger lifts (lifts are
-  watched on `window`). The revealing tap's click is swallowed unless the pointer went down on the
-  bar itself, because iOS hit-tests that click after `touchend`, when the bar is already there.
+  touch or pen pointerdown shows it, except on another control in the pane (iOS drops the click of
+  a tap that makes content appear), and it hides 3 s after the last finger lifts (lifts are
+  watched on `window`). The revealing tap's own click (within 600 ms) is swallowed unless the
+  pointer went down on the bar itself, because iOS hit-tests that click after `touchend`, when
+  the bar is already there.
   `data-nav-input` records the last input, and after a touch `globals.css` ignores the bar's
   sticky `:hover`/`:focus-within` (keyboard `:focus-visible` still shows it). The rows'
   `.chart-pane-controls` follow the same attributes after a touch, so a tapped row's sticky

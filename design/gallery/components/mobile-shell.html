@@ -369,11 +369,11 @@
       </div>
       <p class="spec-note">
         TradingView keeps this bar hidden on phones altogether. Here a touch anywhere on the pane stack
-        reveals it with the desktop's fade, and it fades out <strong>3000ms after the last finger
+        (except on another control, such as the price-scale menu button) reveals it with the desktop's fade, and it fades out <strong>3000ms after the last finger
         lifts</strong>; a touch on the bar restarts that timer. The touch that reveals the bar never presses
         a button, because iOS Safari hit-tests the click after <code>touchend</code> at the tap point, which
-        would land on the button that just appeared. Only a touch that goes down on the visible bar can
-        press it, whatever showed the bar, and keyboard clicks (<code>event.detail === 0</code>) are never blocked.
+        would land on the button that just appeared. Only that tap's own click is dropped (within 600ms); a
+        touch that goes down on the visible bar presses it, whatever showed the bar, and keyboard clicks (<code>event.detail === 0</code>) are never blocked.
       </p>
       <p class="spec-note">
         Sticky states do not hold it open after a touch: iOS keeps <code>:hover</code> on the last tapped

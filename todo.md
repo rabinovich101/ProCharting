@@ -5649,9 +5649,13 @@ double tap to reset the chart.
   on the bar. (3) One lost `touchend` disabled the gesture for good: a touch with no other finger
   down starts a fresh contact. Removing the `(hover: none)` `display: none` on the band also gives
   an iPad driven by a trackpad the mouse band.
+- **Second review (advisor).** iOS Safari drops the click of a tap that makes content appear, so a
+  tap on another control in the pane (the price-scale gear, a legend action) no longer reveals the
+  bar; test: the gear opens its menu and the bar stays hidden. The revealing tap's click guard now
+  covers only 600ms after that touch, so a later assistive-technology click is not swallowed.
 - **Verification.** `scanner.spec.ts`, `scanner-extended-hours.spec.ts`, `scanner-peg.spec.ts`:
   121 passed; the new frozen-column assertions failed on the old code (header 397 vs 330/194,
-  covered headers). `mobile-chart-shell.spec.ts`: 43 passed (37 before, 6 new); without the click
+  covered headers). `mobile-chart-shell.spec.ts`: 44 passed (37 before, 7 new); without the click
   guard the revealing tap zoomed, and with mouse-event proximity the bar hid right after a tap.
   `test:two-finger-double-tap` 14, `tsc` clean, `test:design-token-parity` clean. Desktop:
   `signed-out-auth -g "TradingView-style controls"` passes. `indicator-pane-sizes :1107` and
