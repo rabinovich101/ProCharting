@@ -5380,8 +5380,8 @@ select source, state, reason, failures, last_success_at, last_failure_at, last_e
 select source, count(*), max(attempts) from public.financials_source_failures group by 1;
 select date_trunc('day', started_at), count(*), sum(quote_sessions), sum(yahoo_requests)
   from public.financials_runs where started_at > '2026-10-14' group by 1 order by 1;
-select issue_key, status, opened_at, resolved_at from public.data_quality_issues
- where issue_key like 'scanner:financials%' order by opened_at desc limit 10;
+select issue_key, status, first_seen_at, last_seen_at, resolved_at from public.data_quality_issues
+ where issue_key like 'scanner:financials%' order by last_seen_at desc limit 10;
 ```
 
 What would be a finding: TSM or NRDBY with `scan_next` in the past and `quote_newest` 2026-Q2
@@ -5393,5 +5393,4 @@ status `absent` across many documents (a renamed field).
 
 - Checked by logs only; every database question is open until the key is loaded. Nothing in
   24 h of scanner, data-quality and app logs points at the financials worker.
-- `data_quality_issues` column names in the last query are from memory of the audit's issue
-  table; adjust if psql rejects them.
+- The `data_quality_issues` columns are from migration 037.
