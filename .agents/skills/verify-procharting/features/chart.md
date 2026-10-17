@@ -5,6 +5,9 @@ must continue to describe the selected market as saved layouts and data arrive.
 
 ## Sub-features
 
+- `chart-touch-navigation`: on a touch screen the zoom/scroll/reset bar is hidden until a finger
+  touches the pane, fades 3s after the last lift, and a two-finger double tap resets the view.
+  See [Touch navigation bar](#touch-navigation-bar).
 - `chart-daily-quote-change`: selected-symbol details keep the daily snapshot's
   change across chart timeframes. See [daily stock percentage](watchlists.md#daily-stock-percentage)
   for `stock-daily-change.spec.ts` and the separate provider-route coverage.
@@ -307,6 +310,28 @@ A failed page drops the whole history and the legend shows only the title and in
   - Indicators need a signed-in chart (`signInAsTestUser`).
   - The default layout already shows `SMA 20 close` on the price pane; its line crosses the
     candles where the distance crosses zero.
+
+## Touch navigation bar
+
+`tests/e2e/mobile-chart-shell.spec.ts` (393x852, `hasTouch`, trusted CDP touches through
+`dispatchTrustedTouch`) and `npm run test:two-finger-double-tap` (the gesture rules).
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/mobile-chart-shell.spec.ts -g "navigation bar|reveals the bar|keyboard focus|two-finger double tap|tapped button"`.
+- **Hidden at rest:** the toolbar `Chart navigation for pane 1` has opacity 0 and
+  `pointer-events: none`. A tap on the plot gives opacity 1 and `data-nav-input="touch"` on
+  `.chart-pane-stack`; it is back to opacity 0 about 3s after the lift.
+- **The revealing tap is inert:** a tap on the hidden `Zoom in` position reveals the bar and leaves
+  the canvas `data-view-start`/`data-view-end` unchanged; a second tap zooms. A tapped button
+  keeps focus (and, on iOS, `:hover`); the bar must still hide. A tap on `Price scale settings`
+  opens its menu and leaves the bar hidden.
+- **Reset gesture:** pan, then two fingers 80px apart tapped twice within 300ms restore the view
+  read right after load. One two-finger tap, two taps more than 300ms apart, or fingers that slid
+  30px do not. The same on an MACD canvas (`seedIndicatorStack`).
+- **Desktop unchanged:** `signed-out-auth.spec.ts -g "TradingView-style controls"` (mouse band).
+  A touch laptop (1280px, `(hover: hover)`, CDP touch) follows the touch rules.
+- **WebKit:** Playwright's WebKit taps with one finger only (`page.touchscreen.tap`), so it can
+  check the reveal, the fade and the inert first tap, not the two-finger gesture. CI runs only
+  Chromium. Real iOS Safari is not covered by any harness.
 
 ## Market breadth
 

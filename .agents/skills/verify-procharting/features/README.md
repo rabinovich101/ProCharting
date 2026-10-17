@@ -19,6 +19,7 @@ not a claim that every ProCharting feature is covered.
 | Feature | User entry points | Existing harness |
 | --- | --- | --- |
 | [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts`, `market-breadth.spec.ts` |
+| [Chart touch navigation bar and reset gesture](chart.md#touch-navigation-bar) | A finger on the chart (phone or tablet), the bottom zoom/scroll/reset bar, two-finger double tap | `mobile-chart-shell.spec.ts`, `test:two-finger-double-tap` |
 | [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control, symbol details widget, "Watchlist ⌄" menu (Recently used) | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, `watchlist-recents.spec.ts`, `stock-symbols.spec.ts`, account-sync suites |
 | [Details performance tiles](watchlists.md#details-performance-tiles) | Chart right panel details, `/?symbol=STOCK:...`, Price / Total switch | `symbol-performance.spec.ts`, `test:widgetbar-performance-format`, `test:asset-details` |
 | [Chart VWAP indicator](chart.md#vwap) | Indicators picker → VWAP, legend `Settings for VWAP`, `/?symbol=STOCK:...` for event anchors | `chart-vwap-settings.spec.ts`, `test:vwap`, `test:stock-events`, `test:snr` |
@@ -27,6 +28,7 @@ not a claim that every ProCharting feature is covered.
 | [Chart S/R Vol and SNR](chart.md#sr-vol-and-snr) | Indicators picker → S/R Vol or SNR, `/?symbol=STOCK:IBM` (history from 1970) | `services/market-data` `npm test`, `test:health`, `test:snr`, `test:stock-route` |
 | [Financials view](financials.md) | Chart right panel details → Metrics → Financials (stocks: Overview, Statements, Statistics, Dividends, Earnings, Segments) or Profile (funds), Back to chart | `financials.spec.ts`, `financials-statistics.spec.ts`, `financials-overview.spec.ts`, `financials-earnings.spec.ts`, `financials-dividends.spec.ts`, `financials-segments.spec.ts`, `test:financials-view`, `test:financials-route`, `test:asset-details`; the scanner's quote, symbol description and Yahoo sources in `services/scanner` `npm test` |
 | [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets, Strategies control | `scanner.spec.ts`, `scanner-proscript-signals.spec.ts` |
+| [Scanner phone table](scanner.md#phone-table) | `/scanner` at phone width, the results table scrolled sideways | `scanner.spec.ts -g "usable on mobile|frozen Symbol column"` |
 | [Scanner Extended hours](scanner.md#extended-hours) | `/scanner` → Add filter → Extended hours · Stocks, or the Extended hours tab | `scanner-extended-hours.spec.ts`, `test:scanner`, `test:scanner-export`, `services/scanner/tests/rows.test.mts` |
 | [Scanner Sector checklist](scanner.md#sector-checklist) | `/scanner` → Add filter → Sector, or a Sector chip | `scanner-sector.spec.ts`, `test:scanner`, `services/scanner/tests/scan.test.mts` |
 | [Scanner VWAP filter](scanner.md#vwap) | `/scanner` → Add filter → Volume-Weighted Average Price (VWAP) | `scanner.spec.ts -g "VWAP"`, `test:scanner-vwap`, `test:scanner-vwap-mcp`, `services/scanner/tests/vwap-snapshot.test.mts` |

@@ -683,6 +683,12 @@ export function ChartStage<TPane extends ChartStagePane>({
                 onPriceRowDoubleClick={(event) =>
                   handlePaneRowDoubleClick(paneIndex, PRICE_PANE_STACK_ID, event)
                 }
+                // The touch form of the Reset chart view button below, with its disabled guard.
+                onTwoFingerDoubleTap={() => {
+                  if (pane.candles.length === 0) return;
+                  setActivePaneIndex(paneIndex);
+                  resetView(paneIndex);
+                }}
                 paneControls={
                   <PaneControls
                     canMoveUp={orderedRowIds.indexOf(PRICE_PANE_STACK_ID) > 0}

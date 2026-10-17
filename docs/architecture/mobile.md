@@ -115,6 +115,10 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
   actions must also be in Menu. More chart actions (≤1200px) is `(min-width: 768px)` only.
 - `.chart-layout-cell` suppresses selection, tap highlight and the iOS callout, restored for inputs,
   textareas and editable drawing text; a phone gesture suppresses the context menu and hover tail.
+- The zoom/scroll/reset bar is hidden until a finger touches the pane and fades 3 s after the last
+  lift; a two-finger double tap resets the view
+  ([chart-controls.md](chart-controls.md#pane-stack-controls)). TradingView's phone web never
+  shows the bar; this one keeps the desktop fade because the buttons are still useful.
 
 ## Finger drawing
 
@@ -146,7 +150,8 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
   the phone's only screen and gesture arbitration can hide the finger cursor while coordinates
   change. Checks: frame (pinned menu, 44px rail, hidden widget bar, auth buttons), pan (also
   preference-off), pinch (zoom-limit reversal, pinch-to-pan handoff), crosshair, selection
-  suppression, nine drawing menus at six viewports, finger drawing.
+  suppression, nine drawing menus at six viewports, finger drawing, the navigation bar's touch
+  reveal and fade (also on a hover-capable touch screen) and the two-finger double-tap reset.
 - `app/mobile`: `pnpm test` runs `tests/*.test.mts`; Playwright specs (`chart`, `watchlist`,
   `watchlist-sync`, `account-menu`) run on `expo start --web`. The ci.yml `Mobile app` job
   (typecheck, lint, tests, e2e) also typechecks the shared `app/procharts` modules. A spec that
