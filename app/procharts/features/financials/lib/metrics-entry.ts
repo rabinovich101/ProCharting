@@ -13,7 +13,8 @@ const FINANCIALS_TYPES: ReadonlySet<string> = new Set(['stock', 'dr', 'fund']);
  * The venue decides first and synchronously: only stocks call /api/asset-details, so waiting for an
  * `instrument` on any other venue would leave the button undecided forever. A stock whose
  * instrument is absent (details loading, the provider failing, an untyped or missing directory row)
- * gets Financials, and the financials route settles it. Funds follow the scanner's own rule
+ * gets Financials, and the answer settles it: the view and its header follow the answer's
+ * `viewKind`, so an ETF opened this way becomes a Profile. Funds follow the scanner's own rule
  * (`isFundListing`), so the menu and the stored documents never disagree on what a fund is.
  */
 export const getMetricsEntry = (

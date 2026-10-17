@@ -109,3 +109,26 @@ export const describeFundHoldingsTotal = (holdings: TradingViewFundHoldings): st
   const total = holdings.total ?? holdings.rows.length;
   return `${total.toLocaleString('en-US')} total holding${total === 1 ? '' : 's'}`;
 };
+
+const LONG_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** "As of October 7, 2026": the holdings' report date, read from the string; `null` without one. */
+export const describeFundHoldingsAsOf = (holdings: TradingViewFundHoldings): string | null => {
+  if (holdings.asOf === null) return null;
+  const [year, month, day] = holdings.asOf.split('-').map(Number);
+  const monthName = LONG_MONTHS[month - 1];
+  return monthName && Number.isInteger(day) ? `As of ${monthName} ${day}, ${year}` : null;
+};

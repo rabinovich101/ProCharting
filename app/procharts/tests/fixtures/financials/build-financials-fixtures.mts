@@ -33,6 +33,13 @@
  * `yahooDividends` is `null` and its section `unavailable`, except in aapl-yahoo-dividends, whose
  * Yahoo document is yahoo-dividends-aapl.json's body through `normalizeYahooDividends`.
  *
+ * Funds (Phase 6), in `buildFundReadyBody`'s shape (every company document `null`):
+ * - spy, bnd: ETFs (BND's holdings cut at 1,000 of its 17,397); vxx: an exchange-traded note.
+ * - `fundScan` is the ticker's row in tradingview-fund-scan.json (2026-10-17) through
+ *   `normalizeTradingViewFundScan`; `fund` its answer in tradingview-fund-frames.json (2026-10-17,
+ *   descriptions already stand-ins) through `normalizeTradingViewFund`, with the socket's About
+ *   (`aboutSource: 'quote'`, as the worker writes it when the symbol description has no text).
+ *
  * `prices/<symbol>.json` (wire shape `FinancialsPrices`) holds Yahoo's public chart-API daily
  * closes (split-adjusted, not dividend-adjusted: the lake's basis), fetched 2026-10-10, at every
  * period end of the symbol's fiscal calendar, each the last session on or before that end. The
@@ -50,6 +57,8 @@ import type {
   YahooDividendsDocument,
 } from '../../../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeCompanyFacts } from '../../../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
+import { normalizeTradingViewFund } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
+import { normalizeTradingViewFundScan } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-fund-scan.ts';
 import { normalizeTradingViewHistory } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-history.ts';
 import { normalizeTradingViewQuote } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
 import { normalizeYahooDividends } from '../../../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
@@ -58,6 +67,7 @@ import {
   withSymbolDescription,
 } from '../../../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 import { FINANCIALS_HISTORY_COLUMNS } from '../../../../../packages/scanner-core/src/financials/tradingview-fields.ts';
+import { FUND_SCAN_COLUMNS } from '../../../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
 import type { TradingViewQuoteField } from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
 import {
@@ -156,8 +166,13 @@ const readQuoteAnswers = (file: string): Map<string, CapturedQuoteAnswer> => {
   return answers;
 };
 
+const FUND_QUOTE_CAPTURE = 'tradingview-fund-frames.json';
+
 const quoteAnswersByCapture = new Map(
-  [PHASE_4_QUOTE_CAPTURE, REVISION_2_QUOTE_CAPTURE].map((file) => [file, readQuoteAnswers(file)]),
+  [PHASE_4_QUOTE_CAPTURE, REVISION_2_QUOTE_CAPTURE, FUND_QUOTE_CAPTURE].map((file) => [
+    file,
+    readQuoteAnswers(file),
+  ]),
 );
 
 const readCapturedValues = (file: string, ticker: string): QuoteValues => {
@@ -427,6 +442,67 @@ attempt('aapl-yahoo-dividends', () => {
     yahooDividends: buildYahooDividendsDocument('aapl', 'AAPL'),
   });
 });
+
+const fundScanRows = readSourceJson<{ rows: Record<string, Record<string, unknown>> }>(
+  'tradingview-fund-scan.json',
+).rows;
+
+interface FundFixture {
+  /** `spy` → `spy-ready.json`. */
+  file: string;
+  symbol: string;
+  ticker: string;
+}
+
+const FUNDS: readonly FundFixture[] = [
+  { file: 'spy', symbol: 'SPY', ticker: 'AMEX:SPY' },
+  { file: 'bnd', symbol: 'BND', ticker: 'NASDAQ:BND' },
+  { file: 'vxx', symbol: 'VXX', ticker: 'CBOE:VXX' },
+];
+
+const buildFundResponse = (fund: FundFixture): FinancialsReady => {
+  const row = fundScanRows[fund.ticker];
+  if (!row) throw new Error(`${fund.ticker} is not in tradingview-fund-scan.json`);
+  const { document } = normalizeTradingViewFund(
+    fund.ticker,
+    readCapturedValues(FUND_QUOTE_CAPTURE, fund.ticker),
+  );
+  if (!document) throw new Error(`${fund.ticker}'s fund answer normalized to null`);
+  return {
+    status: 'ready',
+    symbol: fund.symbol,
+    ticker: fund.ticker,
+    viewKind: 'fund',
+    cik: null,
+    multiClassIssuer: false,
+    statementSource: null,
+    sections: {
+      statements: 'unavailable',
+      tradingview: 'ready',
+      prices: 'unavailable',
+      quote: 'unavailable',
+      yahooDividends: 'unavailable',
+      fund: 'ready',
+      fundSeries: 'unavailable',
+    },
+    refreshing: false,
+    statements: null,
+    tradingview: null,
+    prices: null,
+    quote: null,
+    yahooDividends: null,
+    fundScan: normalizeTradingViewFundScan(
+      fund.ticker,
+      FUND_SCAN_COLUMNS.map((column) => row[column] ?? null),
+    ),
+    fund: document,
+    fundSeries: null,
+  };
+};
+
+for (const fund of FUNDS) {
+  attempt(fund.file, () => writeResponse(fund.file, buildFundResponse(fund)));
+}
 
 console.log(`wrote ${written.join(', ')}`);
 if (failures.length > 0) {

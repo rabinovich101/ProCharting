@@ -4,13 +4,22 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { cn } from '@/lib/utils';
 
+interface CompanyAboutProps {
+  text: string;
+  /**
+   * `fund`: the fund Profile's description (financials-profile.html): 18/28 with its line breaks
+   * kept and no "About" label.
+   */
+  variant?: 'company' | 'fund';
+}
+
 /**
  * About (financials-overview.html): the text collapsed to three lines by height (max-height 72, no
  * ellipsis) with "Show more" at the end of line 3 over the fade; expanded, the whole text and a
  * static "Show less" 8px under it. The control is left out when the text fits. The parent remounts
  * it per symbol, so a new company opens collapsed.
  */
-export function CompanyAbout({ text }: { text: string }) {
+export function CompanyAbout({ text, variant = 'company' }: CompanyAboutProps) {
   const textId = useId();
   const textRef = useRef<HTMLParagraphElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -41,8 +50,8 @@ export function CompanyAbout({ text }: { text: string }) {
   const handleMoreClick = () => setIsExpanded((expanded) => !expanded);
 
   return (
-    <div className={cn('fin-about', isExpanded && 'is-expanded')}>
-      <div className="fin-fact-label">About</div>
+    <div className={cn('fin-about', variant === 'fund' && 'is-fund', isExpanded && 'is-expanded')}>
+      {variant === 'company' ? <div className="fin-fact-label">About</div> : null}
       <p id={textId} ref={textRef} className="fin-about-text" tabIndex={-1}>
         {text}
       </p>

@@ -63,20 +63,30 @@ export interface FinancialsPollContext {
   readyAnswers: number;
 }
 
+/**
+ * A fund answer without its scan document: from a scanner older than Phase 6, which never stores
+ * one. The Profile has nothing to show yet, as if the section were pending.
+ */
+export const isFundScanMissing = (response: FinancialsReady): boolean =>
+  response.viewKind === 'fund' && (response.fundScan ?? null) === null;
+
 /** Any section still waiting on a live answer (drives the "Still preparing" line). */
 export const hasPendingSection = (response: FinancialsReady): boolean =>
   response.sections.statements === 'pending' ||
   response.sections.tradingview === 'pending' ||
   response.sections.prices === 'pending' ||
   response.sections.quote === 'pending' ||
-  response.sections.yahooDividends === 'pending';
+  response.sections.yahooDividends === 'pending' ||
+  response.sections.fund === 'pending' ||
+  response.sections.fundSeries === 'pending' ||
+  isFundScanMissing(response);
 
 /**
  * Whether a ready answer asks again. The Statements wait polls as long as it lasts, as in Phase 2.
- * Every other reason (TradingView, prices, the quote or Yahoo pending, a refresh under way) polls
- * after at most `READY_POLL_LIMIT` ready answers, one count shared by all of them: a TradingView
- * request that fails as a whole hands the claim back without counting an attempt, so its section
- * can stay pending indefinitely.
+ * Every other reason (TradingView, prices, the quote, Yahoo or a fund source pending, a fund answer
+ * without its scan document, a refresh under way) polls after at most `READY_POLL_LIMIT` ready
+ * answers, one count shared by all of them: a TradingView request that fails as a whole hands the
+ * claim back without counting an attempt, so its section can stay pending indefinitely.
  */
 export const shouldPollReadyAnswer = (
   response: FinancialsReady,
@@ -89,6 +99,9 @@ export const shouldPollReadyAnswer = (
         response.sections.prices === 'pending' ||
         response.sections.quote === 'pending' ||
         response.sections.yahooDividends === 'pending' ||
+        response.sections.fund === 'pending' ||
+        response.sections.fundSeries === 'pending' ||
+        isFundScanMissing(response) ||
         response.refreshing)));
 
 /**

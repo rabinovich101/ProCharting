@@ -35,7 +35,11 @@ export type FinancialsIconName =
   | 'profile'
   | 'no-dividends'
   | 'before-open'
-  | 'after-close';
+  | 'after-close'
+  | 'copy'
+  | 'check'
+  | 'sort-down'
+  | 'sort-up';
 
 const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: ReactNode }> = {
   back: {
@@ -388,6 +392,58 @@ const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: Reac
         strokeLinejoin="round"
         strokeWidth="1.4"
         d="M14.5 11.4A6 6 0 0 1 6.6 3.5a6 6 0 1 0 7.9 7.9Z"
+      />
+    ),
+  },
+  copy: {
+    viewBox: '0 0 18 18',
+    body: (
+      <>
+        <rect x="2.5" y="5.5" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" />
+        <path
+          fill="none"
+          stroke="currentColor"
+          d="M5.5 5.5V4A1.5 1.5 0 0 1 7 2.5h7A1.5 1.5 0 0 1 15.5 4v7a1.5 1.5 0 0 1-1.5 1.5h-1.5"
+        />
+      </>
+    ),
+  },
+  check: {
+    viewBox: '0 0 18 18',
+    body: (
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.4"
+        d="m4.5 9.5 3 3 6-7"
+      />
+    ),
+  },
+  'sort-down': {
+    viewBox: '0 0 18 18',
+    body: (
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.3"
+        d="M9 4v10M5 10l4 4 4-4"
+      />
+    ),
+  },
+  'sort-up': {
+    viewBox: '0 0 18 18',
+    body: (
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.3"
+        d="M9 14V4M5 8l4-4 4 4"
       />
     ),
   },

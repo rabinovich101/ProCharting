@@ -49,10 +49,17 @@ const STALE_MS = 7 * 24 * 60 * 60 * 1_000;
 /** Bodies run to ~200 KB, so the in-process copy stays small and Redis holds the rest. */
 const MEMORY_CACHE_MAX_ENTRIES = 64;
 /**
- * Holds the document schema version: a cached body is served without the contract check a fresh
- * scanner answer gets, so a body in an older shape must not be found after a version change.
+ * The answer's shape beyond the documents' schema: 2 since a fund's answer carries its scan
+ * document (`fundScan`, Phase 6). A fund body cached before then reads as settled with nothing to
+ * show.
  */
-const CACHE_KEY_PREFIX = `financials:v${FINANCIALS_SCHEMA_VERSION}:`;
+const RESPONSE_CONTRACT_REVISION = 2;
+/**
+ * Holds the document schema version and the contract revision: a cached body is served without
+ * the contract check a fresh scanner answer gets, so a body in an older shape must not be found
+ * after either changes.
+ */
+const CACHE_KEY_PREFIX = `financials:v${FINANCIALS_SCHEMA_VERSION}:r${RESPONSE_CONTRACT_REVISION}:`;
 const ACCOUNT_REQUEST_LIMIT = 120;
 const ACCOUNT_REQUEST_WINDOW_MS = 60 * 1_000;
 const PENDING_SYMBOL_LIMIT = 30;
@@ -146,7 +153,8 @@ const isMember = (allowed: ReadonlySet<string>, value: unknown): boolean =>
   typeof value === 'string' && allowed.has(value);
 
 /**
- * `prices` (Phase 3) and the Phase 4 sections are absent from an older scanner and from 202 bodies.
+ * `prices` (Phase 3), the Phase 4 sections and the fund sections (Phase 6, a fund's ready answers
+ * only) are absent from an older scanner and from 202 bodies.
  */
 const isOptionalSectionState = (value: unknown): boolean =>
   value === undefined || isMember(SECTION_STATES, value);
@@ -157,12 +165,30 @@ const isSections = (value: unknown): value is FinancialsSections =>
   isMember(SECTION_STATES, value.tradingview) &&
   isOptionalSectionState(value.prices) &&
   isOptionalSectionState(value.quote) &&
-  isOptionalSectionState(value.yahooDividends);
+  isOptionalSectionState(value.yahooDividends) &&
+  isOptionalSectionState(value.fund) &&
+  isOptionalSectionState(value.fundSeries);
 
 /** Only the envelope: the scanner built the series, and the UI reads them defensively. */
 const isDocumentOrNull = (value: unknown, source: string): boolean =>
   value === null ||
   (isRecord(value) && value.source === source && value.schemaVersion === FINANCIALS_SCHEMA_VERSION);
+
+/**
+ * A fund's scan document, whenever its section is `ready`: the Profile's Key stats and Returns
+ * read it. Absent from a scanner older than Phase 6, whose fund answers never mark it ready.
+ */
+const hasFundScan = (value: Record<string, unknown>): boolean => {
+  const sections = value.sections as FinancialsSections;
+  if (value.viewKind !== 'fund' || sections.tradingview !== 'ready') {
+    return value.fundScan === undefined || value.fundScan === null;
+  }
+  return (
+    isDocumentOrNull(value.fundScan, 'tradingview') &&
+    isRecord(value.fundScan) &&
+    value.fundScan.kind === 'fund-scan'
+  );
+};
 
 const isReadyResponse = (value: unknown): value is FinancialsReady =>
   isRecord(value) &&
@@ -179,7 +205,8 @@ const isReadyResponse = (value: unknown): value is FinancialsReady =>
   isDocumentOrNull(value.tradingview, 'tradingview') &&
   // The Statements tab reads the document `statementSource` names, so it must be there.
   (value.statementSource !== 'sec' || value.statements !== null) &&
-  (value.statementSource !== 'tradingview' || value.tradingview !== null);
+  (value.statementSource !== 'tradingview' || value.tradingview !== null) &&
+  hasFundScan(value);
 
 const isPendingResponse = (value: unknown): value is FinancialsPending =>
   isRecord(value) &&
@@ -221,7 +248,11 @@ const isSettledResponse = (response: FinancialsResponse): boolean =>
     response.sections.tradingview !== 'pending' &&
     response.sections.prices !== 'pending' &&
     response.sections.quote !== 'pending' &&
-    response.sections.yahooDividends !== 'pending');
+    response.sections.yahooDividends !== 'pending' &&
+    response.sections.fund !== 'pending' &&
+    response.sections.fundSeries !== 'pending' &&
+    // A fund answer from a scanner older than Phase 6 has no scan document to show.
+    (response.viewKind !== 'fund' || (response.fundScan ?? null) !== null));
 
 // ---------------------------------------------------------------------------------------------
 // Scanner client

@@ -19,6 +19,11 @@ import {
   TabUnavailable,
   UnavailableFact,
 } from '@/features/financials/components/financials-states';
+import { FundHoldingsTab } from '@/features/financials/components/fund/fund-holdings-tab';
+import {
+  FundProfileOverview,
+  FundProfileSkeleton,
+} from '@/features/financials/components/fund/fund-profile-overview';
 import {
   FinancialsTabs,
   getFinancialsPanelElementId,
@@ -33,6 +38,8 @@ import { StatementsTab } from '@/features/financials/components/statements-tab';
 import { StatisticsSkeleton } from '@/features/financials/components/statistics-skeleton';
 import { StatisticsTab } from '@/features/financials/components/statistics-tab';
 import { useFinancialsDocument } from '@/features/financials/hooks/use-financials-document';
+import { isFundScanMissing } from '@/features/financials/lib/financials-poll';
+import { readFundDocumentState } from '@/features/financials/lib/fund/fund-document';
 import {
   DEFAULT_FINANCIALS_TAB,
   DEFAULT_PROFILE_TAB,
@@ -50,7 +57,7 @@ import {
  * (`FinancialsHeader`); this is the tab bar and the scroller under it.
  */
 function FinancialsViewComponent({
-  kind,
+  kind: entryKind,
   chartSymbol,
   isKindPending,
   displaySymbol,
@@ -59,17 +66,26 @@ function FinancialsViewComponent({
   onBack,
   onOpenSymbolSearch,
   onRequestSignIn,
+  onAnswerKindChange,
 }: FinancialsViewProps) {
   const idBase = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const isContentTabFocusPendingRef = useRef(false);
   const [selectedTab, setSelectedTab] = useState<FinancialsTabId | null>(null);
-  // A fund's Profile loads nothing before Phase 6, and nothing loads before the kind is known;
-  // hooks cannot be conditional, so both ask null.
+  // Nothing loads before the kind is known; hooks cannot be conditional, so it asks null.
   const { state, retry } = useFinancialsDocument({
-    chartSymbol: kind === 'financials' && !isKindPending ? chartSymbol : null,
+    chartSymbol: isKindPending ? null : chartSymbol,
     getAccessToken,
   });
+  // The answer's view kind decides: a listing the Metrics entry read as a company (its asset
+  // details failed) whose answer is a fund becomes a Profile, and the other way round.
+  const answerKind: MetricsEntry | null =
+    state.status === 'ready' ? (state.response.viewKind === 'fund' ? 'profile' : 'financials') : null;
+  const kind = answerKind ?? entryKind;
+
+  useEffect(() => {
+    onAnswerKindChange(chartSymbol, answerKind);
+  }, [chartSymbol, answerKind, onAnswerKindChange]);
 
   const tabs = kind === 'profile' ? PROFILE_TABS : FINANCIALS_TABS;
   // The tab survives a retarget. A kind flip (a stock to an ETF) whose tabs lack it falls back to
@@ -217,10 +233,22 @@ function FinancialsBody({
   onRequestSignIn,
   onTabSelect,
 }: FinancialsBodyProps) {
-  if (kind === 'profile') return <TabUnavailable label={activeLabel} />;
   // A settled answer for the symbol, whatever the tab.
   if (state.status === 'unavailable') return <UnavailableFact />;
   if (!isActiveBuilt) return <TabUnavailable label={activeLabel} />;
+  if (kind === 'profile') {
+    return (
+      <FundProfileBody
+        activeTab={activeTab}
+        state={state}
+        displaySymbol={displaySymbol}
+        onRetry={onRetry}
+        onBack={onBack}
+        onRequestSignIn={onRequestSignIn}
+        onTabSelect={onTabSelect}
+      />
+    );
+  }
 
   switch (state.status) {
     case 'loading':
@@ -347,4 +375,74 @@ function PreparingTab({ displaySymbol, stillPreparing, onRetry, skeleton }: Prep
       {skeleton}
     </>
   );
+}
+
+interface FundProfileBodyProps {
+  activeTab: FinancialsTabId;
+  state: Exclude<FinancialsDocumentState, { status: 'unavailable' }>;
+  displaySymbol: string;
+  onRetry: () => void;
+  onBack: () => void;
+  onRequestSignIn: () => void;
+  onTabSelect: (tab: FinancialsTabId) => void;
+}
+
+/**
+ * The fund Profile's body (financials-profile.html): the shell's loading, preparing, signed-out and
+ * failed states, then Overview or Holdings. A ready answer without its scan document (from a
+ * scanner older than Phase 6) is still being prepared.
+ */
+function FundProfileBody({
+  activeTab,
+  state,
+  displaySymbol,
+  onRetry,
+  onBack,
+  onRequestSignIn,
+  onTabSelect,
+}: FundProfileBodyProps) {
+  switch (state.status) {
+    case 'loading':
+      return <FundProfileSkeleton />;
+    case 'preparing':
+      return (
+        <PreparingTab
+          displaySymbol={displaySymbol}
+          stillPreparing={state.stillPreparing}
+          onRetry={onRetry}
+          skeleton={<FundProfileSkeleton />}
+        />
+      );
+    case 'ready':
+      if (isFundScanMissing(state.response)) {
+        return (
+          <PreparingTab
+            displaySymbol={displaySymbol}
+            stillPreparing={state.stillPreparing}
+            onRetry={onRetry}
+            skeleton={<FundProfileSkeleton />}
+          />
+        );
+      }
+      return activeTab === 'holdings' ? (
+        <FundHoldingsTab
+          fund={readFundDocumentState(state.response, state.isPolling)}
+          displaySymbol={displaySymbol}
+        />
+      ) : (
+        <FundProfileOverview
+          response={state.response}
+          isPolling={state.isPolling}
+          onTabSelect={onTabSelect}
+        />
+      );
+    case 'signed-out':
+      return <SignedOutCard onSignIn={onRequestSignIn} onBack={onBack} />;
+    case 'failed':
+      return <FailedCard displaySymbol={displaySymbol} onRetry={onRetry} onBack={onBack} />;
+    default: {
+      const unhandled: never = state;
+      return unhandled;
+    }
+  }
 }

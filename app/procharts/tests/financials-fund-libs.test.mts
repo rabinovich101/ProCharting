@@ -22,12 +22,19 @@ import {
 } from '../features/financials/lib/fund/fund-exposure.ts';
 import {
   buildFundHoldingRows,
+  describeFundHoldingsAsOf,
   describeFundHoldingsCut,
   describeFundHoldingsTotal,
   nextFundHoldingsSort,
   sortFundHoldingRows,
 } from '../features/financials/lib/fund/fund-holdings.ts';
 import { buildFundInfoRows } from '../features/financials/lib/fund/fund-info.ts';
+import { buildFundKeyStats, buildFundReturnsRows } from '../features/financials/lib/fund/fund-key-stats.ts';
+import {
+  buildFundDividendColumns,
+  buildFundPayoutRows,
+  FUND_PAYOUTS_SHOWN,
+} from '../features/financials/lib/fund/fund-payouts.ts';
 import { buildFundRegionRows } from '../features/financials/lib/fund/fund-regions.ts';
 import {
   buildFundTimeTicks,
@@ -49,6 +56,7 @@ import type { TradingViewFundDocument } from '../../../packages/scanner-core/src
 import { normalizeTradingViewFund } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
 import { normalizeTradingViewFundScan } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund-scan.ts';
 import { decodeQuoteFrames } from '../../../services/scanner/src/tradingview-quote-frames.ts';
+import { loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
 
 // The scanner's live fund capture of 2026-10-17 (stand-in descriptions), merged as the client does.
 const capture = JSON.parse(
@@ -378,4 +386,61 @@ test('ranges count back calendar months from the last point; ALL and longer rang
   assert.equal(selectRangePoints(points, '1Y').length, 72);
   assert.equal(selectRangePoints(points, 'ALL').length, 72);
   assert.deepEqual(selectRangePoints([], '1M'), []);
+});
+
+test('Key stats and Returns print the scan document as TradingView does', () => {
+  const spy = loadReadyFixture('spy').fundScan!;
+  assert.deepEqual(
+    buildFundKeyStats(spy).map(({ label, text, unit }) => [label, text, unit]),
+    [
+      ['Assets under management (AUM)', compact('818.71 B'), 'USD'],
+      ['Fund flows (1Y)', compact('34.77 B'), 'USD'],
+      ['Dividend yield (indicated)', '0.99%', null],
+      ['Discount/Premium to NAV', '−0.02%', null],
+      ['Shares outstanding', compact('1.06 B'), null],
+      ['Expense ratio', '0.09%', null],
+    ],
+  );
+  const vxx = loadReadyFixture('vxx').fundScan!;
+  assert.deepEqual(buildFundKeyStats(vxx)[2], {
+    id: 'dividendYieldIndicated',
+    label: 'Dividend yield (indicated)',
+    text: '—',
+    unit: null,
+  });
+  const [price, nav] = buildFundReturnsRows(vxx);
+  assert.equal(price.label, 'Price performance');
+  assert.deepEqual(price.cells[0], { text: '+1.60%', tone: 'up' });
+  assert.deepEqual(price.cells[5], { text: '−94.92%', tone: 'down' });
+  assert.equal(nav.label, 'NAV total return');
+  // A missing period prints a dash, and a zero change is untoned.
+  const sparse = { ...vxx, returns: { ...vxx.returns, price: { ...vxx.returns.price, '5Y': null, '1M': 0.001 } } };
+  assert.deepEqual(buildFundReturnsRows(sparse)[0].cells[5], { text: '—', tone: null });
+  assert.deepEqual(buildFundReturnsRows(sparse)[0].cells[0], { text: '0.00%', tone: null });
+});
+
+test('Dividends: the newest seven distributions on the chart, every one in the history', () => {
+  const payouts = loadReadyFixture('spy').fund!.payouts.rows;
+  assert.ok(payouts.length > FUND_PAYOUTS_SHOWN, 'SPY has paid for years');
+  const columns = buildFundDividendColumns(payouts);
+  assert.equal(columns.length, FUND_PAYOUTS_SHOWN);
+  const newest = payouts.at(-1)!;
+  assert.equal(columns.at(-1)!.amount, newest.amount);
+  assert.match(columns.at(-1)!.label, /^[A-Z][a-z]{2} '\d{2}$/);
+  assert.match(columns.at(-1)!.amountText, /^\d\.\d{3}$/);
+  const rows = buildFundPayoutRows(payouts);
+  assert.equal(rows.length, payouts.length);
+  assert.equal(rows[0].amountText, columns.at(-1)!.amountText, 'newest first');
+  assert.deepEqual(
+    buildFundDividendColumns([
+      { exDate: '2025-03-21', recordDate: null, paymentDate: null, amount: 1.696, frequency: null },
+    ]),
+    [{ id: '2025-03-21:0', label: "Mar '25", exDateText: 'Mar 21, 2025', amount: 1.696, amountText: '1.696' }],
+  );
+});
+
+test('the holdings date reads "As of <Month> <day>, <year>"', () => {
+  const holdings = loadReadyFixture('bnd').fund!.holdings;
+  assert.equal(describeFundHoldingsAsOf({ ...holdings, asOf: '2026-06-30' }), 'As of June 30, 2026');
+  assert.equal(describeFundHoldingsAsOf({ ...holdings, asOf: null }), null);
 });

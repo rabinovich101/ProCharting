@@ -10185,6 +10185,12 @@ button.watchlist-advanced-row:hover {
   --fin-link: var(--accent);
   --fin-scroll-thumb: var(--surface-3);
 
+  /* The canvas pair and badge ink of design/tokens.css (identical in both themes), for the fund
+     Profile's AUM and Fund Flows charts, which draw in SVG and so read them as CSS. */
+  --chart-bull: #089981;
+  --chart-bear: #f23645;
+  --chart-badge-ink: #ffffff;
+
   --viz-series-1: #448aff;
   --viz-series-2: #4dd0e1;
   --viz-series-3: #f57f17;
@@ -16639,3 +16645,840 @@ button.fin-fact-label:focus-visible {
   margin-top: 10px;
 }
 /* @financials-segment-revenue-end */
+
+/* ---------- Financials: fund Profile (Phase 6) ---------- */
+/* Ported from the .pc-fin-* recipes of financials-profile.html (design/DESIGN.md § Fund Profile).
+   Key stats, Fund info, Classification: label 16/24 400, value 18/24 600, unit 12/16 600; 4 per
+   row at a 32px column gap and a 74px row pitch. */
+.fin-stats {
+  display: grid;
+  gap: 24px 32px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.fin-stat {
+  min-width: 0;
+}
+
+.fin-stat-label {
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  line-height: var(--type-body-strong-leading);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fin-stat-value {
+  font-size: var(--type-title-sm-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-strong-weight);
+  line-height: 24px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Loading: the label bar (16) and the value bar (18) centred in their lines, so a stat keeps its
+   loaded 50px height and the 74px row pitch. */
+.fin-stat.is-loading > .skeleton {
+  display: block;
+  margin-top: 4px;
+}
+
+.fin-stat.is-loading > .skeleton + .skeleton {
+  margin: 9px 0 3px;
+}
+
+/* A value with a trailing control (copy, tag, external glyph) lays out as a row. */
+.fin-stat-value.is-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  overflow: visible;
+}
+
+.fin-stat-unit {
+  font-size: var(--type-control-light-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: 16px;
+  margin-left: 1px;
+}
+
+/* Home page: the host and the external glyph 4px after it. */
+.fin-stat-value > .fin-ext-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Issuer: the 18px logo letter 4px before the name. */
+.fin-stat-value.is-issuer {
+  gap: 0;
+}
+
+.fin-stat-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* "+2 more" opens the other identifiers under the value, each with its copy button. */
+.fin-stat-value.is-identifiers {
+  position: relative;
+}
+
+.fin-id-popover {
+  background: var(--fin-bg);
+  border: 1px solid var(--fin-rule-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  display: grid;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  gap: 8px;
+  left: 0;
+  line-height: var(--type-body-strong-leading);
+  padding: 12px 16px;
+  position: absolute;
+  top: calc(100% + 8px);
+  z-index: 2;
+}
+
+.fin-id-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* A code with a tooltip (CFI): dotted underline in the muted tone. */
+.fin-dotted {
+  text-decoration: underline dotted var(--fin-ink-muted);
+  text-underline-offset: 3px;
+}
+
+/* Copy-to-clipboard glyph button; green once copied. */
+.fin-copy {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink-soft);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  height: 22px;
+  justify-content: center;
+  margin: -2px;
+  padding: 0;
+  width: 22px;
+}
+
+.fin-copy svg {
+  display: block;
+  height: 18px;
+  width: 18px;
+}
+
+.fin-copy:hover {
+  background: var(--fin-fill);
+  color: var(--fin-ink);
+}
+
+.fin-copy:focus-visible,
+.fin-tag:focus-visible,
+.fin-sort:focus-visible,
+.fin-link-line:focus-visible,
+.fin-range-btn:focus-visible,
+.fin-more-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
+
+.fin-copy.is-done {
+  color: var(--fin-up);
+}
+
+/* "+2 more": opens the remaining identifiers. */
+.fin-tag {
+  align-items: center;
+  background: var(--fin-fill);
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: inherit;
+  font-size: var(--type-control-light-size);
+  font-weight: var(--type-caption-weight);
+  height: 16px;
+  line-height: 14px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.fin-tag:hover {
+  background: var(--fin-fill-hover);
+}
+
+/* The fund description: 18/28 collapsed to three lines (84) with its line breaks kept, 24 under the
+   Fund info grid; Show more 18px 600 in a 32px hit box. */
+.fin-stats + .fin-about.is-fund {
+  margin-top: 24px;
+}
+
+.fin-about.is-fund {
+  padding-bottom: 3px;
+}
+
+.fin-about.is-fund > .fin-about-text {
+  font-size: var(--type-title-sm-size);
+  line-height: 28px;
+  max-height: 84px;
+  white-space: pre-line;
+}
+
+.fin-about.is-fund.is-expanded > .fin-about-text {
+  max-height: none;
+}
+
+.fin-about.is-fund > .fin-more {
+  bottom: 1px;
+  font-size: var(--type-title-sm-size);
+  line-height: 28px;
+  padding: 2px 12px;
+}
+
+.fin-about.is-fund > .skeleton {
+  margin: 6px 0;
+}
+
+.fin-about.is-fund.is-expanded > .fin-more {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 0;
+}
+
+/* "As of <date>" under a section title. */
+.fin-asof {
+  font-size: var(--type-title-sm-size);
+  font-weight: var(--type-body-lg-weight);
+  line-height: 28px;
+  margin: 4px 0 0;
+}
+
+/* The date's skeleton while the fund document loads: 18 tall in the 28px line, 4 under the title. */
+.fin-asof-skeleton {
+  display: block;
+  margin-top: 9px;
+}
+
+/* Card rows of a fund section keep their tops aligned (the list beside the sunburst). */
+.fin-cards.is-top-aligned {
+  align-items: start;
+}
+
+/* Sub-block title inside a section (Breakdown by region, Top 10 holdings). */
+.fin-subhead {
+  display: flex;
+  margin: 32px 0 12px;
+}
+
+.fin-subhead.is-top10 {
+  margin-bottom: 16px;
+}
+
+/* Data table (Returns, holdings): rows are grids, each table sets its tracks with --cols. A table
+   that runs to the scroller edge (.is-bleed) hangs 20px past the content box. */
+.fin-dtable {
+  --cell-pad: 12px;
+  --edge-pad: 20px;
+  --head-h: 50px;
+  --row-h: 40px;
+  font-size: var(--type-caption-size);
+  line-height: 18px;
+  min-width: 0;
+}
+
+.fin-dtable.is-bleed {
+  margin: 0 -20px;
+}
+
+.fin-dtable.is-compact {
+  --cell-pad: 8px;
+  --edge-pad: 8px;
+  --head-h: 36px;
+  --row-h: 49px;
+}
+
+.fin-dtable.is-returns {
+  --cell-pad: 20px;
+  --cols: minmax(0, 286fr) repeat(6, minmax(0, 207fr));
+  --head-h: 42px;
+  --row-h: 41px;
+}
+
+.fin-dtable.is-holdings {
+  --cols: minmax(0, 460fr) minmax(0, 353fr) minmax(0, 353fr) minmax(0, 360fr);
+  --row-h: 41px;
+}
+
+.fin-dtable.is-top10 {
+  --cols: minmax(0, 1fr) auto;
+}
+
+.fin-drow {
+  align-items: center;
+  border-bottom: 1px solid var(--fin-rule);
+  display: grid;
+  grid-template-columns: var(--cols, minmax(0, 1fr));
+  min-height: var(--row-h);
+}
+
+.fin-drow > * {
+  min-width: 0;
+  padding: 0 var(--cell-pad);
+}
+
+.fin-drow > :first-child {
+  padding-left: var(--edge-pad);
+}
+
+.fin-drow > :last-child {
+  padding-right: var(--edge-pad);
+}
+
+.fin-dtable > .fin-drow:last-child {
+  border-bottom-color: transparent;
+}
+
+.fin-dhead {
+  color: var(--fin-ink-muted);
+  min-height: var(--head-h);
+}
+
+.fin-dhead > * {
+  align-items: center;
+  display: flex;
+}
+
+.fin-dhead > .num {
+  justify-content: flex-end;
+}
+
+.fin-dtable.is-boxed > .fin-dhead {
+  border-top: 1px solid var(--fin-rule);
+}
+
+.fin-dtable.is-strong > .fin-dhead {
+  border-color: var(--fin-rule-strong);
+}
+
+.fin-drow .num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Header labels are not figures. */
+.fin-dhead .num {
+  font-variant-numeric: normal;
+}
+
+.fin-drow .up {
+  color: var(--fin-up);
+}
+
+.fin-drow .down {
+  color: var(--fin-down);
+}
+
+.fin-dtable.is-hoverable > .fin-drow:not(.fin-dhead):hover {
+  background: var(--fin-row-hover);
+}
+
+/* The Top 10's right table closes with a rule over the weight bar. */
+.fin-dtable.is-closed {
+  border-bottom: 1px solid var(--fin-rule);
+}
+
+.fin-dunit {
+  font-size: var(--type-micro-cap-size);
+  letter-spacing: 0.4px;
+  margin-left: 4px;
+  text-transform: uppercase;
+}
+
+/* Sortable header: muted at rest, ink on hover, ink 500 with an arrow once sorted. */
+.fin-sort {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: 4px;
+  /* 2px hit padding keeps the focus ring off the glyphs */
+  margin: -2px;
+  padding: 2px;
+}
+
+.fin-sort svg {
+  flex: none;
+  height: 18px;
+  width: 18px;
+}
+
+.fin-sort:hover {
+  color: var(--fin-ink);
+}
+
+.fin-sort.is-active {
+  color: var(--fin-ink);
+  font-weight: var(--type-button-cap-light-weight);
+}
+
+/* Holding identity: logo · ticker · name (Holdings tab) or logo · name · ticker (Top 10). */
+.fin-symbol {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fin-symbol > .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fin-symbol > .fin-ticker + .name {
+  margin-left: 4px;
+}
+
+.fin-symbol > .fin-logo {
+  margin-right: 0;
+}
+
+.fin-ticker {
+  background: var(--fin-fill);
+  border-radius: var(--radius-sm);
+  color: var(--fin-ink);
+  flex: none;
+  font-size: var(--type-control-light-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: 16px;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
+/* Logo circle sizes beyond the 20px header logo. */
+.fin-logo.is-sm {
+  font-size: 9px;
+  height: 18px;
+  margin-right: 4px;
+  width: 18px;
+}
+
+.fin-logo.is-md {
+  font-size: var(--type-micro-cap-size);
+  height: 24px;
+  width: 24px;
+}
+
+/* Breakdown lists (exposure, region): 40px rows, groups 24 apart. */
+.fin-list {
+  display: grid;
+  min-width: 0;
+}
+
+.fin-list + .fin-list {
+  margin-top: 24px;
+}
+
+.fin-list-row {
+  align-items: center;
+  border-bottom: 1px solid var(--fin-rule);
+  display: grid;
+  font-size: var(--type-caption-size);
+  gap: 0 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  height: 40px;
+  line-height: 18px;
+  padding-left: 16px;
+}
+
+.fin-list-row:last-child {
+  border-bottom-color: transparent;
+}
+
+.fin-list-row.is-loading {
+  padding-left: 0;
+}
+
+.fin-list-row.has-dot {
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  padding-left: 0;
+}
+
+.fin-list-row.has-dot > .fin-dot {
+  margin: 0;
+}
+
+.fin-list-row.is-group {
+  font-weight: var(--type-body-strong-weight);
+}
+
+.fin-list-row > .value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* The sunburst column: the 320 × 344 box centred in its card column. */
+.fin-sunburst-col {
+  display: flex;
+  justify-content: center;
+}
+
+/* Sunburst: inner ring = group in a tint of its colour, outer ring = members in the full colour;
+   gaps between arcs show the page tone. */
+.fin-donut-seg.is-tint {
+  stroke: color-mix(in srgb, var(--s, var(--fin-ink-muted)) 32%, var(--fin-bg));
+}
+
+.fin-donut-seg.is-hover {
+  stroke: color-mix(in srgb, var(--s, var(--fin-ink-muted)) 80%, var(--fin-ink));
+}
+
+.fin-chart text.is-label {
+  font-size: var(--type-caption-size);
+  letter-spacing: 0;
+}
+
+.fin-chart text.is-arc {
+  font-size: var(--type-body-dense-size);
+  letter-spacing: 1px;
+}
+
+.fin-donut-center.is-strong {
+  font-weight: var(--type-body-strong-weight);
+}
+
+/* Category names and the centre title are labels: .fin-chart text sets tnum for axis figures. */
+.fin-chart text.is-label,
+.fin-chart text.is-arc,
+.fin-donut-center.is-strong {
+  font-variant-numeric: normal;
+}
+
+/* Top 10 holdings: two compact tables, 6 + 4 rows, 8px cell gutters hung outside. */
+.fin-top10 {
+  display: grid;
+  gap: 0 64px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 -8px;
+}
+
+.fin-top10-meter {
+  padding: 16px 8px 0;
+}
+
+/* Weight bar: the track in the fill tone, the share in its series colour. */
+.fin-progress {
+  background: var(--fin-fill);
+  border-radius: var(--radius-md);
+  height: 16px;
+  overflow: hidden;
+}
+
+.fin-progress > i {
+  background: var(--s, var(--fin-ink-muted));
+  display: block;
+  height: 100%;
+  width: var(--v, 0%);
+}
+
+.fin-progress-caption {
+  align-items: center;
+  display: flex;
+  font-size: var(--type-caption-size);
+  gap: 8px;
+  justify-content: space-between;
+  line-height: 18px;
+  margin-top: 10px;
+}
+
+.fin-progress-caption > span:first-child {
+  align-items: center;
+  display: inline-flex;
+}
+
+/* The share is written in the bar's colour, as on TradingView. */
+.fin-progress-caption .value {
+  color: var(--s, inherit);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Trailing link line: "See all holdings ›". */
+.fin-link-line {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  color: var(--fin-link);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: var(--type-body-strong-leading);
+  padding: 0;
+  text-decoration: none;
+}
+
+.fin-link-line svg {
+  height: 18px;
+  margin-left: 2px;
+  width: 18px;
+}
+
+.fin-link-line:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fin-see-all {
+  margin-top: 24px;
+}
+
+/* Range buttons (1M · 3M · 6M · YTD · 1Y), 30 under the chart. */
+.fin-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 30px;
+}
+
+.fin-range-btn {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--fin-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  height: 40px;
+  line-height: 24px;
+  padding: 0 16px;
+}
+
+.fin-range-btn:hover,
+.fin-range-btn[aria-pressed='true'] {
+  background: var(--fin-fill);
+}
+
+.fin-range-btn[aria-pressed='true']:hover {
+  background: var(--fin-fill-hover);
+}
+
+.fin-range-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.fin-range-btn:disabled:hover {
+  background: transparent;
+}
+
+/* Full-width Show more under the payout history, 20 under its last row. */
+.fin-more-btn {
+  background: var(--fin-bg);
+  border: 1px solid var(--fin-rule-strong);
+  border-radius: var(--radius-md);
+  color: var(--fin-ink);
+  cursor: pointer;
+  display: block;
+  font: inherit;
+  font-size: var(--type-body-md-size);
+  font-weight: var(--type-body-md-weight);
+  height: 40px;
+  line-height: 24px;
+  margin-top: 20px;
+  width: 100%;
+}
+
+.fin-more-btn:hover {
+  background: var(--fin-fill);
+}
+
+/* The fund Dividends section: the chart's legend, then the payout history 32 under it, the table
+   hung 20px past the content box. */
+.fin-fund-dividends .fin-history-block {
+  margin: 32px -20px 0;
+}
+
+.fin-fund-dividends .fin-history-title {
+  font-size: var(--type-body-strong-size);
+  padding: 0 0 8px 20px;
+}
+
+/* The fund dividend tooltip's first row: "Ex-date Dec 19, 2025" across both columns. */
+.fin-tooltip > .label.is-heading {
+  grid-column: 1 / -1;
+}
+
+/* A holdings table cut at 1,000 rows ends with its note: 14/20 muted, 16 under the last row. */
+.fin-holdings-note {
+  color: var(--fin-ink-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: 20px;
+  margin: 16px 0 0;
+}
+
+/* The Holdings tab opens 24 under the tab bar. */
+.fin-scroll > .fin-section.is-holdings {
+  margin-top: 24px;
+}
+
+/* AUM and Fund Flows (TradingView's lightweight-charts grammar, measured 2026-10-17): a 2px line
+   over a fill fading from 30% to nothing down the 240px plot, in --chart-bull when the range closes
+   at or above where it opened, else --chart-bear; flows in the same pair by sign. Axis and time
+   labels are 12px. Hover: a 1px solid crosshair at the point's slot centre, the AUM point as a
+   4.5px dot ringed 1.5px in the page tone, and the two-line tooltip 12px beside the pointer. */
+.fin-series {
+  border-radius: var(--radius-xs);
+  outline: 0;
+  position: relative;
+}
+
+.fin-series:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.fin-series-chart {
+  display: block;
+}
+
+.fin-series-chart text {
+  font-size: var(--type-control-light-size);
+  letter-spacing: 0;
+}
+
+/* A period boundary tick ("Oct", a year) is bold. */
+.fin-chart text.is-period {
+  font-weight: var(--type-heading-sm-weight);
+}
+
+.fin-area {
+  stroke: none;
+}
+
+.fin-area-stop {
+  stop-color: var(--s, var(--fin-ink-muted));
+}
+
+.fin-series-line {
+  fill: none;
+  stroke: var(--s, var(--fin-ink-muted));
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.fin-series-crosshair {
+  shape-rendering: crispEdges;
+  stroke: var(--fin-crosshair);
+  stroke-width: 1;
+}
+
+.fin-series-dot {
+  fill: var(--s, var(--fin-ink-muted));
+  stroke: var(--fin-bg);
+  stroke-width: 1.5;
+}
+
+/* The last value on the axis: series fill, chart badge ink, 16px tall, square like every
+   price-axis badge. */
+.fin-value-badge {
+  background: var(--s, var(--fin-ink-muted));
+  border-radius: 0;
+  color: var(--chart-badge-ink);
+  font-size: var(--type-label-dense-size);
+  font-variant-numeric: tabular-nums;
+  height: 16px;
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 16px;
+  padding: 0 6px;
+  pointer-events: none;
+  position: absolute;
+  white-space: nowrap;
+}
+
+.fin-series-tip {
+  background: var(--fin-tooltip-bg);
+  border-radius: var(--radius-sm);
+  color: var(--fin-tooltip-ink);
+  display: inline-grid;
+  justify-items: center;
+  padding: 7px 12px;
+  pointer-events: none;
+  position: absolute;
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.fin-series-tip > .value {
+  font-size: var(--type-control-light-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-strong-weight);
+  line-height: 18px;
+}
+
+.fin-series-tip > .date {
+  color: color-mix(in srgb, var(--fin-tooltip-ink) 62%, var(--fin-tooltip-bg));
+  font-size: var(--type-label-dense-size);
+  line-height: 16px;
+}
+
+/* A chart loads as one 240px block over the time row's 28. */
+.fin-series-skeleton {
+  display: block;
+  margin-bottom: 28px;
+}
+
+/* The page while the first answer loads: skeleton titles 16 over their stats. */
+.fin-section-title-skeleton {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.fin-section.is-returns {
+  padding-bottom: 5px;
+}
+
+/* ≤950: one card column (.fin-cards), two stats per row, Top 10 tables stacked; ≤450: one stat
+   per row. */
+@container fin-view (max-width: 950px) {
+  .fin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fin-top10 {
+    gap: 32px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container fin-view (max-width: 450px) {
+  .fin-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* @financials-fund-profile-end */
