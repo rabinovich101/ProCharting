@@ -120,6 +120,33 @@ single-letter dot suffix once in Yahoo's spelling after a symbol-level `Not Foun
 - **Expected to remain:** warrants and rights (Yahoo returns one invalid snapshot row and no
   history, and Alpaca has no 1w), delisted symbols, and queue backlog.
 
+## Nightly daily sweep and scanner freshness
+
+The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks
+nobody charts, and `/scanner` computes every column from that bar. From about 00:00Z until
+Yahoo restates the day, Yahoo has no valid row for the session that just closed, so the sweep
+takes it from SIP (`USE_ALPACA=1`, `fetchStockCandlesForPersistence`).
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/backfill.test.mts services/market-data/tests/audit-tail-freshness.test.mts`.
+  It covers the 2026-10-16 00:40Z state (Yahoo's Friday row null, SIP has it: Friday persisted
+  as `alpaca_sip`), SIP lacking a session Yahoo has (Yahoo's row kept), the tail cursor resumed
+  and an unavailable marker honoured with credentials loaded, a live-edge window not ending the
+  catch-up, and the audit failing at one session behind.
+- **Live provider:** local runs with the production Alpaca pair are not allowed; the tests above
+  use mocked providers with that night's values.
+- **Production, after a scheduled run:**
+  1. The run's `Audit bellwether freshness` step passes with every bellwether `current` (it now
+     fails at one session behind). The log shows `provider depth: Alpaca`.
+  2. The next morning, `/api/scanner?venue=stocks&limit=100&sort=quoteVolume` paged over the
+     top 1,000 shows the last session's `asOf` for unprobed liquid names (QQQ, MSFT, IWM, TLT,
+     HYG). Do not call `/api/stocks` for them first: that refreshes the series itself.
+  3. Expected, not yet observed: data-quality `candle_audit` lines for `1d:tail` stop reporting
+     `revised` rows for the last session, because the sweep already stored the SIP bar.
+  4. Stocks-leg pace from the per-symbol timestamps is about 85 a minute. Multi-second stalls
+     are Alpaca 429 retry waits: raise `SLEEP_MS`.
+- **Expected to remain:** symbols outside Alpaca's pattern or listing (warrants, rights, OTC and
+  foreign keys) keep Yahoo's timing; indices are not in the sweep.
+
 ## WAL storage recovery
 
 VM 102 keeps WAL on an 8 GiB NVMe logical volume while table/index data remains on

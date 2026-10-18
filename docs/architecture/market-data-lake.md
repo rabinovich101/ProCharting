@@ -192,9 +192,13 @@ rows have no read-side filter; they depend on this chain and on `repair-daily`.
   `currentTradingPeriod.regular.start`, failing closed on bad metadata. A New York listing with a
   09:30 period whose row is from an earlier session (thin names) gets 09:30 on the row's own date;
   any other earlier-session row is dropped.
-- Yahoo keys a single-session window at the quote clock until its evening restatement (~01:20Z)
-  and a multi-session window at the open. The nightly sweep's window is single-session on
-  Mondays, after holidays, and when `tail_cursor - 1d` skips a session.
+- Yahoo keys a single-session window at the quote clock until its evening restatement
+  (00:30Z-02:00Z) and a multi-session window at the open. Yahoo widens `period1` to whole days, so
+  the nightly sweep's window holds the previous session too.
+- From about 00:00Z (measured under EDT; Yahoo's `post` period also ends then) until the
+  restatement, the session that just closed has no valid row for most symbols, and
+  `parseYahooCandles` drops it. The sweep takes that session from SIP (see Backfill and scheduled
+  maintenance).
 - No New York weekend bars (`isWeekendKeyForNewYorkListing`; futures reopen Sunday 18:00; New York
   only, Tadawul trades Sundays) and no next-session evening rows
   (`isNextSessionTimeForNewYorkPeriod`: a midnight New York period with the quote clock at or past
@@ -341,15 +345,32 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
   production pins an immutable GHCR `sha-` tag), avoiding daily VM build-cache growth, and refuses
   to run without one, since the compose default `procharting-market-data:local` can be stale.
 - `.github/workflows/market-data-daily-tail.yml` ("Maintain Daily Market Data") is the only
-  scheduled candle sweep: `1d` at 21:30 UTC weekdays (after 16:15 New York settlement),
-  `TAIL_ONLY=1`, `MAX_WINDOWS=1`, `BUILD_IMAGE=0`, `USE_ALPACA=0`, a 2 GiB disk floor, over
-  `stocks`, `forex`, `commodities`, `bonds` (not `indices`). It shares the `procharts-vm-deploy`
-  concurrency group and runs up to 360 minutes, so a deploy can queue behind it for six hours.
-  Status 10 does not fail the job (warrants, units and rights Yahoo cannot serve keep stocks at
-  10). It then runs `services/market-data/scripts/audit-tail-freshness.sh`, which fails when
-  bellwethers fall two sessions behind or the newest bar is older than five days, because the
-  sweep can log success while large caps miss the last bar. Otherwise freshness is request-driven
-  plus the data-quality auditor's cadence.
+  scheduled candle sweep: `1d`, cron 21:30 UTC weekdays (GitHub starts it 23:15Z-02:40Z),
+  `TAIL_ONLY=1`, `MAX_WINDOWS=1`, `BUILD_IMAGE=0`, `USE_ALPACA=1`, `SLEEP_MS=400`, a 2 GiB disk
+  floor, over `stocks`, `forex`, `commodities`, `bonds` (not `indices`). It shares the
+  `procharts-vm-deploy` concurrency group and runs up to 360 minutes (the stocks leg takes about
+  2.5 h), so a deploy can queue behind it. Status 10 does not fail the job (warrants, units and
+  rights Yahoo cannot serve keep stocks at 10).
+  - **Why SIP.** It is the only source of unviewed stocks' daily bars, and so of the scanner's.
+    From about 00:00Z until Yahoo restates the day (00:30Z-02:00Z, varying by night) Yahoo has
+    no valid row for the session that just closed, and `recoverFormingDailyCandle` stops at the
+    close. A Yahoo-only sweep therefore left most of the universe one session behind every night,
+    and a Friday miss lasted the weekend. `backfill.ts` fetches through
+    `fetchStockCandlesForPersistence`: at the live edge it takes the settled SIP bar (from close
+    plus 15 minutes) beside Yahoo's rows and keeps Yahoo's row where SIP has none. Tail-cursor
+    comparisons use the provider that fetch reports (Yahoo at the live edge), not the credentialed
+    mode.
+  - **Alpaca budget.** About one Data API bars request per stock, paced by `SLEEP_MS` to roughly
+    85 a minute so the live lake and data-quality keep room under the Basic plan's 200 historical
+    calls a minute. Each stock also makes one Trading API calendar request, expected (not
+    confirmed) to count against a separate limit.
+  - **Audit.** It then runs `services/market-data/scripts/audit-tail-freshness.sh` with
+    `AUDIT_MAX_SESSIONS_BEHIND=1`: after the close every bellwether must hold the settled session.
+    It also fails when the newest bar is older than five days. The script's default of 2 is for a
+    run while a session is open, when an unviewed symbol lacks the forming bar.
+  - Otherwise freshness is request-driven plus the data-quality auditor's cadence. The session
+    census cannot see a session fewer than half the venue holds, so it does not catch a sweep that
+    missed the day for most symbols.
 
 ## Data-quality service (`services/data-quality`)
 

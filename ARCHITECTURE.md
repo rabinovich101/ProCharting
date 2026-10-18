@@ -72,7 +72,9 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 4. **Scanner.** `/api/scanner` runs one executor (`lib/scannerServer.ts`). Stock and index rows
    come from `services/scanner`; crypto rows come straight from Binance and Bybit. In the engine,
    triggers on `market_candles` queue snapshot refreshes, and leader-only workers refresh
-   fundamentals and the symbol directory. No stock scan waits on a third party.
+   fundamentals and the symbol directory. No stock scan waits on a third party. A stock nobody
+   charts gets its settled daily bar only from the lake's nightly SIP sweep
+   ([market-data-lake.md](docs/architecture/market-data-lake.md#backfill-and-scheduled-maintenance)).
    [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md),
    [scanner-fields.md](docs/architecture/scanner-fields.md),
    [Community strategy signal parity, readiness, and scan-time freshness](docs/architecture/indicators.md#community-indicator-signals-and-strategies-in-the-scanner)
