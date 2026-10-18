@@ -159,8 +159,10 @@ needs production access or a live session to confirm.
 - [ ] Check the nightly stock sweep added no quote-clock 1d key for AEAQW, AFJKR, BHAVR or MFICL
   since #550/#552 and `duplicate_daily_session` issues stayed closed. Source: Daily twins:
   production repair run (2026-09-29), old log L15790. (unconfirmed: production check)
-- [ ] Find why the nightly sweep logged rows written while large caps (F, KO, PFE, ...) missed the
-  last 1d bar: compare `market_ingestion_state` with `max(market_candles.time)` on the VM. Source:
+- [x] Find why the nightly sweep logged rows written while large caps (F, KO, PFE, ...) missed the
+  last 1d bar (found 2026-10-18: Yahoo has no valid row for the just-closed session from about
+  00:00Z until its restatement; see "Scanner shows the previous session's close"). Was: compare
+  `market_ingestion_state` with `max(market_candles.time)` on the VM. Source:
   Candle import/save/serve performance review (2026-09-16), old log L9953; Fix the nightly candle
   sweep (2026-09-16), old log L9995. (unconfirmed: production check)
 - [ ] Confirm market-data-daily-tail.yml passes after #441 (status 10 reported as partial, no
@@ -5964,3 +5966,70 @@ select source, symbol, attempts, next_attempt_at, last_error
   a bond fund would cover a series whose flows are mostly small.
 - The fixtures' About texts are stand-ins; only live data proves the symbol description path for
   funds (compare SPY's About with TradingView's in-chart About after deploy).
+
+# Scanner shows the previous session's close (2026-10-18)
+
+The user reported that `/scanner` prices show the day before and that every filter built on them
+is off with it. On Sunday 2026-10-18, 549 of the top 1,000 stocks by traded value showed
+Thursday 10-15's close instead of Friday 10-16's (QQQ 728, MSFT 539.44, META 736.72, IWM, TLT,
+HYG).
+
+- [x] Reproduce from production. Page `/api/scanner` over the top 1,000 and tally `asOf`.
+  The scanner mirrors the lake exactly: one `/api/stocks` call moves a symbol to Friday within
+  seconds (INTC 95.37 → 89.85, META, MRVL, GOOG).
+- [x] Find the root cause, which is in the lake's nightly sweep, not the scanner.
+  - `Maintain Daily Market Data` runs Yahoo-only. GitHub starts it 23:15Z-02:40Z.
+  - From about 00:00Z until Yahoo restates the day (00:30Z-02:00Z), Yahoo has no valid row for
+    the session that just closed. Per minute in the last three runs, the share of symbols writing
+    it fell from 64-108 of ~136 at 23:59 to 7-19 at 00:00.
+  - `recoverFormingDailyCandle` stops at the close. The single-provider fetch uses SIP only for a
+    fully settled window.
+  - So the sweep logged "done" while most of the universe stayed a session behind. Its audit
+    passed at one session behind (it printed "every bellwether symbol is current" under ten
+    stale ones).
+  - The census cannot see a session fewer than half the venue holds, and data-quality heals about
+    1,100 series an hour behind a 138k-job backlog. A Friday miss lasted the weekend.
+  - The one run that started after the restatement (02:38Z, 10-12) left every bellwether
+    current. Replaying the sweep's Yahoo fetch after the restatement returns Friday for every
+    stale symbol.
+- [x] `backfill.ts` fetches through `fetchStockCandlesForPersistence`, which the live lake and
+  data-quality already use. At the live edge it takes the settled SIP bar beside Yahoo's rows and
+  keeps Yahoo's row where SIP has none.
+- [x] Compare the tail cursor and the unavailable marker with the provider a live-edge fetch
+  reports (Yahoo), and the window loop's stop rule with each window's own provider. With
+  credentials the old comparison against `alpaca` lost cursor resume, skipped the marker, and
+  ended an intraday catch-up one window early.
+- [x] Workflow: `USE_ALPACA=1`, and `SLEEP_MS=400` for about 85 Alpaca bars requests a minute
+  (Basic plan: 200/min; live lake and data-quality ~100/min p99 overnight). The audit runs with
+  `AUDIT_MAX_SESSIONS_BEHIND=1`. The audit's pass line now says "no bellwether symbol is N or more
+  sessions behind" when any is behind.
+- [x] Tests: 4 new backfill tests on mocked providers with that night's values, plus 1 audit
+  test. Mutation-checked: each of the four backfill rules reverted fails its own test.
+  Market-data suite 557 tests, 0 failed (8 Postgres-backed skipped); `tsc --noEmit` clean.
+- [x] Docs: `market-data-lake.md` (sweep, Yahoo daily keying), `ARCHITECTURE.md` scanner path,
+  the data-quality feature map.
+
+## Review
+
+- **Root cause.** The scanner was never wrong about what it reads. The lake held the previous
+  session for every stock nobody charted, because the nightly sweep fetched in Yahoo's post-close
+  blackout and had no settled source for the day.
+- **Fix.** The sweep now writes the day from SIP through the lake's one persistence path.
+- **Deploy dependency.** The sweep runs `backfill.js` from the deployed market-data image
+  (`BUILD_IMAGE=0`). The workflow change applies on merge, the `backfill.ts` change only after
+  Deploy VM releases the new image. Merged without that deploy, a run is Yahoo-only for 2.5 h and
+  fails the strict audit.
+- **Not verified live.** Local runs with the production Alpaca pair are refused, so the first
+  real proof is the next scheduled run (Monday 10-19 night):
+  - its audit step must pass at the one-session threshold;
+  - Tuesday morning, unprobed QQQ/MSFT/IWM must show Monday's `asOf` in `/scanner`.
+- **Costs.**
+  - The stocks leg grows from ~1.5 h to ~2.5 h and holds `procharts-vm-deploy` that long.
+  - A start after ~02:24Z (1 of the last 30 runs) would still be running at the VM's 05:00Z
+    reboot until 2026-10-25, when the reboot moves to 06:00Z. The next run repairs a cut run.
+  - The Alpaca plan's limit is inferred from the 15-minute SIP delay the code assumes (Basic);
+    429s degrade a symbol to Yahoo-only, as before.
+- **Unchanged.** Intraday, `/scanner` still shows the previous close for stocks nobody charts.
+  The lake ingests no forming daily bar for the universe; that is a separate feature.
+- **Still open.** The census's half-the-venue blind spot, and the README/`session-coverage.ts`
+  comments that say unsuspected series are never deferred (the code defers them).

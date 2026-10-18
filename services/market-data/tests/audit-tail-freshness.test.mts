@@ -70,6 +70,22 @@ test('one session of spread is tolerated', async () => {
   assert.equal(result.status, 0);
   assert.match(result.stdout, /KO/);
   assert.match(result.stdout, /1 session\(s\) behind/);
+  assert.match(result.stdout, /no bellwether symbol is 2 or more sessions behind/);
+  assert.doesNotMatch(result.stdout, /every bellwether symbol is current/);
+});
+
+// The nightly workflow runs after the close, so it fails on the first missed session: the
+// 2026-10-16 reading, where KO and nine others kept 10-15 while AAPL held 10-16.
+test('one session behind fails at the after-close threshold', async () => {
+  const result = await runAudit(
+    [
+      { symbol: 'AAPL', newest: SESSION.sep16 },
+      { symbol: 'KO', newest: SESSION.sep15 },
+    ],
+    { maxBehind: '1' },
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /1 bellwether symbol\(s\) at or beyond 1 sessions behind: KO/);
 });
 
 // The 2026-09-16 production reading: AAPL had the forming bar, T the previous settled one,
