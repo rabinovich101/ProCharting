@@ -316,3 +316,44 @@ test('abort stops a paginated sweep before changing queue entries', async () => 
   );
   assert.equal(state.queued.size, 0);
 });
+
+// Friday 2026-10-16 09:30 EDT, the Thursday before it, and noon on the Friday.
+const SESSION_FRIDAY = Date.UTC(2026, 9, 16, 13, 30);
+const SESSION_THURSDAY = Date.UTC(2026, 9, 15, 13, 30);
+const FRIDAY_NOON = Date.UTC(2026, 9, 16, 16, 0);
+
+test('a daily stock row built on its session bar is current while the lake lacks the session', async () => {
+  const onBar = {
+    latest_time: SESSION_THURSDAY,
+    as_of: SESSION_FRIDAY,
+    session_bar_time: SESSION_FRIDAY,
+    session_bar_previous_time: SESSION_THURSDAY,
+    // The scanner's own pacing refreshes the prices as the bar moves; they are not compared.
+    snapshot_close: 120,
+  };
+  const { db, state } = fixture([
+    snapshot('AAPL', onBar),
+    // Built from Thursday while a Friday bar folds: behind.
+    snapshot('MSFT', {
+      latest_time: SESSION_THURSDAY,
+      as_of: SESSION_THURSDAY,
+      session_bar_time: SESSION_FRIDAY,
+      session_bar_previous_time: SESSION_THURSDAY,
+    }),
+    // The lake now holds Friday, so the row must describe the lake's candle again.
+    snapshot('NVDA', { ...onBar, latest_time: SESSION_FRIDAY }),
+  ]);
+  const result = await auditScannerReadiness(db, { intervals: ['1d'], now: FRIDAY_NOON });
+  assert.deepEqual(
+    [...state.queued].sort(),
+    ['stocks|MSFT|1d', 'stocks|NVDA|1d'],
+  );
+  // Past the age limit the bar no longer stands in for the session, so the row is behind.
+  const later = fixture([snapshot('TSLA', onBar)]);
+  await auditScannerReadiness(later.db, {
+    intervals: ['1d'],
+    now: SESSION_FRIDAY + 5 * 86_400_000,
+  });
+  assert.deepEqual([...later.state.queued], ['stocks|TSLA|1d']);
+  assert.ok(result.issues.some((issue) => issue.kind === 'scanner_snapshot_stale'));
+});

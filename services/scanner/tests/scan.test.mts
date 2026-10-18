@@ -1121,7 +1121,7 @@ test('coverage reports a complete search when no condition is rebuilt per scan',
 
 const withCustomExtremes = (base: FakeState, incomplete: string[] = []) => ({
   query: async (text: string, params: unknown[] = []) => {
-    if (text.includes('as windows(symbol, period, as_of, opened)')) {
+    if (text.includes('as windows(symbol, period, as_of, opened')) {
       const symbols = params[1] as string[];
       const periods = params[2] as string[];
       return {

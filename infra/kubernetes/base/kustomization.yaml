@@ -50,6 +50,7 @@ configMapGenerator:
     literals:
       - SCANNER_SNAPSHOT_WORKER_ENABLED=0
       - SCANNER_FUNDAMENTALS_WORKER_ENABLED=0
+      - SCANNER_SESSION_BARS_WORKER_ENABLED=0
       - SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED=0
       - SCANNER_SYMBOL_CLASSIFICATION_WORKER_ENABLED=0
       - SCANNER_FINANCIALS_WORKER_ENABLED=0
@@ -62,6 +63,8 @@ configMapGenerator:
       # thread would only be throttled together with the event loop.
       - SCANNER_SNAPSHOT_CPU_WORKERS=1
       - SCANNER_FUNDAMENTALS_WORKER_ENABLED=1
+      # Today's delayed bar for stocks nobody charts; see docs/architecture/scanner-engine.md.
+      - SCANNER_SESSION_BARS_WORKER_ENABLED=1
       - SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED=1
       - SCANNER_SYMBOL_CLASSIFICATION_WORKER_ENABLED=1
       # SEC statements also need SEC_EDGAR_USER_AGENT (a contact email or URL); without it

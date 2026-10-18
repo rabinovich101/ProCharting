@@ -171,6 +171,10 @@ about. An export that quietly dropped a condition would look complete and be wro
 | `SCANNER_FUNDAMENTALS_TIMEOUT_MS` | `15000` | |
 | `SCANNER_FUNDAMENTALS_STALE_MS` | `900000` | age at which a scan warns |
 | `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` | `5000` | below this a refresh does not delete symbols the provider stopped returning |
+| `SCANNER_SESSION_BARS_WORKER_ENABLED` | `1` | `0` stops storing today's delayed bar for stocks nobody charts (`docs/architecture/scanner-engine.md#session-bars`) |
+| `SCANNER_SESSION_BARS_REFRESH_MS` | `60000` | |
+| `SCANNER_SESSION_BARS_TIMEOUT_MS` | `15000` | |
+| `SCANNER_SESSION_BARS_REFRESH_PER_CYCLE` | `100` | daily rows recomputed per cycle for a moved bar, including what the queue holds; `0` queues none |
 | `SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED` | `1` | `0` stops refreshing the searchable symbol directory |
 | `SCANNER_SYMBOL_DIRECTORY_REFRESH_MS` | `21600000` | a listing directory changes by the hour at most |
 | `SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS` | `15000` | |

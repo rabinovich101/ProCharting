@@ -1,9 +1,14 @@
 import { FINANCIALS_HISTORY_COLUMNS } from '../../../packages/scanner-core/src/financials/tradingview-fields.ts';
-import { isScannerIndexId } from '../../../packages/scanner-core/src/index.ts';
+import {
+  isNewYorkSessionOpenKey,
+  isScannerIndexId,
+  type SessionBar,
+} from '../../../packages/scanner-core/src/index.ts';
 
 import {
   readNavTotalReturn,
   type FundamentalsRow,
+  type SessionBarRow,
   type SymbolClassificationRow,
   type SymbolDirectoryRow,
 } from './db.ts';
@@ -416,6 +421,127 @@ export const fetchSymbolDirectory = async (timeoutMs: number): Promise<SymbolDir
       throw new Error(`The symbol directory provider returned HTTP ${response.status}.`);
     }
     return normalizeSymbolDirectoryPayload((await response.json()));
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+/**
+ * Columns for the forming daily bar (`session-bar-worker.ts`). Anonymous scans of US listings are
+ * 15 minutes delayed (`update_mode` is `delayed_streaming_900` on every row). `time` is the
+ * session's 09:30 New York open, the key the lake gives the same day. This is the one place a
+ * TradingView price reaches the scanner, and only for a session the lake does not hold yet.
+ */
+export const SESSION_BAR_COLUMNS = [
+  'name',
+  'type',
+  'time',
+  'open',
+  'high',
+  'low',
+  'close',
+  'volume',
+  // The previous daily bar's key; the stored series must hold that session for the bar to follow it.
+  'time[1]',
+] as const;
+
+type SessionBarColumn = (typeof SESSION_BAR_COLUMNS)[number];
+
+const SESSION_BAR_COLUMN_INDEX = new Map<SessionBarColumn, number>(
+  SESSION_BAR_COLUMNS.map((column, index) => [column, index]),
+);
+
+/**
+ * A bar the lake would accept as a US session's daily candle: keyed at a 09:30 New York open after
+ * a previous bar keyed the same way, with positive prices inside their own range and a non-negative
+ * volume. Anything else is dropped rather than repaired, as the lake's validation boundary drops a
+ * bad provider bar. A first-day listing has no previous bar, and so no session bar.
+ */
+const readSessionBar = (field: (column: SessionBarColumn) => unknown): SessionBar | null => {
+  const time = numberValue(field('time'));
+  const previousTime = numberValue(field('time[1]'));
+  const open = numberValue(field('open'));
+  const high = numberValue(field('high'));
+  const low = numberValue(field('low'));
+  const close = numberValue(field('close'));
+  const volume = numberValue(field('volume'));
+  if (
+    time === undefined ||
+    previousTime === undefined ||
+    open === undefined ||
+    high === undefined ||
+    low === undefined ||
+    close === undefined ||
+    volume === undefined
+  ) {
+    return null;
+  }
+  const key = time * 1000;
+  const previousKey = previousTime * 1000;
+  if (!isNewYorkSessionOpenKey(key) || !isNewYorkSessionOpenKey(previousKey) || previousKey >= key) {
+    return null;
+  }
+  if (!(open > 0 && high > 0 && low > 0 && close > 0) || volume < 0) return null;
+  if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) return null;
+  return { time: key, previousTime: previousKey, open, high, low, close, volume };
+};
+
+export const normalizeSessionBarPayload = (payload: unknown): SessionBarRow[] => {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw new Error('The session bar provider returned an unexpected payload.');
+  }
+
+  const allowedTypes = new Set<string>(DIRECTORY_TYPES);
+  const seen = new Set<string>();
+  const rows: SessionBarRow[] = [];
+  for (const entry of payload.data) {
+    if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
+    const fields = entry.d;
+    const field = (column: SessionBarColumn): unknown =>
+      fields[SESSION_BAR_COLUMN_INDEX.get(column) ?? -1];
+    const symbol = textValue(field('name')).toUpperCase();
+    // The directory's symbol guard and its first-row rule (the request sorts by market cap), so a
+    // bar lands on the listing the directory and the lake key carry.
+    if (!/^[A-Z0-9][A-Z0-9.^-]{0,29}$/.test(symbol) || !allowedTypes.has(textValue(field('type')))) {
+      continue;
+    }
+    if (seen.has(symbol)) continue;
+    seen.add(symbol);
+    const bar = readSessionBar(field);
+    if (bar) rows.push({ symbol, ...bar });
+  }
+
+  if (rows.length === 0) throw new Error('The session bar provider returned no bars.');
+  return rows;
+};
+
+/**
+ * A short or partial answer is still usable: each bar stands alone, and a symbol missing from one
+ * fetch keeps its stored bar until the next fetch or the age limit. Nothing is pruned by absence.
+ */
+export const fetchSessionBars = async (timeoutMs: number): Promise<SessionBarRow[]> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(SCAN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        filter: [{ left: 'type', operation: 'in_range', right: DIRECTORY_TYPES }],
+        options: { lang: 'en' },
+        markets: ['america'],
+        symbols: { query: { types: [] }, tickers: [] },
+        columns: SESSION_BAR_COLUMNS,
+        sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+        // 20,302 listings matched on 2026-10-18, past the fundamentals request's 20,000.
+        range: [0, 30_000],
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`The session bar provider returned HTTP ${response.status}.`);
+    }
+    return normalizeSessionBarPayload(await response.json());
   } finally {
     clearTimeout(timeout);
   }

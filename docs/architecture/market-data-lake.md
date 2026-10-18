@@ -215,6 +215,11 @@ means no bar; Yahoo's filled daily row, and later the settled SIP row, supersede
 allowlist; bounded by `FORMING_CANDLE_RECOVERY_TIMEOUT_MS` (2.5 s). Evidence:
 `docs/verification/opening-bell-candle-audit.md`.
 
+Only charted symbols get a forming row this way. For the rest, the scanner folds its own 15-minute
+delayed TradingView bar into daily reads and never writes it here
+([scanner-engine.md](scanner-engine.md#session-bars)). Writing it here as `external` was rejected:
+a session held by half the venue becomes one the data-quality census expects of every series.
+
 ## Weekly and monthly candles
 
 - **Sources**: Yahoo `1wk`/`1mo`, calendar-canonicalized. Settled periods of a New York stock with

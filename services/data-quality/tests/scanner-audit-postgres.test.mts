@@ -44,6 +44,8 @@ test(
       create table public.scanner_fundamentals_runs (
         started_at timestamptz, status text, rows_fetched integer);
       create table public.symbol_directory (symbol text primary key);
+      create table public.scanner_session_bars (
+        symbol text primary key, time bigint not null, previous_time bigint not null);
       insert into public.scanner_fundamentals values ('AAPL', now());
       insert into public.symbol_directory values ('AAPL');
       insert into public.market_ingestion_state values ('forex', 'EURUSD', '1d');
@@ -95,6 +97,27 @@ test(
         })),
       );
       assert.deepEqual((await auditScannerReadiness(db, { intervals: ['1d'] })).issues, []);
+
+      // The next session's bar (2023-11-15 09:30 New York) folds over the stored 2023-11-14 candle:
+      // the row built from the candle is behind, and a row built from the bar is current.
+      const sessionBar = Date.UTC(2023, 10, 15, 14, 30);
+      const onSession = { intervals: ['1d'], now: sessionBar + 2 * 3_600_000 };
+      await db.query(`insert into public.scanner_session_bars values ('AAPL', $1, $2)`, [
+        sessionBar,
+        Date.UTC(2023, 10, 14, 14, 30),
+      ]);
+      assert.deepEqual(
+        (await auditScannerReadiness(db, onSession)).issues.map((issue) => issue.details.sampleSymbol),
+        ['AAPL'],
+      );
+      await db.query(`update public.scanner_metrics set as_of = $1, close = 120 where symbol = 'AAPL'`, [
+        sessionBar,
+      ]);
+      assert.deepEqual((await auditScannerReadiness(db, onSession)).issues, []);
+      await db.query(`delete from public.scanner_session_bars`);
+      await db.query(
+        `update public.scanner_metrics set as_of = 1700000000000, close = 105 where symbol = 'AAPL'`,
+      );
 
       await db.query(`
         insert into public.scanner_fundamentals values ('DELISTED', now() - interval '30 days');
@@ -359,6 +382,8 @@ test(
       create table public.scanner_fundamentals_runs (
         started_at timestamptz, status text, rows_fetched integer);
         create table public.symbol_directory (symbol text primary key);
+        create table public.scanner_session_bars (
+        symbol text primary key, time bigint not null, previous_time bigint not null);
         insert into public.symbol_directory values ('AAPL');
         insert into public.scanner_fundamentals values ('AAPL', now());
         insert into public.market_candles (venue, symbol, interval, time, ingested_at,
@@ -438,7 +463,8 @@ test(
         public.market_series_revisions, public.market_candles, public.scanner_metrics,
         public.market_ingestion_state, public.market_fetch_windows, public.scanner_refresh_queue,
         public.scanner_trendline_settings, public.scanner_volume_zone_settings,
-        public.scanner_fundamentals, public.scanner_fundamentals_runs, public.symbol_directory cascade`);
+        public.scanner_fundamentals, public.scanner_fundamentals_runs, public.symbol_directory,
+        public.scanner_session_bars cascade`);
       await db.query('drop function if exists public.record_market_series_revision() cascade');
       await db.end();
     }
@@ -479,6 +505,8 @@ test(
       create table public.scanner_fundamentals_runs (
         started_at timestamptz, status text, rows_fetched integer);
       create table public.symbol_directory (symbol text primary key);
+      create table public.scanner_session_bars (
+        symbol text primary key, time bigint not null, previous_time bigint not null);
       insert into public.symbol_directory values ('AAPL');
       insert into public.scanner_fundamentals values ('AAPL', now());
       -- QUIET's candles have not moved in a day; NOISY's moved a moment ago.
