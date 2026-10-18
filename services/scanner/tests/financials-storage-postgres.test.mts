@@ -7,11 +7,14 @@ import pg from 'pg';
 
 import {
   FINANCIALS_SCHEMA_VERSION,
+  TRADINGVIEW_FUND_CONTENT_REVISION,
   type SecStatementsDocument,
   type TradingViewHistoryDocument,
   type TradingViewQuoteDocument,
   type YahooDividendsDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
+import { normalizeTradingViewFund } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
+import { normalizeTradingViewFundScan } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund-scan.ts';
 import type { Db, DbQueryExecutor } from '../src/db.ts';
 import {
   claimFinancialsRefresh,
@@ -45,6 +48,7 @@ import {
 import { answerFinancialsRequest } from '../src/financials-endpoint.ts';
 import {
   clearSourceFailures,
+  probeFinancialsFundSchema,
   probeFinancialsSourceSchema,
   readSourceRefreshStates,
   recordSourceFailures,
@@ -244,6 +248,7 @@ await test(
       }
       const financialsMigration = await readMigration('044_company_financials.sql');
       const quoteSourcesMigration = await readMigration('045_financials_quote_sources.sql');
+      const fundSourcesMigration = await readMigration('046_financials_fund_sources.sql');
 
       const reset = async (): Promise<void> => {
         await db.query(
@@ -310,6 +315,37 @@ await test(
         assert.deepEqual(tables.rows.find((row) => row.name === 'financials_symbols')?.reloptions, [
           'fillfactor=70',
         ]);
+      });
+
+      await t.test('migration 046 applies twice and widens the three source checks', async () => {
+        assert.equal(await probeFinancialsFundSchema(db), false, 'before 046');
+        await db.query(fundSourcesMigration);
+        const readChecks = async () =>
+          (
+            await db.query<{ name: string; definition: string }>(
+              `select conname as name, pg_get_constraintdef(oid) as definition from pg_constraint
+                where conname in ('financials_documents_source', 'financials_source_status_source',
+                                  'financials_source_failures_source')
+                order by conname`,
+            )
+          ).rows;
+        const widened = await readChecks();
+        assert.deepEqual(
+          widened.map((check) => check.name),
+          [
+            'financials_documents_source',
+            'financials_source_failures_source',
+            'financials_source_status_source',
+          ],
+        );
+        for (const check of widened) {
+          assert.ok(check.definition.includes("'tradingview-fund'::text"), check.name);
+          assert.ok(check.definition.includes("'tradingview-fund-series'::text"), check.name);
+        }
+        await db.query(fundSourcesMigration);
+        assert.deepEqual(await readChecks(), widened, 'a replay keeps the checks it widened');
+        assert.equal(await probeFinancialsFundSchema(db), true);
+        assert.equal(await probeFinancialsSourceSchema(db), true, '045 still holds');
       });
 
       await t.test('a view registers a symbol with a priority-0 request', async () => {
@@ -792,9 +828,41 @@ await test(
         });
         const fund = await selectFinancialsDocuments(db, { cik: null, symbol: 'SPY' }, DAY_MS);
         assert.equal(fund.tradingview?.hasAnnualHistory, false);
+        assert.equal(fund.tradingview?.isFundScan, false, 'a company scan document is not a fund\'s');
+
+        // Phase 6: the fund scan document is told apart, and the fund document is read beside it.
+        await writeFinancialsDocument(db, {
+          source: 'tradingview',
+          entityKey: 'SPY',
+          document: normalizeTradingViewFundScan('AMEX:SPY', null),
+          asOf: null,
+        });
+        const fundDocument = normalizeTradingViewFund('AMEX:SPY', {
+          legal_structure: 'open-ended-fund',
+          issuer: 'Example Advisors',
+        }).document;
+        await writeFinancialsDocument(db, {
+          source: 'tradingview-fund',
+          entityKey: 'SPY',
+          document: fundDocument,
+          asOf: null,
+        });
+        const withFund = await selectFinancialsDocuments(db, { cik: null, symbol: 'SPY' }, DAY_MS);
+        assert.equal(withFund.tradingview?.isFundScan, true);
+        assert.equal(withFund.fund?.status, 'ready');
+        assert.equal(withFund.fund?.contentRevision, TRADINGVIEW_FUND_CONTENT_REVISION);
+        assert.deepEqual(JSON.parse(withFund.fund?.documentText ?? ''), fundDocument);
+        assert.equal(withFund.fundSeries, null);
         assert.deepEqual(
           await selectFinancialsDocuments(db, { cik: null, symbol: 'NOPE' }, DAY_MS),
-          { secStatements: null, tradingview: null, quote: null, yahooDividends: null },
+          {
+            secStatements: null,
+            tradingview: null,
+            quote: null,
+            yahooDividends: null,
+            fund: null,
+            fundSeries: null,
+          },
         );
       });
 

@@ -3400,6 +3400,21 @@ function ChartWorkspaceContent() {
     // The paint loop skipped every frame while the view covered the panes.
     chartDirtyRef.current = true;
   }, [setWorkspaceView]);
+  // The kind the Financials view's last ready answer settled (its `viewKind`), per symbol: it
+  // overrides the Metrics entry's reading of the listing, so the header follows the answer.
+  const [financialsAnswerKind, setFinancialsAnswerKind] = useState<{
+    symbol: string;
+    kind: MetricsEntry;
+  } | null>(null);
+  const handleFinancialsAnswerKindChange = useCallback(
+    (symbol: string, kind: MetricsEntry | null) => {
+      if (kind === null) return;
+      setFinancialsAnswerKind((current) =>
+        current?.symbol === symbol && current.kind === kind ? current : { symbol, kind }
+      );
+    },
+    []
+  );
   const [mobileWidgetDrawerOpen, setMobileWidgetDrawerOpen] = useState(false);
   const mobileMoreActionsButtonRef = useRef<HTMLButtonElement>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -15936,8 +15951,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const metricsEntry = getMetricsEntry(getSymbolVenue(activeSymbol), activeAssetDetails?.instrument);
   // A retarget (search, watchlist click) keeps the view open: an ETF turns it into Profile and a
   // stock into Financials. A symbol with no metrics opens as Financials, where the route's
-  // `unsupported-instrument` answer shows the "No financials" fact.
-  const openFinancialsKind: MetricsEntry = metricsEntry ?? 'financials';
+  // `unsupported-instrument` answer shows the "No financials" fact. Once the view has a ready
+  // answer for the symbol, its view kind decides.
+  const openFinancialsKind: MetricsEntry =
+    (financialsAnswerKind?.symbol === activeSymbol ? financialsAnswerKind.kind : null) ??
+    metricsEntry ??
+    'financials';
   // Until a stock's asset details settle its kind (fund or company), the view holds its request:
   // a fund would otherwise be fetched, and admitted, as a company first.
   const isFinancialsKindPending =
@@ -16216,6 +16235,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         onBack: closeFinancialsView,
         onOpenSymbolSearch: openFinancialsSymbolSearch,
         onRequestSignIn: requestFinancialsViewSignIn,
+        onAnswerKindChange: handleFinancialsAnswerKindChange,
       }
     : null;
 

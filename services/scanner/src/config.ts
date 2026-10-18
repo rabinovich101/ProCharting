@@ -136,6 +136,10 @@ export const config = {
   financialsQuoteEnabled: process.env.SCANNER_FINANCIALS_QUOTE_ENABLED?.trim() !== '0',
   // The worker asks Yahoo for a payer's dividend events when the quote has none, unless set to 0.
   financialsYahooEnabled: process.env.SCANNER_FINANCIALS_YAHOO_ENABLED?.trim() !== '0',
+  // The worker asks TradingView's websockets for a fund's profile, holdings and AUM and flow
+  // history (its own clients and status rows) unless set to 0. Off, stored fund documents are still
+  // served. Read once at start.
+  financialsFundEnabled: process.env.SCANNER_FINANCIALS_FUND_ENABLED?.trim() !== '0',
 
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),

@@ -4,15 +4,20 @@ import { test } from 'node:test';
 
 import {
   FINANCIALS_SCHEMA_VERSION,
+  TRADINGVIEW_FUND_CONTENT_REVISION,
+  TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
   TRADINGVIEW_QUOTE_CONTENT_REVISION,
   type TradingViewQuoteDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
+import { normalizeTradingViewFund } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
+import { FUND_SCAN_COLUMNS } from '../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
 import {
   TRADINGVIEW_FAILURE_PAUSE_MS,
   type FinancialsSecClient,
 } from '../src/financials-refresh.ts';
 import type {
   FinancialsQuoteClient,
+  GatedSource,
   SourceRunCounts,
   SourceStatusSnapshot,
 } from '../src/financials-sources.ts';
@@ -58,6 +63,10 @@ interface FakeDbOptions {
     /** Thrown by the next status write. */
     statusWriteError?: Error | null;
   };
+  /** Migration 046 is applied too; its last-hour fund runs. */
+  fund?: { runRows?: Record<string, unknown>[] };
+  /** The directory row of a claimed symbol; a NYSE common stock when absent. */
+  directoryRow?: (symbol: unknown) => Record<string, unknown>;
 }
 
 /**
@@ -79,7 +88,12 @@ const createFakeDb = (options: FakeDbOptions = {}) => {
     if (text.includes('from public.symbol_directory where symbol = $1')) {
       return {
         rows: [
-          { symbol: params[0], exchange: 'NYSE', instrument_type: 'stock', typespecs: ['common'] },
+          options.directoryRow?.(params[0]) ?? {
+            symbol: params[0],
+            exchange: 'NYSE',
+            instrument_type: 'stock',
+            typespecs: ['common'],
+          },
         ],
         rowCount: 1,
       };
@@ -88,6 +102,15 @@ const createFakeDb = (options: FakeDbOptions = {}) => {
       return { rows: [{ id: statements.length, started_at: new Date(NOON_MS) }], rowCount: 1 };
     }
     const sources = options.sources;
+    if (text.includes("pg_get_constraintdef(oid) like '%''tradingview-fund-series''%'")) {
+      return { rows: options.fund ? [{ ready: true }] : [], rowCount: options.fund ? 1 : 0 };
+    }
+    if (
+      options.fund &&
+      text.includes('fund_series_sessions, fund_series_symbols\n       from public.financials_runs')
+    ) {
+      return { rows: options.fund.runRows ?? [], rowCount: options.fund.runRows?.length ?? 0 };
+    }
     if (text.includes("pg_get_constraintdef(oid) like '%''yahoo-dividends''%'")) {
       return { rows: sources ? [{ ready: true }] : [], rowCount: sources ? 1 : 0 };
     }
@@ -537,7 +560,7 @@ const quoteSnapshot = (nowMs: number, overrides: Partial<SourceStatusSnapshot> =
 });
 
 /** A quote client double: every ticker answers `ok`; `available` is its gate. */
-const createQuoteClientDouble = () => {
+const createQuoteClientDouble = (source: GatedSource = 'tradingview-quote') => {
   const restores: Array<{
     status: SourceStatusSnapshot | null;
     runs: readonly SourceRunCounts[];
@@ -565,7 +588,7 @@ const createQuoteClientDouble = () => {
       );
     },
     reportProtocolFailure: () => assert.fail('no canary verdict here'),
-    snapshot: (nowMs: number) => quoteSnapshot(nowMs),
+    snapshot: (nowMs: number) => quoteSnapshot(nowMs, { source }),
     restore: (
       status: SourceStatusSnapshot | null,
       runs: readonly SourceRunCounts[],
@@ -864,6 +887,339 @@ test('an undefined-table error on a status write turns the sources off until the
   );
   assert.equal(writes.length, fake.heartbeats.length - 40 + 1);
   assert.ok(errors.some((line) => String(line).includes('source status write failed')));
+});
+
+// ---------------------------------------------------------------------------------------------
+// A fund's sources (migration 046)
+// ---------------------------------------------------------------------------------------------
+
+const isFundProbe = (text: string): boolean =>
+  text.includes("pg_get_constraintdef(oid) like '%''tradingview-fund-series''%'");
+const FUND_TRIGGER = "s.view_kind = 'fund'";
+
+const statusWriteSources = (fake: ReturnType<typeof createFakeDb>) =>
+  fake.statements
+    .filter((statement) => statement.text.includes('insert into public.financials_source_status'))
+    .map((statement) => statement.params[0] as string[]);
+
+test('without migration 046 the fund client is never restored, written or triggered', async () => {
+  const logs: unknown[] = [];
+  const originalLog = console.log;
+  console.log = (...args: unknown[]) => {
+    logs.push(args[0]);
+  };
+  const fake = createFakeDb({ sources: {} });
+  const fund = createQuoteClientDouble('tradingview-fund');
+  try {
+    await runOnFakeClock(
+      NOON_MS,
+      (clock) =>
+        new FinancialsWorker(fake.db, OPTIONS, {
+          sec: { ...disabledSec(), enabled: true },
+          quoteClient: createQuoteClientDouble().client,
+          fundClient: fund.client,
+          ...clock,
+        }),
+      () => fake.heartbeats.length >= 81,
+    );
+  } finally {
+    console.log = originalLog;
+  }
+  // 045 holds after its first probe; 046 is probed again every 10 minutes.
+  assert.equal(fake.statements.filter((statement) => isProbe(statement.text)).length, 1);
+  assert.equal(fake.statements.filter((statement) => isFundProbe(statement.text)).length, 3);
+  assert.equal(
+    logs.filter((line) => String(line).includes('migration 046 is not applied')).length,
+    3,
+  );
+  assert.deepEqual(fund.restores, []);
+  for (const sources of statusWriteSources(fake)) {
+    assert.deepEqual(sources, ['tradingview-quote', 'yahoo-dividends'], 'the 045 check refuses a fund row');
+  }
+  assert.equal(fake.countStatements(FUND_TRIGGER), 0);
+});
+
+test('with 046 the fund client is restored from its own row and runs, then written at every beat', async () => {
+  const fake = createFakeDb({
+    sources: {
+      statusRows: [
+        {
+          source: 'tradingview-fund',
+          state: 'paused',
+          reason: 'refused',
+          failures: 1,
+          last_error: 'refused',
+          content_revision: 1,
+          paused_offset_ms: 300_000,
+          success_offset_ms: null,
+          failure_offset_ms: -60_000,
+        },
+      ],
+    },
+    fund: {
+      runRows: [
+        {
+          started_offset_ms: -120_000,
+          fund_sessions: 1,
+          fund_symbols: 9,
+          fund_series_sessions: 0,
+          fund_series_symbols: 0,
+        },
+      ],
+    },
+  });
+  const quote = createQuoteClientDouble();
+  const fund = createQuoteClientDouble('tradingview-fund');
+  await runOnFakeClock(
+    NOON_MS,
+    (clock) =>
+      new FinancialsWorker(fake.db, OPTIONS, {
+        sec: { ...disabledSec(), enabled: true },
+        quoteClient: quote.client,
+        fundClient: fund.client,
+        ...clock,
+      }),
+    () => fake.heartbeats.length >= 41,
+  );
+  assert.equal(fake.statements.filter((statement) => isFundProbe(statement.text)).length, 1);
+  assert.deepEqual(fund.restores, [
+    {
+      status: {
+        source: 'tradingview-fund',
+        state: 'paused',
+        reason: 'refused',
+        pausedUntil: NOON_MS + 300_000,
+        failures: 1,
+        lastSuccessAt: null,
+        lastFailureAt: NOON_MS - 60_000,
+        lastError: 'refused',
+        contentRevision: 1,
+      },
+      runs: [
+        {
+          startedAtMs: NOON_MS - 120_000,
+          quoteSessions: 0,
+          quoteSymbols: 0,
+          yahooRequests: 0,
+          fundSessions: 1,
+          fundSymbols: 9,
+          fundSeriesSessions: 0,
+          fundSeriesSymbols: 0,
+        },
+      ],
+      nowMs: NOON_MS,
+    },
+  ]);
+  // The quote client never takes the fund row.
+  assert.equal(quote.restores[0].status, null);
+  const writes = statusWriteSources(fake);
+  assert.equal(writes.length, fake.heartbeats.length);
+  for (const sources of writes) {
+    assert.deepEqual(sources, [
+      'tradingview-quote',
+      'yahoo-dividends',
+      'tradingview-fund',
+      'tradingview-fund-series',
+    ]);
+  }
+  // The fund trigger runs every 10 minutes while the fund gate is open; the series gate is shut.
+  assert.equal(fake.countStatements(FUND_TRIGGER), 2, 'at 0 and 10 minutes');
+  const trigger = fake.statements.find((statement) => statement.text.includes(FUND_TRIGGER));
+  assert.deepEqual(trigger?.params, [
+    7 * 24 * 3_600,
+    24 * 3_600,
+    FINANCIALS_SCHEMA_VERSION,
+    true,
+    false,
+    TRADINGVIEW_FUND_CONTENT_REVISION,
+    TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
+  ]);
+});
+
+test('a closed fund gate raises no viewed fund request', async () => {
+  const fake = createFakeDb({ sources: {}, fund: {} });
+  const fund = createQuoteClientDouble('tradingview-fund');
+  fund.client.available = false;
+  await runOnFakeClock(
+    NOON_MS,
+    (clock) =>
+      new FinancialsWorker(fake.db, OPTIONS, { sec: disabledSec(), fundClient: fund.client, ...clock }),
+    () => fake.countStatements("'-infinity', now(), 3") >= 2,
+  );
+  assert.equal(fake.countStatements(FUND_TRIGGER), 0);
+});
+
+test('a pass with 046 asks for the fund scan columns, runs the fund session and records its counts', async () => {
+  let claims = 0;
+  const historyColumns: unknown[] = [];
+  const fake = createFakeDb({
+    claim: (minPriority) =>
+      minPriority === 0 && claims++ === 0 ? [{ ...claimRow('SPY', 0), view_kind: 'fund' }] : [],
+    directoryRow: (symbol) => ({
+      symbol,
+      exchange: 'AMEX',
+      instrument_type: 'fund',
+      typespecs: ['etf'],
+    }),
+    sources: {
+      stateRows: (symbols) =>
+        symbols.map((symbol) => ({ symbol, now_ms: NOON_MS, scan_status: 'ready' })),
+    },
+    fund: {},
+  });
+  const quote = createQuoteClientDouble();
+  const fund = createQuoteClientDouble('tradingview-fund');
+  await runOnFakeClock(
+    NOON_MS,
+    (clock) =>
+      new FinancialsWorker(fake.db, OPTIONS, {
+        sec: disabledSec(),
+        fetchHistory: async (_tickers, options) => {
+          historyColumns.push(options?.columns);
+          return new Map();
+        },
+        quoteClient: quote.client,
+        fundClient: fund.client,
+        normalizeFund: (ticker) =>
+          normalizeTradingViewFund(ticker, { legal_structure: 'open-ended-fund', issuer: 'Example' }),
+        ...clock,
+      }),
+    () => fake.countStatements('set fund_sessions = $2') > 0,
+  );
+  assert.deepEqual(historyColumns, [FUND_SCAN_COLUMNS], 'one request, the fund columns');
+  assert.deepEqual(quote.sessions, [], 'a fund takes no company quote');
+  assert.deepEqual(fund.sessions, [['AMEX:SPY']]);
+  const written = fake.statements
+    .filter((statement) => statement.text.includes('insert into public.financials_documents'))
+    .map((statement) => [statement.params[2], statement.params[4]]);
+  assert.deepEqual(written, [
+    ['tradingview', 'ready'],
+    ['tradingview-fund', 'ready'],
+  ]);
+  const scan = fake.statements.find(
+    (statement) =>
+      statement.text.includes('insert into public.financials_documents') &&
+      statement.params[2] === 'tradingview',
+  );
+  assert.equal(JSON.parse(String(scan?.params[6])).kind, 'fund-scan');
+  const counts = fake.statements.find((statement) =>
+    statement.text.includes('set fund_sessions = $2'),
+  );
+  assert.deepEqual(counts?.params.slice(1), [1, 1, 0, 0]);
+  // Nothing went to the company quote counts.
+  assert.equal(fake.countStatements('set quote_sessions = $2'), 0);
+});
+
+test('a mixed batch sends the funds\' scan 5 s after the companies\', and not at all after a failed one', async () => {
+  const run = async (companiesFail: boolean) => {
+    let claims = 0;
+    const requests: Array<{ atMs: number; fund: boolean }> = [];
+    const fake = createFakeDb({
+      claim: (minPriority) =>
+        minPriority === 0 && claims++ === 0
+          ? [claimRow('AAPL', 0), { ...claimRow('SPY', 0), view_kind: 'fund' }]
+          : [],
+      directoryRow: (symbol) =>
+        symbol === 'SPY'
+          ? { symbol, exchange: 'AMEX', instrument_type: 'fund', typespecs: ['etf'] }
+          : { symbol, exchange: 'NASDAQ', instrument_type: 'stock', typespecs: ['common'] },
+    });
+    await runOnFakeClock(
+      NOON_MS,
+      (clock) =>
+        new FinancialsWorker(fake.db, OPTIONS, {
+          sec: disabledSec(),
+          fetchHistory: async (_tickers, options) => {
+            const fund = options?.columns === FUND_SCAN_COLUMNS;
+            requests.push({ atMs: clock.now(), fund });
+            if (!fund && companiesFail) {
+              throw new TradingViewRequestError('HTTP 429', 429, null);
+            }
+            return new Map();
+          },
+          ...clock,
+        }),
+      () => fake.countStatements('finished_at = now()') > 0,
+    );
+    return { requests, fake };
+  };
+
+  const spaced = await run(false);
+  assert.deepEqual(
+    spaced.requests.map((request) => request.fund),
+    [false, true],
+  );
+  assert.ok(
+    spaced.requests[1].atMs - spaced.requests[0].atMs >= 5_000,
+    `${spaced.requests[1].atMs - spaced.requests[0].atMs} ms apart`,
+  );
+
+  // A 429 on the companies' request pauses TradingView: the fund waits out the same pause.
+  const paused = await run(true);
+  assert.deepEqual(
+    paused.requests.map((request) => request.fund),
+    [false],
+  );
+  const postponed = paused.fake.statements.find((statement) =>
+    statement.text.includes(
+      'next_attempt_at = now() + make_interval(secs => $2::double precision)',
+    ),
+  );
+  assert.deepEqual(postponed?.params, [['AAPL', 'SPY'], TRADINGVIEW_FAILURE_PAUSE_MS / 1_000]);
+});
+
+test('a failed funds\' scan postpones the fund only: the companies\' quote step still runs', async () => {
+  let claims = 0;
+  const fake = createFakeDb({
+    claim: (minPriority) =>
+      minPriority === 0 && claims++ === 0
+        ? [claimRow('AAPL', 0), { ...claimRow('SPY', 0), view_kind: 'fund' }]
+        : [],
+    directoryRow: (symbol) =>
+      symbol === 'SPY'
+        ? { symbol, exchange: 'AMEX', instrument_type: 'fund', typespecs: ['etf'] }
+        : { symbol, exchange: 'NASDAQ', instrument_type: 'stock', typespecs: ['common'] },
+    sources: {
+      stateRows: (symbols) =>
+        symbols.map((symbol) => ({ symbol, now_ms: NOON_MS, scan_status: 'ready' })),
+    },
+    fund: {},
+  });
+  const quote = createQuoteClientDouble();
+  const fund = createQuoteClientDouble('tradingview-fund');
+  await runOnFakeClock(
+    NOON_MS,
+    (clock) =>
+      new FinancialsWorker(fake.db, OPTIONS, {
+        sec: disabledSec(),
+        fetchHistory: async (_tickers, options) => {
+          if (options?.columns === FUND_SCAN_COLUMNS) {
+            throw new TradingViewRequestError('HTTP 429', 429, null);
+          }
+          return new Map();
+        },
+        quoteClient: quote.client,
+        fundClient: fund.client,
+        normalizeQuote: (ticker) => ({
+          document: quoteDocumentFor(ticker),
+          groups: quoteDocumentFor(ticker).groups,
+        }),
+        ...clock,
+      }),
+    () => fake.countStatements('finished_at = now()') > 0,
+  );
+  assert.deepEqual(quote.sessions, [['NASDAQ:AAPL']], 'the done company takes its quote');
+  assert.deepEqual(fund.sessions, [], 'the postponed fund opens no socket');
+  const postponed = fake.statements.find((statement) =>
+    statement.text.includes(
+      'next_attempt_at = now() + make_interval(secs => $2::double precision)',
+    ),
+  );
+  assert.deepEqual(postponed?.params, [['SPY'], TRADINGVIEW_FAILURE_PAUSE_MS / 1_000]);
+  const completed = fake.statements.find((statement) =>
+    statement.text.includes('locked_until = null,\n            attempts = 0'),
+  );
+  assert.deepEqual(completed?.params[0], ['AAPL']);
 });
 
 test('SCANNER_FINANCIALS_QUOTE_ENABLED and _YAHOO_ENABLED are on unless exactly 0', async () => {

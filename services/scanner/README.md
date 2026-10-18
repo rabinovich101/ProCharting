@@ -191,6 +191,7 @@ about. An export that quietly dropped a condition would look complete and be wro
 | `SCANNER_FINANCIALS_PRICES_ENABLED` | `1` | `0` stops `GET /financials` reading lake closes: `sections.prices` answers `unavailable` and the ratio tabs show their price rows empty |
 | `SCANNER_FINANCIALS_QUOTE_ENABLED` | on | on unless exactly `0`; `0` stops the worker's TradingView quote websocket and its symbol description calls (stored quote documents are still served; the `financials_source_status` row reads `disabled`). Pacing, budget and circuit are constants in `src/tradingview-quote.ts` and `src/tradingview-symbol-description.ts` |
 | `SCANNER_FINANCIALS_YAHOO_ENABLED` | on | on unless exactly `0`; `0` stops the worker's Yahoo dividend requests, the payout fallback. Limits are constants in `src/yahoo-dividends.ts` |
+| `SCANNER_FINANCIALS_FUND_ENABLED` | on | on unless exactly `0`; `0` stops a fund's two websocket sources: the quote websocket's fund session (`tradingview-fund`: fund info, classification, exposure, up to 1,000 holdings, payouts) and the chart websocket's AUM and flow series (`tradingview-fund-series`). Stored fund documents are still served; both status rows read `disabled`. Needs migration 046. Pacing and the fund session's 1,000,000-character cap are constants in `src/tradingview-quote.ts` and `src/tradingview-fund-series.ts` |
 | `SCANNER_SCAN_MAX_LIMIT` | `500` | |
 | `SCANNER_SCAN_MAX_IN_FLIGHT` | `16` | beyond this, 429 |
 | `SCANNER_SCAN_MAX_BODY_BYTES` | `131072` | beyond this, 413 |

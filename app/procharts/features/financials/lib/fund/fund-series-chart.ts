@@ -1,0 +1,297 @@
+/**
+ * The fund Profile's AUM and Fund Flows charts (design/gallery/components/financials-profile.html
+ * § Assets under management, Fund Flows): TradingView's lightweight-charts grammar, measured on
+ * its signed-out Profile on 2026-10-17. Pure, so the specimens' numbers are unit-tested.
+ *
+ * - One point per weekday (FactSet's daily series keep holidays), spaced `plot width / count`.
+ *   AUM points sit on slot centres; a flow bar fills its slot less a 1px gap, both edges floored.
+ * - The value axis maps the range's lowest and highest value 1% inside the plot's bottom and top.
+ *   Its labels step by {1, 2, 2.5, 4, 5} × 10^k, the smallest step that keeps them 30px apart.
+ * - Time labels are chosen by weight (year, then month, then day), each at least 80px from every
+ *   label already placed. A label of a higher weight than the lowest one shown is bold.
+ */
+import { formatCompactCount, formatCompactFigure } from '@/lib/financial-number-format';
+
+export type FundAumRange = '1M' | '3M' | '1Y' | '5Y' | 'ALL';
+export type FundFlowsRange = '1M' | '3M' | '6M' | 'YTD' | '1Y';
+export type FundSeriesRange = FundAumRange | FundFlowsRange;
+
+/** The AUM chart's range buttons, TradingView's order; 5Y and ALL are its Pro ranges. */
+export const FUND_AUM_RANGES: readonly FundAumRange[] = ['1M', '3M', '1Y', '5Y', 'ALL'];
+export const FUND_FLOWS_RANGES: readonly FundFlowsRange[] = ['1M', '3M', '6M', 'YTD', '1Y'];
+/** Both charts open on one month, as TradingView's do. */
+export const DEFAULT_FUND_SERIES_RANGE = '1M';
+
+const MONTHS_BACK: Readonly<Record<Exclude<FundSeriesRange, 'YTD' | 'ALL'>, number>> = {
+  '1M': 1,
+  '3M': 3,
+  '6M': 6,
+  '1Y': 12,
+  '5Y': 60,
+};
+
+const DAY_MS = 86_400_000;
+
+/** One session of a daily series: the UTC day number (days since 1970-01-01) and its value. */
+export interface FundSeriesPoint {
+  day: number;
+  value: number;
+}
+
+/** The UTC day number of a calendar date. */
+export const toDayNumber = (year: number, monthIndex: number, day: number): number =>
+  Date.UTC(year, monthIndex, day) / DAY_MS;
+
+const toUtcDate = (day: number): Date => new Date(day * DAY_MS);
+
+/**
+ * The first day a range shows when its last point is `lastDay`: the same calendar date N months
+ * back (clamped to that month's length), 1 January for YTD, `null` for ALL. TradingView's 1M on
+ * Oct 16 starts at Sep 16, inclusive.
+ */
+export const findRangeStartDay = (range: FundSeriesRange, lastDay: number): number | null => {
+  if (range === 'ALL') return null;
+  const last = toUtcDate(lastDay);
+  const year = last.getUTCFullYear();
+  if (range === 'YTD') return toDayNumber(year, 0, 1);
+  const monthIndex = last.getUTCMonth() - MONTHS_BACK[range];
+  const monthLength = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  return toDayNumber(year, monthIndex, Math.min(last.getUTCDate(), monthLength));
+};
+
+/** The points a range draws, oldest first; every point for ALL or a range longer than the series. */
+export const selectRangePoints = (
+  points: readonly FundSeriesPoint[],
+  range: FundSeriesRange,
+): FundSeriesPoint[] => {
+  const last = points.at(-1);
+  if (!last) return [];
+  const start = findRangeStartDay(range, last.day);
+  return start === null ? [...points] : points.filter((point) => point.day >= start);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Value axis
+// ---------------------------------------------------------------------------------------------
+
+/** Labels of the value axis are at least this far apart (2.5 × the 12px label size). */
+export const FUND_PRICE_TICK_SPACING = 30;
+/** The range's extremes sit this share of the plot height inside its top and bottom. */
+const SCALE_MARGIN = 0.01;
+/** lightweight-charts' three tick-span ladders, merged: 10, 5, 4, 2.5, 2, 1, 0.5, … */
+const TICK_SPAN_FACTORS = [5, 4, 2.5, 2, 1] as const;
+
+export interface FundValueScale {
+  /** The value at the plot's top and bottom edges (the extremes plus the 1% margins). */
+  top: number;
+  bottom: number;
+  /** Plot height in px. */
+  height: number;
+}
+
+/**
+ * The value axis of a range: its lowest and highest value 1% inside the plot. A flat range
+ * (one value) is centred, one unit either side. Flow bars stand on zero, so their range takes
+ * zero in.
+ */
+export const buildFundValueScale = (
+  values: readonly number[],
+  height: number,
+  options: { includeZero?: boolean } = {},
+): FundValueScale | null => {
+  const finite = values.filter((value) => Number.isFinite(value));
+  if (options.includeZero) finite.push(0);
+  if (finite.length === 0 || height <= 0) return null;
+  let low = Math.min(...finite);
+  let high = Math.max(...finite);
+  if (low === high) {
+    const pad = Math.abs(low) > 0 ? Math.abs(low) * 0.01 : 1;
+    low -= pad;
+    high += pad;
+  }
+  // The margins are a share of the plot, so the value span grows by 2 × 1% / 98%.
+  const pad = ((high - low) * SCALE_MARGIN) / (1 - 2 * SCALE_MARGIN);
+  return { top: high + pad, bottom: low - pad, height };
+};
+
+/** A value's y from the plot's top edge. */
+export const fundValueToY = (scale: FundValueScale, value: number): number =>
+  ((scale.top - value) / (scale.top - scale.bottom)) * scale.height;
+
+export interface FundValueTick {
+  value: number;
+  /** From the plot's top edge. */
+  y: number;
+  /** "810 B", "777.5 B", "1.2 B", "−4 B", "0". */
+  label: string;
+}
+
+/** The smallest tick span on the ladder that keeps two labels `minSpacing` px apart. */
+export const findFundTickSpan = (
+  scale: FundValueScale,
+  minSpacing = FUND_PRICE_TICK_SPACING,
+): number => {
+  const pxPerUnit = scale.height / (scale.top - scale.bottom);
+  const minSpan = minSpacing / pxPerUnit;
+  let exponent = Math.floor(Math.log10(minSpan));
+  for (;;) {
+    for (const factor of [...TICK_SPAN_FACTORS].reverse()) {
+      const span = factor * 10 ** exponent;
+      if (span >= minSpan * (1 - 1e-9)) return span;
+    }
+    exponent += 1;
+  }
+};
+
+/**
+ * The axis labels of a range, top first: every multiple of the span inside the plot, printed as
+ * a compact figure with its trailing zeros dropped, as TradingView prints them.
+ */
+export const buildFundValueTicks = (
+  scale: FundValueScale,
+  minSpacing = FUND_PRICE_TICK_SPACING,
+): FundValueTick[] => {
+  const span = findFundTickSpan(scale, minSpacing);
+  const ticks: FundValueTick[] = [];
+  for (let index = Math.floor(scale.top / span); index * span >= scale.bottom; index -= 1) {
+    // Rounded to the span's precision, so 0.1 + 0.2 never prints as 0.30000000000000004.
+    const value = Number((index * span).toPrecision(12));
+    ticks.push({ value, y: fundValueToY(scale, value), label: formatCompactCount(value) });
+  }
+  return ticks;
+};
+
+/** The last-value badge and the hover tooltip: a compact figure with two decimals. */
+export const formatFundSeriesValue = (value: number): string => formatCompactFigure(value);
+
+// ---------------------------------------------------------------------------------------------
+// Time axis
+// ---------------------------------------------------------------------------------------------
+
+/** Two time labels are at least this far apart (lightweight-charts: (12 + 4) × 5). */
+export const FUND_TIME_TICK_SPACING = 80;
+
+const MONTH_ABBREVIATIONS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+/** 3: the first point of a calendar year; 2: of a month; 1: any other day. */
+type TickWeight = 1 | 2 | 3;
+
+const readTickWeight = (day: number, previousDay: number | null): TickWeight => {
+  if (previousDay === null) return 1;
+  const date = toUtcDate(day);
+  const previous = toUtcDate(previousDay);
+  if (date.getUTCFullYear() !== previous.getUTCFullYear()) return 3;
+  if (date.getUTCMonth() !== previous.getUTCMonth()) return 2;
+  return 1;
+};
+
+const formatTickLabel = (day: number, weight: TickWeight): string => {
+  const date = toUtcDate(day);
+  if (weight === 3) return String(date.getUTCFullYear());
+  if (weight === 2) return MONTH_ABBREVIATIONS[date.getUTCMonth()];
+  return String(date.getUTCDate());
+};
+
+export interface FundTimeTick {
+  /** Index of the point the label sits under. */
+  index: number;
+  /** "2026", "Oct", "16". */
+  label: string;
+  /** A year among months, a month among days. */
+  isBoundary: boolean;
+}
+
+/**
+ * The time labels of a range, in index order. `previousDay` is the session before the range's
+ * first point (from the whole series), so a range that opens on the 1st of a month labels the
+ * month; `null` when the range starts the series.
+ */
+export const buildFundTimeTicks = (
+  days: readonly number[],
+  slotWidth: number,
+  previousDay: number | null,
+  minSpacing = FUND_TIME_TICK_SPACING,
+): FundTimeTick[] => {
+  if (days.length === 0 || slotWidth <= 0) return [];
+  const weights = days.map((day, index) =>
+    readTickWeight(day, index === 0 ? previousDay : days[index - 1]),
+  );
+  const minIndexGap = minSpacing / slotWidth;
+  const placed: number[] = [];
+  for (const weight of [3, 2, 1] as const) {
+    weights.forEach((candidate, index) => {
+      if (candidate !== weight) return;
+      if (placed.every((other) => Math.abs(other - index) >= minIndexGap - 1e-9)) {
+        placed.push(index);
+      }
+    });
+  }
+  placed.sort((left, right) => left - right);
+  const lowest = Math.min(...placed.map((index) => weights[index]));
+  return placed.map((index) => ({
+    index,
+    label: formatTickLabel(days[index], weights[index]),
+    isBoundary: weights[index] > lowest,
+  }));
+};
+
+// ---------------------------------------------------------------------------------------------
+// Marks
+// ---------------------------------------------------------------------------------------------
+
+/** A range's slot width: the plot divided among its points. */
+export const resolveFundSlotWidth = (plotWidth: number, count: number): number =>
+  count > 0 ? plotWidth / count : 0;
+
+/** An AUM point's x from the plot's left edge: the centre of its slot. */
+export const resolveFundPointX = (index: number, slotWidth: number): number =>
+  slotWidth * (index + 0.5);
+
+export interface FundBarSpan {
+  /** From the plot's left edge, whole px. */
+  x: number;
+  width: number;
+}
+
+/**
+ * A flow bar: its slot less a 1px gap on the right, both edges floored in the plot's own
+ * coordinates (`plotLeft` is where the plot starts in the SVG). A slot under 2px still draws 1px.
+ */
+export const resolveFundBarSpan = (
+  index: number,
+  slotWidth: number,
+  plotLeft: number,
+): FundBarSpan => {
+  const left = Math.floor(plotLeft + index * slotWidth);
+  const right = Math.floor(plotLeft + (index + 1) * slotWidth);
+  return { x: left - plotLeft, width: Math.max(1, right - left - 1) };
+};
+
+/** The hovered point under a pointer x (from the plot's left edge), clamped to the range. */
+export const findFundPointIndex = (x: number, slotWidth: number, count: number): number =>
+  count === 0 ? -1 : Math.min(count - 1, Math.max(0, Math.floor(x / slotWidth)));
+
+/** Whether a range closes at or above where it opened: TradingView's green, else its red. */
+export const isFundRangeRising = (points: readonly FundSeriesPoint[]): boolean =>
+  (points.at(-1)?.value ?? 0) >= (points[0]?.value ?? 0);
+
+/** The tooltip's date, TradingView's "06 Oct '26". */
+export const formatFundSeriesDate = (day: number): string => {
+  const date = toUtcDate(day);
+  const dayOfMonth = String(date.getUTCDate()).padStart(2, '0');
+  const year = String(date.getUTCFullYear() % 100).padStart(2, '0');
+  return `${dayOfMonth} ${MONTH_ABBREVIATIONS[date.getUTCMonth()]} '${year}`;
+};

@@ -68,4 +68,10 @@ docker exec --env PGPASSWORD="$POSTGRES_TEST_PASSWORD" "$CONTAINER_NAME" psql \
   -X -h 127.0.0.1 -U postgres -d financials_quote_sources -v ON_ERROR_STOP=1 \
   -f /workspace/infra/supabase/tests/045_financials_quote_sources.test.sql
 
+docker exec --env PGPASSWORD="$POSTGRES_TEST_PASSWORD" "$CONTAINER_NAME" createdb \
+  -h 127.0.0.1 -U postgres financials_fund_sources
+docker exec --env PGPASSWORD="$POSTGRES_TEST_PASSWORD" "$CONTAINER_NAME" psql \
+  -X -h 127.0.0.1 -U postgres -d financials_fund_sources -v ON_ERROR_STOP=1 \
+  -f /workspace/infra/supabase/tests/046_financials_fund_sources.test.sql
+
 echo "Supabase migration tests passed"

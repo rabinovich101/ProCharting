@@ -75,6 +75,7 @@ const financialsWorker = createFinancialsWorker(databases.background, {
   prewarmCount: config.financialsPrewarmCount,
   quoteEnabled: config.financialsQuoteEnabled,
   yahooEnabled: config.financialsYahooEnabled,
+  fundEnabled: config.financialsFundEnabled,
 });
 
 let workerLeadershipReady = !workersEnabled;

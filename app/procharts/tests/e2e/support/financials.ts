@@ -68,6 +68,16 @@ export const FINANCIALS_SYMBOLS: Record<string, FinancialsSymbolFixture> = {
     exchange: 'NYSE Arca',
     instrument: { type: 'fund', typespecs: ['etf'] },
   },
+  BND: {
+    name: 'Vanguard Total Bond Market Index Fund ETF',
+    exchange: 'NASDAQ',
+    instrument: { type: 'fund', typespecs: ['etf'] },
+  },
+  VXX: {
+    name: 'iPath Series B S&P 500 VIX Short-Term Futures ETN',
+    exchange: 'CBOE',
+    instrument: { type: 'structured', typespecs: ['etn'] },
+  },
 };
 
 const FIXTURE_DIRECTORY = path.join(__dirname, '..', '..', 'fixtures', 'financials');
@@ -233,6 +243,9 @@ const FIXTURE_BY_SYMBOL: Record<string, string> = {
   GOOGL: 'googl',
   'BRK.B': 'brk-b',
   TSM: 'tsm',
+  SPY: 'spy',
+  BND: 'bnd',
+  VXX: 'vxx',
 };
 
 /** Installs the chart's market mocks plus the Financials route. */

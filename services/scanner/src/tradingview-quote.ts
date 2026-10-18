@@ -1,13 +1,19 @@
 import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { TRADINGVIEW_QUOTE_CONTENT_REVISION } from '../../../packages/scanner-core/src/financials/document.ts';
+import {
+  TRADINGVIEW_FUND_CONTENT_REVISION,
+  TRADINGVIEW_QUOTE_CONTENT_REVISION,
+} from '../../../packages/scanner-core/src/financials/document.ts';
+import { TRADINGVIEW_FUND_FIELDS } from '../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
 import { TRADINGVIEW_QUOTE_FIELDS } from '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 
 import {
   QuoteUnavailableError,
   type FinancialsQuoteClient,
+  type GatedSource,
   type QuotePauseReason,
+  type QuoteSource,
   type QuoteSymbolAnswer,
   type SourceRunCounts,
   type SourceStatusSnapshot,
@@ -33,7 +39,7 @@ import {
  * skips the source while it is paused; TradingView's scanner and SEC do not depend on it.
  */
 export const TRADINGVIEW_QUOTE_URL = 'wss://data.tradingview.com/socket.io/websocket';
-const TRADINGVIEW_ORIGIN = 'https://www.tradingview.com';
+export const TRADINGVIEW_ORIGIN = 'https://www.tradingview.com';
 /** Open and the greeting together; both took 0.9-1.2 s in the probes. */
 export const QUOTE_CONNECT_TIMEOUT_MS = 10_000;
 /** Per `quote_add_symbols`: 9 symbols answered within 1.2 s, and two server heartbeats fit. */
@@ -51,6 +57,12 @@ export const QUOTE_SYMBOLS_PER_HOUR = 600;
  * 2026-10-12). A session that ignored the field list (276 KB for one symbol) fails as `protocol`.
  */
 export const QUOTE_MAX_CHARS_PER_SYMBOL = 100_000;
+/**
+ * A fund session's cap: about 3 times the largest fund answer with the fund fields (AMEX:AGG,
+ * 344,361 characters with its 1,000 holdings, 2026-10-17; 386 K unfiltered). Funds have their own
+ * cap and their own client, so a fund that overflows never pauses the companies' sessions.
+ */
+export const FUND_QUOTE_MAX_CHARS_PER_SYMBOL = 1_000_000;
 /** After a socket that never opened: 30, 60, 120, 240, then 360 minutes. */
 export const QUOTE_REFUSED_PAUSE_MS = 30 * 60_000;
 /** After a timeout or an early close, doubling. */
@@ -69,6 +81,56 @@ const QUOTE_PAUSE_REASONS: ReadonlySet<unknown> = new Set<QuotePauseReason>([
   'protocol',
   'budget',
 ]);
+
+// ---------------------------------------------------------------------------------------------
+// Session profiles and the shared spacing
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * What a client's sessions ask for and may receive. Companies and funds each have a client of their
+ * own: their own field list, size cap, pause, failure count and budget, and their own status row.
+ */
+export interface QuoteSessionProfile {
+  /** The source whose status row and per-symbol backoff these sessions feed. */
+  source: QuoteSource;
+  /** The log lines' name: "TradingView quote", "TradingView fund". */
+  label: string;
+  /** One `quote_set_fields`, never empty. */
+  fields: readonly string[];
+  /** A session's answer may not pass this many characters per ticker asked (`protocol` above). */
+  maxCharsPerSymbol: number;
+  /** The document revision this client writes, published in its status row. */
+  contentRevision: number;
+}
+
+export const COMPANY_QUOTE_SESSION: QuoteSessionProfile = {
+  source: 'tradingview-quote',
+  label: 'TradingView quote',
+  fields: TRADINGVIEW_QUOTE_FIELDS,
+  maxCharsPerSymbol: QUOTE_MAX_CHARS_PER_SYMBOL,
+  contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
+};
+
+export const FUND_QUOTE_SESSION: QuoteSessionProfile = {
+  source: 'tradingview-fund',
+  label: 'TradingView fund',
+  fields: TRADINGVIEW_FUND_FIELDS,
+  maxCharsPerSymbol: FUND_QUOTE_MAX_CHARS_PER_SYMBOL,
+  contentRevision: TRADINGVIEW_FUND_CONTENT_REVISION,
+};
+
+/**
+ * The last socket open to data.tradingview.com. The worker gives its quote, fund and fund-series
+ * clients one, so their sockets open at least `QUOTE_SESSION_SPACING_MS` apart from each other:
+ * the spacing protects the VM's IP, which all three share.
+ */
+export interface SocketSpacing {
+  lastOpenAt: number;
+}
+
+export const createSocketSpacing = (): SocketSpacing => ({
+  lastOpenAt: Number.NEGATIVE_INFINITY,
+});
 
 // ---------------------------------------------------------------------------------------------
 // Socket
@@ -116,10 +178,10 @@ export const createNodeQuoteSocket: QuoteSocketFactory | null = (() => {
 // One session
 // ---------------------------------------------------------------------------------------------
 
-type SessionFailureReason = Exclude<QuotePauseReason, 'budget'>;
+export type SessionFailureReason = Exclude<QuotePauseReason, 'budget'>;
 
 /** A session that failed as a whole, before the client turns it into its pause. */
-class QuoteSessionFailure extends Error {
+export class QuoteSessionFailure extends Error {
   readonly reason: SessionFailureReason;
   readonly chargedTickers: readonly string[];
 
@@ -134,6 +196,8 @@ class QuoteSessionFailure extends Error {
 interface QuoteSessionOptions {
   socketFactory: QuoteSocketFactory;
   sessionId: string;
+  fields: readonly string[];
+  maxCharsPerSymbol: number;
   tickers: readonly string[];
   connectTimeoutMs: number;
   answerTimeoutMs: number;
@@ -174,7 +238,7 @@ class QuoteSession {
 
   constructor(options: QuoteSessionOptions) {
     this.options = options;
-    this.maxChars = QUOTE_MAX_CHARS_PER_SYMBOL * options.tickers.length;
+    this.maxChars = options.maxCharsPerSymbol * options.tickers.length;
   }
 
   async run(): Promise<Map<string, QuoteSymbolAnswer>> {
@@ -185,7 +249,7 @@ class QuoteSession {
       await this.connect();
       this.send('set_auth_token', ['unauthorized_user_token']);
       this.send('quote_create_session', [sessionId]);
-      this.send('quote_set_fields', [sessionId, ...TRADINGVIEW_QUOTE_FIELDS]);
+      this.send('quote_set_fields', [sessionId, ...this.options.fields]);
       let previous: readonly string[] = [];
       for (const chunk of toChunks(tickers)) {
         if (previous.length > 0) {
@@ -424,57 +488,53 @@ class QuoteSession {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Client
+// The gate every TradingView socket client shares the rules of
 // ---------------------------------------------------------------------------------------------
 
-export interface TradingViewQuoteClientOptions {
-  /** `SCANNER_FINANCIALS_QUOTE_ENABLED`. */
-  enabled: boolean;
-  /** `createNodeQuoteSocket` in production; `null` (no global WebSocket) disables the client. */
-  socketFactory: QuoteSocketFactory | null;
-  now?: () => number;
-  sleep?: SleepUnlessAborted;
-  warn?: (message: string) => void;
-  error?: (message: string) => void;
-  /** Tests shorten the two answer timers. */
-  connectTimeoutMs?: number;
-  answerTimeoutMs?: number;
-}
-
 /** Sessions and symbols counted at an instant: one session each, or one restored run. */
-interface QuoteUsage {
+export interface SocketUsage {
   atMs: number;
   sessions: number;
   symbols: number;
 }
 
-interface QuotePause {
+interface SocketPause {
   reason: QuotePauseReason;
   until: number;
 }
 
-const sleepUnlessAborted: SleepUnlessAborted = (ms, signal) =>
-  delay(ms, undefined, signal ? { signal } : undefined);
+/** What a gate reports in its status row and its log lines. */
+export interface SocketGateProfile {
+  source: GatedSource;
+  /** The log lines' name: "TradingView quote", "TradingView fund series". */
+  label: string;
+  /** The document revision the client writes, published in its status row. */
+  contentRevision: number;
+}
 
-const createSessionId = (): string => `qs_${randomBytes(6).toString('hex')}`;
+export interface TradingViewSocketGateOptions {
+  profile: SocketGateProfile;
+  spacing: SocketSpacing;
+  now: () => number;
+  sleep: SleepUnlessAborted;
+  warn: (message: string) => void;
+  error: (message: string) => void;
+}
 
 /**
- * One per process: the spacing, the budget and the pause only protect TradingView if every
- * session shares them. The worker runs one pass at a time, and so one session.
+ * One client's pause, budget and failure count, and its place in the shared socket spacing: the
+ * rules every TradingView socket client keeps (the quote, fund and fund-series clients). A socket
+ * that never opens pauses the client for 30 minutes, doubling; a timeout or an early close for 5
+ * minutes, doubling; a protocol failure for 6 hours. At most 60 sessions and 600 symbols in any
+ * hour; sockets of every client open at least 30 s apart.
  */
-export class TradingViewQuoteClient implements FinancialsQuoteClient {
-  readonly enabled: boolean;
-  /** Sockets opened since start, counted at the open; a pass reads its own as the difference. */
-  sessionsSent = 0;
-  /** Tickers asked since start. */
-  symbolsSent = 0;
-  private readonly socketFactory: QuoteSocketFactory | null;
+export class TradingViewSocketGate {
+  private readonly profile: SocketGateProfile;
+  private readonly spacing: SocketSpacing;
   private readonly now: () => number;
   private readonly sleep: SleepUnlessAborted;
   private readonly warn: (message: string) => void;
   private readonly error: (message: string) => void;
-  private readonly connectTimeoutMs: number;
-  private readonly answerTimeoutMs: number;
   private pausedUntil = 0;
   private pauseReason: QuotePauseReason | null = null;
   /** Consecutive session failures; a session with an `ok` answer resets it. */
@@ -482,44 +542,32 @@ export class TradingViewQuoteClient implements FinancialsQuoteClient {
   private lastSuccessAt: number | null = null;
   private lastFailureAt: number | null = null;
   private lastError: string | null = null;
-  private lastOpenAt = Number.NEGATIVE_INFINITY;
-  private usage: QuoteUsage[] = [];
+  private usage: SocketUsage[] = [];
 
-  constructor(options: TradingViewQuoteClientOptions) {
-    this.socketFactory = options.socketFactory;
-    this.enabled = options.enabled && options.socketFactory !== null;
-    this.now = options.now ?? Date.now;
-    this.sleep = options.sleep ?? sleepUnlessAborted;
-    this.warn = options.warn ?? ((message): void => console.warn(message));
-    this.error = options.error ?? ((message): void => console.error(message));
-    this.connectTimeoutMs = options.connectTimeoutMs ?? QUOTE_CONNECT_TIMEOUT_MS;
-    this.answerTimeoutMs = options.answerTimeoutMs ?? QUOTE_ANSWER_TIMEOUT_MS;
-    if (options.enabled && options.socketFactory === null) {
-      this.warn(
-        '[scanner] This runtime has no global WebSocket; the TradingView quote source is off.',
-      );
-    }
+  constructor(options: TradingViewSocketGateOptions) {
+    this.profile = options.profile;
+    this.spacing = options.spacing;
+    this.now = options.now;
+    this.sleep = options.sleep;
+    this.warn = options.warn;
+    this.error = options.error;
   }
 
-  isAvailable(nowMs: number): boolean {
-    return this.enabled && this.readPause(nowMs) === null;
+  /** Not paused at `nowMs`, and the rolling hour has a session and symbols left. */
+  isOpen(nowMs: number): boolean {
+    return this.readPause(nowMs) === null;
   }
 
-  async fetchQuotes(
-    tickers: readonly string[],
-    signal: AbortSignal,
-    beat: () => Promise<void>,
-  ): Promise<Map<string, QuoteSymbolAnswer>> {
-    signal.throwIfAborted();
-    const socketFactory = this.socketFactory;
-    if (!this.enabled || socketFactory === null) {
-      throw new Error('The TradingView quote client is disabled.');
-    }
-    const unique = [...new Set(tickers)];
-    if (unique.length === 0) return new Map();
-    this.assertSessionAllowed(unique.length);
-
-    const waitMs = this.lastOpenAt + QUOTE_SESSION_SPACING_MS - this.now();
+  /**
+   * Admits one session of `symbolCount` symbols: refused at once while paused or when the hour
+   * would be spent, otherwise it waits for its spacing slot (a beat before and after the wait) and
+   * counts the open, which anchors the spacing and spends the budget whether or not the socket
+   * opens.
+   * @throws QuoteUnavailableError when paused or past the budget; `signal.reason` on abort.
+   */
+  async open(symbolCount: number, signal: AbortSignal, beat: () => Promise<void>): Promise<void> {
+    this.assertSessionAllowed(symbolCount);
+    const waitMs = this.spacing.lastOpenAt + QUOTE_SESSION_SPACING_MS - this.now();
     if (waitMs > 0) {
       await beat();
       try {
@@ -530,70 +578,65 @@ export class TradingViewQuoteClient implements FinancialsQuoteClient {
       await beat();
       signal.throwIfAborted();
     }
-
-    // Counted at the open, refused or not: it anchors the spacing and spends the budget.
     const openedAt = this.now();
-    this.lastOpenAt = openedAt;
-    this.usage.push({ atMs: openedAt, sessions: 1, symbols: unique.length });
-    this.sessionsSent += 1;
-    this.symbolsSent += unique.length;
+    this.spacing.lastOpenAt = openedAt;
+    this.usage.push({ atMs: openedAt, sessions: 1, symbols: symbolCount });
     const budget = this.readPause(openedAt);
     if (budget !== null) this.logPause(budget, 'this session spent the hour');
-
-    const session = new QuoteSession({
-      socketFactory,
-      sessionId: createSessionId(),
-      tickers: unique,
-      connectTimeoutMs: this.connectTimeoutMs,
-      answerTimeoutMs: this.answerTimeoutMs,
-      signal,
-      beat,
-    });
-    try {
-      const answers = await session.run();
-      if (session.hasOkAnswer) {
-        this.failures = 0;
-        this.lastSuccessAt = this.now();
-      }
-      return answers;
-    } catch (error) {
-      if (signal.aborted) throw signal.reason;
-      if (error instanceof QuoteSessionFailure) throw this.openCircuit(error, session.hasOkAnswer);
-      throw error;
-    } finally {
-      session.close();
-    }
   }
 
+  /** A session served some symbol: the escalation starts over. */
+  recordSuccess(): void {
+    this.failures = 0;
+    this.lastSuccessAt = this.now();
+  }
+
+  /** A session that failed as a whole: its pause, and the error the client throws. */
+  recordFailure(failure: QuoteSessionFailure, hadOkAnswer: boolean): QuoteUnavailableError {
+    // A session that served some ticker before it failed starts the escalation over.
+    this.failures = (hadOkAnswer ? 0 : this.failures) + 1;
+    const basePauseMs =
+      failure.reason === 'refused' ? QUOTE_REFUSED_PAUSE_MS : QUOTE_FAILURE_PAUSE_MS;
+    const pauseMs =
+      failure.reason === 'protocol'
+        ? QUOTE_PROTOCOL_PAUSE_MS
+        : Math.min(basePauseMs * 2 ** (this.failures - 1), QUOTE_MAX_PAUSE_MS);
+    const until = this.now() + pauseMs;
+    this.pause(failure.reason, until, failure.message);
+    return new QuoteUnavailableError(
+      failure.reason,
+      until,
+      `${this.profile.label} session failed (${failure.reason}): ${failure.message}`,
+      failure.chargedTickers,
+    );
+  }
+
+  /** The session canary's verdict: the fixed `protocol` pause, logged with `console.error`. */
   reportProtocolFailure(message: string): void {
     this.failures += 1;
     this.pause('protocol', this.now() + QUOTE_PROTOCOL_PAUSE_MS, message);
   }
 
-  snapshot(nowMs: number): SourceStatusSnapshot {
-    const pause = this.enabled ? this.readPause(nowMs) : null;
+  snapshot(enabled: boolean, nowMs: number): SourceStatusSnapshot {
+    const pause = enabled ? this.readPause(nowMs) : null;
     return {
-      source: 'tradingview-quote',
-      state: !this.enabled ? 'disabled' : pause === null ? 'enabled' : 'paused',
+      source: this.profile.source,
+      state: !enabled ? 'disabled' : pause === null ? 'enabled' : 'paused',
       reason: pause?.reason ?? null,
       pausedUntil: pause?.until ?? null,
       failures: this.failures,
       lastSuccessAt: this.lastSuccessAt,
       lastFailureAt: this.lastFailureAt,
       lastError: this.lastError,
-      contentRevision: TRADINGVIEW_QUOTE_CONTENT_REVISION,
+      contentRevision: this.profile.contentRevision,
     };
   }
 
   /**
    * The last success and failure are facts and always come back; the pause, its reason and the
-   * escalation count only while the stored pause still runs at `nowMs`.
+   * escalation count only while the stored pause still runs at `nowMs`. `usage` refills the hour.
    */
-  restore(
-    status: SourceStatusSnapshot | null,
-    runs: readonly SourceRunCounts[],
-    nowMs: number,
-  ): void {
+  restore(status: SourceStatusSnapshot | null, usage: readonly SocketUsage[], nowMs: number): void {
     if (status !== null) {
       this.lastSuccessAt = status.lastSuccessAt;
       this.lastFailureAt = status.lastFailureAt;
@@ -609,18 +652,14 @@ export class TradingViewQuoteClient implements FinancialsQuoteClient {
         this.failures = status.failures;
       }
     }
-    for (const run of runs) {
-      if (run.quoteSessions <= 0 && run.quoteSymbols <= 0) continue;
-      this.usage.push({
-        atMs: run.startedAtMs,
-        sessions: run.quoteSessions,
-        symbols: run.quoteSymbols,
-      });
+    for (const entry of usage) {
+      if (entry.sessions <= 0 && entry.symbols <= 0) continue;
+      this.usage.push(entry);
     }
   }
 
   /** The stored pause, else the spent rolling hour, at `nowMs`. */
-  private readPause(nowMs: number): QuotePause | null {
+  private readPause(nowMs: number): SocketPause | null {
     if (nowMs < this.pausedUntil && this.pauseReason !== null) {
       return { reason: this.pauseReason, until: this.pausedUntil };
     }
@@ -652,7 +691,7 @@ export class TradingViewQuoteClient implements FinancialsQuoteClient {
       throw new QuoteUnavailableError(
         pause.reason,
         pause.until,
-        `TradingView quote sessions are paused until ${new Date(pause.until).toISOString()} (${pause.reason}).`,
+        `${this.profile.label} sessions are paused until ${new Date(pause.until).toISOString()} (${pause.reason}).`,
       );
     }
     const usage = this.readUsage(nowMs);
@@ -666,25 +705,6 @@ export class TradingViewQuoteClient implements FinancialsQuoteClient {
     throw new QuoteUnavailableError('budget', until, message);
   }
 
-  private openCircuit(failure: QuoteSessionFailure, hadOkAnswer: boolean): QuoteUnavailableError {
-    // A session that served some ticker before it failed starts the escalation over.
-    this.failures = (hadOkAnswer ? 0 : this.failures) + 1;
-    const basePauseMs =
-      failure.reason === 'refused' ? QUOTE_REFUSED_PAUSE_MS : QUOTE_FAILURE_PAUSE_MS;
-    const pauseMs =
-      failure.reason === 'protocol'
-        ? QUOTE_PROTOCOL_PAUSE_MS
-        : Math.min(basePauseMs * 2 ** (this.failures - 1), QUOTE_MAX_PAUSE_MS);
-    const until = this.now() + pauseMs;
-    this.pause(failure.reason, until, failure.message);
-    return new QuoteUnavailableError(
-      failure.reason,
-      until,
-      `TradingView quote session failed (${failure.reason}): ${failure.message}`,
-      failure.chargedTickers,
-    );
-  }
-
   /** A failure's pause. */
   private pause(reason: SessionFailureReason, until: number, message: string): void {
     this.pausedUntil = until;
@@ -695,10 +715,148 @@ export class TradingViewQuoteClient implements FinancialsQuoteClient {
   }
 
   /** Once per opening; sessions refused while it runs do not log. */
-  private logPause(pause: QuotePause, message: string): void {
+  private logPause(pause: SocketPause, message: string): void {
     const seconds = Math.round((pause.until - this.now()) / 1_000);
-    const line = `[scanner] TradingView quote ${pause.reason}; no session for ${seconds} s. ${message}`;
+    const line = `[scanner] ${this.profile.label} ${pause.reason}; no session for ${seconds} s. ${message}`;
     if (pause.reason === 'protocol') this.error(line);
     else this.warn(line);
+  }
+}
+
+export const sleepUnlessAborted: SleepUnlessAborted = (ms, signal) =>
+  delay(ms, undefined, signal ? { signal } : undefined);
+
+// ---------------------------------------------------------------------------------------------
+// Client
+// ---------------------------------------------------------------------------------------------
+
+export interface TradingViewQuoteClientOptions {
+  /** `SCANNER_FINANCIALS_QUOTE_ENABLED`. */
+  enabled: boolean;
+  /** The companies' sessions by default; the fund client passes `FUND_QUOTE_SESSION`. */
+  session?: QuoteSessionProfile;
+  /** Shared with the worker's other socket clients; a client of its own by default. */
+  spacing?: SocketSpacing;
+  /** `createNodeQuoteSocket` in production; `null` (no global WebSocket) disables the client. */
+  socketFactory: QuoteSocketFactory | null;
+  now?: () => number;
+  sleep?: SleepUnlessAborted;
+  warn?: (message: string) => void;
+  error?: (message: string) => void;
+  /** Tests shorten the two answer timers. */
+  connectTimeoutMs?: number;
+  answerTimeoutMs?: number;
+}
+
+const createSessionId = (): string => `qs_${randomBytes(6).toString('hex')}`;
+
+/**
+ * One per process: the spacing, the budget and the pause only protect TradingView if every
+ * session shares them. The worker runs one pass at a time, and so one session.
+ */
+export class TradingViewQuoteClient implements FinancialsQuoteClient {
+  readonly enabled: boolean;
+  readonly session: QuoteSessionProfile;
+  /** Sockets opened since start, counted at the open; a pass reads its own as the difference. */
+  sessionsSent = 0;
+  /** Tickers asked since start. */
+  symbolsSent = 0;
+  private readonly socketFactory: QuoteSocketFactory | null;
+  private readonly now: () => number;
+  private readonly connectTimeoutMs: number;
+  private readonly answerTimeoutMs: number;
+  private readonly gate: TradingViewSocketGate;
+
+  constructor(options: TradingViewQuoteClientOptions) {
+    this.session = options.session ?? COMPANY_QUOTE_SESSION;
+    this.socketFactory = options.socketFactory;
+    this.enabled = options.enabled && options.socketFactory !== null;
+    this.now = options.now ?? Date.now;
+    const warn = options.warn ?? ((message: string): void => console.warn(message));
+    this.connectTimeoutMs = options.connectTimeoutMs ?? QUOTE_CONNECT_TIMEOUT_MS;
+    this.answerTimeoutMs = options.answerTimeoutMs ?? QUOTE_ANSWER_TIMEOUT_MS;
+    this.gate = new TradingViewSocketGate({
+      profile: this.session,
+      spacing: options.spacing ?? createSocketSpacing(),
+      now: this.now,
+      sleep: options.sleep ?? sleepUnlessAborted,
+      warn,
+      error: options.error ?? ((message): void => console.error(message)),
+    });
+    if (options.enabled && options.socketFactory === null) {
+      warn(`[scanner] This runtime has no global WebSocket; the ${this.session.label} source is off.`);
+    }
+  }
+
+  isAvailable(nowMs: number): boolean {
+    return this.enabled && this.gate.isOpen(nowMs);
+  }
+
+  async fetchQuotes(
+    tickers: readonly string[],
+    signal: AbortSignal,
+    beat: () => Promise<void>,
+  ): Promise<Map<string, QuoteSymbolAnswer>> {
+    signal.throwIfAborted();
+    const socketFactory = this.socketFactory;
+    if (!this.enabled || socketFactory === null) {
+      throw new Error(`The ${this.session.label} client is disabled.`);
+    }
+    const unique = [...new Set(tickers)];
+    if (unique.length === 0) return new Map();
+    await this.gate.open(unique.length, signal, beat);
+    this.sessionsSent += 1;
+    this.symbolsSent += unique.length;
+
+    const session = new QuoteSession({
+      socketFactory,
+      sessionId: createSessionId(),
+      fields: this.session.fields,
+      maxCharsPerSymbol: this.session.maxCharsPerSymbol,
+      tickers: unique,
+      connectTimeoutMs: this.connectTimeoutMs,
+      answerTimeoutMs: this.answerTimeoutMs,
+      signal,
+      beat,
+    });
+    try {
+      const answers = await session.run();
+      if (session.hasOkAnswer) this.gate.recordSuccess();
+      return answers;
+    } catch (error) {
+      if (signal.aborted) throw signal.reason;
+      if (error instanceof QuoteSessionFailure) {
+        throw this.gate.recordFailure(error, session.hasOkAnswer);
+      }
+      throw error;
+    } finally {
+      session.close();
+    }
+  }
+
+  reportProtocolFailure(message: string): void {
+    this.gate.reportProtocolFailure(message);
+  }
+
+  snapshot(nowMs: number): SourceStatusSnapshot {
+    return this.gate.snapshot(this.enabled, nowMs);
+  }
+
+  /** Each client refills its own budget: the companies' from the quote counts, funds' from 046's. */
+  restore(
+    status: SourceStatusSnapshot | null,
+    runs: readonly SourceRunCounts[],
+    nowMs: number,
+  ): void {
+    const isFund = this.session.source === 'tradingview-fund';
+    this.gate.restore(
+      status,
+      runs.map((run) => ({
+        atMs: run.startedAtMs,
+        sessions: isFund ? (run.fundSessions ?? 0) : run.quoteSessions,
+        symbols: isFund ? (run.fundSymbols ?? 0) : run.quoteSymbols,
+      })),
+      nowMs,
+    );
   }
 }

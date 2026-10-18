@@ -426,7 +426,7 @@ test('a ready answer is passed through byte for byte and served from cache for 1
   assert.deepEqual(scanner.calls, ['BRK.B']);
   assert.deepEqual(
     [...shared.store.keys()],
-    [`procharting:v1:financials:v${FINANCIALS_SCHEMA_VERSION}:BRK.B`],
+    [`procharting:v1:financials:v${FINANCIALS_SCHEMA_VERSION}:r2:BRK.B`],
   );
 
   clock.now += 9 * MINUTE;
@@ -442,14 +442,20 @@ test('a ready answer is passed through byte for byte and served from cache for 1
   assert.deepEqual(scanner.calls, ['BRK.B', 'BRK.B']);
 });
 
-test('a copy cached under an older document schema version is never served', async () => {
-  // A cached body skips the contract check a scanner answer gets, so the version is in the key.
+test('a copy cached under an older document schema version or contract is never served', async () => {
+  // A cached body skips the contract check a scanner answer gets, so the version is in the key,
+  // and so is the contract revision (2: a fund's answer carries its scan document).
   const shared = createSharedCache();
-  await shared.cache.set(
+  for (const key of [
     `financials:v${FINANCIALS_SCHEMA_VERSION - 1}:AAOI`,
-    { body: '{"status":"ready"}', etag: '"old"', fetchedAt: START - MINUTE, settled: true },
-    7 * 24 * 60 * MINUTE,
-  );
+    `financials:v${FINANCIALS_SCHEMA_VERSION}:AAOI`,
+  ]) {
+    await shared.cache.set(
+      key,
+      { body: '{"status":"ready"}', etag: '"old"', fetchedAt: START - MINUTE, settled: true },
+      7 * 24 * 60 * MINUTE,
+    );
+  }
   const { handler, scanner } = createHarness((symbol) => scannerJson(readyAnswer(symbol)), shared);
   const response = await requestFinancials(handler, 'STOCK:AAOI', signIn());
 
@@ -909,6 +915,96 @@ test('T-A12: a quote revision-1 answer is fresh only when the worker is not refr
     assert.equal(await response.text(), scannerText(revisionOne));
   }
   assert.deepEqual(settled.scanner.calls, ['AAOI']);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Funds (Phase 6)
+// ---------------------------------------------------------------------------------------------
+
+const FUND_FIXTURE_NAMES = ['spy', 'bnd', 'vxx'] as const;
+
+test('T-F1: a fund answer is passed through byte for byte and served fresh', async () => {
+  for (const name of FUND_FIXTURE_NAMES) {
+    const fixture = loadReadyFixture(name);
+    const { handler, scanner } = createHarness(() => scannerJson(fixture));
+    const token = signIn();
+    for (let request = 0; request < 2; request += 1) {
+      const response = await requestFinancials(handler, toChartKey(fixture.symbol), token);
+      assert.equal(response.status, 200, name);
+      assert.equal(await response.text(), scannerText(fixture), name);
+    }
+    assert.deepEqual(scanner.calls, [fixture.symbol], name);
+  }
+});
+
+test('T-F2: a fund section outside the four, or a fund scan that is not one, breaks the contract: 502', async () => {
+  const spy = loadReadyFixture('spy');
+  const aapl = loadReadyFixture('aapl');
+  const broken: Array<[string, unknown]> = [
+    ['fund state', { ...spy, sections: { ...spy.sections, fund: 'loading' } }],
+    ['series state', { ...spy, sections: { ...spy.sections, fundSeries: 'stale' } }],
+    ['scan missing', { ...spy, fundScan: undefined }],
+    ['scan null', { ...spy, fundScan: null }],
+    ['scan of a company', { ...spy, fundScan: { ...spy.fundScan, kind: undefined } }],
+    ['scan of another source', { ...spy, fundScan: { ...spy.fundScan, source: 'tradingview-fund' } }],
+    ['scan of another schema', { ...spy, fundScan: { ...spy.fundScan, schemaVersion: 2 } }],
+    ['a company with a fund scan', { ...aapl, fundScan: spy.fundScan }],
+  ];
+  for (const [label, body] of broken) {
+    const { handler } = createHarness(() => scannerJson(body));
+    const response = await requestFinancials(handler, toChartKey(spy.symbol), signIn());
+    assert.equal(response.status, 502, label);
+  }
+});
+
+test('T-F3: a fund source pending is not settled: the next request reaches the scanner', async () => {
+  const settled = loadReadyFixture('spy');
+  for (const section of ['fund', 'fundSeries'] as const) {
+    let done = false;
+    const { handler, scanner } = createHarness(() =>
+      scannerJson(
+        done
+          ? settled
+          : {
+              ...settled,
+              sections: { ...settled.sections, [section]: 'pending' },
+              [section]: null,
+              refreshing: false,
+            },
+      ),
+    );
+    const token = signIn();
+    await (await requestFinancials(handler, 'STOCK:SPY', token)).arrayBuffer();
+    done = true;
+    await (await requestFinancials(handler, 'STOCK:SPY', token)).arrayBuffer();
+    await (await requestFinancials(handler, 'STOCK:SPY', token)).arrayBuffer();
+    assert.deepEqual(scanner.calls, ['SPY', 'SPY'], section);
+  }
+});
+
+test('T-F4: a fund answer from a scanner older than Phase 6 passes but is never served fresh', async () => {
+  const spy = loadReadyFixture('spy');
+  const older = {
+    ...spy,
+    sections: {
+      statements: 'unavailable',
+      tradingview: 'unavailable',
+      prices: 'unavailable',
+      quote: 'unavailable',
+      yahooDividends: 'unavailable',
+    },
+  } as FinancialsReady;
+  delete older.fundScan;
+  delete older.fund;
+  delete older.fundSeries;
+  const { handler, scanner } = createHarness(() => scannerJson(older));
+  const token = signIn();
+  for (let request = 0; request < 2; request += 1) {
+    const response = await requestFinancials(handler, 'STOCK:SPY', token);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), scannerText(older));
+  }
+  assert.deepEqual(scanner.calls, ['SPY', 'SPY']);
 });
 
 test('a settled "no data" answer is cached like a ready one', async () => {

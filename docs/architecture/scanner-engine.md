@@ -435,9 +435,9 @@ The full design is in [financials.md](financials.md). What it means for this ser
   - When the client leaves, its reads stop.
   - `jsonText` sends the stored documents spliced in as text: the SEC, scan, quote and Yahoo
     documents, the last two only when their sections are `ready`.
-  - With migration 045 it also reads both status rows and the symbol's failure rows, after the
-    heartbeat. It decides the quote and Yahoo sections with the worker's own due rules
-    (`financials-sources.ts`).
+  - With migration 045 it also reads the status rows and the symbol's failure rows, after the
+    heartbeat. It decides the quote and Yahoo sections, and a fund's fund and series sections,
+    with the worker's own due rules (`financials-sources.ts`).
 - **Health.** `/health` does not read the financials tables. The worker's liveness is
   `financials_worker_heartbeat`, which the data-quality audit `financials_worker_stale` reads. The
   sources' health is `financials_source_status`, which `financials_source_degraded` reads

@@ -520,7 +520,7 @@ test.describe('signed in', () => {
     }
   });
 
-  test('a fund offers Profile, which opens without loading statements', async ({ page }) => {
+  test('a fund offers Profile, which loads the fund answer', async ({ page }) => {
     const log = await installFinancialsMocks(page);
     await page.goto('/?symbol=STOCK:SPY');
     await expect(page.locator('.wb-details')).toBeVisible();
@@ -535,7 +535,8 @@ test.describe('signed in', () => {
     await expect(sectionTabs(page, 'Profile')).toHaveText(['Overview', 'Holdings']);
     await expect(financialsView(page).getByRole('button', { name: 'Search symbol' })).toHaveCount(0);
     await expect(financialsView(page).getByRole('button', { name: 'Share link' })).toHaveCount(0);
-    expect(log.financialsRequests).toHaveLength(0);
+    await expect(financialsView(page).getByRole('heading', { name: 'Key stats' })).toBeVisible();
+    expect(log.financialsRequests.map((request) => request.symbol)).toEqual(['STOCK:SPY']);
   });
 
   test('crypto has no metrics: the button is disabled with TradingView\'s tooltip', async ({ page }) => {

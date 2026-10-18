@@ -156,8 +156,9 @@ The scanner's financials worker reaches these checks only through data-quality:
   The open issue degrades the `quality-issues` check like any other.
 - **Silent cases.** The audit is silent when the heartbeat row is missing (the worker was never
   enabled) or the table is missing (migration 044 not applied).
-- **The quote and Yahoo sources.** `financials_source_degraded` (the same file) reads
-  `financials_source_status`, one row per source (migration 045), and opens one issue per source
+- **The quote, Yahoo and fund sources.** `financials_source_degraded` (the same file) reads
+  `financials_source_status`, one row per source (migration 045; the two fund rows,
+  `tradingview-fund` and `tradingview-fund-series`, with 046), and opens one issue per source
   (key `scanner:financials-source:<source>`) when, in this order:
   1. its `reason` is `protocol`: a quote answer broke the protocol, or the session canary found the
      requested fields missing everywhere. It opens at once, with repair `quote_protocol_review`;

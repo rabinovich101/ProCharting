@@ -29,6 +29,8 @@ import { FINANCIALS_DOCUMENT_STALE_MS } from './financials-refresh.ts';
 import {
   buildSourceRefreshState,
   isSourceRefreshDue,
+  readFundSection,
+  readFundSeriesSection,
   readQuoteSection,
   readYahooDividendsSection,
   SOURCE_STATUS_NOT_LIVE,
@@ -52,7 +54,9 @@ import { getQuietWindowRemainingMs } from './quiet-window.ts';
  * needs is missing or older than a day. The stored documents are read as text and spliced into
  * the response, so a ~200 KB document is never parsed on the event loop. A company's ready answer
  * also carries lake closes (`prices`) for the ratio tabs, read after the view is written, and the
- * quote and Yahoo documents (migration 045), which never decide ready, `no-data`, 503 or 202.
+ * quote and Yahoo documents (migration 045), which never decide ready, `no-data`, 503 or 202. A
+ * fund's ready answer carries its scan document and, beside it, its fund and series documents
+ * (migration 046); it is pending until the fund scan document is stored.
  */
 
 export type {
@@ -72,6 +76,10 @@ interface FinancialsSections {
   quote?: FinancialsSectionState;
   /** As `quote`. `ready` only when the quote does not cover the payouts. */
   yahooDividends?: FinancialsSectionState;
+  /** A fund's ready answers only. `pending` only with `refreshing`. */
+  fund?: FinancialsSectionState;
+  /** As `fund`. */
+  fundSeries?: FinancialsSectionState;
 }
 
 type FinancialsUnavailableReason = 'not-listed' | 'unsupported-instrument' | 'no-data';
@@ -180,6 +188,21 @@ const expectsSecStatements = (reading: FinancialsReading): boolean => {
 const hasFailedAttempts = (state: FinancialsSymbolState | null): boolean =>
   state !== null && state.attempts > 0 && state.lastError !== null;
 
+/**
+ * A fund's scan document is stored: a ready `tradingview` row of kind `fund-scan`. A fund's `empty`
+ * row, or a ready one of another kind, was written before Phase 6 and counts as missing.
+ */
+const isFundScanStored = (reading: FinancialsReading): boolean => {
+  const stored = reading.documents.tradingview;
+  return stored?.status === 'ready' && stored.isFundScan;
+};
+
+/** A fund's `sections.tradingview`: its scan document, never `unavailable` (no-data). */
+const readFundScanSection = (reading: FinancialsReading): FinancialsSectionState => {
+  if (isFundScanStored(reading)) return 'ready';
+  return hasFailedAttempts(reading.state) ? 'failed' : 'pending';
+};
+
 const readTradingViewSection = (reading: FinancialsReading): FinancialsSectionState => {
   const stored = reading.documents.tradingview;
   if (stored?.status === 'ready') return 'ready';
@@ -253,9 +276,15 @@ const readSourceInputs = (reading: FinancialsReading, nowMs: number): SourceSect
       yahoo: documents.yahooDividends ?? null,
       quoteBackingOff: sources?.quote?.backingOff ?? false,
       yahooBackingOff: sources?.yahoo?.backingOff ?? false,
+      fund: documents.fund ?? null,
+      fundSeries: documents.fundSeries ?? null,
+      fundBackingOff: sources?.fund?.backingOff ?? false,
+      fundSeriesBackingOff: sources?.fundSeries?.backingOff ?? false,
     }),
     quote: toSourceStatusView(sources?.quote ?? null),
     yahoo: toSourceStatusView(sources?.yahoo ?? null),
+    fund: toSourceStatusView(sources?.fund ?? null),
+    fundSeries: toSourceStatusView(sources?.fundSeries ?? null),
     quietWindow: reading.heartbeat?.state === 'quiet-window',
     claimBlocked:
       state !== null &&
@@ -299,9 +328,96 @@ const buildReadyBody = (
 };
 
 /**
- * - 200 ready: a document is stored (a fund once TradingView has answered at all, so its view
- *   kind reaches the app even though TradingView has no statements for funds), with the prices
- *   read's state in `sections.prices` and the quote and Yahoo sections beside it;
+ * A fund's `FinancialsReady`: every company document `null` and its section `unavailable`, then the
+ * scan document as `fundScan` and the fund and series documents, each spliced as text and `null`
+ * unless its section is `ready`.
+ */
+const buildFundReadyBody = (
+  reading: FinancialsReading,
+  sections: FinancialsSections,
+  refreshing: boolean,
+): string => {
+  const { documents, listing, symbol } = reading;
+  const fund = sections.fund === 'ready' ? (documents.fund ?? null) : null;
+  const fundSeries = sections.fundSeries === 'ready' ? (documents.fundSeries ?? null) : null;
+  const envelope = JSON.stringify({
+    status: 'ready',
+    symbol,
+    ticker: toTradingViewTicker(listing.exchange, symbol),
+    viewKind: 'fund',
+    cik: null,
+    multiClassIssuer: false,
+    statementSource: null,
+    sections,
+    refreshing,
+  });
+  return (
+    `${envelope.slice(0, -1)},"statements":null,"tradingview":null,"prices":null,"quote":null,` +
+    `"yahooDividends":null,"fundScan":${documents.tradingview?.documentText ?? 'null'},` +
+    `"fund":${fund?.documentText ?? 'null'},"fundSeries":${fundSeries?.documentText ?? 'null'}}`
+  );
+};
+
+/** The 503 when nothing is stored and no live worker would fetch it. */
+const answerWorkerDown = (): FinancialsAnswer =>
+  answerJson(
+    503,
+    { error: 'Financials are not being refreshed right now. Try again shortly.' },
+    { 'retry-after': String(WORKER_DOWN_RETRY_SECONDS) },
+  );
+
+const answerPending = (
+  reading: FinancialsReading,
+  sections: Pick<FinancialsSections, 'statements' | 'tradingview'>,
+  nowMs: number,
+): FinancialsAnswer => {
+  const retryAfterMs = readPendingRetryMs(reading, nowMs);
+  return answerJson(
+    202,
+    { status: 'pending', symbol: reading.symbol, sections, retryAfterMs },
+    { 'retry-after': String(Math.ceil(retryAfterMs / 1_000)) },
+  );
+};
+
+/**
+ * A fund: 200 ready once its scan document is stored, with the fund and series sections beside it;
+ * otherwise 503 without a live worker, else 202. Never `no-data`: a ticker the scan leaves out
+ * still gets a scan document, with every figure `null`.
+ */
+const buildFundAnswer = (
+  reading: FinancialsReading,
+  plan: FinancialsViewPlan,
+  nowMs: number,
+): FinancialsAnswer => {
+  const sections: Pick<FinancialsSections, 'statements' | 'tradingview'> = {
+    statements: 'unavailable',
+    tradingview: readFundScanSection(reading),
+  };
+  if (sections.tradingview === 'ready') {
+    const body = buildFundReadyBody(
+      reading,
+      {
+        ...sections,
+        prices: 'unavailable',
+        quote: readQuoteSection(plan.sources, plan.refreshing),
+        yahooDividends: readYahooDividendsSection(plan.sources, plan.refreshing),
+        fund: readFundSection(plan.sources, plan.refreshing),
+        fundSeries: readFundSeriesSection(plan.sources, plan.refreshing),
+      },
+      plan.refreshing,
+    );
+    return { status: 200, body, headers: {} };
+  }
+  const heartbeat = reading.heartbeat;
+  if (heartbeat === null || heartbeat.ageMs > FINANCIALS_HEARTBEAT_STALE_MS) {
+    return answerWorkerDown();
+  }
+  return answerPending(reading, sections, nowMs);
+};
+
+/**
+ * - 200 ready: a document is stored, with the prices read's state in `sections.prices` and the
+ *   quote and Yahoo sections beside it (a fund: `buildFundAnswer`);
  * - 200 unavailable `no-data`: both sources answered and have nothing;
  * - 503: nothing to show and no live worker to fetch it;
  * - 202 pending otherwise.
@@ -312,13 +428,12 @@ export const buildFinancialsAnswer = (
   prices: FinancialsPricesReading,
   nowMs: number,
 ): FinancialsAnswer => {
+  if (reading.listing.viewKind === 'fund') return buildFundAnswer(reading, plan, nowMs);
   const sections: FinancialsSections = {
     statements: readStatementsSection(reading, plan.secExpected),
     tradingview: readTradingViewSection(reading),
   };
-  const answeredFund =
-    reading.listing.viewKind === 'fund' && reading.documents.tradingview !== null;
-  if (sections.statements === 'ready' || sections.tradingview === 'ready' || answeredFund) {
+  if (sections.statements === 'ready' || sections.tradingview === 'ready') {
     return {
       status: 200,
       body: buildReadyBody(
@@ -340,18 +455,9 @@ export const buildFinancialsAnswer = (
   }
   const heartbeat = reading.heartbeat;
   if (heartbeat === null || heartbeat.ageMs > FINANCIALS_HEARTBEAT_STALE_MS) {
-    return answerJson(
-      503,
-      { error: 'Financials are not being refreshed right now. Try again shortly.' },
-      { 'retry-after': String(WORKER_DOWN_RETRY_SECONDS) },
-    );
+    return answerWorkerDown();
   }
-  const retryAfterMs = readPendingRetryMs(reading, nowMs);
-  return answerJson(
-    202,
-    { status: 'pending', symbol: reading.symbol, sections, retryAfterMs },
-    { 'retry-after': String(Math.ceil(retryAfterMs / 1_000)) },
-  );
+  return answerPending(reading, sections, nowMs);
 };
 
 /**
@@ -367,8 +473,13 @@ export const planFinancialsView = (
   const isMissingOrStale = (stored: { stale: boolean } | null): boolean =>
     stored === null || stored.stale;
   const sources = readSourceInputs(reading, nowMs);
+  // A fund's scan counts only as a fresh fund scan document (`isFundScanStored`).
+  const scanNeedsRefresh =
+    listing.viewKind === 'fund'
+      ? !isFundScanStored(reading) || documents.tradingview!.stale
+      : isMissingOrStale(documents.tradingview);
   const needsRefresh =
-    isMissingOrStale(documents.tradingview) ||
+    scanNeedsRefresh ||
     (secExpected && isMissingOrStale(documents.secStatements)) ||
     isSourceRefreshDue(sources);
   // A symbol that used up its attempts ignores demands until its give-up window ends.

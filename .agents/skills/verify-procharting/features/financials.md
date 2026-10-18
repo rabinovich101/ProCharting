@@ -9,7 +9,10 @@ must leave the chart exactly as it was on Back.
 - `financials-entry`: the details header's grid button is **Metrics**.
   - Stocks and depositary receipts get Financials live. Documents, ANALYSIS and ASSETS rows are
     unavailable.
-  - Funds get Profile live, which opens the Profile shell; its two tabs are not built yet.
+  - ETFs and ETNs get Profile live (`financials-profile`). Closed-end funds and unit trusts get
+    Financials; mutual funds are not listed.
+  - The view follows the answer's view kind both ways, header included: a listing opened as
+    Financials whose answer is a fund (its asset details failed) becomes a Profile.
   - A fund whose directory row has no typespecs yet has no `instrument`, so it gets Financials.
     The scanner answers 202 (Preparing, then "Still preparing") with a 10-minute retry, registers
     nothing and asks SEC nothing, until the directory's next pass types it.
@@ -146,6 +149,32 @@ must leave the chart exactly as it was on Back.
     document) and "Segment revenue isn't in this company's TradingView figures." (neither
     breakdown); one breakdown missing shows its title over its line, 5px under it.
   - At 750px of analysis area the Segments pill sits in the `•••` menu.
+- `financials-profile` (Phase 6): a fund's Profile, Overview and Holdings, no search or Share.
+  - Overview in TradingView's order: Key stats (AUM and Fund flows 1Y with USD), Fund info (only
+    the rows sent, Identifiers with copy and "+2 more" (Escape from inside it returns focus to the
+    tag; an outside click closes it), CFI code with copy) with the About 24 under
+    it (line breaks kept), Classification (our own labels; an unknown code hides its row), Returns
+    (1 month to 5 years, every period), What's in the fund (the holdings date, the exposure list
+    beside the sunburst, whose member arcs alone show a tooltip and darken (off the member ring,
+    both go), Breakdown by region as seven rows with Cash dropped, Top 10 as 6 + 4 with
+    the weight bar and "See all holdings"), Dividends (the newest seven distributions, seven history
+    rows and Show more for all), AUM and Fund Flows.
+  - AUM and Fund Flows: the 1M range opens; hover draws a 1px crosshair at the slot centre, AUM's
+    dot, and the value over "dd Mon 'yy" 12px right of the pointer (flipped near the edge); the
+    chart takes focus and Left/Right/Home/End move the point (a keyboard focus opens on the last
+    point; a click or tap focuses without moving it); a range whose start precedes the
+    series is disabled (5Y on the 300-session fixtures), ALL never is. SPY on 06 Oct '26 reads
+    814.28 B and −4.18 B.
+  - Holdings: every stored row by Weight % descending; each column sorts (same column flips,
+    another opens largest first, Symbol A–Z); BND ends "Showing the 1,000 largest of 17,397
+    holdings."; a row without a symbol has no ticker badge.
+  - ETN (VXX): Key stats, Fund info, Returns, AUM, Fund Flows only; the Holdings tab is the "No
+    holdings" fact. An ETF answered without holdings gets "{SYMBOL}'s holdings aren't in its
+    TradingView data."
+  - States: a fund answers 202 (Preparing) until its scan document is stored; the fund document's
+    sections and the charts keep their own loading shapes; an unavailable document keeps each
+    title over "TradingView data isn't available for this fund right now."; a fund answer without
+    its scan document (an older scanner) stays Preparing and polls. No lock or upgrade prompt.
 - `financials-states`: Loading skeleton, Preparing (202) and "Still preparing" with Retry after
   60 s, ready, the "No financials for this symbol" fact, Failed with Retry (a poll that fails
   after a ready answer keeps the page), and the signed-out card.
@@ -163,6 +192,8 @@ must leave the chart exactly as it was on Back.
 
 - Sign in, open `/?symbol=STOCK:AAPL` (or pick a stock), then click the grid button in the
   watchlist panel's details header (Metrics) → Financials.
+- For a fund, open `/?symbol=STOCK:SPY` (BND for the 1,000-row cut, VXX for an ETN) → Metrics →
+  Profile.
 - Back to chart is at the top right of the analysis area.
 
 ## Driving it with Playwright
@@ -199,10 +230,10 @@ The support helpers:
 
 - **Run.** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
   (19 tests), then the next specs one at a time (the e2e server port is fixed):
-  `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (24),
-  `financials-earnings.spec.ts` (15), `financials-dividends.spec.ts` (7) and
-  `financials-segments.spec.ts` (9). `financials.spec.ts` declares 18 `test(` calls; one of them
-  runs at two widths, hence 19.
+  `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (25),
+  `financials-earnings.spec.ts` (15), `financials-dividends.spec.ts` (7),
+  `financials-segments.spec.ts` (12) and `financials-profile.spec.ts` (11, one with touch).
+  `financials.spec.ts` declares 18 `test(` calls; one of them runs at two widths, hence 19.
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
   Without it, a week after the fixtures' latest close the settled close is dropped and the price
   cells read "—", and the Earnings tab's next report distances move.
@@ -348,6 +379,12 @@ The specs cannot prove these:
 - **About against TradingView's chart.** The fixtures hold stand-ins, so only live data proves the
   text. On a signed-in production session, compare the About's length with the in-chart About on
   TradingView (KO 793 characters, JPM 1540) and check that Show more appears.
+- **Fund sources after a deploy.** The fund health queries in `docs/architecture/financials.md`
+  § Operations: both fund status rows enabled and beating, `financials_runs.fund_sessions` and
+  `fund_series_sessions` rising, a ready `tradingview-fund` and `tradingview-fund-series` document
+  for a viewed ETF. The mocks never open the fund session or the chart socket.
+- **AUM against TradingView's chart.** Hover SPY's AUM on a recent session and compare the value
+  with TradingView's Profile tooltip; the series is TradingView's own, so they must agree.
 - **Colours past the fourteenth series.** No fixture has more than 14 labels. The 19-colour cycle
   (series 20 takes colour 1) is unit-tested in `financials-segment-series.test.mts`; a company
   with more labels needs a live document.
@@ -374,6 +411,15 @@ Playwright's.
 - **Segments and the Overview's Phase 5 specimens.** The gallery draws them from the committed
   fixtures' data, so the app matches cell for cell. Open the app at 1917×1038: that gives the
   gallery's 1566px area, where 1916 gives 1565.
+- **The fund Profile** (`financials-profile.html`): open SPY at 1917×3400 (sections fit, so element
+  screenshots are not clipped by the scroller) and pair `.fin-*` with `.pc-fin-*` per section,
+  rects relative to each element's `section`. The SPY fixture's 1M AUM and flows window is the
+  specimen's, so the chart labels and bars match. For Selenium, serialize the rendered page (CSS
+  rules inlined, font URLs as data URIs, scripts dropped) and render that file in both engines.
+  Known Profile differences: the series value axis is Rubik-measured (AUM 69.7 against the
+  specimen's TradingView 72, so the badge and labels sit about 2 px right); the Issuer has no
+  chevron link (there is no issuer page); the Dividend payout history title carries its 8px as
+  padding instead of margin (same text position); the "Stocks" arc label follows the arc's middle.
 - Known differences, so nobody chases them:
   - the app's By source tooltip sits 27.5px lower than the specimen's (box bottom at SVG y 31.0
     against 3.5), because `ChartTooltip`

@@ -63,6 +63,9 @@ services:
       SCANNER_FINANCIALS_QUOTE_ENABLED: '${SCANNER_FINANCIALS_QUOTE_ENABLED:-}'
       # `0` stops the worker's Yahoo dividend requests (the payout fallback); empty keeps them on.
       SCANNER_FINANCIALS_YAHOO_ENABLED: '${SCANNER_FINANCIALS_YAHOO_ENABLED:-}'
+      # `0` stops the worker's fund websocket sessions (a fund's profile, holdings, AUM and flows);
+      # empty keeps them on. Stored fund documents are still served.
+      SCANNER_FINANCIALS_FUND_ENABLED: '${SCANNER_FINANCIALS_FUND_ENABLED:-}'
       # A contact for SEC's fair-access policy, from /etc/procharts/app.env (deploy-vm.sh exports
       # it before compose runs). Empty disables SEC statements; TradingView financials still run.
       SEC_EDGAR_USER_AGENT: '${SEC_EDGAR_USER_AGENT:-}'

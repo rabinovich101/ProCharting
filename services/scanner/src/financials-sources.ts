@@ -10,6 +10,11 @@ import {
   type NormalizedTradingViewQuote,
   type TradingViewQuoteValues,
 } from '../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
+import type {
+  NormalizedTradingViewFund,
+  TradingViewFundValues,
+} from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
+import type { FundSeriesAnswer } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund-series.ts';
 import type { NormalizeYahooDividendsOptions } from '../../../packages/scanner-core/src/financials/normalize-yahoo-dividends.ts';
 import { withSymbolDescription } from '../../../packages/scanner-core/src/financials/read-tradingview-symbol-description.ts';
 import { TRADINGVIEW_QUOTE_GROUP_KEYS } from '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
@@ -40,8 +45,18 @@ import { isInQuietWindow } from './quiet-window.ts';
  * `financials-sources-db.ts`.
  */
 
-/** The two sources with a status row and per-symbol backoff. */
-export type GatedSource = 'tradingview-quote' | 'yahoo-dividends';
+/**
+ * The sources with a status row and per-symbol backoff: the companies' quote and Yahoo (045), and a
+ * fund's quote session and chart series (046).
+ */
+export type GatedSource =
+  | 'tradingview-quote'
+  | 'yahoo-dividends'
+  | 'tradingview-fund'
+  | 'tradingview-fund-series';
+
+/** The quote websocket's two kinds of session, each with a client of its own. */
+export type QuoteSource = 'tradingview-quote' | 'tradingview-fund';
 
 /**
  * Why the quote client is paused: `refused` (the socket never opened), `timeout`, `closed` (the
@@ -79,13 +94,19 @@ export interface SourceStatusSnapshot {
   contentRevision: number;
 }
 
-/** One `financials_runs` row of the last hour. A new leader seeds both rolling budgets from them. */
+/** One `financials_runs` row of the last hour. A new leader seeds the rolling budgets from them. */
 export interface SourceRunCounts {
   /** The run's `started_at`, epoch ms: its counts are pushed at this instant. */
   startedAtMs: number;
   quoteSessions: number;
   quoteSymbols: number;
   yahooRequests: number;
+  /** The fund session's sockets and tickers (046); 0 before it. */
+  fundSessions?: number;
+  fundSymbols?: number;
+  /** The fund series client's sockets and series (046); 0 before it. */
+  fundSeriesSessions?: number;
+  fundSeriesSymbols?: number;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -187,6 +208,43 @@ export interface FinancialsQuoteClient {
   ): void;
 }
 
+/** One fund's answer on the chart websocket: its two series, or no answer within the timeout. */
+export type FundSeriesSymbolAnswer =
+  | { kind: 'ok'; aum: FundSeriesAnswer; flows: FundSeriesAnswer }
+  | { kind: 'silent' };
+
+/**
+ * TradingView's chart websocket as the fund series step uses it (`TradingViewFundSeriesClient`):
+ * a fund's daily AUM and flow series, under the same gate as the quote clients (pause, budget,
+ * the shared socket spacing, its own `tradingview-fund-series` status row).
+ */
+export interface FinancialsFundSeriesClient {
+  readonly enabled: boolean;
+  /** Sockets opened since start; a pass reads its own as the difference. */
+  readonly sessionsSent: number;
+  /** Funds asked since start (two series each). */
+  readonly symbolsSent: number;
+  isAvailable(nowMs: number): boolean;
+  /**
+   * One socket for `tickers` (`EXCHANGE:SYMBOL`), one fund at a time, with `beat` before the
+   * spacing wait and between funds. Every ticker asked has an answer in the map.
+   * @throws QuoteUnavailableError when the session failed as a whole or the hour is spent.
+   * @throws `signal.reason` when the signal aborts.
+   */
+  fetchSeries(
+    tickers: readonly string[],
+    signal: AbortSignal,
+    beat: () => Promise<void>,
+  ): Promise<Map<string, FundSeriesSymbolAnswer>>;
+  reportProtocolFailure(message: string): void;
+  snapshot(nowMs: number): SourceStatusSnapshot;
+  restore(
+    status: SourceStatusSnapshot | null,
+    runs: readonly SourceRunCounts[],
+    nowMs: number,
+  ): void;
+}
+
 /**
  * TradingView's symbol description endpoint as the quote step uses it
  * (`TradingViewSymbolDescriptionClient`): the text its chart's About shows.
@@ -244,10 +302,12 @@ export interface FinancialsYahooClient {
 export interface SourceRefreshState {
   /** The database clock, `extract(epoch from now()) * 1000`. */
   nowMs: number;
-  /** `listing.viewKind === 'company'` (Phase 6 adds `fund`). */
+  /** `listing.viewKind === 'company'`. */
   eligibleQuote: boolean;
   /** A company that is not a depositary receipt. */
   eligibleYahoo: boolean;
+  /** `listing.viewKind === 'fund'`: the fund and fund-series sources. */
+  eligibleFund: boolean;
   quote: {
     status: 'ready' | 'empty' | null;
     stale: boolean;
@@ -260,9 +320,14 @@ export interface SourceRefreshState {
   };
   /** `stale` is computed against the caller's threshold: 24 h at the endpoint, 23 h in the worker. */
   yahoo: { status: 'ready' | 'empty' | null; stale: boolean };
+  /** A fund's quote-websocket document and its series document, each against 24 h. */
+  fund: { status: 'ready' | 'empty' | null; stale: boolean; revision: number };
+  fundSeries: { status: 'ready' | 'empty' | null; stale: boolean; revision: number };
   /** A failure row with `next_attempt_at > now()`. */
   quoteBackingOff: boolean;
   yahooBackingOff: boolean;
+  fundBackingOff: boolean;
+  fundSeriesBackingOff: boolean;
   /** The stored TradingView scan document; `hasQuarterlyEstimates` is the canary's covered set. */
   scan: {
     ready: boolean;
@@ -332,6 +397,27 @@ export const isYahooDue = (s: SourceRefreshState, quote: SourceGate, yahoo: Sour
   !s.yahooBackingOff &&
   (s.yahoo.status === null || s.yahoo.stale);
 
+/**
+ * A fund's quote-websocket document: missing, stale (24 h) or below the writer's revision. No
+ * report makes it due: a fund has none, and its holdings date moves on the fund's own schedule.
+ */
+export const isFundDue = (s: SourceRefreshState, fund: SourceGate): boolean =>
+  fund.open &&
+  s.eligibleFund &&
+  !s.fundBackingOff &&
+  (s.fund.status === null ||
+    s.fund.stale ||
+    (s.fund.status === 'ready' && s.fund.revision < fund.contentRevision));
+
+/** A fund's series document, by the same rule. */
+export const isFundSeriesDue = (s: SourceRefreshState, series: SourceGate): boolean =>
+  series.open &&
+  s.eligibleFund &&
+  !s.fundSeriesBackingOff &&
+  (s.fundSeries.status === null ||
+    s.fundSeries.stale ||
+    (s.fundSeries.status === 'ready' && s.fundSeries.revision < series.contentRevision));
+
 // ---------------------------------------------------------------------------------------------
 // One symbol's state, as both sides build it
 // ---------------------------------------------------------------------------------------------
@@ -362,6 +448,17 @@ export interface StoredSourceDocuments {
   yahoo: SourceDocumentFacts | null;
   quoteBackingOff: boolean;
   yahooBackingOff: boolean;
+  /** A fund's documents and backoff (046); absent reads as none stored and no backoff. */
+  fund?: SourceDocumentFacts | null;
+  fundSeries?: SourceDocumentFacts | null;
+  fundBackingOff?: boolean;
+  fundSeriesBackingOff?: boolean;
+  /** The worker's read only: a ready fund document's block statuses, for I7. */
+  fundBlocks?: Partial<Record<string, QuoteGroupStatus>> | null;
+  /** The worker's read only: a ready series document's `aum` and `flows` statuses, for I7. */
+  fundSeriesBlocks?: Partial<Record<string, QuoteGroupStatus>> | null;
+  /** The worker's read only: a ready fund document's stored symbol description, as the quote's. */
+  fundSymbolDescription?: string | null;
   /** The worker's read only: a ready quote document's `groups`, for I7. */
   quoteGroups?: Partial<Record<TradingViewQuoteGroup, QuoteGroupStatus>> | null;
   /**
@@ -384,10 +481,13 @@ export const buildSourceRefreshState = (
 ): SourceRefreshState => {
   const company = listing?.viewKind === 'company';
   const { quote, yahoo, scan } = stored;
+  const fund = stored.fund ?? null;
+  const fundSeries = stored.fundSeries ?? null;
   return {
     nowMs: stored.nowMs,
     eligibleQuote: company,
     eligibleYahoo: company && listing?.instrumentType !== 'dr',
+    eligibleFund: listing?.viewKind === 'fund',
     quote: {
       status: quote?.status ?? null,
       stale: quote?.stale ?? false,
@@ -397,8 +497,20 @@ export const buildSourceRefreshState = (
       newestExDate: quote?.quoteNewestExDate ?? null,
     },
     yahoo: { status: yahoo?.status ?? null, stale: yahoo?.stale ?? false },
+    fund: {
+      status: fund?.status ?? null,
+      stale: fund?.stale ?? false,
+      revision: fund?.contentRevision ?? 1,
+    },
+    fundSeries: {
+      status: fundSeries?.status ?? null,
+      stale: fundSeries?.stale ?? false,
+      revision: fundSeries?.contentRevision ?? 1,
+    },
     quoteBackingOff: stored.quoteBackingOff,
     yahooBackingOff: stored.yahooBackingOff,
+    fundBackingOff: stored.fundBackingOff ?? false,
+    fundSeriesBackingOff: stored.fundSeriesBackingOff ?? false,
     scan: {
       ready: scan?.status === 'ready',
       paysDividends: scan?.scanPaysDividends ?? false,
@@ -446,19 +558,24 @@ export interface SourceSectionInputs {
   state: SourceRefreshState;
   quote: SourceStatusView;
   yahoo: SourceStatusView;
+  /** The fund sources' status rows (046); absent reads as not live. */
+  fund?: SourceStatusView;
+  fundSeries?: SourceStatusView;
   /** The worker's heartbeat reads `quiet-window`. */
   quietWindow: boolean;
   /** The claim backs off after failures (`attempts > 0`, `next_attempt_at > now`) or gave up. */
   claimBlocked: boolean;
 }
 
-/** What a view adds to `needsRefresh`: either source is due by the worker's own rules. */
+/** What a view adds to `needsRefresh`: a source is due by the worker's own rules. */
 export const isSourceRefreshDue = (inputs: SourceSectionInputs): boolean => {
   if (!inputs.installed) return false;
   const quoteGate = readEndpointGate(inputs.quote);
   return (
     isQuoteDue(inputs.state, quoteGate) ||
-    isYahooDue(inputs.state, quoteGate, readEndpointGate(inputs.yahoo))
+    isYahooDue(inputs.state, quoteGate, readEndpointGate(inputs.yahoo)) ||
+    isFundDue(inputs.state, readEndpointGate(inputs.fund ?? SOURCE_STATUS_NOT_LIVE)) ||
+    isFundSeriesDue(inputs.state, readEndpointGate(inputs.fundSeries ?? SOURCE_STATUS_NOT_LIVE))
   );
 };
 
@@ -478,6 +595,47 @@ export const readQuoteSection = (
   if (inputs.claimBlocked) return 'failed';
   return refreshing ? 'pending' : 'unavailable';
 };
+
+/**
+ * A fund source's section (`sections.fund`, `sections.fundSeries`), in `readQuoteSection`'s order.
+ * `pending` comes only from `refreshing`.
+ */
+const readFundSourceSection = (
+  inputs: SourceSectionInputs,
+  refreshing: boolean,
+  stored: SourceRefreshState['fund'],
+  view: SourceStatusView,
+  backingOff: boolean,
+): SourceSectionState => {
+  if (!inputs.state.eligibleFund) return 'unavailable';
+  if (stored.status === 'ready') return 'ready';
+  if (stored.status === 'empty') return 'unavailable';
+  if (!inputs.installed || !view.live || view.disabled || view.paused) return 'unavailable';
+  if (backingOff) return 'failed';
+  if (inputs.quietWindow) return 'unavailable';
+  if (inputs.claimBlocked) return 'failed';
+  return refreshing ? 'pending' : 'unavailable';
+};
+
+/** `sections.fund`. */
+export const readFundSection = (inputs: SourceSectionInputs, refreshing: boolean) =>
+  readFundSourceSection(
+    inputs,
+    refreshing,
+    inputs.state.fund,
+    inputs.fund ?? SOURCE_STATUS_NOT_LIVE,
+    inputs.state.fundBackingOff,
+  );
+
+/** `sections.fundSeries`. */
+export const readFundSeriesSection = (inputs: SourceSectionInputs, refreshing: boolean) =>
+  readFundSourceSection(
+    inputs,
+    refreshing,
+    inputs.state.fundSeries,
+    inputs.fundSeries ?? SOURCE_STATUS_NOT_LIVE,
+    inputs.state.fundSeriesBackingOff,
+  );
 
 /**
  * `sections.yahooDividends`: spliced only when the quote does not cover this payer's payouts, so
@@ -517,6 +675,12 @@ export type NormalizeTradingViewQuote = (
   values: TradingViewQuoteValues,
 ) => NormalizedTradingViewQuote;
 
+/** `normalizeTradingViewFund`, injected so tests can stand in for it. */
+export type NormalizeTradingViewFund = (
+  ticker: string,
+  values: TradingViewFundValues,
+) => NormalizedTradingViewFund;
+
 /** `normalizeYahooDividends`: `null` on a chart error or no payouts. */
 export type NormalizeYahooDividends = (
   body: unknown,
@@ -536,6 +700,14 @@ export interface FinancialsSourcesContext {
   symbolDescription?: FinancialsSymbolDescriptionClient | null;
   normalizeQuote: NormalizeTradingViewQuote;
   normalizeYahoo: NormalizeYahooDividends;
+  /**
+   * The fund session's client (`FUND_QUOTE_SESSION`); absent or `null` while migration 046 is
+   * missing or `SCANNER_FINANCIALS_FUND_ENABLED=0`.
+   */
+  fund?: FinancialsQuoteClient | null;
+  normalizeFund?: NormalizeTradingViewFund;
+  /** The chart websocket's client for a fund's AUM and flows; absent or `null` as `fund`. */
+  fundSeries?: FinancialsFundSeriesClient | null;
   /** Every error a source statement threw: 42P01 or 42703 turns the sources off. */
   onStatementError: (error: unknown) => void;
 }
@@ -719,20 +891,19 @@ export type PrepareQuoteDocument = (
 ) => Promise<TradingViewQuoteDocument>;
 
 /** A symbol description call's outcome: its text (`null`: none, a 404 included), or no answer. */
-type SymbolDescriptionRead = { answered: true; text: string | null } | { answered: false };
+export type SymbolDescriptionRead = { answered: true; text: string | null } | { answered: false };
 
 const NO_DESCRIPTION_ANSWER: SymbolDescriptionRead = { answered: false };
 
 /**
- * One pass's About: for each document the quote step writes, a heartbeat and one symbol
- * description call, then `withSymbolDescription`. An answer without text (a 404 included) gives
- * the quote's text. A call with no answer (it failed, the pass stopped calling, or the worker
- * stopped) keeps the stored symbol description when there is one, else gives the quote's text:
- * a degraded answer never replaces a ready document. Neither is the symbol's failure: no backoff,
- * pause or claim reads it. After 2 failures in a row, or once `SYMBOL_DESCRIPTION_PASS_BUDGET_MS`
- * is spent, the rest of the pass makes no call, and the stop is logged once.
+ * One step's symbol description calls: a heartbeat and one call per ticker asked. After 2 failures
+ * in a row, or once `SYMBOL_DESCRIPTION_PASS_BUDGET_MS` is spent, the rest of the step makes no
+ * call, and the stop is logged once. A failure is never the symbol's: no backoff, pause or claim
+ * reads it. The quote step and the fund step each make one.
  */
-const createAboutStep = (context: SourceStepContext): PrepareQuoteDocument => {
+export const createSymbolDescriptionReader = (
+  context: SourceStepContext,
+): ((ticker: string) => Promise<SymbolDescriptionRead>) => {
   const client = context.sources.symbolDescription ?? null;
   const deadline = context.now() + SYMBOL_DESCRIPTION_PASS_BUDGET_MS;
   let stopped = false;
@@ -743,7 +914,7 @@ const createAboutStep = (context: SourceStepContext): PrepareQuoteDocument => {
       `[scanner] financials symbol descriptions stopped for this pass: ${reason}; the rest keep their stored symbol description or the quote's text`,
     );
   };
-  const readDescription = async (ticker: string): Promise<SymbolDescriptionRead> => {
+  return async (ticker) => {
     if (client === null || stopped || context.signal.aborted) return NO_DESCRIPTION_ANSWER;
     if (context.now() >= deadline) {
       stop(`${SYMBOL_DESCRIPTION_PASS_BUDGET_MS / 1_000} s spent`);
@@ -764,6 +935,18 @@ const createAboutStep = (context: SourceStepContext): PrepareQuoteDocument => {
       return NO_DESCRIPTION_ANSWER;
     }
   };
+};
+
+/**
+ * One pass's About: for each document the quote step writes, a symbol description call
+ * (`createSymbolDescriptionReader`), then `withSymbolDescription`. An answer without text (a 404
+ * included) gives the quote's text. A call with no answer (it failed, the pass stopped calling, or
+ * the worker stopped) keeps the stored symbol description when there is one, else gives the
+ * quote's text: a degraded answer never replaces a ready document.
+ */
+const createAboutStep = (context: SourceStepContext): PrepareQuoteDocument => {
+  const client = context.sources.symbolDescription ?? null;
+  const readDescription = createSymbolDescriptionReader(context);
   return async (document, storedDescription) => {
     if (document.profile === undefined) return document;
     const read = await readDescription(document.ticker);

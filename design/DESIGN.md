@@ -163,6 +163,7 @@ colors-financials:
   fin-hover-band: "color-mix(in srgb, {colors.text-strong} 4%, {colors.surface-0})"
   fin-tooltip-bg: "{colors.surface-3}"
   fin-tooltip-ink: "{colors.text-strong}"
+  fin-crosshair: "color-mix(in srgb, {colors.text-strong} 24%, {colors.surface-0})"
   fin-up: "{colors.positive-dense}"
   fin-down: "{colors.negative-dense}"
   fin-link: "{colors.accent}"
@@ -188,6 +189,7 @@ colors-financials-light:
   fin-hover-band: "#f8f8f8"
   fin-tooltip-bg: "#3d3d3d"
   fin-tooltip-ink: "#ffffff"
+  fin-crosshair: "#dbdbdb"
   fin-up: "#089981"
   fin-down: "#f23645"
   fin-link: "#2962ff"
@@ -2350,6 +2352,31 @@ components-admin:
     control: "Show more button, {typography.body-strong} in {colors-financials.fin-link}, absolute at line 3's end over a 50px fade in {colors-financials.fin-bg}; not rendered when the text fits"
   financials-about-expanded:
     control: "Show less, a static block 8px under the text"
+  financials-series-chart:
+    plot: "240px tall over a 28px time row; the value axis sized to its widest label (AUM 72 with the badge, Fund Flows 46)"
+    slots: "one per weekday of the range; an AUM point on its slot centre; a flow bar its slot less 1px, both edges floored"
+    line: "2px {colors.chart-bull} when the range closes at or above where it opened, else {colors.chart-bear}"
+    area: "the line colour from 30% at the plot top to 0 at its bottom"
+    bars: "{colors.chart-bull} for an inflow, {colors.chart-bear} for an outflow, from zero; a zero day 1px; no rules, no zero line"
+    valueAxis: "the range's extremes 1% inside the plot; steps {1, 2, 2.5, 4, 5} × 10^k, the smallest 30px apart; {typography.control-light} at 400, compact without trailing zeros, 10px after the plot"
+    timeAxis: "labels by weight (year, month, day), each at least 80px from every label placed; a label of a higher weight than the lowest shown is bold"
+    badge: "the last value, 16px, the line colour with {colors.chart-badge-ink}, on the axis column"
+    ranges: "AUM 1M 3M 1Y 5Y ALL; Fund Flows 1M 3M 6M YTD 1Y; both open on 1M; no range is disabled"
+  financials-series-hover:
+    crosshair: "1px solid {colors-financials.fin-crosshair} at the hovered point's slot centre, over the bars"
+    dot: "AUM only: 4.5px in the line colour, ringed 1.5px {colors-financials.fin-bg}"
+  financials-series-tip:
+    backgroundColor: "{colors-financials.fin-tooltip-bg}"
+    textColor: "{colors-financials.fin-tooltip-ink}"
+    rounded: "{rounded.sm}"
+    padding: "7px 12px"
+    value: "{typography.control-light} at 600, leading 18px, tabular, compact with two decimals"
+    date: "{typography.label-dense}, leading 16px, the tooltip ink at 62%, dd MMM 'yy"
+    placement: "12px right of the pointer and centred on it vertically; 12px left of it near the chart's right edge; clamped inside the chart"
+  financials-holdings-note:
+    typography: "{typography.body-dense} at leading 20px"
+    textColor: "{colors-financials.fin-ink-muted}"
+    placement: "16px under the last row of a holdings list cut at 1,000"
 ---
 
 # ProCharting Design System
@@ -3978,7 +4005,8 @@ band's start. No background: it sits on the plot like an axis number.
 > `financials-overview.html`, `financials-statements.html`, `financials-statistics.html`,
 > `financials-earnings-dividends.html`, `financials-segments.html`, `financials-profile.html`
 > (ETF and fund Profile) and `financials-charts.html` (the chart primitives). The TradingView
-> reference frames are in `design/qa/2026-10-09-financials/`.
+> reference frames are in `design/qa/2026-10-09-financials/`, and the fund Profile's (SPY and VXX,
+> both themes) in `design/qa/2026-10-17-fund-profile/`.
 
 TradingView's in-chart Financials view. It is a page that is read, opened over the chart and
 not on a route of its own.
@@ -4378,7 +4406,9 @@ revision 2: websocket fields plus the symbol-description About).
 | Dividends tab: top stats | TradingView scalars | — |
 | Dividends tab: FY chart and Metrics table | SEC dividends declared per share, Statistics' diluted EPS, lake closes at each fiscal-year end; every SEC fiscal year, no cap | Without SEC statements: TradingView's annual DPS and EPS, no badge, the "USD · per ADR" note row for ADRs. One share class, a revision-1 document, quarters only, untagged DPS, the split window: the card line in place of the chart and table. Non-USD statements: yield —. No period control: annual only |
 | Dividends tab: payout history | Quote websocket: every distribution it holds, declared ones included, newest first, with no "Show more" (AAPL: 28) | Else Yahoo events (not for depositary receipts), every row of their 8-year window: ex-date and amount only; Record date, Payment date and Frequency print —, with a source note under the title. Else omitted. The scanner splices Yahoo in only while the websocket is not covering the payer (no payouts, or not serving and behind the scanner's last ex-date), so Yahoo rows never stand beside fresh websocket rows. Order: quote loading → loading rows; Yahoo present → Yahoo rows; quote rows → quote rows; Yahoo loading → loading rows; otherwise omitted. One source per table, never merged |
-| Fund Profile | TradingView scanner scalars | Holdings, exposure, region, dividend history, AUM and flow history: websocket |
+| Fund Profile: Key stats, Returns | TradingView's scan (the fund scan document) | — |
+| Fund Profile: Fund info and About, Classification, What's in the fund, Breakdown by region, Top 10 holdings, the Holdings tab, Dividends | TradingView's quote websocket, its fund session (the fund document): up to 1,000 holdings | About is TradingView's symbol description, the websocket's text when it has none. Classification codes print our own labels; a code we have no label for hides its row. Not drawn for an ETN |
+| Fund Profile: AUM, Fund Flows | TradingView's chart websocket (`FUND:{EX};{SYM};AUM_D`, `FUND_FLOWS_D`; the series document): AUM every session held, flows the last year | — |
 
 **States**
 
@@ -4466,7 +4496,7 @@ revision 2: websocket fields plus the symbol-description About).
       after polling stops) and "Not available right now" (TradingView unavailable), in each slot
       and under About; a field the document does not send prints —.
 - Not available yet: a tab that is not built yet (Phase 2's grammar, "<Tab> is not available
-  yet.", kept for the fund Profile's unbuilt tabs) uses the same muted line with "not available
+  yet."; since Phase 6 no tab uses it) uses the same muted line with "not available
   yet" copy.
   - The copy, not a frame, separates a limit of this release from a fact about the company.
   - There is no dashed frame and no skeleton, because nothing fills in during the visit. It is
@@ -4482,16 +4512,63 @@ revision 2: websocket fields plus the symbol-description About).
     it. TradingView's "has never paid dividends and has no current plans to do so" claims a past
     and a plan we cannot source.
 
-**Fund Profile**
+**Fund Profile** (Phase 6, `financials-profile.html`)
 
-- Header "• Profile". There is no search and no share.
-- Two tabs, Overview and Holdings:
-  - Key stats: 16/400 labels over `title-sm` values.
-  - Fund info, Classification, Returns, What's in the fund (exposure list plus a two-ring
-    sunburst), Breakdown by region, Top 10 holdings, Dividends, AUM (an area chart with a square
-    last-value badge, like the price-axis badges) and Fund flows.
-- Holdings, exposure, region, dividend history and AUM/flow history need TradingView's quote
-  websocket. That adapter is still a pending decision (`todo.md`).
+- Header "• Profile". There is no search and no share. The Metrics row is Profile for an ETF or an
+  ETN; it stays locked signed out and opens the sign-in dialog, as Financials does. Closed-end funds
+  and unit trusts open Financials; mutual funds are not listed.
+- The view follows the answer's view kind: a listing opened as Financials whose answer is a fund
+  switches to the Profile, header included, and the other way round.
+- Two tabs, Overview and Holdings. Overview, in TradingView's order:
+  - **Key stats** (the scan document): AUM and Fund flows (1Y) with the USD unit, Dividend yield
+    (indicated), Discount/Premium to NAV, Shares outstanding, Expense ratio. 16/400 labels over
+    `title-sm` values, 4 × 347.5 at a 32px gap.
+  - **Fund info** (the fund document): Issuer, Brand, Home page (the host, external link), Inception
+    date, Structure, Index tracked, Replication method, Management style, Dividend treatment,
+    Distribution tax treatment, Income tax type, Max ST and LT capital gains rates, Primary advisor,
+    Distributor, Identifiers (ISIN with copy, "+2 more" for CUSIP and FIGI), CFI code (copy). A row
+    the socket does not send is left out and the grid closes up. Structure, replication and the two
+    tax rows are readable codes printed in sentence case ("Unit investment trust", "Capital gains").
+    About follows, 24px under the grid, with Key facts' About grammar and its line breaks kept
+    (`white-space: pre-line`).
+  - **Classification** (the fund document's codes): Asset class, Category, Focus, Niche, Strategy,
+    Geography, Weighting scheme, Selection criteria, in our own words. A code we have no label for
+    hides its row; Geography prints a country's English name for an ISO country code and our name
+    for a region code (Global, Global ex-U.S., Emerging markets, Emerging markets ex-China,
+    Developed markets ex-U.S., Developed markets ex-North America, Latin America, Africa, Puerto
+    Rico).
+  - **Returns** (the scan document): Price performance and NAV total return over 1 month, 3 months,
+    Year to date, 1 year, 3 years and 5 years, every stored period printed.
+  - **What's in the fund** with the holdings date: the exposure list ("Stocks" from the socket's
+    Stock type, "Bonds, Cash & Other" from every other type) beside the two-ring sunburst.
+    **Breakdown by region**: the seven regions as a list in the first card column, Cash and N/A
+    dropped and the rest rescaled to 100, largest first, ties in the order North America, Latin
+    America, Europe, Asia, Africa, Middle East, Oceania. Our own map is a later item.
+    **Top 10 holdings** as 6 + 4 rows, the Top 10 weight bar and the total count; "See all holdings"
+    opens the Holdings tab.
+  - **Dividends**: the amount per distribution chart and the payout history (Phase 4's table and
+    "Show more"), from the fund document's payouts. A fund that pays none shows no section.
+  - **Assets under management (AUM)** and **Fund Flows** (the series document): the
+    `financials-series-chart` grammar, ranges 1M 3M 1Y 5Y ALL and 1M 3M 6M YTD 1Y, opening on 1M.
+- **Holdings tab**: Fund composition with the holdings date, every stored row (up to 1,000) sorted
+  by weight, sortable by any column; Symbol is the logo, the ticker badge (the symbol after its
+  exchange, none for a row without one) and the name; Market value carries the unit. A list cut at
+  1,000 ends with "Showing the 1,000 largest of 17,397 holdings." (`financials-holdings-note`).
+- **ETN** (the socket's `legal_structure` `exchange-traded-note`, VXX): Key stats, Fund info with
+  About, Returns, AUM and Fund Flows. No Classification, What's in the fund, Breakdown by region,
+  Top 10 holdings or Dividends; TradingView draws Classification for VXX and we do not. Its
+  Holdings tab is the settled fact "No holdings", "VXX is an exchange-traded note: a debt of its
+  issuer that holds no securities." An ETF the socket answered without holdings gets the same
+  frame with "{SYMBOL}'s holdings aren't in its TradingView data."
+- **States.** Whole-page loading, preparing and failed are the shell's. Key stats and Returns render
+  as soon as the scan document is stored; the fund document's sections and the series charts keep
+  their own loading shapes (real titles, skeleton values, a chart as one 240px block with its range
+  control live). Because the fund document also says whether the listing is a note, these sections
+  load for every fund and an ETN's then go. A section whose source is unavailable keeps its title
+  over "TradingView data isn't available for this fund right now."
+- **No tier lock.** Every stored value shows: Returns 5Y, every payout, AUM 5Y and ALL, every
+  holding. No lock icon or upgrade prompt. The data carries the TradingView source label the stock
+  tabs use; no vendor text.
 
 **Deviations from TradingView, by rule.**
 
@@ -4536,6 +4613,27 @@ revision 2: websocket fields plus the symbol-description About).
   - Segments pagers are named "Earlier periods" / "Later periods" and `aria-disabled` at either
     end; TradingView's have no name and use `disabled`. A click on a table row changes nothing;
     TradingView un-charts the row.
+- The fund Profile (Phase 6):
+  - Classification and the readable Fund info codes print our own sentence-case labels
+    ("Unit investment trust", "Capital gains", "United States"), never TradingView's; a code we
+    have no label for hides its row, as TradingView does for a code it has no label for.
+  - Breakdown by region is a list with no map until our own map is drawn.
+  - An ETN shows no Classification (decision 9); TradingView draws it for VXX.
+  - The Holdings tab lists every stored row, up to 1,000, and Returns, payouts and the AUM 5Y and
+    ALL ranges show; TradingView signed out stops at 10 holdings and locks the rest.
+  - The fund chart tooltip in dark takes `fin-tooltip-bg` (the brand ladder's surface-3);
+    TradingView's is #3d3d3d in both themes. It has no shadow.
+  - The ETN Holdings tab says why there are no holdings; TradingView prints "fund data isn't
+    available".
+  - The Issuer prints as text with its logo letter; TradingView links it to an issuer page this
+    product does not have.
+  - The AUM and Fund Flows value axis is sized to the widest label in Rubik plus 10 a side
+    (SPY's AUM 69.7 against TradingView's 72), so the axis labels and the badge sit about 2px
+    right of TradingView's.
+  - A range whose first day precedes the stored series is disabled rather than hidden; ALL is
+    never disabled. TradingView signed out shows only the ranges it serves free.
+  - The chart takes keyboard focus (Left, Right, Home, End move the point, with a live-region
+    announcement); TradingView's chart does not.
 
 ## Workbench — full-page surfaces
 

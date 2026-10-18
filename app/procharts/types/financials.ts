@@ -5,6 +5,9 @@
  */
 import type {
   SecStatementsDocument,
+  TradingViewFundDocument,
+  TradingViewFundScanDocument,
+  TradingViewFundSeriesDocument,
   TradingViewHistoryDocument,
   TradingViewQuoteDocument,
   YahooDividendsDocument,
@@ -12,6 +15,9 @@ import type {
 
 export type {
   SecStatementsDocument,
+  TradingViewFundDocument,
+  TradingViewFundScanDocument,
+  TradingViewFundSeriesDocument,
   TradingViewHistoryDocument,
   TradingViewQuoteDocument,
   YahooDividendsDocument,
@@ -31,6 +37,7 @@ export type FinancialsSectionState = 'ready' | 'pending' | 'unavailable' | 'fail
 
 export interface FinancialsSections {
   statements: FinancialsSectionState;
+  /** The scan document: a company's history, or a fund's scan document (`fundScan`). */
   tradingview: FinancialsSectionState;
   /**
    * The lake daily-close read behind `prices`. Absent from a scanner older than Phase 3: read it as
@@ -55,6 +62,14 @@ export interface FinancialsSections {
    * cover a payer's payouts; the body then carries the document. Absent as `quote` is.
    */
   yahooDividends?: FinancialsSectionState;
+  /**
+   * A fund's quote-websocket document (`fund`: fund info, classification, exposure, holdings,
+   * payouts, About). Sent with a fund's ready answers only; absent from a company answer, a scanner
+   * older than Phase 6 and every 202: read as `unavailable`. `pending` only with `refreshing`.
+   */
+  fund?: FinancialsSectionState;
+  /** A fund's AUM and flow series (`fundSeries`), as `fund`. */
+  fundSeries?: FinancialsSectionState;
 }
 
 /** The last New York session on or before a requested date, from `public.market_candles` (1d). */
@@ -119,6 +134,16 @@ export interface FinancialsReady {
   quote?: TradingViewQuoteDocument | null;
   /** Absent from an older scanner; `null` unless `sections.yahooDividends` is `ready`. Read as `quote`. */
   yahooDividends?: YahooDividendsDocument | null;
+  /**
+   * A fund's answer only (`viewKind: 'fund'`, whose `statements`, `tradingview`, `prices`, `quote`
+   * and `yahooDividends` are `null`): the scan document, `null` unless `sections.tradingview` is
+   * `ready`. The route checks its envelope; read it through `features/financials/lib/fund/fund-document.ts`.
+   */
+  fundScan?: TradingViewFundScanDocument | null;
+  /** A fund's answer only; `null` unless `sections.fund` is `ready`. Unchecked by the route. */
+  fund?: TradingViewFundDocument | null;
+  /** A fund's answer only; `null` unless `sections.fundSeries` is `ready`. Unchecked by the route. */
+  fundSeries?: TradingViewFundSeriesDocument | null;
 }
 
 export interface FinancialsPending {

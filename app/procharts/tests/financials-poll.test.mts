@@ -10,6 +10,7 @@ import {
   countReadyAnswer,
   getFinancialsPollDelayMs,
   hasPendingSection,
+  isFundScanMissing,
   isStatementsPending,
   parseRetryAfterMs,
   readSourceReadiness,
@@ -648,5 +649,49 @@ describe('settleFailedPoll', () => {
   test('a Statements wait with no statements stored fails, so Retry is offered', () => {
     const response = readyBody('pending', 'pending', null);
     assert.deepEqual(settleFailedPoll(readyState(response, true)), { status: 'failed' });
+  });
+});
+
+describe('the Phase 6 poll rule', () => {
+  const live = (readyAnswers: number) => ({ stale: false, readyAnswers });
+  const spy = loadReadyFixture('spy');
+  const fundBody = (
+    section: 'fund' | 'fundSeries',
+    state: FinancialsSectionState | undefined,
+  ): FinancialsReady => ({ ...spy, sections: { ...spy.sections, [section]: state } });
+
+  test('a fund source pending polls inside the cap; ready, failed, unavailable or absent does not', () => {
+    for (const section of ['fund', 'fundSeries'] as const) {
+      const pending = fundBody(section, 'pending');
+      assert.equal(isStatementsPending(pending), false, section);
+      assert.equal(hasPendingSection(pending), true, section);
+      assert.equal(shouldPollReadyAnswer(pending, live(0)), true, section);
+      assert.equal(shouldPollReadyAnswer(pending, live(READY_POLL_LIMIT)), false, section);
+      for (const state of ['ready', 'failed', 'unavailable', undefined] as const) {
+        const body = fundBody(section, state);
+        assert.equal(hasPendingSection(body), false, `${section} ${state}`);
+        assert.equal(shouldPollReadyAnswer(body, live(0)), false, `${section} ${state}`);
+      }
+    }
+    assert.equal(shouldPollReadyAnswer(spy, live(0)), false, 'the SPY fixture is settled');
+  });
+
+  test('a fund answer without its scan document (an older scanner) reads pending and polls', () => {
+    const legacy: FinancialsReady = {
+      ...spy,
+      sections: { ...spy.sections, tradingview: 'unavailable' },
+      fundScan: undefined,
+      fund: undefined,
+      fundSeries: undefined,
+    };
+    delete legacy.sections.fund;
+    delete legacy.sections.fundSeries;
+    assert.equal(isFundScanMissing(legacy), true);
+    assert.equal(isFundScanMissing(spy), false);
+    assert.equal(isFundScanMissing(settledSecBody()), false, 'a company never has one');
+    assert.equal(hasPendingSection(legacy), true);
+    assert.equal(shouldPollReadyAnswer(legacy, live(0)), true);
+    assert.equal(shouldPollReadyAnswer(legacy, live(READY_POLL_LIMIT)), false);
+    assert.equal(shouldPollReadyAnswer(legacy, { stale: true, readyAnswers: 0 }), false);
   });
 });

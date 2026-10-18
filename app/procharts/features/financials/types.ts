@@ -42,8 +42,8 @@ export interface FinancialsTabDefinition {
 }
 
 /**
- * TradingView's order. Every tab here is built (Segments since Phase 5); only the fund Profile tabs
- * below are not. The view opens on Overview.
+ * TradingView's order. Every tab here is built (Segments since Phase 5). The view opens on
+ * Overview.
  */
 export const FINANCIALS_TABS: readonly FinancialsTabDefinition[] = [
   { id: 'overview', label: 'Overview', built: true },
@@ -56,13 +56,10 @@ export const FINANCIALS_TABS: readonly FinancialsTabDefinition[] = [
 
 export const DEFAULT_FINANCIALS_TAB: FinancialsTabId = 'overview';
 
-/**
- * The fund Profile view's tabs (financials-profile.html). Neither is built before Phase 6; the
- * header and tabs are real and each body is the muted unavailable line.
- */
+/** The fund Profile view's tabs (financials-profile.html, Phase 6). */
 export const PROFILE_TABS: readonly FinancialsTabDefinition[] = [
-  { id: 'overview', label: 'Overview', built: false },
-  { id: 'holdings', label: 'Holdings', built: false },
+  { id: 'overview', label: 'Overview', built: true },
+  { id: 'holdings', label: 'Holdings', built: true },
 ];
 
 export const DEFAULT_PROFILE_TAB: FinancialsTabId = 'overview';
@@ -247,7 +244,10 @@ export interface FinancialsHeaderProps {
 
 /** `components/financials-view.tsx`, mounted by ChartStage over grid columns 1-2. */
 export interface FinancialsViewProps {
-  /** Financials for a company, Profile for a fund: the tabs, and whether the body loads data. */
+  /**
+   * Financials for a company, Profile for a fund, as the Metrics entry read the listing. A ready
+   * answer's `viewKind` overrides it (`onAnswerKindChange`).
+   */
   kind: MetricsEntry;
   /** The active pane's chart key. A change retargets the view (search, watchlist click). */
   chartSymbol: string;
@@ -265,6 +265,12 @@ export interface FinancialsViewProps {
   onOpenSymbolSearch: () => void;
   /** Opens the sign-in dialog when the session is gone. */
   onRequestSignIn: () => void;
+  /**
+   * The kind a ready answer settled for `chartSymbol` (its `viewKind`), `null` until one arrives:
+   * the workspace's header follows it, so an ETF opened as Financials becomes a Profile and the
+   * other way round.
+   */
+  onAnswerKindChange: (chartSymbol: string, kind: MetricsEntry | null) => void;
 }
 
 // ---------------------------------------------------------------------------------------------

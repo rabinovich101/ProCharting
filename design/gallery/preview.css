@@ -7474,7 +7474,38 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   position: absolute;
   white-space: nowrap;
 }
-.pc-fin-crosshair { stroke: var(--fin-ink-muted); stroke-dasharray: 3 3; stroke-width: 1; shape-rendering: crispEdges; }
+/* Fund AUM and Fund Flows (TradingView's lightweight-charts grammar, measured 2026-10-17): a 2px
+   line over a fill fading from 30% to nothing down the 240px plot, in --chart-bull when the range
+   closes at or above where it opened, else --chart-bear; flows in the same pair by sign. Axis and
+   time labels are 12px. Hover: a 1px solid crosshair at the point's slot centre, the AUM point as
+   a 4.5px dot ringed 1.5px in the page tone, and the two-line tooltip 12px right of the pointer,
+   centred on it vertically (flipped to the left near the right edge). */
+.pc-fin-series { position: relative; }
+.pc-fin-series-chart text { font-size: var(--type-control-light-size); letter-spacing: 0; }
+.pc-fin-series-line { fill: none; stroke: var(--s); stroke-linejoin: round; stroke-width: 2; }
+.pc-fin-series-crosshair { stroke: var(--fin-crosshair); stroke-width: 1; shape-rendering: crispEdges; }
+.pc-fin-series-dot { fill: var(--s); stroke: var(--fin-bg); stroke-width: 1.5; }
+.pc-fin-series-tip {
+  background: var(--fin-tooltip-bg);
+  border-radius: var(--radius-sm);
+  color: var(--fin-tooltip-ink);
+  display: inline-grid;
+  justify-items: center;
+  padding: 7px 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.pc-fin-series-tip > .value {
+  font-size: var(--type-control-light-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-strong-weight);
+  line-height: 18px;
+}
+.pc-fin-series-tip > .date {
+  color: color-mix(in srgb, var(--fin-tooltip-ink) 62%, var(--fin-tooltip-bg));
+  font-size: var(--type-label-dense-size);
+  line-height: 16px;
+}
 /* Sunburst: inner ring = group in a tint of its colour, outer ring = members in
    the full colour. Gaps between arcs show the page tone. */
 .pc-fin-donut-seg.is-tint { stroke: color-mix(in srgb, var(--s) 32%, var(--fin-bg)); }
@@ -7485,19 +7516,14 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* Category names and the centre title are labels: .pc-fin-chart text sets tnum for
    axis figures, and labels never take it. */
 .pc-fin-chart text.is-label, .pc-fin-chart text.is-arc, .pc-fin-donut-center.is-strong { font-variant-numeric: normal; }
-/* Region map: land in the hover fill, a region in its series tint; labels carry
-   a page-tone halo so they read on any tint. */
-.pc-fin-map-land { fill: var(--fin-fill-hover); }
-.pc-fin-map-water { fill: var(--fin-bg); }
-.pc-fin-map-region { fill: var(--s); }
-.pc-fin-chart text.pc-fin-map-label {
-  font-size: var(--type-control-light-size);
-  font-weight: var(--type-body-strong-weight);
-  letter-spacing: 0;
-  paint-order: stroke;
-  stroke: var(--fin-bg);
-  stroke-linejoin: round;
-  stroke-width: 3px;
+/* Breakdown by region: the seven regions as a list in the first card column (no map until our own
+   is drawn). A holdings table cut at 1,000 rows ends with its note: 14/20 muted, 16 under the last
+   row, inside the table's 20px bleed. */
+.pc-fin-holdings-note {
+  color: var(--fin-ink-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: 20px;
+  margin: 16px 0 0;
 }
 
 /* ---------- Financials Phase 4 ---------- */
