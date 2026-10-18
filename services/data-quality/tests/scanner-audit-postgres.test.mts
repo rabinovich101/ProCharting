@@ -44,7 +44,8 @@ test(
       create table public.scanner_fundamentals_runs (
         started_at timestamptz, status text, rows_fetched integer);
       create table public.symbol_directory (symbol text primary key);
-      create table public.scanner_session_bars (symbol text primary key, time bigint not null);
+      create table public.scanner_session_bars (
+        symbol text primary key, time bigint not null, previous_time bigint not null);
       insert into public.scanner_fundamentals values ('AAPL', now());
       insert into public.symbol_directory values ('AAPL');
       insert into public.market_ingestion_state values ('forex', 'EURUSD', '1d');
@@ -101,7 +102,10 @@ test(
       // the row built from the candle is behind, and a row built from the bar is current.
       const sessionBar = Date.UTC(2023, 10, 15, 14, 30);
       const onSession = { intervals: ['1d'], now: sessionBar + 2 * 3_600_000 };
-      await db.query(`insert into public.scanner_session_bars values ('AAPL', $1)`, [sessionBar]);
+      await db.query(`insert into public.scanner_session_bars values ('AAPL', $1, $2)`, [
+        sessionBar,
+        Date.UTC(2023, 10, 14, 14, 30),
+      ]);
       assert.deepEqual(
         (await auditScannerReadiness(db, onSession)).issues.map((issue) => issue.details.sampleSymbol),
         ['AAPL'],
@@ -378,7 +382,8 @@ test(
       create table public.scanner_fundamentals_runs (
         started_at timestamptz, status text, rows_fetched integer);
         create table public.symbol_directory (symbol text primary key);
-        create table public.scanner_session_bars (symbol text primary key, time bigint not null);
+        create table public.scanner_session_bars (
+        symbol text primary key, time bigint not null, previous_time bigint not null);
         insert into public.symbol_directory values ('AAPL');
         insert into public.scanner_fundamentals values ('AAPL', now());
         insert into public.market_candles (venue, symbol, interval, time, ingested_at,
@@ -500,7 +505,8 @@ test(
       create table public.scanner_fundamentals_runs (
         started_at timestamptz, status text, rows_fetched integer);
       create table public.symbol_directory (symbol text primary key);
-      create table public.scanner_session_bars (symbol text primary key, time bigint not null);
+      create table public.scanner_session_bars (
+        symbol text primary key, time bigint not null, previous_time bigint not null);
       insert into public.symbol_directory values ('AAPL');
       insert into public.scanner_fundamentals values ('AAPL', now());
       -- QUIET's candles have not moved in a day; NOISY's moved a moment ago.

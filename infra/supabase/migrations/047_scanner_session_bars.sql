@@ -2,10 +2,11 @@
 -- TradingView scan the scanner's leader already polls. It lets /scanner show today's session for
 -- stocks nobody charts, whose lake series end at the previous close until the nightly sweep.
 --
--- It is not lake data. The scanner appends a bar to a daily read only while the lake has no candle
--- on or after the bar's New York date (`sessionBarFoldsOver` in packages/scanner-core), so any
--- stored row for that session wins, and a bar older than four days is ignored. Nothing here is ever
--- written to market_candles. Design: docs/reviews/2026-10-18-scanner-intraday-forming-bar.md.
+-- It is not lake data. The scanner appends a bar to a daily read only while the lake holds the
+-- provider's previous session and nothing on or after the bar's New York date
+-- (`sessionBarFoldsOver` in packages/scanner-core), so any stored row for that session wins, a series
+-- that stopped days ago never takes one, and a bar older than four days is ignored. Nothing here is
+-- ever written to market_candles. Design: docs/reviews/2026-10-18-scanner-intraday-forming-bar.md.
 --
 -- One row per symbol, rewritten only when the bar changes. During a session most rows change every
 -- minute, so pages keep room for a new generation (HOT updates) and the table has no secondary
@@ -17,6 +18,8 @@ create table if not exists public.scanner_session_bars (
   symbol text not null,
   -- The session's 09:30 New York open in epoch milliseconds, the key the lake uses for that day.
   time bigint not null,
+  -- The provider's daily bar before it, same keying: the session the stored series must hold.
+  previous_time bigint not null,
   open double precision not null,
   high double precision not null,
   low double precision not null,
@@ -25,7 +28,7 @@ create table if not exists public.scanner_session_bars (
   fetched_at timestamptz not null default now(),
 
   constraint scanner_session_bars_pk primary key (symbol),
-  constraint scanner_session_bars_time_positive check (time > 0),
+  constraint scanner_session_bars_times check (previous_time > 0 and previous_time < time),
   constraint scanner_session_bars_prices check (
     open > 0 and high > 0 and low > 0 and close > 0
     and high >= greatest(open, close, low) and low <= least(open, close, high)

@@ -177,7 +177,8 @@ export const auditScannerReadiness = async (
               source.revision as source_revision, snapshot.source_revision as snapshot_source_revision,
               snapshot.open as snapshot_open, snapshot.high as snapshot_high,
               snapshot.low as snapshot_low, snapshot.close as snapshot_close,
-              snapshot.volume as snapshot_volume, bar.time as session_bar_time
+              snapshot.volume as snapshot_volume, bar.time as session_bar_time,
+              bar.previous_time as session_bar_previous_time
        from requested
        -- Match selectCandleTails in the snapshot worker, including a stored forming candle.
        left join lateral (
@@ -242,7 +243,11 @@ export const auditScannerReadiness = async (
             : Number(row.session_bar_time);
         const builtOnSessionBar =
           sessionBarTime !== null &&
-          sessionBarFoldsOver(sessionBarTime, Number(row.latest_time), now);
+          sessionBarFoldsOver(
+            { time: sessionBarTime, previousTime: Number(row.session_bar_previous_time) },
+            Number(row.latest_time),
+            now,
+          );
         const describesAnotherBar = builtOnSessionBar
           ? Number(row.as_of) !== sessionBarTime
           : Number(row.as_of) !== Number(row.latest_time) ||

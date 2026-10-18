@@ -11,8 +11,8 @@ A Dockerized Node 22 service (`node:http` and `pg` only; `tsc` for Docker,
 No user request waits on a third party. Outbound providers are called only from leader-only
 workers:
 
-- TradingView's scanner REST: fundamentals every 60 s, symbol directory every 6 h, classification
-  every 48 h, and the financials worker on demand (`tradingview.ts`).
+- TradingView's scanner REST: fundamentals every 60 s, session bars every 60 s, symbol directory
+  every 6 h, classification every 48 h, and the financials worker on demand (`tradingview.ts`).
 - TradingView's quote websocket (`wss://data.tradingview.com/socket.io/websocket`,
   `tradingview-quote.ts`): the financials worker only, one paced socket per pass.
 - SEC EDGAR (`sec-edgar.ts`) and Yahoo's v8 chart dividend events (`yahoo-dividends.ts`, the payout
@@ -25,7 +25,8 @@ An API pod builds none of the financials clients.
   `scanner_fundamentals` and its runs; `021` `scanner_refresh_queue` (triggers on `market_candles`);
   registries `scanner_trendline_settings` (031/032), `scanner_proscript_signals` (035),
   `scanner_volume_zone_settings` (036); `044` the `financials_*` tables; `045` the quote and Yahoo
-  sources (`financials_source_status`, `financials_source_failures`, three run counters).
+  sources (`financials_source_status`, `financials_source_failures`, three run counters); `047`
+  `scanner_session_bars` ([Session bars](#session-bars)).
 - Endpoints (`server.ts`): dependency-free `/live`, `/health` (schema and leadership),
   `/coverage?venue=`, `POST /scan`, `/symbols`, `/symbols/classification`, `/financials?symbol=`.
   The browser service keeps cancelled or malformed responses out of React row updates; malformed
@@ -269,6 +270,49 @@ the cold read is not cancelled.
   parent flags, because an explicit list rejects flags like `--max-old-space-size`; only under
   `--input-type` does the pool pass them as `execArgv`.
 
+## Session bars
+
+During the session the lake holds a forming daily bar only for symbols someone charts, so every
+other stock used to scan on the previous close. `session-bar-worker.ts` (leader only,
+`SCANNER_SESSION_BARS_WORKER_ENABLED`, on unless `0`) gives the scanner today's bar for the rest.
+Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-forming-bar.md`.
+
+- **Source.** One TradingView scan of US stocks, funds and DRs every
+  `SCANNER_SESSION_BARS_REFRESH_MS` (60 s): 20,302 rows, 2.5 MB, about 1.7 s on 2026-10-18. Anonymous
+  scans are 15 minutes delayed (`update_mode = delayed_streaming_900`). `time` and `time[1]` are the
+  09:30 New York keys of the session and the one before it, the keys the lake uses. No Alpaca or
+  Yahoo request.
+- **Storage.** `scanner_session_bars` (migration 047): one row per symbol that has a daily
+  `stocks` row, rewritten only when the bar changes, expired after four days. It is never written to
+  `market_candles`.
+- **Fold.** `sessionBarFoldsOver` (`packages/scanner-core/src/session-bar.ts`) decides, by New
+  York date: the stored series holds the provider's previous session and nothing from the bar's
+  own, and the bar is at most four days old. A series that stopped days ago takes no bar, because
+  its change would span several sessions. A stored row for the same session always wins, so a
+  charted symbol keeps its Yahoo row and the nightly sweep's settled row replaces the bar.
+  - `selectCandleTails` returns the bar as a flagged extra row of the same statement for `stocks`
+    `1d` reads, so the snapshot worker, `refine.ts` and per-scan 1D SNR levels fold it in one
+    place. A limited read drops its oldest bar to keep its length.
+  - The snapshot worker merges the folded bar into the All-time extremes; `selectDailyExtremeWindows`
+    adds it to a custom New high / New low window that ends at it and counts the window complete.
+  - Not folded: custom 1W/1M SNR levels (`selectSupportResistanceCandleTails` aggregates stored
+    dailies and caches by candle revision) and the 1w/1M snapshot rows.
+- **Pacing.** Each cycle `enqueueSessionBarRefreshes` queues at most
+  `SCANNER_SESSION_BARS_REFRESH_PER_CYCLE` (default 100; 0 queues nothing) daily rows, minus what the
+  daily `stocks` queue already holds. A candidate is a row whose bar folds (the predicate in SQL)
+  and that was not built from this bar. Stalest `updated_at` first, only series not already
+  queued, so it never moves another producer's `enqueued_at` and a charted symbol's own candle
+  write waits behind at most one cycle of work. A looser "bar differs from row" test would fill the
+  budget for ever with rows whose recompute reads the lake and writes an identical row.
+- **Freshness.** 15 minutes plus one pass, `N / budget` minutes: about 130 minutes over 13,000
+  rows at 100. The v8/v9 rebuilds sustained 240-360 rows a minute with the worker saturated;
+  measure the worker's read time on VM 102 before raising the budget.
+- **Data quality.** `scanner-audit.ts` treats a daily stock row whose `as_of` is the key of a bar
+  that still folds as current and skips its price comparison; the pacing refreshes prices.
+  Without that rule every audit pass would re-queue every folded row.
+- Check it: `select count(*), max(fetched_at), max(time) from scanner_session_bars;` and, for one
+  symbol, compare `scanner_metrics.as_of`/`close` with its bar.
+
 ## Settings-set sweeps
 
 Trend lines, ProScript signals and S/R Vol zones are precomputed per registered settings set.
@@ -446,7 +490,9 @@ The full design is in [financials.md](financials.md). What it means for this ser
 ## Freshness and storage
 
 - Quotes, stored OHLCV and scanner snapshots have separate freshness; a live quote does not mean
-  stored candles or snapshots are current. While stock history is being confirmed, streamed candles
+  stored candles or snapshots are current. A daily stock row may also be one delayed session bar
+  ahead of the lake ([Session bars](#session-bars)): read `scanner_session_bars` before calling a
+  row newer than its candles a defect. While stock history is being confirmed, streamed candles
   paint at once and candle alerts stay unconfirmed ([chart-data-loading.md](chart-data-loading.md)).
 - Tables sit on a rotational disk and WAL on NVMe; `infra/supabase/scripts/market-data-wal.sql`
   tunes WAL outside migrations ([deploy-and-infra.md](deploy-and-infra.md#vm-102-storage-topology),

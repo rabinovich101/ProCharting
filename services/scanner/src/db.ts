@@ -8,6 +8,7 @@ import {
   sessionBarFoldsOver,
   type Candle,
   type ScannerExtremePeriod,
+  type SessionBar,
 } from '../../../packages/scanner-core/src/index.ts';
 import type { Interval, Venue } from './intervals.ts';
 
@@ -240,7 +241,7 @@ export const enqueueStaleSeries = async (
 };
 
 /** One listing's forming daily bar, keyed at its session's 09:30 New York open. */
-export interface SessionBarRow extends Candle {
+export interface SessionBarRow extends SessionBar {
   symbol: string;
 }
 
@@ -257,25 +258,26 @@ export const upsertSessionBars = async (
   if (bars.length === 0) return 0;
   const result = await db.query(
     `insert into public.scanner_session_bars as stored
-       (symbol, time, open, high, low, close, volume, fetched_at)
-     select incoming.symbol, incoming.time, incoming.open, incoming.high, incoming.low,
-            incoming.close, incoming.volume, now()
-       from unnest($1::text[], $2::bigint[], $3::float8[], $4::float8[], $5::float8[],
-                   $6::float8[], $7::float8[])
-            as incoming(symbol, time, open, high, low, close, volume)
+       (symbol, time, previous_time, open, high, low, close, volume, fetched_at)
+     select incoming.symbol, incoming.time, incoming.previous_time, incoming.open, incoming.high,
+            incoming.low, incoming.close, incoming.volume, now()
+       from unnest($1::text[], $2::bigint[], $3::bigint[], $4::float8[], $5::float8[],
+                   $6::float8[], $7::float8[], $8::float8[])
+            as incoming(symbol, time, previous_time, open, high, low, close, volume)
        left join public.scanner_session_bars as existing on existing.symbol = incoming.symbol
       where exists (
               select 1 from public.scanner_metrics as metrics
                where metrics.venue = 'stocks' and metrics.interval = '1d'
                  and metrics.symbol = incoming.symbol
             )
-        and row(existing.time, existing.open, existing.high, existing.low, existing.close,
-                existing.volume)
+        and row(existing.time, existing.previous_time, existing.open, existing.high, existing.low,
+                existing.close, existing.volume)
             is distinct from
-            row(incoming.time, incoming.open, incoming.high, incoming.low, incoming.close,
-                incoming.volume)
+            row(incoming.time, incoming.previous_time, incoming.open, incoming.high, incoming.low,
+                incoming.close, incoming.volume)
      on conflict (symbol) do update set
        time = excluded.time,
+       previous_time = excluded.previous_time,
        open = excluded.open,
        high = excluded.high,
        low = excluded.low,
@@ -285,6 +287,7 @@ export const upsertSessionBars = async (
     [
       bars.map((bar) => bar.symbol),
       bars.map((bar) => bar.time),
+      bars.map((bar) => bar.previousTime),
       bars.map((bar) => bar.open),
       bars.map((bar) => bar.high),
       bars.map((bar) => bar.low),
@@ -312,8 +315,8 @@ export const deleteExpiredSessionBars = async (db: DbQueryExecutor, now: number)
  * a charted symbol's own candle write still waits behind at most `limit` series.
  *
  * A candidate is exactly a row a recompute would change: its bar folds (the SQL form of
- * `sessionBarFoldsOver`: recent, and no stored candle on or after the bar's New York date) and the
- * row was not built from this bar. A looser test, such as "the bar differs from the row", would
+ * `sessionBarFoldsOver`: recent, a stored candle on or after the previous bar's New York date and
+ * none on or after the bar's) and the row was not built from this bar. A looser test, such as "the bar differs from the row", would
  * keep every symbol whose lake row and TradingView bar disagree by a share of volume at the head of
  * the order for ever: the recompute reads the lake, writes an identical row, and an identical row
  * keeps its old `updated_at`.
@@ -351,6 +354,11 @@ export const enqueueSessionBarRefreshes = async (
               select 1 from public.market_candles as stored
                where stored.venue = 'stocks' and stored.symbol = bar.symbol
                  and stored.interval = '1d' and stored.time >= bar.time - $4
+            )
+            and exists (
+              select 1 from public.market_candles as stored
+               where stored.venue = 'stocks' and stored.symbol = bar.symbol
+                 and stored.interval = '1d' and stored.time >= bar.previous_time - $4
             )
             and not exists (
               select 1 from public.scanner_refresh_queue as queued
@@ -429,7 +437,7 @@ export const selectCandleTails = async (
   const sessionBar = takesSessionBar(venue, interval)
     ? `
          union all
-         (select time, open, high, low, close, volume, true as session_bar
+         (select time, open, high, low, close, volume, true as session_bar, previous_time
             from public.scanner_session_bars
            where symbol = requested.symbol)`
     : '';
@@ -439,10 +447,11 @@ export const selectCandleTails = async (
          from unnest($2::text[]) with ordinality as symbols(symbol, ordinal)
      )
      select requested.symbol, candle.time, candle.open, candle.high, candle.low,
-            candle.close, candle.volume, candle.session_bar
+            candle.close, candle.volume, candle.session_bar, candle.previous_time
        from requested
        cross join lateral (
-         (select time, open, high, low, close, volume, false as session_bar
+         (select time, open, high, low, close, volume, false as session_bar,
+                 null::bigint as previous_time
             from public.market_candles
            where venue = $1 and symbol = requested.symbol and interval = $3
            order by time desc
@@ -452,8 +461,10 @@ export const selectCandleTails = async (
     [venue, symbols, interval, limit],
   );
   const grouped = new Map(symbols.map((symbol) => [symbol, [] as Candle[]]));
-  const bars = new Map<string, Candle>();
-  for (const row of result.rows as Array<Candle & { symbol: string; session_bar?: boolean }>) {
+  const bars = new Map<string, SessionBar>();
+  for (const row of result.rows as Array<
+    Candle & { symbol: string; session_bar?: boolean; previous_time?: number | null }
+  >) {
     const candle = {
       time: row.time,
       open: row.open,
@@ -462,8 +473,11 @@ export const selectCandleTails = async (
       close: row.close,
       volume: row.volume,
     };
-    if (row.session_bar === true) bars.set(row.symbol, candle);
-    else grouped.get(row.symbol)?.push(candle);
+    if (row.session_bar === true && typeof row.previous_time === 'number') {
+      bars.set(row.symbol, { ...candle, previousTime: row.previous_time });
+    } else if (row.session_bar !== true) {
+      grouped.get(row.symbol)?.push(candle);
+    }
   }
   return symbols.map((symbol) => ({
     symbol,
@@ -682,7 +696,8 @@ export const selectDailyExtremeWindows = async (
             requested.as_of, requested.opened, extremes.latest${
               sessionBar
                 ? `,
-            bar.time as bar_time, bar.high as bar_high, bar.low as bar_low`
+            bar.time as bar_time, bar.previous_time as bar_previous_time,
+            bar.high as bar_high, bar.low as bar_low`
                 : ''
             }
        from requested
@@ -718,22 +733,29 @@ export const selectDailyExtremeWindows = async (
         opened?: number;
         latest?: number | null;
         bar_time?: number | null;
+        bar_previous_time?: number | null;
         bar_high?: number | null;
         bar_low?: number | null;
       }
     >
   ).map(({ symbol, period, high, low, complete, ...window }): DailyExtremeResult => {
-    const { bar_time: barTime, bar_high: barHigh, bar_low: barLow } = window;
+    const {
+      bar_time: barTime,
+      bar_previous_time: previousTime,
+      bar_high: barHigh,
+      bar_low: barLow,
+    } = window;
     if (
       high !== null &&
       low !== null &&
       typeof barTime === 'number' &&
+      typeof previousTime === 'number' &&
       typeof barHigh === 'number' &&
       typeof barLow === 'number' &&
       barTime === window.as_of &&
       barTime >= (window.opened ?? Number.POSITIVE_INFINITY) &&
       // The window ends at the bar, so its newest stored candle is the series' newest one.
-      sessionBarFoldsOver(barTime, window.latest, now)
+      sessionBarFoldsOver({ time: barTime, previousTime }, window.latest, now)
     ) {
       return { symbol, period, high: Math.max(high, barHigh), low: Math.min(low, barLow), complete: true };
     }

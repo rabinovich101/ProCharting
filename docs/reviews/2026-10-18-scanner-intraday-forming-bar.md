@@ -107,7 +107,8 @@ enqueues the scanner row.
 ### C. Session-bar fold in the scanner (recommended)
 
 The bar never enters the lake. The scanner stores the latest session bar per symbol and appends
-it to a daily history read when it is newer than the newest stored candle.
+it to a daily history read when the stored series holds the provider's previous session (`time[1]`)
+and nothing from the bar's own.
 
 - Requests: 1 TradingView request per 60 s cycle (2.47 MB). Alpaca: 0. Yahoo: 0.
 - Database: one upsert of the changed bars per cycle, limited to symbols that have a daily
@@ -167,6 +168,32 @@ C, the session-bar fold, with `K` as the operator's knob.
 - Measure before raising `K`. `docs/architecture/scanner-engine.md` already lists production-size
   measurements of the base-row read as open. Read the worker's per-unit read time against its
   CPU time on VM 102 first.
+
+## What shipped (this PR)
+
+Approach C, as `docs/architecture/scanner-engine.md` "Session bars" describes it.
+
+- One rule found only by the live run: the first build folded a bar onto any series older than
+  it. The local lake held 52 series ending 2026-09-25, and Friday's bar landed on them, so their
+  change compared Friday with a close three weeks old. The fold now also requires the stored series
+  to hold the session of TradingView's previous daily bar (`time[1]`). A series that stopped days
+  ago keeps its stored tail until the lake catches up.
+- Budget default 100 rows a cycle, worker on by default. Its database load is about 40% of the
+  rate that saturated the worker in the v8/v9 rebuilds; the read/CPU split on VM 102 is not
+  measured, so raise it only after measuring. `SCANNER_SESSION_BARS_WORKER_ENABLED=0` turns it off.
+
+Verified on 2026-10-18 (market closed, so Friday's bar stood in for a session in progress):
+
+- Lake backfilled through Thursday for 12 symbols. After one cycle all 12 rows carried Friday's key
+  and TradingView's close; `values.change` equalled TradingView's `change` column (AAPL 0.427 vs
+  0.4269, NVDA -1.427 vs -1.4271, BRK.B 1.206 vs 1.2061). Series ending 2026-09-25 or 2026-09-04
+  kept their stored tail.
+- Friday then backfilled for AAPL and MSFT: their rows moved to the lake's candle (Yahoo volume
+  59,895,300 against TradingView's 59,946,184), and over two later cycles the daily queue stayed
+  empty and no folded row was rewritten.
+- The real data-quality audit over the local database found no stale row and queued no repair.
+- `/scanner` in the app (fixture session, local scanner) showed NVDA at 214.13 USD, -1.43%, volume
+  121.25M.
 
 ## Out of scope
 

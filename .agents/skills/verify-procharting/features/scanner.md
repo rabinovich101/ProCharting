@@ -16,6 +16,8 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-vwap`: screen price against an anchored VWAP or its bands with the chart study's
   Anchor Period, Bands Calculation Mode and multiplier.
 - `scanner-performance`: the Performance view's 1W/1M/3M/6M/YTD/1Y columns and their filters.
+- `scanner-session-bars`: during and after the US session a stock nobody charts scans on today's
+  15-minute delayed bar, not the previous close.
 - `scanner-presets`: save and reopen a named screen; a saved condition the scanner cannot read
   is dropped on load and named in the preset status.
 - `scanner-request-validation`: `/api/scanner`, its export and the scanner service answer 400
@@ -441,6 +443,28 @@ York date minus 7/30/90/180/365 days; YTD against the open of the year's first b
 - **UI:** sign in with the fixture session, open `/scanner`, choose the `Performance` tab, search
   `CRWV`, and read the row (2026-09-25 close: `+9.72%`, `+0.81%`, `-7.97%`, `+11.71%`, `+18.48%`,
   `-32.66%`).
+
+## Session bars
+
+`scanner-session-bars`: a daily stock row whose lake series holds the previous session but not
+today's is built on TradingView's delayed bar for today (`scanner_session_bars`,
+`docs/architecture/scanner-engine.md#session-bars`). Price, change and every indicator then come
+from that bar; a stored row for the session always wins.
+
+- **Service tests:** `rtk proxy node --experimental-strip-types --test services/scanner/tests/session-bars.test.mts services/scanner/tests/snapshot-worker.test.mts`
+  (predicate, normalizer, worker cycle, tail and custom-window folds, All-time high). With
+  `SCANNER_SESSION_BARS_TEST_DATABASE_URL` on an empty database,
+  `services/scanner/tests/session-bars-postgres.test.mts` runs migration 047 and proves the
+  pacer's candidates: a lake row for the session, a row already built from the bar, an expired
+  bar, a series missing the previous session and a queued series are all left out.
+  `services/data-quality` `scanner-audit` tests prove a folded row is not re-queued.
+- **Live (any day):** backfill a few symbols with `services/market-data/src/backfill.ts --to=<the
+  day of the newest TradingView bar>` so the lake ends one session before it, run the local scanner
+  (`services/scanner/scripts/local-env.sh`), and after one 60 s cycle compare
+  `scanner_metrics.as_of`/`close` and `values->>'change'` with `america/scan`'s `time`, `close` and
+  `change`; they match exactly. A series that ends earlier keeps its stored tail. Then backfill the
+  missing session: the row moves to the lake's candle and the queue stays empty on later cycles.
+- **UI:** `/scanner` shows the same rows; the mocked browser suites do not exercise this path.
 
 ## Theme
 

@@ -2,7 +2,7 @@ import { FINANCIALS_HISTORY_COLUMNS } from '../../../packages/scanner-core/src/f
 import {
   isNewYorkSessionOpenKey,
   isScannerIndexId,
-  type Candle,
+  type SessionBar,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import {
@@ -432,7 +432,18 @@ export const fetchSymbolDirectory = async (timeoutMs: number): Promise<SymbolDir
  * session's 09:30 New York open, the key the lake gives the same day. This is the one place a
  * TradingView price reaches the scanner, and only for a session the lake does not hold yet.
  */
-export const SESSION_BAR_COLUMNS = ['name', 'type', 'time', 'open', 'high', 'low', 'close', 'volume'] as const;
+export const SESSION_BAR_COLUMNS = [
+  'name',
+  'type',
+  'time',
+  'open',
+  'high',
+  'low',
+  'close',
+  'volume',
+  // The previous daily bar's key; the stored series must hold that session for the bar to follow it.
+  'time[1]',
+] as const;
 
 type SessionBarColumn = (typeof SESSION_BAR_COLUMNS)[number];
 
@@ -441,12 +452,14 @@ const SESSION_BAR_COLUMN_INDEX = new Map<SessionBarColumn, number>(
 );
 
 /**
- * A bar the lake would accept as a US session's daily candle: keyed at a 09:30 New York open, with
- * positive prices inside their own range and a non-negative volume. Anything else is dropped rather
- * than repaired, as the lake's validation boundary drops a bad provider bar.
+ * A bar the lake would accept as a US session's daily candle: keyed at a 09:30 New York open after
+ * a previous bar keyed the same way, with positive prices inside their own range and a non-negative
+ * volume. Anything else is dropped rather than repaired, as the lake's validation boundary drops a
+ * bad provider bar. A first-day listing has no previous bar, and so no session bar.
  */
-const readSessionBar = (field: (column: SessionBarColumn) => unknown): Candle | null => {
+const readSessionBar = (field: (column: SessionBarColumn) => unknown): SessionBar | null => {
   const time = numberValue(field('time'));
+  const previousTime = numberValue(field('time[1]'));
   const open = numberValue(field('open'));
   const high = numberValue(field('high'));
   const low = numberValue(field('low'));
@@ -454,6 +467,7 @@ const readSessionBar = (field: (column: SessionBarColumn) => unknown): Candle | 
   const volume = numberValue(field('volume'));
   if (
     time === undefined ||
+    previousTime === undefined ||
     open === undefined ||
     high === undefined ||
     low === undefined ||
@@ -463,10 +477,13 @@ const readSessionBar = (field: (column: SessionBarColumn) => unknown): Candle | 
     return null;
   }
   const key = time * 1000;
-  if (!isNewYorkSessionOpenKey(key)) return null;
+  const previousKey = previousTime * 1000;
+  if (!isNewYorkSessionOpenKey(key) || !isNewYorkSessionOpenKey(previousKey) || previousKey >= key) {
+    return null;
+  }
   if (!(open > 0 && high > 0 && low > 0 && close > 0) || volume < 0) return null;
   if (high < Math.max(open, close, low) || low > Math.min(open, close, high)) return null;
-  return { time: key, open, high, low, close, volume };
+  return { time: key, previousTime: previousKey, open, high, low, close, volume };
 };
 
 export const normalizeSessionBarPayload = (payload: unknown): SessionBarRow[] => {

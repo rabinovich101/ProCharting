@@ -842,7 +842,16 @@ test('a daily stock row is built on the session bar the lake lacks, its high inc
   }));
   // The fake answers the extremes read with a stored high of 999; the bar's 1,500 is in no stored
   // row, so only the fold can put it there.
-  const bar = { time: barTime, open: 500, high: 1_500, low: 450, close: 510, volume: 9_999, session_bar: true };
+  const bar = {
+    time: barTime,
+    open: 500,
+    high: 1_500,
+    low: 450,
+    close: 510,
+    volume: 9_999,
+    session_bar: true,
+    previous_time: stored.at(-1)!.time,
+  };
   const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], {}, [], {
     AAPL: [...stored, bar] as Candle[],
   });

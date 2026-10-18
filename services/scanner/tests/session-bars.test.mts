@@ -37,58 +37,77 @@ test('a session bar key is the 09:30 New York open in either season', () => {
   assert.equal(isNewYorkSessionOpenKey(FRIDAY + 0.5), false);
 });
 
-test('a bar folds only over a series whose newest candle is from an earlier New York date', () => {
-  assert.equal(sessionBarFoldsOver(FRIDAY, THURSDAY, FRIDAY_NOON), true);
+const FRIDAY_BAR = { time: FRIDAY, previousTime: THURSDAY };
+
+test('a bar folds only onto a series that holds the previous session and not its own', () => {
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, THURSDAY, FRIDAY_NOON), true);
   // Thursday 23:59 New York is still Thursday's session, whatever its UTC date.
-  assert.equal(sessionBarFoldsOver(FRIDAY, Date.UTC(2026, 9, 16, 3, 59), FRIDAY_NOON), true);
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, Date.UTC(2026, 9, 16, 3, 59), FRIDAY_NOON), true);
   // The lake holds Friday: at the open, at Yahoo's quote clock, or restated after midnight UTC.
-  assert.equal(sessionBarFoldsOver(FRIDAY, FRIDAY, FRIDAY_NOON), false);
-  assert.equal(sessionBarFoldsOver(FRIDAY, Date.UTC(2026, 9, 16, 20, 0), FRIDAY_NOON), false);
-  assert.equal(sessionBarFoldsOver(FRIDAY, Date.UTC(2026, 9, 17, 1, 20), FRIDAY_NOON), false);
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, FRIDAY, FRIDAY_NOON), false);
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, Date.UTC(2026, 9, 16, 20, 0), FRIDAY_NOON), false);
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, Date.UTC(2026, 9, 17, 1, 20), FRIDAY_NOON), false);
+  // A series that stopped before the previous session: the bar would turn a multi-day move into
+  // one session's change.
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, THURSDAY - DAY, FRIDAY_NOON), false);
+  // A listing that did not trade Thursday: the provider's previous bar is Wednesday and the lake's
+  // flat Thursday row is newer than it.
+  assert.equal(
+    sessionBarFoldsOver({ time: FRIDAY, previousTime: THURSDAY - DAY }, THURSDAY, FRIDAY_NOON),
+    true,
+  );
   // A bar alone never makes a row.
-  assert.equal(sessionBarFoldsOver(FRIDAY, undefined, FRIDAY_NOON), false);
-  assert.equal(sessionBarFoldsOver(FRIDAY, null, FRIDAY_NOON), false);
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, undefined, FRIDAY_NOON), false);
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, null, FRIDAY_NOON), false);
 });
 
 test('a bar from the future or older than the age limit does not fold', () => {
-  assert.equal(sessionBarFoldsOver(FRIDAY, THURSDAY, FRIDAY - HOUR), false);
-  assert.equal(sessionBarFoldsOver(FRIDAY, THURSDAY, FRIDAY + SESSION_BAR_MAX_AGE_MS), true);
-  assert.equal(sessionBarFoldsOver(FRIDAY, THURSDAY, FRIDAY + SESSION_BAR_MAX_AGE_MS + 1), false);
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, THURSDAY, FRIDAY - HOUR), false);
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, THURSDAY, FRIDAY + SESSION_BAR_MAX_AGE_MS), true);
+  assert.equal(sessionBarFoldsOver(FRIDAY_BAR, THURSDAY, FRIDAY + SESSION_BAR_MAX_AGE_MS + 1), false);
 });
 
 test('folding appends the bar and keeps a limited read at its length', () => {
   const stored = [candle(THURSDAY - 2 * DAY), candle(THURSDAY - DAY), candle(THURSDAY)];
-  const bar = candle(FRIDAY, 120);
-  assert.deepEqual(foldSessionBar(stored, bar, FRIDAY_NOON), [...stored, bar]);
-  assert.deepEqual(foldSessionBar(stored, bar, FRIDAY_NOON, 3), [stored[1], stored[2], bar]);
-  assert.deepEqual(foldSessionBar(stored, bar, FRIDAY_NOON, 1), [bar]);
-  assert.deepEqual(foldSessionBar(stored, bar, FRIDAY_NOON, 10), [...stored, bar]);
+  const bar = { ...candle(FRIDAY, 120), previousTime: THURSDAY };
+  const appended = candle(FRIDAY, 120);
+  assert.deepEqual(foldSessionBar(stored, bar, FRIDAY_NOON), [...stored, appended]);
+  assert.deepEqual(foldSessionBar(stored, bar, FRIDAY_NOON, 3), [stored[1], stored[2], appended]);
+  assert.deepEqual(foldSessionBar(stored, bar, FRIDAY_NOON, 1), [appended]);
+  assert.deepEqual(foldSessionBar(stored, bar, FRIDAY_NOON, 10), [...stored, appended]);
   assert.deepEqual(foldSessionBar(stored, undefined, FRIDAY_NOON), stored);
   assert.deepEqual(foldSessionBar([], bar, FRIDAY_NOON), []);
   const withFriday = [...stored, candle(FRIDAY, 110)];
   assert.deepEqual(foldSessionBar(withFriday, bar, FRIDAY_NOON), withFriday, 'the lake wins');
+  const stopped = stored.slice(0, 2);
+  assert.deepEqual(foldSessionBar(stopped, bar, FRIDAY_NOON), stopped, 'Thursday is missing');
 });
 
 test('the provider payload keeps valid New York session bars in milliseconds', () => {
   const seconds = FRIDAY / 1_000;
+  const previous = THURSDAY / 1_000;
   const rows = normalizeSessionBarPayload({
-    totalCount: 8,
+    totalCount: 10,
     data: [
-      { s: 'NASDAQ:AAPL', d: ['AAPL', 'stock', seconds, 346.085, 347.82, 340.46, 343.46, 59946184] },
-      { s: 'AMEX:SPY', d: ['SPY', 'fund', seconds, 773.24, 773.25, 760.64, 763.25, 64384579] },
-      { s: 'NYSE:TSM', d: ['TSM', 'dr', seconds, 421.22, 421.5, 410.58, 412.61, 16674788] },
+      { s: 'NASDAQ:AAPL', d: ['AAPL', 'stock', seconds, 346.085, 347.82, 340.46, 343.46, 59946184, previous] },
+      { s: 'AMEX:SPY', d: ['SPY', 'fund', seconds, 773.24, 773.25, 760.64, 763.25, 64384579, previous] },
+      { s: 'NYSE:TSM', d: ['TSM', 'dr', seconds, 421.22, 421.5, 410.58, 412.61, 16674788, previous] },
       // A second listing of a ticker loses to the first, which the request sorts by market cap.
-      { s: 'OTC:AAPL', d: ['AAPL', 'stock', seconds, 1, 1, 1, 1, 1] },
-      { s: 'NYSE:XBOND', d: ['XBOND', 'bond', seconds, 10, 10, 10, 10, 10] },
-      { s: 'NYSE:LATE', d: ['LATE', 'stock', seconds + 3_600, 10, 11, 9, 10, 10] },
-      { s: 'NYSE:WIDE', d: ['WIDE', 'stock', seconds, 10, 9, 8, 10, 10] },
-      { s: 'NYSE:NULL', d: ['NULL', 'stock', seconds, null, 11, 9, 10, 10] },
+      { s: 'OTC:AAPL', d: ['AAPL', 'stock', seconds, 1, 1, 1, 1, 1, previous] },
+      { s: 'NYSE:XBOND', d: ['XBOND', 'bond', seconds, 10, 10, 10, 10, 10, previous] },
+      { s: 'NYSE:LATE', d: ['LATE', 'stock', seconds + 3_600, 10, 11, 9, 10, 10, previous] },
+      { s: 'NYSE:WIDE', d: ['WIDE', 'stock', seconds, 10, 9, 8, 10, 10, previous] },
+      { s: 'NYSE:NULL', d: ['NULL', 'stock', seconds, null, 11, 9, 10, 10, previous] },
+      // A first-day listing has no previous bar.
+      { s: 'NYSE:IPO', d: ['IPO', 'stock', seconds, 10, 11, 9, 10, 10, null] },
+      { s: 'NYSE:SAME', d: ['SAME', 'stock', seconds, 10, 11, 9, 10, 10, seconds] },
     ],
   });
+  const base = { time: FRIDAY, previousTime: THURSDAY };
   assert.deepEqual(rows, [
-    { symbol: 'AAPL', time: FRIDAY, open: 346.085, high: 347.82, low: 340.46, close: 343.46, volume: 59946184 },
-    { symbol: 'SPY', time: FRIDAY, open: 773.24, high: 773.25, low: 760.64, close: 763.25, volume: 64384579 },
-    { symbol: 'TSM', time: FRIDAY, open: 421.22, high: 421.5, low: 410.58, close: 412.61, volume: 16674788 },
+    { symbol: 'AAPL', ...base, open: 346.085, high: 347.82, low: 340.46, close: 343.46, volume: 59946184 },
+    { symbol: 'SPY', ...base, open: 773.24, high: 773.25, low: 760.64, close: 763.25, volume: 64384579 },
+    { symbol: 'TSM', ...base, open: 421.22, high: 421.5, low: 410.58, close: 412.61, volume: 16674788 },
   ]);
   assert.throws(() => normalizeSessionBarPayload({ data: [] }), /no bars/);
   assert.throws(() => normalizeSessionBarPayload({}), /unexpected payload/);
@@ -113,7 +132,7 @@ test('a refresh stores bars, drops expired ones and queues moved rows, in that o
     refreshMs: 60_000,
     timeoutMs: 1_000,
     refreshPerCycle: 100,
-    fetchBars: async () => [{ symbol: 'AAPL', ...candle(FRIDAY) }],
+    fetchBars: async () => [{ symbol: 'AAPL', ...candle(FRIDAY), previousTime: THURSDAY }],
     now: () => FRIDAY_NOON,
   });
   assert.deepEqual(summary, { status: 'succeeded', fetched: 1, written: 2, expired: 2, queued: 2 });
@@ -147,7 +166,7 @@ test('a failed database write fails the cycle without throwing', async () => {
     refreshMs: 60_000,
     timeoutMs: 1_000,
     refreshPerCycle: 100,
-    fetchBars: async () => [{ symbol: 'AAPL', ...candle(FRIDAY) }],
+    fetchBars: async () => [{ symbol: 'AAPL', ...candle(FRIDAY), previousTime: THURSDAY }],
     now: () => FRIDAY_NOON,
   });
   assert.deepEqual(summary, {
@@ -166,7 +185,7 @@ test('a zero refresh budget queues nothing and reads no queue depth', async () =
     refreshMs: 60_000,
     timeoutMs: 1_000,
     refreshPerCycle: 0,
-    fetchBars: async () => [{ symbol: 'AAPL', ...candle(FRIDAY) }],
+    fetchBars: async () => [{ symbol: 'AAPL', ...candle(FRIDAY), previousTime: THURSDAY }],
     now: () => FRIDAY_NOON,
   });
   assert.equal(summary.queued, 0);
@@ -186,7 +205,7 @@ const tailDb = (rows: Array<Record<string, unknown>>) => {
 };
 
 test('a stocks daily tail read folds the session bar the lake lacks', async () => {
-  const bar = { symbol: 'AAPL', ...candle(FRIDAY, 120), session_bar: true };
+  const bar = { symbol: 'AAPL', ...candle(FRIDAY, 120), session_bar: true, previous_time: THURSDAY };
   const { db, statements } = tailDb([
     { symbol: 'AAPL', ...candle(THURSDAY - DAY), session_bar: false },
     { symbol: 'AAPL', ...candle(THURSDAY), session_bar: false },
@@ -201,7 +220,7 @@ test('a tail read that already holds the session ignores the bar', async () => {
   const { db } = tailDb([
     { symbol: 'AAPL', ...candle(THURSDAY), session_bar: false },
     { symbol: 'AAPL', ...candle(FRIDAY, 110), session_bar: false },
-    { symbol: 'AAPL', ...candle(FRIDAY, 120), session_bar: true },
+    { symbol: 'AAPL', ...candle(FRIDAY, 120), session_bar: true, previous_time: THURSDAY },
   ]);
   const [series] = await selectCandleTails(db, 'stocks', ['AAPL'], '1d', null, FRIDAY_NOON);
   assert.deepEqual(series.candles, [candle(THURSDAY), candle(FRIDAY, 110)]);
@@ -232,6 +251,7 @@ test('a custom window ending at a folded bar includes it and is complete', async
       opened,
       latest: THURSDAY,
       bar_time: FRIDAY,
+      bar_previous_time: THURSDAY,
       bar_high: 160,
       bar_low: 95,
     },
@@ -246,6 +266,7 @@ test('a custom window ending at a folded bar includes it and is complete', async
       opened,
       latest: THURSDAY,
       bar_time: FRIDAY + DAY,
+      bar_previous_time: FRIDAY,
       bar_high: 160,
       bar_low: 80,
     },

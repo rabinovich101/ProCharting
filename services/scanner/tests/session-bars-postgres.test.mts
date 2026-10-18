@@ -25,6 +25,7 @@ const NOW = Date.UTC(2026, 9, 16, 16, 0);
 const bar = (symbol: string, close: number, time = FRIDAY): SessionBarRow => ({
   symbol,
   time,
+  previousTime: time - DAY,
   open: close - 1,
   high: close + 2,
   low: close - 2,
@@ -65,10 +66,11 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
       ),
     );
 
-    // Daily history through Thursday for every symbol; MSFT also holds Friday, keyed at Yahoo's
-    // quote clock as a single-session window is until its evening restatement.
-    for (const symbol of ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMD', 'OLD']) {
-      for (let back = 3; back >= 0; back -= 1) {
+    // Daily history through Thursday for every symbol but STALE, which stopped on Wednesday; MSFT
+    // also holds Friday, keyed at Yahoo's quote clock as a single-session window is until its
+    // evening restatement.
+    for (const symbol of ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMD', 'OLD', 'STALE']) {
+      for (let back = 3; back >= (symbol === 'STALE' ? 1 : 0); back -= 1) {
         const time = THURSDAY - back * DAY;
         await db.query(
           `insert into public.market_candles values ('stocks', $1, '1d', $2, 100, 101, 99, 100, 1000)`,
@@ -102,6 +104,7 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
     await metric('TSLA', THURSDAY, [100, 101, 99, 100, 1000], '2026-10-16T13:03:00Z');
     await metric('AMD', THURSDAY, [100, 101, 99, 100, 1000], '2026-10-16T13:04:00Z');
     await metric('OLD', THURSDAY, [100, 101, 99, 100, 1000], '2026-10-16T13:05:00Z');
+    await metric('STALE', THURSDAY - DAY, [100, 101, 99, 100, 1000], '2026-10-16T12:00:00Z');
 
     await t.test('only symbols with a daily row are stored, and only when a bar changes', async () => {
       const bars = [
@@ -111,21 +114,29 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
         bar('TSLA', 110),
         bar('AMD', 90),
         bar('OLD', 50, PREVIOUS_FRIDAY),
+        bar('STALE', 70),
         bar('NOROW', 10),
       ];
-      assert.equal(await upsertSessionBars(db, bars), 6);
+      assert.equal(await upsertSessionBars(db, bars), 7);
       assert.equal(await upsertSessionBars(db, bars), 0, 'an unchanged bar is not rewritten');
       assert.equal(await upsertSessionBars(db, [bar('AAPL', 121)]), 1);
       assert.equal(await upsertSessionBars(db, [bar('AAPL', 120)]), 1);
       const stored = await db.query('select symbol from public.scanner_session_bars order by symbol');
       assert.deepEqual(
         stored.rows.map((row: { symbol: string }) => row.symbol),
-        ['AAPL', 'AMD', 'MSFT', 'NVDA', 'OLD', 'TSLA'],
+        ['AAPL', 'AMD', 'MSFT', 'NVDA', 'OLD', 'STALE', 'TSLA'],
       );
     });
 
     await t.test('a daily read folds the bar only where the lake lacks its session', async () => {
-      const series = await selectCandleTails(db, 'stocks', ['AAPL', 'MSFT', 'OLD'], '1d', 3, NOW);
+      const series = await selectCandleTails(
+        db,
+        'stocks',
+        ['AAPL', 'MSFT', 'OLD', 'STALE'],
+        '1d',
+        3,
+        NOW,
+      );
       const byName = new Map(series.map((entry) => [entry.symbol, entry.candles]));
       assert.deepEqual(
         byName.get('AAPL')!.map((candle) => [candle.time, candle.close]),
@@ -138,6 +149,11 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
       );
       assert.equal(byName.get('MSFT')!.at(-1)!.time, FRIDAY_QUOTE_CLOCK, 'the lake row wins');
       assert.equal(byName.get('OLD')!.at(-1)!.time, THURSDAY, 'an expired bar is ignored');
+      assert.equal(
+        byName.get('STALE')!.at(-1)!.time,
+        THURSDAY - DAY,
+        'a series without the previous session takes no bar',
+      );
       const whole = await selectCandleTails(db, 'stocks', ['AAPL'], '1d', null, NOW);
       assert.equal(whole[0].candles.length, 5);
       const index = await selectCandleTails(db, 'indices', ['^GSPC'], '1d', null, NOW);
@@ -165,7 +181,8 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
          values ('stocks', 'TSLA', '1d', '2026-10-16T12:00:00Z')`,
       );
       // Budget 2 with TSLA already queued leaves one slot. Candidates are AAPL and AMD: MSFT's lake
-      // holds Friday, NVDA was built from this bar, OLD's bar expired, TSLA is queued.
+      // holds Friday, NVDA was built from this bar, OLD's bar expired, STALE lacks Thursday (and is
+      // the stalest row, so a looser test would pick it first), TSLA is queued.
       assert.equal(await enqueueSessionBarRefreshes(db, 2, NOW), 1);
       const queue = async () =>
         (
@@ -198,7 +215,7 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
     await t.test('expired bars are deleted', async () => {
       assert.equal(await deleteExpiredSessionBars(db, NOW), 1);
       const left = await db.query(`select count(*)::int as count from public.scanner_session_bars`);
-      assert.equal(left.rows[0].count, 5);
+      assert.equal(left.rows[0].count, 6);
     });
   } finally {
     await db.query('rollback').catch(() => {});

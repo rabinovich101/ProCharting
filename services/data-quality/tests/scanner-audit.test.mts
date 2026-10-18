@@ -327,13 +327,19 @@ test('a daily stock row built on its session bar is current while the lake lacks
     latest_time: SESSION_THURSDAY,
     as_of: SESSION_FRIDAY,
     session_bar_time: SESSION_FRIDAY,
+    session_bar_previous_time: SESSION_THURSDAY,
     // The scanner's own pacing refreshes the prices as the bar moves; they are not compared.
     snapshot_close: 120,
   };
   const { db, state } = fixture([
     snapshot('AAPL', onBar),
     // Built from Thursday while a Friday bar folds: behind.
-    snapshot('MSFT', { latest_time: SESSION_THURSDAY, as_of: SESSION_THURSDAY, session_bar_time: SESSION_FRIDAY }),
+    snapshot('MSFT', {
+      latest_time: SESSION_THURSDAY,
+      as_of: SESSION_THURSDAY,
+      session_bar_time: SESSION_FRIDAY,
+      session_bar_previous_time: SESSION_THURSDAY,
+    }),
     // The lake now holds Friday, so the row must describe the lake's candle again.
     snapshot('NVDA', { ...onBar, latest_time: SESSION_FRIDAY }),
   ]);

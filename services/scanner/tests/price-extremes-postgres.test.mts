@@ -40,7 +40,8 @@ test(
     )`);
       // Stock daily reads also read the session bar table (migration 047); empty here.
       await db.query(`create table public.scanner_session_bars (
-      symbol text primary key, time bigint not null, open double precision not null,
+      symbol text primary key, time bigint not null, previous_time bigint not null,
+      open double precision not null,
       high double precision not null, low double precision not null,
       close double precision not null, volume double precision not null
     )`);
