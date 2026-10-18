@@ -5992,8 +5992,12 @@ close, and every indicator built on it, for every stock nobody charts. Design co
   earlier; the fold now needs TradingView's previous bar (`time[1]`) in the lake.
 - **Tests.** Scanner 938 pass (all Postgres suites against a disposable `postgres:15-alpine`);
   data-quality 101 pass, 7 census tests skipped as before.
-- **Not verified.** A real session in progress (verified on a Sunday with Friday's bar), production
-  load at the default budget, and the Alpaca multi-symbol bars endpoint.
+- **Deploy wiring.** The Kubernetes API pods set `SCANNER_SESSION_BARS_WORKER_ENABLED=0` (a worker
+  flag left on would make them compete for leadership); compose passes it through. The provider is
+  asked only on New York weekdays 09:30-16:30.
+- **Not verified.** A real session in progress (verified on a Sunday with Friday's bar, before the
+  fetch window was added), production load at the default budget, and the Alpaca multi-symbol bars
+  endpoint.
 
 ## Open
 
@@ -6001,6 +6005,11 @@ close, and every indicator built on it, for every stock nobody charts. Design co
   public.scanner_session_bars;` and compare a few rows' `as_of`/`close` with TradingView. Then
   measure the snapshot worker's per-unit read time against its CPU time on VM 102 before raising
   `SCANNER_SESSION_BARS_REFRESH_PER_CYCLE` above 100.
+- [ ] The data-quality candle audit persists the forming daily row of every tail it fetches during
+  a session, and a stored row for the session wins over the scanner's session bar, so those
+  symbols stay at the audit's moment (up to about a quarter of daily stock tails a session).
+  Decide whether tail audits should stop persisting the unsettled session (mind the certified
+  coverage they record).
 - [ ] Custom 1W/1M SNR levels and the 1w/1M snapshot rows still read stored dailies only.
 - [ ] Optional: refresh price columns of rows already folded today between passes (the overlay
   limited to rows whose bar indices agree).

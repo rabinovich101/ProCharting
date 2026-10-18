@@ -458,9 +458,11 @@ from that bar; a stored row for the session always wins.
   pacer's candidates: a lake row for the session, a row already built from the bar, an expired
   bar, a series missing the previous session and a queued series are all left out.
   `services/data-quality` `scanner-audit` tests prove a folded row is not re-queued.
-- **Live (any day):** backfill a few symbols with `services/market-data/src/backfill.ts --to=<the
-  day of the newest TradingView bar>` so the lake ends one session before it, run the local scanner
-  (`services/scanner/scripts/local-env.sh`), and after one 60 s cycle compare
+- **Live:** backfill a few symbols with `services/market-data/src/backfill.ts --to=<the day of the
+  newest TradingView bar>` so the lake ends one session before it, run the local scanner
+  (`services/scanner/scripts/local-env.sh`) on a New York weekday between 09:30 and 16:30 (the
+  worker asks TradingView only then; at other times seed `scanner_session_bars` once from
+  `fetchSessionBars` and `upsertSessionBars` in a throwaway script), and after one 60 s cycle compare
   `scanner_metrics.as_of`/`close` and `values->>'change'` with `america/scan`'s `time`, `close` and
   `change`; they match exactly. A series that ends earlier keeps its stored tail. Then backfill the
   missing session: the row moves to the lake's candle and the queue stays empty on later cycles.

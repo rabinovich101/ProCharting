@@ -278,10 +278,11 @@ other stock used to scan on the previous close. `session-bar-worker.ts` (leader 
 Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-forming-bar.md`.
 
 - **Source.** One TradingView scan of US stocks, funds and DRs every
-  `SCANNER_SESSION_BARS_REFRESH_MS` (60 s): 20,302 rows, 2.5 MB, about 1.7 s on 2026-10-18. Anonymous
-  scans are 15 minutes delayed (`update_mode = delayed_streaming_900`). `time` and `time[1]` are the
-  09:30 New York keys of the session and the one before it, the keys the lake uses. No Alpaca or
-  Yahoo request.
+  `SCANNER_SESSION_BARS_REFRESH_MS` (60 s), only on New York weekdays from 09:30 to 16:30
+  (`isSessionBarFetchWindow`): 20,302 rows, 2.5 MB, about 1.7 s on 2026-10-18. Anonymous scans are
+  15 minutes delayed (`update_mode = delayed_streaming_900`). `time` and `time[1]` are the 09:30
+  New York keys of the session and the one before it, the keys the lake uses. No Alpaca or Yahoo
+  request. Outside the window a cycle only expires bars and queues.
 - **Storage.** `scanner_session_bars` (migration 047): one row per symbol that has a daily
   `stocks` row, rewritten only when the bar changes, expired after four days. It is never written to
   `market_candles`.
@@ -309,9 +310,20 @@ Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-formi
   measure the worker's read time on VM 102 before raising the budget.
 - **Data quality.** `scanner-audit.ts` treats a daily stock row whose `as_of` is the key of a bar
   that still folds as current and skips its price comparison; the pacing refreshes prices.
-  Without that rule every audit pass would re-queue every folded row.
+  Without that rule every audit pass would re-queue every folded row. Release migration 047 and
+  data-quality with the scanner (the VM deploys data-quality right after it; Kubernetes rolls them
+  together): an older audit beside a newer scanner re-queues folded rows and can open
+  `scanner_snapshot_stale` incidents.
+- **Limits.** A stored row for the session wins, so a forming Yahoo row written mid-session holds
+  the scanner at the moment of that write: a charted symbol whose chart closed, and every daily
+  tail the data-quality candle audit fetched that day (it persists the forming row; its README puts
+  an ordinary sweep at 26.5 hours or more, so up to about a quarter of daily stock tails per
+  session). Not measured in production. Those rows show today's session, but older than the bar.
 - Check it: `select count(*), max(fetched_at), max(time) from scanner_session_bars;` and, for one
-  symbol, compare `scanner_metrics.as_of`/`close` with its bar.
+  symbol, compare `scanner_metrics.as_of`/`close` with its bar. The budget counts every daily
+  `stocks` queue row, stuck failures included, so a queue holding the budget or more stops new
+  folds: `select count(*), count(*) filter (where attempts > 0) from scanner_refresh_queue where
+  venue = 'stocks' and interval = '1d';`
 
 ## Settings-set sweeps
 

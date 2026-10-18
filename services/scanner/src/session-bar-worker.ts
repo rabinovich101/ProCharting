@@ -23,9 +23,32 @@ export interface SessionBarWorkerOptions {
   now?: () => number;
 }
 
+// Built on first use, as in packages/scanner-core/src/session-bar.ts.
+let newYorkWeekClock: Intl.DateTimeFormat | null = null;
+
+/**
+ * Whether the provider's bar can have moved: a New York weekday between the 09:30 open and 16:30,
+ * which covers a 15-minute delayed bar through the 16:00 close (an early close settles sooner).
+ * Outside it the scan returns the bars already stored, so fetching would cost 2.5 MB a minute
+ * from the endpoint the fundamentals and directory workers also depend on, for nothing.
+ */
+export const isSessionBarFetchWindow = (now: number): boolean => {
+  newYorkWeekClock ??= new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hourCycle: 'h23',
+    weekday: 'short',
+    hour: 'numeric',
+    minute: 'numeric',
+  });
+  const parts = new Map(newYorkWeekClock.formatToParts(now).map((part) => [part.type, part.value]));
+  if (parts.get('weekday') === 'Sat' || parts.get('weekday') === 'Sun') return false;
+  const minutes = Number(parts.get('hour')) * 60 + Number(parts.get('minute'));
+  return minutes >= 9 * 60 + 30 && minutes <= 16 * 60 + 30;
+};
+
 export interface SessionBarRefreshSummary {
   status: 'succeeded' | 'failed';
-  /** Bars the provider returned that passed validation. */
+  /** Bars the provider returned that passed validation; 0 outside the fetch window. */
   fetched: number;
   /** New or changed bars stored; unchanged ones and symbols without a daily row are not written. */
   written: number;
@@ -37,9 +60,9 @@ export interface SessionBarRefreshSummary {
 /**
  * One cycle: store the provider's bars, drop expired ones, queue the rows whose bar moved.
  *
- * A failed fetch keeps the stored bars and still queues: the bars in hand are no worse than they
- * were a minute ago, and a new leader starts with rows the previous one never reached. Only a
- * failed database write fails the cycle.
+ * Outside `isSessionBarFetchWindow` and after a failed fetch the cycle still expires and queues:
+ * the bars in hand are no worse than they were a minute ago, and a new leader starts with rows the
+ * previous one never reached. Only a failed database write fails the cycle.
  */
 export const refreshSessionBars = async (
   db: DbQueryExecutor,
@@ -49,10 +72,12 @@ export const refreshSessionBars = async (
   const now = options.now ?? Date.now;
   let bars: SessionBarRow[] = [];
   let fetchError: string | undefined;
-  try {
-    bars = await fetchBars(options.timeoutMs);
-  } catch (error) {
-    fetchError = error instanceof Error ? error.message : 'session bar fetch failed';
+  if (isSessionBarFetchWindow(now())) {
+    try {
+      bars = await fetchBars(options.timeoutMs);
+    } catch (error) {
+      fetchError = error instanceof Error ? error.message : 'session bar fetch failed';
+    }
   }
   try {
     const written = await upsertSessionBars(db, bars);

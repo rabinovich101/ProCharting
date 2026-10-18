@@ -178,6 +178,14 @@ Approach C, as `docs/architecture/scanner-engine.md` "Session bars" describes it
   change compared Friday with a close three weeks old. The fold now also requires the stored series
   to hold the session of TradingView's previous daily bar (`time[1]`). A series that stopped days
   ago keeps its stored tail until the lake catches up.
+- The provider is asked only on New York weekdays from 09:30 to 16:30. Around the clock the
+  request would be about 3.5 GB a day to the anonymous endpoint the fundamentals and directory
+  workers also use.
+- Limit: a stored row for the session wins, so a forming Yahoo row written mid-session holds the
+  scanner at that write. That covers charted symbols whose chart closed and every daily tail the
+  data-quality candle audit fetched that day (it persists the forming row; up to about a quarter
+  of daily stock tails per session from its documented 26.5-hour sweep). Not measured in
+  production; a follow-up should stop that audit from persisting the unsettled session.
 - Budget default 100 rows a cycle, worker on by default. Its database load is about 40% of the
   rate that saturated the worker in the v8/v9 rebuilds; the read/CPU split on VM 102 is not
   measured, so raise it only after measuring. `SCANNER_SESSION_BARS_WORKER_ENABLED=0` turns it off.

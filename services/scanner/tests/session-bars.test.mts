@@ -9,7 +9,7 @@ import {
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
 import { selectCandleTails, selectDailyExtremeWindows, type DbQueryExecutor } from '../src/db.ts';
-import { refreshSessionBars } from '../src/session-bar-worker.ts';
+import { isSessionBarFetchWindow, refreshSessionBars } from '../src/session-bar-worker.ts';
 import { normalizeSessionBarPayload } from '../src/tradingview.ts';
 
 const HOUR = 3_600_000;
@@ -285,4 +285,34 @@ test('a custom window ending at a folded bar includes it and is complete', async
     { symbol: 'MSFT', period: '1M', high: 150, low: 90, complete: false },
   ]);
   assert.match(statements[0], /left join public\.scanner_session_bars/);
+});
+
+test('the provider is asked only while a New York session can move the bar', () => {
+  assert.equal(isSessionBarFetchWindow(Date.UTC(2026, 9, 16, 13, 29)), false, '09:29 EDT');
+  assert.equal(isSessionBarFetchWindow(Date.UTC(2026, 9, 16, 13, 30)), true, '09:30 EDT');
+  assert.equal(isSessionBarFetchWindow(Date.UTC(2026, 9, 16, 20, 30)), true, '16:30 EDT');
+  assert.equal(isSessionBarFetchWindow(Date.UTC(2026, 9, 16, 20, 31)), false, '16:31 EDT');
+  assert.equal(isSessionBarFetchWindow(Date.UTC(2026, 11, 1, 14, 30)), true, '09:30 EST');
+  assert.equal(isSessionBarFetchWindow(Date.UTC(2026, 11, 1, 13, 30)), false, '08:30 EST');
+  assert.equal(isSessionBarFetchWindow(Date.UTC(2026, 9, 17, 16, 0)), false, 'Saturday');
+  assert.equal(isSessionBarFetchWindow(Date.UTC(2026, 9, 18, 16, 0)), false, 'Sunday');
+});
+
+test('outside the fetch window a cycle reads no provider but still expires and queues', async () => {
+  const { db, statements } = recordingDb();
+  let fetches = 0;
+  const summary = await refreshSessionBars(db, {
+    refreshMs: 60_000,
+    timeoutMs: 1_000,
+    refreshPerCycle: 100,
+    fetchBars: async () => {
+      fetches += 1;
+      return [];
+    },
+    now: () => Date.UTC(2026, 9, 17, 16, 0),
+  });
+  assert.equal(fetches, 0);
+  assert.equal(summary.status, 'succeeded');
+  assert.ok(statements.some((sql) => sql.includes('delete from public.scanner_session_bars')));
+  assert.ok(statements.some((sql) => sql.includes('insert into public.scanner_refresh_queue')));
 });
