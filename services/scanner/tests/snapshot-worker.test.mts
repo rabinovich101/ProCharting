@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   SCANNER_ALGO_VERSION,
+  isNewYorkSessionOpenKey,
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
 import { SnapshotCalculationPool } from '../src/snapshot-calculation-pool.ts';
@@ -815,4 +816,45 @@ test('a set whose lookback outruns the snapshot window widens the history read',
   // 1,500 lookback plus the ATR warmup. Reading only the snapshot's own 1,000 would silently
   // compute a different geometry from the one a per-scan rebuild produced.
   assert.deepEqual(db.recorded.tailLimits, [1_600]);
+});
+
+/** The latest 09:30 New York open at or before `limit`, so a test bar sits inside the age limit. */
+const latestSessionOpen = (limit: number): number => {
+  const day = new Date(limit);
+  for (let back = 0; back < 8; back += 1) {
+    for (const hour of [14, 13]) {
+      const time = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() - back, hour, 30);
+      if (time <= limit && isNewYorkSessionOpenKey(time)) return time;
+    }
+  }
+  throw new Error('no session open in the last week');
+};
+
+test('a daily stock row is built on the session bar the lake lacks, its high included', async () => {
+  const barTime = latestSessionOpen(Date.now() - 60 * 60_000);
+  const stored: Candle[] = Array.from({ length: 300 }, (_, index) => ({
+    time: barTime - (300 - index) * DAY_MS,
+    open: 100 + index,
+    high: 101 + index,
+    low: 99 + index,
+    close: 100.5 + index,
+    volume: 1_000 + index,
+  }));
+  // The fake answers the extremes read with a stored high of 999; the bar's 1,500 is in no stored
+  // row, so only the fold can put it there.
+  const bar = { time: barTime, open: 500, high: 1_500, low: 450, close: 510, volume: 9_999, session_bar: true };
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], {}, [], {
+    AAPL: [...stored, bar] as Candle[],
+  });
+  const summary = await drainSnapshotQueue(db as never, OPTIONS);
+  assert.equal(summary.written, 1);
+  const [row] = db.recorded.upserted as Array<{
+    asOf: number;
+    values: Record<string, number>;
+    previousValues: Record<string, number>;
+  }>;
+  assert.equal(row.asOf, barTime);
+  assert.equal(row.values.close, 510);
+  assert.equal(row.previousValues.close, stored.at(-1)!.close);
+  assert.equal(row.values['High.All'], 1_500);
 });

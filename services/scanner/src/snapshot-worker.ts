@@ -26,6 +26,7 @@ import {
 import { CancellableSleep } from './cancellable-sleep.ts';
 import { selectScannerUsSessionSymbols } from './candlestick-timeframes.ts';
 import type { Interval, Venue } from './intervals.ts';
+import type { SeriesExtremes } from './metrics.ts';
 import {
   loadProScriptSignalSets,
   PROSCRIPT_SIGNAL_WINDOW_BARS,
@@ -97,6 +98,19 @@ const isCompleteVwapHistory = (
     getExchangePeriodKey(firstDailyTime, barPeriod, timeZone)
   );
 };
+
+/**
+ * All-time extremes come from a read of stored candles, and a folded session bar
+ * (`selectCandleTails`) is the tail's last candle without being stored, so it joins them here. A
+ * stored last candle is already inside them, which makes this a no-op for every other row.
+ */
+const withTailExtremes = (
+  extremes: SeriesExtremes | undefined,
+  last: Candle | undefined,
+): SeriesExtremes | undefined =>
+  extremes && last
+    ? { high: Math.max(extremes.high, last.high), low: Math.min(extremes.low, last.low) }
+    : extremes;
 
 const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
@@ -273,7 +287,7 @@ export const drainSnapshotQueue = async (
           venue: unit.venue,
           interval: unit.interval,
           metricBars: options.bars,
-          extremes: allTime?.get(entry.symbol),
+          extremes: withTailExtremes(allTime?.get(entry.symbol), entry.candles.at(-1)),
           usSession: usSessionSymbols?.has(entry.symbol) ?? false,
           isCompleteVwapHistory: isCompleteVwapHistory(
             unit.interval,

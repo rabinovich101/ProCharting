@@ -7,6 +7,7 @@ import {
   scannerTrendlineReadyColumn,
   scannerVolumeZoneOptionsSuffix,
   scannerVolumeZoneReadyColumn,
+  sessionBarFoldsOver,
 } from '../../../packages/scanner-core/src/index.ts';
 
 export interface ScannerAuditDb {
@@ -42,6 +43,8 @@ export interface ScannerAuditOptions {
    */
   recentOnlyMs?: number;
   signal?: AbortSignal;
+  /** The clock a session bar's age is read against; tests pin it. */
+  now?: number;
 }
 
 export interface ScannerAuditResult {
@@ -132,6 +135,7 @@ export const auditScannerReadiness = async (
   let checked = 0;
   let queued = 0;
   let cursor = ['', '', ''];
+  const now = options.now ?? Date.now();
   const batchSize = Math.max(1, Math.min(2_000, Math.floor(options.batchSize ?? 500)));
   // Null selects the whole inventory. A non-positive window would silently audit nothing and
   // report it as a pass, so it is treated as a full sweep rather than trusted.
@@ -173,7 +177,7 @@ export const auditScannerReadiness = async (
               source.revision as source_revision, snapshot.source_revision as snapshot_source_revision,
               snapshot.open as snapshot_open, snapshot.high as snapshot_high,
               snapshot.low as snapshot_low, snapshot.close as snapshot_close,
-              snapshot.volume as snapshot_volume
+              snapshot.volume as snapshot_volume, bar.time as session_bar_time
        from requested
        -- Match selectCandleTails in the snapshot worker, including a stored forming candle.
        left join lateral (
@@ -185,6 +189,9 @@ export const auditScannerReadiness = async (
          and snapshot.symbol = requested.symbol and snapshot.interval = requested.interval
        left join public.market_series_revisions source on source.venue = requested.venue
          and source.symbol = requested.symbol and source.interval = requested.interval
+       -- The scanner folds this bar into a daily stock read while the lake lacks its session.
+       left join public.scanner_session_bars bar on requested.venue = 'stocks'
+         and requested.interval = '1d' and bar.symbol = requested.symbol
        order by requested.venue, requested.symbol, requested.interval`,
       [[...options.intervals], ...cursor, batchSize, recentOnlySecs],
     );
@@ -225,13 +232,26 @@ export const auditScannerReadiness = async (
       } else {
         const snapshotTime = new Date(String(row.updated_at)).getTime();
         const ingestedAt = new Date(String(row.ingested_at)).getTime();
-        const hasDifferentCandle = ['open', 'high', 'low', 'close', 'volume'].some(
-          (field) => Number(row[field]) !== Number(row[`snapshot_${field}`]),
-        );
+        // A daily stock row built on a session bar carries the bar's key and prices, which no
+        // stored candle has until the lake stores that session. It is current when it holds the
+        // bar's session; the scanner's own pacing refreshes its prices as the bar moves, so a
+        // price comparison here would re-queue every such row on every pass and bypass it.
+        const sessionBarTime =
+          row.session_bar_time === null || row.session_bar_time === undefined
+            ? null
+            : Number(row.session_bar_time);
+        const builtOnSessionBar =
+          sessionBarTime !== null &&
+          sessionBarFoldsOver(sessionBarTime, Number(row.latest_time), now);
+        const describesAnotherBar = builtOnSessionBar
+          ? Number(row.as_of) !== sessionBarTime
+          : Number(row.as_of) !== Number(row.latest_time) ||
+            ['open', 'high', 'low', 'close', 'volume'].some(
+              (field) => Number(row[field]) !== Number(row[`snapshot_${field}`]),
+            );
         if (
           row.algo_version !== SCANNER_ALGO_VERSION ||
-          Number(row.as_of) !== Number(row.latest_time) ||
-          hasDifferentCandle ||
+          describesAnotherBar ||
           ingestedAt > snapshotTime ||
           Number(row.source_revision ?? 0) !== Number(row.snapshot_source_revision ?? 0)
         ) {

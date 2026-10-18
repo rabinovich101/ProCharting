@@ -75,6 +75,17 @@ export const config = {
   // collapse. Rows written is no measure: only changed rows are written.
   fundamentalsMinPruneRows: intFromEnv(process.env.SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS, 5_000),
 
+  // Today's forming daily bar for listings nobody charts (`session-bar-worker.ts`): one TradingView
+  // request per cycle, 15 minutes delayed.
+  sessionBarsWorkerEnabled: process.env.SCANNER_SESSION_BARS_WORKER_ENABLED?.trim() !== '0',
+  sessionBarsRefreshMs: intFromEnv(process.env.SCANNER_SESSION_BARS_REFRESH_MS, 60_000),
+  sessionBarsTimeoutMs: intFromEnv(process.env.SCANNER_SESSION_BARS_TIMEOUT_MS, 15_000),
+  // Daily rows recomputed per cycle for a moved bar. 100 a minute takes about 130 minutes over
+  // ~13k rows and is well under the 240-360 rows a minute the worker sustained in the v8/v9
+  // rebuilds, which saturated it; raise it only after measuring the worker's read time on VM 102.
+  // 0 stores bars without queueing (docs/reviews/2026-10-18-scanner-intraday-forming-bar.md).
+  sessionBarsRefreshPerCycle: countFromEnv(process.env.SCANNER_SESSION_BARS_REFRESH_PER_CYCLE, 100),
+
   symbolDirectoryWorkerEnabled: process.env.SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED?.trim() !== '0',
   // A listing directory changes by the hour at most -- new tickers, renames, delistings. Refreshing
   // on the fundamentals' one-minute cadence would be 360x the provider traffic for no new answers.

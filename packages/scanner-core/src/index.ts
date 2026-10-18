@@ -15,3 +15,4 @@ export * from './macd-pivot-divergence.ts';
 export * from './candlestick-patterns.ts';
 export * from './vwap.ts';
 export * from './vwap-snapshot.ts';
+export * from './session-bar.ts';

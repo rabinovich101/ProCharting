@@ -1,7 +1,11 @@
 import pg from 'pg';
 
 import {
+  SESSION_BAR_MAX_AGE_MS,
+  SESSION_BAR_OPEN_OFFSET_MS,
+  foldSessionBar,
   scannerCompatibleAlgoVersions,
+  sessionBarFoldsOver,
   type Candle,
   type ScannerExtremePeriod,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -235,6 +239,133 @@ export const enqueueStaleSeries = async (
   return result.rowCount ?? 0;
 };
 
+/** One listing's forming daily bar, keyed at its session's 09:30 New York open. */
+export interface SessionBarRow extends Candle {
+  symbol: string;
+}
+
+/**
+ * Stores the bars of symbols the scanner holds a daily `stocks` row for, writing only new and
+ * changed bars. The change filter sits in the `select`, as in `upsertFundamentals`: an
+ * `on conflict ... where` would still lock and log every unchanged row each minute. Returns the
+ * number of bars written.
+ */
+export const upsertSessionBars = async (
+  db: DbQueryExecutor,
+  bars: readonly SessionBarRow[],
+): Promise<number> => {
+  if (bars.length === 0) return 0;
+  const result = await db.query(
+    `insert into public.scanner_session_bars as stored
+       (symbol, time, open, high, low, close, volume, fetched_at)
+     select incoming.symbol, incoming.time, incoming.open, incoming.high, incoming.low,
+            incoming.close, incoming.volume, now()
+       from unnest($1::text[], $2::bigint[], $3::float8[], $4::float8[], $5::float8[],
+                   $6::float8[], $7::float8[])
+            as incoming(symbol, time, open, high, low, close, volume)
+       left join public.scanner_session_bars as existing on existing.symbol = incoming.symbol
+      where exists (
+              select 1 from public.scanner_metrics as metrics
+               where metrics.venue = 'stocks' and metrics.interval = '1d'
+                 and metrics.symbol = incoming.symbol
+            )
+        and row(existing.time, existing.open, existing.high, existing.low, existing.close,
+                existing.volume)
+            is distinct from
+            row(incoming.time, incoming.open, incoming.high, incoming.low, incoming.close,
+                incoming.volume)
+     on conflict (symbol) do update set
+       time = excluded.time,
+       open = excluded.open,
+       high = excluded.high,
+       low = excluded.low,
+       close = excluded.close,
+       volume = excluded.volume,
+       fetched_at = excluded.fetched_at`,
+    [
+      bars.map((bar) => bar.symbol),
+      bars.map((bar) => bar.time),
+      bars.map((bar) => bar.open),
+      bars.map((bar) => bar.high),
+      bars.map((bar) => bar.low),
+      bars.map((bar) => bar.close),
+      bars.map((bar) => bar.volume),
+    ],
+  );
+  return result.rowCount ?? 0;
+};
+
+/**
+ * Removes bars too old to fold (`SESSION_BAR_MAX_AGE_MS`). Readers ignore them already; this only
+ * keeps a symbol that stopped trading from holding a row for ever.
+ */
+export const deleteExpiredSessionBars = async (db: DbQueryExecutor, now: number): Promise<number> => {
+  const result = await db.query(`delete from public.scanner_session_bars where time < $1`, [
+    now - SESSION_BAR_MAX_AGE_MS,
+  ]);
+  return result.rowCount ?? 0;
+};
+
+/**
+ * Queues at most `limit` daily `stocks` rows whose session bar moved since they were built, minus
+ * what that queue already holds, so the snapshot worker never falls more than one cycle behind and
+ * a charted symbol's own candle write still waits behind at most `limit` series.
+ *
+ * A candidate is exactly a row a recompute would change: its bar folds (the SQL form of
+ * `sessionBarFoldsOver`: recent, and no stored candle on or after the bar's New York date) and the
+ * row was not built from this bar. A looser test, such as "the bar differs from the row", would
+ * keep every symbol whose lake row and TradingView bar disagree by a share of volume at the head of
+ * the order for ever: the recompute reads the lake, writes an identical row, and an identical row
+ * keeps its old `updated_at`.
+ *
+ * Stalest first, and only series not already queued, so this never moves another producer's
+ * `enqueued_at`. Returns the number queued.
+ */
+export const enqueueSessionBarRefreshes = async (
+  db: DbQueryExecutor,
+  limit: number,
+  now: number,
+): Promise<number> => {
+  if (limit <= 0) return 0;
+  const depth = await db.query(
+    `select count(*)::int as queued from public.scanner_refresh_queue
+      where venue = 'stocks' and interval = '1d'`,
+  );
+  const slots = limit - Number((depth.rows[0] as { queued?: number } | undefined)?.queued ?? 0);
+  if (slots <= 0) return 0;
+  const result = await db.query(
+    `insert into public.scanner_refresh_queue (venue, symbol, interval)
+     select 'stocks', candidates.symbol, '1d'
+       from (
+         select metrics.symbol
+           from public.scanner_session_bars as bar
+           join public.scanner_metrics as metrics
+             on metrics.venue = 'stocks' and metrics.interval = '1d'
+            and metrics.symbol = bar.symbol
+          where bar.time <= $2 and bar.time >= $3
+            and row(metrics.as_of, metrics.open, metrics.high, metrics.low, metrics.close,
+                    metrics.volume)
+                is distinct from
+                row(bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume)
+            and not exists (
+              select 1 from public.market_candles as stored
+               where stored.venue = 'stocks' and stored.symbol = bar.symbol
+                 and stored.interval = '1d' and stored.time >= bar.time - $4
+            )
+            and not exists (
+              select 1 from public.scanner_refresh_queue as queued
+               where queued.venue = 'stocks' and queued.symbol = bar.symbol
+                 and queued.interval = '1d'
+            )
+          order by metrics.updated_at
+          limit $1
+       ) as candidates
+     on conflict (venue, symbol, interval) do nothing`,
+    [slots, now, now - SESSION_BAR_MAX_AGE_MS, SESSION_BAR_OPEN_OFFSET_MS],
+  );
+  return result.rowCount ?? 0;
+};
+
 export const selectCandleRevision = async (
   db: DbQueryExecutor,
   venue: Venue,
@@ -274,44 +405,70 @@ export const selectCandleSourceRevisions = async (
 };
 
 /** Indexed reads for a bounded symbol batch. A null limit reads all available history. */
+/** Only US daily series take a session bar: the bars are New York sessions of `stocks` listings. */
+const takesSessionBar = (venue: Venue, interval: Interval): boolean =>
+  venue === 'stocks' && interval === '1d';
+
+/**
+ * The newest `limit` stored candles per symbol, oldest first (`null` reads the whole series).
+ *
+ * A `stocks` daily read also returns the symbol's session bar as a flagged extra row, and
+ * `foldSessionBar` appends it when the lake holds nothing on or after its New York date. This is
+ * the one fold point for the snapshot worker and `refine.ts`. One statement on purpose: a separate
+ * bar read could see a bar the tail read was not taken beside.
+ */
 export const selectCandleTails = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbols: readonly string[],
   interval: Interval,
   limit: number | null,
+  now: number = Date.now(),
 ): Promise<SymbolCandleSeries[]> => {
   if (symbols.length === 0) return [];
+  const sessionBar = takesSessionBar(venue, interval)
+    ? `
+         union all
+         (select time, open, high, low, close, volume, true as session_bar
+            from public.scanner_session_bars
+           where symbol = requested.symbol)`
+    : '';
   const result = await db.query(
     `with requested as (
        select symbol, ordinal
          from unnest($2::text[]) with ordinality as symbols(symbol, ordinal)
      )
      select requested.symbol, candle.time, candle.open, candle.high, candle.low,
-            candle.close, candle.volume
+            candle.close, candle.volume, candle.session_bar
        from requested
        cross join lateral (
-         select time, open, high, low, close, volume
-           from public.market_candles
-          where venue = $1 and symbol = requested.symbol and interval = $3
-          order by time desc
-          limit $4
+         (select time, open, high, low, close, volume, false as session_bar
+            from public.market_candles
+           where venue = $1 and symbol = requested.symbol and interval = $3
+           order by time desc
+           limit $4)${sessionBar}
        ) as candle
       order by requested.ordinal, candle.time asc`,
     [venue, symbols, interval, limit],
   );
   const grouped = new Map(symbols.map((symbol) => [symbol, [] as Candle[]]));
-  for (const row of result.rows as Array<Candle & { symbol: string }>) {
-    grouped.get(row.symbol)?.push({
+  const bars = new Map<string, Candle>();
+  for (const row of result.rows as Array<Candle & { symbol: string; session_bar?: boolean }>) {
+    const candle = {
       time: row.time,
       open: row.open,
       high: row.high,
       low: row.low,
       close: row.close,
       volume: row.volume,
-    });
+    };
+    if (row.session_bar === true) bars.set(row.symbol, candle);
+    else grouped.get(row.symbol)?.push(candle);
   }
-  return symbols.map((symbol) => ({ symbol, candles: grouped.get(symbol) ?? [] }));
+  return symbols.map((symbol) => ({
+    symbol,
+    candles: foldSessionBar(grouped.get(symbol) ?? [], bars.get(symbol), now, limit),
+  }));
 };
 
 export interface SupportResistanceCandleSeries extends SymbolCandleSeries {
@@ -502,20 +659,32 @@ export interface DailyExtremeResult {
  * Custom windows read indexed daily ranges across every candidate, without transferring candles
  * or imposing the expensive geometry pass's symbol cap. Both ends are bound to the row's own
  * snapshot time so a later ingested candle cannot change the level behind an older close.
+ *
+ * A `stocks` row built on a session bar has that bar's key as its snapshot time, which no stored
+ * candle carries. When the bar still folds over the stored window, its high and low join the window
+ * and the window is complete, as `selectCandleTails` would have read it.
  */
 export const selectDailyExtremeWindows = async (
   db: DbQueryExecutor,
   venue: Venue,
   requests: readonly DailyExtremeRequest[],
+  now: number = Date.now(),
 ): Promise<DailyExtremeResult[]> => {
   if (requests.length === 0) return [];
+  const sessionBar = takesSessionBar(venue, '1d');
   const result = await db.query(
     `with requested as (
        select * from unnest($2::text[], $3::text[], $4::bigint[], $5::bigint[])
-         as windows(symbol, period, as_of, opened)
+         with ordinality as windows(symbol, period, as_of, opened, ordinal)
      )
      select requested.symbol, requested.period, extremes.high, extremes.low,
-            coalesce(extremes.latest = requested.as_of, false) as complete
+            coalesce(extremes.latest = requested.as_of, false) as complete,
+            requested.as_of, requested.opened, extremes.latest${
+              sessionBar
+                ? `,
+            bar.time as bar_time, bar.high as bar_high, bar.low as bar_low`
+                : ''
+            }
        from requested
        cross join lateral (
          select max(high) as high, min(low) as low, max(time) as latest
@@ -527,7 +696,13 @@ export const selectDailyExtremeWindows = async (
                where history.venue = $1 and history.symbol = requested.symbol
                  and history.interval = '1d' and history.time <= requested.opened
             )
-       ) as extremes`,
+       ) as extremes${
+         sessionBar
+           ? `
+       left join public.scanner_session_bars as bar on bar.symbol = requested.symbol`
+           : ''
+       }
+      order by requested.ordinal`,
     [
       venue,
       requests.map((request) => request.symbol),
@@ -536,7 +711,34 @@ export const selectDailyExtremeWindows = async (
       requests.map((request) => request.opened),
     ],
   );
-  return result.rows as DailyExtremeResult[];
+  return (
+    result.rows as Array<
+      DailyExtremeResult & {
+        as_of?: number;
+        opened?: number;
+        latest?: number | null;
+        bar_time?: number | null;
+        bar_high?: number | null;
+        bar_low?: number | null;
+      }
+    >
+  ).map(({ symbol, period, high, low, complete, ...window }): DailyExtremeResult => {
+    const { bar_time: barTime, bar_high: barHigh, bar_low: barLow } = window;
+    if (
+      high !== null &&
+      low !== null &&
+      typeof barTime === 'number' &&
+      typeof barHigh === 'number' &&
+      typeof barLow === 'number' &&
+      barTime === window.as_of &&
+      barTime >= (window.opened ?? Number.POSITIVE_INFINITY) &&
+      // The window ends at the bar, so its newest stored candle is the series' newest one.
+      sessionBarFoldsOver(barTime, window.latest, now)
+    ) {
+      return { symbol, period, high: Math.max(high, barHigh), low: Math.min(low, barLow), complete: true };
+    }
+    return { symbol, period, high, low, complete };
+  });
 };
 
 export interface SnapshotRow {
