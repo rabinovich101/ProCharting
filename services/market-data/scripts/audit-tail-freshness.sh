@@ -9,13 +9,15 @@
 #
 # It is deliberately self-calibrating rather than calendar-driven. Ranking each bellwether
 # against the newest bar any of them holds needs no holiday table, no early-close rule and
-# no timezone: one session behind is ordinary (an unviewed symbol lacks the forming bar a
-# viewed one already has), two is a sweep that did not do its job.
+# no timezone. While a session is open, one session behind is ordinary (an unviewed symbol
+# lacks the forming bar a viewed one already has), so the default fails at two. After the
+# close every bellwether must hold the settled session, so the nightly workflow fails at one:
+# at the default it passed for months with 10 of 12 bellwethers a session behind.
 #
 #   bash services/market-data/scripts/audit-tail-freshness.sh
 #
-# Exit: 0 = every bellwether is current, 1 = at least one is behind or absent,
-# 2 = the audit could not run (no container, no database).
+# Exit: 0 = no bellwether is AUDIT_MAX_SESSIONS_BEHIND or more sessions behind, 1 = at least
+# one is or is absent, 2 = the audit could not run (no container, no database).
 #
 # Knobs (env):
 #   AUDIT_VENUE               default stocks
@@ -160,5 +162,7 @@ if (stale.length > 0) {
     "per-series lines, then compare market_ingestion_state.newest_time with max(time).");
   process.exit(1);
 }
-console.log("[tail-audit] every bellwether symbol is current.");
+console.log(report.some((entry) => entry.behind > 0)
+  ? `[tail-audit] no bellwether symbol is ${maxBehind} or more sessions behind.`
+  : "[tail-audit] every bellwether symbol is current.");
 '

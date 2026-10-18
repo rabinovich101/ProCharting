@@ -34,8 +34,17 @@ jobs:
           MAX_WINDOWS: '1'
           MIN_FREE_GB: '2'
           REFRESH: '1'
+          # SLEEP_MS paces the Alpaca leg: one Data API bars request per stock about every 0.7 s,
+          # roughly 85 a minute, plus one calendar request on the Trading API (expected to have
+          # its own limit; not confirmed). That leaves the live lake and data-quality, measured at
+          # ~100/min p99 overnight, room under the Basic plan's 200 historical calls a minute.
+          # The stocks leg takes about 2.5 h instead of 1.5 h.
+          SLEEP_MS: '400'
           TAIL_ONLY: '1'
-          USE_ALPACA: '0'
+          # SIP supplies the session that just closed. The job starts 23:15Z-02:40Z, and from
+          # about 00:00Z until Yahoo restates the day Yahoo has no valid row for it, so a
+          # Yahoo-only sweep left every unviewed stock (and the scanner) one session behind.
+          USE_ALPACA: '1'
         # Venues run sequentially inside one job on purpose: the concurrency group above admits a
         # single run, so a matrix would leave the extra legs queued and then cancelled. Each venue
         # is attempted even if an earlier one fails, so one upstream hiccup cannot starve the rest.
@@ -89,4 +98,7 @@ jobs:
       # when a venue aborted above, because a stale bellwether is worth seeing either way.
       - name: Audit bellwether freshness
         if: always()
+        env:
+          # The run is after the close, so every bellwether must hold the settled session.
+          AUDIT_MAX_SESSIONS_BEHIND: '1'
         run: bash services/market-data/scripts/audit-tail-freshness.sh

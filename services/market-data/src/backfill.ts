@@ -25,7 +25,7 @@ import {
 import { INTERVALS, INTERVAL_MS, type Interval } from './intervals.ts';
 import {
   clampStockHistoryStart,
-  fetchStockCandlesWithProvider,
+  fetchStockCandlesForPersistence,
   getStockProviderMode,
   type StockProviderMode,
   YAHOO_SYMBOL_PATTERN,
@@ -204,7 +204,10 @@ export const planTailWindow = (
 };
 
 const DEFAULT_BACKFILL_DEPENDENCIES = {
-  fetchStockCandlesWithProvider,
+  // The lake's persistence fetch: a window that reaches the live edge also takes settled SIP bars.
+  // From about 00:00Z until Yahoo restates the day, Yahoo has no valid row for the session that
+  // just closed, and the single-provider fetch uses SIP only for a fully settled window.
+  fetchStockCandlesForPersistence,
   findRecentEmptyWindowCoveringEnd,
   getIngestionState,
   getStockProviderMode,
@@ -233,8 +236,12 @@ export const backfillSeries = async (
   const dependencies = { ...DEFAULT_BACKFILL_DEPENDENCIES, ...overrides };
   const state = await dependencies.getIngestionState(db, args.venue, symbol, interval);
   const providerMode = dependencies.getStockProviderMode(symbol, interval);
+  // The provider a tail fetch ending at `end` reports. At the live edge that is Yahoo even when
+  // SIP supplied the settled bars, so the tail cursor is compared with this, not `providerMode`.
+  const tailProviderMode = (end: number): StockProviderMode =>
+    dependencies.getStockProviderMode(symbol, interval, end, dependencies.now());
   if (
-    state.tailProvider === providerMode &&
+    state.tailProvider === (args.tailOnly ? tailProviderMode(args.to) : providerMode) &&
     state.unavailableUntil !== null &&
     state.unavailableUntil > dependencies.now()
   ) {
@@ -245,7 +252,7 @@ export const backfillSeries = async (
 
   const fetchSeriesWindow = async (start: number, end: number): Promise<StockCandleFetchResult> => {
     try {
-      const result = await dependencies.fetchStockCandlesWithProvider(
+      const result = await dependencies.fetchStockCandlesForPersistence(
         symbol,
         interval,
         start,
@@ -319,7 +326,7 @@ export const backfillSeries = async (
     }
   }
   if (state.newestTime !== null && state.newestTime < args.to) {
-    const sameProvider = state.tailProvider === providerMode;
+    const sameProvider = state.tailProvider === tailProviderMode(args.to);
     const canResumeTailCursor = sameProvider && state.tailContiguous && state.tailCursor !== null;
     const coveredThrough = canResumeTailCursor
       ? Math.max(state.newestTime, state.tailCursor!)
@@ -373,7 +380,7 @@ export const backfillSeries = async (
       );
 
       if (
-        tailResult.provider !== providerMode ||
+        tailResult.provider !== tailProviderMode(tailWindow.end) ||
         tailResult.coverageEnd < tailWindow.end ||
         tailResult.coverageEnd >= args.to
       ) {

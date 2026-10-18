@@ -131,7 +131,7 @@ test('backfill reserves status 10 for recoverable series failures only', async (
       getIngestionState: async () => state,
       getStockProviderMode: () => 'yahoo',
       findRecentEmptyWindowCoveringEnd: async () => null,
-      fetchStockCandlesWithProvider: async () => {
+      fetchStockCandlesForPersistence: async () => {
         throw new Error('upstream unavailable');
       },
     }),
@@ -181,7 +181,7 @@ test('backfill omits invalid provider bars, warns with context, and preserves va
     }),
     getStockProviderMode: () => 'yahoo' as const,
     findRecentEmptyWindowCoveringEnd: async () => null,
-    fetchStockCandlesWithProvider: async (_symbol, _interval, start, end) => ({
+    fetchStockCandlesForPersistence: async (_symbol, _interval, start, end) => ({
       candles: [
         { time: validTime, open: 100, high: 102, low: 99, close: 101, volume: 0 },
         { time: invalidTime, open: 100, high: 102, low: 99, close: 101, volume: -1 },
@@ -255,7 +255,7 @@ test('max-windows=1 tail cursor advances across an empty page and resumes the ne
   const dependencies = {
     getIngestionState: async () => ({ ...state }),
     getStockProviderMode: () => 'yahoo' as const,
-    fetchStockCandlesWithProvider: async (
+    fetchStockCandlesForPersistence: async (
       _symbol: string,
       _interval: string,
       start: number,
@@ -375,7 +375,7 @@ test('tail-only maintenance skips the older-history loop for an existing series'
       historyLookups += 1;
       return null;
     },
-    fetchStockCandlesWithProvider: async (
+    fetchStockCandlesForPersistence: async (
       _symbol: string,
       _interval: string,
       start: number,
@@ -433,7 +433,7 @@ test('tail-only maintenance seeds a new series with one bounded 500-bar window',
     }),
     getStockProviderMode: () => 'yahoo' as const,
     findRecentEmptyWindowCoveringEnd: async () => assert.fail('history lookup must be skipped'),
-    fetchStockCandlesWithProvider: async (
+    fetchStockCandlesForPersistence: async (
       _symbol: string,
       _interval: string,
       start: number,
@@ -505,7 +505,7 @@ test('Yahoo empty suffixes cache only served coverage and resume behind cached p
           .sort((left, right) => left.start - right.start)[0] ?? null
       );
     },
-    fetchStockCandlesWithProvider: async (
+    fetchStockCandlesForPersistence: async (
       _symbol: string,
       _interval: string,
       start: number,
@@ -602,7 +602,7 @@ test('first-time no-data series persists a retry deadline and skips the next fet
     getIngestionState: async () => ({ ...state }),
     getStockProviderMode: () => provider,
     findRecentEmptyWindowCoveringEnd: async () => null,
-    fetchStockCandlesWithProvider: async (_symbol, _interval, start, end) => {
+    fetchStockCandlesForPersistence: async (_symbol, _interval, start, end) => {
       fetches += 1;
       return {
         candles: [],
@@ -668,7 +668,7 @@ test('explicit historical no-data ranges do not persist a series-wide marker', a
     getIngestionState: async () => state,
     getStockProviderMode: () => 'yahoo' as const,
     findRecentEmptyWindowCoveringEnd: async () => null,
-    fetchStockCandlesWithProvider: async (_symbol, _interval, start, end) => {
+    fetchStockCandlesForPersistence: async (_symbol, _interval, start, end) => {
       fetches += 1;
       return {
         candles: [],
@@ -734,7 +734,7 @@ test('Yahoo retention jumps keep newest_time unchanged and mark the tail non-con
   const dependencies = {
     getIngestionState: async () => ({ ...state }),
     getStockProviderMode: () => 'yahoo' as const,
-    fetchStockCandlesWithProvider: async (
+    fetchStockCandlesForPersistence: async (
       _symbol: string,
       _interval: string,
       start: number,
@@ -851,7 +851,7 @@ test('retention-clamped Yahoo fallback never certifies contiguous Alpaca tail co
   const dependencies = {
     getIngestionState: async () => ({ ...state }),
     getStockProviderMode: () => 'alpaca' as const,
-    fetchStockCandlesWithProvider: async (
+    fetchStockCandlesForPersistence: async (
       _symbol: string,
       _interval: string,
       start: number,
@@ -956,7 +956,7 @@ test('full-window Yahoo fallback advances bounds with Yahoo cursor provenance', 
   const dependencies = {
     getIngestionState: async () => ({ ...state }),
     getStockProviderMode: () => 'alpaca' as const,
-    fetchStockCandlesWithProvider: async (
+    fetchStockCandlesForPersistence: async (
       _symbol: string,
       _interval: string,
       start: number,
@@ -1026,4 +1026,292 @@ test('full-window Yahoo fallback advances bounds with Yahoo cursor provenance', 
   assert.ok(state.newestTime! > storedNewest);
   assert.equal(state.tailProvider, 'yahoo');
   assert.equal(state.tailContiguous, true);
+});
+
+// Friday 2026-10-16 as the nightly sweep met it in production: the run started 23:46Z and
+// reached MSFT at 00:40Z, after Yahoo stopped serving a valid row for the session that had just
+// closed and before it restated the day. The sweep logged "done, 0 rows written" for MSFT, and
+// the scanner showed Thursday's close until something else refreshed the series.
+const SWEEP = {
+  wed: Date.parse('2026-10-14T13:30:00Z'),
+  thu: Date.parse('2026-10-15T13:30:00Z'),
+  fri: Date.parse('2026-10-16T13:30:00Z'),
+  friClose: Date.parse('2026-10-16T20:00:00Z'),
+  previousRunStart: Date.parse('2026-10-15T23:43:52Z'),
+  runStart: Date.parse('2026-10-16T23:46:35Z'),
+};
+
+type Ohlcv = [open: number, high: number, low: number, close: number, volume: number];
+interface SweepScenario {
+  now: number;
+  /** Yahoo's daily rows by session-open key; null is Yahoo's all-null placeholder. */
+  yahoo: Array<[time: number, values: Ohlcv | null]>;
+  /** Alpaca SIP `1Day` bars by session-open key. */
+  sip: Array<[time: number, values: Ohlcv]>;
+}
+
+const NEW_YORK_DAILY_LABEL_OFFSET_MS = 9.5 * 60 * 60 * 1000;
+
+const withSweepProviders = async (
+  scenario: SweepScenario,
+  run: (requests: URL[]) => Promise<void>,
+): Promise<void> => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => scenario.now;
+  const requests: URL[] = [];
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+  const column = (index: number) =>
+    scenario.yahoo.map(([, values]) => (values === null ? null : values[index]));
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    if (url.hostname === 'api.alpaca.markets') {
+      return json(
+        ['2026-10-14', '2026-10-15', '2026-10-16'].map((date) => ({
+          date,
+          open: '09:30',
+          close: '16:00',
+        })),
+      );
+    }
+    if (url.hostname === 'data.alpaca.markets') {
+      assert.equal(url.searchParams.get('timeframe'), '1Day');
+      return json({
+        bars: scenario.sip.map(([time, [o, h, l, c, v]]) => ({
+          t: new Date(time - NEW_YORK_DAILY_LABEL_OFFSET_MS).toISOString(),
+          o,
+          h,
+          l,
+          c,
+          v,
+        })),
+        next_page_token: null,
+      });
+    }
+    assert.equal(url.hostname, 'query2.finance.yahoo.com');
+    assert.equal(url.searchParams.get('interval'), '1d');
+    return json({
+      chart: {
+        result: [
+          {
+            meta: {
+              exchangeTimezoneName: 'America/New_York',
+              regularMarketTime: SWEEP.friClose / 1000,
+              currentTradingPeriod: {
+                regular: { start: SWEEP.fri / 1000, end: SWEEP.friClose / 1000 },
+              },
+            },
+            timestamp: scenario.yahoo.map(([time]) => time / 1000),
+            indicators: {
+              quote: [
+                {
+                  open: column(0),
+                  high: column(1),
+                  low: column(2),
+                  close: column(3),
+                  volume: column(4),
+                },
+              ],
+            },
+          },
+        ],
+        error: null,
+      },
+    });
+  }) as typeof fetch;
+  try {
+    await run(requests);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+};
+
+/** Runs one tail-only sweep series with the real provider fetch and provider mode. */
+const runSweepSeries = async (state: IngestionState) => {
+  const upserted: Array<{ time: number; close: number; sourceProvider?: string }> = [];
+  const cursors: Array<{ cursor: number; provider: string }> = [];
+  await backfillSeries(
+    {} as Parameters<typeof backfillSeries>[0],
+    {
+      venue: 'stocks',
+      symbols: ['MSFT'],
+      intervals: ['1d'],
+      from: 0,
+      to: SWEEP.runStart,
+      sleepMs: 0,
+      maxWindows: 1,
+      tailOnly: true,
+    },
+    'MSFT',
+    '1d',
+    {
+      getIngestionState: async () => ({ ...state }),
+      upsertCandles: async (_db, _venue, _symbol, _interval, candles) => {
+        upserted.push(...candles);
+        return candles.length;
+      },
+      updateIngestionState: async () => true,
+      updateTailCursor: async (_db, _venue, _symbol, _interval, cursor, provider) => {
+        cursors.push({ cursor, provider });
+      },
+      sleep: async () => {},
+    },
+  );
+  return { upserted, cursors };
+};
+
+const sweepState = (): IngestionState => ({
+  oldestTime: SWEEP.wed - 500 * DAY_MS,
+  newestTime: SWEEP.thu,
+  tailCursor: SWEEP.previousRunStart,
+  tailProvider: 'yahoo',
+  tailContiguous: true,
+  unavailableUntil: null,
+});
+
+test('the nightly sweep persists the just-closed session from SIP when Yahoo has no row for it', async () => {
+  await withSweepProviders(
+    {
+      now: Date.parse('2026-10-17T00:40:52Z'),
+      yahoo: [
+        [SWEEP.wed, [527.5, 536.2, 525.1, 533.69, 22_324_300]],
+        [SWEEP.thu, [534.1, 541.3, 532.4, 539.44, 24_151_200]],
+        [SWEEP.fri, null],
+      ],
+      sip: [
+        [SWEEP.thu, [534.1, 541.3, 532.4, 539.44, 24_160_871]],
+        [SWEEP.fri, [538.2, 543.82, 527.6, 529.05, 24_811_402]],
+      ],
+    },
+    async (requests) => {
+      const { upserted, cursors } = await runSweepSeries(sweepState());
+
+      const friday = upserted.find((candle) => candle.time === SWEEP.fri);
+      assert.ok(friday, 'the session Yahoo blanked is still persisted');
+      assert.equal(friday.sourceProvider, 'alpaca_sip');
+      assert.equal(friday.close, 529.05);
+      assert.ok(requests.some((url) => url.hostname === 'data.alpaca.markets'));
+
+      // The persistence merge reports Yahoo at the live edge, which is also what the stored
+      // cursor says, so the run resumes from the cursor instead of re-reading from newest_time.
+      const yahoo = requests.find((url) => url.hostname === 'query2.finance.yahoo.com')!;
+      assert.equal(
+        Number(yahoo.searchParams.get('period1')),
+        Math.floor((SWEEP.previousRunStart - DAY_MS) / 1000),
+      );
+      assert.deepEqual(cursors, [{ cursor: SWEEP.runStart, provider: 'yahoo' }]);
+    },
+  );
+});
+
+test("the nightly sweep keeps Yahoo's row for a session SIP does not have yet", async () => {
+  await withSweepProviders(
+    {
+      now: Date.parse('2026-10-16T23:58:00Z'),
+      yahoo: [
+        [SWEEP.wed, [527.5, 536.2, 525.1, 533.69, 22_324_300]],
+        [SWEEP.thu, [534.1, 541.3, 532.4, 539.44, 24_151_200]],
+        [SWEEP.fri, [538.2, 543.82, 527.6, 529.05, 24_815_100]],
+      ],
+      sip: [[SWEEP.thu, [534.1, 541.3, 532.4, 539.44, 24_160_871]]],
+    },
+    async () => {
+      const { upserted } = await runSweepSeries(sweepState());
+      const friday = upserted.find((candle) => candle.time === SWEEP.fri);
+      assert.ok(friday, "Yahoo's valid row is not discarded for want of a SIP bar");
+      assert.equal(friday.sourceProvider, 'yahoo');
+      assert.equal(friday.close, 529.05);
+    },
+  );
+});
+
+test('the nightly sweep honours an unavailable marker written for the provider it will use', async () => {
+  await withSweepProviders(
+    { now: Date.parse('2026-10-17T00:40:52Z'), yahoo: [], sip: [] },
+    async (requests) => {
+      await assert.rejects(
+        runSweepSeries({ ...sweepState(), unavailableUntil: Date.parse('2026-10-17T06:00:00Z') }),
+        (error: unknown) =>
+          error instanceof SeriesBackfillError && /Series is unavailable/.test(error.message),
+      );
+      assert.equal(requests.length, 0, 'a marked series costs no provider request');
+    },
+  );
+});
+
+// A tail window that ends inside the SIP delay is answered by the persistence merge, which
+// reports Yahoo. Comparing it with the credentialed mode ('alpaca') stopped the catch-up one
+// window short of `to`, and the next run restarted from newest_time.
+test('a tail window ending inside the SIP delay does not stop the catch-up', async () => {
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  const now = Date.parse('2026-10-16T19:00:00Z');
+  const windowSpan = 9_000 * MINUTE_MS;
+  const newestTime = now - windowSpan - 5 * MINUTE_MS;
+  const requests: Array<{ start: number; end: number }> = [];
+  try {
+    await backfillSeries(
+      {} as Parameters<typeof backfillSeries>[0],
+      {
+        venue: 'stocks',
+        symbols: ['AAPL'],
+        intervals: ['1m'],
+        from: 0,
+        to: now,
+        sleepMs: 0,
+        maxWindows: 5,
+        tailOnly: true,
+      },
+      'AAPL',
+      '1m',
+      {
+        now: () => now,
+        getIngestionState: async () => ({
+          oldestTime: newestTime - DAY_MS,
+          newestTime,
+          tailCursor: null,
+          tailProvider: null,
+          tailContiguous: true,
+          unavailableUntil: null,
+        }),
+        fetchStockCandlesForPersistence: async (_symbol, _interval, start, end) => {
+          requests.push({ start, end });
+          return {
+            candles: [
+              { time: end - MINUTE_MS, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 },
+            ],
+            // What the real fetch reports: SIP for a settled window, Yahoo at the live edge.
+            provider: end <= now - 16 * MINUTE_MS ? ('alpaca' as const) : ('yahoo' as const),
+            providers: ['yahoo' as const],
+            coverageStart: start,
+            coverageEnd: end,
+            degraded: false,
+          };
+        },
+        upsertCandles: async () => 1,
+        updateIngestionState: async () => true,
+        updateTailCursor: async () => {},
+        sleep: async () => {},
+      },
+    );
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1]!.end, now, 'the catch-up reaches `to`');
+  } finally {
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
 });
