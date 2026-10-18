@@ -215,7 +215,8 @@ means no bar; Yahoo's filled daily row, and later the settled SIP row, supersede
 allowlist; bounded by `FORMING_CANDLE_RECOVERY_TIMEOUT_MS` (2.5 s). Evidence:
 `docs/verification/opening-bell-candle-audit.md`.
 
-Only charted symbols get a forming row this way. For the rest, the scanner folds its own 15-minute
+Only charted symbols get a forming row this way (the candle audit skips a stock's unsettled
+session, see [Candle audits](#candle-audits)). For the rest, the scanner folds its own 15-minute
 delayed TradingView bar into daily reads and never writes it here
 ([scanner-engine.md](scanner-engine.md#session-bars)). Writing it here as `external` was rejected:
 a session held by half the venue becomes one the data-quality census expects of every series.
@@ -394,6 +395,17 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   Supabase may return 15 digits and an exact match reads as a discrepancy). Fixes go through
   canonical persistence with revision fencing; forming-bar changes are not incidents; provider
   absence is not proof of completeness.
+- A `stocks` `1d` row for a session that has not settled (`settledCandleBatchEndTime`: 16:15 New
+  York, the close plus the SIP delay) is neither compared nor written, in tail and history mode;
+  `details.unsettledSkipped` counts it. Stored, Yahoo's forming row kept the audit's moment until
+  the nightly sweep, and /scanner folds its session bar only onto a series without that session
+  ([scanner-engine.md](scanner-engine.md#session-bars)). The `market_fetch_windows` receipt ends
+  1 ms before the skipped row, so a non-tail gap-fill that needs the session still fetches it, and
+  `market_ingestion_state.newest_time` stays on the last settled session. A response holding only
+  unsettled rows (a listing's first day, a thin name served as one row) is `healthy` with reason
+  `only-unsettled-candles` and records no receipt. Indices keep persisting the row: they take no
+  session bar, and the New York cutoff would hold back an eastern index's settled day. A charted
+  stock's forming row is kept current by the live path alone.
 - Recent `market_fetch_windows` claims promote tail jobs until attempts exceed
   `PRIORITY_MAX_ATTEMPTS` (3). `/status` sweep ages are measured (null while any series is
   unreached); recheck intervals are floors, not freshness guarantees. An optional secret enables

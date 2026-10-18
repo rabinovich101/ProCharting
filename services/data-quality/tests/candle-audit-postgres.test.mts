@@ -12,7 +12,11 @@ import {
 } from '../src/candle-audit.ts';
 import { resolveQualityIssues, saveQualityIssue } from '../src/db.ts';
 import { auditLakeConsistency } from '../src/lake-consistency.ts';
-import { upsertCandlesDetailed, type Db } from '../../market-data/src/db.ts';
+import {
+  upsertCandlesDetailed,
+  wasWindowFetchedRecently,
+  type Db,
+} from '../../market-data/src/db.ts';
 import { canonicalizePeriodCandles } from '../../market-data/src/upstream/stocks.ts';
 import type { SourcedCandle } from '../../market-data/src/types.ts';
 
@@ -1163,6 +1167,89 @@ test(
             if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
             else process.env.ALPACA_SECRET_KEY = originalSecret;
           }
+        },
+      );
+
+      await context.test(
+        "a stock's unsettled session is not stored and the audit's receipt does not cover it",
+        async () => {
+          await reset();
+          // `now` is Monday 2026-09-21 11:00 New York: Friday has settled, Monday is forming.
+          const dailyJob: CandleAuditJob = { ...job, symbol: 'FORM', interval: '1d' };
+          const thursday = Date.UTC(2026, 8, 17, 13, 30);
+          const friday = Date.UTC(2026, 8, 18, 13, 30);
+          const monday = Date.UTC(2026, 8, 21, 13, 30);
+          const afterClose = Date.UTC(2026, 8, 21, 20, 30);
+          await upsertCandlesDetailed(db, 'stocks', 'FORM', '1d', [candle(friday)]);
+          const audit = (at: number) => {
+            const window = planCandleAuditWindow(dailyJob, at);
+            return auditCandleSeries(
+              db,
+              dailyJob,
+              { now: at, timeoutMs: 1000 },
+              {
+                ...defaultCandleAuditIo,
+                fetch: async () => ({
+                  candles: [candle(thursday), candle(friday), candle(monday, 103)],
+                  provider: 'yahoo',
+                  providers: ['yahoo'],
+                  degraded: false,
+                  coverageStart: window.start,
+                  coverageEnd: window.end,
+                }),
+              },
+            );
+          };
+          const ingestion = async () =>
+            (
+              await db.query(
+                `select oldest_time, newest_time from public.market_ingestion_state
+                  where venue = 'stocks' and symbol = 'FORM' and interval = '1d'`,
+              )
+            ).rows[0];
+          const vouchedFor = (start: number, end: number) =>
+            wasWindowFetchedRecently(db, 'stocks', 'FORM', '1d', 'yahoo', start, end, 3_600_000);
+
+          const session = await audit(now);
+          assert.equal(session.status, 'repaired');
+          assert.equal(session.details.unsettledSkipped, 1);
+          assert.deepEqual(
+            (await stored()).map((row) => row.time),
+            [thursday, friday],
+          );
+          assert.deepEqual(await ingestion(), { oldest_time: thursday, newest_time: friday });
+          const receipt = (
+            await db.query(
+              `select window_start, window_end, bars from public.market_fetch_windows
+                where symbol = 'FORM'`,
+            )
+          ).rows;
+          assert.deepEqual(receipt, [
+            {
+              window_start: planCandleAuditWindow(dailyJob, now).start,
+              window_end: monday - 1,
+              bars: 2,
+            },
+          ]);
+          // The non-tail gap-fill range for this lake is [friday, end]: its cooldown check must
+          // not find a receipt for Monday, or that read would serve the series without it.
+          assert.equal(await vouchedFor(friday, now), false);
+          assert.equal(await vouchedFor(friday, monday - 1), true);
+
+          // Once settled, the same row is audited and stored like any other.
+          const settled = await audit(afterClose);
+          assert.equal(settled.status, 'repaired');
+          assert.equal(settled.details.unsettledSkipped, 0);
+          assert.deepEqual(
+            (await stored()).map((row) => [row.time, row.close]),
+            [
+              [thursday, 100],
+              [friday, 100],
+              [monday, 103],
+            ],
+          );
+          assert.deepEqual(await ingestion(), { oldest_time: thursday, newest_time: monday });
+          assert.equal(await vouchedFor(friday, afterClose), true);
         },
       );
 

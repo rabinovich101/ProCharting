@@ -400,9 +400,22 @@ export const auditCandleSeries = async (
     };
   }
   options.signal?.throwIfAborted();
-  const inRange = batch.candles.filter(
+  const settledThrough =
+    job.venue === 'stocks' || job.venue === 'indices'
+      ? settledCandleBatchEndTime(job.interval, options.now, options.now)
+      : options.now - INTERVAL_MS[job.interval];
+  const inWindow = batch.candles.filter(
     (candle) => candle.time >= window.start && candle.time <= window.end,
   );
+  // A US stock's daily row for a session that has not settled belongs to the live path: it is
+  // neither compared nor written here. Stored, it would keep this moment's prices until the nightly
+  // sweep replaces it, and /scanner folds its delayed session bar only onto a series without that
+  // session (`sessionBarFoldsOver` in packages/scanner-core). Indices take no session bar, and the
+  // New York cutoff would hold back an eastern index's settled day.
+  const isUnsettledStockSession = (candle: Candle): boolean =>
+    job.venue === 'stocks' && job.interval === '1d' && candle.time > settledThrough;
+  const unsettled = inWindow.filter(isUnsettledStockSession);
+  const inRange = inWindow.filter((candle) => !isUnsettledStockSession(candle));
   const valid = inRange.filter(
     (candle) =>
       validateCandle(candle, {
@@ -416,6 +429,7 @@ export const auditCandleSeries = async (
     providerCoverageEnd: batch.coverageEnd,
     providerDegraded: batch.degraded,
     invalid: inRange.length - valid.length,
+    unsettledSkipped: unsettled.length,
   });
   // SIP daily extremes Yahoo does not reach. Refuted ones arrive already clamped and are
   // repaired by the comparison below like any revision; the rest are kept as SIP sent them
@@ -473,6 +487,16 @@ export const auditCandleSeries = async (
         },
       };
     }
+    // Every row the provider sent is an unsettled session (a listing's first day, or a thin name
+    // Yahoo serves as one row at its last print): nothing to judge yet, and no provider failure.
+    if (unsettled.length > 0 && inRange.length === 0) {
+      return {
+        ...base,
+        status: batch.degraded || incompleteCoverage ? 'unresolved' : 'healthy',
+        nextCursor: job.cursor,
+        details: { ...details, historyCycleCompleted: false, reason: 'only-unsettled-candles' },
+      };
+    }
     return {
       ...base,
       status: 'unavailable',
@@ -512,10 +536,6 @@ export const auditCandleSeries = async (
   // provider's extremes is neither a defect nor an unresolved repair.
   const isSameCandle = holdsMergedCandle(job.interval, options.now, job.venue);
   const before = compareCandles(candles, initial, isSameCandle);
-  const settledThrough =
-    job.venue === 'stocks' || job.venue === 'indices'
-      ? settledCandleBatchEndTime(job.interval, options.now, options.now)
-      : options.now - INTERVAL_MS[job.interval];
   const revisedTimes = new Set(before.revised);
   const expectedLiveUpdates =
     job.mode === 'tail'
@@ -538,7 +558,17 @@ export const auditCandleSeries = async (
   const after = compareCandles(candles, final, isSameCandle);
   const isUnresolved =
     after.remaining > 0 || batch.degraded || valid.length !== inRange.length || incompleteCoverage;
-  if (!isUnresolved) await io.recordCoverage?.(db, job, batch, candles);
+  // The receipt ends before the first skipped session, so a gap-fill that needs it still fetches.
+  if (!isUnresolved) {
+    await io.recordCoverage?.(
+      db,
+      job,
+      unsettled.length > 0
+        ? { ...batch, coverageEnd: Math.min(...unsettled.map((candle) => candle.time)) - 1 }
+        : batch,
+      candles,
+    );
+  }
   return {
     status: isUnresolved ? 'unresolved' : defectCount > 0 ? 'repaired' : 'healthy',
     checked: candles.length,
