@@ -12,6 +12,11 @@ import type { Db } from '../../market-data/src/db.ts';
 
 const now = Date.UTC(2026, 8, 21, 15, 0);
 const day = 86_400_000;
+// `now` is Monday 11:00 New York: Friday is the last settled session and Monday's is forming.
+const settledSession = Date.UTC(2026, 8, 18, 13, 30);
+const formingSession = Date.UTC(2026, 8, 21, 13, 30);
+// 16:30 New York: Monday has settled (16:00 close plus the 15-minute SIP delay).
+const afterClose = Date.UTC(2026, 8, 21, 20, 30);
 const db = {} as Db;
 const job: CandleAuditJob = {
   venue: 'stocks',
@@ -20,6 +25,7 @@ const job: CandleAuditJob = {
   mode: 'tail',
   cursor: null,
 };
+const indexJob: CandleAuditJob = { ...job, venue: 'indices', symbol: '^GSPC' };
 const candle = (time: number, close = 100): SourcedCandle => ({
   time,
   open: 100,
@@ -30,12 +36,13 @@ const candle = (time: number, close = 100): SourcedCandle => ({
   sourceProvider: 'yahoo',
 });
 
-const harness = (expected: SourcedCandle[], initial: Candle[] = [], auditJob = job) => {
+const harness = (expected: SourcedCandle[], initial: Candle[] = [], auditJob = job, at = now) => {
   let stored = initial;
   let reads = 0;
   let writes = 0;
   let receipts = 0;
-  const window = planCandleAuditWindow(auditJob, now);
+  let receipt: { coverageEnd: number; times: number[] } | null = null;
+  const window = planCandleAuditWindow(auditJob, at);
   const io: CandleAuditIo = {
     fetch: async () => ({
       candles: expected,
@@ -60,11 +67,12 @@ const harness = (expected: SourcedCandle[], initial: Candle[] = [], auditJob = j
       stored = [...merged.values()].sort((left, right) => left.time - right.time);
       return { changed, rejected: 0 };
     },
-    recordCoverage: async () => {
+    recordCoverage: async (_db, _job, batch, candles) => {
       receipts += 1;
+      receipt = { coverageEnd: batch.coverageEnd, times: candles.map((value) => value.time) };
     },
   };
-  return { io, state: () => ({ stored, reads, writes, receipts }) };
+  return { io, window, state: () => ({ stored, reads, writes, receipts, receipt }) };
 };
 
 test('repairs an interior missing candle and settled OHLCV revision, then proves storage', async () => {
@@ -88,19 +96,20 @@ test('repairs an interior missing candle and settled OHLCV revision, then proves
 });
 
 test('weekends and holidays absent from the provider never become invented holes', async () => {
-  const expected = [candle(Date.UTC(2026, 8, 18, 13, 30)), candle(Date.UTC(2026, 8, 21, 13, 30))];
-  const { io } = harness(expected, expected);
-  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  const expected = [candle(settledSession), candle(formingSession)];
+  const { io } = harness(expected, expected, job, afterClose);
+  const result = await auditCandleSeries(db, job, { now: afterClose, timeoutMs: 1000 }, io);
   assert.equal(result.status, 'healthy');
   assert.equal(result.checked, 2);
   assert.equal(result.missing, 0);
 });
 
 test('ordinary forming-bar price revisions are persisted without reporting a defect', async () => {
-  const old = candle(Date.UTC(2026, 8, 21, 13, 30));
+  // An index: a stock's unsettled daily session is not audited at all (see below).
+  const old = candle(formingSession);
   const latest = { ...old, close: 102, high: 102, volume: 2000 };
-  const { io, state } = harness([latest], [old]);
-  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  const { io, state } = harness([latest], [old], indexJob);
+  const result = await auditCandleSeries(db, indexJob, { now, timeoutMs: 1000 }, io);
   assert.equal(result.status, 'healthy');
   assert.equal(result.changed, 1);
   assert.equal(result.details.expectedLiveUpdates, 1);
@@ -109,15 +118,90 @@ test('ordinary forming-bar price revisions are persisted without reporting a def
 });
 
 test('a missing newest available candle is still a defect', async () => {
-  const { io } = harness([candle(Date.UTC(2026, 8, 21, 13, 30))]);
-  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  const { io } = harness([candle(formingSession)], [], indexJob);
+  const result = await auditCandleSeries(db, indexJob, { now, timeoutMs: 1000 }, io);
   assert.equal(result.status, 'repaired');
   assert.equal(result.missing, 1);
   assert.equal(result.details.expectedLiveUpdates, 0);
 });
 
+test("a stock's unsettled daily session is neither compared nor written, in either mode", async () => {
+  for (const mode of ['tail', 'history'] as const) {
+    const modeJob = { ...job, mode };
+    const thursday = candle(settledSession - day);
+    // A chart stored Monday's row earlier; the provider has moved on since.
+    const chartRow = candle(formingSession);
+    const { io, window, state } = harness(
+      [thursday, candle(settledSession), candle(formingSession, 105)],
+      [candle(settledSession), chartRow],
+      modeJob,
+    );
+    const result = await auditCandleSeries(db, modeJob, { now, timeoutMs: 1000 }, io);
+    assert.equal(window.end, now);
+    assert.equal(result.status, 'repaired');
+    assert.equal(result.checked, 2);
+    assert.equal(result.missing, 1);
+    assert.equal(result.details.unsettledSkipped, 1);
+    assert.equal(result.details.expectedLiveUpdates, 0);
+    assert.equal(result.details.latestProviderTime, settledSession);
+    assert.deepEqual(state().stored, [thursday, candle(settledSession), chartRow]);
+    // The receipt stops before Monday, so a gap-fill that needs Monday still fetches it.
+    assert.deepEqual(state().receipt, {
+      coverageEnd: formingSession - 1,
+      times: [thursday.time, settledSession],
+    });
+  }
+});
+
+test("a stock's session is audited once it settles, 15 minutes after the close", async () => {
+  const beforeSettlement = Date.UTC(2026, 8, 21, 20, 10);
+  for (const [at, skipped] of [
+    [beforeSettlement, 1],
+    [afterClose, 0],
+  ] as const) {
+    const { io, window, state } = harness(
+      [candle(settledSession), candle(formingSession, 105)],
+      [candle(settledSession)],
+      job,
+      at,
+    );
+    const result = await auditCandleSeries(db, job, { now: at, timeoutMs: 1000 }, io);
+    assert.equal(result.status, skipped ? 'healthy' : 'repaired');
+    assert.equal(result.details.unsettledSkipped, skipped);
+    assert.equal(state().stored.at(-1)?.time, skipped ? settledSession : formingSession);
+    assert.equal(state().receipt?.coverageEnd, skipped ? formingSession - 1 : window.end);
+  }
+});
+
+test('a response holding only an unsettled stock session is no provider failure', async () => {
+  // A listing's first day, or a thin name Yahoo serves as one row at its last print.
+  const { io, state } = harness([candle(formingSession)]);
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'healthy');
+  assert.equal(result.details.reason, 'only-unsettled-candles');
+  assert.equal(result.checked, 0);
+  assert.equal(state().writes, 0);
+  assert.equal(state().receipts, 0);
+  const degraded = harness([candle(formingSession)]);
+  const fetch = degraded.io.fetch;
+  degraded.io.fetch = async (...args) => ({ ...(await fetch(...args)), degraded: true });
+  const degradedResult = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, degraded.io);
+  assert.equal(degradedResult.status, 'unresolved');
+});
+
+test("an invalid unsettled stock row is the live path's, not an audit failure", async () => {
+  const { io } = harness(
+    [candle(settledSession), { ...candle(formingSession), high: 90 }],
+    [candle(settledSession)],
+  );
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'healthy');
+  assert.equal(result.details.invalid, 0);
+  assert.equal(result.details.unsettledSkipped, 1);
+});
+
 test('source-priority or period-regression rejection remains unresolved after re-read', async () => {
-  const expected = candle(now - day, 102);
+  const expected = candle(settledSession, 102);
   const { io, state } = harness([expected], [candle(expected.time)]);
   io.upsert = async (_db, _venue, _symbol, _interval, incoming) => {
     assert.equal(incoming[0].sourceProvider, 'yahoo');
@@ -154,7 +238,7 @@ test('provider failure preserves the historical cursor for retry', async () => {
 
 test('revision capture precedes provider IO and a rejected write is never reported repaired', async () => {
   const calls: string[] = [];
-  const { io, state } = harness([candle(now - day)]);
+  const { io, state } = harness([candle(settledSession)]);
   const fetch = io.fetch;
   io.captureRevision = async () => {
     calls.push('revision');
@@ -219,7 +303,7 @@ test('an empty provider response cannot vouch for stored history or unserved ran
 
 test('degraded and truncated provider batches repair available rows but do not claim coverage', async () => {
   for (const condition of ['degraded', 'truncated'] as const) {
-    const { io, state } = harness([candle(now - day)]);
+    const { io, state } = harness([candle(settledSession)]);
     const fetch = io.fetch;
     io.fetch = async (...args) => {
       const batch = await fetch(...args);
@@ -237,7 +321,10 @@ test('degraded and truncated provider batches repair available rows but do not c
 });
 
 test('invalid provider tuples are excluded and remain an explicit quality failure', async () => {
-  const { io, state } = harness([candle(now - day), { ...candle(now - 2 * day), high: 90 }]);
+  const { io, state } = harness([
+    candle(settledSession),
+    { ...candle(settledSession - day), high: 90 },
+  ]);
   const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
   assert.equal(result.status, 'unresolved');
   assert.equal(result.checked, 1);
@@ -248,7 +335,7 @@ test('invalid provider tuples are excluded and remain an explicit quality failur
 test('venue validation preserves legitimate negative commodity and bond prices', async () => {
   for (const venue of ['commodities', 'bonds', 'stocks', 'forex', 'indices'] as const) {
     const venueJob = { ...job, venue, symbol: venue === 'commodities' ? 'CL=F' : '^TNX' };
-    const negative = { ...candle(now - day), open: -2, high: -1, low: -4, close: -3 };
+    const negative = { ...candle(settledSession), open: -2, high: -1, low: -4, close: -3 };
     const { io } = harness([negative], [], venueJob);
     const result = await auditCandleSeries(db, venueJob, { now, timeoutMs: 1000 }, io);
     assert.equal(

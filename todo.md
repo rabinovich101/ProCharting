@@ -6074,11 +6074,58 @@ close, and every indicator built on it, for every stock nobody charts. Design co
   public.scanner_session_bars;` and compare a few rows' `as_of`/`close` with TradingView. Then
   measure the snapshot worker's per-unit read time against its CPU time on VM 102 before raising
   `SCANNER_SESSION_BARS_REFRESH_PER_CYCLE` above 100.
-- [ ] The data-quality candle audit persists the forming daily row of every tail it fetches during
+- [x] The data-quality candle audit persists the forming daily row of every tail it fetches during
   a session, and a stored row for the session wins over the scanner's session bar, so those
   symbols stay at the audit's moment (up to about a quarter of daily stock tails a session).
   Decide whether tail audits should stop persisting the unsettled session (mind the certified
-  coverage they record).
+  coverage they record). Done: see "Data-quality audit skips a stock's unsettled daily session".
 - [ ] Custom 1W/1M SNR levels and the 1w/1M snapshot rows still read stored dailies only.
 - [ ] Optional: refresh price columns of rows already folded today between passes (the overlay
   limited to rows whose bar indices agree).
+
+# Data-quality audit skips a stock's unsettled daily session (2026-10-18)
+
+Follow-up to rabinovich101/ProCharting#645. During a session the candle audit stored Yahoo's
+forming 1d row of every stock tail it fetched. That row did not move until the nightly sweep, and
+a stored session wins over the scanner's session bar, so those stocks stayed at the audit's moment.
+
+- [x] Confirm in code: mid-session `settledCandleBatchEndTime('1d', now, now)` is the previous
+  weekday's 09:30 New York key (today's session settles at 16:15). The stored row is Yahoo's
+  realigned row, or `recoverFormingDailyCandle`'s rebuild when Yahoo serves a null placeholder;
+  both come through `fetchStockCandlesForPersistence` as `yahoo`.
+- [x] Check what depends on the audit writing it: the receipt in `market_fetch_windows` is read by
+  `wasWindowFetchedRecently` for non-tail gap-fill ranges (1 h cooldown); the nightly sweep starts
+  at `newest_time` minus one bar; the session census and lake consistency ignore a lagging tail;
+  the quote audit uses its own Yahoo reference
+- [x] `candle-audit.ts`: drop `stocks` `1d` rows above the cutoff before validation, in tail and
+  history mode; end the receipt 1 ms before the first dropped row; a response with only such rows
+  is `healthy` (`only-unsettled-candles`)
+- [x] Unit tests and a `candle-audit-postgres` subtest; docs and feature map
+
+## Review
+
+- **What changed.** The audit neither compares nor writes a US stock's daily row for a session that
+  has not settled, and `details.unsettledSkipped` counts it. The coverage receipt and
+  `newest_time` stop at the settled sessions, so a gap-fill whose range reaches today still fetches.
+- **Scope decisions.** History mode too: a history cycle with a null cursor ends at `now` and
+  stored the same row. Indices are left alone: they take no session bar, and the New York cutoff
+  would hold back an eastern index's settled day for hours. A listing's first day or a thin name
+  Yahoo serves as one row answers `healthy`, not `unavailable`, so no incident or backoff.
+- **Trade-off.** A charted stock's forming row is now kept current by the live path alone, not
+  also by the prioritized audit.
+- **Tests.** data-quality `npm test` with `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` on a disposable
+  `postgres:15-alpine`: 113 tests, 101 pass, 12 skipped (suites whose databases were not set), 0
+  fail; `npm run build` clean. The four new unit tests and the new Postgres subtest fail against
+  the previous `candle-audit.ts`. Eight existing unit fixtures used keys above Monday's cutoff
+  (Sunday `now - day`, today's 13:30Z) and moved to a settled Friday key, or to `^GSPC` where the
+  test is about forming-row updates.
+- **Release.** Needs #645 deployed (merged first): without the session bar an audited stock shows
+  the previous close mid-session instead of the audit's snapshot.
+- **Not verified.** Production: after deploy, during a session, `candle_audit` results for
+  `stocks` `1d` tails should carry `unsettledSkipped: 1` and `scanner_metrics.as_of` of uncharted
+  stocks should follow their session bar.
+
+## Open
+
+- [ ] A charted symbol whose chart closed mid-session still holds its stored forming row over the
+  scanner's session bar until the nightly sweep.

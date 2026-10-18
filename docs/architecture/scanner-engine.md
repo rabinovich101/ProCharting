@@ -315,10 +315,11 @@ Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-formi
   together): an older audit beside a newer scanner re-queues folded rows and can open
   `scanner_snapshot_stale` incidents.
 - **Limits.** A stored row for the session wins, so a forming Yahoo row written mid-session holds
-  the scanner at the moment of that write: a charted symbol whose chart closed, and every daily
-  tail the data-quality candle audit fetched that day (it persists the forming row; its README puts
-  an ordinary sweep at 26.5 hours or more, so up to about a quarter of daily stock tails per
-  session). Not measured in production. Those rows show today's session, but older than the bar.
+  the scanner at the moment of that write: a charted symbol whose chart closed. Not measured in
+  production. Those rows show today's session, but older than the bar. The data-quality candle
+  audit does not write a stock's unsettled session
+  ([market-data-lake.md](market-data-lake.md#candle-audits)); when it did, every daily tail it
+  fetched during a session was held this way.
 - Check it: `select count(*), max(fetched_at), max(time) from scanner_session_bars;` and, for one
   symbol, compare `scanner_metrics.as_of`/`close` with its bar. The budget counts every daily
   `stocks` queue row, stuck failures included, so a queue holding the budget or more stops new
