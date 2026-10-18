@@ -47,6 +47,11 @@ export interface CandleAuditOptions {
   now: number;
   timeoutMs: number;
   signal?: AbortSignal;
+  /**
+   * Audits exactly this range instead of the job's planned window, for a check aimed at known
+   * sessions (the lake consistency sweep's SIP daily outliers). Inclusive, epoch ms.
+   */
+  window?: { start: number; end: number };
 }
 
 export interface CandleAuditWindow {
@@ -172,6 +177,18 @@ export const persistAuditedCandles = async (
     client.release(discardClient);
   }
 };
+
+/**
+ * The job and window that audit exactly one settled stock daily session, keyed at its open. A tail
+ * job, because the result advances no history cursor.
+ */
+export const stockDailySessionAudit = (
+  symbol: string,
+  time: number,
+): { job: CandleAuditJob; window: { start: number; end: number } } => ({
+  job: { venue: 'stocks', symbol, interval: '1d', mode: 'tail', cursor: null },
+  window: { start: time, end: time },
+});
 
 /** Window sizes limit both provider work and memory, including 24-hour FX sessions. */
 export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleAuditWindow => {
@@ -354,7 +371,9 @@ export const auditCandleSeries = async (
     throw new Error('Invalid candle audit timeout.');
   }
   options.signal?.throwIfAborted();
-  const window = planCandleAuditWindow(job, options.now);
+  const window: CandleAuditWindow = options.window
+    ? { ...options.window, nextCursor: job.cursor, retentionStart: options.window.start }
+    : planCandleAuditWindow(job, options.now);
   if ((io.captureRevision === undefined) !== (io.persistAndRead === undefined)) {
     throw new Error('Candle audit persistence requires revision capture and transactional writes.');
   }

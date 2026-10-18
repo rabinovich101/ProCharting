@@ -8,10 +8,18 @@ import {
   defaultCandleAuditIo,
   persistAuditedCandles,
   planCandleAuditWindow,
+  stockDailySessionAudit,
   type CandleAuditJob,
+  type CandleAuditResult,
 } from '../src/candle-audit.ts';
-import { resolveQualityIssues, saveQualityIssue } from '../src/db.ts';
-import { auditLakeConsistency } from '../src/lake-consistency.ts';
+import {
+  claimMaintenance,
+  resolveQualityIssues,
+  saveMaintenanceCursor,
+  saveQualityIssue,
+  selectMaintenanceCursor,
+} from '../src/db.ts';
+import { auditLakeConsistency, type SipDailySession } from '../src/lake-consistency.ts';
 import {
   upsertCandlesDetailed,
   wasWindowFetchedRecently,
@@ -106,6 +114,7 @@ test(
         '018_market_candle_revisions.sql',
         '024_market_candles_period_unique.sql',
         '037_data_quality.sql',
+        '048_data_quality_lease_cursor.sql',
       ]) {
         await db.query(
           await readFile(
@@ -1254,10 +1263,13 @@ test(
       );
 
       await context.test(
-        'the lake consistency sweep reports cross-interval defects and resolves recovered series',
+        'the lake consistency sweep reports cross-interval defects, repairs a SIP bad print, resumes',
         async () => {
           await reset();
-          await db.query('truncate public.data_quality_jobs, public.data_quality_issues');
+          await db.query(
+            `truncate public.data_quality_jobs, public.data_quality_issues, public.data_quality_leases,
+               public.market_ingestion_state`,
+          );
           const day = (date: string, hour = '14:30') => Date.parse(`${date}T${hour}:00Z`);
           const bar = (
             time: number,
@@ -1338,13 +1350,94 @@ test(
             close: 760,
             high: 760,
           })));
+          // The same Monday low on a Yahoo daily row, in a week SIP supplied otherwise: reported,
+          // but the SIP check cannot judge it, so the provider must be the low row's own.
+          await seed(
+            'YHOO',
+            dailies(69.005).map((row, index) =>
+              index === 0 ? { ...row, sourceProvider: 'yahoo' as const } : row,
+            ),
+            [weekly()],
+          );
+          // A SIP bad print in a week whose Wednesday is Yahoo's: the low row's provider decides.
+          await seed(
+            'MIXED',
+            dailies(69.005).map((row, index) =>
+              index === 2 ? { ...row, sourceProvider: 'yahoo' as const } : row,
+            ),
+            [weekly()],
+          );
+          await claimMaintenance(db, 'lake-consistency', 3_600_000);
+          const seededBounds = { oldest_time: day('2026-01-30'), newest_time: day('2026-02-09') };
+          await db.query(
+            `insert into public.market_ingestion_state (venue, symbol, interval, oldest_time, newest_time)
+             values ('stocks', 'SPY', '1d', $1, $2)`,
+            [seededBounds.oldest_time, seededBounds.newest_time],
+          );
 
-          const sweep = () =>
+          // Providers as they answer for SPY's Monday: Alpaca's 1Day bar keeps the 69.005 print,
+          // Yahoo and SIP's own 30-minute bars bottom near 689.4.
+          const monday = day('2026-02-02');
+          const providers = (async (input: string | URL | Request) => {
+            const url = new URL(String(input));
+            const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+            if (url.hostname === 'api.alpaca.markets') {
+              return json([{ date: '2026-02-02', open: '09:30', close: '16:00' }]);
+            }
+            if (url.hostname === 'query2.finance.yahoo.com') {
+              return json({
+                chart: {
+                  result: [
+                    {
+                      timestamp: [monday / 1000],
+                      indicators: {
+                        quote: [
+                          { open: [690], high: [697], low: [689.42], close: [691], volume: [1] },
+                        ],
+                      },
+                    },
+                  ],
+                  error: null,
+                },
+              });
+            }
+            if (url.searchParams.get('timeframe') === '30Min') {
+              return json({
+                bars: [
+                  { t: '2026-02-02T14:30:00Z', o: 690, h: 694, l: 689.425, c: 693, v: 1 },
+                  { t: '2026-02-02T17:30:00Z', o: 696, h: 697, l: 690.5, c: 691, v: 1 },
+                ],
+                next_page_token: null,
+              });
+            }
+            return json({
+              bars: [{ t: '2026-02-02T05:00:00Z', o: 690, h: 697, l: 69.005, c: 691, v: 1 }],
+              next_page_token: null,
+            });
+          }) as typeof fetch;
+          const reverified: SipDailySession[] = [];
+          const outcomes: CandleAuditResult[] = [];
+          // The worker's re-verify: the same job and window, through the real provider path.
+          const reverify = async (session: SipDailySession) => {
+            reverified.push(session);
+            const { job: sessionJob, window } = stockDailySessionAudit(
+              session.symbol,
+              session.time,
+            );
+            outcomes.push(
+              await auditCandleSeries(db, sessionJob, { now, timeoutMs: 5_000, window }),
+            );
+          };
+          const sweep = (resumeAfter?: string) =>
             auditLakeConsistency(db, {
               batchSize: 2,
+              resumeAfter,
               pause: async () => undefined,
               save: (issue) => saveQualityIssue(db, 'candles', issue),
               resolve: (keys) => resolveQualityIssues(db, keys),
+              reverify,
+              checkpoint: (afterSymbol) =>
+                saveMaintenanceCursor(db, 'lake-consistency', afterSymbol),
             });
           const openIssues = async () =>
             (
@@ -1353,33 +1446,105 @@ test(
                   where status = 'open' order by issue_key`,
               )
             ).rows;
+          const storedMonday = async (symbol: string) =>
+            (
+              await db.query(
+                `select low, source_provider from public.market_candles
+                  where symbol = $1 and interval = '1d' and time = $2`,
+                [symbol, monday],
+              )
+            ).rows[0];
 
-          const first = await sweep();
-          assert.equal(first.series, 9);
+          const originalFetch = globalThis.fetch;
+          const originalKey = process.env.ALPACA_API_KEY;
+          const originalSecret = process.env.ALPACA_SECRET_KEY;
+          globalThis.fetch = providers;
+          process.env.ALPACA_API_KEY = 'test-key';
+          process.env.ALPACA_SECRET_KEY = 'test-secret';
+          let first: Awaited<ReturnType<typeof sweep>>;
+          try {
+            first = await sweep();
+          } finally {
+            globalThis.fetch = originalFetch;
+            if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+            else process.env.ALPACA_API_KEY = originalKey;
+            if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+            else process.env.ALPACA_SECRET_KEY = originalSecret;
+          }
+          assert.equal(first.series, 11);
           assert.deepEqual(
             (await openIssues()).map((issue) => issue.issue_key),
             [
               'consistency:stocks:AMC:period_close_mismatch',
               'consistency:stocks:GAPPY:period_close_mismatch',
+              'consistency:stocks:MIXED:period_extreme_mismatch',
               'consistency:stocks:QQQ:duplicate_daily_session',
               'consistency:stocks:SPY:period_extreme_mismatch',
               'consistency:stocks:XLE:period_extreme_mismatch',
+              'consistency:stocks:YHOO:period_extreme_mismatch',
             ],
           );
           const issues = await openIssues();
           const spy = issues.find((issue) => issue.issue_key.includes(':SPY:'));
           assert.equal(spy.details.samples[0].dailyLow, 69.005);
-          assert.equal(spy.details.samples[0].dailyLowTime, day('2026-02-02'));
+          assert.equal(spy.details.samples[0].dailyLowTime, monday);
+          assert.equal(spy.details.samples[0].dailyLowProvider, 'alpaca_sip');
           assert.equal(spy.details.samples[0].sessions, 5);
           const gappy = issues.find((issue) => issue.issue_key.includes(':GAPPY:'));
           assert.equal(gappy.details.samples[0].sessions, 4);
           assert.equal(gappy.details.samples[0].lastDailyTime, day('2026-02-05'));
 
-          // The audit repairs SPY's Monday; the next sweep closes its issue and keeps the rest.
-          await upsertCandlesDetailed(db, 'stocks', 'SPY', '1d', [
-            bar(day('2026-02-02'), [690, 697, 689.425, 691]),
+          // Only the SIP Mondays went back through the extreme check (a week and its month blame
+          // one session once), and the audit wrote the clamp. YHOO's Yahoo row and XLE's weekly
+          // high did not.
+          assert.equal(first.reverified, 2);
+          assert.deepEqual(reverified, [
+            { symbol: 'MIXED', time: monday },
+            { symbol: 'SPY', time: monday },
           ]);
-          await sweep();
+          assert.deepEqual(
+            outcomes.map((outcome) => outcome.status),
+            ['repaired', 'repaired'],
+          );
+          assert.equal(outcomes[1]!.checked, 1);
+          assert.equal(outcomes[1]!.details.incompleteCoverage, false);
+          assert.deepEqual(
+            (outcomes[1]!.details.sipDailyDisputes as { samples: unknown[] }).samples,
+            [
+              {
+                time: monday,
+                side: 'low',
+                sip: 69.005,
+                yahoo: 689.42,
+                intraday: 689.425,
+                verdict: 'refuted',
+              },
+            ],
+          );
+          assert.deepEqual(await storedMonday('SPY'), {
+            low: 689.425,
+            source_provider: 'alpaca_sip',
+          });
+          assert.deepEqual(await storedMonday('MIXED'), {
+            low: 689.425,
+            source_provider: 'alpaca_sip',
+          });
+          assert.deepEqual(await storedMonday('YHOO'), { low: 69.005, source_provider: 'yahoo' });
+          // The one-session audit leaves SPY's ingestion bounds where the series has them.
+          assert.deepEqual(
+            (
+              await db.query(
+                `select oldest_time, newest_time from public.market_ingestion_state
+                  where symbol = 'SPY' and interval = '1d'`,
+              )
+            ).rows,
+            [seededBounds],
+          );
+          assert.equal(await selectMaintenanceCursor(db, 'lake-consistency'), null);
+
+          // The next pass finds both weeks whole again and closes their issues, asking nothing.
+          const second = await sweep();
+          assert.equal(second.reverified, 0);
           assert.deepEqual(
             (await openIssues()).map((issue) => issue.issue_key),
             [
@@ -1387,8 +1552,17 @@ test(
               'consistency:stocks:GAPPY:period_close_mismatch',
               'consistency:stocks:QQQ:duplicate_daily_session',
               'consistency:stocks:XLE:period_extreme_mismatch',
+              'consistency:stocks:YHOO:period_extreme_mismatch',
             ],
           );
+
+          // A pass cut short resumes after its last finished batch, then clears the position.
+          await saveMaintenanceCursor(db, 'lake-consistency', 'QQQ');
+          const cursor = await selectMaintenanceCursor(db, 'lake-consistency');
+          assert.equal(cursor, 'QQQ');
+          const resumed = await sweep(cursor!);
+          assert.equal(resumed.series, 4);
+          assert.equal(await selectMaintenanceCursor(db, 'lake-consistency'), null);
         },
       );
     } finally {

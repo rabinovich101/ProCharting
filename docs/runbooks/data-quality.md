@@ -365,9 +365,18 @@ That trades provider budget back for detection latency. Raising
 
 **A candle that "does not exist on TradingView"** (a daily wick far outside the session, as SPY
 2026-02-02 had at 69.005) is usually a print Alpaca's SIP daily bar kept. The audit refuses it when
-Yahoo and SIP's own 30-minute bars both miss it, but only when it reaches that window. To repair
-named symbols now, inside the market-data container (the image holds only the compiled `dist/`,
-and its environment already carries `DATABASE_URL` and the Alpaca keys):
+Yahoo and SIP's own 30-minute bars both miss it, but only when it fetches that session. The history
+walk alone takes months to come back to a window, so the daily lake consistency pass sends every
+SIP daily row that sticks out of its settled week or month back through that check, one session at
+a time, 5 s apart. A refused print is repaired in that pass (`sip_daily_reverify` with
+`status: repaired`, and market-data's `refused SIP daily ...` line); its
+`consistency:stocks:<symbol>:period_extreme_mismatch` issue closes on the next pass. A healthy
+answer is logged by nobody and leaves the issue open: SIP's intraday bars carry the print too
+(`confirmed`), or Yahoo lacks the session. The pass records the last symbol it finished in
+`data_quality_leases.cursor` (`name = 'lake-consistency'`), so a pass a reboot or a timeout cut
+short resumes there within the hour. `lake_consistency` logs `reverified` and `resumedAfter`. To
+repair named symbols now, inside the market-data container (the image holds only the compiled
+`dist/`, and its environment already carries `DATABASE_URL` and the Alpaca keys):
 
 ```bash
 node dist/services/market-data/src/repair-candle-adjustments.js --symbols=SPY,IVW --intervals=1d

@@ -162,6 +162,13 @@ Not refused: bad opens or closes (the lake consistency sweep reports some), sess
 and prints SIP's intraday bars also carry (reported as `provider_disagreement`). Gotcha: the
 candle audit fetches through this path, so an unrefused bad bar matches itself and reads `healthy`.
 
+The check runs only on a fetch, and nothing refetches a stored interior row: a chart refreshes
+its last 8 days and each history page's newest bar, and the audit's history walk returns to a
+window months later. A row stored before the check existed (SPY 2026-02-02, written 2026-08-07)
+or through one of its unchecked branches therefore stayed until the lake consistency sweep began
+sending each SIP daily row that sticks out of its settled week or month back through the audit
+(see below).
+
 ## Yahoo intraday live quotes
 
 - Active Yahoo `1m`-`60m` payloads end with a flat, zero-volume quote keyed at
@@ -417,11 +424,15 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   band (a concurrent build outlasts a deploy and a cancelled one stays invalid; 038 drops an
   invalid leftover) per `docs/runbooks/data-quality.md` "Building the census index"; the production
   build is open in todo.md, and the census refuses to run without a valid index.
-- **Lake consistency sweep** (`services/data-quality/src/lake-consistency.ts`): provider-free,
-  report-only, daily over every stock series: `period_extreme_mismatch`, `period_close_mismatch`
+- **Lake consistency sweep** (`services/data-quality/src/lake-consistency.ts`): a provider-free
+  comparison, daily over every stock series: `period_extreme_mismatch`, `period_close_mismatch`
   (an adjustment-basis step or a missing last session), `duplicate_daily_session`. A period is
-  compared only when daily history covers it from day one and has a later session. Repairs: audit
-  windows or `repair-adjustments --symbols=... --intervals=1d`.
+  compared only when daily history covers it from day one and has a later session. A daily
+  extreme beyond its period on a SIP row (`selectSipDailyOutliers`) is audited again as a
+  one-session window, so `verifySipDailyCandles` repairs a refutable bad print within one pass;
+  the rest is reported only. A pass resumes after the last symbol it finished
+  (`data_quality_leases.cursor`, migration 048) and reads a timed-out batch up to three times.
+  Other repairs: audit windows or `repair-adjustments --symbols=... --intervals=1d`.
 
 ### Daily quote baseline and integrity
 

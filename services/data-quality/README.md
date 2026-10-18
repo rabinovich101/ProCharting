@@ -157,7 +157,13 @@ independent source settles it: the row is kept, counted as `confirmed` and logge
 **The lake against itself** (`src/lake-consistency.ts`). Once per
 `DATA_QUALITY_CONSISTENCY_AUDIT_MS` the worker reads every stock series that has a daily audit job,
 100 at a time with the discovery pause in between, and compares its stored daily rows with its
-stored 1w/1M rows. No provider is called, and nothing is repaired: which row is wrong takes one.
+stored 1w/1M rows. The comparison calls no provider; which row is wrong takes one. One case is
+provable: a daily high or low beyond its settled period on a row SIP supplied. Each such session is
+audited again on its own (`stockDailySessionAudit`), so the extreme check above clamps a bad print
+the history walk would reach only months later. SPY's 2026-02-02 row, stored on 2026-08-07 before
+that check existed, sat in this report from 2026-10-04 until a chart page happened to refetch it.
+Re-verifies run one at a time, 5 s apart (a session is up to three Alpaca requests on the key live
+charts share), and only an outcome other than `healthy` is logged (`sip_daily_reverify`).
 
 | Kind | Means | Seen on 2026-09-28 |
 | --- | --- | --- |
@@ -167,8 +173,12 @@ stored 1w/1M rows. No provider is called, and nothing is repaired: which row is 
 
 A period is compared only when the daily history covers it from its first day and has a later
 session, so a listing, the forming period and a lagging daily tail are left alone. A pass holds a
-one-hour lease and books the daily cadence only when it finishes, so one killed by a deploy is
-retried within the hour. Issues are per series and kind (`consistency:stocks:<symbol>:<kind>`) with
+one-hour lease and books the daily cadence only when it finishes, so one killed by a deploy, the
+daily reboot or a timeout is retried within the hour. It resumes after the last symbol it finished
+(`data_quality_leases.cursor`, migration 048) instead of starting over: restarting from `A` left
+W-Z unchecked from 2026-10-13 to 10-18. A batch read the 45 s statement timeout cuts short is read
+up to three times, since each attempt leaves more of it cached (production batches measured over
+120 s cold, then 16.6 s, then 3 s). Issues are per series and kind (`consistency:stocks:<symbol>:<kind>`) with
 up to 20 samples; a series that comes back clean closes them. 5% sits above the seams between the two providers
 measured on 55 symbols (spin-off and dividend adjustments, opening-print definitions: all under
 2%). Stocks only: the grouping uses New York calendar weeks and months. A full pass is about 11 ms

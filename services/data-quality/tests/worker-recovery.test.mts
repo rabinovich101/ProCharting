@@ -270,3 +270,98 @@ test('a full sweep books its cadence only after it completes', async () => {
   assert.equal(afterSuccess.at(-1)?.ms, 3_600_000, 'a completed sweep records the full cadence');
   assert.equal(afterSuccess.at(-1)?.conditional, false, 'and does so unconditionally');
 });
+
+test('the consistency pass resumes at its cursor and audits a SIP outlier as one session', async () => {
+  const monday = Date.parse('2026-02-02T14:30:00Z');
+  const pages: string[] = [];
+  const cursors: (string | null)[] = [];
+  let consistencyClaims = 0;
+  const db = {
+    async query(sql: string, params: unknown[] = []) {
+      if (sql.includes('insert into public.data_quality_leases')) {
+        const claimed = params[0] === 'lake-consistency' && consistencyClaims++ === 0;
+        return claimed ? { rows: [{}], rowCount: 1 } : { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('select cursor from public.data_quality_leases')) {
+        return { rows: [{ cursor: 'AMC' }], rowCount: 1 };
+      }
+      if (sql.includes('update public.data_quality_leases set cursor')) {
+        cursors.push(params[1] as string | null);
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.includes("mode = 'tail' and symbol > $1")) {
+        pages.push(String(params[0]));
+        const rows = params[0] === 'AMC' ? [{ symbol: 'SPY' }] : [];
+        return { rows, rowCount: rows.length };
+      }
+      if (sql.includes('with daily as')) {
+        // SPY's week of 2026-02-02 as production held it: the SIP Monday low is the bad print.
+        const row = {
+          kind: 'period_extreme_mismatch',
+          symbol: 'SPY',
+          interval: '1w',
+          period: '2026-02-02',
+          time: String(Date.parse('2026-02-02T05:00:00Z')),
+          evidence: {
+            high: 696.96,
+            low: 675.79,
+            dailyHigh: 696.96,
+            dailyLow: 69.005,
+            dailyHighTime: Date.parse('2026-02-03T14:30:00Z'),
+            dailyLowTime: monday,
+            dailyHighProvider: 'alpaca_sip',
+            dailyLowProvider: 'alpaca_sip',
+          },
+        };
+        return { rows: [row], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const audits: { job: unknown; window: unknown }[] = [];
+  const state: WorkerState = {
+    startedAt: Date.now(),
+    lastProgressAt: Date.now(),
+    lastScannerAuditAt: null,
+    completed: 0,
+    failed: 0,
+    stopping: false,
+  };
+  const worker = new QualityWorker(
+    db as never,
+    { ...config, enabled: true, quoteAuditEnabled: false, pollMs: 1 },
+    state,
+    {
+      candles: (async (_db: unknown, job: unknown, options: { window?: unknown }) => {
+        audits.push({ job, window: options.window });
+        return {
+          status: 'healthy',
+          checked: 1,
+          missing: 0,
+          changed: 0,
+          remaining: 0,
+          nextCursor: null,
+          details: {},
+        };
+      }) as never,
+      scanner: (async () => ({ checked: 0, queued: 0, issues: [], complete: true })) as never,
+    },
+  );
+  worker.start();
+  try {
+    await eventually(() => audits.length > 0);
+  } finally {
+    // The stop aborts the spacing wait after the re-verify, so the test does not sit through it.
+    await worker.stop();
+  }
+
+  assert.deepEqual(pages, ['AMC']);
+  assert.deepEqual(audits, [
+    {
+      job: { venue: 'stocks', symbol: 'SPY', interval: '1d', mode: 'tail', cursor: null },
+      window: { start: monday, end: monday },
+    },
+  ]);
+  // The pass was cut short inside its only batch, so the stored position is left for the next.
+  assert.deepEqual(cursors, []);
+});
