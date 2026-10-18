@@ -399,9 +399,9 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   York, the close plus the SIP delay) is neither compared nor written, in tail and history mode;
   `details.unsettledSkipped` counts it. Stored, Yahoo's forming row kept the audit's moment until
   the nightly sweep, and /scanner folds its session bar only onto a series without that session
-  ([scanner-engine.md](scanner-engine.md#session-bars)). The coverage receipt
-  (`market_fetch_windows`, `market_ingestion_state.newest_time`) ends 1 ms before the skipped row,
-  so a non-tail gap-fill that needs the session still fetches it. A response holding only
+  ([scanner-engine.md](scanner-engine.md#session-bars)). The `market_fetch_windows` receipt ends
+  1 ms before the skipped row, so a non-tail gap-fill that needs the session still fetches it, and
+  `market_ingestion_state.newest_time` stays on the last settled session. A response holding only
   unsettled rows (a listing's first day, a thin name served as one row) is `healthy` with reason
   `only-unsettled-candles` and records no receipt. Indices keep persisting the row: they take no
   session bar, and the New York cutoff would hold back an eastern index's settled day. A charted
