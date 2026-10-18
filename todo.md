@@ -143,10 +143,24 @@ needs production access or a live session to confirm.
   (dry run, then `-v apply=1`) to restart 1w/1M history for the ~60 dot keys. Source: Weekly scanner
   coverage gap: dot-form class shares and units never got 1w/1M (2026-09-28), old log L15114.
   (unconfirmed: needs #544 deployed and approval)
-- [ ] Check production 1d rows for SPY 2026-02-02, IVW, VZ, NVDA, UBS, KODK, DHY and ATMP; repair
-  any SIP bad-print extreme per docs/runbooks/data-quality.md:366-373. Source: SPY 1D 2026-02-02 low
-  69.005: refuse SIP daily bad prints, audit against independent references (2026-09-28), old log
-  L15400. (unconfirmed: production check)
+- [ ] After the lake consistency re-verify deploys, check the first full pass repaired DHY
+  2026-04-30 (stored low 0.0026, session ~1.76) and ATMP 2022-07-14 (stored high 24.84, session
+  ~16.6), and that the open SIP-outlier count fell from 1,094 sessions (query in the 2026-10-18 entry
+  below). SPY, IVW, MRK, VZ, NVDA, TSLA, UBS and KODK were repaired on 2026-10-18. Source: SPY 1D
+  2026-02-02 phantom candle came back (2026-10-18). (unconfirmed: needs the deploy)
+- [ ] Measure what the consistency pass's SIP re-verifies cost once the backlog is gone. A session
+  the check keeps (SIP's intraday bars carry the print, or Yahoo lacks the session) is audited again
+  every pass, up to three Alpaca requests each. If the Alpaca per-minute p99 moves, remember each
+  kept verdict per stored row. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
+- [ ] Daily rows outside their settled week or month that the SIP check cannot judge: about 4,600
+  Yahoo or legacy daily extremes on about 700 symbols, and about 14,900 samples where the 1w/1M bar
+  reaches past its dailies (open `period_extreme_mismatch` issues, 2026-10-18). Needs a second
+  reference for Yahoo's own daily prints (CVX 2021-06-17 low 96.31). Source: SPY 1D 2026-02-02
+  phantom candle came back (2026-10-18).
+- [ ] `repair-candle-adjustments` keeps only `.candles` and drops `degraded` and `disputes`, so a
+  dry run reports a SIP bad print as unchanged when Yahoo failed, Yahoo lacks the session or the
+  30-minute answer was empty. Treat those batches as unavailable. Source: SPY 1D 2026-02-02 phantom
+  candle came back (2026-10-18).
 - [ ] Check production 1W bars XLE 2024-09-02 (open 44.90, high 44.96), UVXY 2024-09 and CVX
   2021-06-14 match their 1d rows (verify-procharting features/chart.md:324-328). Source: Stock 1W/1M
   disagree with 1D: rebuild settled weeks and months from the lake's SIP daily bars (2026-09-28),
@@ -6129,3 +6143,88 @@ a stored session wins over the scanner's session bar, so those stocks stayed at 
 
 - [ ] A charted symbol whose chart closed mid-session still holds its stored forming row over the
   scanner's session bar until the nightly sweep.
+
+# SPY 1D 2026-02-02 phantom candle came back (2026-10-18)
+
+Reported: the SPY 1D chart has a candle on 2026-02-02 that no other chart has. Production served
+`[689.58, 696.93, 69.005, 695.41, 79286521]`; Yahoo and TradingView have low 689.42.
+
+- [x] Read the 2026-09-28 fix (#548): `verifySipDailyCandles` clamps a SIP daily extreme Yahoo and
+  SIP's 30-minute bars both miss, and `unclampedSipDaily` keeps a clamped row
+- [x] Confirm the lake row, not a cache: an `endTime` page read also returned 69.005
+- [x] Find why the stored row survived (production SQL, read-only)
+- [x] Trace every writer and refresh path that could revisit it (four parallel readers)
+- [x] Consistency sweep: send each SIP daily row outside its settled period back through the audit
+- [x] Sweep: resume after the last finished symbol (migration 048), read a timed-out batch up to
+  three times
+- [x] Unit and Postgres tests, mutation-checked; production chart checked in the browser
+- [x] Docs: runbook, data-quality README, lake architecture, verify-procharting feature map
+
+## Review
+
+- **Root cause.** The check from #548 runs only on a fetch, and nothing refetched this row. It was
+  first written on 2026-08-07 (`ingested_at`), seven weeks before the check existed:
+  - A chart refreshes its last 8 days and each history page's newest bar (`planGapFill`).
+  - The audit's history walk is round-robin over the whole universe. SPY 1d was on 2020-2022 on
+    09-29 and on 2015 on 10-15, so it would reach Feb 2026 again in about five months.
+  - #548 reset no history cursor.
+  - The lake consistency sweep flagged the row (`consistency:stocks:SPY:period_extreme_mismatch`,
+    open since 10-04) but only reported it. Its passes also restarted at `A` whenever a reboot or
+    a statement timeout (57014, 45 s) cut them short, so W-Z went unchecked from 10-13 to 10-18.
+- **Production data, written on 2026-10-18 by read requests.** A page request whose `endTime` sits
+  more than 4 h (`TAIL_STALE_CAP_MS`) after the page's last bar makes the lake refetch that
+  session through the check. Probing the known prints this way at 15:51:54-15:52:04Z repaired
+  IVW, MRK, VZ, NVDA, TSLA 2021-03-01 and 03-04, UBS and KODK (market-data logged
+  `refused SIP daily ...` for each). SPY was repaired the same way just before. SPY now reads
+  `689.58 696.93 689.425 695.41 79286458`: Alpaca restated the volume since 09-28. The chart
+  snapshot picked it up on its next refresh. Still stored bad and left as proof for the new loop:
+  DHY 2026-04-30 (low 0.0026) and ATMP 2022-07-14 (high 24.84).
+- **Scale.** Open `period_extreme_mismatch` samples whose daily extreme row is `alpaca_sip`: 1,094
+  sessions on about 700 symbols. Of those, 939 were stored before 2026-09-28.
+- **What changed.**
+  - `lake-consistency.ts`: the SQL carries the provider of each period's daily extreme row.
+    `selectSipDailyOutliers` picks the SIP rows beyond their period. Each is audited again as a
+    one-session window (`stockDailySessionAudit`, `CandleAuditOptions.window`), one at a time and
+    5 s apart.
+  - The pass checkpoints each finished batch to `data_quality_leases.cursor` (migration 048) and
+    resumes after it. A batch read that hits 57014 is read up to three times. Measured on
+    production: one batch over 120 s cold, then 16.6 s, then 3.0 s; the new SQL costs the same as
+    the old when warm (3.0 s against 3.1 s).
+  - `qualitySchemaReady` reads `lease.cursor`. Deploy runs migrations before the data-quality
+    image.
+- **Not changed, on purpose.** `unclampedSipDaily` still requires equal volume. Dropping it would
+  also block a genuine late-trade correction (volume changes, an extreme widens). A bad print an
+  unchecked write widens back is now caught again within one pass.
+- **Tests.**
+  - `services/data-quality` `npm test` against a disposable `postgres:17-alpine` with all four
+    database URLs: 116 tests, 109 pass, 7 skipped (session census, no URL in CI either), 0 fail.
+  - `tsc` and `npm run build` are clean.
+  - `services/market-data` `sip-daily-verification.test.mts`: 29/29.
+  - Each rule fails a test when broken (11 mutations): the provider filter, the provider paired
+    with the extreme row (`max()` and last-day variants), the tolerance, the re-verify call, the
+    window override, resume, per-batch checkpoint, final clear, the retry count, and retrying only
+    timeouts.
+  - The new SQL ran read-only on a production batch: 51 sessions on 11 "T" symbols, including T
+    2023-01-24 (kept as `confirmed`) and TAAG 2021-10-18 (high 26.495 in a week topping at 0.26).
+- **Browser.** Production `/?symbol=STOCK:SPY`, 1D, panned to February: legend for Mon 2 Feb '26
+  reads O 689.58 H 696.93 L 689.43 C 695.41, and the axis spans 630-760. Console errors: two
+  `ERR_BLOCKED_BY_CLIENT` (analytics).
+- **Not verified.** The new loop in production: it needs the deploy. After the first full pass,
+  check DHY and ATMP and the outlier count (query below, read-only).
+
+```sql
+with s as (
+  select i.symbol, x from public.data_quality_issues i, jsonb_array_elements(i.details->'samples') x
+   where i.issue_key like 'consistency:%' and i.kind = 'period_extreme_mismatch' and i.status = 'open'
+), d as materialized (
+  select distinct symbol, (x->>'dailyLowTime')::bigint t from s
+   where (x->>'dailyLow')::float8 < (x->>'low')::float8 * 0.95
+  union
+  select distinct symbol, (x->>'dailyHighTime')::bigint from s
+   where (x->>'dailyHigh')::float8 > (x->>'high')::float8 * 1.05
+)
+select c.source_provider, count(*) sessions, count(distinct d.symbol) symbols
+  from d cross join lateral (select source_provider from public.market_candles m
+   where m.venue = 'stocks' and m.symbol = d.symbol and m.interval = '1d' and m.time = d.t) c
+ group by 1;
+```

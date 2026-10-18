@@ -218,6 +218,26 @@ export const claimMaintenance = async (
   return (result.rowCount ?? 0) > 0;
 };
 
+/** Where an interrupted maintenance pass resumes; null starts it from the beginning. */
+export const selectMaintenanceCursor = async (db: Db, name: string): Promise<string | null> => {
+  const result = await db.query<{ cursor: string | null }>(
+    'select cursor from public.data_quality_leases where name = $1',
+    [name],
+  );
+  return result.rows[0]?.cursor ?? null;
+};
+
+export const saveMaintenanceCursor = async (
+  db: Db,
+  name: string,
+  cursor: string | null,
+): Promise<void> => {
+  await db.query('update public.data_quality_leases set cursor = $2 where name = $1', [
+    name,
+    cursor,
+  ]);
+};
+
 export const saveQualityIssue = async (
   db: Db,
   source: 'candles' | 'scanner' | 'service',
@@ -305,7 +325,7 @@ export const pruneQualityEvents = async (db: Db, retentionDays: number): Promise
 
 export const qualitySchemaReady = async (db: Db): Promise<void> => {
   await db.query(`select job.lease_token, issue.notification_token, event.occurred_at, lease.locked_until,
-      github.issue_number, revision.updated_at
+      lease.cursor, github.issue_number, revision.updated_at
     from public.data_quality_jobs job full join public.data_quality_issues issue on false
     full join public.data_quality_events event on false
     full join public.data_quality_leases lease on false

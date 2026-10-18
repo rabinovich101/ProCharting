@@ -66,11 +66,25 @@ test(
           'utf8',
         ),
       );
+      const leaseCursorMigration = await readFile(
+        new URL('../../../infra/supabase/migrations/048_data_quality_lease_cursor.sql', import.meta.url),
+        'utf8',
+      ).catch(() =>
+        readFile(
+          new URL(
+            '../../../../infra/supabase/migrations/048_data_quality_lease_cursor.sql',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      );
       await db.query(
         `insert into market_candles values ('stocks','EXTERNAL','1d',1000) on conflict do nothing`,
       );
       await db.query(migration);
       await db.query(migration);
+      await db.query(leaseCursorMigration);
+      await db.query(leaseCursorMigration);
       await qualitySchemaReady(db);
       assert.equal(
         (

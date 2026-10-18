@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Db } from '../../market-data/src/db.ts';
-import { auditCandleSeries } from './candle-audit.ts';
+import { auditCandleSeries, stockDailySessionAudit } from './candle-audit.ts';
 import { isQuoteAuditSymbol, type QualityConfig } from './config.ts';
 import {
   auditJobKey,
@@ -13,11 +13,13 @@ import {
   resolveQualityIssues,
   resolveScannerIssuesExcept,
   retireUnseededAuditJobs,
+  saveMaintenanceCursor,
   saveQualityIssue,
+  selectMaintenanceCursor,
   prioritizeActiveSeries,
 } from './db.ts';
 import { syncGitHubIssues } from './github-issues.ts';
-import { auditLakeConsistency } from './lake-consistency.ts';
+import { auditLakeConsistency, type SipDailySession } from './lake-consistency.ts';
 import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditStockQuotes } from './quote-audit.ts';
@@ -52,6 +54,13 @@ export const auditDelayMs = (
 
 /** How long one lake consistency pass may hold its lease before another worker may retry it. */
 const CONSISTENCY_TURN_MS = 3_600_000;
+
+/**
+ * Wait after each SIP daily re-verify. A session costs up to three Alpaca requests (calendar, 1Day,
+ * 30-minute) on the key live charts share, so the sweep adds at most about 36 a minute. A thin
+ * symbol can bring dozens of sessions in one batch.
+ */
+const SIP_REVERIFY_SPACING_MS = 5_000;
 
 /** Spend at least 80% of productive discovery time between database batches. */
 export const discoveryPauseMs = (databaseElapsedMs: number): number =>
@@ -291,15 +300,69 @@ export class QualityWorker {
 
   /** Every stock series against itself across intervals; see `lake-consistency.ts`. */
   private async auditConsistency(): Promise<void> {
+    const resumeAfter = (await selectMaintenanceCursor(this.db, 'lake-consistency')) ?? '';
     const summary = await auditLakeConsistency(this.db, {
       batchSize: 100,
       signal: this.controller.signal,
+      resumeAfter,
       pause: (databaseElapsedMs) =>
         delay(discoveryPauseMs(databaseElapsedMs), undefined, { signal: this.controller.signal }),
       save: (issue) => saveQualityIssue(this.db, 'candles', issue),
       resolve: (keys) => resolveQualityIssues(this.db, keys),
+      reverify: async (session) => {
+        await this.reverifySipDaily(session);
+        await delay(SIP_REVERIFY_SPACING_MS, undefined, { signal: this.controller.signal });
+      },
+      checkpoint: (afterSymbol) => saveMaintenanceCursor(this.db, 'lake-consistency', afterSymbol),
     });
-    logQualityEvent(summary.issues > 0 ? 'warn' : 'info', 'lake_consistency', { ...summary });
+    logQualityEvent(summary.issues > 0 ? 'warn' : 'info', 'lake_consistency', {
+      ...summary,
+      resumedAfter: resumeAfter || null,
+    });
+  }
+
+  /**
+   * One SIP daily session the consistency sweep blames, fetched again through the candle audit, so
+   * the extreme check in market-data clamps a bad print and the audit writes the repair. The issue
+   * closes on the next pass that finds the session inside its period.
+   */
+  private async reverifySipDaily({ symbol, time }: SipDailySession): Promise<void> {
+    const series = `stocks:${symbol}:1d`;
+    const started = Date.now();
+    const { job, window } = stockDailySessionAudit(symbol, time);
+    try {
+      const outcome = await this.audits.candles(this.db, job, {
+        now: started,
+        timeoutMs: this.config.fetchTimeoutMs,
+        signal: this.controller.signal,
+        window,
+      });
+      // A healthy answer is the stored row confirmed (SIP's intraday bars carry the print, or no
+      // reference disputes it); the open issue and the pass summary already say so.
+      if (outcome.status === 'healthy') return;
+      const disputes = outcome.details.sipDailyDisputes as
+        | { samples: { verdict: string }[] }
+        | undefined;
+      logQualityEvent(outcome.status === 'repaired' ? 'info' : 'warn', 'sip_daily_reverify', {
+        series,
+        time,
+        status: outcome.status,
+        reason: outcome.details.reason ?? null,
+        verdicts: disputes?.samples.map((dispute) => dispute.verdict) ?? [],
+        changed: outcome.changed,
+        durationMs: Date.now() - started,
+      });
+    } catch (error) {
+      this.controller.signal.throwIfAborted();
+      // The next pass asks again; one session must not end the sweep.
+      logQualityEvent('warn', 'sip_daily_reverify', {
+        series,
+        time,
+        status: 'failed',
+        errorCategory: errorCategory(error),
+        errorCode: errorCode(error),
+      });
+    }
   }
 
   private async auditQuotes(symbols: string[]): Promise<boolean> {

@@ -20,11 +20,14 @@ import type { QualityIssue } from './types.ts';
  * - `duplicate_daily_session`: two daily rows for one New York session (QQQ 2026-09-08 at 13:30Z
  *   and 20:00Z). `npm run repair-daily` in market-data folds them.
  *
- * Detection only: which row is wrong takes a provider. The candle audit repairs the case that is
- * provable (a SIP daily extreme neither Yahoo nor SIP's own intraday bars reach). 5% sits above
- * the ordinary seams between the two providers measured on 55 symbols (spin-off and dividend
- * adjustments, opening-print definitions: all under 2%). Stocks only, because the grouping uses
- * New York calendar weeks and months.
+ * Which row is wrong takes a provider. One case is provable, a SIP daily extreme neither Yahoo nor
+ * SIP's own intraday bars reach, so a daily SIP row that sticks out of its period is fetched again
+ * through the candle audit's extreme check (`selectSipDailyOutliers`). Waiting for the audit's
+ * history walk was not enough: one cycle takes months, and SPY's 2026-02-02 row, stored before that
+ * check existed, sat in this report from 2026-10-04 until a chart page happened to refetch it.
+ * Everything else is reported only. 5% sits above the ordinary seams between the two providers
+ * measured on 55 symbols (spin-off and dividend adjustments, opening-print definitions: all under
+ * 2%). Stocks only, because the grouping uses New York calendar weeks and months.
  */
 
 export const CONSISTENCY_TOLERANCE = 0.05;
@@ -89,10 +92,10 @@ export const findConsistencyViolations = async (
     evidence: Record<string, unknown>;
   }>(
     `with daily as (
-       select symbol, time, high, low, close, local_time::date as session,
+       select symbol, time, high, low, close, source_provider, local_time::date as session,
               date_trunc('week', local_time)::date as week,
               date_trunc('month', local_time)::date as month
-         from (select symbol, time, high, low, close,
+         from (select symbol, time, high, low, close, source_provider,
                       to_timestamp(time / 1000.0) at time zone 'America/New_York' as local_time
                  from public.market_candles
                 where venue = 'stocks' and interval = '1d' and symbol = any($1::text[])) rows
@@ -117,17 +120,23 @@ export const findConsistencyViolations = async (
        select symbol, interval, period, max(high) as daily_high, min(low) as daily_low,
               count(*)::int as sessions, max(time) as last_time,
               (array_agg(close order by time desc))[1] as last_close,
-              (array_agg(time order by high desc))[1] as high_time,
-              (array_agg(time order by low))[1] as low_time
-         from (select symbol, '1w' as interval, week as period, time, high, low, close from daily
+              -- The same order picks each extreme's time and provider, so they name one row.
+              (array_agg(time order by high desc, time))[1] as high_time,
+              (array_agg(source_provider order by high desc, time))[1] as high_provider,
+              (array_agg(time order by low, time))[1] as low_time,
+              (array_agg(source_provider order by low, time))[1] as low_provider
+         from (select symbol, '1w' as interval, week as period, time, high, low, close,
+                      source_provider from daily
                union all
-               select symbol, '1M', month, time, high, low, close from daily) spread
+               select symbol, '1M', month, time, high, low, close, source_provider
+                 from daily) spread
         group by symbol, interval, period
      ), rollup as (
        select settled.symbol, settled.interval, settled.period, settled.time,
               settled.high, settled.low, settled.close, daily_periods.daily_high,
               daily_periods.daily_low, daily_periods.sessions, daily_periods.last_time,
-              daily_periods.last_close, daily_periods.high_time, daily_periods.low_time
+              daily_periods.last_close, daily_periods.high_time, daily_periods.low_time,
+              daily_periods.high_provider, daily_periods.low_provider
          from settled join daily_periods using (symbol, interval, period)
      )
      select 'duplicate_daily_session' as kind, symbol, '1d' as interval, session::text as period,
@@ -142,6 +151,7 @@ export const findConsistencyViolations = async (
      select 'period_extreme_mismatch', symbol, interval, period::text, time,
             jsonb_build_object('high', high, 'low', low, 'dailyHigh', daily_high,
               'dailyLow', daily_low, 'dailyHighTime', high_time, 'dailyLowTime', low_time,
+              'dailyHighProvider', high_provider, 'dailyLowProvider', low_provider,
               'sessions', sessions)
        from rollup
       where abs(close / last_close - 1) <= $2
@@ -151,6 +161,39 @@ export const findConsistencyViolations = async (
     [symbols, tolerance],
   );
   return result.rows.map((row) => ({ ...row, time: Number(row.time) }));
+};
+
+export interface SipDailySession {
+  symbol: string;
+  /** The daily row's key, the session's 09:30 New York open. */
+  time: number;
+}
+
+/**
+ * The daily sessions the candle audit's SIP extreme check can settle: a daily high or low beyond
+ * its settled week or month, on a row Alpaca's SIP supplied. A period bar beyond its dailies, and a
+ * Yahoo or legacy daily row, are defects that check cannot judge, so they stay reported only. A
+ * session blamed by both its week and its month is listed once.
+ */
+export const selectSipDailyOutliers = (
+  findings: readonly ConsistencyFinding[],
+  tolerance = CONSISTENCY_TOLERANCE,
+): SipDailySession[] => {
+  const sessions = new Map<string, SipDailySession>();
+  const blame = (symbol: string, time: unknown) => {
+    sessions.set(`${symbol}:${String(time)}`, { symbol, time: Number(time) });
+  };
+  for (const { symbol, kind, evidence } of findings) {
+    if (kind !== 'period_extreme_mismatch') continue;
+    const { low, high, dailyLow, dailyHigh } = evidence as Record<string, number>;
+    if (dailyLow < low * (1 - tolerance) && evidence.dailyLowProvider === 'alpaca_sip') {
+      blame(symbol, evidence.dailyLowTime);
+    }
+    if (dailyHigh > high * (1 + tolerance) && evidence.dailyHighProvider === 'alpaca_sip') {
+      blame(symbol, evidence.dailyHighTime);
+    }
+  }
+  return [...sessions.values()];
 };
 
 /**
@@ -193,19 +236,40 @@ export const summarizeConsistency = (
 export interface ConsistencyAuditOptions {
   batchSize: number;
   signal?: AbortSignal;
+  /** The last symbol an interrupted pass finished; the sweep resumes after it. */
+  resumeAfter?: string;
   /** Called with each batch's database time; the worker yields to live traffic in between. */
   pause(databaseElapsedMs: number): Promise<void>;
   save(issue: QualityIssue): Promise<void>;
   resolve(keys: readonly string[]): Promise<void>;
+  /** Fetches one `selectSipDailyOutliers` session again through the candle audit. */
+  reverify(session: SipDailySession): Promise<void>;
+  /** Called with the last symbol of each finished batch, then with null once the pass is done. */
+  checkpoint(afterSymbol: string | null): Promise<void>;
 }
 
 export interface ConsistencyAuditSummary {
   series: number;
   issues: number;
   findings: Record<ConsistencyKind, number>;
+  reverified: number;
 }
 
-/** Walks every stock series with a daily audit job once, in keyset batches. */
+/** Postgres `query_canceled`: the worker's statement timeout cut the read short. */
+const isStatementTimeout = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && 'code' in error && error.code === '57014';
+
+/**
+ * Reads of one batch before a statement timeout ends the pass. Production batches measured on
+ * 2026-10-18: one over 120 s on a cold cache, then 16.6 s, then 3.0 s; another 85 s, then 3 s. Each
+ * cut-short read leaves the pages it reached cached, so the next one gets further.
+ */
+const BATCH_READ_ATTEMPTS = 3;
+
+/**
+ * Walks every stock series with a daily audit job once, in keyset batches, from `resumeAfter`.
+ * A batch still timing out after `BATCH_READ_ATTEMPTS` reads ends the pass, which resumes there.
+ */
 export const auditLakeConsistency = async (
   db: Db,
   options: ConsistencyAuditOptions,
@@ -214,22 +278,40 @@ export const auditLakeConsistency = async (
     series: 0,
     issues: 0,
     findings: { period_extreme_mismatch: 0, period_close_mismatch: 0, duplicate_daily_session: 0 },
+    reverified: 0,
   };
-  let afterSymbol = '';
+  let afterSymbol = options.resumeAfter ?? '';
   for (;;) {
     options.signal?.throwIfAborted();
     const started = Date.now();
     const symbols = await selectConsistencySymbols(db, afterSymbol, options.batchSize);
-    if (symbols.length === 0) return summary;
-    const findings = await findConsistencyViolations(db, symbols);
+    if (symbols.length === 0) break;
+    let findings: ConsistencyFinding[] | undefined;
+    for (let attempt = 1; findings === undefined; attempt += 1) {
+      try {
+        findings = await findConsistencyViolations(db, symbols);
+      } catch (error) {
+        if (!isStatementTimeout(error) || attempt === BATCH_READ_ATTEMPTS) throw error;
+      }
+    }
     const { issues, resolvedKeys } = summarizeConsistency(symbols, findings);
     for (const issue of issues) await options.save(issue);
     await options.resolve(resolvedKeys);
+    const databaseElapsedMs = Date.now() - started;
+    // One at a time: each is a few provider requests, and live charts share that budget.
+    for (const session of selectSipDailyOutliers(findings)) {
+      options.signal?.throwIfAborted();
+      await options.reverify(session);
+      summary.reverified += 1;
+    }
     summary.series += symbols.length;
     summary.issues += issues.length;
     for (const finding of findings) summary.findings[finding.kind] += 1;
     afterSymbol = symbols[symbols.length - 1]!;
-    if (symbols.length < options.batchSize) return summary;
-    await options.pause(Date.now() - started);
+    if (symbols.length < options.batchSize) break;
+    await options.checkpoint(afterSymbol);
+    await options.pause(databaseElapsedMs);
   }
+  await options.checkpoint(null);
+  return summary;
 };
