@@ -6197,13 +6197,14 @@ Reported: the SPY 1D chart has a candle on 2026-02-02 that no other chart has. P
   unchecked write widens back is now caught again within one pass.
 - **Tests.**
   - `services/data-quality` `npm test` against a disposable `postgres:17-alpine` with all four
-    database URLs: 116 tests, 109 pass, 7 skipped (session census, no URL in CI either), 0 fail.
+    database URLs: 117 tests, 110 pass, 7 skipped (session census, no URL in CI either), 0 fail.
   - `tsc` and `npm run build` are clean.
   - `services/market-data` `sip-daily-verification.test.mts`: 29/29.
-  - Each rule fails a test when broken (11 mutations): the provider filter, the provider paired
+  - Each rule fails a test when broken (14 mutations): the provider filter, the provider paired
     with the extreme row (`max()` and last-day variants), the tolerance, the re-verify call, the
-    window override, resume, per-batch checkpoint, final clear, the retry count, and retrying only
-    timeouts.
+    window override, resume, per-batch checkpoint, final clear, the retry count, retrying only
+    timeouts, and in the worker (`worker-recovery.test.mts`) the window passed to the audit, the
+    cursor read and the spacing wait.
   - The new SQL ran read-only on a production batch: 51 sessions on 11 "T" symbols, including T
     2023-01-24 (kept as `confirmed`) and TAAG 2021-10-18 (high 26.495 in a week topping at 0.26).
 - **Browser.** Production `/?symbol=STOCK:SPY`, 1D, panned to February: legend for Mon 2 Feb '26
