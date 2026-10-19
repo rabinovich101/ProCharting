@@ -184,7 +184,7 @@ needs production access or a live session to confirm.
   0 conflicts, 0 failed. A re-plan afterwards changes nothing. Evidence: "SIP re-verify basis
   guard: test gaps and the rebase list (2026-10-19)" below. Source: SPY 1D 2026-02-02 phantom
   candle came back (2026-10-18).
-- [ ] With user approval, restore BSFC's 1d 2025-12-01 row to 0.1476 (production write). It is a
+- [x] (Done 2026-10-19 07:59Z, user-approved.) Restore BSFC's 1d 2025-12-01 row to 0.1476. It is a
   flat, zero-volume session that the pre-#649 re-verify wrote as 236.16 (0.1476 × 1600), between
   flat 0.1476 rows. BSFC was left out of the rebase: its SIP segment sits between Yahoo rows on
   other bases, and its 260 SIP period rows could not be checked. `repair-candle-adjustments`
@@ -6455,7 +6455,15 @@ do: the tests #649 misses, the full list of damaged series, and the `repair-adju
 - [x] `repair-adjustments` dry run in the market-data container (no `--apply`, no audit file).
 - [x] 7 series rebased (1d) by the #649 session with the user's approval, 2026-10-19 05:57-06:00Z.
 - [x] The other 12 series (1d, plus FMFC's 1M), user-approved, applied 2026-10-19 06:53-06:54Z.
-- [ ] BSFC's one-row restore. Waits on the user's approval.
+- [x] BSFC's one-row restore, user-approved, 2026-10-19 07:59:53Z. One compare-and-swap UPDATE in
+  a transaction that raised unless exactly one row matched. It set open, high, low and close from
+  236.16 back to 0.1476 and left volume at 0. The guard was `source_provider = 'alpaca_sip'` and all
+  four prices at 236.16 with volume 0.
+  - Read-only check: the row now matches its neighbours, 2025-11-25 to 12-05, all flat 0.1476 with
+    volume 0. BSFC's 1d series revision moved from 23 to 24.
+  - What could write it again: #649's guard refuses the re-verify (provider close 236.16 against
+    0.1476). The candle audit's history walk, when it reaches this window, writes the provider's
+    bars like any audit window, as it would on every old-basis series.
 
 ## Review
 
