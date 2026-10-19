@@ -1367,6 +1367,9 @@ test(
             ),
             [weekly()],
           );
+          // DHY 2026-04-30 as the first pass after #647 found it: the stored dailies and week sit on
+          // the pre-split basis, a tenth of the provider's. One session cannot rebase the series.
+          await seed('SPLIT', dailies(69.005, 0.1), [weekly(0.1)]);
           await claimMaintenance(db, 'lake-consistency', 3_600_000);
           const seededBounds = { oldest_time: day('2026-01-30'), newest_time: day('2026-02-09') };
           await db.query(
@@ -1417,15 +1420,15 @@ test(
           }) as typeof fetch;
           const reverified: SipDailySession[] = [];
           const outcomes: CandleAuditResult[] = [];
-          // The worker's re-verify: the same job and window, through the real provider path.
+          // The worker's re-verify: the same job and options, through the real provider path.
           const reverify = async (session: SipDailySession) => {
             reverified.push(session);
-            const { job: sessionJob, window } = stockDailySessionAudit(
+            const { job: sessionJob, options } = stockDailySessionAudit(
               session.symbol,
               session.time,
             );
             outcomes.push(
-              await auditCandleSeries(db, sessionJob, { now, timeoutMs: 5_000, window }),
+              await auditCandleSeries(db, sessionJob, { now, timeoutMs: 5_000, ...options }),
             );
           };
           const sweep = (resumeAfter?: string) =>
@@ -1471,7 +1474,7 @@ test(
             if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
             else process.env.ALPACA_SECRET_KEY = originalSecret;
           }
-          assert.equal(first.series, 11);
+          assert.equal(first.series, 12);
           assert.deepEqual(
             (await openIssues()).map((issue) => issue.issue_key),
             [
@@ -1479,6 +1482,7 @@ test(
               'consistency:stocks:GAPPY:period_close_mismatch',
               'consistency:stocks:MIXED:period_extreme_mismatch',
               'consistency:stocks:QQQ:duplicate_daily_session',
+              'consistency:stocks:SPLIT:period_extreme_mismatch',
               'consistency:stocks:SPY:period_extreme_mismatch',
               'consistency:stocks:XLE:period_extreme_mismatch',
               'consistency:stocks:YHOO:period_extreme_mismatch',
@@ -1495,21 +1499,28 @@ test(
           assert.equal(gappy.details.samples[0].lastDailyTime, day('2026-02-05'));
 
           // Only the SIP Mondays went back through the extreme check (a week and its month blame
-          // one session once), and the audit wrote the clamp. YHOO's Yahoo row and XLE's weekly
-          // high did not.
-          assert.equal(first.reverified, 2);
+          // one session once), and the audit wrote the clamp where the provider's bar shares the
+          // stored basis. YHOO's Yahoo row and XLE's weekly high did not go back.
+          assert.equal(first.reverified, 3);
           assert.deepEqual(reverified, [
             { symbol: 'MIXED', time: monday },
+            { symbol: 'SPLIT', time: monday },
             { symbol: 'SPY', time: monday },
           ]);
           assert.deepEqual(
-            outcomes.map((outcome) => outcome.status),
-            ['repaired', 'repaired'],
+            outcomes.map((outcome) => [outcome.status, outcome.details.reason]),
+            [
+              ['repaired', undefined],
+              ['unresolved', 'off-stored-basis'],
+              ['repaired', undefined],
+            ],
           );
-          assert.equal(outcomes[1]!.checked, 1);
-          assert.equal(outcomes[1]!.details.incompleteCoverage, false);
+          assert.deepEqual(outcomes[1]!.details.offBasisTimes, [monday]);
+          assert.equal(outcomes[1]!.changed, 0);
+          assert.equal(outcomes[2]!.checked, 1);
+          assert.equal(outcomes[2]!.details.incompleteCoverage, false);
           assert.deepEqual(
-            (outcomes[1]!.details.sipDailyDisputes as { samples: unknown[] }).samples,
+            (outcomes[2]!.details.sipDailyDisputes as { samples: unknown[] }).samples,
             [
               {
                 time: monday,
@@ -1530,6 +1541,11 @@ test(
             source_provider: 'alpaca_sip',
           });
           assert.deepEqual(await storedMonday('YHOO'), { low: 69.005, source_provider: 'yahoo' });
+          // Not 689.425 among neighbours of 69: the row keeps its basis and its issue stays open.
+          assert.deepEqual(await storedMonday('SPLIT'), {
+            low: 6.9005,
+            source_provider: 'alpaca_sip',
+          });
           // The one-session audit leaves SPY's ingestion bounds where the series has them.
           assert.deepEqual(
             (
@@ -1542,15 +1558,16 @@ test(
           );
           assert.equal(await selectMaintenanceCursor(db, 'lake-consistency'), null);
 
-          // The next pass finds both weeks whole again and closes their issues, asking nothing.
+          // The next pass finds both weeks whole again and closes their issues; it asks SPLIT again.
           const second = await sweep();
-          assert.equal(second.reverified, 0);
+          assert.equal(second.reverified, 1);
           assert.deepEqual(
             (await openIssues()).map((issue) => issue.issue_key),
             [
               'consistency:stocks:AMC:period_close_mismatch',
               'consistency:stocks:GAPPY:period_close_mismatch',
               'consistency:stocks:QQQ:duplicate_daily_session',
+              'consistency:stocks:SPLIT:period_extreme_mismatch',
               'consistency:stocks:XLE:period_extreme_mismatch',
               'consistency:stocks:YHOO:period_extreme_mismatch',
             ],
@@ -1561,7 +1578,7 @@ test(
           const cursor = await selectMaintenanceCursor(db, 'lake-consistency');
           assert.equal(cursor, 'QQQ');
           const resumed = await sweep(cursor!);
-          assert.equal(resumed.series, 4);
+          assert.equal(resumed.series, 5);
           assert.equal(await selectMaintenanceCursor(db, 'lake-consistency'), null);
         },
       );
