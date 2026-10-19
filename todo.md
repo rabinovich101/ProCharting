@@ -413,7 +413,7 @@ needs production access or a live session to confirm.
   committed test opened Metrics at phone width. Source: Financials Phase 7: mobile and MCP,
   research and plan (2026-10-19), Findings and Wave 0. Closed by: Financials at phone width: the
   390px defects (2026-10-19), `financials-phone.spec.ts`.
-- [ ] Financials at 390px, still open after the fix above:
+- [x] Financials at 390px, still open after the fix above:
   - the statement pills (Income statement, Balance sheet, Cash flow) run past the edge, and
     "Cash flow" is clipped;
   - the fund Profile's Returns and Dividend payout history tables squeeze their columns instead
@@ -423,7 +423,14 @@ needs production access or a live session to confirm.
   - What's in the fund lists the exposure before the sunburst; TradingView's phone page draws the
     sunburst first;
   - the chart pagers are 28px, under the 44px target.
-  Source: Financials at phone width: the 390px defects (2026-10-19), Review.
+  Source: Financials at phone width: the 390px defects (2026-10-19), Review. Closed by: Financials
+  at phone width: the remaining 390px defects (2026-10-19), `financials-phone.spec.ts`.
+- [ ] Financials: TradingView draws Revenue to profit conversion in five columns in its two-card
+  layout too (a window of 1024–1279), not only at ≤567; ours keeps eight there. Desktop, measured
+  2026-10-19. Source: Financials at phone width: the remaining 390px defects (2026-10-19), Review.
+- [ ] Financials: the statement pills still clip (`overflow: hidden`) in an analysis area narrower
+  than about 470px on a desktop window (above 767): the phone row's sideways scroll follows the
+  window only. Source: Financials at phone width: the remaining 390px defects (2026-10-19), Review.
 
 ### Market data: lake and data-quality reliability
 
@@ -7010,3 +7017,104 @@ PR, independent of the plan's other decisions. Measured at 390 × 844 with `isMo
   pagers. QA-03 (the "More chart actions" path) is untouched.
 - **The Open item.** "Financials at 390px (phone web)" exists only in PR #658's todo.md. This PR
   adds it ticked in the same place, so whichever lands second keeps the ticked line.
+
+# Financials at phone width: the remaining 390px defects (2026-10-19)
+
+Fix the Financials view defects that "Financials at phone width: the 390px defects" (PR #663) left
+open at a window of 767px or less, measured at 390 × 844 with `isMobile` and `hasTouch` through
+☰ Menu → Watchlist → Metrics. The tab pills stay out (decision 6 of PR #658). Branch
+`claude/vibrant-noether-5228e6`, stacked on #663's `claude/fervent-mclean-bf022d`.
+
+- [x] Measure TradingView's phone pages (iPhone 13 user agent, logged out) at 390, and at 480, 520,
+  560–568, 600, 767, 900, 1020–1300 where a rule steps: the statement pills, Returns, the payout
+  history, the Overview cards' bars (read from its CSS), the waterfall, What's in the fund
+- [x] Draw on the 390px `.is-phone` frames (`financials-statements.html`, `financials-profile.html`,
+  a new phone section in `financials-overview.html` laid out by the app's own chart libraries from
+  the AAOI fixture) and promote to design/DESIGN.md § Financials view, Phone
+- [x] `financials-phone.spec.ts`: eight new tests, each failing on #663's code
+- [x] App: CSS (pills, Returns, payout history, sunburst order, pagers), `usePhoneBarSlotOptions`,
+  `isAbutting`, the waterfall fold, the label break; unit tests
+- [x] Every `financials*.spec.ts`, `test:financials-view`, typecheck, token parity
+- [x] App against the gallery in both themes (Playwright probe), gallery and app in Selenium
+- [x] Feature map, architecture doc, the Open item
+- [ ] PR (the merge is the user's)
+
+## Review
+
+- **TradingView's phone pages** (2026-10-19, iPhone 13 user agent, logged out):
+  - Statement pills: a scroller under the window's edges (`overflow: auto hidden`, padding
+    4px 20px against a −4px −20px margin, the scrollbar hidden); the segment on its own row 16
+    under the pills, at x 20.
+  - Returns: 200 + 6 × 144 = 1,064 at every width up to 900, sticky label column, cells inset 20.
+  - Payout history: no frozen column; the row is at least 604px at a window of ≤567 and 774 at
+    568–767 (five tracks), text at 20 / 132.8 / 249.6, Amount ending 426.3, Frequency 499.2, which
+    is 4 × 20% + 32. Its first head ("Ex-dividend date") overflows its track, unclipped.
+  - Grouped bars, read from its CSS: each bar sits between two flex spacers (bar 80, spacers 4, or
+    0 for Financial position) that shrink together; the spacer floor is 2px above 767, 1px at
+    ≤767 and none at ≤479; the gap ladder 48/32/24/16. So the inset is slot / 22 down to that
+    floor. At 390: Performance 13.19 in a 45 pitch, Debt level 11.72 in 54.77, Financial position
+    62.31 abutting, the fund's amount bars 25.44 in 44, the Statements chart 4.2 in 38.98; at 600
+    the large chart is 7.0 (the 1px floor).
+  - Revenue to profit conversion: five columns (Revenue, COGS, Gross profit, "Expenses &
+    adjustments", Net income) at a window of ≤567 and again at 1024–1279 (its two-card layout);
+    eight at 568–1023 and from 1280. "Expenses & adjustments" runs from the Gross profit level to
+    the Net income level. Labels are `word-break: break-word` in a pitch − 4 box: "Expenses" / "&"
+    / "adjustme" / "nts".
+  - What's in the fund: a one-column grid, the 200px sunburst first, the list 32 under it.
+- **Changes** (design/DESIGN.md § Financials view, Phone):
+  - Statement pills: the TradingView scroller at ≤767; the segment on its own row 16 under the
+    pills, at the left. A pill the arrow keys reach scrolls in whole (`scrollIntoView` with
+    `scroll-padding-inline: 20px`): Chromium's own focus scroll moves an element sideways only
+    when it is wholly hidden, so Income statement would have stayed at x −57.
+  - Returns: `--cols: 200px repeat(6, 144px)`, sideways scroll, the Holdings sticky first cell with
+    the seam shade (TradingView draws none on Returns; ours keeps the shade every frozen column
+    has), its text centred.
+  - Payout history (`.fin-history`, the fund's and the Dividends tab's): rows at least 774px (604
+    at ≤567), sideways scroll; the first head wraps to two lines, because "Ex-dividend date" is
+    111px in Rubik against 96.8 of room and running on would leave 1.8px before Record date.
+    Frequency now starts 32 past 80% at every width (TradingView's grid; the old 9.125% track was
+    the same at a 1,506 row and 19.6px short at 584).
+  - Grouped bars: `usePhoneBarSlotOptions()` → `resolvePhoneBarSlotOptions` (gap / 2 padding, floor
+    1, none at ≤479) for `GroupedBarChart`, `BarLineChart` (large and card) and the fund's
+    `FundDividendsChart`. This corrects #663's floor 0 at 480–767 for the large charts (8.25 →
+    7.0 at 600, TradingView's 7.0). Our inset above the floor stays slot / 24 (TradingView
+    slot / 22, at most 0.4px a bar). Financial position passes `isAbutting` at every width; wider
+    than 80 nothing changes.
+  - Waterfall: `foldRevenueConversionSteps` at a window ≤567 (`useWindowAtMost`); `wrapAxisLabel`
+    breaks a word wider than its column inside it. The breaks match TradingView's in Rubik.
+  - What's in the fund: CSS `order` puts the sunburst first (the DOM keeps the list first); the
+    svg's last 15px (the hanging labels) reach into the 32 gap, so the list starts 232 under the
+    sunburst's top, as on TradingView; the loading circle is 200 and first
+    (`.fin-sunburst-skeleton`).
+  - Pagers: 44 × 44 at ≤767.
+- **Proof.**
+  - `financials-phone.spec.ts`, 14 tests. On #663's code (the design and spec commits, app
+    unchanged) the eight new tests fail: the pill row at x 18 and 354 wide; Returns columns 73 /
+    52.8 with all 12 values overflowing (scrollWidth 415); every payout cell clipped, 33 of them
+    (scrollWidth 390); Performance bars 1px; the fund's amount bars 1px; eight waterfall steps in
+    the accessible name; the list 648 above the sunburst; pagers 28. The six #663 tests pass. The
+    keyboard check fails without `scrollIntoView` (Income statement at −57). With the fix all 14
+    pass.
+  - Every `financials*.spec.ts` (one run, `next dev` on 3100): 118 passed in 4.4 min.
+  - `test:financials-view` 466/466 (phone bar options, abutting bars, the label break, the fold);
+    `tsc --noEmit` clean; `test:design-token-parity` clean.
+  - App against gallery (a throwaway Playwright probe, dark and light): every bar, rule, point and
+    label of the four Overview cards (with font size, weight and fill), the card heads and legends,
+    the pill row, pills, segment and pagers (with their colours, border and radius), every Returns
+    and payout cell, the frozen cell's position, shadow and background, and the exposure rows
+    matched within 1px. Two readings are probe noise: a `<line>` inside the hatch `<pattern>`, and
+    Returns' empty corner cell. The profile page's phone frames had a 1px border inside their
+    390, so their content was 388; they now use an outline, as the other pages' frames do.
+  - Selenium (headless Chrome) against Playwright, both themes: the eight gallery sections differ
+    by 150–1,255 pixels over a 16 delta in 1700 × 1857 (antialiasing), once a page has settled (a
+    first shot can precede the web font or the skeletons' 140ms fade-in; the phone loading
+    specimen is now `fp-frozen`). The app's five phone states per theme (Statements with the pills,
+    the waterfall, Financial health, Returns scrolled 300, What's in the fund), serialized and
+    rendered in 390 × 844 iframes, differ from Playwright's screenshots by 336–863 pixels.
+  - Checked, not changed: the fund's amount chart date labels at 390 are 2.0–2.7px apart (12px
+    "Mar '25" in a 44 pitch), clear of each other.
+- **Not changed.** The tab pills (decision 6). Two new Open items: TradingView's five-column
+  waterfall in its 1024–1279 two-card layout, and the statement pills in a narrow desktop area.
+- **todo.md conflicts.** This branch carries #663's todo.md changes; whichever of #658, #663 and
+  this PR lands later gets a conflict around the "Financials at 390px" Open items. Keep the ticked
+  lines.

@@ -12,7 +12,7 @@
   .fp-frame { border: 1px solid var(--border-subtle); width: 1568px; }
   .fp-frame.is-narrow { width: 952px; }
   .fp-frame.is-xs { width: 452px; }
-  .fp-frame.is-phone { width: 390px; } /* a phone window: the view fills it */
+  .fp-frame.is-phone { border: 0; outline: 1px solid var(--border-subtle); width: 390px; } /* a phone window: the view fills all 390 (an outline, not a border) */
   .fp-states { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 16px 24px; }
   .fp-state { display: grid; gap: 6px; justify-items: start; }
   .fp-state > .tone { color: var(--text-muted); font-size: var(--type-label-dense-size); }
@@ -855,7 +855,7 @@
         </section>
       </div>
     </div>
-    <div class="pc-fin-frame fp-frame is-phone">
+    <div class="pc-fin-frame fp-frame is-phone fp-frozen">
       <header class="pc-fin-header"><span class="pc-fin-logo">SP</span><h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections"><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill is-active" role="tab" type="button">Overview</button><button class="pc-fin-pill" role="tab" type="button">Holdings</button></div></nav>
       <div class="pc-fin-scroll">
