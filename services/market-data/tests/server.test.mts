@@ -1468,14 +1468,17 @@ test('GET /candles answers the page before a 1970 inception with an empty 200, a
   for (const key of alpacaKeys) delete process.env[key];
 
   // Every listing older than 1970 is stored from Yahoo's first bar after period1=0: IBM's 1d
-  // series starts 1970-01-02T14:30Z and its 1w/1M series at 1970-01-01T05:00Z. The app's
-  // pagers ask for `firstBar - 1` next, which is where their history ends.
+  // series starts 1970-01-02T14:30Z and its 1M series at 1970-01-01T05:00Z. Its 1w series starts
+  // 1970-01-05T05:00Z, because a 1wk request starts on a Monday (period1=0 is a Thursday, and
+  // Yahoo then keys every week on Thursday). The app's pagers ask for `firstBar - 1` next, which
+  // is where their history ends.
   const firstDailyTime = Date.UTC(1970, 0, 2, 14, 30);
   const firstPeriodTime = Date.UTC(1970, 0, 1, 5);
   const yahooPeriod1s: string[] = [];
   globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     if (String(input).includes('127.0.0.1')) return originalFetch(input, init);
-    yahooPeriod1s.push(new URL(String(input)).searchParams.get('period1') ?? '');
+    const url = new URL(String(input));
+    yahooPeriod1s.push(`${url.searchParams.get('interval')} ${url.searchParams.get('period1')}`);
     return new Response(
       JSON.stringify({
         chart: {
@@ -1528,8 +1531,7 @@ test('GET /candles answers the page before a 1970 inception with an empty 200, a
       assert.deepEqual(await response.json(), [], 'nothing is stored before 1970');
     }
     // The provider is still never asked for a time before the epoch.
-    assert.ok(yahooPeriod1s.length > 0);
-    assert.ok(yahooPeriod1s.every((period1) => period1 === '0'));
+    assert.deepEqual(yahooPeriod1s, ['1d 0', '1wk 345600', '1mo 0']);
 
     for (const invalid of ['0', '-1', 'abc', '1.5', '', '9007199254740992']) {
       const response = await candles('1d', `endTime=${encodeURIComponent(invalid)}`);

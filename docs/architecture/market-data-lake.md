@@ -252,6 +252,12 @@ a session held by half the venue becomes one the data-quality census expects of 
   per period, earliest provider timestamp kept so settled history is never re-keyed. Periods
   anchor to Monday or the 1st, never `floor(time / INTERVAL_MS)`. `getLakeCandles` re-applies it
   on read because `POST /ingest` accepts arbitrary timestamps.
+- **Request start** (`yahooPeriod1`): a `1wk` request's `period1` is the UTC Monday at or before
+  the start, never before 1970-01-05. If `period1`'s UTC date falls from Jan 1 up to that year's
+  first Monday (`period1=0` included), Yahoo keys every row on Jan 1's weekday, and each row
+  aggregates seven days from that weekday: 2016-01-01..03 give Friday rows, 1970 gives Thursday
+  rows, and ^N225 does the same at 2026-01-04 15:00Z. The extra week this returns is keyed before
+  the start and is filtered out. `1mo` rows are always keyed on the 1st, so `1mo` keeps the start.
 - **Forming period recovery** (`recoverFormingPeriodCandles`): the running week or month is also a
   null placeholder. While the session is open and today's row is missing, recovery rebuilds the
   period from Yahoo `1d` under one 2.5 s deadline; a failure costs only the forming bar.
