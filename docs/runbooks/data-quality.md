@@ -395,10 +395,12 @@ split keep the old basis. So check, before and after, where the Yahoo rows meet 
 (2020-07-24/27 on 2026-10-19):
 
 - DHY and IMMP already had a step there;
-- GPMT, whose two segments agreed, would gain a 9.9x step there;
+- GPMT's two segments agreed, and its split step at 2026-09-29/30 moves back there;
 - BSFC got worse at both ends of its SIP segment.
 
-Such a step needs a Yahoo daily refetch. From a source checkout the same
+Such a step needs a Yahoo daily refetch. Yahoo 1w/1M rows inside the SIP years are not rewritten
+either: DHY's week of 2026-04-27 stayed at 1.76 beside rebased dailies at 17.6. From a source
+checkout the same
 command is `npm run repair-adjustments -- ...`. A `period_extreme_mismatch` that survives
 it is one the guard could not prove: look for `provider_disagreement` in the logs. `confirmed`
 means SIP's intraday bars carry the print as well (NYSE 2023-01-24 busted opening trades, SNDL

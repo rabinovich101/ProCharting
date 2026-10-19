@@ -184,12 +184,23 @@ needs production access or a live session to confirm.
   Applied 2026-10-19 05:57-06:00Z, user-approved, from the #649 session: the 1d rows of AGRZ, BGM,
   BTLN, CM, CMND, CTNT and DHY (6,278 rows, 0 conflicts). Still to decide, each a production write:
   - the 1d rows of CDT, DCX, DLXY, ETHA, FBGL, FMFC (and its 1M), GCDT, GLE, GMEX, GUTS and IMMP;
-  - GPMT: a rebase trades its 2026-09 step for a new 9.9x step at 2020-07;
+  - GPMT, recommended too: the rebase moves its 9.69x split step from 2026-09-29/30 back to the
+    2020-07-24/27 Yahoo seam, removes its two damaged sessions, and brings its dailies onto the
+    basis of its 1w/1M rows;
   - BSFC: no rebase (it gets worse at both seams); restore only its 2025-12-01 row, a flat
     zero-volume session the re-verify wrote as 236.16 between flat 0.1476 rows.
 
   Command and evidence: "SIP re-verify basis guard: test gaps and the rebase list (2026-10-19)"
   below. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
+- [ ] Yahoo rows the SIP rebase cannot reach. They need a Yahoo refetch:
+  - 1d rows before 2020-07-27 on the old basis: DHY 10x, IMMP 20x (and GPMT 9.9x once rebased);
+  - BSFC's Yahoo segments on either side of its SIP rows;
+  - Yahoo 1w/1M rows inside the SIP years: DHY's week of 2026-04-27 reads 1.76 beside rebased
+    dailies of 17.6 (it will show as `period_close_mismatch`), and IMMP's week of 2026-09-14 has
+    a 0.28 low;
+  - FMFC's 1M 2025-09, which the period dry run never compared.
+
+  Source: "SIP re-verify basis guard: test gaps and the rebase list (2026-10-19)" below.
 - [ ] 10 consistency re-verifies failed with 57014 in the first quarter of the first pass. All were
   sessions from 2026-10-05 to 10-08, mostly of thin rights and warrants: AFJKR, APACR, APXTW, ASPSZ, BTOC,
   CAPNR, CCXIW, CHARR, CORZZ, DAVEW. The audit transaction sets `statement_timeout = '15s'`
@@ -6498,3 +6509,22 @@ do: the tests #649 misses, the full list of damaged series, and the `repair-adju
 - **Production.** #649 is deployed (data-quality `sha-d6fde2b2`, listening 05:34:59Z). The pass
   holds its lease until 06:03Z at cursor INNV. The first `off-stored-basis` lines are the sibling
   verification session's to check.
+- **Adversarial check of these numbers** (workflow, 8 read-only agents re-deriving or refuting
+  from the evidence files). Confirmed: 27 sessions on 20 series, the factors, the seam ratios and
+  the 1w/1M counts. Corrected:
+  - Split-boundary sessions are 12, not 6. Also old-basis rows that were rebased: DLXY 09-21,
+    FMFC 10-07, GLE 10-01, GMEX 09-18, GUTS 09-25, IMMP 09-18.
+  - FMFC's x40 block starts 2026-07-31. Its rebase removes a stored step: 07-30 close 3.474
+    against 07-31 open 0.2254 becomes 8.684 against 9.016.
+  - GPMT is not a trade-off (see Open items).
+  - Other revisions, besides the factor-1 rows: 14 series carry a provider volume revision on
+    2026-09-15 (0.03-2.12%). Volumes are truncated (`floor(v/f)`), so 1,690 traded sessions store
+    volume 0: BSFC 363, CDT 138, CMND 97, CTNT 380, DCX 559, GMEX 153. That is Alpaca's
+    split-adjusted bar.
+  - "0 conflicts" means nothing in a dry run: the CLI counts conflicts only with `--apply`.
+  - The 14 series outside the seam file hold only `alpaca_sip` 1d rows (row count by provider,
+    2026-10-19), so they have no Yahoo seam.
+- **Apply risk.** The CLI's UPDATE bypasses `unclampedSipDaily`. If the Yahoo reference fails
+  during an apply, a refused print can be written. After the next apply, check CMND 2023-03-22's
+  high in the audit file: 282240 is right, 288000 is the refused print (dry-run stderr: `refused
+  SIP daily high 288000`).
