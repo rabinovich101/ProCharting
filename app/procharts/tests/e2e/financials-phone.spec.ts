@@ -9,7 +9,10 @@ import { signInAsTestUser } from './support/session';
  * the details header's Metrics. Each test pins one defect the 2026-10-19 probe measured, with hit
  * tests and right edges: the Statements label column covering the values, the chart's year labels
  * touching (and its 1px bars), Holdings' name column collapsing to one letter with units past the
- * edge, the sunburst labels past the edge, and Metrics and Back under 44px.
+ * edge, the sunburst labels past the edge, and Metrics and Back under 44px. Then the ones that fix
+ * left open: the statement pills clipped at the edge, Returns and the payout history squeezed
+ * instead of scrolling, the Overview cards' 1px bars and the waterfall's colliding labels, the
+ * exposure list before the sunburst, and the 28px pagers.
  */
 
 const VIEWPORT = { width: 390, height: 844 };
@@ -55,6 +58,26 @@ const readBox = async (locator: Locator) => {
   const box = await locator.boundingBox();
   expect(box).not.toBeNull();
   return box!;
+};
+
+/** At least 44 × 44, and a press 21px out from the centre on every side lands on the control. */
+const expectTouchTarget = async (control: Locator) => {
+  const box = await readBox(control);
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  for (const [dx, dy] of [
+    [-21, 0],
+    [21, 0],
+    [0, -21],
+    [0, 21],
+  ]) {
+    const isHit = await control.evaluate(
+      (element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
+      { x: centre.x + dx, y: centre.y + dy },
+    );
+    expect(isHit).toBe(true);
+  }
 };
 
 test.beforeEach(async ({ page }) => {
@@ -268,26 +291,6 @@ test('Metrics and Back to chart are 44px touch targets', async ({ page }) => {
   const metrics = page.locator('.wb-details').getByRole('button', { name: 'Metrics' });
   await expect(metrics).toBeVisible();
 
-  const expectTouchTarget = async (control: Locator) => {
-    const box = await readBox(control);
-    expect(box.width).toBeGreaterThanOrEqual(44);
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    // A press 21px out from the centre on every side still lands on the control.
-    const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    for (const [dx, dy] of [
-      [-21, 0],
-      [21, 0],
-      [0, -21],
-      [0, 21],
-    ]) {
-      const isHit = await control.evaluate(
-        (element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
-        { x: centre.x + dx, y: centre.y + dy },
-      );
-      expect(isHit).toBe(true);
-    }
-  };
-
   await expectTouchTarget(metrics);
   await metrics.click();
   await page
@@ -308,4 +311,306 @@ test('Metrics and Back to chart are 44px touch targets', async ({ page }) => {
 
   await back.click();
   await expect(financialsView(page)).toHaveCount(0);
+});
+
+test('Statements: the statement pills scroll sideways under the window edges, the segment on its own row', async ({
+  page,
+}) => {
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  await openSection(page, 'Statements');
+  const pills = financialsView(page).getByRole('tablist', { name: 'Statement' });
+  await expect(pills).toBeVisible();
+
+  // TradingView's phone row: padding 4px 20px against a −4px −20px margin, so it spans the window.
+  const row = await readBox(pills);
+  expect(row).toMatchObject({ x: 0, width: VIEWPORT.width });
+  const tabs = pills.getByRole('tab');
+  const first = await readBox(tabs.first());
+  expect(first.x).toBe(20);
+  const scroller = await pills.evaluate((element) => ({
+    overflowX: getComputedStyle(element).overflowX,
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  expect(scroller.overflowX).toBe('auto');
+  expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+
+  // A sideways wheel over the row moves it; a clipped row (overflow hidden) would not.
+  await page.mouse.move(row.x + 100, row.y + row.height / 2);
+  await page.mouse.wheel(120, 0);
+  await expect.poll(() => pills.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+
+  // At its end Cash flow ends 20 inside the window, whole and pressable.
+  await pills.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  const cashFlow = tabs.filter({ hasText: 'Cash flow' });
+  const cashFlowBox = await readBox(cashFlow);
+  expect(cashFlowBox.x + cashFlowBox.width).toBeCloseTo(VIEWPORT.width - 20, 0);
+  const isCashFlowHit = await cashFlow.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return element.contains(
+      document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2),
+    );
+  });
+  expect(isCashFlowHit).toBe(true);
+  await cashFlow.click();
+  await expect(cashFlow).toHaveAttribute('aria-selected', 'true');
+  await expect(financialsView(page).getByRole('table', { name: 'Cash flow' })).toBeVisible();
+
+  // Annual | Quarterly: its own row 16 under the pills, at the left, as on TradingView.
+  const segment = await readBox(financialsView(page).getByRole('group', { name: 'Period' }));
+  expect(segment.x).toBe(20);
+  expect(segment.y).toBeCloseTo(first.y + first.height + 16, 0);
+});
+
+test('Profile: Returns scrolls sideways under a frozen 200px label column', async ({ page }) => {
+  await openFromDrawer(page, 'STOCK:SPY', 'Profile');
+  const table = financialsView(page).getByRole('table', { name: 'Returns' });
+  await table.scrollIntoViewIfNeeded();
+
+  // TradingView's phone Returns: 200 + 6 × 144 = 1,064 under the 390 window.
+  const layout = await table.evaluate((element) => ({
+    columns: [...element.querySelector('[role=row]')!.children].map(
+      (cell) => cell.getBoundingClientRect().width,
+    ),
+    left: element.getBoundingClientRect().left,
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+    // A header or value wider than its cell would run into the next one.
+    overflowing: [...element.querySelectorAll('.num')]
+      .filter((cell) => cell.scrollWidth > cell.clientWidth)
+      .map((cell) => cell.textContent),
+  }));
+  expect(layout).toMatchObject({
+    columns: [200, 144, 144, 144, 144, 144, 144],
+    left: 0,
+    clientWidth: VIEWPORT.width,
+    scrollWidth: 1064,
+    overflowing: [],
+  });
+
+  // Scrolled to its end, the labels stay at the left edge, over the periods, and 5 years shows.
+  await table.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  for (const name of ['Price performance', 'NAV total return']) {
+    const label = table.getByRole('cell', { name, exact: true });
+    expect(await readBox(label)).toMatchObject({ x: 0, width: 200 });
+    const isLabelHit = await label.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(100, box.top + box.height / 2));
+    });
+    expect(isLabelHit).toBe(true);
+  }
+  const fiveYears = await readBox(table.getByRole('columnheader', { name: '5 years' }));
+  expect(fiveYears.x + fiveYears.width).toBe(VIEWPORT.width);
+});
+
+test('Dividend payout history scrolls sideways at a 604px row, every date and head whole', async ({
+  page,
+}) => {
+  const expectPayoutHistory = async () => {
+    const history = financialsView(page).getByRole('table', { name: 'Dividend payout history' });
+    await history.scrollIntoViewIfNeeded();
+    const layout = await history.evaluate((element) => {
+      const rows = [...element.querySelectorAll('[role=row]')];
+      const textEdges = (cell: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const box = range.getBoundingClientRect();
+        return { left: Math.round(box.left * 10) / 10, right: Math.round(box.right * 10) / 10 };
+      };
+      return {
+        left: element.getBoundingClientRect().left,
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
+        headHeight: rows[0].getBoundingClientRect().height,
+        clipped: rows.flatMap((row) =>
+          [...row.children]
+            .filter((cell) => cell.scrollWidth > cell.clientWidth)
+            .map((cell) => cell.textContent),
+        ),
+        firstRow: [...rows[1].children].map(textEdges),
+      };
+    });
+    // TradingView's phone minimum row at a ≤567 window: five 116.8 tracks and the 20px inset.
+    expect(layout).toMatchObject({
+      left: 0,
+      clientWidth: VIEWPORT.width,
+      scrollWidth: 604,
+      headHeight: 50,
+      clipped: [],
+    });
+    // TradingView's text edges at 390: Ex-date at 20, Record date at 132.8, Payment date at
+    // 249.6, Amount ending at 426.3, Frequency at 499.2.
+    const [exDate, recordDate, paymentDate, amount, frequency] = layout.firstRow;
+    expect(exDate.left).toBe(20);
+    expect(recordDate.left).toBeCloseTo(132.8, 0);
+    expect(paymentDate.left).toBeCloseTo(249.6, 0);
+    expect(amount.right).toBeCloseTo(426.3, 0);
+    expect(frequency.left).toBeCloseTo(499.2, 0);
+  };
+
+  // The fund's, under the amount per distribution chart.
+  await openFromDrawer(page, 'STOCK:SPY', 'Profile');
+  await expectPayoutHistory();
+  // The stock Dividends tab's.
+  await openFromDrawer(page, 'STOCK:AAPL', 'Financials');
+  await openSection(page, 'Dividends');
+  await expectPayoutHistory();
+});
+
+test("Overview: the cards' grouped bars take the phone rule; Financial position's bars abut", async ({
+  page,
+}) => {
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  const readBars = async (namePrefix: string) => {
+    const chart = financialsView(page).locator(`svg.fin-chart[aria-label^="${namePrefix}"]`);
+    await chart.scrollIntoViewIfNeeded();
+    return chart.evaluate((svg) =>
+      [...svg.querySelectorAll('path.fin-mark')].map((bar) => {
+        const box = bar.getBoundingClientRect();
+        return { left: box.left, right: box.right, width: box.width };
+      }),
+    );
+  };
+
+  // TradingView at 390: Performance 13.19, Debt level and coverage 11.72; the desktop rule left 1px.
+  for (const [namePrefix, narrowest] of [
+    ['Performance, annual', 13],
+    ['Debt level and coverage, annual', 11.5],
+  ] as const) {
+    const bars = await readBars(namePrefix);
+    expect(bars.length).toBeGreaterThan(0);
+    expect(Math.min(...bars.map((bar) => bar.width))).toBeGreaterThanOrEqual(narrowest);
+  }
+
+  // Short term and Long term: Assets and Liabilities touch, 62.31 each on TradingView.
+  const position = await readBars('Financial position analysis');
+  expect(position).toHaveLength(4);
+  for (const index of [0, 2]) {
+    expect(position[index + 1].left).toBeCloseTo(position[index].right, 1);
+    expect(position[index].width).toBeGreaterThanOrEqual(60);
+  }
+});
+
+test('Profile: the Dividends amount bars take the phone rule', async ({ page }) => {
+  await openFromDrawer(page, 'STOCK:SPY', 'Profile');
+  const chart = financialsView(page).locator(
+    'svg.fin-chart[aria-label^="Dividend amount per distribution"]',
+  );
+  await chart.scrollIntoViewIfNeeded();
+  const bars = await chart.evaluate((svg) =>
+    [...svg.querySelectorAll('path.fin-mark')].map((bar) => bar.getBoundingClientRect().width),
+  );
+  // Seven distributions; TradingView's are 25.44 in a 44 pitch at 390, the desktop rule left 1px.
+  expect(bars).toHaveLength(7);
+  expect(Math.min(...bars)).toBeGreaterThanOrEqual(25);
+});
+
+test('Overview: Revenue to profit conversion folds to five columns at 390, its labels clear', async ({
+  page,
+}) => {
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  const chart = financialsView(page).locator(
+    'svg.fin-chart[aria-label^="Revenue to profit conversion"]',
+  );
+  await chart.scrollIntoViewIfNeeded();
+  // Expenses & adjustments: one decrease from Gross profit (136.91 M) to Net income (−38.23 M).
+  await expect(chart).toHaveAttribute(
+    'aria-label',
+    /^Revenue to profit conversion, 2025\. Revenue [^,]+, COGS [^,]+, Gross profit 136\.91 M USD, Expenses & adjustments −175\.14 M USD, Net income −38\.23 M USD$/,
+  );
+  const labels = await chart.evaluate((svg) => {
+    const plotRight = Math.max(
+      ...[...svg.querySelectorAll('line.fin-grid, line.fin-baseline')].map(
+        (line) => line.getBoundingClientRect().right,
+      ),
+    );
+    return {
+      plotRight,
+      left: svg.getBoundingClientRect().left,
+      columns: [...svg.querySelectorAll('text.is-category')].map((text) => {
+        const lines = text.querySelectorAll('tspan').length
+          ? [...text.querySelectorAll('tspan')]
+          : [text];
+        return lines.map((line) => {
+          const box = line.getBoundingClientRect();
+          return { text: line.textContent, left: box.left, right: box.right };
+        });
+      }),
+    };
+  });
+  // TradingView's breaks at 390 (word-break: break-word), the same in Rubik.
+  expect(labels.columns.map((lines) => lines.map((line) => line.text))).toEqual([
+    ['Revenue'],
+    ['COGS'],
+    ['Gross', 'profit'],
+    ['Expenses', '&', 'adjustme', 'nts'],
+    ['Net', 'income'],
+  ]);
+  // On every line, each label ends before the next one starts, and all stay over the plot.
+  for (let lineIndex = 0; lineIndex < 4; lineIndex += 1) {
+    const row = labels.columns.flatMap((lines) => lines[lineIndex] ?? []);
+    for (let index = 1; index < row.length; index += 1) {
+      expect(row[index].left - row[index - 1].right).toBeGreaterThanOrEqual(2);
+    }
+  }
+  for (const line of labels.columns.flat()) {
+    expect(line.left).toBeGreaterThanOrEqual(labels.left);
+    expect(line.right).toBeLessThanOrEqual(labels.plotRight);
+  }
+
+  // From a 568 window up, TradingView draws all eight.
+  await page.setViewportSize({ width: 600, height: VIEWPORT.height });
+  await expect(chart.locator('text.is-category')).toHaveCount(8);
+  await expect(chart).toHaveAttribute('aria-label', /Op expenses .*Non-Op income\/expenses /);
+});
+
+test("Profile: What's in the fund draws the sunburst before the exposure list", async ({
+  page,
+}) => {
+  await openFromDrawer(page, 'STOCK:SPY', 'Profile');
+  const sunburst = financialsView(page).locator('.fin-sunburst svg');
+  await sunburst.scrollIntoViewIfNeeded();
+  const box = await readBox(sunburst);
+  const stocks = await readBox(
+    financialsView(page).getByRole('list', { name: 'Stocks' }).getByRole('listitem').first(),
+  );
+  // TradingView's phone page: the 200px circle, then the list 32 under it.
+  expect(stocks.y).toBeCloseTo(box.y + 200 + 32, 0);
+  expect(stocks.x).toBe(20);
+});
+
+test('Paged charts: each pager is a 44px touch target in the row under the plot', async ({
+  page,
+}) => {
+  const expectPagers = async () => {
+    const pagers = await financialsView(page)
+      .getByRole('button', { name: /^(Earlier|Later) periods$/ })
+      .all();
+    expect(pagers.length).toBeGreaterThan(0);
+    for (const pager of pagers) {
+      await pager.scrollIntoViewIfNeeded();
+      await expectTouchTarget(pager);
+      // The legend stays clear: it starts 8 under the pager row.
+      const legendTop = await pager.evaluate(
+        (element) =>
+          element.closest('.fin-paged')!.nextElementSibling?.getBoundingClientRect().top ?? null,
+      );
+      const pagerBox = await readBox(pager);
+      if (legendTop !== null)
+        expect(legendTop).toBeGreaterThanOrEqual(pagerBox.y + pagerBox.height);
+    }
+  };
+
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  for (const section of ['Statements', 'Statistics', 'Earnings', 'Segments']) {
+    await openSection(page, section);
+    await expectPagers();
+  }
+  await openFromDrawer(page, 'STOCK:AAPL', 'Financials');
+  await openSection(page, 'Dividends');
+  await expectPagers();
 });
