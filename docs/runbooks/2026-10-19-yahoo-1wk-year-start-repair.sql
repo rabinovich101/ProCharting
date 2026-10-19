@@ -61,9 +61,11 @@
 --
 -- Pass B (`-v deep=1`) moves the 1970 class and the pre-2016 year-start listings straight to the
 -- window holding their damage, unless their job has walked past it. It moves a job only after
--- pass A's window has run for it (`next_check_at` is no longer the epoch; every completed run,
--- failed ones included, reschedules it): many of these series also hold 2016-class rows that only
--- pass A's window heals. The 1w history lane finished at least 7,650 audits in the 24 h to
+-- pass A's window has written: `next_check_at` is no longer the epoch, and the last run was not
+-- deferred or failed. Every run reschedules the job, but a `concurrent-change`, `audit_failed` or
+-- `unavailable` run wrote nothing, and on 2026-10-19 8 of the first 17 pass-A audits were
+-- `concurrent-change` (live futures bars bump the series revision mid-audit). Many of these series
+-- also hold 2016-class rows that only pass A's window heals. The 1w history lane finished at least 7,650 audits in the 24 h to
 -- 2026-10-19 09:27Z (68-502 an hour), and 60 in 09:00-09:30Z. So pass A takes about 2 days to
 -- drain, up to 4-5 at the slow rate. Run pass B after pass A, and rerun it until it moves 0 jobs.
 --   - 1970 class: cursor 1973-01-01, which audits 1 ms..1973-01-01.
@@ -117,6 +119,8 @@ moved as (
      and job.mode = 'history'
      and (job.cursor is null or job.cursor > deep.cursor_at)
      and job.next_check_at <> to_timestamp(0)
+     and job.status <> 'unavailable'
+     and coalesce(job.result->'details'->>'reason', '') not in ('concurrent-change', 'audit_failed')
      and (job.locked_until is null or job.locked_until <= now())
   returning job.venue
 )
@@ -135,8 +139,11 @@ with deep as (
 select 'waiting for pass A' as step, count(*) as rows
   from public.data_quality_jobs as job
   join deep on deep.venue = job.venue and deep.symbol = job.symbol
- where job.interval = '1w' and job.mode = 'history' and job.next_check_at = to_timestamp(0)
-   and (job.cursor is null or job.cursor > deep.cursor_at);
+ where job.interval = '1w' and job.mode = 'history'
+   and (job.cursor is null or job.cursor > deep.cursor_at)
+   and (job.next_check_at = to_timestamp(0)
+     or job.status = 'unavailable'
+     or coalesce(job.result->'details'->>'reason', '') in ('concurrent-change', 'audit_failed'));
 -- deep:end
 \if :{?apply}
 commit;
