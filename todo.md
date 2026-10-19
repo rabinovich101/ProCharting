@@ -177,10 +177,14 @@ needs production access or a live session to confirm.
 - [ ] With user approval, rebase the SIP 1d history of the 20 series the pre-#649 re-verify moved
   onto a newer basis (production write). By the end of that code (last one-session write 04:54Z on
   10-19, #649 deployed 05:35Z) it had written 27 sessions: AGRZ, BGM, BSFC, BTLN, CDT, CM, CMND, CTNT,
-  DCX, DHY, DLXY, ETHA, FBGL, FMFC, GCDT, GLE, GMEX, GPMT, GUTS, IMMP. Dry run 2026-10-19: 15,992
-  planned replacements, 0 unavailable, 0 failed, each series one split factor. Command, residual
-  Yahoo-row steps and evidence: "SIP re-verify basis guard: test gaps and the rebase list
-  (2026-10-19)" below. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
+  DCX, DHY, DLXY, ETHA, FBGL, FMFC, GCDT, GLE, GMEX, GPMT, GUTS, IMMP. Dry run 2026-10-19:
+  - 1d: 15,992 planned replacements, 0 unavailable, 0 failed, one split factor per series;
+  - 1w/1M: only FMFC's 1M needs a rebase (12 rows).
+
+  Recommended: the 1d and 1M rows of 18 or 19 series. Leave out BSFC, which gets worse at both
+  seams. Including GPMT trades its 2026-09 step for a new 9.9x step at 2020-07. Command and
+  evidence: "SIP re-verify basis guard: test gaps and the rebase list (2026-10-19)" below.
+  Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
 - [ ] 10 consistency re-verifies failed with 57014 in the first quarter of the first pass. All were
   sessions from 2026-10-05 to 10-08, mostly of thin rights and warrants: AFJKR, APACR, APXTW, ASPSZ, BTOC,
   CAPNR, CCXIW, CHARR, CORZZ, DAVEW. The audit transaction sets `statement_timeout = '15s'`
@@ -6453,17 +6457,28 @@ do: the tests #649 misses, the full list of damaged series, and the `repair-adju
     refuses.
   - The re-verified rows are already on the new basis and are left unchanged. The output is in
     the session notes folder (`rebase-dryrun-2026-10-19.jsonl`).
-- **Apply** (after approval): the same command with `--apply
-  --audit-file=/tmp/sip-rebase-2026-10-19.jsonl`. Then copy the audit file out of the container.
-- **Residual after the rebase.** The CLI rewrites only `alpaca_sip` rows:
-  - DHY, GPMT and IMMP keep Yahoo dailies from 2011-2020 on the old basis: steps of 10x, 9.9x and
-    20x at 2020-07-24/27, where Yahoo meets SIP;
-  - BSFC's Yahoo rows on either side of its SIP segment (2021-11-03 to 2025-12-18) sit on two
-    other bases;
-  - CM comes out without a step.
+- **1w/1M dry run** (`--intervals=1w,1M`, same symbols): 4,611 SIP period rows checked. They are
+  already on the current basis, which is why the old-basis dailies stuck out. The exceptions are
+  FMFC's 1M (12 rows, 2.5x) and BSFC (all 260 rows unavailable: no SIP period bar).
+- **Seams where Yahoo rows meet SIP rows, today and after a 1d rebase.** The CLI rewrites only
+  `alpaca_sip` rows. Step at the seam, and days off their neighbour by more than 1.6x:
 
-  These need a Yahoo daily refetch, not this CLI. They were already reported as
-  `period_close_mismatch`.
+  | Series | Seam today | Seam after | Days >1.6x today, after |
+  |---|---|---|---|
+  | CM | 2.0x at 2020-07-24/27 | none | 4, 0 |
+  | DHY | 10x at 2020-07-24/27 | the same | 7, 1 |
+  | IMMP | 20x at 2020-07-24/27 | the same | 12, 10 |
+  | GPMT | none (Yahoo 6.72, SIP 6.63) | 9.9x at 2020-07-24/27 | 7, 3 |
+  | BSFC | 1.4x at 2021-11, 74x at 2025-12 | 1131x and about 118,000x | 18, 17 |
+
+  So BSFC stays out. Restoring only its 2025-12-01 row (236.16 back to 0.1476) would be a
+  separate one-row write; the CLI always writes the provider's bar. The 2020 seams need a Yahoo
+  daily refetch, not this CLI.
+- **Apply** (after approval):
+  `--symbols=AGRZ,BGM,BTLN,CDT,CM,CMND,CTNT,DCX,DHY,DLXY,ETHA,FBGL,FMFC,GCDT,GLE,GMEX,GUTS,IMMP`
+  (add `GPMT` if wanted) `--intervals=1d,1M --apply --audit-file=/tmp/sip-rebase-2026-10-19.jsonl`.
+  Then copy the audit file out of the container. `--apply` plans again from a fresh fetch, so the
+  dry run is evidence, not the exact plan; expect small differences on the newest sessions.
 - **Production.** #649 is deployed (data-quality `sha-d6fde2b2`, listening 05:34:59Z). The pass
   holds its lease until 06:03Z at cursor INNV. The first `off-stored-basis` lines are the sibling
   verification session's to check.
