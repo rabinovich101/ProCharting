@@ -2186,6 +2186,7 @@ components-admin:
     padding: "0 11px 0 7px"
     icon: 28px
     typography: "{typography.body-lg} at leading 1.5"
+    phone: "≤767px window: icon-only, 44 × 44 (padding 0 7px, margin −5px −12px −5px 0), header stays 56px"
   financials-back-hover:
     backgroundColor: "{colors-financials.fin-fill}"
   financials-pill:
@@ -2261,7 +2262,7 @@ components-admin:
     current: "Current over the settled close's date, {typography.control-light}; none without a price"
   financials-table-row:
     height: "40px; 56px with a YoY line"
-    labelColumn: "370px frozen, text at 20px"
+    labelColumn: "370px frozen (200px at a ≤767px window), text at 20px"
     valueColumn: "80px on a 96px pitch, right-aligned"
     typography: "{typography.caption} at leading 18px"
     rule: "1px {colors-financials.fin-rule}"
@@ -2315,7 +2316,7 @@ components-admin:
     backgroundColor: "{colors-financials.fin-bg}"
     textColor: "{colors-financials.fin-ink}"
     icon: 18px
-    placement: "8px beside the plot, 58.5px down: centred on the 145px band"
+    placement: "8px beside the plot, 58.5px down: centred on the 145px band; at a ≤767px window a row 8px under the x labels, ‹ at the left edge and › at the right"
     names: "Earlier periods / Later periods"
     disabled: "aria-disabled at either end (keeps focus), {colors-financials.fin-ink-faint} at 45%, no hover; full strength while focused, so the ring reads"
   financials-pager-hover:
@@ -2377,6 +2378,16 @@ components-admin:
     typography: "{typography.body-dense} at leading 20px"
     textColor: "{colors-financials.fin-ink-muted}"
     placement: "16px under the last row of a holdings list cut at 1,000"
+  # Financials at phone width (§ Financials view, Phone). A ≤767px window; TradingView's phone
+  # pages measured 2026-10-19 at 390 (iPhone 13).
+  financials-phone:
+    breakpoint: "window ≤767px (@media (max-width: 767px)), not the analysis area"
+    labelColumn: 200px
+    pagers: "a row 8px under the x labels; the plot takes the content width"
+    groupedBars: "column gap 24px (16 at ≤479), inset slot / 24 with no floor; large charts only"
+    holdings: "frozen 160px Symbol column (logo and ticker; the name visually hidden after a ticker) with {colors-financials.fin-seam}, then 3 × 140px; scrolls sideways"
+    sunburst: "the 320 × 344 box at 200 × 215 (× 0.625); labels {typography.micro-cap} size on a 16px line, centre title {typography.control} size"
+    touchTargets: "Back to chart and the drawer's Metrics 44 × 44"
 ---
 
 # ProCharting Design System
@@ -4102,6 +4113,45 @@ fill: track < hover < thumb.
     width, phone included.
   - ≤450: one fact per row, and a donut card wraps its legend under the donut at full width.
   - Below about 1000px of window: Back to chart becomes icon-only.
+  - A window of 767px or less: the phone rules below.
+
+**Phone** (a window of 767px or less; drawn on the 390px frames of `financials-view.html`,
+`financials-statements.html` and `financials-profile.html`; TradingView's phone pages measured
+2026-10-19 at 390 with an iPhone 13 user agent).
+
+- The rules follow the window, as TradingView's phone pages do, not the analysis area: a 750px area
+  on a desktop window keeps the desktop ones. At phone width the ≤1150, ≤950, ≤750 and ≤450 area
+  rules also apply, so the tab bar is Overview and the `•••` pill.
+- The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
+  a row closes the drawer and the view fills the window under the 56px header.
+- Touch targets: Back to chart is 44 × 44 around its 28px glyph (7px a side), overhanging the 34px
+  header row 5px above and below so the header stays 56px; its right margin (−12) keeps the glyph
+  where the compact button had it. The drawer's Metrics button is 44 × 44, the size of the drawer's
+  close button; its disabled neighbours stay 38.
+- Period tables (Statements, Statistics, Earnings, Dividends, Segments): the frozen label column is
+  200px, so the newest period and TTM show beside it, their values ending at 274 and 370 as on
+  TradingView; a label past 168px ends in an ellipsis.
+- Paged charts: the pagers leave the plot's sides for a row 8px under the x labels, ‹ at the left
+  edge and › at the right, so the plot takes the content width and a page's seven columns keep a
+  pitch of about 40 (TradingView 40.4; AAOI's 39.36). The year labels no longer touch.
+- Grouped bars on the large charts (Statements, Statistics, Earnings, the Dividends tab) take
+  TradingView's phone column gap, 24 (16 at ≤479), and no inset floor (slot / 24 a side): 4.28
+  bars in 4.67 slots at a 39.36 pitch, TradingView's 4.5 in 4.88. The Overview cards keep the
+  desktop rule.
+- Holdings: the table scrolls sideways under a frozen 160px Symbol column with the `fin-seam` shade,
+  then three 140px figure columns (580 in all). Symbol shows the logo and the ticker; the name is
+  visually hidden after a ticker and stays for screen readers, and a row without a ticker shows its
+  name. A hovered row fills the frozen cell too. Each unit ends inside its column.
+- Sunburst: the 320 × 344 box draws at 200 × 215, the drawing scaled × 0.625 as TradingView's phone
+  page scales its own. Text sizes are box units, so they render at TradingView's phone sizes: the
+  labels 10px on a 16px line (25.6 units), the centre title 12px; the arc label and the gaps scale
+  with the box. Centred in the content, the box sits at x 95 and the labels end by x 338.
+- Open at phone width, not part of these rules: the tab pills (sideways-scrolling pills against the
+  `•••` pill is an open decision); the statement pills, which run past the edge ("Cash flow" is
+  clipped); the Returns and Dividend payout history tables, which squeeze rather than scroll; the
+  Overview cards' bars (the desktop slot rule leaves 1px bars) and the waterfall's category labels;
+  the exposure list, which precedes the sunburst where TradingView draws the sunburst first; and
+  the 28px pagers, under the 44px target.
 
 **Charts are hand-built SVG.**
 
@@ -4300,8 +4350,9 @@ public earnings pages):
   TradingView it is static, with no glyph, and the date line is the month-anchored period end, as
   on Statistics (`financials-statements.html`, TSM). TTM has no date line. Segments' cells are the
   fiscal year alone, static with no date line: the quote document carries only the year.
-- Label column: 370px, frozen. Once the table scrolls horizontally, a `fin-seam` shade separates
-  it; the seam is a light rule in light and a dark shade in dark.
+- Label column: 370px, frozen (200px at phone width, Phone above). Once the table scrolls
+  horizontally, a `fin-seam` shade separates it; the seam is a light rule in light and a dark shade
+  in dark.
 - Rows are 40px; a row with a YoY line is 56px. Negative values are signed with U+2212 and never
   coloured. YoY is coloured.
 - A charted row takes the highlight fill and a 4px inset accent in its series colour, and hover

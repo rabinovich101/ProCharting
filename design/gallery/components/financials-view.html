@@ -11,6 +11,7 @@
   /* Specimen layout only — the recipes are .pc-fin-* in preview.css. */
   .fv-frame { border: 1px solid var(--border-subtle); width: 1566px; }
   .fv-frame.is-narrow { width: 950px; }
+  .fv-frame.is-phone { width: 390px; }
   .fv-states { display: flex; flex-wrap: wrap; gap: 16px 24px; }
   .fv-state { display: grid; gap: 6px; justify-items: start; }
   .fv-state > .tone { color: var(--text-muted); font-size: var(--type-label-dense-size); }
@@ -24,6 +25,9 @@
   .fv-dt-btn.is-hover { background: var(--surface-2); }
   .fv-dt-btn.is-open { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
   .fv-dt-btn.is-disabled { opacity: 0.45; }
+  /* At phone width the drawer's details header is 48px wide to the window, with 8px insets. */
+  .fv-dt-head.is-phone { height: 48px; padding: 0 8px 0 16px; width: 390px; }
+  .fv-dt-btn.is-touch { height: 44px; width: 44px; }
   .fv-tip { background: var(--fin-tooltip-bg); border-radius: var(--radius-xs); color: var(--fin-tooltip-ink); font-size: var(--type-body-dense-size); line-height: 18px; margin-top: 6px; padding: 6px 8px; width: max-content; }
   .fv-menu .pc-menu-item svg { flex: none; height: 28px; width: 28px; }
   .fv-error { align-items: center; display: grid; gap: 10px; justify-items: center; margin: 72px auto 0; max-width: 420px; text-align: center; }
@@ -417,6 +421,49 @@
       </div>
     </div>
     <p class="spec-note">The menu is the product's own `menu` recipe (38px rows, eyebrows, unavailable grammar), anchored 6px below the Metrics button. Live rows lead with an ink glyph; unavailable rows dim label and glyph to 45% and never take hover.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>phone — a 390px window (≤767): the header's 44 × 44 Back, and the drawer's 44 × 44 Metrics</h2>
+    <div class="pc-fin-frame fv-frame is-phone">
+      <header class="pc-fin-header">
+        <span class="pc-fin-logo">AO</span>
+        <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+      </header>
+      <nav class="pc-fin-tabbar" aria-label="Financials sections">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button>
+          <button class="pc-fin-pill is-overflow" type="button" aria-label="More sections">•••</button>
+        </div>
+        <span class="pc-fin-spacer"></span>
+        <button class="pc-fin-icon-btn is-disabled" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+      </nav>
+    </div>
+    <div class="fv-pad pc-fin-frame is-phone" style="margin-top: 16px">
+      <div class="fv-states">
+        <div class="fv-state"><span class="tone">back · phone rest</span><button class="pc-fin-back" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
+        <div class="fv-state"><span class="tone">back · phone hover</span><button class="pc-fin-back is-hover" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
+        <div class="fv-state"><span class="tone">back · phone focus</span><button class="pc-fin-back is-focus" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
+      </div>
+    </div>
+    <div class="fv-entry" style="margin-top: 20px">
+      <div class="fv-state"><span class="tone">drawer details header · Metrics 44 × 44 rest</span>
+        <div class="fv-dt-head is-phone"><span class="sym">AAOI</span><span class="pc-fin-spacer"></span>
+          <button class="fv-dt-btn is-touch" type="button" title="Metrics" aria-haspopup="menu"><svg><use href="#i-metrics"/></svg></button>
+          <button class="fv-dt-btn is-disabled" type="button" aria-label="Customize (coming soon)"><svg viewBox="0 0 28 28"><path fill="currentColor" d="M15 6H7.5C6.67 6 6 6.67 6 7.5v13c0 .83.67 1.5 1.5 1.5h13c.83 0 1.5-.67 1.5-1.5V16h1v4.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 5 20.5v-13A2.5 2.5 0 0 1 7.5 5H15v1Z"/><path fill="currentColor" d="M22.41 5.7a2 2 0 0 0-2.82 0L11 14.3V18h3.7l8.6-8.59a2 2 0 0 0 0-2.82l-.89-.88Zm-2.12.71a1 1 0 0 1 1.42 0l.88.88a1 1 0 0 1 0 1.42l-.59.58L19.7 7l.6-.59Zm1 3.59-7 7H12v-2.3l7-7 2.3 2.3Z"/></svg></button>
+          <button class="fv-dt-btn is-disabled" type="button" aria-label="More options (coming soon)"><svg viewBox="0 0 28 28"><path fill="currentColor" d="M7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM19 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0z"/></svg></button>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">Metrics 44 × 44 · menu open</span>
+        <div class="fv-dt-head is-phone"><span class="sym">AAOI</span><span class="pc-fin-spacer"></span><button class="fv-dt-btn is-touch is-open" type="button" title="Metrics" aria-expanded="true"><svg><use href="#i-metrics"/></svg></button></div>
+      </div>
+    </div>
+    <p class="spec-note">Phone (a window of 767px or less). Back to chart is icon-only below a 1000px window; at phone width it is a 44 × 44 touch target around the same 28px glyph (7px a side), overhanging the 34px row 5px above and below so the header stays 56px, and its right margin (−12) keeps the glyph where the 36 × 34 compact button had it. Its hover fill and focus ring take the whole 44 × 44. In the widget drawer (☰ Menu → Watchlist), the details header is 48px and its Metrics button 44 × 44, the size of the drawer's close button; the two disabled neighbours stay 38. The tab bar at this width is the ≤750 one (Overview and •••); whether the pills scroll sideways instead is an open decision.</p>
   </section>
 
   <script src="../preview.js"></script>

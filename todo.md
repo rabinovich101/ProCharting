@@ -408,14 +408,22 @@ needs production access or a live session to confirm.
 - [ ] Run the alert lifecycle (create, trigger, edit, delete) in production with the test account
   and clean up; only the mocked chart-alerts.spec.ts covers it. Source: Authenticated main-page
   exploratory QA (2026-08-28), old log L5097. (unconfirmed: production check)
-- [ ] Financials at 390px (phone web):
-  - Statements' sticky `th.lead` is 370 of 390px and covers the period columns.
-  - The Statements chart's year labels collide.
-  - Holdings' name column collapses to one letter.
-  - USD units and three sunburst labels end past the right edge.
-  - Metrics and Back are under 44px.
-  - No committed test opens Metrics at phone width.
-  Source: Financials Phase 7: mobile and MCP, research and plan (2026-10-19), Findings and Wave 0.
+- [x] Financials at 390px (phone web): the Statements label column, the chart's year labels,
+  Holdings' name column and units, the sunburst labels, and Metrics and Back under 44px. No
+  committed test opened Metrics at phone width. Source: Financials Phase 7: mobile and MCP,
+  research and plan (2026-10-19), Findings and Wave 0. Closed by: Financials at phone width: the
+  390px defects (2026-10-19), `financials-phone.spec.ts`.
+- [ ] Financials at 390px, still open after the fix above:
+  - the statement pills (Income statement, Balance sheet, Cash flow) run past the edge, and
+    "Cash flow" is clipped;
+  - the fund Profile's Returns and Dividend payout history tables squeeze their columns instead
+    of scrolling sideways (TradingView's phone Returns: a 200px label column and 144px periods);
+  - the Overview cards' bars are 1px (Performance, Debt level: the desktop slot rule), and
+    Revenue to profit conversion's category labels collide;
+  - What's in the fund lists the exposure before the sunburst; TradingView's phone page draws the
+    sunburst first;
+  - the chart pagers are 28px, under the 44px target.
+  Source: Financials at phone width: the 390px defects (2026-10-19), Review.
 
 ### Market data: lake and data-quality reliability
 
@@ -7573,3 +7581,97 @@ dispatcher on VM 104) could run unmerged code on production. #662 closed the sam
   - A runner-side job-started hook on VM 102 (`ACTIONS_RUNNER_HOOK_JOB_STARTED` on the
     `procharts-vm` runner) that refuses non-main refs would also cover those branches. It needs
     sudo on VM 102, so it is the user's step.
+
+# Financials at phone width: the 390px defects (2026-10-19)
+
+Fix the shipped web Financials view at a window of 767px or less, as decision 7 of "Financials
+Phase 7: mobile and MCP, research and plan (2026-10-19)" (draft PR #658) recommends: a separate
+PR, independent of the plan's other decisions. Measured at 390 × 844 with `isMobile` and
+`hasTouch`, reached through ☰ Menu → Watchlist → Metrics. Branch `claude/fervent-mclean-bf022d`.
+
+- [x] Reproduce the five defects with a throwaway probe (mocked answers, the fixture clock)
+- [x] Measure TradingView's phone pages (iPhone 13, logged out): Statements, Profile, Holdings,
+  and the grouped bars at 390, 600, 900 and 1300
+- [x] Draw the phone frames in the gallery (`financials-view.html`, `financials-statements.html`,
+  `financials-profile.html`, `preview.css`)
+- [x] Promote to design/DESIGN.md § Financials view, Phone, and the frontmatter
+- [x] `financials-phone.spec.ts`, failing on the old code
+- [x] App CSS and components; unit tests for the two pure changes
+- [x] `test:financials-view`, every `financials*.spec.ts`, typecheck, token parity
+- [x] App against the gallery at 390 in both themes (Playwright probe), Selenium against Playwright
+- [x] Feature map, architecture docs, ARCHITECTURE.md row, the Open item
+- [ ] PR (the merge is the user's)
+
+## Review
+
+- **TradingView's phone pages** (2026-10-19, iPhone 13 user agent, logged out):
+  - Statements: the frozen label column is 200px; the 2025 value ends at 274 and TTM at 370
+    (our 96 and 116 columns give the same); the chart draws seven 40.4px slots (the locked
+    2006–2020 group takes two) with no pagers in view; grouped bars are 4.5 wide in 4.88 slots,
+    a 16px column gap.
+  - The grouped-bar gap follows the same window steps as the stacked bars (`--details-chart-
+    columns-gap`): 16 at 390, 24 at 600, 32 at 900, 48 at 1300. The bar inset is 2 above 767,
+    about 1 at 600 and 0.2 at 390.
+  - Holdings: a sticky 160px Symbol column (logo and ticker; the name is `display: none`), three
+    140px figure columns, 580 in all, scrolling sideways.
+  - Profile: the sunburst is its desktop drawing scaled to 200 × 200 (a 100-unit viewBox), with
+    HTML labels at 10/16 and the centre title at 12/16 (desktop 14/18 and 16/24). Returns: a 200px
+    label column and 144px periods, scrolling sideways.
+- **Changes** (design/DESIGN.md § Financials view, Phone; every rule by window, `@media
+  (max-width: 767px)`, and `hooks/use-phone-window.ts` where a chart needs the step in JS):
+  - Back to chart 44 × 44 (padding 0 7px, margin −5px −12px −5px 0), so the header stays 56px
+    and the glyph stays where the compact button had it.
+  - Metrics in the drawer 44 × 44. The watchlist/details split handle reaches 4px into the
+    details header, so the button stacks over it (`z-index: 3`) and keeps its top 2px; without
+    that a press 21px above its centre hit the handle.
+  - The label column of every period table is `--fin-label-column-width` (370px, 200px at phone
+    width), read by `TableColGroup` and `buildTableStyle`.
+  - The pagers move to a row under the plot (CSS only, DOM order kept), so the plot takes the
+    350px content width: seven columns at 39.36 instead of 29.2, and the year labels stop touching.
+  - Grouped bars on the large charts take TradingView's phone gap and no inset floor
+    (`layoutBarSlots` option `insetFloor`, `usePhoneColumnGap`): 4.28px bars where the desktop
+    rule left 1px. The Overview cards keep the desktop rule.
+  - Holdings: the TradingView grammar above; the name after a ticker is visually hidden (still
+    in the accessibility tree), and a row without a ticker shows its name.
+  - Sunburst: the 320 × 344 box draws at 200 × 215; label and centre sizes are set in box units
+    (16 and 19.2, rendering 10 and 12px), and `layoutFundSunburstLabels` takes the leading (25.6
+    units at phone width, a 16px line).
+- **Proof.**
+  - `financials-phone.spec.ts`, 6 tests through the drawer: the path, then one test per defect,
+    each with hit tests and right edges. On the old app code (the app diff reverted, the spec
+    kept) the path test passes and the five defect tests fail: label column 370 (want 200);
+    year labels −0.63px apart; Symbol cell 117.5 (want 160); sunburst 320 × 344 at x 35; Metrics
+    38. With the fix all 6 pass.
+  - Every `financials*.spec.ts` under the real config (`next dev` on 3100, one run): 110 passed
+    in 4.2 min (phone 6, view 19, Statistics 15, Overview 25, Earnings 15, Dividends 7, Segments
+    12, Profile 11). The desktop specs keep the 370 column and the side pagers.
+  - `test:financials-view` 464/464 (two new unit tests: phone bar slots, phone label leading);
+    `tsc --noEmit` clean; `test:design-token-parity` clean.
+  - App against gallery (a throwaway probe, rects relative to the header, the holdings table and
+    the sunburst box): every probed rect within 1px, dark and light, computed colours equal. The
+    only differences are the header logo (the app draws the symbol's logo), the 2025 cell's box
+    (the specimen trims it to the 74px beside the column; the text ends at 274 in both) and the
+    table thumb (the app's sticks to the scroller bottom).
+  - Selenium (headless Chrome) against Playwright, both themes:
+    - the gallery's three phone sections render the same apart from antialiasing on the inverted
+      pills and the Back glyph (500–1,100 pixels over a 16 delta in 1300 × 957);
+    - the app's Statements, Holdings and sunburst views, serialized (CSS and fonts inlined) and
+      rendered in a 390 × 844 iframe (headless Chrome will not size a window under 500), differ
+      from the live Playwright screenshots by 256–855 pixels over a 16 delta in 390 × 844, all
+      text antialiasing; side by side they match the gallery frames.
+  - The other paged charts at 390 on the fixed code (AAOI Statistics, Earnings and Segments,
+    AAPL Dividends and Earnings, Annual and Quarterly): every x label 3.4px or more from the next,
+    bars 4.28px or wider (Earnings 11.2, Dividends 19.1, Segments 24.4), the FORECAST hatch and
+    chip in place, nothing past the right edge.
+  - The raised Metrics trigger (`z-index: 3`) covers no drawer menu: at 390 × 844 and 375 × 667
+    the Watchlist ⌄ menu (z-index 101) ends at x 218 and the Metrics menu opens at the drawer's
+    top, neither over the button.
+- **Additions beyond the five defects**, deliberate: the grouped-bar phone gap (the Statements
+  chart's 1px bars are the same chart's defect; it also reaches Statistics, Earnings and the
+  Dividends tab), and the gallery `.pc-fin-subtabs` wrap, which the app already had.
+- **Not changed** (Open items, "Financials at 390px, still open"): the tab pills (decision 6),
+  the statement pills running past the edge, the Returns and payout history tables, the Overview
+  cards' 1px bars and the waterfall's category labels, the exposure list's order, and the 28px
+  pagers. QA-03 (the "More chart actions" path) is untouched.
+- **The Open item.** "Financials at 390px (phone web)" exists only in PR #658's todo.md. This PR
+  adds it ticked in the same place, so whichever lands second keeps the ticked line.

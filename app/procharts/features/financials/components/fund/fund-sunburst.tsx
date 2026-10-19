@@ -7,8 +7,11 @@ import {
   SeriesTooltipRow,
 } from '@/features/financials/components/charts/chart-tooltip';
 import { useDismissibleHover } from '@/features/financials/components/charts/use-chart-hover';
+import { usePhoneWindow } from '@/features/financials/hooks/use-phone-window';
 import {
   FUND_SUNBURST,
+  FUND_SUNBURST_LABEL_LEADING,
+  FUND_SUNBURST_PHONE_LABEL_LEADING,
   layoutFundSunburstLabels,
   type FundExposureModel,
   type FundSunburstArc,
@@ -66,7 +69,11 @@ export function FundSunburst({ model }: FundSunburstProps) {
     model.groups.flatMap((group) => group.members.map((member) => [member.id, { group, member }])),
   );
   const hovered = hover === null ? null : (members.get(hover.id) ?? null);
-  const labels = layoutFundSunburstLabels(model);
+  // At phone width globals.css draws the box at 200 (× 0.625); the labels keep a 16px line.
+  const leading = usePhoneWindow()
+    ? FUND_SUNBURST_PHONE_LABEL_LEADING
+    : FUND_SUNBURST_LABEL_LEADING;
+  const labels = layoutFundSunburstLabels(model, leading);
   const ariaLabel = `Exposure type: ${model.groups
     .map((group) => `${group.label.toLowerCase()} ${group.text}`)
     .join(', ')}`;
@@ -144,7 +151,7 @@ export function FundSunburst({ model }: FundSunburstProps) {
               key={`${label.id}:${index}`}
               className="is-label"
               x={label.x}
-              y={label.y + index * 18}
+              y={label.y + index * leading}
               textAnchor={label.anchor === 'start' ? undefined : label.anchor}
             >
               {line}
