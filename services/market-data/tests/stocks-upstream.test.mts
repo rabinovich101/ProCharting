@@ -2583,6 +2583,146 @@ test('only a 1wk request moves period1, to the UTC Monday at or before the start
   }
 });
 
+/**
+ * Verbatim Yahoo responses for ABBV captured 2026-10-19. Yahoo grids a 1wk response from the later
+ * of `period1` and the first trade (Wed 2013-01-02, in 2013's year-start partial week), so every
+ * `period1` up to it gets Tuesday rows keyed at Jan 1, a Monday one included: the 2013-01-01 row is
+ * Wed 01-02..Mon 01-07. From 2013-01-07 on it gets Monday rows. The 1d payload holds the listing
+ * days 01-02..01-07.
+ */
+const ABBV_LISTING = JSON.parse(
+  readFileSync(new URL('./fixtures/yahoo-1wk-abbv-listing-2026-10-19.json', import.meta.url), 'utf8'),
+) as { capturedAt: string; payloads: Record<string, { body: unknown }> };
+const ABBV_FIRST_TRADE = utc('2013-01-02T14:30:00Z');
+
+const fetchAbbvWeeks = async (
+  startTime: number,
+  endTime: number,
+  now = utc(ABBV_LISTING.capturedAt),
+): Promise<{
+  requests: string[];
+  candles: { time: string; open: number; high: number; low: number; close: number; volume: number }[];
+}> => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  delete process.env.ALPACA_API_KEY;
+  delete process.env.ALPACA_SECRET_KEY;
+  const requests: string[] = [];
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    const interval = url.searchParams.get('interval');
+    const period1 = Number(url.searchParams.get('period1')) * 1_000;
+    requests.push(`${interval} ${new Date(period1).toISOString()}`);
+    const payload =
+      interval === '1d'
+        ? 'abbvListingDays'
+        : interval === '1wk'
+          ? Math.max(period1, ABBV_FIRST_TRADE) < utc('2013-01-07T00:00:00Z')
+            ? 'abbvTuesdayAnchored'
+            : 'abbvMonday'
+          : assert.fail(`unexpected ${url}`);
+    return new Response(JSON.stringify(ABBV_LISTING.payloads[payload].body), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const result = await fetchStockCandlesForPersistence('ABBV', '1w', startTime, endTime, 100, 1_000);
+    return {
+      requests,
+      candles: result.candles.map(({ time, open, high, low, close, volume }) => ({
+        time: new Date(time).toISOString(),
+        open,
+        high,
+        low,
+        close,
+        volume,
+      })),
+    };
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+};
+
+/** ABBV's listing week, Wed 2013-01-02..Fri 01-04 from its daily bars, keyed like DHY's 1998-07-27. */
+const ABBV_LISTING_WEEK = {
+  time: '2012-12-31T05:00:00.000Z',
+  open: 34.91999816894531,
+  high: 35.400001525878906,
+  low: 34.099998474121094,
+  close: 34.38999938964844,
+  volume: 51_879_300,
+};
+
+test('a listing that starts in the year-start partial week gets Monday weeks and its own listing week', async () => {
+  const result = await fetchAbbvWeeks(utc('2012-12-31T05:00:00Z'), utc('2013-01-28T05:00:00Z'));
+  assert.deepEqual(result.requests, [
+    '1wk 2012-12-31T00:00:00.000Z',
+    '1wk 2013-01-07T00:00:00.000Z',
+    '1d 2012-12-31T05:00:00.000Z',
+  ]);
+  assert.deepEqual(result.candles, [
+    ABBV_LISTING_WEEK,
+    {
+      time: '2013-01-07T05:00:00.000Z',
+      open: 34.150001525878906,
+      high: 35.45000076293945,
+      low: 33.33000183105469,
+      close: 33.849998474121094,
+      volume: 81_410_400,
+    },
+    {
+      time: '2013-01-14T05:00:00.000Z',
+      open: 34.0099983215332,
+      high: 37.31999969482422,
+      low: 33.709999084472656,
+      close: 37.31999969482422,
+      volume: 73_404_800,
+    },
+    {
+      time: '2013-01-21T05:00:00.000Z',
+      open: 36.97999954223633,
+      high: 38.52000045776367,
+      low: 35.93000030517578,
+      close: 37.599998474121094,
+      volume: 47_053_000,
+    },
+    {
+      time: '2013-01-28T05:00:00.000Z',
+      open: 37.650001525878906,
+      high: 37.869998931884766,
+      low: 36.25,
+      close: 37.18000030517578,
+      volume: 47_068_600,
+    },
+  ]);
+});
+
+test('a weekly fetch from the first Monday after a year-start listing is one request', async () => {
+  const result = await fetchAbbvWeeks(utc('2013-01-07T05:00:00Z'), utc('2013-01-14T05:00:00Z'));
+  assert.deepEqual(result.requests, ['1wk 2013-01-07T00:00:00.000Z']);
+  assert.deepEqual(
+    result.candles.map(({ time, close }) => ({ time, close })),
+    [
+      { time: '2013-01-07T05:00:00.000Z', close: 33.849998474121094 },
+      { time: '2013-01-14T05:00:00.000Z', close: 37.31999969482422 },
+    ],
+  );
+});
+
+test('a forming year-start listing week comes from its daily bars alone', async () => {
+  const now = utc('2013-01-04T21:00:00Z');
+  assert.deepEqual(await fetchAbbvWeeks(1, now, now), {
+    requests: ['1wk 1970-01-05T00:00:00.000Z', '1d 2012-12-31T05:00:00.000Z'],
+    candles: [ABBV_LISTING_WEEK],
+  });
+});
+
 test('forex, commodity and bond symbols pass the Yahoo pattern', () => {
   for (const symbol of ['EURUSD=X', 'GC=F', 'ZN=F', 'CL=F', '6E=F', 'DX-Y.NYB', '^TNX']) {
     assert.equal(

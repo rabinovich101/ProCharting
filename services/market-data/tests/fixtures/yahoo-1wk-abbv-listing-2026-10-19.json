@@ -1,0 +1,413 @@
+{
+  "capturedAt": "2026-10-19T08:08:47.951Z",
+  "payloads": {
+    "abbvTuesdayAnchored": {
+      "url": "https://query2.finance.yahoo.com/v8/finance/chart/ABBV?period1=1356930000&period2=1359954000&interval=1wk&events=div%2Csplits&includePrePost=false",
+      "body": {
+        "chart": {
+          "result": [
+            {
+              "meta": {
+                "currency": "USD",
+                "symbol": "ABBV",
+                "exchangeName": "NYQ",
+                "fullExchangeName": "NYSE",
+                "instrumentType": "EQUITY",
+                "firstTradeDate": 1357137000,
+                "regularMarketTime": 1792180803,
+                "hasPrePostMarketData": true,
+                "gmtoffset": -14400,
+                "timezone": "EDT",
+                "exchangeTimezoneName": "America/New_York",
+                "regularMarketPrice": 285.42,
+                "regularMarketChangePercent": 0.713,
+                "fulldayPrice": 285.42,
+                "fulldayChange": 1.29,
+                "fulldayChangePercent": 0.455,
+                "fiftyTwoWeekHigh": 291.4,
+                "fiftyTwoWeekLow": 190.75,
+                "regularMarketDayHigh": 286.64,
+                "regularMarketDayLow": 283,
+                "regularMarketVolume": 5638833,
+                "longName": "AbbVie Inc.",
+                "shortName": "AbbVie Inc.",
+                "chartPreviousClose": 34.92,
+                "priceHint": 2,
+                "currentTradingPeriod": {
+                  "pre": {
+                    "timezone": "EDT",
+                    "start": 1792396800,
+                    "end": 1792416600,
+                    "gmtoffset": -14400
+                  },
+                  "regular": {
+                    "timezone": "EDT",
+                    "start": 1792416600,
+                    "end": 1792440000,
+                    "gmtoffset": -14400
+                  },
+                  "post": {
+                    "timezone": "EDT",
+                    "start": 1792440000,
+                    "end": 1792454400,
+                    "gmtoffset": -14400
+                  }
+                },
+                "dataGranularity": "1wk",
+                "range": "",
+                "validRanges": [
+                  "1d",
+                  "5d",
+                  "1mo",
+                  "3mo",
+                  "6mo",
+                  "1y",
+                  "2y",
+                  "5y",
+                  "10y",
+                  "ytd",
+                  "max"
+                ]
+              },
+              "timestamp": [
+                1357016400,
+                1357621200,
+                1358226000,
+                1358830800,
+                1359435600
+              ],
+              "events": {
+                "dividends": {
+                  "1357621200": {
+                    "amount": 0.4,
+                    "date": 1357914600
+                  }
+                }
+              },
+              "indicators": {
+                "quote": [
+                  {
+                    "open": [
+                      34.91999816894531,
+                      34.290000915527344,
+                      33.709999084472656,
+                      36.97999954223633,
+                      36.709999084472656
+                    ],
+                    "close": [
+                      34.459999084472656,
+                      34.09000015258789,
+                      37.31999969482422,
+                      36.88999938964844,
+                      37.279998779296875
+                    ],
+                    "high": [
+                      35.45000076293945,
+                      34.63999938964844,
+                      37.31999969482422,
+                      38.52000045776367,
+                      37.529998779296875
+                    ],
+                    "volume": [
+                      69776400,
+                      75098200,
+                      61819900,
+                      54193100,
+                      46276500
+                    ],
+                    "low": [
+                      34.099998474121094,
+                      33.33000183105469,
+                      33.709999084472656,
+                      35.93000030517578,
+                      36.25
+                    ]
+                  }
+                ],
+                "adjclose": [
+                  {
+                    "adjclose": [
+                      19.909832000732422,
+                      19.930538177490234,
+                      21.818939208984375,
+                      21.567541122436523,
+                      21.795551300048828
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "error": null
+        }
+      }
+    },
+    "abbvMonday": {
+      "url": "https://query2.finance.yahoo.com/v8/finance/chart/ABBV?period1=1357534800&period2=1359954000&interval=1wk&events=div%2Csplits&includePrePost=false",
+      "body": {
+        "chart": {
+          "result": [
+            {
+              "meta": {
+                "currency": "USD",
+                "symbol": "ABBV",
+                "exchangeName": "NYQ",
+                "fullExchangeName": "NYSE",
+                "instrumentType": "EQUITY",
+                "firstTradeDate": 1357137000,
+                "regularMarketTime": 1792180803,
+                "hasPrePostMarketData": true,
+                "gmtoffset": -14400,
+                "timezone": "EDT",
+                "exchangeTimezoneName": "America/New_York",
+                "regularMarketPrice": 285.42,
+                "regularMarketChangePercent": 0.713,
+                "fulldayPrice": 285.42,
+                "fulldayChange": 1.29,
+                "fulldayChangePercent": 0.455,
+                "fiftyTwoWeekHigh": 291.4,
+                "fiftyTwoWeekLow": 190.75,
+                "regularMarketDayHigh": 286.64,
+                "regularMarketDayLow": 283,
+                "regularMarketVolume": 5638833,
+                "longName": "AbbVie Inc.",
+                "shortName": "AbbVie Inc.",
+                "chartPreviousClose": 34.39,
+                "priceHint": 2,
+                "currentTradingPeriod": {
+                  "pre": {
+                    "timezone": "EDT",
+                    "start": 1792396800,
+                    "end": 1792416600,
+                    "gmtoffset": -14400
+                  },
+                  "regular": {
+                    "timezone": "EDT",
+                    "start": 1792416600,
+                    "end": 1792440000,
+                    "gmtoffset": -14400
+                  },
+                  "post": {
+                    "timezone": "EDT",
+                    "start": 1792440000,
+                    "end": 1792454400,
+                    "gmtoffset": -14400
+                  }
+                },
+                "dataGranularity": "1wk",
+                "range": "",
+                "validRanges": [
+                  "1d",
+                  "5d",
+                  "1mo",
+                  "3mo",
+                  "6mo",
+                  "1y",
+                  "2y",
+                  "5y",
+                  "10y",
+                  "ytd",
+                  "max"
+                ]
+              },
+              "timestamp": [
+                1357534800,
+                1358139600,
+                1358744400,
+                1359349200,
+                1359954000
+              ],
+              "events": {
+                "dividends": {
+                  "1357534800": {
+                    "amount": 0.4,
+                    "date": 1357914600
+                  }
+                }
+              },
+              "indicators": {
+                "quote": [
+                  {
+                    "close": [
+                      33.849998474121094,
+                      37.31999969482422,
+                      37.599998474121094,
+                      37.18000030517578,
+                      37.279998779296875
+                    ],
+                    "low": [
+                      33.33000183105469,
+                      33.709999084472656,
+                      35.93000030517578,
+                      36.25,
+                      36.54999923706055
+                    ],
+                    "volume": [
+                      81410400,
+                      73404800,
+                      47053000,
+                      47068600,
+                      6348000
+                    ],
+                    "open": [
+                      34.150001525878906,
+                      34.0099983215332,
+                      36.97999954223633,
+                      37.650001525878906,
+                      36.63999938964844
+                    ],
+                    "high": [
+                      35.45000076293945,
+                      37.31999969482422,
+                      38.52000045776367,
+                      37.869998931884766,
+                      37.29999923706055
+                    ]
+                  }
+                ],
+                "adjclose": [
+                  {
+                    "adjclose": [
+                      19.79022216796875,
+                      21.818939208984375,
+                      21.98263931274414,
+                      21.737083435058594,
+                      21.795560836791992
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "error": null
+        }
+      }
+    },
+    "abbvListingDays": {
+      "url": "https://query2.finance.yahoo.com/v8/finance/chart/ABBV?period1=1356930000&period2=1357621200&interval=1d&events=div%2Csplits&includePrePost=false",
+      "body": {
+        "chart": {
+          "result": [
+            {
+              "meta": {
+                "currency": "USD",
+                "symbol": "ABBV",
+                "exchangeName": "NYQ",
+                "fullExchangeName": "NYSE",
+                "instrumentType": "EQUITY",
+                "firstTradeDate": 1357137000,
+                "regularMarketTime": 1792180803,
+                "hasPrePostMarketData": true,
+                "gmtoffset": -14400,
+                "timezone": "EDT",
+                "exchangeTimezoneName": "America/New_York",
+                "regularMarketPrice": 285.42,
+                "regularMarketChangePercent": 0.713,
+                "fulldayPrice": 285.42,
+                "fulldayChange": 1.29,
+                "fulldayChangePercent": 0.455,
+                "fiftyTwoWeekHigh": 291.4,
+                "fiftyTwoWeekLow": 190.75,
+                "regularMarketDayHigh": 286.64,
+                "regularMarketDayLow": 283,
+                "regularMarketVolume": 5638833,
+                "longName": "AbbVie Inc.",
+                "shortName": "AbbVie Inc.",
+                "chartPreviousClose": 34.92,
+                "priceHint": 2,
+                "currentTradingPeriod": {
+                  "pre": {
+                    "timezone": "EDT",
+                    "start": 1792396800,
+                    "end": 1792416600,
+                    "gmtoffset": -14400
+                  },
+                  "regular": {
+                    "timezone": "EDT",
+                    "start": 1792416600,
+                    "end": 1792440000,
+                    "gmtoffset": -14400
+                  },
+                  "post": {
+                    "timezone": "EDT",
+                    "start": 1792440000,
+                    "end": 1792454400,
+                    "gmtoffset": -14400
+                  }
+                },
+                "dataGranularity": "1d",
+                "range": "",
+                "validRanges": [
+                  "1d",
+                  "5d",
+                  "1mo",
+                  "3mo",
+                  "6mo",
+                  "1y",
+                  "2y",
+                  "5y",
+                  "10y",
+                  "ytd",
+                  "max"
+                ]
+              },
+              "timestamp": [
+                1357137000,
+                1357223400,
+                1357309800,
+                1357569000
+              ],
+              "indicators": {
+                "quote": [
+                  {
+                    "volume": [
+                      13767900,
+                      16739300,
+                      21372100,
+                      17897100
+                    ],
+                    "high": [
+                      35.400001525878906,
+                      35,
+                      34.88999938964844,
+                      35.45000076293945
+                    ],
+                    "low": [
+                      34.099998474121094,
+                      34.15999984741211,
+                      34.25,
+                      34.150001525878906
+                    ],
+                    "close": [
+                      35.119998931884766,
+                      34.83000183105469,
+                      34.38999938964844,
+                      34.459999084472656
+                    ],
+                    "open": [
+                      34.91999816894531,
+                      35,
+                      34.619998931884766,
+                      34.150001525878906
+                    ]
+                  }
+                ],
+                "adjclose": [
+                  {
+                    "adjclose": [
+                      20.29116439819336,
+                      20.123611450195312,
+                      19.869382858276367,
+                      19.909839630126953
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "error": null
+        }
+      }
+    }
+  }
+}

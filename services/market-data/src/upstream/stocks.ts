@@ -232,7 +232,8 @@ const FIRST_EPOCH_MONDAY_MS = Date.UTC(1970, 0, 5);
  * at the UTC Monday at or before `start`. The extra week Yahoo then returns is keyed before
  * `start` and is filtered out. 1970-01-05 is the floor because EURUSD=X and GC=F reject a
  * negative `period1`; the week before it is keyed before 1970 and is never stored. Monthly rows
- * are always keyed on the 1st, so 1mo keeps `start`.
+ * are always keyed on the 1st, so 1mo keeps `start`. A listing whose first trade falls in such a
+ * week gets the Jan 1 grid from any earlier `period1` (`readYearStartListingWeek`).
  */
 const yahooPeriod1 = (interval: Interval, start: number): number =>
   interval === '1w'
@@ -2107,6 +2108,38 @@ const recoverFormingPeriodCandles = async (
   }
 };
 
+/**
+ * The listing week of a stock whose first trade falls in a year-start partial week, when a 1wk
+ * request from `period1` (epoch ms) gets Yahoo's Jan 1 grid for it.
+ *
+ * Yahoo grids a 1wk response from the later of `period1` and the first trade, and cuts that week
+ * at Jan 1 (see `yahooPeriod1`). A first trade between Jan 1 and the day before the year's first
+ * Monday anchors the whole response at Jan 1's weekday for every `period1` up to it, a Monday one
+ * included (measured 2026-10-19): ABBV (first trade Wed 2013-01-02) got Tuesday rows through
+ * 2026, ^DJI (1992-01-02) Wednesday rows, and so did GAU, MNTS, JANU and the other series the lake
+ * first stored at a Jan 1 key. The Monday grid starts at that first Monday, and no 1wk request
+ * returns the listing's days before it alone: ABBV's 2013-01-01 row is Wed 01-02..Mon 01-07,
+ * whatever `period2` is.
+ */
+const readYearStartListingWeek = (
+  payload: unknown,
+  period1: number,
+): { week: number; mondayGridStart: number } | null => {
+  const firstTradeDate = toFiniteNumber(
+    (payload as { chart?: { result?: { meta?: { firstTradeDate?: unknown } }[] } })?.chart
+      ?.result?.[0]?.meta?.firstTradeDate,
+  );
+  if (firstTradeDate === undefined || period1 > firstTradeDate * 1000) return null;
+  const firstTrade = new Date(firstTradeDate * 1000);
+  const year = firstTrade.getUTCFullYear();
+  const firstMonday = 1 + ((8 - new Date(Date.UTC(year, 0, 1)).getUTCDay()) % 7);
+  if (firstTrade.getUTCMonth() !== 0 || firstTrade.getUTCDate() >= firstMonday) return null;
+  return {
+    week: newYorkPeriodKey(newYorkPeriodOf(firstTradeDate * 1000, '1w')),
+    mondayGridStart: Date.UTC(year, 0, firstMonday),
+  };
+};
+
 const fetchYahooCandles = async (
   symbol: string,
   interval: Interval,
@@ -2143,9 +2176,10 @@ const fetchYahooCandles = async (
       degraded: false,
     };
   }
-  const requestChart = (yahooSymbol: string): Promise<unknown> => {
+  const period1 = yahooPeriod1(interval, start);
+  const requestChart = (yahooSymbol: string, chartPeriod1 = period1): Promise<unknown> => {
     const url = new URL(`${YAHOO_CHART_BASE}/${encodeURIComponent(yahooSymbol)}`);
-    url.searchParams.set('period1', String(yahooPeriod1(interval, start)));
+    url.searchParams.set('period1', String(chartPeriod1));
     url.searchParams.set('period2', String(Math.ceil(sourceEnd / 1000)));
     url.searchParams.set('interval', yahooInterval);
     url.searchParams.set('events', 'div,splits');
@@ -2164,23 +2198,61 @@ const fetchYahooCandles = async (
       payload = alternativePayload;
     }
   }
+  // Every row of a year-start listing's response is on the Jan 1 grid. The weeks from the year's
+  // first Monday come from a second request that starts there, and the listing week from its
+  // daily bars keyed at its New York Monday, which is how Yahoo keys any other listing week (DHY's
+  // 1998-07-27 row is its Wed..Fri days). A failed request fails the fetch: the anchored rows are
+  // never the fallback.
+  const listing = interval === '1w' ? readYearStartListingWeek(payload, period1 * 1000) : null;
+  const gridPayload = !listing
+    ? payload
+    : listing.mondayGridStart < sourceEnd
+      ? await requestChart(yahooSymbol, listing.mondayGridStart / 1000)
+      : null;
+  const listingDaily =
+    listing && listing.week >= start && listing.week <= endTime
+      ? await fetchYahooCandles(
+          symbol,
+          '1d',
+          listing.week,
+          listing.mondayGridStart - 1,
+          timeoutMs,
+          signal,
+          validationOptions,
+        )
+      : null;
   const sourceInterval = AGGREGATED_INTERVAL_MS[interval] === undefined ? interval : '1h';
-  const candles = parseYahooCandles(payload, symbol, sourceInterval).filter(
-    (candle) =>
-      candle.time >= start &&
-      // Yahoo can stamp the live weekly/monthly partition a few seconds after
-      // the request's frozen period2. Keep provider-returned calendar rows long
-      // enough to merge them; the canonical period key is still range-checked
-      // against endTime below, so a later period cannot leak into the result.
-      (interval === '1w' || interval === '1M' || candle.time <= sourceEnd),
-  );
+  const candles = [
+    ...(listingDaily?.candles ?? []).map(({ time, open, high, low, close, volume }) => ({
+      time,
+      open,
+      high,
+      low,
+      close,
+      volume,
+    })),
+    ...(gridPayload === null ? [] : parseYahooCandles(gridPayload, symbol, sourceInterval)).filter(
+      (candle) =>
+        candle.time >= start &&
+        // Yahoo can stamp the live weekly/monthly partition a few seconds after
+        // the request's frozen period2. Keep provider-returned calendar rows long
+        // enough to merge them; the canonical period key is still range-checked
+        // against endTime below, so a later period cannot leak into the result.
+        (interval === '1w' || interval === '1M' || candle.time <= sourceEnd),
+    ),
+  ];
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
   const firstResult = (
     payload as {
-      chart?: { result?: { timestamp?: unknown; meta?: { exchangeTimezoneName?: unknown } }[] };
+      chart?: { result?: { meta?: { exchangeTimezoneName?: unknown } }[] };
     }
   )?.chart?.result?.[0];
-  const timestamps = firstResult?.timestamp;
+  const gridTimestamps = (gridPayload as { chart?: { result?: { timestamp?: unknown }[] } } | null)
+    ?.chart?.result?.[0]?.timestamp;
+  const timestamps = [
+    ...(Array.isArray(gridTimestamps) ? gridTimestamps : []),
+    ...(listing && listingDaily ? [listing.week / 1000] : []),
+  ];
   const exchangeTimeZone = resolveExchangeTimeZone(firstResult?.meta?.exchangeTimezoneName);
   const periodRecovery =
     interval === '1w' || interval === '1M'
@@ -2208,11 +2280,9 @@ const fetchYahooCandles = async (
       ? canonicalizePeriodCandles(
           periodRecovery?.candles ?? candles,
           interval,
-          Array.isArray(timestamps)
-            ? timestamps
-                .filter((time): time is number => typeof time === 'number')
-                .map((time) => time * 1000)
-            : [],
+          timestamps
+            .filter((time): time is number => typeof time === 'number')
+            .map((time) => time * 1000),
           exchangeTimeZone,
         )
       : candles;
@@ -2269,6 +2339,7 @@ const fetchYahooCandles = async (
     coverageEnd: endTime,
     degraded:
       (dailyRecovery?.degraded ?? periodRecovery?.degraded ?? false) ||
+      (listingDaily?.degraded ?? false) ||
       (sipRebuild?.degraded ?? false),
   };
 };
