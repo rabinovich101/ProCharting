@@ -13,8 +13,10 @@
 --     2026 without one (OTC names, ^GSPC). That is about 2,100 series and 1M rows. A window that
 --     ends unresolved logs no fetch window (TSLA, UBS, VZ, WMT), so only 3,573 are logged.
 --     The epoch and listing windows recur every cycle until deploy.
---   - 28 stocks and ^GSPC hold 144 Thursday rows from 1970-01-01 to 1972-10; ^N225 holds Tokyo
---     Thursday rows over the same years.
+--   - 28 stocks, ^GSPC and the bonds ^FVX, ^IRX and ^TNX hold 144 Thursday rows from 1970-01-01
+--     to 1972-10; ^N225 holds Tokyo Thursday rows over the same years.
+--   - No SIP rebuild covers the other venues, so their 2016 rows run through 2026: ^GSPC 559,
+--     RB=F 559 and DX-Y.NYB 562 Friday rows.
 --   - 93 listings whose first trade is in a year-start week (ABBV, ^DJI, the January ETFs, and
 --     names whose Yahoo history starts 1980-01-02 such as LUV, PEG, UNP) hold 23,715 rows on the
 --     Jan 1 grid.
@@ -35,7 +37,8 @@
 --     five days. It writes only data_quality_jobs, never a job another worker holds. The set
 --     includes series the windows reached harmlessly (listed after 2016-01-04).
 --
--- Pass A, step 2, deletes the 29 Thursday rows keyed 1970-01-01T05:00Z. Their Monday week starts
+-- Pass A, step 2, deletes the 32 Thursday rows keyed 1970-01-01 at New York midnight (05:00Z: 28
+-- stocks and ^GSPC) or Chicago midnight (06:00Z: ^FVX, ^IRX, ^TNX). Their Monday week starts
 -- 1969-12-29, a key the lake cannot hold (`time > 0`), so no refetch replaces them. Each holds
 -- 1970-01-01..07, which no calendar week is. ^N225's Tokyo Thursday rows need no delete: each lies
 -- in the UTC week of a Monday-in-Tokyo row the refetch writes.
@@ -49,7 +52,7 @@
 --   - 1970 class: cursor 1973-01-01, which audits 1 ms..1973-01-01.
 --   - Listings: a window that starts a week before the stored Jan 1 key, so the regrid and the
 --     listing-week fold run.
---   - A stuck job never walks that far: 7 of the 30 (AA, BA, CNP, ^GSPC, JNJ, XOM, XRX) and 8 of
+--   - A stuck job never walks that far: 7 of the 33 (AA, BA, CNP, ^GSPC, JNJ, XOM, XRX) and 8 of
 --     the 61 listings (AVHNF, CGLD, CHUC, CLTFF, LUV, SURRY, UNP, VWAGY) were unresolved on
 --     2026-10-19.
 --
@@ -58,8 +61,9 @@
 --   ssh procharts 'cd /home/ooo/procharts-supabase/runtime && docker compose exec -T db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql
 -- Pass B: the same two commands with `-v deep=1` added. It also prints how many deep-class jobs
 -- still wait for pass A.
--- Expected 2026-10-19: pass A resets 13,462 stocks and 11 indices and deletes 28 stock rows and 1
--- index row; pass B moves at most 91 jobs (30 + 61) over its reruns.
+-- Expected 2026-10-19 12:00Z: pass A resets 13,538 jobs (13,493 stocks, 11 indices, 9 bonds, 18
+-- commodities, 7 forex) and deletes 32 rows (28 stocks, 1 index, 3 bonds); pass B moves at most
+-- 94 jobs (88 stocks, 3 indices, 3 bonds) over its reruns.
 -- Re-run docs/runbooks/yahoo-1wk-year-start-census.sql after pass B's windows have run, and again
 -- when the cycles finish.
 \set ON_ERROR_STOP on
@@ -74,7 +78,7 @@ with deep as (
          case when oldest_time < 365 * 86400000::bigint then 94694400000
               else oldest_time + 340623360000 - 7 * 86400000 end as cursor_at
     from public.market_ingestion_state
-   where interval = '1w' and venue in ('stocks', 'indices')
+   where interval = '1w' and venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex')
      and (oldest_time < 365 * 86400000::bigint
        or (oldest_time < 1451883600000
            and to_char(timezone('America/New_York', to_timestamp(oldest_time / 1000.0)), 'MM-DD HH24:MI') = '01-01 00:00'
@@ -100,7 +104,7 @@ with deep as (
          case when oldest_time < 365 * 86400000::bigint then 94694400000
               else oldest_time + 340623360000 - 7 * 86400000 end as cursor_at
     from public.market_ingestion_state
-   where interval = '1w' and venue in ('stocks', 'indices')
+   where interval = '1w' and venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex')
      and (oldest_time < 365 * 86400000::bigint
        or (oldest_time < 1451883600000
            and to_char(timezone('America/New_York', to_timestamp(oldest_time / 1000.0)), 'MM-DD HH24:MI') = '01-01 00:00'
@@ -118,11 +122,11 @@ with affected as (
   -- Stored history before 2016-01-04: a 2016-01-01..03 or epoch `period1` reached it. A sample of
   -- 200 series first stored later found no off-grid row.
   select venue, symbol from public.market_ingestion_state
-   where interval = '1w' and venue in ('stocks', 'indices') and oldest_time < 1451883600000
+   where interval = '1w' and venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex') and oldest_time < 1451883600000
   union
   -- A logged Yahoo 1w request whose start was at the epoch or in a year-start partial week (UTC).
   select distinct venue, symbol from public.market_fetch_windows
-   where interval = '1w' and provider = 'yahoo' and venue in ('stocks', 'indices')
+   where interval = '1w' and provider = 'yahoo' and venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex')
      and (window_start <= 1000
        or (extract(month from timezone('UTC', to_timestamp(window_start / 1000.0))) = 1
            and extract(day from timezone('UTC', to_timestamp(window_start / 1000.0)))
@@ -131,7 +135,7 @@ with affected as (
   union
   -- A series first stored at a Jan 1 key that is not a Monday: a listing in a year-start week.
   select venue, symbol from public.market_ingestion_state
-   where interval = '1w' and venue in ('stocks', 'indices')
+   where interval = '1w' and venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex')
      and to_char(timezone('America/New_York', to_timestamp(oldest_time / 1000.0)), 'MM-DD HH24:MI') = '01-01 00:00'
      and extract(dow from timezone('America/New_York', to_timestamp(oldest_time / 1000.0))) <> 1
 ),
@@ -155,12 +159,12 @@ with deleted as (
   delete from public.market_candles as candle
    using public.market_ingestion_state as state
    where state.interval = '1w'
-     and state.venue in ('stocks', 'indices')
-     and state.oldest_time = 18000000
+     and state.venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex')
+     and state.oldest_time in (18000000, 21600000)
      and candle.venue = state.venue
      and candle.symbol = state.symbol
      and candle.interval = '1w'
-     and candle.time = 18000000
+     and candle.time = state.oldest_time
      and candle.source_provider = 'yahoo'
   returning candle.venue
 )

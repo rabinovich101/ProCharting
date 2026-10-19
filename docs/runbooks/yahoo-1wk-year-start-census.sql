@@ -11,7 +11,8 @@
 --      that ends unresolved logs nothing, so this undercounts (TSLA, UBS, VZ, WMT are missing).
 --   2. 31 of 150 symbols, 15,080 rows (7,383 before 2020-07-27).
 --   3. 93 series, 23,715 rows.
---   4. 29 series with 144 or 145 Thursday rows each, and ^N225 with 144 Tokyo-Thursday rows.
+--   4. 32 series (28 stocks, ^GSPC, ^FVX, ^IRX, ^TNX) with 144 or 145 Thursday rows each, and
+--      ^N225 with 144 Tokyo-Thursday rows.
 --   5. No rows.
 set default_transaction_read_only = on;
 set statement_timeout = '115s';
@@ -23,7 +24,7 @@ with w as (
   select venue, symbol, window_start, fetched_at,
          timezone('UTC', to_timestamp(window_start / 1000.0)) s
     from public.market_fetch_windows
-   where interval = '1w' and provider = 'yahoo' and venue in ('stocks', 'indices')
+   where interval = '1w' and provider = 'yahoo' and venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex')
 )
 select venue, case when window_start <= 1000 then 'epoch' else to_char(s, 'YYYY') end start_year,
        count(*) windows, count(distinct symbol) symbols,
@@ -60,7 +61,7 @@ select count(distinct symbol) filter (where ny_key like '% 00' and ny_key <> 'Mo
 -- 3. Listings first stored at a Jan 1 key that is not a Monday (first trade in a year-start week).
 with s as (
   select venue, symbol, oldest_time from public.market_ingestion_state
-   where interval = '1w' and venue in ('stocks', 'indices') and oldest_time > 365 * 86400000::bigint
+   where interval = '1w' and venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex') and oldest_time > 365 * 86400000::bigint
      and to_char(timezone('America/New_York', to_timestamp(oldest_time / 1000.0)), 'MM-DD HH24:MI') = '01-01 00:00'
      and to_char(timezone('America/New_York', to_timestamp(oldest_time / 1000.0)), 'Dy') <> 'Mon'
 ), r as (
@@ -80,7 +81,7 @@ select count(distinct symbol) filter (where ny_key like '% 00' and ny_key <> 'Mo
 -- 4. Series first stored before 1971: their off-grid rows by key weekday.
 with s as (
   select venue, symbol from public.market_ingestion_state
-   where interval = '1w' and venue in ('stocks', 'indices') and oldest_time < 365 * 86400000::bigint
+   where interval = '1w' and venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex') and oldest_time < 365 * 86400000::bigint
 ), r as (
   select s.venue, s.symbol, c.time,
          to_char(timezone('America/New_York', to_timestamp(c.time / 1000.0)), 'Dy HH24') ny_key
@@ -94,7 +95,7 @@ with s as (
 select venue, symbol, ny_key, count(*) rows_,
        to_char(timezone('America/New_York', to_timestamp(min(time) / 1000.0)), 'YYYY-MM-DD') first_key,
        to_char(timezone('America/New_York', to_timestamp(max(time) / 1000.0)), 'YYYY-MM-DD') last_key
-  from r where ny_key not in ('Mon 00', 'Sun 10', 'Sun 11')
+  from r where ny_key not in ('Mon 00', 'Mon 01', 'Sun 10', 'Sun 11')
  group by 1, 2, 3 order by 1, 2, 3;
 
 -- 5. A pseudo-random 200 of the stocks first stored on or after 2016-01-04 that are not year-start

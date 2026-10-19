@@ -144,8 +144,9 @@ the year's first Monday and takes the listing week from its daily bars.
   1. Run `docs/runbooks/yahoo-1wk-year-start-census.sql` (read-only) for the baseline.
   2. Run `docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql` as a dry run, then with
      `-v apply=1` (a user-approved write).
-     - Pass A points the 1w history jobs of 13,473 series at a first window of
-       2015-12-27..2026-10-13, and deletes 29 rows keyed 1970-01-01T05:00Z.
+     - Pass A points the 1w history jobs of 13,538 series (stocks, indices, bonds,
+       commodities, forex) at a first window of 2015-12-27..2026-10-13. It deletes 32 rows
+       keyed 1970-01-01 at 05:00Z or 06:00Z.
      - Pass B (`-v deep=1`) then moves the 1970 class and pre-2016 year-start listings to the
        window holding their damage, once their pass-A window has run. Rerun it until it moves 0
        jobs: pass A takes 2-3 days to drain.

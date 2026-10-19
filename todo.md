@@ -6743,15 +6743,17 @@ year-start listing case it does not cover, the damage census and the repair.
     every series with history before then got Friday rows 2016-01-08 onward.
     - A SIP rebuild replaces them from 2020-07-27 on, except disputed weeks: TSLA 2021-03-05,
       UBS 2022-09-02, VZ 2026-01-09, WMT and XOM 2023-01-27.
-    - Without a rebuild (OTC names, ^GSPC) the Friday rows run through 2026.
+    - Without a rebuild (OTC names, ^GSPC 559, RB=F 559, DX-Y.NYB 562) the Friday rows run
+      through 2026.
     - 31 of 150 sampled stocks first stored before 2016-01-04 hold 15,080 such rows, 7,383 of
       them before 2020-07-27. Over the 10,236 such stocks that is about 2,100 series and 1M rows.
     - 3,607 of these windows are logged in `market_fetch_windows`. A window that ends unresolved
       logs nothing (TSLA, UBS, VZ and WMT have none), so the log undercounts.
   - **Epoch windows.** Every history cycle ends with a window from 1 ms, and backfill pages to
-    `from=0`. 28 stocks (IBM, KO, GE, XOM...) and ^GSPC hold 144 or 145 Thursday rows,
-    1970-01-01..1972-10. ^N225 holds 144 Tokyo-Thursday rows. HPQ and LMT also hold one `legacy`
-    Thursday row at 1972-10-05.
+    `from=0`. 28 stocks (IBM, KO, GE, XOM...), ^GSPC and the bonds ^FVX, ^IRX and ^TNX (keyed
+    at Chicago midnight, 06:00Z) hold 144 or 145 Thursday rows, 1970-01-01..1972-10. ^N225 holds
+    144 Tokyo-Thursday rows. HPQ and LMT also hold one `legacy` Thursday row at 1972-10-05.
+    All 57 non-stock series were read in full; the other 49 are on their own Monday grid.
   - **Year-start listings.** 93 series first stored at a non-Monday Jan 1 key hold 23,715 rows on
     the Jan 1 grid. Each runs from its listing to the end of the window holding it, and through
     2026 without a SIP rebuild.
@@ -6762,7 +6764,7 @@ year-start listing case it does not cover, the damage census and the repair.
     year's window (for example a cycle started 2026-08-03..05, whose second window starts in
     2005's partial week) left rows.
 - **Repair** (`docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql`, after deploy only).
-  - Pass A, step 1, sets the 1w history jobs of 13,462 stocks and 11 indices to cursor
+  - Pass A, step 1, sets the 1w history jobs of 13,538 series to cursor
     2026-10-13T00:00Z at the head of the queue. That is every series with history before
     2016-01-04, every year-start listing, and every logged epoch or year-start window.
     - The first window is then 2015-12-27T14:24Z..2026-10-13 (512 weeks x 1.1). It covers the
@@ -6775,9 +6777,10 @@ year-start listing case it does not cover, the damage census and the repair.
     converge. A stuck job retries its window, and that window still writes, since only a
     concurrent change rolls back. With a null cursor the retried window would start after
     2016-01-04 once 10-20 has passed, and would miss the boundary weeks.
-  - Pass A, step 2, deletes the 29 New York rows keyed 1970-01-01T05:00Z (Thu 01-01..Wed 01-07).
+  - Pass A, step 2, deletes the 32 rows keyed 1970-01-01 at 05:00Z (New York) or 06:00Z (Chicago:
+    the bonds), each Thu 01-01..Wed 01-07.
     Their Monday week starts 1969-12-29, which the lake cannot store (`time > 0`).
-  - Pass B (`-v deep=1`) moves the 30 1970-class jobs to cursor 1973-01-01, and the 61
+  - Pass B (`-v deep=1`) moves the 33 1970-class jobs to cursor 1973-01-01, and the 61
     pre-2016 listings to a window starting a week before their Jan 1 key. It skips a job that has
     walked past that point, and a job whose pass-A window has not run yet (`next_check_at` still
     the epoch).
@@ -6789,8 +6792,10 @@ year-start listing case it does not cover, the damage census and the repair.
   - Read-only counts of the selections matched these numbers. Both passes, dry and applied, ran
     against a disposable `postgres:17-alpine` with fixture rows:
     - the dry run left the jobs unchanged;
-    - pass A skipped a locked job and a window outside the trigger;
-    - the delete kept the 1M row and the 1970-01-05 row;
+    - pass A skipped a locked job, a window outside the trigger and a crypto job, and reset the
+      bonds, commodities and forex jobs;
+    - the delete removed the 05:00Z and 06:00Z (bonds) rows and kept the 1M rows and the
+      1970-01-05 rows;
     - pass B sent IBM and ^GSPC to 1973-01-01 and ABBV to 2023-10-11T14:36Z (its window starts
       2012-12-25), and left a 2025 listing and TSLA alone.
   - The dry runs and the applies in production are the user's steps.
