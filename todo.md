@@ -6909,11 +6909,15 @@ late or never and closes hours after recovery. Give the probe a cadence GitHub c
     trust boundary, but the token keeps working off the VM until it expires or is revoked.
 - **Behaviour.** A dispatched run waits behind any CI job on the one runner; the concurrency
   group keeps one pending run. The run's actor is the token owner, so each failing run during
-  an outage also sends a "run failed" email, about every five minutes. About 288 runs a day.
+  an outage also sends a "run failed" email, about every five minutes. About 288 runs a day,
+  each followed by the runner's job-completed `docker system prune`.
+  - That GitHub does not shed dispatch events the way it sheds the schedule is the premise,
+    not yet measured: the post-install run list must show runs about 5 min apart.
 - **Verification.**
   - The new test passed on macOS (systemd part skipped) and under Ubuntu 24.04's systemd 255.4
-    in Docker, where `systemd-analyze verify` parsed both units with no output. Each of 11
-    mutations failed it; the unchanged copy passed. `github-runner-cleanup.test.sh` still passes.
+    in Docker, as root and as uid 1000 (CI runs it unprivileged), where `systemd-analyze
+    verify` parsed both units with no output. Each of 11 mutations failed it; the unchanged
+    copy passed. `github-runner-cleanup.test.sh` still passes.
   - Real curl 8.7.1 against a local echo server: the `Authorization` header arrived from stdin,
     with the JSON body and the three other headers. A 204 exited 0; a 401 exited 22 and printed
     the body.

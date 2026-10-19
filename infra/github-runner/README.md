@@ -150,7 +150,8 @@ availability monitoring" in `docs/architecture/deploy-and-infra.md`).
 minutes 03, 08, ..., 58. The service runs `scanner-dispatch.sh`, which sends one
 `workflow_dispatch` event for that workflow on `main`, and the monitor job then runs on
 this runner as before. The timer does not touch the runner service, so it can be installed
-while a job runs.
+while a job runs. Each monitor job also runs the job-completed cleanup above, so the prune
+now runs about every five minutes while the runner is otherwise idle.
 
 The service needs a fine-grained personal access token:
 

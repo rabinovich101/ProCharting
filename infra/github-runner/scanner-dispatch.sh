@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run by procharts-ci-scanner-dispatch.service every five minutes. GitHub drops most runs
-# of scanner-availability.yml's own schedule, but it runs every workflow_dispatch event.
+# of scanner-availability.yml's own schedule; it does not shed workflow_dispatch events that way.
 set -euo pipefail
 
 dispatch_scanner_monitor() {

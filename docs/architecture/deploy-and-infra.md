@@ -163,16 +163,22 @@ GitHub drops most runs of the `3-58/5` schedule:
   the 10:45Z run closed it at 10:46Z.
 
 `procharts-ci-scanner-dispatch.timer` on VM 104 therefore sends a `workflow_dispatch`
-event at the cron's minutes (`OnCalendar=*:03/5`). GitHub runs every dispatch event. The
-job, its per-run `issues: write` token and its concurrency group are unchanged. The
-schedule stays as the fallback: a dead timer or an expired token degrades to the sparse
-schedule rather than to no checks. Units, installer and token setup are in
+event at the cron's minutes (`OnCalendar=*:03/5`). GitHub does not shed dispatch events
+the way it sheds scheduled runs; the run list after installation is to confirm that
+(todo.md). The job, its per-run `issues: write` token and its concurrency group are
+unchanged. The schedule stays as the fallback: a dead timer or an expired token degrades
+to the sparse schedule rather than to no checks. Units, installer and token setup are in
 `infra/github-runner/` ([README](../../infra/github-runner/README.md), "Scanner monitor
 dispatch"). Limits:
 
 - A dispatched run waits behind any CI job on the one runner. The concurrency group keeps
-  one pending run, so five minutes holds while the runner is idle.
-- A VM 104 outage stops both the timer and the runner.
+  one pending run and cancels the older one, so during a CI job longer than five minutes
+  dispatches are dropped on purpose, and five minutes holds only while the runner is idle.
+- A VM 104 outage stops both the timer and the runner. The absence of an issue therefore
+  does not show the scanner was available.
+- Each run ends with the runner's job-completed cleanup (`cleanup.sh --job-completed`: a
+  full `docker system prune` and the Playwright keeper), so that runs about 288 times a day
+  instead of 3-8. CI already prunes after every job, so no CI job depends on what it removes.
 - The run's actor is the token owner, and a failing check fails the run, so during an
   outage GitHub also sends a "run failed" email about every five minutes, beside the issue.
 - About 288 runs a day appear in the Actions list. On 2026-10-19 a healthy run took 14 s,
