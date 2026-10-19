@@ -217,8 +217,9 @@ export function createObservabilityServer({
     response.end(serialized);
   };
   const server = createServer(async (request, response) => {
+    // `active` lets a deployment keep an unchanged collector only while it accepts events.
     if (request.method === 'GET' && request.url === '/health')
-      return json(response, 200, { status: 'ok' });
+      return json(response, 200, { status: 'ok', active });
     const url = new URL(request.url || '/', 'http://localhost');
     if (
       (url.pathname === '/snapshot' && request.method !== 'GET') ||

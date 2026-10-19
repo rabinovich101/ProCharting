@@ -145,8 +145,12 @@ guard still runs its own unguarded copy when dispatched, until it is deleted or 
 8. Apply `*.post-market-data.sql`, the phase for repairs that need the new market-data writer. They
    must be replay-safe (an `image_tag` dispatch reruns them) and fail fast rather than wait on a
    draining scanner's lock.
-9. Scanner, then data-quality, each reused when unchanged and healthy. `PROCHARTS_FORCE_DEPLOY=1`
-   recreates services and disables every reuse fast path.
+9. Scanner, then data-quality, each reused when unchanged and healthy. Then the observability
+   collector (`scripts/deploy-observability.sh`), reused when its image signature, rendered env,
+   run options and network are unchanged and it is healthy and active. Otherwise a passive
+   candidate replaces it, and a failed candidate keeps the old collector without failing the
+   deploy ([observability.md](observability.md)). `PROCHARTS_FORCE_DEPLOY=1` recreates services
+   and disables every reuse fast path.
 10. Advisory wait (never fails) for consecutive market-data and scanner health passes.
 11. App blue-green release.
 
