@@ -696,10 +696,10 @@ needs production access or a live session to confirm.
   2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. On 2026-10-19 its 05:12Z run reopened
   #636, which stayed open until the 10:45Z run although scans recovered at about 05:28Z.
   `procharts-ci-scanner-dispatch.timer` (infra/github-runner/, #660) dispatches the workflow every
-  5 min. User steps: create the Actions-write token, install it on VM 104
-  (infra/github-runner/README.md, "Scanner monitor dispatch"), then confirm `workflow_dispatch`
-  runs arrive about every 5 min and the next 08:00 reboot reopens and closes #636 within about
-  10 min. Source: Finish Codex's health-watch investigation (2026-10-06); Scanner monitor
+  5 min. User steps: once no branch predates #662's deploy guard, create the Actions-write
+  token, install it on VM 104 (infra/github-runner/README.md, "Scanner monitor dispatch"),
+  then confirm `workflow_dispatch` runs arrive about every 5 min and the next 08:00 reboot
+  reopens and closes #636 within about 10 min. Source: Finish Codex's health-watch investigation (2026-10-06); Scanner monitor
   dispatch timer (2026-10-19).
 - [ ] User decision: Redis's cache and its admission/lockout keys share one `noeviction` ceiling
   (512 MB on the VM, 192 MB in Kubernetes). Nothing bounds the 7-day stock candle snapshots (up to
@@ -6942,8 +6942,11 @@ late or never and closes hours after recovery. Give the probe a cadence GitHub c
   - The installer never takes it as an argument and refuses a missing file or one with the
     wrong owner or mode. The README writes it with `read -rs` piped into `install -m 0600`.
   - Risk, written into deploy-and-infra.md: the permission can dispatch any workflow on any
-    branch. `deploy-vm.yml` has no main-only guard, so a leaked token can build and deploy any
-    branch or release any `image_tag`. `gha`'s Docker access means every CI job on VM 104 can
+    branch, but cannot push. `deploy-vm.yml` refuses a non-main dispatch since #662 (merged
+    into this branch), yet a branch cut before #662 still builds and deploys when dispatched:
+    two remained on 2026-10-19 (`git branch -r --no-contains 7984d70e`). From main it can
+    release any existing image tag. `market-data-daily-tail.yml` has no ref guard and runs the
+    dispatched branch's scripts on VM 102. `gha`'s Docker access means every CI job on VM 104 can
     read the file. VM 104 already builds and pushes production images, so this adds no new
     trust boundary, but the token keeps working off the VM until it expires or is revoked.
 - **Behaviour.** A dispatched run waits behind any CI job on the one runner; the concurrency
