@@ -170,12 +170,15 @@ needs production access or a live session to confirm.
   is blamed. A one-session window cannot rebase a series. It should skip a session whose fetched
   close disagrees with the stored close by more than the tolerance, and leave it to the adjustment
   repair. DHY 2022-03-28 was already off-basis before the deploy (high 21.4, week high 2.21).
-  Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
+  It recurs every pass. A period blames one daily per side, so each pass rewrites the next
+  old-basis session. AGRZ's September dailies 09-01 and 09-03 to 09-18 still read about 0.21-0.24
+  against a 1M low of 3. The next pass starts about 24 h after this one ends. Source: SPY 1D
+  2026-02-02 phantom candle came back (2026-10-18).
 - [ ] With user approval, rebase the 1d history of AGRZ, BGM, BSFC, BTLN, CM, CMND, CTNT and DHY so
   the 9 sessions above and their neighbours share one basis (production write). Source: SPY 1D
   2026-02-02 phantom candle came back (2026-10-18).
 - [ ] 10 consistency re-verifies failed with 57014 in the first quarter of the first pass. All were
-  thin rights or warrants on sessions from 2026-10-05 to 10-08: AFJKR, APACR, APXTW, ASPSZ, BTOC,
+  sessions from 2026-10-05 to 10-08, mostly of thin rights and warrants: AFJKR, APACR, APXTW, ASPSZ, BTOC,
   CAPNR, CCXIW, CHARR, CORZZ, DAVEW. The audit transaction sets `statement_timeout = '15s'`
   (candle-audit.ts `persistAuditedCandles`). Find the statement that runs long; each pass retries
   them. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
@@ -6305,7 +6308,8 @@ the re-verify.
 
   In each case the period bar was on the newer basis, the daily row on the older one. The
   re-verify fetched the provider's current bar for one session. All but DHY 04-30 had verdicts `[]`:
-  no extreme dispute, only a restated row.
+  no extreme dispute, only a restated row. It repeats on each pass: after the rewrite, the next
+  old-basis daily becomes the period's extreme (AGRZ 09-01 low 0.2054 against the 1M low 3).
 - On a split boundary, now matching the next session but not the previous one (6, not counted as
   failures): BGM 2026-09-22, CDT 2026-09-18, CM 2022-03-28, CTNT 2026-09-21, DCX 2026-09-18, DHY
   2026-09-22.
@@ -6335,7 +6339,8 @@ is far below, but a weekday pass is not measured.
   - The pause between batches is `max(5 s, 4 × the batch's database time)`, and batch reads reached
     40 s or more (pg_stat_activity 21:08:51-21:09:34Z, 43.4 s, then a new read at 21:09:36Z).
   - At that pace it reaches the 05:00Z reboot before `Z` and resumes from the cursor.
-- 10 re-verifies failed with 57014, all thin rights or warrants on 2026-10-05 to 10-08 sessions.
+- 10 re-verifies failed with 57014, all on 2026-10-05 to 10-08 sessions, mostly thin rights and
+  warrants.
   During the pass, single-series `market_candles` reads ran 5-10 s in `DataFileRead`.
 - `sip_daily_reverify` lines in `docker logs` carry the session time in `time`, overwriting the log
   timestamp. The health API keeps its own timestamp.
