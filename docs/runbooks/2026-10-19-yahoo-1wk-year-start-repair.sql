@@ -73,22 +73,27 @@
 --     the 61 listings (AVHNF, CGLD, CHUC, CLTFF, LUV, SURRY, UNP, VWAGY) were unresolved on
 --     2026-10-19.
 --
--- Dry run (prints the counts, rolls back), then apply:
+-- Dry run (prints the counts and changes nothing), then apply:
 --   ssh procharts 'cd /home/ooo/procharts-supabase/runtime && docker compose exec -T db psql -U postgres -d postgres -q' < docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql
 --   ssh procharts 'cd /home/ooo/procharts-supabase/runtime && docker compose exec -T db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql
 -- Pass B: the same two commands with `-v deep=1` added. It also prints how many deep-class jobs
 -- still wait for pass A.
+-- Pass A's dry run counts the jobs step 1 would reset and runs step 2's delete in a transaction it
+-- rolls back. Its apply resets the jobs 500 per transaction: one UPDATE over all of them timed out
+-- at 110 s on 2026-10-19 (about 13,600 rows scattered over a 424 MB table on the VM's disk), and a
+-- short transaction keeps the row locks and the vacuum horizon short. A rerun after a failed chunk
+-- only repeats work: it points the earlier chunks' jobs back at the same first window.
 -- Expected 2026-10-19 12:00Z: pass A resets 13,538 jobs (13,493 stocks, 11 indices, 9 bonds, 18
 -- commodities, 7 forex) and deletes 32 rows (28 stocks, 1 index, 3 bonds); pass B moves at most
 -- 94 jobs (88 stocks, 3 indices, 3 bonds) over its reruns.
 -- Re-run docs/runbooks/yahoo-1wk-year-start-census.sql after pass B's windows have run, and again
 -- when the cycles finish.
 \set ON_ERROR_STOP on
-begin;
-set local statement_timeout = '110s';
-set local lock_timeout = '3s';
+set lock_timeout = '3s';
 
 \if :{?deep}
+begin;
+set local statement_timeout = '110s';
 -- deep:begin
 with deep as (
   select venue, symbol,
@@ -133,8 +138,14 @@ select 'waiting for pass A' as step, count(*) as rows
  where job.interval = '1w' and job.mode = 'history' and job.next_check_at = to_timestamp(0)
    and (job.cursor is null or job.cursor > deep.cursor_at);
 -- deep:end
+\if :{?apply}
+commit;
+\else
+rollback;
+\endif
 \else
 -- reset:begin
+create temporary table yahoo_1wk_reset as
 with affected as (
   -- Stored history before 2016-01-04: a 2016-01-01..03 or epoch `period1` reached it. A sample of
   -- 200 series first stored later found no off-grid row.
@@ -155,23 +166,53 @@ with affected as (
    where interval = '1w' and venue in ('stocks', 'indices', 'bonds', 'commodities', 'forex')
      and to_char(timezone('America/New_York', to_timestamp(oldest_time / 1000.0)), 'MM-DD HH24:MI') = '01-01 00:00'
      and extract(dow from timezone('America/New_York', to_timestamp(oldest_time / 1000.0))) <> 1
-),
-reset as (
-  update public.data_quality_jobs as job
-     set cursor = 1791849600000,
-         next_check_at = to_timestamp(0)
-    from affected
-   where job.venue = affected.venue
-     and job.symbol = affected.symbol
-     and job.interval = '1w'
-     and job.mode = 'history'
-     and (job.locked_until is null or job.locked_until <= now())
-  returning job.venue
 )
-select 'reset' as step, venue, count(*) as rows from reset group by 1, 2 order by 2;
+select venue, symbol, row_number() over (order by venue, symbol) as n from affected;
+analyze yahoo_1wk_reset;
+\if :{?apply}
+set statement_timeout = '30min';
+do $$
+declare
+  changed integer;
+  total integer := 0;
+begin
+  for chunk in 0 .. (select coalesce(max(n), 0) from yahoo_1wk_reset) / 500 loop
+    update public.data_quality_jobs as job
+       set cursor = 1791849600000,
+           next_check_at = to_timestamp(0)
+      from yahoo_1wk_reset as r
+     where r.n > chunk * 500 and r.n <= (chunk + 1) * 500
+       and job.venue = r.venue
+       and job.symbol = r.symbol
+       and job.interval = '1w'
+       and job.mode = 'history'
+       and (job.locked_until is null or job.locked_until <= now());
+    get diagnostics changed = row_count;
+    total := total + changed;
+    commit;
+  end loop;
+  raise notice 'reset: % jobs', total;
+end
+$$;
+select 'reset' as step, r.venue, count(*) as rows
+  from yahoo_1wk_reset as r
+  join public.data_quality_jobs as job
+    on job.venue = r.venue and job.symbol = r.symbol and job.interval = '1w' and job.mode = 'history'
+ where job.cursor = 1791849600000
+ group by 1, 2 order by 2;
+\else
+select 'reset' as step, r.venue, count(*) as rows
+  from yahoo_1wk_reset as r
+  join public.data_quality_jobs as job
+    on job.venue = r.venue and job.symbol = r.symbol and job.interval = '1w' and job.mode = 'history'
+ where job.locked_until is null or job.locked_until <= now()
+ group by 1, 2 order by 2;
+\endif
 -- reset:end
 
 -- delete:begin
+begin;
+set local statement_timeout = '110s';
 with deleted as (
   delete from public.market_candles as candle
    using public.market_ingestion_state as state
@@ -186,11 +227,10 @@ with deleted as (
   returning candle.venue
 )
 select 'delete' as step, venue, count(*) as rows from deleted group by 1, 2 order by 2;
--- delete:end
-\endif
-
 \if :{?apply}
 commit;
 \else
 rollback;
+\endif
+-- delete:end
 \endif
