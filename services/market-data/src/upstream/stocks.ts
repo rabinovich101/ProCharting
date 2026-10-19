@@ -1681,6 +1681,16 @@ const newYorkPeriodKey = (period: number): number => {
  * A disagreement Yahoo's whole-cent quotes explain is no such day: MSN 2025-07-15 has a SIP low of
  * 0.3654 against Yahoo's flat 0.37 (0.3720 on SIP's basis).
  *
+ * That rule trusts Yahoo's bar, so it does not hold when Yahoo is on another price basis than SIP
+ * anywhere in the period: a session whose two closes differ by more than the check's 1% and Yahoo's
+ * cent, or a bar whose own close does against the period's last SIP close. A disputed period is
+ * rebuilt from SIP then, because every price of such a bar is wrong, not one extreme. DHY's
+ * 1-for-10 reverse split of 2026-09: SIP's days of the week of 2026-04-27 read 17.5-17.9, while
+ * Yahoo, which has not applied the split there, serves that week at 1.75-1.79. Its 04-30 is
+ * disputed (SIP's 0.026 low, refuted and clamped to 17.6), so the 1.76 week used to stay beside
+ * 17.6 dailies through every refetch. A week a split falls in is caught by its sessions, not its
+ * close: Yahoo's DHY week of 2026-09-28 opens at 1.62 and closes at 16.07, as SIP does.
+ *
  * A rebuilt bar is keyed at New York midnight of its first date and ranked as SIP, so a later
  * Yahoo response for that period cannot restore Yahoo's bar.
  */
@@ -1699,18 +1709,34 @@ export const rebuildSettledPeriodCandles = (
   const sipDates = new Set(
     daily.candles.map((day) => exchangeDayStart(day.time, NEW_YORK_TIME_ZONE)),
   );
-  const keptPeriods = new Set([
-    ...(daily.disputes ?? [])
+  const disputedPeriods = new Set(
+    (daily.disputes ?? [])
       .filter(
         (dispute) =>
           Math.abs(dispute.sip - dispute.yahoo) >
           SIP_DAILY_EXTREME_TOLERANCE * dispute.yahoo + YAHOO_QUOTE_STEP,
       )
       .map((dispute) => newYorkPeriodOf(dispute.time, interval)),
-    ...daily.referenceCandles
+  );
+  const incompletePeriods = new Set(
+    daily.referenceCandles
       .filter((day) => !sipDates.has(exchangeDayStart(day.time, NEW_YORK_TIME_ZONE)))
       .map((day) => newYorkPeriodOf(day.time, interval)),
-  ]);
+  );
+  const yahooCloses = new Map(
+    daily.referenceCandles.map((day) => [
+      exchangeDayStart(day.time, NEW_YORK_TIME_ZONE),
+      day.close,
+    ]),
+  );
+  const offBasisPeriods = new Set(
+    daily.candles
+      .filter((day) => {
+        const yahooClose = yahooCloses.get(exchangeDayStart(day.time, NEW_YORK_TIME_ZONE));
+        return yahooClose !== undefined && !sharesPriceBasis(day.close, yahooClose);
+      })
+      .map((day) => newYorkPeriodOf(day.time, interval)),
+  );
   const daysByPeriod = new Map<number, SourcedCandle[]>();
   for (const day of [...daily.candles].sort((left, right) => left.time - right.time)) {
     const period = newYorkPeriodOf(day.time, interval);
@@ -1724,7 +1750,10 @@ export const rebuildSettledPeriodCandles = (
       period >= formingPeriod ||
       period < coveredFrom ||
       periodDailyEnd(period, interval) > daily.coverageEnd ||
-      keptPeriods.has(period) ||
+      incompletePeriods.has(period) ||
+      (disputedPeriods.has(period) &&
+        !offBasisPeriods.has(period) &&
+        sharesPriceBasis(days[days.length - 1].close, candle.close)) ||
       days.some((day) => day.sourceProvider !== 'alpaca_sip')
     ) {
       return candle;
@@ -1743,6 +1772,14 @@ export const rebuildSettledPeriodCandles = (
 
 /** Yahoo quotes whole cents, so a SIP extreme within a cent of Yahoo's can be its rounding. */
 const YAHOO_QUOTE_STEP = 0.01;
+
+/**
+ * Whether a SIP close and Yahoo's close of the same session are on one price basis: within the
+ * SIP check's tolerance and Yahoo's cent. A split or spin-off only one provider has applied moves
+ * the ratio by its whole factor.
+ */
+const sharesPriceBasis = (sipClose: number, yahooClose: number): boolean =>
+  Math.abs(sipClose - yahooClose) <= SIP_DAILY_EXTREME_TOLERANCE * yahooClose + YAHOO_QUOTE_STEP;
 
 /**
  * The SIP daily leg runs after the Yahoo period request and any forming-bar recovery, inside the
