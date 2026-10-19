@@ -1370,6 +1370,14 @@ test(
           // DHY 2026-04-30 as the first pass after #647 found it: the stored dailies and week sit on
           // the pre-split basis, a tenth of the provider's. One session cannot rebase the series.
           await seed('SPLIT', dailies(69.005, 0.1), [weekly(0.1)]);
+          // CM 2022-03-28: a 2:1 forward split effective Wednesday that the lake never rebased. The
+          // week's bar and its last sessions are on the new basis, so the closes agree and the
+          // old-basis Monday's high is blamed; the provider serves it at half the stored price.
+          await seed(
+            'FSPLIT',
+            [...dailies(676, 2, week.slice(0, 2)), ...dailies(676, 1, week.slice(2))],
+            [weekly()],
+          );
           await claimMaintenance(db, 'lake-consistency', 3_600_000);
           const seededBounds = { oldest_time: day('2026-01-30'), newest_time: day('2026-02-09') };
           await db.query(
@@ -1431,17 +1439,37 @@ test(
               await auditCandleSeries(db, sessionJob, { now, timeoutMs: 5_000, ...options }),
             );
           };
+          // Every pass runs against the stubbed providers: a refused session is asked again.
+          const withProviders = async <T,>(action: () => Promise<T>): Promise<T> => {
+            const originalFetch = globalThis.fetch;
+            const originalKey = process.env.ALPACA_API_KEY;
+            const originalSecret = process.env.ALPACA_SECRET_KEY;
+            globalThis.fetch = providers;
+            process.env.ALPACA_API_KEY = 'test-key';
+            process.env.ALPACA_SECRET_KEY = 'test-secret';
+            try {
+              return await action();
+            } finally {
+              globalThis.fetch = originalFetch;
+              if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+              else process.env.ALPACA_API_KEY = originalKey;
+              if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+              else process.env.ALPACA_SECRET_KEY = originalSecret;
+            }
+          };
           const sweep = (resumeAfter?: string) =>
-            auditLakeConsistency(db, {
-              batchSize: 2,
-              resumeAfter,
-              pause: async () => undefined,
-              save: (issue) => saveQualityIssue(db, 'candles', issue),
-              resolve: (keys) => resolveQualityIssues(db, keys),
-              reverify,
-              checkpoint: (afterSymbol) =>
-                saveMaintenanceCursor(db, 'lake-consistency', afterSymbol),
-            });
+            withProviders(() =>
+              auditLakeConsistency(db, {
+                batchSize: 2,
+                resumeAfter,
+                pause: async () => undefined,
+                save: (issue) => saveQualityIssue(db, 'candles', issue),
+                resolve: (keys) => resolveQualityIssues(db, keys),
+                reverify,
+                checkpoint: (afterSymbol) =>
+                  saveMaintenanceCursor(db, 'lake-consistency', afterSymbol),
+              }),
+            );
           const openIssues = async () =>
             (
               await db.query(
@@ -1458,27 +1486,24 @@ test(
               )
             ).rows[0];
 
-          const originalFetch = globalThis.fetch;
-          const originalKey = process.env.ALPACA_API_KEY;
-          const originalSecret = process.env.ALPACA_SECRET_KEY;
-          globalThis.fetch = providers;
-          process.env.ALPACA_API_KEY = 'test-key';
-          process.env.ALPACA_SECRET_KEY = 'test-secret';
-          let first: Awaited<ReturnType<typeof sweep>>;
-          try {
-            first = await sweep();
-          } finally {
-            globalThis.fetch = originalFetch;
-            if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
-            else process.env.ALPACA_API_KEY = originalKey;
-            if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
-            else process.env.ALPACA_SECRET_KEY = originalSecret;
-          }
-          assert.equal(first.series, 12);
+          const fsplitMonday = async () =>
+            (
+              await db.query(
+                `select open, high, low, close, volume, source_provider from public.market_candles
+                  where symbol = 'FSPLIT' and interval = '1d' and time = $1`,
+                [monday],
+              )
+            ).rows;
+          const seededFsplitMonday = await fsplitMonday();
+          assert.equal(seededFsplitMonday[0].close, 1_382);
+
+          const first = await sweep();
+          assert.equal(first.series, 13);
           assert.deepEqual(
             (await openIssues()).map((issue) => issue.issue_key),
             [
               'consistency:stocks:AMC:period_close_mismatch',
+              'consistency:stocks:FSPLIT:period_extreme_mismatch',
               'consistency:stocks:GAPPY:period_close_mismatch',
               'consistency:stocks:MIXED:period_extreme_mismatch',
               'consistency:stocks:QQQ:duplicate_daily_session',
@@ -1501,8 +1526,9 @@ test(
           // Only the SIP Mondays went back through the extreme check (a week and its month blame
           // one session once), and the audit wrote the clamp where the provider's bar shares the
           // stored basis. YHOO's Yahoo row and XLE's weekly high did not go back.
-          assert.equal(first.reverified, 3);
+          assert.equal(first.reverified, 4);
           assert.deepEqual(reverified, [
+            { symbol: 'FSPLIT', time: monday },
             { symbol: 'MIXED', time: monday },
             { symbol: 'SPLIT', time: monday },
             { symbol: 'SPY', time: monday },
@@ -1510,17 +1536,22 @@ test(
           assert.deepEqual(
             outcomes.map((outcome) => [outcome.status, outcome.details.reason]),
             [
+              ['unresolved', 'off-stored-basis'],
               ['repaired', undefined],
               ['unresolved', 'off-stored-basis'],
               ['repaired', undefined],
             ],
           );
-          assert.deepEqual(outcomes[1]!.details.offBasisTimes, [monday]);
-          assert.equal(outcomes[1]!.changed, 0);
-          assert.equal(outcomes[2]!.checked, 1);
-          assert.equal(outcomes[2]!.details.incompleteCoverage, false);
+          for (const refused of [outcomes[0]!, outcomes[2]!]) {
+            assert.deepEqual(refused.details.offBasisTimes, [monday]);
+            assert.equal(refused.changed, 0);
+          }
+          // Half the stored close is as far off its basis as ten times it.
+          assert.deepEqual(await fsplitMonday(), seededFsplitMonday);
+          assert.equal(outcomes[3]!.checked, 1);
+          assert.equal(outcomes[3]!.details.incompleteCoverage, false);
           assert.deepEqual(
-            (outcomes[2]!.details.sipDailyDisputes as { samples: unknown[] }).samples,
+            (outcomes[3]!.details.sipDailyDisputes as { samples: unknown[] }).samples,
             [
               {
                 time: monday,
@@ -1558,13 +1589,19 @@ test(
           );
           assert.equal(await selectMaintenanceCursor(db, 'lake-consistency'), null);
 
-          // The next pass finds both weeks whole again and closes their issues; it asks SPLIT again.
+          // The next pass finds both weeks whole again and closes their issues; it asks SPLIT and
+          // FSPLIT again and refuses them again.
           const second = await sweep();
-          assert.equal(second.reverified, 1);
+          assert.equal(second.reverified, 2);
+          assert.deepEqual(
+            outcomes.slice(4).map((outcome) => outcome.details.reason),
+            ['off-stored-basis', 'off-stored-basis'],
+          );
           assert.deepEqual(
             (await openIssues()).map((issue) => issue.issue_key),
             [
               'consistency:stocks:AMC:period_close_mismatch',
+              'consistency:stocks:FSPLIT:period_extreme_mismatch',
               'consistency:stocks:GAPPY:period_close_mismatch',
               'consistency:stocks:QQQ:duplicate_daily_session',
               'consistency:stocks:SPLIT:period_extreme_mismatch',

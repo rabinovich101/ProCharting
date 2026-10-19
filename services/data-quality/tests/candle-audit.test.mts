@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   auditCandleSeries,
   planCandleAuditWindow,
+  stockDailySessionAudit,
   type CandleAuditIo,
   type CandleAuditJob,
 } from '../src/candle-audit.ts';
@@ -415,6 +416,46 @@ test('a stored-basis-only audit leaves a row the provider serves on another pric
   assert.equal(repaired.status, 'repaired');
   assert.equal(same.state().writes, 1);
   assert.equal(same.state().stored[0]!.low, 1.75);
+});
+
+test("the re-verify's options refuse a forward split and still write a clamped high", async () => {
+  const { job: sessionJob, options } = stockDailySessionAudit('CM', settledSession);
+  const sip = (open: number, high: number, low: number, close: number): SourcedCandle => ({
+    time: settledSession,
+    open,
+    high,
+    low,
+    close,
+    volume: 1000,
+    sourceProvider: 'alpaca_sip',
+  });
+  // CM 2022-03-28: stored before a 2:1 split, served now at half the price (2026-10-19).
+  const stored = sip(125.9, 126.35, 124.3, 124.9);
+  const off = harness([sip(62.95, 63.18, 62.15, 62.45)], [stored], sessionJob);
+  const refused = await auditCandleSeries(
+    db,
+    sessionJob,
+    { now, timeoutMs: 1000, ...options },
+    off.io,
+  );
+  assert.equal(refused.status, 'unresolved');
+  assert.equal(refused.details.reason, 'off-stored-basis');
+  assert.deepEqual(off.state().stored, [stored]);
+  assert.equal(off.state().writes, 0);
+  assert.equal(off.state().receipts, 0);
+
+  // ATMP 2022-07-14: the extreme check clamped a 24.84 high to SIP's intraday 16.65 and left the
+  // open and close alone, so the repair is written.
+  const clamped = sip(16.65, 16.65, 15.99, 16.405);
+  const same = harness([clamped], [sip(16.65, 24.84, 15.99, 16.405)], sessionJob);
+  const repaired = await auditCandleSeries(
+    db,
+    sessionJob,
+    { now, timeoutMs: 1000, ...options },
+    same.io,
+  );
+  assert.equal(repaired.status, 'repaired');
+  assert.deepEqual(same.state().stored, [clamped]);
 });
 
 test('cancellation propagates and prevents persistence', async () => {

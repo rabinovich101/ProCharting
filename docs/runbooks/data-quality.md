@@ -389,7 +389,19 @@ node dist/services/market-data/src/repair-candle-adjustments.js --symbols=SPY,IV
 
 The first is a dry run printing the planned replacements. It compares every stored SIP daily row
 of those symbols, so read it before `--apply`: a refused print is a low-only or high-only change;
-anything else is an Alpaca restatement to understand first. From a source checkout the same
+anything else is an Alpaca restatement to understand first. After a split, every row of the series
+scales by one factor. Only `alpaca_sip` rows are rewritten, and Yahoo dailies stored before the
+split keep the old basis. So check, before and after, where the Yahoo rows meet the SIP rows
+(2020-07-24/27 on 2026-10-19):
+
+- DHY and IMMP already had a step there;
+- GPMT's two segments agreed, and its split step at 2026-09-29/30 moves back there;
+- BSFC got worse at both ends of its SIP segment.
+
+Such a step needs a Yahoo daily refetch. Yahoo 1w/1M rows inside the SIP years are not rewritten
+either: DHY's week of 2026-04-27 stayed at 1.76 beside rebased dailies at 17.6. A refetch returns
+the same week, because the period rebuild keeps Yahoo's bar for a disputed period. From a source
+checkout the same
 command is `npm run repair-adjustments -- ...`. A `period_extreme_mismatch` that survives
 it is one the guard could not prove: look for `provider_disagreement` in the logs. `confirmed`
 means SIP's intraday bars carry the print as well (NYSE 2023-01-24 busted opening trades, SNDL
