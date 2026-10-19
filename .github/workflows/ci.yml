@@ -91,7 +91,7 @@ jobs:
             '^(services/market-data/|services/python-runner/|packages/proscript/|scripts/|infra/github-runner/|infra/supabase/|infra/proxy/|infra/redis/|infra/kubernetes/base/redis\.yaml$|services/[^/]+\.ts$|package\.json$|docker-compose\.yml$|\.dockerignore$)'
             '^(services/scanner/|packages/scanner-core/|packages/proscript/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'
             '^(services/data-quality/|services/market-data/|services/scanner/|packages/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'
-            '^(app/procharts/|services/observability/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'
+            '^(app/procharts/|services/observability/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$|scripts/report-observability\.mjs$)'
             '^services/python-runner/'
             '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
             '^(app/mobile/|app/procharts/(features/auth/lib/|types/|lib/telemetry-event\.ts$))'

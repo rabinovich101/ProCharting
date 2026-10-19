@@ -118,7 +118,8 @@ Before release, parse the workflow YAML and check these hold:
 - the completion trigger invokes `scripts/report-observability.mjs`.
 
 `npm run test:health` in `app/procharts` covers the reporter's retry rules in
-`tests/telemetry.test.mts`:
+`tests/telemetry.test.mts`. CI runs it in the app job, which `ci.yml` also selects when
+`scripts/report-observability.mjs` changes:
 
 - 5xx and network failures are retried after 5, 10 and 20 s;
 - 3xx, 4xx and 429 fail on their first attempt;

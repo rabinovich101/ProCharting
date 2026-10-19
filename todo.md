@@ -6971,6 +6971,9 @@ means and fix the root cause.
   - The github-actions feature map and its README row.
   - The `ARCHITECTURE.md` observability row.
   - A new Open item: reuse an unchanged collector on deploy.
+- **CI gate.** The reporter's tests run in `test:health`, in the app job. A change to
+  `scripts/report-observability.mjs` alone matched only the `market_data` area (`scripts/`), so it
+  ran none of them. `ci.yml` now adds that path to the `app` area pattern.
 - **Browser suites.** Not run. No app route or UI changed, and the feature map says to verify this
   workflow from Actions and delivery evidence.
 - **Not done here.**
