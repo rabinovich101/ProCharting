@@ -6492,8 +6492,9 @@ do: the tests #649 misses, the full list of damaged series, and the `repair-adju
 - **Apply for the rest** (after approval):
   `--symbols=CDT,DCX,DLXY,ETHA,FBGL,FMFC,GCDT,GLE,GMEX,GUTS,IMMP` (add `GPMT` if wanted)
   `--intervals=1d,1M --apply --audit-file=/tmp/sip-rebase-2026-10-19-b.jsonl`. The audit file is
-  created exclusively, so it needs a new name. Then copy it out of the container. `--apply` plans again from a fresh fetch, so the
-  dry run is evidence, not the exact plan; expect small differences on the newest sessions.
+  created exclusively, so it needs a new name. Then copy it out of the container. `--apply` plans
+  again from a fresh fetch, so the dry run is evidence, not the exact plan; expect small
+  differences on the newest sessions.
 - **Production.** #649 is deployed (data-quality `sha-d6fde2b2`, listening 05:34:59Z). The pass
   holds its lease until 06:03Z at cursor INNV. The first `off-stored-basis` lines are the sibling
   verification session's to check.
