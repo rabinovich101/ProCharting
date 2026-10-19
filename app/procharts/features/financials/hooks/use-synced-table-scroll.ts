@@ -114,8 +114,9 @@ export function useSyncedTableScroll(resetKey: string): SyncedTableScroll {
     // A period-cell control that takes keyboard focus under the frozen label cell (Shift+Tab back
     // along the header's filing links) scrolls clear of it, ring included (WCAG 2.4.11). Chromium
     // scrolls a focused element sideways only when none of it is inside the scrollport, and the
-    // label cell covers the scrollport's first 370px; scroll-margin and scroll-padding cannot
-    // change that. A pointer focus stays put: moving the link before the release loses the click.
+    // label cell covers the scrollport's first 370px (200 at phone width); scroll-margin and
+    // scroll-padding cannot change that. A pointer focus stays put: moving the link before the
+    // release loses the click.
     const handleFocusIn = (event: FocusEvent) => {
       const target = event.target;
       if (!(target instanceof Element) || !target.matches(':focus-visible')) return;

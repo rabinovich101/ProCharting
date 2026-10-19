@@ -11,7 +11,11 @@ import {
   PERIODS_PER_PAGE,
   resolvePageWindow,
 } from '@/features/financials/lib/page-window';
-import { roundCoordinate, type ValueScale } from '@/features/financials/lib/scale';
+import {
+  roundCoordinate,
+  type BarSlotOptions,
+  type ValueScale,
+} from '@/features/financials/lib/scale';
 import type { ChartColumn } from '@/features/financials/types';
 
 /** TradingView's `.stackWrap` bounds: `min-width: 3px; max-width: 116px`. */
@@ -40,6 +44,20 @@ const OUTLINE_OVERHANG = 4;
  */
 export const resolveStackedColumnGap = (windowWidth: number): number =>
   NARROW_COLUMN_GAPS.find((step) => windowWidth <= step.maxWidth)?.gap ?? STACKED_COLUMN_GAP;
+
+/** At or below this window the column gap is 16 and a bar's spacers have no floor. */
+export const NARROW_PHONE_WINDOW_MAX_WIDTH = 479;
+
+/**
+ * Grouped bars at a phone window (≤767), as TradingView's phone pages draw them: each bar stands
+ * between two spacers that shrink with it, floored at 1px (none at ≤479; 2px above 767, the
+ * desktop rule). So the column gap is the padding, 12 a side (8 at ≤479), and the inset
+ * max(floor, slot / 24); TradingView's spacers make it slot / 22, a tenth of a px apart at 390.
+ */
+export const resolvePhoneBarSlotOptions = (windowWidth: number): BarSlotOptions => ({
+  columnPadding: resolveStackedColumnGap(windowWidth) / 2,
+  insetFloor: windowWidth <= NARROW_PHONE_WINDOW_MAX_WIDTH ? 0 : 1,
+});
 
 export interface StackedBarSlot {
   /** Left edge, from the column's left edge. */

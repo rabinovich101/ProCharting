@@ -147,14 +147,23 @@ export interface FundSunburstLabel {
 }
 
 const LABEL_RADIUS = 176;
-const LABEL_LEADING = 18;
+/** The label leading in the box's units. */
+export const FUND_SUNBURST_LABEL_LEADING = 18;
+/**
+ * At phone width the box draws at 200 (× 0.625), so 25.6 units are TradingView's phone 16px line.
+ */
+export const FUND_SUNBURST_PHONE_LABEL_LEADING = 25.6;
 const LABEL_COUNT = 3;
 
 /**
  * The three largest members' names outside the ring at their arcs' mid-angles, in the 320 × 344
- * box (the labels hang below the ring, so the box is taller than the circle).
+ * box (the labels hang below the ring, so the box is taller than the circle), each centred on its
+ * point at `leading` per line.
  */
-export const layoutFundSunburstLabels = (model: FundExposureModel): FundSunburstLabel[] => {
+export const layoutFundSunburstLabels = (
+  model: FundExposureModel,
+  leading: number = FUND_SUNBURST_LABEL_LEADING,
+): FundSunburstLabel[] => {
   const outer = new Map(
     model.arcs.filter((arc) => arc.ring === 'outer').map((arc) => [arc.id, arc]),
   );
@@ -179,7 +188,7 @@ export const layoutFundSunburstLabels = (model: FundExposureModel): FundSunburst
         id: member.id,
         lines,
         x: Math.round(x),
-        y: Math.round(y - ((lines.length - 1) * LABEL_LEADING) / 2),
+        y: Math.round(y - ((lines.length - 1) * leading) / 2),
         anchor,
       };
     });

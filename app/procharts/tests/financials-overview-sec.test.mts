@@ -9,12 +9,14 @@ import {
   buildSectionUnavailableMessage,
 } from '../features/financials/lib/overview/overview-copy.ts';
 import {
+  FOLDED_REVENUE_CONVERSION_MAX_WINDOW_WIDTH,
   buildDebtCoverageCard,
   buildDividendHistoryCard,
   buildFinancialPositionCard,
   buildPerformanceCard,
   buildRevenueConversionCard,
   buildValuationRatiosCard,
+  foldRevenueConversionSteps,
   type StatementCardContext,
 } from '../features/financials/lib/overview/overview-sec.ts';
 import { buildOverviewModel } from '../features/financials/lib/overview-view-model.ts';
@@ -152,6 +154,37 @@ test('Revenue to profit conversion FY2025: the steps add up to net income', () =
     [3, 4, 5, 6, 7].map((index) => steps[index].text.replaceAll('\u202f', ' ')),
     ['\u2212191.51 M', '\u221254.60 M', '7.90 M', '8.48 M', '\u221238.23 M'],
   );
+});
+
+test("Revenue to profit conversion folded: TradingView's five columns at a ≤567 window", () => {
+  const card = readyModel(buildRevenueConversionCard(aaoi, contextFor(aaoi)));
+  assert.ok(card.annual);
+  const folded = foldRevenueConversionSteps(card.annual.steps);
+  assert.deepEqual(
+    folded.map(({ id, label, kind }) => [id, label, kind]),
+    [
+      ['revenue', 'Revenue', 'start'],
+      ['cost-of-goods-sold', 'COGS', 'decrease'],
+      ['gross-profit', 'Gross profit', 'subtotal'],
+      ['expenses-and-adjustments', 'Expenses & adjustments', 'decrease'],
+      ['net-income', 'Net income', 'subtotal'],
+    ],
+  );
+  // One step from the Gross profit level (136.91 M) to the Net income level (−38.23 M).
+  const [, , grossProfit, expenses, netIncome] = folded;
+  assert.equal(expenses.value, (netIncome.value ?? Number.NaN) - (grossProfit.value ?? Number.NaN));
+  assert.equal(expenses.text.replaceAll('\u202f', ' '), '\u2212175.14 M');
+  // The other four are the model's own steps.
+  assert.deepEqual(
+    [folded[0], folded[1], folded[2], folded[4]],
+    [card.annual.steps[0], card.annual.steps[1], card.annual.steps[2], card.annual.steps[7]],
+  );
+  // Without a net income the folded step has no value either.
+  const noNetIncome = card.annual.steps.map((step) =>
+    step.id === 'net-income' ? { ...step, value: null } : step,
+  );
+  assert.equal(foldRevenueConversionSteps(noNetIncome)[3].value, null);
+  assert.equal(FOLDED_REVENUE_CONVERSION_MAX_WINDOW_WIDTH, 567);
 });
 
 test('JPM (a bank): no COGS, no current split, no debt or FCF: card lines and one section line', () => {

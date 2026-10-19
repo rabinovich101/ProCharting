@@ -29,6 +29,7 @@ import {
   roundCoordinate,
 } from '../features/financials/lib/scale.ts';
 import { buildWaterfallSteps } from '../features/financials/lib/waterfall.ts';
+import { resolvePhoneBarSlotOptions } from '../features/financials/lib/stacked-bars.ts';
 import { resolveForecastZone } from '../features/financials/lib/forecast-zone.ts';
 import { PERIODS_PER_PAGE, resolvePageWindow } from '../features/financials/lib/page-window.ts';
 import { loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
@@ -143,6 +144,67 @@ test('bar slots: card groups, capped categories and waterfall columns', () => {
   assert.deepEqual(rounded(layoutBarSlots(345.5 / 3, 1, waterfall)), [{ x: 37.58, width: 40 }]);
 });
 
+test("bar slots at phone width: TradingView's phone column gap and spacer floor", () => {
+  const rounded = (slots: { x: number; width: number }[]) =>
+    slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
+  // The steps: 8 a side and no floor at ≤479, 12 and a 1px floor at ≤767.
+  assert.deepEqual(resolvePhoneBarSlotOptions(390), { columnPadding: 8, insetFloor: 0 });
+  assert.deepEqual(resolvePhoneBarSlotOptions(479), { columnPadding: 8, insetFloor: 0 });
+  assert.deepEqual(resolvePhoneBarSlotOptions(480), { columnPadding: 12, insetFloor: 1 });
+  assert.deepEqual(resolvePhoneBarSlotOptions(767), { columnPadding: 12, insetFloor: 1 });
+  const narrow = resolvePhoneBarSlotOptions(390);
+  // AAOI's Statements chart at 390: a 275.5 plot over seven columns. 4.28 bars in 4.67 slots
+  // (TradingView 4.2 in 4.6); the desktop rule's 2px floor would leave 1px.
+  const statements = rounded(layoutBarSlots(275.5 / 7, 5, narrow));
+  assert.deepEqual(statements[0], { x: 8.19, width: 4.28 });
+  assert.equal(statements[4].x, 26.88);
+  assert.deepEqual(
+    rounded(layoutBarSlots(275.5 / 7, 5)).map((slot) => slot.width),
+    [1, 1, 1, 1, 1],
+  );
+  // At 600 the 1px floor holds: 7.00 bars in a 68.98 pitch, TradingView's 7.
+  assert.deepEqual(rounded(layoutBarSlots(68.98, 5, resolvePhoneBarSlotOptions(600)))[0], {
+    x: 13,
+    width: 7,
+  });
+  // The cards at 390: Performance 13.89 in a 46.3 pitch (TradingView 13.19 in 45), Debt level and
+  // coverage 12.08 in 55.54, the fund's amount per distribution 25.67 in 44 (TradingView 25.44).
+  assert.deepEqual(rounded(layoutBarSlots(46.3, 2, narrow)), [
+    { x: 8.63, width: 13.89 },
+    { x: 23.78, width: 13.89 },
+  ]);
+  assert.equal(rounded(layoutBarSlots(55.54, 3, narrow))[0].width, 12.08);
+  assert.deepEqual(rounded(layoutBarSlots(44, 1, narrow)), [{ x: 9.17, width: 25.67 }]);
+  // The default floor is unchanged above phone width.
+  assert.deepEqual(
+    rounded(layoutBarSlots(127.74, 3, { insetFloor: 2 })),
+    rounded(layoutBarSlots(127.74, 3)),
+  );
+});
+
+test('bar slots: abutting bars fill their slots, and keep the cap', () => {
+  const rounded = (slots: { x: number; width: number }[]) =>
+    slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
+  // Financial position analysis at 390: 63.28 each from +8 (TradingView 62.31, abutting).
+  assert.deepEqual(
+    rounded(layoutBarSlots(142.55, 2, { ...resolvePhoneBarSlotOptions(390), isAbutting: true })),
+    [
+      { x: 8, width: 63.28 },
+      { x: 71.28, width: 63.28 },
+    ],
+  );
+  // A 192 pitch on the desktop padding: 72 each, where the inset would leave 66.
+  assert.deepEqual(rounded(layoutBarSlots(192, 2, { isAbutting: true })), [
+    { x: 24, width: 72 },
+    { x: 96, width: 72 },
+  ]);
+  // Wider than 80 they keep the cap and centre, as before.
+  assert.deepEqual(
+    rounded(layoutBarSlots(646.1 / 2, 2, { isAbutting: true })),
+    rounded(layoutBarSlots(646.1 / 2, 2)),
+  );
+});
+
 test('bar paths: rounded far end, square and floating waterfall bars, negatives', () => {
   // A small negative card bar under the 72.5 baseline: square at the zero end, 2px corners below.
   assert.equal(
@@ -192,7 +254,15 @@ test('category labels wrap between words and after a slash', () => {
   assert.deepEqual(wrapAxisLabel('Non-Op income/expenses', 200, measure), [
     'Non-Op income/expenses',
   ]);
-  assert.deepEqual(wrapAxisLabel('Revenue', 10, measure), ['Revenue']);
+  // A word wider than the column breaks inside it, as TradingView's labels do (break-word).
+  assert.deepEqual(wrapAxisLabel('Expenses & adjustments', 55.54, measure), [
+    'Expenses',
+    '&',
+    'adjustmen',
+    'ts',
+  ]);
+  // However narrow the column, every line keeps at least one character.
+  assert.deepEqual(wrapAxisLabel('COGS', 4, measure), ['C', 'O', 'G', 'S']);
 });
 
 const roundBars = (bars: ReturnType<typeof buildWaterfallSteps>['bars']) =>

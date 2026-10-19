@@ -1,6 +1,8 @@
 name: Scanner availability
 
 on:
+  # GitHub drops most of these runs. procharts-ci-scanner-dispatch.timer on VM 104 dispatches
+  # this workflow at the same minutes (infra/github-runner/README.md); the schedule is its fallback.
   schedule:
     - cron: '3-58/5 * * * *'
   workflow_dispatch:
@@ -35,8 +37,8 @@ jobs:
   monitor:
     if: github.event_name != 'pull_request'
     # VM 104 is separate from the application on VM 102. Keep this off the hosted-runner
-    # quota: five-minute checks exceed its monthly allowance. A VM 104 outage queues jobs;
-    # GitHub schedules can also be delayed, so this cadence is not an availability guarantee.
+    # quota: five-minute checks exceed its monthly allowance. A VM 104 outage queues jobs, and
+    # a run waits behind any CI job on this one runner, so five minutes is not a guarantee.
     runs-on: procharts-ci
     timeout-minutes: 4
     permissions:

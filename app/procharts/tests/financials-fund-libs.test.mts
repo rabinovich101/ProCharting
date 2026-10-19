@@ -18,6 +18,7 @@ import {
 import {
   buildFundExposure,
   FUND_SUNBURST,
+  FUND_SUNBURST_PHONE_LABEL_LEADING,
   layoutFundSunburstLabels,
 } from '../features/financials/lib/fund/fund-exposure.ts';
 import {
@@ -183,6 +184,16 @@ test('What\'s in the fund: TradingView\'s two groups and the 2° sunburst rule',
     layoutFundSunburstLabels(model).map((label) => label.lines),
     [['Electronic', 'Technology'], ['Technology', 'Services'], ['Finance']],
   );
+  // At phone width the box draws at 200, so a 16px line is 25.6 box units: a two-line label
+  // centres on the same point, its first line 3.8 units higher (rounded).
+  const desktop = layoutFundSunburstLabels(model);
+  const phone = layoutFundSunburstLabels(model, FUND_SUNBURST_PHONE_LABEL_LEADING);
+  assert.deepEqual(
+    phone.map((label) => [label.x, label.anchor]),
+    desktop.map((label) => [label.x, label.anchor]),
+  );
+  assert.ok(Math.abs(phone[0].y - (desktop[0].y - 3.8)) <= 1);
+  assert.equal(phone[2].y, desktop[2].y);
   const tlt = buildFundExposure(fund('NASDAQ:TLT').exposure)!;
   assert.deepEqual(tlt.groups.map((group) => [group.label, group.text]), [['Bonds, Cash & Other', '100.00%']]);
   assert.equal(buildFundExposure(vxx.exposure), null);

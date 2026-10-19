@@ -215,6 +215,14 @@ answers 503. Measured from code, the gap is about 1.5 s when the old collector i
 about 16 s when it is mid-collection. On 2026-10-19 it included 10:02:05Z. Browser, mobile and MCP
 events sent during the gap are dropped; the CI reporter retries.
 
+Every Deploy VM run swaps the collector, even when its image is unchanged, and the swap leaves a
+gap in event ingestion. The candidate joins the `observability` network alias before the prior
+writer stops. From then until activation, `/events` is either refused or answers 503
+"Collector not active", so `/api/telemetry` answers 503. Measured from code, the gap is about 1.5 s
+when the old collector is idle and up to about 16 s when it is mid-collection. On 2026-10-19 it
+included 10:02:05Z. Browser, mobile and MCP events sent during the gap are dropped; the CI
+reporter retries.
+
 ## Application and client instrumentation
 
 The application logger captures startup, unhandled Next failures, handled API 5xx responses and

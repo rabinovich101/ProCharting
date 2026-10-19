@@ -115,6 +115,10 @@ watchlist Advanced view, which that button used to open, stays on the watchlist'
 - **Signed out.** A live row opens the sign-up dialog instead of the view.
 - **Opening.** Picking a row leaves focus on the page body. The view's header then moves it to
   Back to chart.
+- **Phone width** (a window of 767px or less). The details header sits in the widget drawer
+  (☰ Menu → Watchlist). The button is 44 × 44 there. The watchlist/details split handle reaches
+  4px into the 48px header, so the button stacks over it (`position: relative; z-index: 3`) and
+  keeps its top 2px. Picking a row closes the drawer.
 
 ## Watchlist membership and persistence
 
