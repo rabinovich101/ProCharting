@@ -6920,7 +6920,7 @@ dispatcher on VM 104) could run unmerged code on production. #662 closed the sam
 - [x] `docs/architecture/deploy-and-infra.md` (VM deployment) and the verify-procharting feature
   map (`github-actions.md` "Daily tail main-only dispatch", README row).
 - [x] YAML and guard checks (below).
-- [ ] Live dispatch from this branch.
+- [x] Live dispatch from this branch (run 39270002813).
 
 ## Review
 
@@ -6939,6 +6939,13 @@ dispatcher on VM 104) could run unmerged code on production. #662 closed the sam
   `refs/pull/1/merge`, an empty ref and an unset variable exit 1 with the message on stderr.
 - A schedule always runs on the default branch, so `github.ref` is `refs/heads/main` there and the
   guard passes. A dispatch from main still runs the real refresh.
+- Live: with `procharts-vm-deploy` idle (no queued or in-progress Deploy VM or daily-tail run at
+  14:33Z), `gh workflow run market-data-daily-tail.yml --ref claude/determined-rubin-d45dff`
+  started run 39270002813 at `fd9d433c` on runner `procharts-vm`. `Refresh 1D candles` failed at
+  `Require main` in 10 s with `Maintain Daily Market Data must be dispatched from main, not
+  refs/heads/claude/determined-rubin-d45dff.`; Checkout, `Refresh completed daily candles` and
+  `Audit bellwether freshness` were `skipped`. The group was idle again afterwards. The guard's
+  pass on main is unproven until the first scheduled run after the merge.
 - `deploy-vm.yml` has no step-level `always()` or `failure()`, so #662's guard has no such gap; run
   39265517616 shows every step after `Require main` skipped.
 - Not done here:
