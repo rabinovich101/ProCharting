@@ -207,8 +207,10 @@ needs production access or a live session to confirm.
     from 09-15). Its dispute is Yahoo's cent at a 20x basis: the 09-17 SIP high is 6.642 against
     6.536.
 
-  Check both rows after each symbol's next 1w history audit. They should read SIP's days
-  (DHY: 17.5/17.9/17.5/17.7).
+  Check these rows after each symbol's next 1w/1M history audit. They should read SIP's days:
+  - DHY's week: 17.5/17.9/17.5/17.7;
+  - IMMP's week;
+  - DHY's 2026-04 month (Yahoo, low 0.1), held by the same 04-30 dispute.
 
   Source: "SIP re-verify basis guard: test gaps and the rebase list (2026-10-19)" below.
 - [ ] 10 consistency re-verifies failed with 57014 in the first quarter of the first pass. All were
@@ -6573,7 +6575,16 @@ LLY/WMT 2023-01-24 protection.
     and `SipDailyExtremeDispute` (it reaches the data-quality logs) keeps its shape.
 - **Production rows** (read-only):
   - **DHY's stored week.** It is keyed 2026-05-01 04:00Z: Yahoo, 1.78/1.79/1.75/1.76, ingested
-    03:03:43Z. Yahoo's 1wk now serves 1.75/1.79/0.01/1.77.
+    03:03:43Z. Yahoo's 1wk now serves 1.75/1.79/0.01/1.77 for the calendar week.
+    - The stored row is a Friday-to-Thursday bucket (05-01..05-07): its volume of 3,812,900 is
+      the sum of those five Yahoo days.
+    - The cause, measured by session rebuild-weeks-with-a-ref: when a 1wk request's `period1`
+      falls on Jan 1-2 New York, Yahoo anchors every row to that weekday. DHY's history audit
+      stored 239 such Friday rows; WMT's and VZ's 2023-01-23 weeks were rewritten the same way on
+      10-17.
+    - The rebuild maps such a row to the calendar week it falls in, so in the SIP era it is
+      replaced unless the week stays Yahoo's. Older rows, and same-basis disputed weeks, keep the
+      bucket. That needs its own request-side fix and a refetch.
   - **DHY rebuilt.** The rebuilt week is 17.5/17.9/17.5/17.7, volume 413,438, keyed
     2026-04-27 04:00Z. The 1w upsert's stale-key delete removes the 05-01 row, because both fall
     in one UTC week.

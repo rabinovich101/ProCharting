@@ -448,7 +448,9 @@ const DHY_YAHOO_DAYS: Row[] = [
 const DHY_REBUILT_WEEK = bar(DHY_WEEK, [17.5, 17.9, 17.5, 17.7, 413_438], 'alpaca_sip');
 
 test('a disputed period whose Yahoo bar is on another price basis is rebuilt from SIP', () => {
-  // The row DHY's 1w history audit stored on 2026-10-19, keyed at its last session.
+  // The row DHY's 1w history audit stored on 2026-10-19: Yahoo's Friday-to-Thursday bucket of
+  // 05-01..05-07 (its 1wk rows follow a Jan 1-2 `period1`'s weekday), keyed on the Friday inside
+  // this week. The rebuild replaces it with this calendar week's SIP days.
   const stored = bar('2026-05-01T04:00:00Z', [1.78, 1.79, 1.75, 1.76, 3_812_900], 'yahoo');
   const yahooDays = DHY_YAHOO_DAYS.map(([time, ...values]) => bar(time, values, 'yahoo'));
   const disputes = [dispute('2026-04-30T13:30:00Z', 'low', 0.026, 0.1, 'refuted')];
