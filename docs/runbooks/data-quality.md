@@ -399,7 +399,8 @@ split keep the old basis. So check, before and after, where the Yahoo rows meet 
 - BSFC got worse at both ends of its SIP segment.
 
 Such a step needs a Yahoo daily refetch. Yahoo 1w/1M rows inside the SIP years are not rewritten
-either: DHY's week of 2026-04-27 stayed at 1.76 beside rebased dailies at 17.6. From a source
+either: DHY's week of 2026-04-27 stayed at 1.76 beside rebased dailies at 17.6. A refetch returns
+the same week, because the period rebuild keeps Yahoo's bar for a disputed period. From a source
 checkout the same
 command is `npm run repair-adjustments -- ...`. A `period_extreme_mismatch` that survives
 it is one the guard could not prove: look for `provider_disagreement` in the logs. `confirmed`

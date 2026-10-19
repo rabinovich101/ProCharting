@@ -192,13 +192,25 @@ needs production access or a live session to confirm.
 
   Command and evidence: "SIP re-verify basis guard: test gaps and the rebase list (2026-10-19)"
   below. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
-- [ ] Yahoo rows the SIP rebase cannot reach. They need a Yahoo refetch:
+- [ ] Yahoo rows the SIP rebase cannot reach:
   - 1d rows before 2020-07-27 on the old basis: DHY 10x, IMMP 20x (and GPMT 9.9x once rebased);
   - BSFC's Yahoo segments on either side of its SIP rows;
-  - Yahoo 1w/1M rows inside the SIP years: DHY's week of 2026-04-27 reads 1.76 beside rebased
-    dailies of 17.6 (it will show as `period_close_mismatch`), and IMMP's week of 2026-09-14 has
-    a 0.28 low;
-  - FMFC's 1M 2025-09, which the period dry run never compared.
+  - IMMP's 1w 2026-09-14 (a 0.28 low), and FMFC's 1M 2025-09, which the period dry run never
+    compared.
+
+  These need a Yahoo refetch only once Yahoo serves them on the current basis.
+
+  DHY's week of 2026-04-27 is different. It reads 1.76 beside rebased dailies of 17.6, so it will
+  show as `period_close_mismatch`, and a refetch returns the same bar. DHY's 1w history audit
+  wrote it at 03:03:43Z, in one statement with 238 other Yahoo weeks.
+  - Yahoo still serves DHY on the pre-split basis: its 04-30 low is 0.01 raw.
+  - `rebuildSettledPeriodCandles` (market-data `upstream/stocks.ts`) keeps Yahoo's bar for any
+    period with a SIP/Yahoo dispute, whatever the verdict, and 04-30 is one. That rule is
+    deliberate: busted SIP days that SIP's intraday bars "confirm" (LLY and WMT on 2023-01-24).
+  - The defect is narrower: the kept Yahoo bar can sit on another price basis. The closes give
+    the ratio, here 0.1.
+
+  Fix that rule rather than the refetch.
 
   Source: "SIP re-verify basis guard: test gaps and the rebase list (2026-10-19)" below.
 - [ ] 10 consistency re-verifies failed with 57014 in the first quarter of the first pass. All were
