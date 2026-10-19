@@ -685,10 +685,12 @@ needs production access or a live session to confirm.
   Source: PostgreSQL WAL storage runbook (2026-09-28), old log L14515. (unconfirmed: needs VM
   access)
 
-- [ ] User decision: keep, move or remove root's daily `/usr/sbin/reboot` cron on VM 102 (08:00
+- [x] User decision: keep, move or remove root's daily `/usr/sbin/reboot` cron on VM 102 (08:00
   Asia/Jerusalem). Each reboot takes the site down for about 1.5 min and the scanner for about
   40 min. Read the entry with `sudo crontab -l -u root`. See docs/architecture/deploy-and-infra.md
   ("VM 102 daily reboot"). Source: Finish Codex's health-watch investigation (2026-10-06).
+  Decided 2026-10-19: keep it as it is. Source: Report workflow health failed during a collector
+  swap (2026-10-19).
 - [ ] Give `supabase-db` a stop grace period of about 120 s, or stop the stack cleanly before any
   scheduled reboot. Docker SIGKILLed Postgres after 10 s on the 2026-10-03 and 2026-10-06 reboots,
   and on 2026-10-01 crash recovery took about 8 min. Source: Finish Codex's health-watch investigation (2026-10-06).
@@ -6965,6 +6967,8 @@ means and fix the root cause.
   - No code change here. Both causes are existing Open items: the user's reboot-cron decision with
     a `supabase-db` stop grace period, and a probe on a timer GitHub does not drop. From
     2026-10-25 (IST) the reboot falls at 06:00Z.
+  - The user decided to keep the daily reboot cron as it is. That Open item is ticked; the
+    `supabase-db` stop grace period stays open, and so does the probe timer (now its own session).
 - **Docs.**
   - `docs/architecture/observability.md`: the ingestion gap during a collector swap, and the
     reporter's retry and failure rules.
