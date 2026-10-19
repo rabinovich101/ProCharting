@@ -14,7 +14,9 @@ export const dynamic = 'force-dynamic';
 // nobody, and a durable run is addressed by a bare UUID that carries no owner —
 // so serving those tools here would let an anonymous caller read, start, or
 // cancel runs, bypassing the bearer check and rate limits on
-// /api/backtester/runs. The stdio binary keeps the full set.
+// /api/backtester/runs. `accountTools: false` keeps get_financials off for the
+// same reason: it would read as whichever account the server's token belongs
+// to. The stdio binary keeps the full set.
 // The route authenticates nobody and every tool call reaches market data or the sandboxed
 // ProScript runtime, so a per-IP bucket is the only bound available (rate-limiting.md 1).
 // The ceiling is generous because one MCP conversation issues many small tool calls; it
@@ -42,7 +44,7 @@ const handleMcpRequest = async (request: Request): Promise<Response> => {
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });
-    const server = createProChartingMcpServer({ durableBacktester: false });
+    const server = createProChartingMcpServer({ durableBacktester: false, accountTools: false });
     await server.connect(transport);
     return await transport.handleRequest(request);
   } finally {

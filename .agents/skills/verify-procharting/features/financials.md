@@ -227,6 +227,17 @@ must leave the chart exactly as it was on Back.
     profile, Segment revenue and Segments while it is being refreshed and the hook polls;
     otherwise it reads "Not available yet" in Key facts and "Segment revenue isn't available for
     this company yet." on the Overview and the Segments tab. Every Phase 4 view still reads it.
+- `financials-mcp` (Phase 7 wave 1): the local stdio MCP tool `get_financials`
+  (`lib/mcp/financials.ts`), listed only with `PROCHARTING_API_URL` (HTTPS or loopback) and
+  `PROCHARTING_ACCESS_TOKEN`, never on hosted `/api/mcp`.
+  - `statements` and `statistics` only, SEC-sourced: values equal the Statements and Statistics
+    tabs, without the rows the tabs badge "TV" (BRK.B's EPS rows; free float, employees,
+    shareholders; the forward rows; a multi-class issuer's weighted-share rows).
+  - TSM-type answers (`statementSource: tradingview`) are `unavailable` `source-not-offered`; a
+    fund is `not-applicable`; the other sections are `section-not-offered` with no request.
+  - A 202 or a pending input is a normal `pending` result with `retryAfterSeconds`; 401, 429,
+    502 and 503 are errors with their recovery step. Proof: `test:mcp-financials` (mocked route).
+    A live check needs a fresh access token (see [MCP](#mcp-get_financials)).
 
 ## How to get to it (user POV)
 
@@ -498,6 +509,29 @@ Playwright's.
   - in the gallery, the table thumbs of lower Segments blocks stick to the bottom of the browser
     window (`position: sticky`); the app places them correctly;
   - a live pager carries `aria-disabled="false"` in the app and no attribute in the gallery.
+
+## MCP: `get_financials`
+
+- Unit proof, no network: `npm --prefix app/procharts run test:mcp-financials`. It mocks
+  `/api/financials` and drives the tool through `callMcpTool` and an in-memory MCP client in both
+  scopes.
+- Bundle proof: `node packages/mcp/build.mjs`, then run `packages/mcp/dist/index.js` over stdio
+  with `PROCHARTING_API_URL` set to a loopback stub that answers the committed fixtures
+  (`app/procharts/tests/fixtures/financials/<name>-ready.json`). `tools/list` must include
+  `get_financials`; AAPL statements and BRK.B statistics answer `ready`, TSM `source-not-offered`.
+- Live proof needs a fresh `PROCHARTING_ACCESS_TOKEN` (Supabase access tokens last about an hour):
+
+  ```bash
+  npx -y @modelcontextprotocol/inspector --cli \
+    -e PROCHARTING_API_URL=https://procharts.thefiscalwire.com \
+    -e PROCHARTING_ACCESS_TOKEN="$PROCHARTING_ACCESS_TOKEN" \
+    node packages/mcp/dist/index.js \
+    --method tools/call --tool-name get_financials --tool-arg symbol=AAPL
+  ```
+
+  Expect `ready` with `source: "sec"`, then repeat with `section=statistics`, `symbol=BRK.B` and
+  `symbol=TSM`. A symbol nobody opened recently answers `pending` first; call again after
+  `retryAfterSeconds`.
 
 ## Gotchas
 

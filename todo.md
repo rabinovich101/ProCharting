@@ -431,6 +431,11 @@ needs production access or a live session to confirm.
 - [ ] Financials: the statement pills still clip (`overflow: hidden`) in an analysis area narrower
   than about 470px on a desktop window (above 767): the phone row's sideways scroll follows the
   window only. Source: Financials at phone width: the remaining 390px defects (2026-10-19), Review.
+- [ ] Financials over MCP: run `get_financials` live over stdio against production with a fresh
+  `PROCHARTING_ACCESS_TOKEN` (AAPL statements, BRK.B statistics, TSM `source-not-offered`); the
+  command is in `.agents/skills/verify-procharting/features/financials.md`, "MCP". Only mocked
+  and loopback-stub runs exist. Source: Financials Phase 7 wave 1: MCP `get_financials`
+  (2026-10-19), Review.
 
 ### Market data: lake and data-quality reliability
 
@@ -6956,7 +6961,8 @@ built until the decisions below are answered.
   user agent, logged out); TradingView's iOS release notes.
 - [ ] Decisions from the user ("Decisions needed" below).
 - [ ] Wave 0: phone web fixes and a committed phone e2e (decision 7 says where).
-- [ ] Wave 1: MCP `get_financials`, SEC-sourced sections.
+- [x] Wave 1: MCP `get_financials`, SEC-sourced sections. Done in "Financials Phase 7 wave 1:
+  MCP `get_financials` (2026-10-19)".
 - [ ] Wave 2: MCP, TradingView-relayed sections (if decision 3 allows).
 - [ ] Wave 3: native design: gallery, DESIGN.md (needs prerequisite 1 or decision 12).
 - [ ] Wave 4: native data layer.
@@ -7258,10 +7264,12 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
 
 1. **Order:** MCP first (waves 1–2: small, reuses the route and libs today), then the phone web
    fixes, then native (recommended); native first; or MCP now and native as a separate Phase 8.
+   **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
 2. **MCP sign-in:**
    - **Stdio only (recommended).** The tool calls `/api/financials` with
      `PROCHARTING_ACCESS_TOKEN` and is hidden on hosted `/api/mcp`. The hourly token paste stays
      a known cost, as for durable runs.
+     **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
    - **Bearer passthrough on hosted `/api/mcp`.** The client sends `Authorization`, and the
      route verifies it and passes the identity into the tool scope. Claude Code can send a
      header; claude.ai connectors expect OAuth.
@@ -7274,14 +7282,20 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
      (recommended).
    - All sections now, each with its `source` label.
    - SEC only.
+
+   **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
+   SEC statements and SEC/lake statistics, applied per section and per row by source (the wave 1
+   entry).
 4. **MCP tool shape:** one `get_financials` with a `section` selector (recommended), or one tool
    per area (statements, ratios, earnings, dividends, segments, fund profile, holdings).
+   **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
 5. **MCP pending:** a normal pending result with `retryAfterSeconds` and `nextStep`, no waiting
    (recommended); or an optional `waitSeconds` of 25 at most that polls, like `get_us_backtest`.
+   **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
 6. **Phone tabs:** TradingView's sideways-scrolling pills below 768px (recommended; DESIGN.md's
    ≤750 `•••` rule changes for phones); or keep `•••`.
 7. **Phone web fixes:** a separate fix PR now, independent of the other decisions (recommended),
-   or wave 0 on this branch.
+   or wave 0 on this branch. **Done: the phone web fixes shipped as #663 and #666.**
 8. **Native entry:**
    - **A row on the symbol page (recommended).** "Financials ›" or "Profile ›" under the range
      row opens a new `financials` route in the watchlist modal.
@@ -7954,3 +7968,65 @@ so main contradicted itself. Found by a read-only review of that day's seven mer
 
 Docs only: three live statements corrected, plus this entry. Dated entries above that say "has no
 ref guard" were true when written and stay as they are.
+
+# Financials Phase 7 wave 1: MCP `get_financials` (2026-10-19)
+
+Wave 1 of "Financials Phase 7: mobile and MCP, research and plan (2026-10-19)". The user said to
+start without answering the plan's decisions, so decisions 1-5 take the recommended options,
+marked in that entry as adopted and revisable. Decisions 6 and 8-12 stay open; the native app
+(waves 3-6) is not started.
+
+## Checklist
+
+- [x] `app/procharts/lib/mcp/financials.ts`: the `/api/financials` client (Bearer, the host
+  rules exported from `lib/mcp/backtester.ts`), the outcome mapping (200, 202, 304, 400, 401,
+  429, 502, 503, stale, timeout) and the statement and statistics builders over
+  `buildStatementTableModel` and `buildStatisticsTabModel`.
+- [x] The source rule (decision 3) per section and per row:
+  - statements only when `statementSource` is `sec`, else `source-not-offered`;
+  - statistics only when the built table's source is `sec`;
+  - every row the screen badges as TradingView's is dropped;
+  - other sections `section-not-offered`, funds `not-applicable`;
+  - every result carries `source`.
+- [x] `tools.ts`: the definition, `McpToolScope.accountTools`, the listing gate (both variables
+  and a URL the token may go to), the refusal on the hosted scope. `app/api/mcp/route.ts` passes
+  `accountTools: false`. `server.ts` sends this tool's result as compact JSON.
+- [x] Tests: `tests/mcp-financials.test.mts` (22), the tool-name `deepEqual` and listing counts in
+  `mcp-backtester.test.mts` (now independent of a token in the shell), the route's scope in
+  `mcp-scanner-protocol.test.mts`. `test:mcp-financials` is in the `test` script and in `ci.yml`.
+- [x] Docs: README, `content/mcp-server.mdx`, `docs/architecture/mcp-server.md` (thirteen
+  tools), `financials.md` § MCP, `repository.md` (the `lib` → `features/financials/lib`
+  exception), ARCHITECTURE.md rows, the verify feature map (`financials-mcp`, § MCP).
+- [ ] Live stdio check against production: needs a fresh `PROCHARTING_ACCESS_TOKEN` (the plan's
+  prerequisite 2). Open item under "Chart, watchlist and indicators: correctness".
+
+## Review
+
+- **Contract changes from the plan:**
+  - `section` defaults to `statements`. The plan said `overview`, which wave 1 does not serve, so
+    a bare call would always answer `section-not-offered`.
+  - `unavailable` gained three reasons beside the route's: `source-not-offered`,
+    `section-not-offered` and `not-applicable`. Not-offered sections answer without a request.
+  - `asOf` is the newest SEC filing date among the shown periods.
+- **Waiting.** MCP has no poll chain, so statistics are built with `isPolling: false` and a
+  pending TradingView section does not hold them (the web shows the same table after its poll
+  cap). Statements wait for SEC statements, and for TradingView only while no source is chosen;
+  statistics wait for SEC statements and prices. A stale copy never waits.
+- **304.** The route answers 304 only to `If-None-Match`, so the stdio process keeps the last
+  200 of 8 symbols with its ETag. An agent reading several sections of one symbol gets 304s.
+- **Verification:**
+  - `test:mcp-financials` 22/22. A mutation run (badge filters and both source checks disabled)
+    failed 5 of them, the TSM, BRK.B, AAPL and successor-filer tests.
+  - `test:mcp-backtester` 22/22, `test:mcp-scanner` 12/12, `test:mcp-candles` 9/9,
+    `test:scanner-vwap-mcp` 3/3; the MCP suites also pass with `PROCHARTING_API_URL` and
+    `PROCHARTING_ACCESS_TOKEN` set in the shell. `tsc --noEmit` clean.
+  - `packages/mcp` builds. `get_financials` adds about 81 KB to `dist/index.js` (esbuild
+    metafile, with and without the module); no React. The built binary over stdio against a
+    loopback stub serving the fixtures: listed, AAPL statements `ready` (6.4 KB), BRK.B
+    statistics `ready` (2.9 KB), TSM `source-not-offered`; the Inspector CLI command in the
+    feature map was run the same way.
+  - Hosted `/api/mcp` on a local `next dev` started with both variables set: `tools/list` returns
+    the seven hosted tools without `get_financials`, and a `get_financials` call is refused
+    (`isError`). No UI changed.
+- **Not done:** the live production call (no fresh token in this session); wave 2 (overview
+  facts, earnings, dividends, segments, the fund Profile), which waits on a terms check.

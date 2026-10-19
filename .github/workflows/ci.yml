@@ -492,6 +492,7 @@ jobs:
         npm run test:mcp-candles &&
         npm run test:mcp-backtester &&
         npm run test:mcp-scanner &&
+        npm run test:mcp-financials &&
         npm run test:admin-studio &&
         npm run test:redis-cache &&
         npm run test:watchlist-persistence &&

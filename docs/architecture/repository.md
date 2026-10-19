@@ -93,10 +93,13 @@ and the app's `../../../packages/...` imports all assume that depth.
   interactive implementations; middleware is `app/procharts/middleware.ts`.
 - `features/<domain>` owns client components, feature CSS, presentation helpers, configuration
   and browser persistence. By convention (no lint rule) imports flow `app` → `features` → `lib`,
-  with no barrels, so client/server boundaries stay visible. Exception:
-  `lib/crypto-klines-upstream.ts` imports `features/chart/lib/candle-request-pool`.
+  with no barrels, so client/server boundaries stay visible. Exceptions:
+  `lib/crypto-klines-upstream.ts` imports `features/chart/lib/candle-request-pool`, and
+  `lib/mcp/financials.ts` imports the pure `features/financials/lib` view models so
+  `get_financials` values equal the screen.
 - No package or service imports `app/procharts/features/*`. `packages/mcp` bundles
-  `lib/mcp/server` and its `@/` imports (`@/lib/redis-cache` is shimmed in memory).
+  `lib/mcp/server` and its `@/` imports (`@/lib/redis-cache` is shimmed in memory), which include
+  `features/financials/lib` through `lib/mcp/financials.ts`.
 - `/`, `/scanner` and `/backtester` are thin Server Components, `force-dynamic` because the root
   layout publishes the public Supabase config per request; `/docs` stays static
   ([accounts-and-auth.md](accounts-and-auth.md#browser-auth-boundary)).
