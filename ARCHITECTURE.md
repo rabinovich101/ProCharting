@@ -126,7 +126,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | File | Covers |
 | --- | --- |
 | [repository.md](docs/architecture/repository.md) | Layout, packages, app module boundaries, design system and bundled fonts, lint/typecheck, e2e harness, verification skills, knowledge graph |
-| [deploy-and-infra.md](docs/architecture/deploy-and-infra.md) | CI, runner isolation, VM release and rollback, VM storage, the VM's daily 08:00 reboot, scanner availability alerts and their measured cadence, Kubernetes boundary |
+| [deploy-and-infra.md](docs/architecture/deploy-and-infra.md) | CI, runner isolation, VM release and rollback, VM storage, the VM's daily 08:00 reboot, scanner availability alerts, GitHub's measured schedule cadence and the VM 104 dispatch timer, Kubernetes boundary |
 | [accounts-and-auth.md](docs/architecture/accounts-and-auth.md) | Supabase runtime and schema, auth flows, bearer-token routes, admin panel, access tiers, saved layouts |
 | [observability.md](docs/architecture/observability.md) | Admin health pages, token management, read-only health API/MCP, operational checks, incidents, durable logs and nested diagnostics, bounded newest-first journal reads, telemetry ingestion, logger coverage (including `lake_candles_failed`) and retention limits |
 | [market-data-lake.md](docs/architecture/market-data-lake.md) | Lake schema and service (HTTP API, `GET /candles` time rule, access log), provider rules, daily/weekly/monthly keying (Yahoo 1wk asked from a UTC Monday), SIP daily bad prints, repair CLIs, data-quality service (the lake consistency sweep re-audits SIP daily outliers) |
@@ -156,6 +156,7 @@ Related: [docs/mobile-architecture.md](docs/mobile-architecture.md) (native app 
 | Chart Render Loop Contract | chart-canvas.md | five components under `app/procharts/features/chart/components` |
 | Painters | chart-controls.md | `app/procharts/tests/e2e/session-volume-profile.spec.ts` |
 | GitHub Actions runner isolation | deploy-and-infra.md | `.github/workflows/ci.yml` |
+| Scanner availability monitoring | deploy-and-infra.md | `infra/github-runner/README.md` |
 | Pane freshness | quotes-and-symbols.md | `docs/findings-delisted-symbols-confirmed-fresh.md` |
 | Market breadth symbols | quotes-and-symbols.md | `todo.md` |
 | Custom ProScript Indicators | indicators.md | `infra/supabase/migrations/034_proscript_indicators_delete.sql` |

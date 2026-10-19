@@ -142,6 +142,69 @@ workstation key through `proxmox`; `runner` and `root` have locked passwords.
 The guest IP is DHCP-managed, so discover it with the guest agent rather than
 the obsolete workstation `104vm` alias.
 
+### Scanner monitor dispatch
+
+GitHub drops most runs of `scanner-availability.yml`'s five-minute schedule (see "Scanner
+availability monitoring" in `docs/architecture/deploy-and-infra.md`).
+`procharts-ci-scanner-dispatch.timer` starts `procharts-ci-scanner-dispatch.service` at
+minutes 03, 08, ..., 58. The service runs `scanner-dispatch.sh`, which sends one
+`workflow_dispatch` event for that workflow on `main`, and the monitor job then runs on
+this runner as before. The timer does not touch the runner service, so it can be installed
+while a job runs. Each monitor job also runs the job-completed cleanup above, so the prune
+now runs about every five minutes while the runner is otherwise idle.
+
+The service needs a fine-grained personal access token:
+
+1. GitHub -> **Settings** -> **Developer settings** -> **Fine-grained tokens** ->
+   **Generate new token**.
+2. Resource owner `rabinovich101`, **Only select repositories** -> `ProCharting`.
+3. Repository permissions: **Actions: Read and write**. GitHub adds **Metadata: Read**.
+   Grant nothing else.
+4. Set an expiry date.
+
+Create it only when no branch predates `deploy-vm.yml`'s main-only guard (#662): a dispatch
+runs the named branch's copy of the workflow. `git fetch --prune origin && git branch -r
+--no-contains 7984d70e` must print nothing; delete or update from `main` any branch it lists.
+
+On VM 104, write the token without putting it in shell history or a command line, then
+install from a copy of this directory:
+
+```bash
+read -rsp 'Token: ' token && printf '%s\n' "$token" | sudo install -D -m 0600 /dev/stdin /etc/procharts-ci/scanner-dispatch.token; unset token
+sudo bash infra/github-runner/install-scanner-dispatch.sh
+```
+
+The installer refuses other hostnames and a token file that is missing, empty, or not
+root-owned with mode 0600. It installs the script under `/usr/local/lib/procharts-ci/` and
+both units under `/etc/systemd/system/`, dispatches once (a rejected token fails the
+install there), then enables the timer.
+
+The service runs as a systemd `DynamicUser`, not `gha`. `LoadCredential=` copies the token
+into a directory only that service can read, and the script sends it to `curl` on stdin, so
+it never appears in a process's arguments. Docker access makes `gha` root-equivalent, so
+file permissions do not hide the token from CI jobs. `deploy-and-infra.md` lists what a
+leaked token allows.
+
+Check it:
+
+```bash
+systemctl list-timers procharts-ci-scanner-dispatch.timer
+journalctl -u procharts-ci-scanner-dispatch.service -n 20
+gh run list --repo rabinovich101/ProCharting --workflow scanner-availability.yml --event workflow_dispatch --limit 12
+```
+
+Each tick logs `Dispatched scanner-availability.yml on main.` From a workstation, the run
+list shows runs about five minutes apart while the runner is idle. A rejected token
+(HTTP 401 or 403) fails the service, prints GitHub's message in the journal, and shows in
+`systemctl --failed`. Until it is replaced, only the sparse GitHub schedule runs.
+
+To rotate, write the new token with the same `read ... install` line, prove it with
+`sudo systemctl start procharts-ci-scanner-dispatch.service`, then revoke the old token.
+Replace it before its expiry date, and reinstall both token and timer whenever VM 104 is
+rebuilt. To remove the timer, run `sudo systemctl disable --now
+procharts-ci-scanner-dispatch.timer`, delete the two units, the script and the token file,
+run `sudo systemctl daemon-reload`, and revoke the token.
+
 ### Restart and OOM policy
 
 The unit the runner's `svc.sh` generates sets neither `Restart=` nor
