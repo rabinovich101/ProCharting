@@ -721,7 +721,8 @@ needs production access or a live session to confirm.
   2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. On 2026-10-19 its 05:12Z run reopened
   #636, which stayed open until the 10:45Z run although scans recovered at about 05:28Z.
   `procharts-ci-scanner-dispatch.timer` (infra/github-runner/, #660) dispatches the workflow every
-  5 min. User steps: once no branch predates #662's deploy guard, create the Actions-write
+  5 min. User steps: once no branch predates #662's and #665's main-only guards
+  (`git branch -r --no-contains 96a9e60f` prints nothing), create the Actions-write
   token, install it on VM 104 (infra/github-runner/README.md, "Scanner monitor dispatch"),
   then confirm `workflow_dispatch` runs arrive about every 5 min and the next 08:00 reboot
   reopens and closes #636 within about 10 min. Source: Finish Codex's health-watch investigation (2026-10-06); Scanner monitor
@@ -7931,3 +7932,25 @@ was squash-merged) brought it back without a conflict, and the squash of #661 ke
 One file, 8 lines removed, plus this entry. No code or behavior change. Lesson: when a branch
 carries another PR's commits that main squash-merged, a file can merge cleanly and still be wrong;
 check each file's added and removed lines against the PR's own commit, not just the conflicts.
+
+# Daily tail guard: docs after #660 and #665 landed together (2026-10-19)
+
+#660 and #665 were written at the same time. #660 says `market-data-daily-tail.yml` "has no ref
+guard" and gates the scanner-dispatch token on `git branch -r --no-contains 7984d70e` (#662's
+deploy guard only). #665 added the daily tail's `Require main` guard. Both merged on 2026-10-19,
+so main contradicted itself. Found by a read-only review of that day's seven merges.
+
+- [x] `docs/architecture/deploy-and-infra.md`, "What a leak allows": one bullet for both guards,
+  and the "has no ref guard" sub-bullet removed.
+- [x] `infra/github-runner/README.md`, "Scanner monitor dispatch": the token is created only once
+  `git branch -r --no-contains 96a9e60f` prints nothing. 96a9e60f (#665's squash) contains
+  7984d70e, so one check covers both guards.
+- [x] The Open-items scanner-availability bullet: same gate.
+- On 2026-10-19 the check listed two merged branches: `claude/determined-rubin-d45dff` (#665's
+  own, which carries the guard but not the squash commit) and `claude/elated-kalam-9c8eba`
+  (#660's, the head of the duplicate PR #667). Deleting both clears it.
+
+## Review
+
+Docs only: three live statements corrected, plus this entry. Dated entries above that say "has no
+ref guard" were true when written and stay as they are.
