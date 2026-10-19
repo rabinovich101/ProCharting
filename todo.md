@@ -5413,14 +5413,14 @@ Phase 5". State at the start: #631 (Phase 5) merged 2026-10-12 15:54 UTC, deploy
 - [x] App errors: the newest 500 retained entries (08:18–11:04 UTC) are 497 `502` on
   `/api/stocks/[resource]`, 2 on `/api/stocks`, 1 `500` on `/api/binance`; none on
   `/api/financials`.
-- [ ] NRDBY and TSM against #635's deploy. Both reported before it went live (NRDBY 2026-10-15
+- [x] NRDBY and TSM against #635's deploy. Both reported before it went live (NRDBY 2026-10-15
   04:30 UTC, TSM 12:00 UTC, deploy 16:27 UTC), so both went through the old clause. The fix
   retries for 2 days after the announced date: NRDBY's window closed 2026-10-17 04:30 UTC and
   TSM's closes 12:00 UTC. After that only a view (or the viewed-stale refresh, if viewed in
   the last 7 days) refetches a quote still at 2026-Q2. Needs SQL (below).
-- [ ] Phase 5 block statuses and `aboutSource`: never recorded. Logs cannot answer it: a retired
+- [x] Phase 5 block statuses and `aboutSource`: never recorded. Logs cannot answer it: a retired
   symbol-description endpoint answers 404 and logs nothing. Needs SQL (below).
-- [ ] Routine rows since 2026-10-14: `financials_source_status`, `financials_source_failures`,
+- [x] Routine rows since 2026-10-14: `financials_source_status`, `financials_source_failures`,
   `yahoo_requests` per hour, open `scanner:financials*` issues. Needs SQL (below).
 
 ## SQL to run (read-only)
@@ -6861,3 +6861,42 @@ year-start listing case it does not cover, the damage census and the repair.
   - An unresolved job retries its first window. After 10-20 09:36Z that window starts after
     2016-01-03 and puts most of its weeks back on Monday, so the census will move a little
     before the repair.
+
+# Financials: production checks after Phase 6's deploy (2026-10-19)
+
+Read-only checks on production at 2026-10-19 11:05–11:12 UTC, through `ssh procharts` and
+`docker exec -i supabase-db psql` with `set default_transaction_read_only = on`. The SQL is that of
+"Financials: production checks after #635, Phase 5 queries" and "Financials Phase 6: build", plus
+counts of `financials_symbols.view_kind`, runs since the deploy and #641's typespecs query. State
+at the start: #643 (Phase 6) merged 2026-10-18 06:24 UTC, `Deploy VM` succeeded at 06:25 UTC; main
+is `48a32bac`.
+
+## Checklist
+
+- [x] Health API: scanner `healthy`, one instance, up since the 05:00 UTC reboot.
+- [x] Source status: `tradingview-fund` and `tradingview-fund-series` rows exist (046 applied), both
+  `enabled`, 0 failures, no last success, beat 8 s old. `tradingview-quote` `enabled`, 0 failures,
+  last success 2026-10-19 10:57:55 UTC, last error `no answer within 15000 ms`. `yahoo-dividends`
+  `enabled`, 0 failures, last success 2026-10-14 12:42 UTC.
+- [x] Phase 5: 37 ready `tradingview-quote` documents, all revision 2. Profile, By source and By
+  country are `ok` on all 37. `aboutSource` is `symbol-description` on all 37, so the in-chart About
+  endpoint answers from the VM.
+- [x] NRDBY and TSM: TSM's quote holds 2026-Q3 (checked 2026-10-15 12:01:50 UTC, 2 minutes after its
+  release). NRDBY has no quote document (never viewed, `last_viewed_at` `-infinity`); its scan
+  document reports 2026-Q3 (release 2026-10-15 05:33 UTC). Neither is stuck at 2026-Q2.
+- [x] Routine rows since 2026-10-14: one `financials_source_failures` row (`tradingview-quote`, 1
+  attempt); runs per day 13 / 18 / 9 / 30 / 6 / 3 (10-14 to 10-19), none failed; Yahoo requests 1
+  on 10-14, 0 since; no `scanner:financials%` row in `data_quality_issues`; worker heartbeat `idle`.
+- [x] #641's question: no `fund` row in `symbol_directory` has NULL or `{}` typespecs.
+- [ ] Phase 6 live: no fund has been fetched. `financials_symbols` holds 505 rows, all `company`;
+  no `tradingview-fund`, `tradingview-fund-series` or `fund-scan` document; no fund session in
+  `financials_runs`; no fund back-off. 8 runs since the deploy, all `succeeded`. Nobody has opened
+  a fund's Profile on production yet, so the live fund and chart-series sockets have not run.
+
+## Review
+
+- Every check that waited on SSH since 2026-10-17 passes. No finding.
+- Open: Phase 6 is unproven on production until a signed-in user opens a fund's Profile (SPY, BND,
+  VXX; Overview and Holdings). Then rerun the "SQL to run after deploy" block of "Financials Phase 6:
+  build" (fund documents by status and size, fund sockets per hour, fund back-offs) and compare
+  SPY's About with TradingView's in-chart About.
