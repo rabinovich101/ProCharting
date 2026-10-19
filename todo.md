@@ -174,9 +174,13 @@ needs production access or a live session to confirm.
   old-basis session. AGRZ's September dailies 09-01 and 09-03 to 09-18 still read about 0.21-0.24
   against a 1M low of 3. The next pass starts about 24 h after this one ends. Source: SPY 1D
   2026-02-02 phantom candle came back (2026-10-18).
-- [ ] With user approval, rebase the 1d history of AGRZ, BGM, BSFC, BTLN, CM, CMND, CTNT and DHY so
-  the 9 sessions above and their neighbours share one basis (production write). Source: SPY 1D
-  2026-02-02 phantom candle came back (2026-10-18).
+- [ ] With user approval, rebase the SIP 1d history of the 20 series the pre-#649 re-verify moved
+  onto a newer basis (production write). By the end of that code (last one-session write 04:54Z on
+  10-19, #649 deployed 05:35Z) it had written 27 sessions: AGRZ, BGM, BSFC, BTLN, CDT, CM, CMND, CTNT,
+  DCX, DHY, DLXY, ETHA, FBGL, FMFC, GCDT, GLE, GMEX, GPMT, GUTS, IMMP. Dry run 2026-10-19: 15,992
+  planned replacements, 0 unavailable, 0 failed, each series one split factor. Command, residual
+  Yahoo-row steps and evidence: "SIP re-verify basis guard: test gaps and the rebase list
+  (2026-10-19)" below. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
 - [ ] 10 consistency re-verifies failed with 57014 in the first quarter of the first pass. All were
   sessions from 2026-10-05 to 10-08, mostly of thin rights and warrants: AFJKR, APACR, APXTW, ASPSZ, BTOC,
   CAPNR, CCXIW, CHARR, CORZZ, DAVEW. The audit transaction sets `statement_timeout = '15s'`
@@ -6383,3 +6387,83 @@ but moved 9 sessions 2x to 1600x off both neighbours: AGRZ 2026-09-02, BGM 2026-
     00:42Z), need their series rebased: `repair-candle-adjustments --symbols=AGRZ,BGM,BSFC,BTLN,CM,CMND,CTNT,DHY --intervals=1d`,
     dry run first.
   - The open items #648 added for this defect and for the `time` field are ticked above.
+
+# SIP re-verify basis guard: test gaps and the rebase list (2026-10-19)
+
+Follow-up to #649. #649 already ships the guard the brief asked for: `storedBasisOnly`, 1%,
+`off-stored-basis`, and `sessionTime`. A duplicate fix written in parallel was dropped. Left to
+do: the tests #649 misses, the full list of damaged series, and the `repair-adjustments` dry run.
+
+- [x] Check the 6 split-boundary sessions against the issue samples saved before each re-verify.
+  All 6 were old-basis rows that the re-verify rebased, so the guard refuses them like the isolated
+  ones:
+  - BGM 09-22: low 0.2459 → 7.377
+  - CDT 09-18: 0.1565 → 3.913
+  - CM 2022-03-28: high 126.35 → 63.18
+  - CTNT 09-21: 0.0429 → 6.435
+  - DCX 09-18: 0.1119 → 17.9
+  - DHY 09-22: 1.64 → 16.4
+
+  The 5 clamps kept their basis: ACON 157744.8 → 149061.6, ANEB 5.2099 → 4.96, ATMP 24.84 → 16.65,
+  CTA 28.69 → 26.5, and AGYS.
+- [x] Mutation-check #649. These pass its suite:
+  - dropping `abs`: a forward split such as CM's, at 0.5x, would be written;
+  - comparing highs instead of closes;
+  - a 50% tolerance;
+  - logging `time` again, in either log call.
+- [x] Tests:
+  - unit: a CM-style forward split refused through `stockDailySessionAudit`'s own options, with no
+    write and no receipt; the ATMP high clamp still written;
+  - Postgres sweep: `FSPLIT` straddles a 2:1 split (Monday and Tuesday old basis, the week bar and
+    the last sessions new), its Monday's high is blamed and stays byte-identical over two passes;
+  - worker: the refusal line and the `57014` failure line both keep an ISO `time` and carry
+    `sessionTime`.
+- [x] Every sweep in the Postgres test runs against the stubbed providers. Before this change, the
+  second and third passes re-verified SPLIT through the real Yahoo API.
+- [x] The full damage list, read-only (`market_fetch_windows` one-session rows since 2026-10-18
+  20:43Z, `sip_daily_reverify` lines, issue samples): 27 sessions on 20 series, listed in Open
+  items.
+- [x] `repair-adjustments` dry run in the market-data container (no `--apply`, no audit file).
+- [ ] Apply the rebase. Waits on the user's approval.
+
+## Review
+
+- **Guard placement.** The audit's window path is the right place. The worker sees the outcome
+  only after `persistAndRead` has committed, and refusing there would take a second provider
+  fetch. #649 put it there too, before any write and before the coverage receipt.
+- **Tolerance.** The brief asked for the consistency tolerance (5%); #649 uses 1%. Every basis
+  change seen was 2x to 1600x. Both clamp shapes keep the close. Where 1% and 5% differ: a SIP
+  close restated by 1-5% now leaves its bad extreme unrepaired and logs `off-stored-basis`.
+  None of the 35 changed rows was such a case. Left at 1%.
+- **Tests.** `services/data-quality` `npm test`, with `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` on
+  a disposable `postgres:16`: 120 tests, 108 pass, 12 skipped (other database URLs), 0 fail.
+  `tsc` clean. Each of 9 mutations of `main` fails at least one test: no check, no `abs`, high
+  instead of close, the check in every mode, 50% tolerance, the helper without `storedBasisOnly`,
+  the worker dropping the option, and `time` in either log call. The 4 listed above passed before.
+- **Dry run** (`node dist/services/market-data/src/repair-candle-adjustments.js
+  --symbols=AGRZ,BGM,BSFC,BTLN,CDT,CM,CMND,CTNT,DCX,DHY,DLXY,ETHA,FBGL,FMFC,GCDT,GLE,GMEX,GPMT,GUTS,IMMP
+  --intervals=1d`): 18,300 SIP rows checked, 15,992 planned, 0 unavailable, 0 conflicts, 0
+  failed.
+  - Every replacement rescales all four prices by its series' split factor: AGRZ 20, BGM 30,
+    BSFC 1600, BTLN 8, CDT 25, CM 0.5, CMND 8, CTNT 150, DCX 160, DHY 10, DLXY 5, ETHA 3, FBGL 10,
+    FMFC 2.5 and 40, GCDT 6, GLE 10, GMEX 9, GPMT 10, GUTS 12, IMMP 20.
+  - The volume deviations are integer rounding.
+  - Exceptions: 5 late-trade volume fixes at a factor of 1 (BGM, BTLN, CTNT and GMEX on
+    2026-10-14/15, CM on 2026-09-15), and CMND 2023-03-22, whose 288000 high the extreme check
+    refuses.
+  - The re-verified rows are already on the new basis and are left unchanged. The output is in
+    the session notes folder (`rebase-dryrun-2026-10-19.jsonl`).
+- **Apply** (after approval): the same command with `--apply
+  --audit-file=/tmp/sip-rebase-2026-10-19.jsonl`. Then copy the audit file out of the container.
+- **Residual after the rebase.** The CLI rewrites only `alpaca_sip` rows:
+  - DHY, GPMT and IMMP keep Yahoo dailies from 2011-2020 on the old basis: steps of 10x, 9.9x and
+    20x at 2020-07-24/27, where Yahoo meets SIP;
+  - BSFC's Yahoo rows on either side of its SIP segment (2021-11-03 to 2025-12-18) sit on two
+    other bases;
+  - CM comes out without a step.
+
+  These need a Yahoo daily refetch, not this CLI. They were already reported as
+  `period_close_mismatch`.
+- **Production.** #649 is deployed (data-quality `sha-d6fde2b2`, listening 05:34:59Z). The pass
+  holds its lease until 06:03Z at cursor INNV. The first `off-stored-basis` lines are the sibling
+  verification session's to check.
