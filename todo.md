@@ -174,24 +174,21 @@ needs production access or a live session to confirm.
   old-basis session. AGRZ's September dailies 09-01 and 09-03 to 09-18 still read about 0.21-0.24
   against a 1M low of 3. The next pass starts about 24 h after this one ends. Source: SPY 1D
   2026-02-02 phantom candle came back (2026-10-18).
-- [ ] With user approval, rebase the SIP 1d history of the 20 series the pre-#649 re-verify moved
-  onto a newer basis (production write). By the end of that code (last one-session write 04:54Z on
-  10-19, #649 deployed 05:35Z) it had written 27 sessions: AGRZ, BGM, BSFC, BTLN, CDT, CM, CMND, CTNT,
-  DCX, DHY, DLXY, ETHA, FBGL, FMFC, GCDT, GLE, GMEX, GPMT, GUTS, IMMP. Dry run 2026-10-19:
-  - 1d: 15,992 planned replacements, 0 unavailable, 0 failed, one split factor per series;
-  - 1w/1M: only FMFC's 1M needs a rebase (12 rows).
+- [x] (Done 2026-10-19, user-approved.) Rebase the SIP history of the series the pre-#649
+  re-verify moved onto a newer basis. By #649's deploy it had written 27 sessions on 20 series.
+  Rebased 19 of the 20 with `repair-candle-adjustments`:
+  - 05:57-06:00Z, from the #649 session: AGRZ, BGM, BTLN, CM, CMND, CTNT and DHY, 1d (6,278 rows);
+  - 06:53-06:54Z: CDT, DCX, DLXY, ETHA, FBGL, FMFC, GCDT, GLE, GMEX, GPMT, GUTS and IMMP, 1d and
+    1M (8,691 rows).
 
-  Applied 2026-10-19 05:57-06:00Z, user-approved, from the #649 session: the 1d rows of AGRZ, BGM,
-  BTLN, CM, CMND, CTNT and DHY (6,278 rows, 0 conflicts). Still to decide, each a production write:
-  - the 1d rows of CDT, DCX, DLXY, ETHA, FBGL, FMFC (and its 1M), GCDT, GLE, GMEX, GUTS and IMMP;
-  - GPMT, recommended too: the rebase moves its 9.69x split step from 2026-09-29/30 back to the
-    2020-07-24/27 Yahoo seam, removes its two damaged sessions, and brings its dailies onto the
-    basis of its 1w/1M rows;
-  - BSFC: no rebase (it gets worse at both seams); restore only its 2025-12-01 row, a flat
-    zero-volume session the re-verify wrote as 236.16 between flat 0.1476 rows.
-
-  Command and evidence: "SIP re-verify basis guard: test gaps and the rebase list (2026-10-19)"
-  below. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
+  0 conflicts, 0 failed. A re-plan afterwards changes nothing. Evidence: "SIP re-verify basis
+  guard: test gaps and the rebase list (2026-10-19)" below. Source: SPY 1D 2026-02-02 phantom
+  candle came back (2026-10-18).
+- [ ] With user approval, restore BSFC's 1d 2025-12-01 row to 0.1476 (production write). It is a
+  flat, zero-volume session that the pre-#649 re-verify wrote as 236.16 (0.1476 × 1600), between
+  flat 0.1476 rows. BSFC was left out of the rebase: its SIP segment sits between Yahoo rows on
+  other bases, and its 260 SIP period rows could not be checked. `repair-candle-adjustments`
+  cannot do it, because it always writes the provider's bar. Source: as above.
 - [ ] Yahoo rows the SIP rebase cannot reach:
   - 1d rows before 2020-07-27 on the old basis: DHY 10x, IMMP 20x (and GPMT 9.9x once rebased);
   - BSFC's Yahoo segments on either side of its SIP rows;
@@ -6457,7 +6454,8 @@ do: the tests #649 misses, the full list of damaged series, and the `repair-adju
   items.
 - [x] `repair-adjustments` dry run in the market-data container (no `--apply`, no audit file).
 - [x] 7 series rebased (1d) by the #649 session with the user's approval, 2026-10-19 05:57-06:00Z.
-- [ ] The other 12 series, and BSFC's one-row restore. Wait on the user's approval.
+- [x] The other 12 series (1d, plus FMFC's 1M), user-approved, applied 2026-10-19 06:53-06:54Z.
+- [ ] BSFC's one-row restore. Waits on the user's approval.
 
 ## Review
 
@@ -6512,7 +6510,20 @@ do: the tests #649 misses, the full list of damaged series, and the `repair-adju
     CM 2022-03-21 130.2 is now 65.1; BSFC and GPMT unchanged.
   - The damaged sessions sit within their neighbours' moves again (DHY 04-30: 17.6 between 17.6
     and 17.7). CM's 2020 seam is gone; DHY keeps its 2020 seam (2.03 to 20.3).
-- **Apply for the rest** (after approval):
+- **Applied, second run** (user-approved in this session):
+  - A fresh dry run at 06:52Z planned the same 8,691 tuples as the earlier one.
+  - Then `--symbols=CDT,DCX,DLXY,ETHA,FBGL,FMFC,GCDT,GLE,GMEX,GPMT,GUTS,IMMP --intervals=1d,1M
+    --apply --audit-file=/tmp/sip-rebase-2026-10-19-b.jsonl`, 06:53:39-06:54:16Z: 9,732 checked,
+    8,691 applied (FMFC 1M 12 of 12), 0 conflicts, 0 failed, 0 unavailable.
+  - Audit file on the VM: `~/repair-audits/sip-rebase-2026-10-19-b.jsonl` (60 lines). A re-plan
+    at 06:55Z changes nothing.
+  - Read-only check: the 14 damaged sessions of these series sit within their neighbours' moves.
+    The exceptions are real moves inside the session, such as DCX 09-18, which opened at 56.64
+    and closed at 21.2.
+  - The largest remaining day steps are the provider's own bars, none at its series' factor:
+    DLXY 2025-09-30 x5.95, intraday from 33.3 to 5.65; GMEX 2024-12-18 x5.48; IMMP 2026-03-13
+    x5.70, a gap on 2.3M shares.
+- **How the second run was planned** (kept for reference):
   `--symbols=CDT,DCX,DLXY,ETHA,FBGL,FMFC,GCDT,GLE,GMEX,GUTS,IMMP` (add `GPMT` if wanted)
   `--intervals=1d,1M --apply --audit-file=/tmp/sip-rebase-2026-10-19-b.jsonl`. The audit file is
   created exclusively, so it needs a new name. Then copy it out of the container. `--apply` plans
