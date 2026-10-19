@@ -142,18 +142,15 @@ the year's first Monday and takes the listing week from its daily bars.
   - ABBV from 2012-12-31, then 2013-01-07: Tuesday rows, then Monday rows.
 - **Production, after deploy:**
   1. Run `docs/runbooks/yahoo-1wk-year-start-census.sql` (read-only) for the baseline.
-  2. Repair by one route, never both (the runbook header compares them).
-     - The direct refetch, `week-anchor-repair.mjs` in session local_0fa5389f's notes: about
-       1-1.5 h, plus its 32-row delete.
-     - Or `docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql`: a dry run, then
-       `-v apply=1` (a user-approved write).
-       - Pass A points the 1w history jobs of 13,538 series (stocks, indices, bonds,
-         commodities, forex) at a first window of 2015-12-27..2026-10-13. It deletes 32 rows
-         keyed 1970-01-01 at 05:00Z or 06:00Z. Its first windows take about 2 days, up to 4-5
-         at the slow rate.
-       - Pass B (`-v deep=1`) then moves the 1970 class and pre-2016 year-start listings to the
-         window holding their damage, once their pass-A window has run. Rerun it until it moves
-         0 jobs.
+  2. Repair with `docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql`: a dry run, then
+     `-v apply=1` (a user-approved write). The user chose it on 2026-10-19 over the direct
+     refetch script, which must not run beside it.
+     - Pass A points the 1w history jobs of 13,538 series (stocks, indices, bonds, commodities,
+       forex) at a first window of 2015-12-27..2026-10-13. It deletes 32 rows keyed 1970-01-01
+       at 05:00Z or 06:00Z. Its first windows take about 2 days, up to 4-5 at the slow rate.
+     - Pass B (`-v deep=1`) then moves the 1970 class and pre-2016 year-start listings to the
+       window holding their damage, once their pass-A window has run. Rerun it until it moves
+       0 jobs.
   3. Re-run the census once the repair has run (with the runbook, once pass A's first windows
      and pass B's windows have run).
      - Query 2 should find no off-grid row, the stuck TSLA, UBS, VZ and WMT included.

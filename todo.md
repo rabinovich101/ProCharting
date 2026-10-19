@@ -116,10 +116,10 @@ needs production access or a live session to confirm.
   `canonicalizePeriodCandles` (upstream/stocks.ts) without colliding with index 024. Source:
   Weekly/monthly periods for exchanges east of UTC (2026-09-23), old log L12674.
 - [ ] After the Yahoo 1wk year-start fix deploys (#654 and #655), repair the 2,544 series and
-  1,082,613 weekly rows on Yahoo's Jan 1 grid by ONE of two routes, never both. Either run
-  `docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql` (pass A, then pass B `-v deep=1`
-  rerun until it moves 0 jobs; about 2 days), or run `week-anchor-repair.mjs` from session
-  local_0fa5389f's side-session notes (about 1-1.5 h) plus its 32-row delete. Then run
+  1,082,613 weekly rows on Yahoo's Jan 1 grid with the audit-reset runbook (the user's choice,
+  2026-10-19; the direct refetch script is not used):
+  `docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql`. Pass A: a dry run, then
+  `-v apply=1`. Pass B (`-v deep=1`): rerun until it moves 0 jobs, about 2 days. Then run
   `docs/runbooks/yahoo-1wk-year-start-census.sql`. Source: Yahoo 1wk weeks keyed at Jan 1's
   weekday (2026-10-19).
 - [ ] Make index 024 (`market_candles_calendar_period_unique`) bucket 1w/1M by exchange calendar and
@@ -6804,7 +6804,7 @@ year-start listing case it does not cover, the damage census and the repair.
     2016-01-04 hold 87,417 weekly rows from 1973-02-19 to 2015-12-21, all Mon 00:00. No other
     year's window (for example a cycle started 2026-08-03..05, whose second window starts in
     2005's partial week) left rows.
-- **Repair routes** (after deploy only; the user picks one, never both):
+- **Repair routes** (after deploy only; never both; the user chose the audit reset):
   - **This runbook** (`docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql`) resets the
     audit's 1w history jobs.
     - It needs no damaged-series list and reaches jobs stuck on `unresolved`.
