@@ -126,6 +126,10 @@ Entry point: **Actions -> Deploy VM -> Run workflow** (branch picker and `image_
    (.steps[] | "\(.name)=\(.conclusion)")] | @tsv'`. Never dispatch from `main` to test: that is
    a production release. The next push to main must show `Require main` succeeding in both jobs.
 
+Done for #662 on 2026-10-19: push run 39254054860 (guard succeeded in both jobs, release
+succeeded), rollback-path run 39256116051 and build-path run 39265517616 (both failed at
+`Require main` with every later step skipped).
+
 ## Daily tail main-only dispatch
 
 Entry point: **Actions -> Maintain Daily Market Data -> Run workflow** (branch picker, no inputs).

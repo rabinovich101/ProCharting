@@ -7783,3 +7783,59 @@ open at a window of 767px or less, measured at 390 × 844 with `isMobile` and `h
 - **todo.md conflicts.** This branch carries #663's todo.md changes; whichever of #658, #663 and
   this PR lands later gets a conflict around the "Financials at 390px" Open items. Keep the ticked
   lines.
+
+# Deploy VM: refuse a dispatch from any ref but main (2026-10-19)
+
+PR #660's VM 104 dispatch timer stores a fine-grained token with Actions: read and write. That
+permission can dispatch any workflow on any existing branch, and `deploy-vm.yml` had no ref check:
+a dispatch built that branch's images on `procharts-ci` (`packages: write`, pushing `:latest`) and
+released them to VM 102, or, with `image_tag`, ran that branch's `deploy-vm.sh` on VM 102.
+
+## Checklist
+
+- [x] `.github/workflows/deploy-vm.yml`: `Require main` as step 0 of `build` and of `deploy`,
+  before Checkout. `WORKFLOW_REF: ${{ github.ref }}` comes in through `env:`; the `run:` has no
+  `${{ }}`. Same check as `deploy-kubernetes.yml` and `publish-kubernetes-images.yml`. Merged as
+  #662 (`7984d70e`).
+- [x] `docs/architecture/deploy-and-infra.md`, "VM deployment": the guard, the rollback rule
+  (dispatch from `main`, any existing `sha-` tag) and the pre-guard-branch limit.
+- [x] Feature map: "Deploy VM main-only dispatch" in
+  `.agents/skills/verify-procharting/features/github-actions.md`, with a README row.
+- [x] Static proof: Ruby's YAML parser compared the file with main's copy. Triggers,
+  concurrency, env, both jobs' `if`/`needs`/`runs-on`/`permissions`/timeouts and every other
+  step are unchanged. Both guards are step 0, byte-identical, with no `${{` in `run:`. The
+  extracted `run:` under `bash -e` exits 0 for `refs/heads/main` and 1 for another branch,
+  `refs/heads/main-evil`, `refs/tags/v1`, `refs/pull/1/merge` and an empty ref.
+- [x] Push path: the #662 push deploy, run 39254054860, succeeded. `Require main` succeeded in both
+  jobs, the six images were pushed and the cutover finished at 12:56Z.
+- [x] Rollback path from a branch: run 39256116051 (`--ref claude/sad-swartz-da82d4 -f
+  image_tag=not-a-tag`, dispatched with the `procharts-vm-deploy` group idle). `build` was
+  skipped, and `deploy` failed at `Require main` ("Deploy VM must be dispatched from main, not
+  refs/heads/claude/sad-swartz-da82d4."). Checkout, `Resolve release tag`, the GHCR login and
+  `Deploy` were skipped.
+- [x] Build path from a branch: run 39265517616 (`--ref claude/sad-swartz-da82d4`, no
+  `image_tag`), dispatched at 14:03Z once the group and `procharts-ci` were idle, by a script
+  that would have cancelled the run had `Require main` succeeded. `build` failed at `Require
+  main` with the same message. Checkout, the GHCR login, Buildx and all six image builds were
+  skipped, so nothing was pushed, and `deploy` was skipped.
+
+## Review
+
+- A dispatch runs the dispatched ref's copy of the workflow, so the guard protects only refs whose
+  file carries it. On 2026-10-19 13:00Z the remote had main and four branches cut before it
+  (#658, #659, #660, #661), and no tags. Those four still build and deploy when dispatched
+  until they are deleted or updated from main. `delete_branch_on_merge` is off for the
+  repository.
+- From main a leaked token can still release any existing `sha-` tag (the rollback path, kept
+  on purpose) and re-run a past main deploy. The last branch-dispatched Deploy VM runs (codex/*,
+  2026-08-07 to 08-22) are past GitHub's 30-day re-run limit, and their branches are gone.
+- `market-data-daily-tail.yml` also runs on `[self-hosted, procharts-vm]`, accepts
+  `workflow_dispatch` and runs the dispatched branch's checkout on VM 102. It has no ref guard.
+  Not changed here.
+- #660's "What a leak allows" bullet still says `deploy-vm.yml` has no main-only guard. The
+  replacement wording is in the shared session notes (`deploy-vm-main-guard.md`) for #660's
+  session. It is not on main, so this PR cannot edit it.
+- Nothing from main was dispatched. Both test runs came from `claude/sad-swartz-da82d4`, whose
+  content equals main.
+- ARCHITECTURE.md is unchanged: its deploy-and-infra.md row already lists "VM release and
+  rollback", where the guard is documented.
