@@ -91,5 +91,93 @@ test('CI forwarding sends only the closed outcome and reports unconfigured or fa
   });
   assert.equal(state, 'reported');
   assert.deepEqual(bodies, [{ source: 'ci', event: 'deployment_completed', outcome: 'failure' }]);
-  await assert.rejects(reportWorkflowOutcome(env, async () => new Response(null, { status: 401 })));
+  let calls = 0;
+  await assert.rejects(
+    reportWorkflowOutcome(env, async () => {
+      calls += 1;
+      return new Response(null, { status: 401 });
+    }),
+    /HTTP 401\. Check endpoint and ingest-token configuration\.$/u,
+  );
+  assert.equal(calls, 1);
+});
+
+test('CI forwarding retries the collector handoff and edge failures, never a client error', async () => {
+  const env = {
+    PROCHARTS_TELEMETRY_URL: 'https://example.test/api/telemetry',
+    PROCHARTS_TELEMETRY_TOKEN: 'secret',
+    WORKFLOW_CONCLUSION: 'success',
+  };
+  const replay = (...outcomes: Array<number | Error | Response>) => {
+    const waits: number[] = [];
+    const logs: string[] = [];
+    const bodies: string[] = [];
+    const fetcher = async (_url: unknown, init: RequestInit) => {
+      assert.equal(init.redirect, 'manual');
+      bodies.push(String(init.body));
+      const outcome = outcomes.shift() ?? 204;
+      if (outcome instanceof Error) throw outcome;
+      if (outcome instanceof Response) return outcome;
+      return new Response(outcome === 204 ? null : 'error', { status: outcome });
+    };
+    const options = {
+      wait: async (milliseconds: number) => void waits.push(milliseconds),
+      log: (line: string) => void logs.push(line),
+    };
+    return { waits, logs, bodies, run: () => reportWorkflowOutcome(env, fetcher, options) };
+  };
+
+  const handoff = replay(503, 204);
+  assert.equal(await handoff.run(), 'reported');
+  assert.deepEqual(handoff.waits, [5_000]);
+  assert.deepEqual(handoff.logs, ['Telemetry ingestion returned HTTP 503. Retrying in 5 s.']);
+  assert.equal(new Set(handoff.bodies).size, 1);
+
+  const reset = new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+  const edge = replay(reset, 502, 520, 204);
+  assert.equal(await edge.run(), 'reported');
+  assert.deepEqual(edge.waits, [5_000, 10_000, 20_000]);
+  assert.deepEqual(edge.logs, [
+    'Telemetry request failed (ECONNRESET). Retrying in 5 s.',
+    'Telemetry ingestion returned HTTP 502. Retrying in 10 s.',
+    'Telemetry ingestion returned HTTP 520. Retrying in 20 s.',
+  ]);
+
+  // An edge 502 whose connection dropped mid-body: cancelling the errored stream rejects.
+  const broken = new ReadableStream({
+    start: (controller) => controller.error(new Error('terminated')),
+  });
+  const dropped = replay(new Response(broken, { status: 502 }), 204);
+  assert.equal(await dropped.run(), 'reported');
+  assert.deepEqual(dropped.logs, ['Telemetry ingestion returned HTTP 502. Retrying in 5 s.']);
+
+  const down = replay(503, 503, 503, new DOMException('timed out', 'TimeoutError'));
+  await assert.rejects(
+    down.run(),
+    /^Error: Telemetry request failed \(TimeoutError\)\. Gave up after 4 attempts\.$/u,
+  );
+  assert.equal(down.bodies.length, 4);
+  // 4 attempts of up to 10 s plus 35 s of waiting stay inside the job's 120 s limit.
+  assert.ok(down.waits.reduce((sum, milliseconds) => sum + milliseconds, 0) + 4 * 10_000 < 100_000);
+
+  for (const status of [308, 400, 403, 415, 429]) {
+    const refused = replay(status);
+    await assert.rejects(refused.run(), new RegExp(`HTTP ${status}\\.`, 'u'));
+    assert.equal(refused.bodies.length, 1);
+    assert.deepEqual(refused.waits, []);
+  }
+
+  // fetch rejects a malformed header before sending, and its message carries the token.
+  const malformed = replay(
+    new TypeError('Headers.append: "Bearer secret" is an invalid header value.'),
+  );
+  await assert.rejects(malformed.run(), (error: Error) => {
+    assert.equal(
+      error.message,
+      'Telemetry request could not be built. Check endpoint and ingest-token configuration.',
+    );
+    return true;
+  });
+  assert.equal(malformed.bodies.length, 1);
+  assert.deepEqual(malformed.logs, []);
 });

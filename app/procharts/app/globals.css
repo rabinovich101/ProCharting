@@ -14119,6 +14119,15 @@ button.watchlist-advanced-row:hover {
     display: none;
   }
 }
+/* Phone (≤767): a 44 × 44 touch target around the same glyph. The 5px overhang above and below
+   keeps the 56px header; the right margin keeps the glyph where the compact button has it. */
+@media (max-width: 767px) {
+  .fin-back {
+    height: 44px;
+    margin: -5px -12px -5px 0;
+    padding: 0 7px;
+  }
+}
 
 /* ---------- tab bar: search │ pills ······ share ---------- */
 .fin-tabbar {
@@ -14526,6 +14535,32 @@ button.watchlist-advanced-row:hover {
   outline: 0;
 }
 
+/* Phone (≤767, by window, as on TradingView's phone pages): the pagers leave the plot's sides
+   for a row under its labels, ‹ at the left edge and › at the right, so the plot takes the
+   content width and a page's seven columns keep about 40px each. Each pager is a 44 × 44 touch
+   target around its 18px glyph. */
+@media (max-width: 767px) {
+  .fin-paged {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 8px;
+  }
+
+  .fin-paged-plot {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  .fin-paged > .fin-pager {
+    margin-top: 0;
+  }
+
+  .fin-pager {
+    height: 44px;
+    width: 44px;
+  }
+}
+
 /* Chart: inline SVG at one unit per CSS px. Large charts draw every rule in the grid tone. */
 .fin-chart {
   display: block;
@@ -14670,6 +14705,33 @@ button.watchlist-advanced-row:hover {
   margin-left: auto;
 }
 
+/* Phone (≤767): the statement pills are one row that scrolls sideways under the window's edges, as
+   TradingView's phone row does (padding 4px 20px against a −4px −20px margin, no scrollbar), and
+   the segment takes its own row 16 under it, at the left. A pill the arrow keys reach scrolls in
+   whole, 20 inside the edge (statements-tab.tsx). */
+@media (max-width: 767px) {
+  .fin-subtabs {
+    row-gap: 16px;
+  }
+
+  .fin-subtabs > .fin-pills {
+    flex: 0 0 calc(100% + 40px);
+    margin: -4px -20px;
+    overflow: auto hidden;
+    padding: 4px 20px;
+    scroll-padding-inline: 20px;
+    scrollbar-width: none;
+  }
+
+  .fin-subtabs > .fin-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fin-subtabs .fin-segment {
+    margin-left: 0;
+  }
+}
+
 /* Table-level Annual | Quarterly: a track with a raised thumb. */
 .fin-segment {
   background: var(--fin-fill);
@@ -14730,6 +14792,17 @@ button.watchlist-advanced-row:hover {
 
 .fin-table-block {
   --fin-table-head-height: 50px;
+  /* The frozen label column, read by statement-table.tsx: 370px, 200px at phone width. */
+  --fin-label-column-width: 370px;
+}
+
+/* Phone (≤767): TradingView's phone tables keep a 200px label column, so the newest period and
+   TTM show beside it. Every period table shares it: Statements, Statistics, Earnings, Dividends
+   and Segments. */
+@media (max-width: 767px) {
+  .fin-table-block {
+    --fin-label-column-width: 200px;
+  }
 }
 
 .fin-table-head {
@@ -14768,7 +14841,8 @@ button.watchlist-advanced-row:hover {
   padding: 0;
 }
 
-/* Label column: 370px, frozen, 20px lead (16 + the 4px accent when charted). */
+/* Label column: 370px (200 at phone width), frozen, 20px lead (16 + the 4px accent when
+   charted). */
 .fin-table .lead {
   background: var(--fin-bg);
   left: 0;
@@ -16080,6 +16154,18 @@ button.fin-fact-label:focus-visible {
   background: transparent;
 }
 
+/* Phone (≤767): in the widget drawer the button is a 44 × 44 touch target, the size of the
+   drawer's close button; the 48px header holds it. The split handle above the header reaches 4px
+   into it, so the button stacks over the handle and keeps its top 2px. */
+@media (max-width: 767px) {
+  .metrics-menu-trigger {
+    height: 44px;
+    position: relative;
+    width: 44px;
+    z-index: 3;
+  }
+}
+
 .metrics-menu {
   left: auto;
   right: 0;
@@ -16384,12 +16470,12 @@ button.fin-fact-label:focus-visible {
 
 /* The statement table's record grammar: a 50px head between two rules, 40px rows, a 20px lead
    inset and 16px cell insets, no rule under the last row. TradingView's column edges: 20% / 20% /
-   20% / 13% (Amount, right-aligned to 73%), then Frequency from 82%. */
+   20% / 13% (Amount, right-aligned to 73%), then Frequency 32 past 80% (82% at a 1,526 row). */
 .fin-history-row {
   align-items: center;
   border-bottom: 1px solid var(--fin-rule);
   display: grid;
-  grid-template-columns: 20% 20% 20% 13% 9.125% minmax(0, 1fr);
+  grid-template-columns: 20% 20% 20% 13% 7% minmax(0, 1fr);
   height: 40px;
   padding-right: 20px;
 }
@@ -16408,7 +16494,7 @@ button.fin-fact-label:focus-visible {
 
 .fin-history-row > :last-child {
   grid-column: 6;
-  padding-left: 0;
+  padding-left: 32px;
 }
 
 .fin-history-row > .num {
@@ -16444,6 +16530,29 @@ button.fin-fact-label:focus-visible {
 
 .fin-history-row.is-loading:hover {
   background: transparent;
+}
+
+/* Phone (≤767): the row keeps its grid and scrolls sideways at TradingView's phone minimum, 774px
+   (604 at a ≤567 window, five 116.8 tracks). "Ex-dividend date" is wider than its first track
+   there, so it wraps to two lines in the 50px head rather than run into Record date. */
+@media (max-width: 767px) {
+  .fin-history {
+    overflow-x: auto;
+  }
+
+  .fin-history-row {
+    min-width: 774px;
+  }
+
+  .fin-history-row.is-head > :first-child {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 567px) {
+  .fin-history-row {
+    min-width: 604px;
+  }
 }
 /* @financials-dividends-end */
 
@@ -17141,10 +17250,15 @@ button.fin-fact-label:focus-visible {
   white-space: nowrap;
 }
 
-/* The sunburst column: the 320 × 344 box centred in its card column. */
+/* The sunburst column: the 320 × 344 box centred in its card column. Loading, a 320 circle. */
 .fin-sunburst-col {
   display: flex;
   justify-content: center;
+}
+
+.fin-sunburst-skeleton {
+  height: 320px;
+  width: 320px;
 }
 
 /* Sunburst: inner ring = group in a tint of its colour, outer ring = members in the full colour;
@@ -17482,6 +17596,91 @@ button.fin-fact-label:focus-visible {
 @container fin-view (max-width: 450px) {
   .fin-stats {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phone (≤767), TradingView's phone Holdings and Returns (measured 2026-10-19): the table scrolls
+   sideways under a frozen first column with the seam shade. Holdings: a 160px Symbol column and
+   three 140px figure columns; the column shows the logo and the ticker, the name stays for screen
+   readers, and a row without a ticker shows its name. Returns: a 200px label column and six 144px
+   periods (1,064), the label centred in its stretched cell. */
+@media (max-width: 767px) {
+  .fin-dtable.is-holdings {
+    --cols: 160px repeat(3, 140px);
+    overflow-x: auto;
+  }
+
+  .fin-dtable.is-returns {
+    --cols: 200px repeat(6, 144px);
+    overflow-x: auto;
+  }
+
+  .fin-dtable.is-holdings > .fin-drow,
+  .fin-dtable.is-returns > .fin-drow {
+    width: max-content;
+  }
+
+  .fin-dtable.is-holdings > .fin-drow > :first-child,
+  .fin-dtable.is-returns > .fin-drow > :first-child {
+    align-self: stretch;
+    background: var(--fin-bg);
+    box-shadow: 6px 0 6px -6px var(--fin-seam);
+    left: 0;
+    position: sticky;
+    z-index: 1;
+  }
+
+  .fin-dtable.is-returns > .fin-drow > :first-child {
+    align-items: center;
+    display: flex;
+  }
+
+  .fin-dtable.is-holdings.is-hoverable > .fin-drow:not(.fin-dhead):hover > :first-child {
+    background: var(--fin-row-hover);
+  }
+
+  .fin-dtable.is-holdings .fin-ticker + .name {
+    clip-path: inset(50%);
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+
+  /* The sunburst draws its 320 × 344 box at 200 × 215 (× 0.625), as TradingView's phone page
+     scales its own. Text sizes here are box units, so they render at TradingView's phone sizes:
+     the labels 10px on a 16px line (fund-sunburst.tsx), the centre title 12px. The arc label and
+     the gaps scale with the box. */
+  .fin-sunburst > svg {
+    height: 215px;
+    width: 200px;
+  }
+
+  .fin-sunburst .fin-chart text.is-label {
+    font-size: calc(var(--type-micro-cap-size) / 0.625);
+  }
+
+  .fin-sunburst .fin-chart text.fin-donut-center.is-strong {
+    font-size: calc(var(--type-control-size) / 0.625);
+  }
+
+  /* What's in the fund: the sunburst comes before the exposure list, as TradingView's phone page
+     draws it (the DOM keeps the list first, so a screen reader reads the figures first). The list
+     starts 32 under the 200px circle, loaded or loading: the box's last 15px, the hanging labels,
+     reach into the gap. */
+  .fin-sunburst-col {
+    order: -1;
+  }
+
+  .fin-sunburst-col > .fin-sunburst > svg {
+    margin-bottom: -15px;
+  }
+
+  .fin-sunburst-skeleton {
+    height: 200px;
+    width: 200px;
   }
 }
 /* @financials-fund-profile-end */

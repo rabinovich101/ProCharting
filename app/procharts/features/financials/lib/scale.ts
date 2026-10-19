@@ -254,6 +254,10 @@ export interface BarSlotOptions {
   columnPadding?: number;
   /** Width past which bars abut and centre; default 80 (waterfalls: 40). */
   barCap?: number;
+  /** The least inset a side; default 2. At phone width 1, and none at ≤479. */
+  insetFloor?: number;
+  /** The bars touch, with no inset at all: TradingView's category bars (Financial position). */
+  isAbutting?: boolean;
 }
 
 /**
@@ -262,17 +266,25 @@ export interface BarSlotOptions {
  * the gallery to the hundredth: 5 series in a 190.99 pitch give 24.60 bars 4 apart from +26;
  * 3 series give 43.66 bars from +26; 2 series in a 192 pitch give 66 bars centred in 72 slots
  * (+27, +99). Past 80 the bars abut and the group centres in the column. A waterfall column
- * (padding 3, cap 40) centres its one 40px bar: +19.92 in a 79.84 pitch.
+ * (padding 3, cap 40) centres its one 40px bar: +19.92 in a 79.84 pitch. At phone width every
+ * grouped bar chart passes TradingView's phone column gap as the padding (12 a side, 8 at ≤479)
+ * and its spacer floor (`resolvePhoneBarSlotOptions`): 5 series in a 39.36 pitch give 4.28 bars
+ * from +8.19. Abutting bars fill their slots: 2 series in a 142.55 pitch give 63.28 from +8.
  */
 export const layoutBarSlots = (
   pitch: number,
   seriesCount: number,
   options: BarSlotOptions = {},
 ): BarSlot[] => {
-  const { columnPadding = COLUMN_PADDING, barCap = GROUPED_BAR_CAP } = options;
+  const {
+    columnPadding = COLUMN_PADDING,
+    barCap = GROUPED_BAR_CAP,
+    insetFloor = 2,
+    isAbutting = false,
+  } = options;
   if (seriesCount <= 0 || pitch <= 0) return [];
   const slot = Math.max(pitch - 2 * columnPadding, 0) / seriesCount;
-  const inset = Math.max(2, slot / 24);
+  const inset = isAbutting ? 0 : Math.max(insetFloor, slot / 24);
   const width = slot - 2 * inset;
   if (width > barCap) {
     const start = (pitch - barCap * seriesCount) / 2;

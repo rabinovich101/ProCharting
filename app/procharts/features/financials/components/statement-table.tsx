@@ -17,9 +17,10 @@ import type {
 } from '@/features/financials/types';
 import { cn } from '@/lib/utils';
 
-// Column widths of financials-statements.html, shared by the Statistics table: the frozen 370px
-// label column, 96px periods and a last column that carries the 20px right inset.
-const LABEL_COLUMN_WIDTH = 370;
+// Column widths of financials-statements.html, shared by the Statistics table: the frozen label
+// column (globals.css `--fin-label-column-width`: 370px, 200px at phone width), 96px periods and a
+// last column that carries the 20px right inset.
+const LABEL_COLUMN_WIDTH = 'var(--fin-label-column-width)';
 const PERIOD_COLUMN_WIDTH = 96;
 const LAST_COLUMN_WIDTH = 116;
 
@@ -147,11 +148,9 @@ export const StatementTable = memo(StatementTableComponent);
 
 /** The header and body tables' width: the container, or the columns when they overflow it. */
 export const buildTableStyle = (columnCount: number): CSSProperties => ({
-  width: `max(100%, ${
-    LABEL_COLUMN_WIDTH +
-    PERIOD_COLUMN_WIDTH * Math.max(columnCount - 1, 0) +
-    (columnCount > 0 ? LAST_COLUMN_WIDTH : 0)
-  }px)`,
+  width: `max(100%, calc(${LABEL_COLUMN_WIDTH} + ${
+    PERIOD_COLUMN_WIDTH * Math.max(columnCount - 1, 0) + (columnCount > 0 ? LAST_COLUMN_WIDTH : 0)
+  }px))`,
 });
 
 /**
