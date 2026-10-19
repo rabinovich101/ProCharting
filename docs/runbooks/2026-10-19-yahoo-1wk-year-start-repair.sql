@@ -6,20 +6,32 @@
 -- Yahoo keys every row of a 1wk response at Jan 1's weekday when its grid starts between Jan 1 and
 -- the day before the year's first Monday (UTC): a `period1` there, `period1=0` (1970-01-01, a
 -- Thursday), or a listing whose first trade is in that week. Each row holds the 7 days from that
--- weekday, and the lake stored them over the Monday rows. Measured 2026-10-19 (todo.md):
---   - History audits since 10-17 started their first window at 2016-01-01..03 (3,942.4 days back,
---     which stops at 2026-10-20 09:36Z). Of 150 sampled stocks first stored before 2016-01-04,
---     31 hold 15,080 Friday rows: 2016-01-08..2020-07-24 with a SIP rebuild after that, through
---     2026 without one (OTC names, ^GSPC). That is about 2,100 series and 1M rows. A window that
---     ends unresolved logs no fetch window (TSLA, UBS, VZ, WMT), so only 3,573 are logged.
---     The epoch and listing windows recur every cycle until deploy.
---   - 28 stocks, ^GSPC and the bonds ^FVX, ^IRX and ^TNX hold 144 Thursday rows from 1970-01-01
---     to 1972-10; ^N225 holds Tokyo Thursday rows over the same years.
---   - No SIP rebuild covers the other venues, so their 2016 rows run through 2026: ^GSPC 559,
---     RB=F 559 and DX-Y.NYB 562 Friday rows.
---   - 93 listings whose first trade is in a year-start week (ABBV, ^DJI, the January ETFs, and
---     names whose Yahoo history starts 1980-01-02 such as LUV, PEG, UNP) hold 23,715 rows on the
---     Jan 1 grid.
+-- weekday, and the lake stored them over the Monday rows. Exact count, 2026-10-19 07:59-09:20Z
+-- (session local_86ff687b, read-only; todo.md): 2,544 series hold 1,082,613 such rows (stocks
+-- 2,536, indices 3, bonds 3, forex 1, commodities 1), plus 31 series with 1-9 such rows.
+--   - 2016 class: 2,418 series, 1,051,738 Friday rows. History audits since 10-17 started their
+--     first window at 2016-01-01..03 (3,942.4 days back, which stops at 2026-10-20 09:36Z). 855
+--     series end by 2020-07-31, where the SIP rebuild takes over. The rest run through 2026: OTC
+--     names, ^GSPC, RB=F, DX-Y.NYB, and SIP symbols' disputed weeks (TSLA 2021-03-05, UBS
+--     2022-09-02, VZ 2026-01-09, WMT 2023-01-27). A window that ends unresolved logs no fetch
+--     window, so market_fetch_windows lists only some of them.
+--   - 1970 class: 28 stocks, ^GSPC and the bonds ^FVX, ^IRX and ^TNX hold 144 Thursday rows from
+--     1970-01-01 to 1972-10; ^N225 holds Tokyo Thursday rows over the same years.
+--   - Year-start listings (ABBV, ^DJI, ZMDTF, the January ETFs, names whose Yahoo history starts
+--     1980-01-02 such as LUV, PEG, UNP): 88 series, 22,866 rows that #654 alone still fetches on
+--     the Jan 1 grid.
+--   - The epoch and listing windows recur every cycle until deploy.
+--
+-- Two repair routes; the user picks one. Never run both: they write the same series.
+--   - This file: reset the data-quality 1w history jobs, below. It needs no damaged-series list,
+--     goes through the audit's own write path, and also reaches jobs stuck on `unresolved`. Its
+--     first windows take about 2 days, up to 4-5 at a slow rate (see Pass B).
+--   - `week-anchor-repair.mjs` in session local_0fa5389f's side-session notes: one direct
+--     refetch per counted series (`week-anchor-series.csv`, 2,487 series) in the market-data
+--     container. It writes a series only when every fetched row is Monday-keyed, takes about
+--     1-1.5 h, and carries the same 32-row delete as step 2. Its 88 year-start listings
+--     (`week-anchor-first-trade-series.csv`) need this release. If it is used, skip both passes
+--     here and run the census afterwards.
 --
 -- Pass A, step 1, sets the 1w history job of every series these can reach to cursor
 -- 2026-10-13T00:00Z (1791849600000) at the head of the due queue (next_check_at = epoch).
@@ -33,9 +45,9 @@
 --     2,270 of these jobs (TSLA, UBS, VZ, WMT among them) are unresolved on one row and retry the
 --     same window. With cursor = null, a retry after 2026-10-20 would start after 2016-01-04 and
 --     miss the boundary weeks.
---   - The rest of the cycle walks back at the backlog's pace, about one window per series every
---     five days. It writes only data_quality_jobs, never a job another worker holds. The set
---     includes series the windows reached harmlessly (listed after 2016-01-04).
+--   - The rest of the cycle walks back at the backlog's pace (23,943 of 24,308 1w history jobs
+--     were already due at 09:27Z). It writes only data_quality_jobs, never a job another worker
+--     holds. The set includes series the windows reached harmlessly (listed after 2016-01-04).
 --
 -- Pass A, step 2, deletes the 32 Thursday rows keyed 1970-01-01 at New York midnight (05:00Z: 28
 -- stocks and ^GSPC) or Chicago midnight (06:00Z: ^FVX, ^IRX, ^TNX). Their Monday week starts
@@ -47,8 +59,9 @@
 -- window holding their damage, unless their job has walked past it. It moves a job only after
 -- pass A's window has run for it (`next_check_at` is no longer the epoch; every completed run,
 -- failed ones included, reschedules it): many of these series also hold 2016-class rows that only
--- pass A's window heals. At about 5,000 1w history checks a day, pass A takes 2-3 days to drain,
--- so run pass B after pass A, and rerun it until it moves 0 jobs.
+-- pass A's window heals. The 1w history lane finished at least 7,650 audits in the 24 h to
+-- 2026-10-19 09:27Z (68-502 an hour), and 60 in 09:00-09:30Z. So pass A takes about 2 days to
+-- drain, up to 4-5 at the slow rate. Run pass B after pass A, and rerun it until it moves 0 jobs.
 --   - 1970 class: cursor 1973-01-01, which audits 1 ms..1973-01-01.
 --   - Listings: a window that starts a week before the stored Jan 1 key, so the regrid and the
 --     listing-week fold run.
