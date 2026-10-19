@@ -126,6 +126,26 @@ Entry point: **Actions -> Deploy VM -> Run workflow** (branch picker and `image_
    (.steps[] | "\(.name)=\(.conclusion)")] | @tsv'`. Never dispatch from `main` to test: that is
    a production release. The next push to main must show `Require main` succeeding in both jobs.
 
+## Daily tail main-only dispatch
+
+Entry point: **Actions -> Maintain Daily Market Data -> Run workflow** (branch picker, no inputs).
+
+1. Parse `.github/workflows/market-data-daily-tail.yml` (`ruby -ryaml`; Psych reads `on:` as
+   `true`) and compare it with main's copy. Step 0 of `daily-tail` must be `Require main` with
+   `id: require-main`, before Checkout, with `WORKFLOW_REF: ${{ github.ref }}` in `env:` and no
+   `${{` in its `run:`. `Audit bellwether freshness` must have
+   `if: always() && steps.require-main.outcome == 'success'`. Triggers, concurrency and the other
+   steps must be unchanged. Run the extracted `run:` with `bash --noprofile --norc -eo pipefail`:
+   `refs/heads/main` exits 0; another branch, `refs/heads/main-x`, a tag and an empty ref exit 1.
+2. Live, only from a branch that carries the guard, and only while the `procharts-vm-deploy`
+   group is idle (the same `gh run list` checks as Deploy VM step 2). Scheduled runs start at
+   21:30 UTC or later on weekdays, so dispatch earlier in the day.
+3. `gh workflow run market-data-daily-tail.yml --ref <branch>`. `daily-tail` must fail at
+   `Require main`, with Checkout, `Refresh completed daily candles` and `Audit bellwether
+   freshness` all `skipped`. Read conclusions with the `gh run view` command in Deploy VM step 5.
+4. Never dispatch from `main` to test: that runs the real 1D refresh, which takes hours and holds
+   the deploy group. The next scheduled run must show `Require main` succeeding.
+
 ## Workflow health reporter action policy
 
 Entry point: **Actions → Report workflow health** (`.github/workflows/report-observability.yml`).

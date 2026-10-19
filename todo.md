@@ -6900,3 +6900,50 @@ is `48a32bac`.
   VXX; Overview and Holdings). Then rerun the "SQL to run after deploy" block of "Financials Phase 6:
   build" (fund documents by status and size, fund sockets per hour, fund back-offs) and compare
   SPY's About with TradingView's in-chart About.
+
+# Daily tail refuses a dispatch from any ref but main (2026-10-19)
+
+`market-data-daily-tail.yml` accepts `workflow_dispatch` and runs on `[self-hosted, procharts-vm]`
+(VM 102). A dispatch can name any existing branch and runs that branch's copy of the workflow and
+its scripts, so anyone holding a token with Actions write (such as #660's scanner-availability
+dispatcher on VM 104) could run unmerged code on production. #662 closed the same hole in
+`deploy-vm.yml`.
+
+## Checklist
+
+- [x] Step 0 of `daily-tail` is #662's `Require main` step, with the workflow's own name in the
+  message and the ref only through `env.WORKFLOW_REF`.
+- [x] `Audit bellwether freshness` runs under `always()`, which would have run it after a refused
+  ref. It now also requires `steps.require-main.outcome == 'success'`. Checkout uses
+  `clean: false` on a persistent workspace, so without this a refused dispatch would still run
+  whatever copy of `audit-tail-freshness.sh` an earlier job left there.
+- [x] `docs/architecture/deploy-and-infra.md` (VM deployment) and the verify-procharting feature
+  map (`github-actions.md` "Daily tail main-only dispatch", README row).
+- [x] YAML and guard checks (below).
+- [ ] Live dispatch from this branch.
+
+## Review
+
+- Changed: one new step and one changed `if:` in `market-data-daily-tail.yml`; everything else in
+  the file is byte-identical (`git diff origin/main` shows only those hunks and two comments).
+- Checked with `ruby -ryaml` (Ruby 2.6) against main's copy:
+  - step 0 is `Require main` with keys `name`, `id`, `env`, `run`, and
+    `env == {WORKFLOW_REF: '${{ github.ref }}'}`; its `run:` has no `${{`;
+  - steps 1-3 equal main's steps 0-2, apart from the audit step's `if:`;
+  - every step after the guard either has no `if:` or requires the guard's success;
+  - triggers (`schedule`, `workflow_dispatch`), permissions, concurrency, runner and timeout are
+    unchanged;
+  - the step equals both of `deploy-vm.yml`'s guards apart from `id` and the name in the message.
+- The extracted `run:` under `bash --noprofile --norc -eo pipefail`: `refs/heads/main` exits 0;
+  `refs/heads/main-x`, `refs/heads/claude/determined-rubin-d45dff`, `refs/tags/v1`,
+  `refs/pull/1/merge`, an empty ref and an unset variable exit 1 with the message on stderr.
+- A schedule always runs on the default branch, so `github.ref` is `refs/heads/main` there and the
+  guard passes. A dispatch from main still runs the real refresh.
+- `deploy-vm.yml` has no step-level `always()` or `failure()`, so #662's guard has no such gap; run
+  39265517616 shows every step after `Require main` skipped.
+- Not done here:
+  - The guard holds only on refs that carry it. Branches cut before it stay dispatchable until
+    deleted or updated from main.
+  - A runner-side job-started hook on VM 102 (`ACTIONS_RUNNER_HOOK_JOB_STARTED` on the
+    `procharts-vm` runner) that refuses non-main refs would also cover those branches. It needs
+    sudo on VM 102, so it is the user's step.

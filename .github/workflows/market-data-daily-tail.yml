@@ -22,6 +22,18 @@ jobs:
     timeout-minutes: 360
 
     steps:
+      # A dispatch can name any existing branch and runs that branch's copy of this file, so the
+      # job refuses every ref but main before Checkout. A schedule only ever runs on main.
+      - name: Require main
+        id: require-main
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+        run: |
+          [[ "$WORKFLOW_REF" == "refs/heads/main" ]] || {
+            echo "Maintain Daily Market Data must be dispatched from main, not $WORKFLOW_REF." >&2
+            exit 1
+          }
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -95,9 +107,11 @@ jobs:
 
       # The sweep's own exit status cannot answer "is the data actually current?" -- it reports
       # per-series success for symbols whose stored tail never moved. This can, and it runs even
-      # when a venue aborted above, because a stale bellwether is worth seeing either way.
+      # when a venue aborted above, because a stale bellwether is worth seeing either way. It does
+      # not run when Require main refused the ref: Checkout was skipped, so the script on disk is
+      # whatever an earlier job left in this persistent workspace.
       - name: Audit bellwether freshness
-        if: always()
+        if: always() && steps.require-main.outcome == 'success'
         env:
           # The run is after the close, so every bellwether must hold the settled session.
           AUDIT_MAX_SESSIONS_BEHIND: '1'
