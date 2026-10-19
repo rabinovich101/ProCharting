@@ -218,6 +218,27 @@ export const clampYahooStart = (
   return Math.max(start, retentionStart, requestSpanStart);
 };
 
+const FIRST_EPOCH_MONDAY_MS = Date.UTC(1970, 0, 5);
+
+/**
+ * The `period1` (epoch seconds) of a Yahoo chart request starting at `start`.
+ *
+ * When a 1wk request's `period1` falls on a UTC date from Jan 1 up to that year's first Monday,
+ * Yahoo keys every row of the response on Jan 1's weekday, and each row aggregates that weekday
+ * through the next six days (measured 2026-10-19: 2016-01-01..03 give Friday weeks, 2026-01-04
+ * 23:59Z gives Thursday weeks and 2026-01-05 00:00Z Monday weeks; ^N225 at 2026-01-04 15:00Z,
+ * already Monday in Tokyo, still gets Thursday weeks). `period1=0` is such a date, which gave
+ * IBM and KO Thursday weeks for 1970-1972. A UTC Monday never triggers it, so a 1wk request starts
+ * at the UTC Monday at or before `start`. The extra week Yahoo then returns is keyed before
+ * `start` and is filtered out. 1970-01-05 is the floor because EURUSD=X and GC=F reject a
+ * negative `period1`; the week before it is keyed before 1970 and is never stored. Monthly rows
+ * are always keyed on the 1st, so 1mo keeps `start`.
+ */
+const yahooPeriod1 = (interval: Interval, start: number): number =>
+  interval === '1w'
+    ? Math.max(canonicalPeriodOpen(start, '1w'), FIRST_EPOCH_MONDAY_MS) / 1000
+    : Math.max(0, Math.floor(start / 1000));
+
 export const supportsAlpacaHistory = (symbol: string, interval: Interval): boolean =>
   STOCK_SYMBOL_PATTERN.test(symbol) && ALPACA_TIMEFRAMES[interval] !== undefined;
 
@@ -2124,7 +2145,7 @@ const fetchYahooCandles = async (
   }
   const requestChart = (yahooSymbol: string): Promise<unknown> => {
     const url = new URL(`${YAHOO_CHART_BASE}/${encodeURIComponent(yahooSymbol)}`);
-    url.searchParams.set('period1', String(Math.max(0, Math.floor(start / 1000))));
+    url.searchParams.set('period1', String(yahooPeriod1(interval, start)));
     url.searchParams.set('period2', String(Math.ceil(sourceEnd / 1000)));
     url.searchParams.set('interval', yahooInterval);
     url.searchParams.set('events', 'div,splits');

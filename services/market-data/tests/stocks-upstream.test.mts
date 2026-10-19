@@ -2434,6 +2434,155 @@ test('a London calendar-period fetch merges the live row into its week', async (
   }
 });
 
+/**
+ * Real Yahoo `interval=1wk` responses captured on 2026-10-19 (WMT to period2 2016-01-23 05:00Z,
+ * IBM to 1970-01-20 05:00Z). A `period1` whose UTC date lies from Jan 1 up to the year's first
+ * Monday gets every row keyed on Jan 1's weekday, each a seven-day aggregate from that day; any
+ * other `period1` gets Monday weeks.
+ */
+const WEEKS_ANCHORED_ON_JAN_1 = {
+  WMT: {
+    timestamp: [1451624400, 1452229200, 1452834000, 1453438800],
+    open: [20.166667938232422, 21.69333267211914, 20.516666412353516, 20.81333351135254],
+    high: [21.74333381652832, 21.803333282470703, 20.933332443237305, 21.086666107177734],
+    low: [20.1200008392334, 20.606666564941406, 20.066667556762695, 20.709999084472656],
+    close: [21.676666259765625, 21.020000457763672, 20.626667022705078, 20.89666748046875],
+    volume: [204929400, 207834600, 173052000, 27592500],
+  },
+  IBM: {
+    timestamp: [18000, 622800, 1227600],
+    open: [17.42351722717285, 17.626672744750977, 17.925430297851562],
+    high: [17.638622283935547, 17.973230361938477, 18.49904441833496],
+    low: [17.39961814880371, 17.56692123413086, 16.491395950317383],
+    close: [17.626672744750977, 17.865678787231445, 17.041109085083008],
+    volume: [1763556, 2939260, 4322072],
+  },
+};
+const MONDAY_WEEKS = {
+  WMT: {
+    timestamp: [1451278800, 1451883600, 1452488400, 1453093200],
+    open: [20.19333267211914, 20.166667938232422, 21.253332138061523, 20.75],
+    high: [20.623332977294922, 21.803333282470703, 21.57666778564453, 21.086666107177734],
+    low: [20.166667938232422, 20.1200008392334, 20.420000076293945, 20.066667556762695],
+    close: [20.433332443237305, 21.18000030517578, 20.643333435058594, 20.89666748046875],
+    volume: [76791300, 258233100, 200054100, 155121300],
+  },
+  IBM: {
+    timestamp: [363600, 968400, 1573200],
+    open: [17.495220184326172, 17.638622283935547, 16.97538185119629],
+    high: [17.710325241088867, 18.49904441833496, 17.06501007080078],
+    low: [17.495220184326172, 17.578872680664062, 16.491395950317383],
+    close: [17.638622283935547, 17.674474716186523, 17.041109085083008],
+    volume: [2786544, 3370212, 2537596],
+  },
+};
+
+const isBeforeFirstMondayOfYear = (period1: number): boolean => {
+  const date = new Date(period1 * 1000);
+  const january1 = Date.UTC(date.getUTCFullYear(), 0, 1);
+  const firstMonday = january1 + ((8 - new Date(january1).getUTCDay()) % 7) * DAY;
+  return period1 * 1000 < firstMonday;
+};
+
+const weeklyPayload = ({ timestamp, ...quote }: (typeof MONDAY_WEEKS)['WMT']) => ({
+  chart: {
+    result: [
+      { meta: { exchangeTimezoneName: 'America/New_York' }, timestamp, indicators: { quote: [quote] } },
+    ],
+    error: null,
+  },
+});
+
+for (const { symbol, startTime, endTime, period1 } of [
+  {
+    symbol: 'WMT' as const,
+    startTime: utc('2016-01-01T05:00:00Z'),
+    endTime: utc('2016-01-18T05:00:00Z'),
+    period1: utc('2015-12-28T00:00:00Z') / 1000,
+  },
+  // A listing older than 1970 starts its oldest page at the clamp floor; period1=0 is a Thursday.
+  {
+    symbol: 'IBM' as const,
+    startTime: 1,
+    endTime: utc('1970-01-19T05:00:00Z'),
+    period1: utc('1970-01-05T00:00:00Z') / 1000,
+  },
+]) {
+  test(`a ${symbol} 1w fetch from ${new Date(startTime).toISOString()} stores Monday weeks`, async () => {
+    const originalFetch = globalThis.fetch;
+    const requested: number[] = [];
+    globalThis.fetch = (async (input) => {
+      const requestedPeriod1 = Number(new URL(String(input)).searchParams.get('period1'));
+      requested.push(requestedPeriod1);
+      const rows = isBeforeFirstMondayOfYear(requestedPeriod1)
+        ? WEEKS_ANCHORED_ON_JAN_1[symbol]
+        : MONDAY_WEEKS[symbol];
+      return new Response(JSON.stringify(weeklyPayload(rows)), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const result = await fetchStockCandlesWithProvider(symbol, '1w', startTime, endTime, 8, 1_000);
+      assert.deepEqual(requested, [period1]);
+      const mondays = MONDAY_WEEKS[symbol];
+      const stored = mondays.timestamp
+        .map((time, index) => ({
+          time: time * 1000,
+          open: mondays.open[index],
+          high: mondays.high[index],
+          low: mondays.low[index],
+          close: mondays.close[index],
+          volume: mondays.volume[index],
+          sourceProvider: 'yahoo',
+        }))
+        .filter((candle) => candle.time >= startTime && candle.time <= endTime);
+      assert.equal(stored.length, 3);
+      assert.deepEqual(result.candles, stored);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+}
+
+test('only a 1wk request moves period1, to the UTC Monday at or before the start', async () => {
+  const originalFetch = globalThis.fetch;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    requested.push(`${url.searchParams.get('interval')} ${url.searchParams.get('period1')}`);
+    return new Response(JSON.stringify(yahooPayload([], [])), { status: 200 });
+  }) as typeof fetch;
+
+  const seconds = (iso: string) => String(utc(iso) / 1000);
+  try {
+    for (const [symbol, interval, startTime] of [
+      // New York midnight of Friday 2026-01-02.
+      ['WMT', '1w', utc('2026-01-02T05:00:00Z')],
+      // Tokyo midnight of Monday 2026-01-05 is still Sunday 2026-01-04 in UTC.
+      ['^N225', '1w', utc('2026-01-04T15:00:00Z')],
+      ['WMT', '1w', utc('2026-01-05T00:00:00Z')],
+      ['WMT', '1w', utc('2026-03-11T04:00:00Z')],
+      ['IBM', '1w', 1],
+      ['WMT', '1M', utc('2026-01-02T05:00:00Z')],
+      ['^GSPC', '1d', utc('2026-01-02T05:00:00Z')],
+      ['^GSPC', '1d', 1],
+    ] as const) {
+      await fetchStockCandlesWithProvider(symbol, interval, startTime, startTime + 30 * DAY, 8, 1_000);
+    }
+    assert.deepEqual(requested, [
+      `1wk ${seconds('2025-12-29T00:00:00Z')}`,
+      `1wk ${seconds('2025-12-29T00:00:00Z')}`,
+      `1wk ${seconds('2026-01-05T00:00:00Z')}`,
+      `1wk ${seconds('2026-03-09T00:00:00Z')}`,
+      `1wk ${seconds('1970-01-05T00:00:00Z')}`,
+      `1mo ${seconds('2026-01-02T05:00:00Z')}`,
+      `1d ${seconds('2026-01-02T05:00:00Z')}`,
+      '1d 0',
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('forex, commodity and bond symbols pass the Yahoo pattern', () => {
   for (const symbol of ['EURUSD=X', 'GC=F', 'ZN=F', 'CL=F', '6E=F', 'DX-Y.NYB', '^TNX']) {
     assert.equal(
