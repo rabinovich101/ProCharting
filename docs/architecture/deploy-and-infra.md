@@ -422,7 +422,8 @@ Root's crontab on VM 102 runs `/usr/sbin/reboot` every day at 08:00 Asia/Jerusal
 in summer (IDT) and 06:00 UTC in winter (IST, from 2026-10-25). The entry is not in `/etc/crontab`,
 `/etc/cron.d` or this repo. `last -x reboot` shows an 08:00 boot every day since 2026-06-06, the
 first full day in wtmp. `journalctl -t CRON | grep /usr/sbin/reboot` confirms it without sudo, and
-`sudo crontab -l -u root` shows the entry. Every reboot is a full cold start.
+`sudo crontab -l -u root` shows the entry. Every reboot is a full cold start. On 2026-10-19 the
+user decided to keep the cron as it is, so the cold start below recurs every morning.
 
 Measured on 2026-10-06 (UTC):
 
@@ -580,6 +581,6 @@ lake and data-quality reliability"): enforcing `pnpm lint`; protecting `main`; a
 filter for `deploy-vm.yml`; deploys waiting up to 6 h behind the daily-tail job; splitting lake
 liveness from readiness; per-release scan latency and `indices`/`crypto` scanner gates; the VM 104
 image keeper and memory decision; a Proxmox thin-pool alert; the Kubernetes scanner HPA (each
-replica reloads all base rows; fix it before any cutover); the daily-reboot decision and a
-`supabase-db` stop grace period; a scanner-availability probe on a timer GitHub does not drop; the
-one `noeviction` ceiling Redis's cache and admission share.
+replica reloads all base rows; fix it before any cutover); a `supabase-db` stop grace period
+(the daily reboot stays, decided 2026-10-19); a scanner-availability probe on a timer GitHub
+does not drop; the one `noeviction` ceiling Redis's cache and admission share.

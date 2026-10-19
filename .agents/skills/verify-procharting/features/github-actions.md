@@ -126,19 +126,42 @@ Entry point: **Actions -> Deploy VM -> Run workflow** (branch picker and `image_
    (.steps[] | "\(.name)=\(.conclusion)")] | @tsv'`. Never dispatch from `main` to test: that is
    a production release. The next push to main must show `Require main` succeeding in both jobs.
 
-## Workflow health reporter action policy
+## Workflow health reporter: action policy and delivery retries
 
 Entry point: **Actions → Report workflow health** (`.github/workflows/report-observability.yml`).
 The organization requires every external action reference to use a complete 40-character commit
 SHA. Match the checkout and setup-node pins in `ci.yml`; tags such as `@v4` fail before a job
 starts, as seen in [run 37353214013](https://github.com/rabinovich101/ProCharting/actions/runs/37353214013).
 
-Before release, parse the workflow YAML and verify every `uses` reference is fully pinned,
-checkout still selects the repository default branch with persisted credentials disabled,
-Node remains 22, permissions remain `contents: read`, and the completion trigger invokes
-`scripts/report-observability.mjs`. After merge, inspect a new authenticated Actions run:
-setup must proceed past action-policy validation and the reporter must confirm bounded event
-delivery. Static validation does not prove the configured ingestion endpoint accepted an event.
+Before release, parse the workflow YAML and check these hold:
+
+- every `uses` reference is fully pinned;
+- checkout still selects the repository default branch, with persisted credentials disabled;
+- Node remains 22, and permissions remain `contents: read`;
+- `timeout-minutes` stays at 2 or more, because the reporter's retry schedule is sized to it
+  (worst case about 75 s plus about 10 s of setup);
+- the completion trigger invokes `scripts/report-observability.mjs`.
+
+`npm run test:health` in `app/procharts` covers the reporter's retry rules in
+`tests/telemetry.test.mts`. CI runs it in the app job, which `ci.yml` also selects when
+`scripts/report-observability.mjs` changes:
+
+- 5xx and network failures are retried after 5, 10 and 20 s;
+- 3xx, 4xx and 429 fail on their first attempt;
+- a malformed-token error prints fixed text, and an errored body is still retried.
+
+To reproduce the collector gap locally, run the real `node scripts/report-observability.mjs`
+against an HTTPS stand-in for `/api/telemetry`. The stand-in uses `parseTelemetryEvent` and
+`forwardTelemetryEvent`, in front of a `createObservabilityServer` started with `passive: true`
+and sent `POST /activate` a few seconds later. Set `NODE_EXTRA_CA_CERTS` to the stand-in's
+self-signed certificate. Expect one "HTTP 503. Retrying in 5 s." line, then
+`Observability: reported`, and the event in the archive. The pre-fix script exits 1 at once.
+
+After merge, inspect a new authenticated Actions run. Setup must proceed past action-policy
+validation, and the reporter must confirm bounded event delivery. Retry warnings followed by
+`Observability: reported` count as delivery. A failed run names the HTTP status or network
+error code. Only a 3xx or a 4xx other than 429 points at endpoint or token configuration. Static
+validation does not prove the configured ingestion endpoint accepted an event.
 No application UI behavior changes for action-pin-only fixes, so use Actions job/annotation
 and authenticated delivery evidence rather than rerunning chart or admin browser suites.
 

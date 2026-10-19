@@ -693,10 +693,12 @@ needs production access or a live session to confirm.
   Source: PostgreSQL WAL storage runbook (2026-09-28), old log L14515. (unconfirmed: needs VM
   access)
 
-- [ ] User decision: keep, move or remove root's daily `/usr/sbin/reboot` cron on VM 102 (08:00
+- [x] User decision: keep, move or remove root's daily `/usr/sbin/reboot` cron on VM 102 (08:00
   Asia/Jerusalem). Each reboot takes the site down for about 1.5 min and the scanner for about
   40 min. Read the entry with `sudo crontab -l -u root`. See docs/architecture/deploy-and-infra.md
   ("VM 102 daily reboot"). Source: Finish Codex's health-watch investigation (2026-10-06).
+  Decided 2026-10-19: keep it as it is. Source: Report workflow health failed during a collector
+  swap (2026-10-19).
 - [ ] Give `supabase-db` a stop grace period of about 120 s, or stop the stack cleanly before any
   scheduled reboot. Docker SIGKILLed Postgres after 10 s on the 2026-10-03 and 2026-10-06 reboots,
   and on 2026-10-01 crash recovery took about 8 min. Source: Finish Codex's health-watch investigation (2026-10-06).
@@ -709,6 +711,11 @@ needs production access or a live session to confirm.
   then confirm `workflow_dispatch` runs arrive about every 5 min and the next 08:00 reboot
   reopens and closes #636 within about 10 min. Source: Finish Codex's health-watch investigation (2026-10-06); Scanner monitor
   dispatch timer (2026-10-19).
+- [ ] Reuse the running observability collector when its image and rendered runtime env are
+  unchanged, as deploy-vm.sh already does for scanner, data-quality and market-data.
+  deploy-observability.sh swaps it on every Deploy VM run (63 runs from 10-06 to 10-19; about 6 in
+  89 commits touch services/observability). Each swap drops browser, mobile and MCP events for
+  about 1.5-16 s. Source: Report workflow health failed during a collector swap (2026-10-19).
 - [ ] User decision: Redis's cache and its admission/lockout keys share one `noeviction` ceiling
   (512 MB on the VM, 192 MB in Kubernetes). Nothing bounds the 7-day stock candle snapshots (up to
   about 260-330 KB each; `/api/stocks` has no admission), so about 1,600-2,000 distinct series
@@ -7392,3 +7399,120 @@ late or never and closes hours after recovery. Give the probe a cadence GitHub c
   - Not done: no real dispatch (no token exists yet), nothing installed on VM 104, no browser
     check (no app route changes; the private repo's Actions UI is 404 signed out).
 - **Install (user, sudo).** Commands are in #660's description and the runner README.
+
+# Report workflow health failed during a collector swap; scanner issue #636 (2026-10-19)
+
+The user received two notification emails: "Run failed: Report workflow health - main (2bc6d84)"
+(run 39234471863, 10:02Z) and issue #636 "[Scanner] Public stock scan unavailable or slow",
+reopened 05:14Z and closed 10:46Z by the scanner availability monitor. Find out what each one
+means and fix the root cause.
+
+- [x] Read both emails, the failed job log, issue #636 and its timeline
+- [x] Find what answered the reporter's POST at 10:02:05Z (deploy log, health API `service=ci`)
+- [x] Retry the reporter on 5xx and network failures within the job limit; print the real cause
+- [x] Unit tests (fail against the old script), local HTTPS reproduction with the real collector
+- [x] Adversarial review (three read-only lenses)
+- [x] `observability.md`, the github-actions feature map
+
+## Review
+
+- **The failed run.** Run 39234471863 (Report workflow health, 10:01:57Z) failed in 0.8 s on its
+  POST to `/api/telemetry`. That POST carried the outcome of CI run 39234179071, a pull_request
+  run on `claude/yahoo-1wk-repair-route`.
+  - At that moment, Deploy VM 39233913781 (c18ec455) was swapping the observability collector.
+    The deploy log shows data-quality reused at 10:01:46.8Z and "Observability collector ready" at
+    10:02:15.8Z.
+  - `deploy-observability.sh` connects the passive candidate to the `observability` alias, stops
+    the old writer, then sends `POST /activate`. In between, `/events` is refused or answers 503
+    "Collector not active" (`server.mjs`). The forwarder returns false, and the route answers 503.
+  - The health API (`service=ci`) holds CI events at 10:01:59, 10:02:01 and 10:02:19Z, but none
+    for run 39234179071. The event was lost.
+  - The script threw on the first non-2xx and printed a fixed "Check endpoint and ingest-token
+    configuration" line. It hid the status, which was not a configuration problem.
+  - Record: 1 failure in the 594 reporter runs from 10-06 to 10-19 11:10Z, against 63 collector
+    swaps (one per Deploy VM run).
+- **Fix.** `scripts/report-observability.mjs`:
+  - retries a 5xx or a thrown fetch error after 5, 10 and 20 s;
+  - fails a 3xx or 4xx at once, with the configuration hint except for a 429 (`redirect:
+    'manual'`, so the token never follows a redirect);
+  - fails a malformed-token build error at once, with fixed text (fetch's message carries the
+    header value);
+  - ignores a body-cancel error, so a broken 5xx body still retries;
+  - names the status or error code in the failure line.
+
+  Worst case is 4 attempts of 10 s plus 35 s of waits, measured at 75.6 s with the real CLI against
+  a server that never answers. That fits `timeout-minutes: 2` with about 8 s of setup. Delivery is
+  now at least once: a retry after a slow store can archive the same run twice, and nothing counts
+  these events.
+- **Tests.** `tests/telemetry.test.mts` (part of `npm run test:health`, 39/39 pass) covers:
+  - 503 then 204;
+  - ECONNRESET, 502 and 520 then 204;
+  - a 502 whose body errors;
+  - a persistent 503 and a timeout giving up after 4 attempts;
+  - 308, 400, 403, 415 and 429 sent once;
+  - a malformed token whose message never reaches a log line.
+
+  Mutation-checked: the old script fails 2 of the 5 tests. Removing the cancel catch, restoring
+  `redirect: 'error'` or dropping the malformed-token branch each fails one.
+- **Local reproduction** (scratch harness, not committed):
+  - Setup: the real CLI calls an HTTPS stand-in for `/api/telemetry`. The stand-in runs the real
+    `parseTelemetryEvent` and `forwardTelemetryEvent` against a real `createObservabilityServer`,
+    started passive and activated at +3 s.
+  - Old script: 503, exit 1 at +0.3 s, and 0 events archived. This matches production.
+  - New script: 503, then "Retrying in 5 s", then 204 at +5.4 s, exit 0, and 1 event archived.
+  - Collector never activated: 4 attempts, exit 1 at +35.4 s.
+  - Wrong token: 401, exit 1 at once, with the hint.
+  - Closed port: 4 ECONNREFUSED attempts, exit 1 at 35 s.
+  - Real 308: 1 request, exit 1 in 73 ms, with the hint.
+- **Adversarial review** (three read-only lenses: correctness, security, root cause).
+  - Applied:
+    - `redirect: 'manual'`;
+    - the cancel catch;
+    - fail-fast on a malformed token;
+    - a regression test that the token never reaches a log line;
+    - a header comment saying the delays do not cover a VM reboot;
+    - the docs below.
+  - Declined:
+    - Retrying a 408: neither the app nor Cloudflare sends it on this path.
+    - Moving the fix into the forwarder: it would hold browser admission leases and change every
+      source.
+    - Moving it into the deploy order: the single archive writer must stop before activation, and
+      activation needs the network for `collect()`.
+    - Making the passive collector accept events: that changes the durability contract.
+    - Rewording the `deploy-observability.sh` comment that calls the overlap "two compatible
+      read-only collectors": the old one is still the writer. This is unrelated code, so it is
+      noted here only.
+- **Issue #636.** The scanner availability monitor opened it 10-15 05:12Z and closed it 09:53Z,
+  then reopened it 10-19 05:14Z and closed it 10:46Z. Both openings follow root's 08:00
+  Asia/Jerusalem reboot of VM 102 (`last -x reboot`: 10-19 08:01 local).
+  - Scanner log (health API) for 10-19:
+    - Postgres shut down cleanly at 05:00:03Z, and the scanner restarted at 05:02:55-05:02:59Z.
+    - Stock scans were abandoned at the probes' 9.7 s and 20 s deadlines from 05:03 to 05:28Z.
+      This is the cold base-row read after a restart (scanner-engine.md, deploy-and-infra.md
+      "VM 102 daily reboot").
+    - `/coverage` reads timed out at 8 s until 06:16Z, and there were scattered abandoned scans at
+      06:32-06:37Z.
+  - The issue stayed open until 10:46Z because GitHub created only 2 scheduled monitor runs between
+    04:30 and 10:46Z (05:12 and 10:45). The cron asks for one every 5 minutes; the monitor got
+    3-8 runs a day from 10-06 to 10-19.
+  - No code change here. Both causes are existing Open items: the user's reboot-cron decision with
+    a `supabase-db` stop grace period, and a probe on a timer GitHub does not drop. From
+    2026-10-25 (IST) the reboot falls at 06:00Z.
+  - The user decided to keep the daily reboot cron as it is. That Open item is ticked; the
+    `supabase-db` stop grace period stays open, and so does the probe timer (now its own session).
+- **Docs.**
+  - `docs/architecture/observability.md`: the ingestion gap during a collector swap, and the
+    reporter's retry and failure rules.
+  - The github-actions feature map and its README row.
+  - The `ARCHITECTURE.md` observability row.
+  - A new Open item: reuse an unchanged collector on deploy.
+- **CI gate.** The reporter's tests run in `test:health`, in the app job. A change to
+  `scripts/report-observability.mjs` alone matched only the `market_data` area (`scripts/`), so it
+  ran none of them. `ci.yml` now adds that path to the `app` area pattern.
+- **Browser suites.** Not run. No app route or UI changed, and the feature map says to verify this
+  workflow from Actions and delivery evidence.
+- **Not done here.**
+  - Production verification: after merge, the next Report workflow health run on main must print
+    `Observability: reported`, and the health API `service=ci` entry must carry its `runId`.
+  - Re-running failed run 39234471863 would deliver the lost event for run 39234179071. Left to
+    the user.
