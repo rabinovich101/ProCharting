@@ -25,7 +25,8 @@
 --   - #654 has been live since 09:01Z, so only the listing class is still rewritten (by each
 --     epoch window) until #655 deploys.
 --
--- Two repair routes; the user picks one. Never run both: they write the same series.
+-- Two repair routes were compared; the user chose this one on 2026-10-19. Never run both: they
+-- write the same series.
 --   - This file: reset the data-quality 1w history jobs, below. It needs no damaged-series list,
 --     goes through the audit's own write path, and also reaches jobs stuck on `unresolved`. Its
 --     first windows take about 2 days, up to 4-5 at a slow rate (see Pass B).
