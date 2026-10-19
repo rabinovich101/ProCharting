@@ -237,7 +237,12 @@ a session held by half the venue becomes one the data-quality census expects of 
   2024-09-02 at an unadjusted close), and neither a refetch nor a Yahoo-path repair fixes it.
 - Yahoo's bar stays for periods before 2020-07-27 and July 2020, the forming period, periods not
   wholly SIP-covered, symbols without Alpaca access, non-New-York listings, and periods holding a
-  session the SIP check disputes (a rebuild would copy a wrong 1D into a right 1W).
+  session the SIP check disputes (a rebuild would copy a wrong 1D into a right 1W). The disputed
+  case holds only while Yahoo is on SIP's price basis there. The period is rebuilt from SIP when
+  one session's Yahoo and SIP closes, or the bar's close and the last SIP close, differ by more
+  than 1% and a cent.
+  A split one provider has not applied puts every price of Yahoo's bar on another basis (DHY's
+  week of 2026-04-27 read 1.76 beside 17.6 dailies).
 - A failed daily leg rebuilds nothing, keeps stored rebuilt bars, and degrades the result. It runs
   after the period request and forming recovery on the caller's remaining `timeoutMs` less 0.5 s
   (skipped under 1 s), so a slow Alpaca leg costs the rebuild, never the forming bar. Stored

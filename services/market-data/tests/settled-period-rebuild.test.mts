@@ -382,6 +382,169 @@ test("a disagreement Yahoo's whole-cent quotes explain does not keep the period 
   );
 });
 
+test('a refuted dispute on one price basis still keeps the period on Yahoo', () => {
+  // WMT 2023-01-24: SIP's daily high 53.29 is refuted, but SIP's own 30-minute bars reach the
+  // busted 50.63, so the clamped day still sits above Yahoo's 48.85. Both providers adjust for
+  // the 2024 3-for-1 split, so every close agrees.
+  const week = '2023-01-23T05:00:00Z';
+  const yahoo = bar(week, [46.82, 48.85, 46.7333, 47.7667, 73_542_600], 'yahoo');
+  const days = sipDays(
+    [
+      ['2023-01-23', 46.82, 47.67, 46.73, 47.55, 13_149_813],
+      ['2023-01-24', 48.85, 50.63, 47, 47.67, 13_669_350],
+      ['2023-01-25', 47.41, 47.61, 46.8, 47.45, 12_491_736],
+      ['2023-01-26', 47.68, 47.92, 47.25, 47.4, 15_819_096],
+      ['2023-01-27', 47.53, 48.16, 47.25, 47.77, 18_407_697],
+    ],
+    '14:30',
+  );
+  const yahooDays = sipDays(
+    [
+      ['2023-01-23', 46.82, 47.67, 46.7333, 47.5467, 13_149_900],
+      ['2023-01-24', 48.85, 48.85, 47, 47.6733, 13_669_200],
+      ['2023-01-25', 47.4133, 47.6133, 46.7967, 47.4467, 12_491_700],
+      ['2023-01-26', 47.6767, 47.9167, 47.2533, 47.4033, 15_819_000],
+      ['2023-01-27', 47.5333, 48.1567, 47.25, 47.7667, 18_412_800],
+    ],
+    '14:30',
+  ).map((day) => ({ ...day, sourceProvider: 'yahoo' as const }));
+  const disputes = [dispute('2023-01-24T14:30:00Z', 'high', 53.29, 48.8466, 'refuted')];
+  const rebuild = (referenceCandles: SourcedCandle[]) =>
+    rebuildSettledPeriodCandles(
+      [yahoo],
+      '1w',
+      daily(days, yahoo.time, Date.parse('2023-01-30T00:00:00Z'), {
+        disputes,
+        referenceCandles,
+      }),
+      NOW,
+    );
+  assert.deepEqual(rebuild(yahooDays), [yahoo]);
+
+  // A session Yahoo has no row for says nothing about the basis (Yahoo's DHY 2026-09-29 and
+  // 09-30 rows are all null).
+  assert.deepEqual(rebuild(yahooDays.filter((_, index) => index !== 2)), [yahoo]);
+});
+
+// DHY, week of 2026-04-27. A 1-for-10 reverse split in 2026-09 put SIP's days at 17.5-17.9, while
+// Yahoo has not applied it there and serves that week at 1.75-1.79. SIP's 04-30 low of 0.026 is
+// refuted and clamped to 17.6 (Yahoo's own 04-30 low is a 0.01 print, 0.1 on SIP's basis).
+const DHY_WEEK = '2026-04-27T04:00:00Z';
+const DHY_WEEK_END = Date.parse('2026-05-04T00:00:00Z');
+const DHY_SIP_DAYS = sipDays([
+  ['2026-04-27', 17.5, 17.6, 17.5, 17.5, 95_692],
+  ['2026-04-28', 17.5, 17.7, 17.5, 17.6, 67_878],
+  ['2026-04-29', 17.6, 17.7, 17.5, 17.6, 84_228],
+  ['2026-04-30', 17.6, 17.7, 17.6, 17.6, 62_023],
+  ['2026-05-01', 17.8, 17.9, 17.6, 17.7, 103_617],
+]);
+const DHY_YAHOO_DAYS: Row[] = [
+  ['2026-04-27T13:30:00Z', 1.75, 1.76, 1.75, 1.75, 956_800],
+  ['2026-04-28T13:30:00Z', 1.75, 1.77, 1.75, 1.76, 678_800],
+  ['2026-04-29T13:30:00Z', 1.76, 1.77, 1.75, 1.76, 842_300],
+  ['2026-04-30T13:30:00Z', 1.76, 1.77, 0.01, 1.76, 620_200],
+  ['2026-05-01T13:30:00Z', 1.78, 1.79, 1.76, 1.77, 1_036_100],
+];
+const DHY_REBUILT_WEEK = bar(DHY_WEEK, [17.5, 17.9, 17.5, 17.7, 413_438], 'alpaca_sip');
+
+test('a disputed period whose Yahoo bar is on another price basis is rebuilt from SIP', () => {
+  // The row DHY's 1w history audit stored on 2026-10-19: Yahoo's Friday-to-Thursday bucket of
+  // 05-01..05-07 (its 1wk rows follow a Jan 1-2 `period1`'s weekday), keyed on the Friday inside
+  // this week. The rebuild replaces it with this calendar week's SIP days.
+  const stored = bar('2026-05-01T04:00:00Z', [1.78, 1.79, 1.75, 1.76, 3_812_900], 'yahoo');
+  const yahooDays = DHY_YAHOO_DAYS.map(([time, ...values]) => bar(time, values, 'yahoo'));
+  const disputes = [dispute('2026-04-30T13:30:00Z', 'low', 0.026, 0.1, 'refuted')];
+  const rebuild = (days: readonly SourcedCandle[], referenceCandles: SourcedCandle[]) =>
+    rebuildSettledPeriodCandles(
+      [stored],
+      '1w',
+      daily(days, Date.parse(DHY_WEEK), DHY_WEEK_END, { disputes, referenceCandles }),
+      NOW,
+    );
+  assert.deepEqual(rebuild(DHY_SIP_DAYS, yahooDays), [DHY_REBUILT_WEEK]);
+
+  // Yahoo's 1wk and 1d answers are separate requests, and its DHY basis has moved between
+  // answers: it served April 2026 at 17.6 on 2026-09-24 and serves it at 1.76 now. A bar on the
+  // old basis beside days on the new one is rebuilt too.
+  const yahooDaysOnSipBasis = DHY_SIP_DAYS.map((day) => ({
+    ...day,
+    sourceProvider: 'yahoo' as const,
+  }));
+  assert.deepEqual(rebuild(DHY_SIP_DAYS, yahooDaysOnSipBasis), [DHY_REBUILT_WEEK]);
+
+  // A session SIP has no bar for still keeps the week, on any basis.
+  assert.deepEqual(rebuild(DHY_SIP_DAYS.slice(0, 4), yahooDays), [stored]);
+});
+
+test("a disputed week split across two bases is rebuilt even though its close agrees", () => {
+  // DHY, week of 2026-09-28: Yahoo applies the reverse split only from 10-01 and has no rows for
+  // 09-29 and 09-30, so its week opens at 1.62 and closes at SIP's 16.07. Had 10-01 held a
+  // refuted SIP print, the period close alone would have kept this bar.
+  const week = '2026-09-28T04:00:00Z';
+  const yahoo = bar(week, [1.62, 16.15, 1.61, 16.07, 1_126_500], 'yahoo');
+  const days = sipDays([
+    ['2026-09-28', 16.2, 16.35, 16.1, 16.1, 94_779],
+    ['2026-09-29', 16.2, 16.6, 16.1, 16.1, 45_700],
+    ['2026-09-30', 16.67, 16.67, 15, 16, 430_853],
+    ['2026-10-01', 16, 16.05, 15.82, 16.05, 94_350],
+    ['2026-10-02', 16.01, 16.15, 16.01, 16.07, 82_521],
+  ]);
+  const yahooDays = sipDays([
+    ['2026-09-28', 1.62, 1.64, 1.61, 1.61, 949_700],
+    ['2026-10-01', 16, 16.05, 15.82, 16.05, 94_300],
+    ['2026-10-02', 16.01, 16.15, 16.01, 16.07, 82_500],
+  ]).map((day) => ({ ...day, sourceProvider: 'yahoo' as const }));
+  const disputes = [dispute('2026-10-01T13:30:00Z', 'low', 0.0158, 15.82, 'refuted')];
+  assert.deepEqual(
+    rebuildSettledPeriodCandles(
+      [yahoo],
+      '1w',
+      daily(days, yahoo.time, Date.parse('2026-10-05T00:00:00Z'), {
+        disputes,
+        referenceCandles: yahooDays,
+      }),
+      // NOW falls inside this week.
+      Date.parse('2026-10-19T12:00:00Z'),
+    ),
+    [bar(week, [16.2, 16.67, 15, 16.07, 748_203], 'alpaca_sip')],
+  );
+});
+
+test("closes Yahoo's whole cents explain do not count as another price basis", () => {
+  // MSN, week of 2025-07-14, against Yahoo's own daily rows: its 07-16 close of 0.37 is 1.1%
+  // under SIP's 0.374, inside Yahoo's cent. Had 07-17 held a refuted print (a 0.30 low clamped to
+  // 0.3652), the week would stay Yahoo's like any disputed week on one basis.
+  const week = '2025-07-14T04:00:00Z';
+  const yahoo = bar(week, [0.41, 0.42, 0.37, 0.41, 53_200], 'yahoo');
+  const days = sipDays([
+    ['2025-07-14', 0.41, 0.4198, 0.3715, 0.372, 10_781],
+    ['2025-07-15', 0.3654, 0.372, 0.3654, 0.372, 6_306],
+    ['2025-07-16', 0.4, 0.4, 0.3709, 0.374, 5_947],
+    ['2025-07-17', 0.4077, 0.408, 0.3652, 0.3884, 21_563],
+    ['2025-07-18', 0.4102, 0.4149, 0.3795, 0.4075, 8_936],
+  ]);
+  const yahooDays = sipDays([
+    ['2025-07-14', 0.41, 0.42, 0.37, 0.37, 10_800],
+    ['2025-07-15', 0.37, 0.37, 0.37, 0.37, 6_300],
+    ['2025-07-16', 0.4, 0.4, 0.37, 0.37, 5_800],
+    ['2025-07-17', 0.41, 0.41, 0.37, 0.39, 21_400],
+    ['2025-07-18', 0.41, 0.41, 0.38, 0.41, 8_900],
+  ]).map((day) => ({ ...day, sourceProvider: 'yahoo' as const }));
+  const disputes = [dispute('2025-07-17T13:30:00Z', 'low', 0.3, 0.3685, 'refuted')];
+  assert.deepEqual(
+    rebuildSettledPeriodCandles(
+      [yahoo],
+      '1w',
+      daily(days, yahoo.time, Date.parse('2025-07-21T00:00:00Z'), {
+        disputes,
+        referenceCandles: yahooDays,
+      }),
+      NOW,
+    ),
+    [yahoo],
+  );
+});
+
 // ---------------------------------------------------------------------------
 // The full 1w/1M request: Yahoo's period rows, then verified SIP daily rows for the settled ones.
 
@@ -692,6 +855,46 @@ test("a week holding NYSE's busted 2023-01-24 open keeps Yahoo's bar", async () 
       );
       assert.equal(result.degraded, false);
       assert.deepEqual(result.candles, fromRows([week], 'yahoo'));
+      assert.ok(hosts(requests).includes('30Min'));
+    },
+  );
+});
+
+test("a refetch moves DHY's disputed week of 2026-04-27 onto SIP's basis", async () => {
+  // Yahoo serves the week and its days on the pre-split basis, 04-30 with a 0.01 low. SIP serves
+  // the split-adjusted days, 04-30 with a 0.026 low its own 30-minute bars do not reach.
+  const week: Row = ['2026-04-27T04:00:00Z', 1.75, 1.79, 0.01, 1.77, 4_134_200];
+  const days: Row[] = DHY_SIP_DAYS.map(({ time, open, high, low, close, volume }) => [
+    new Date(time).toISOString().slice(0, 10),
+    open,
+    high,
+    time === Date.parse('2026-04-30T13:30:00Z') ? 0.026 : low,
+    close,
+    volume,
+  ]);
+  const sipHalfHours: Row[] = [
+    ['2026-04-30T13:30:00Z', 17.6, 17.7, 17.6, 17.6, 31_500],
+    ['2026-04-30T19:30:00Z', 17.6, 17.6, 17.6, 17.6, 30_523],
+  ];
+  await withProviders(
+    {
+      now: '2026-10-19T12:00:00Z',
+      yahooPeriods: [week],
+      yahooDays: DHY_YAHOO_DAYS,
+      sipDays: days,
+      sipHalfHours,
+    },
+    async (requests) => {
+      const result = await fetchStockCandlesWithProvider(
+        'DHY',
+        '1w',
+        Date.parse(week[0]),
+        Date.parse(week[0]),
+        10,
+        LIVE_TAIL_TIMEOUT_MS,
+      );
+      assert.equal(result.degraded, false);
+      assert.deepEqual(result.candles, [DHY_REBUILT_WEEK]);
       assert.ok(hosts(requests).includes('30Min'));
     },
   );

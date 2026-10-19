@@ -399,9 +399,13 @@ split keep the old basis. So check, before and after, where the Yahoo rows meet 
 - BSFC got worse at both ends of its SIP segment.
 
 Such a step needs a Yahoo daily refetch. Yahoo 1w/1M rows inside the SIP years are not rewritten
-either: DHY's week of 2026-04-27 stayed at 1.76 beside rebased dailies at 17.6. A refetch returns
-the same week, because the period rebuild keeps Yahoo's bar for a disputed period. From a source
-checkout the same
+either: DHY's week of 2026-04-27 stayed at 1.76 beside rebased dailies at 17.6. The next 1w or 1M
+fetch that covers such a period rewrites it from SIP's days, for example the symbol's 1w history
+audit; no CLI does. The period rebuild still keeps Yahoo's bar for a disputed period, but only
+while Yahoo is on SIP's price basis there: every session's Yahoo close, and the bar's own close,
+within 1% and a cent of SIP's. DHY's week fails that check (1.76 against 17.6), so its next 1w
+fetch rebuilds it. Before this rule, every refetch returned Yahoo's week. A period with a session
+SIP has no bar for still keeps Yahoo's bar on any basis. From a source checkout the same
 command is `npm run repair-adjustments -- ...`. A `period_extreme_mismatch` that survives
 it is one the guard could not prove: look for `provider_disagreement` in the logs. `confirmed`
 means SIP's intraday bars carry the print as well (NYSE 2023-01-24 busted opening trades, SNDL
