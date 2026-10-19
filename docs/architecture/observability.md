@@ -193,6 +193,14 @@ Deployments start a passive candidate, verify it, stop the prior archive writer,
 allows the active collector to resume after a restart. Archive and host metric mounts are narrow;
 the app retains no Docker or host filesystem access. No environment file is rewritten.
 
+Every Deploy VM run swaps the collector, even when its image is unchanged, and the swap leaves a
+gap in event ingestion. The candidate joins the `observability` network alias before the prior
+writer stops. From then until activation, `/events` is either refused or answers 503
+"Collector not active", so `/api/telemetry` answers 503. Measured from code, the gap is about 1.5 s
+when the old collector is idle and up to about 16 s when it is mid-collection. On 2026-10-19 it
+included 10:02:05Z. Browser, mobile and MCP events sent during the gap are dropped; the CI
+reporter retries.
+
 ## Application and client instrumentation
 
 The application logger captures startup, unhandled Next failures, handled API 5xx responses and
@@ -222,6 +230,17 @@ tool outcomes over HTTPS while stdout remains JSON-RPC only. Set `PROCHARTS_TELE
 `PROCHARTS_TELEMETRY_TOKEN` in the MCP client's environment to opt in. CI's workflow completion
 reporter uses the same-named repository variable and secret, reporting workflow/deployment
 outcomes without job-log contents. The reporter checks out trusted default-branch code.
+`scripts/report-observability.mjs` handles failures as follows:
+
+- It retries a 5xx or a network failure after 5, 10 and 20 s. That covers the collector gap and
+  brief edge errors, but not a VM reboot.
+- The worst case is 4 attempts of 10 s plus 35 s of waits, about 75 s, inside the job's
+  `timeout-minutes: 2`.
+- A 3xx or 4xx fails at once, since these are configuration errors. A 429 also fails at once,
+  because its 60 s `retry-after` exceeds the job's limit.
+- The failure line names the HTTP status or the network error code. It never prints fetch's own
+  message, which can contain the header value.
+- Delivery is at least once: a retry after a slow store can archive the same run twice.
 
 These sources describe received events, not the health of all clients. No event means
 unconfigured; aged events mean stale. Native capture requires an updated installed build,
