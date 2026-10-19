@@ -12,6 +12,9 @@
     // allowJs too: app/procharts/lib/project-logger.ts imports the
     // collector's redaction.mjs, which has no declaration file.
     "allowJs": true,
+    // get_financials bundles features/financials/lib, which uses ES2023's
+    // findLast and findLastIndex (Node 18 has both).
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "noUncheckedIndexedAccess": false,
     "noPropertyAccessFromIndexSignature": false,
     "noImplicitOverride": false,

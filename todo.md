@@ -8020,6 +8020,9 @@ marked in that entry as adopted and revisable. Decisions 6 and 8-12 stay open; t
   - `test:mcp-backtester` 22/22, `test:mcp-scanner` 12/12, `test:mcp-candles` 9/9,
     `test:scanner-vwap-mcp` 3/3; the MCP suites also pass with `PROCHARTING_API_URL` and
     `PROCHARTING_ACCESS_TOKEN` set in the shell. `tsc --noEmit` clean.
+  - `pnpm typecheck:packages` clean. It failed first: `packages/mcp` typechecks the bundled app
+    code against the root's ES2022 lib, and `features/financials/lib` uses ES2023's `findLast`
+    and `findLastIndex`. `packages/mcp/tsconfig.json` now sets `lib` to ES2023 (Node 18 has both).
   - `packages/mcp` builds. `get_financials` adds about 81 KB to `dist/index.js` (esbuild
     metafile, with and without the module); no React. The built binary over stdio against a
     loopback stub serving the fixtures: listed, AAPL statements `ready` (6.4 KB), BRK.B
