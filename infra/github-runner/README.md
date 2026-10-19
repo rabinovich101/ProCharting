@@ -162,9 +162,10 @@ The service needs a fine-grained personal access token:
    Grant nothing else.
 4. Set an expiry date.
 
-Create it only when no branch predates `deploy-vm.yml`'s main-only guard (#662): a dispatch
-runs the named branch's copy of the workflow. `git fetch --prune origin && git branch -r
---no-contains 7984d70e` must print nothing; delete or update from `main` any branch it lists.
+Create it only when no branch predates the main-only guards of `deploy-vm.yml` (#662) and
+`market-data-daily-tail.yml` (#665): a dispatch runs the named branch's copy of the workflow.
+`git fetch --prune origin && git branch -r --no-contains 96a9e60f` must print nothing; delete or
+update from `main` any branch it lists.
 
 On VM 104, write the token without putting it in shell history or a command line, then
 install from a copy of this directory:

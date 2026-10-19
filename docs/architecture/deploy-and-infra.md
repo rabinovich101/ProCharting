@@ -210,14 +210,14 @@ Dispatch needs a stored credential, which the job itself never did:
 - **What a leak allows.** The permission can dispatch any workflow on any existing branch,
   cancel or re-run runs, and disable workflows. It cannot push, so whatever it runs is code
   already on a branch of the repository.
-  - `deploy-vm.yml` refuses a dispatch from any ref but `main` (#662), but a dispatch runs
-    the named branch's copy of the file. A branch cut before the guard still builds and
-    deploys until it is deleted or updated from `main`. List them with `git fetch --prune
-    origin && git branch -r --no-contains 7984d70e`; two remained on 2026-10-19.
+  - `deploy-vm.yml` (#662) and `market-data-daily-tail.yml` (#665) refuse a dispatch from
+    any ref but `main`, but a dispatch runs the named branch's copy of the file. A branch cut
+    before a guard still builds and deploys, or runs its daily-tail scripts on VM 102, until
+    it is deleted or updated from `main`. List them with `git fetch --prune origin && git
+    branch -r --no-contains 96a9e60f` (#665's squash, which also contains #662's guard). The
+    check follows commits, so a squash-merged PR's own branch is listed too.
   - From `main` it can still release any existing `sha-` image tag, and re-run a past
     deploy.
-  - `market-data-daily-tail.yml` has no ref guard: a dispatch runs the named branch's
-    scripts on VM 102.
 - **Who can read it.** `gha` is in the `docker` group, which is root-equivalent, so every
   CI job on VM 104 can read the file. VM 104 is already inside the production trust
   boundary: `deploy-vm.yml`'s `build` job runs there with `packages: write` and pushes the
