@@ -115,6 +115,13 @@ needs production access or a live session to confirm.
 - [ ] Key thin stocks' anchorless Yahoo 1wk/1mo rows (e.g. AIIOW) at the New York period start in
   `canonicalizePeriodCandles` (upstream/stocks.ts) without colliding with index 024. Source:
   Weekly/monthly periods for exchanges east of UTC (2026-09-23), old log L12674.
+- [ ] After the Yahoo 1wk year-start fix deploys (#654 and #655), repair the 2,544 series and
+  1,082,613 weekly rows on Yahoo's Jan 1 grid by ONE of two routes, never both. Either run
+  `docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql` (pass A, then pass B `-v deep=1`
+  rerun until it moves 0 jobs; about 2 days), or run `week-anchor-repair.mjs` from session
+  local_0fa5389f's side-session notes (about 1-1.5 h) plus its 32-row delete. Then run
+  `docs/runbooks/yahoo-1wk-year-start-census.sql`. Source: Yahoo 1wk weeks keyed at Jan 1's
+  weekday (2026-10-19).
 - [ ] Make index 024 (`market_candles_calendar_period_unique`) bucket 1w/1M by exchange calendar and
   drop the UTC fold, so London-zone series keep their own April 1M and first BST week. Source:
   Weekly/monthly periods for exchanges east of UTC (2026-09-23), old log L12675.
@@ -6638,3 +6645,219 @@ LLY/WMT 2023-01-24 protection.
     - a session Yahoo lacks counted as off-basis.
 - **Not done here.** The stored rows change only on each symbol's next 1w/1M fetch after deploy,
   for example its 1w history audit. Nothing was triggered.
+
+# Yahoo 1wk weeks keyed at Jan 1's weekday (2026-10-19)
+
+Fix the Yahoo 1wk request (`fetchYahooCandles`, market-data `upstream/stocks.ts`) so stored stock
+and index weeks are New York calendar weeks keyed on Monday, then hand over a plan to refetch the
+rows already damaged. Found while measuring DHY's 10x weekly dip (#652). A parallel session
+shipped the `period1` snap first (#654: UTC Monday, floored at 1970-01-05); this entry adds the
+year-start listing case it does not cover, the damage census and the repair.
+
+- [x] Measure Yahoo's rule on its public chart API (DHY, IBM, ABBV, EJAN, ^GSPC, ^N225 and others)
+- [x] Snap a 1wk `period1` to Monday: done by #654, rebased onto it
+- [x] Regrid a listing whose first trade is in a year-start week; fold its listing week from 1d
+- [x] Tests on captured payloads, mutation-checked
+- [x] Live fetch and browser A/B of the 1W chart
+- [x] Measure the stored damage (read-only SQL, per-symbol primary-key ranges and samples)
+- [x] Repair runbook and read-only census, `market-data-lake.md`, the data-quality feature map,
+  the Open item
+
+## Review
+
+- **#654** (merged 08:56Z; session local_86ff687b, branch `claude/brave-kirch-88f10f`; it merged
+  without a todo entry, so its review is here).
+  - Change: `yahooPeriod1` sends a 1wk `period1` of `max(UTC Monday at or before start,
+    1970-01-05)`. Every other interval keeps `max(0, start)`, and only the URL changes:
+    `coverageStart`, the empty-window check and the `time >= start` filter keep `start`.
+  - Measured on Yahoo's chart API:
+    - the UTC date decides: 2026-01-04 23:59Z gives Thursday weeks, 01-05 00:00Z Monday weeks,
+      and 2026-01-01 03:00Z (Dec 31 in New York) Thursday weeks;
+    - ^N225 at 2026-01-04 15:00Z, already Monday in Tokyo, still gets Thursday weeks;
+    - a mid-week `period1` returns a Monday-keyed row holding only the days from `period1` on,
+      which the `start` filter drops;
+    - EURUSD=X and GC=F answer "Data doesn't exist" to a negative `period1`; IBM, ^GSPC and
+      ^TNX accept it. Hence the 1970-01-05 floor.
+  - Tests: captured WMT 2016 and IBM 1970 responses served by a stub following Yahoo's rule, and
+    a `period1` table (Friday Jan 2, the Tokyo Monday, a UTC Monday, mid-week, start = 1, 1M and
+    1d unchanged). The server test "1970 inception" pins `1d 0`, `1wk 345600`, `1mo 0`. With the
+    old URL all three fail. `services/market-data`: 565 tests, 557 pass, 8 skipped, 0 fail.
+- **Rule** (measured 2026-10-19).
+  - Yahoo grids a 1wk response from the later of `period1` and `meta.firstTradeDate`, at the
+    Monday before, and cuts that week at Jan 1 of its UTC year.
+  - A grid start whose UTC date is between Jan 1 and the day before the year's first Monday keys
+    every row of the response, through today's, at Jan 1's weekday, and each row is the 7 days
+    from it.
+    - DHY from 2016-01-01, 01-02 or 01-03: Friday rows. DHY's 2026-05-01 row is 05-01..05-07.
+    - IBM from 0 (1970-01-01): Thursday rows, 2,964 of them.
+    - 2020-01-05: Wednesday rows. 2026-01-02 and 2026-01-04: Thursday rows.
+  - The UTC date decides, not New York's:
+    - 2016-01-01T02:00Z (Dec 31 in New York) gets Friday rows.
+    - 2016-01-04T00:00Z (Sunday evening in New York) gets Monday rows.
+    - ^N225 from 2016-01-03T16:00Z, already Monday in Tokyo, gets Friday-anchored rows.
+  - Outside a year-start listing, every Monday `period1` got Monday rows: 15 Mondays from Dec 25
+    to Jan 4 between 1961 and 2025, three of them negative.
+  - A listing whose first trade is in a year-start week gets the Jan 1 grid from every `period1`
+    up to it, a Monday included:
+    - ABBV (2013-01-02) gets Tuesday rows for 720 weeks, and its 2013-01-01 row is Wed 01-02..Mon
+      01-07 whatever `period2` is.
+    - ^DJI (1992-01-02): Wednesday rows. Also GAU, DAN, FNMAH (2008), MNTS, HYLN, ADV (2020),
+      STAI, JANU, QIDX (2025), and names whose Yahoo history starts 1980-01-02 (LUV, PEG, UNP).
+  - 1mo has no equivalent: every row is on the 1st, and a mid-month `period1` drops that month.
+  - The app never asks Yahoo for 1wk (`fetchYahooChartData` is called for 1d, 1m and 1h only),
+    so 1W always comes from the lake.
+- **Fix** (`fetchYahooCandles`):
+  - #654 (merged 08:56Z while this was in progress) asks 1wk from the UTC Monday on or before
+    `start`, never before 1970-01-05. EURUSD=X and GC=F reject a negative `period1`. This branch
+    first used the New York Monday with a negative value, and was rebased onto #654's rule.
+  - That snap leaves year-start listings on the Jan 1 grid. `readYearStartListingWeek` detects
+    one from `meta.firstTradeDate` when `period1` is at or before the first trade. The weeks from
+    the year's first Monday then come from a second request starting there (UTC Monday, as #654).
+  - The listing week comes from its `1d` bars, keyed at its New York Monday through the
+    canonicalizer's anchors. That is how Yahoo keys any other listing week: DHY 1998-07-27 is
+    Wed..Fri, volume 303,400 = 172,300 + 71,700 + 59,400.
+  - A failed extra request fails the fetch, so the anchored rows are never returned. In a forming
+    listing week, before the first Monday, only the fold runs.
+- **Tests.**
+  - `services/market-data` `npm test`: 568 tests, 560 pass, 8 skipped (Postgres), 0 fail.
+    `tsc --noEmit` is clean. `services/data-quality` `npm test`: 92 tests, 79 pass, 13 skipped,
+    0 fail.
+  - Three new cases replay ABBV payloads captured 2026-10-19
+    (`tests/fixtures/yahoo-1wk-abbv-listing-2026-10-19.json`). The stub answers by
+    `max(period1, firstTradeDate)`:
+    - ABBV over its listing week;
+    - from 2013-01-07, which is one request;
+    - its forming listing week.
+  - #654's WMT/IBM cases and its `period1` table are unchanged.
+  - Each of these 5 mutations fails a test:
+    - no regrid;
+    - the fold keyed at the first trade;
+    - no fold;
+    - the trigger ignoring `period1`;
+    - no listing rule.
+- **Live verification** (no Alpaca credentials, no database, Yahoo's public API).
+  - `fetchStockCandlesForPersistence` was run through three versions of `stocks.ts`: this
+    branch, origin/main (#654 only), and, before the rebase, the code from before #654.
+  - The code from before #654 reproduces production's stored rows exactly:
+    - DHY: 563 Friday rows from 2016-01-02T17:27Z; Fri 2026-05-01 is 1.78/1.79/1.75/1.76, volume
+      3,812,900.
+    - TSLA: Fri 2021-03-05 is 208.69/239.28/179.83/233.20.
+    - IBM: 144 Thursday rows from 1970-01-01.
+  - Main and this branch give the same Monday rows for those three: TSLA 2021-03-01 is
+    230.04/240.37/179.83/199.32, and IBM starts at 1970-01-05.
+  - From the epoch, main still returns the Jan 1 grid for year-start listings: ABBV Tuesday rows,
+    ^DJI and EJAN Wednesday rows. This branch returns Monday rows and the folded listing weeks:
+    - ABBV 2012-12-31: 34.92/35.40/34.10/34.39, volume 51,879,300;
+    - ^DJI 1991-12-30: 3152.10/3210.64/3139.31/3201.50;
+    - EJAN 2019-12-30: 27.14/27.25/27.01/27.04.
+  - Browser A/B with a throwaway Playwright spec (`signInAsTestUser`, no market mocks):
+    - A stub lake on `MARKET_DATA_URL` served that fetch from the epoch, first with main's code,
+      then with this branch's. The spec opened `/?symbol=STOCK:ABBV` and chose Timeframe, then
+      `1w`.
+    - Main: the two `/api/stocks` 1W responses held 600 rows, all keyed Tue 00:00 New York. The
+      last bar is a Tue 10-13 bucket opening 283.29.
+    - Branch: 600 rows, all Mon 00:00. The week of 10-12 is 277.65/291.40/273.70/285.42.
+    - Both drew 300 candles on `ABBV 1w chart pane 1`. Both logged the same six console errors
+      from unconfigured local services (`/api/indicators` 503, `/api/asset-details` 502).
+  - The same A/B on TSLA, before the rebase, showed 890 Friday rows from the code before #654
+    against 600 Monday rows after.
+  - The stubs, specs, screenshots, `test-results/`, `.next-e2e/` and the app's `node_modules`
+    were removed. `tsconfig.json` is unchanged.
+- **Stored damage** (read-only SQL; `docs/runbooks/yahoo-1wk-year-start-census.sql` reruns it).
+  - **Exact count** (session local_86ff687b, 07:59-09:20Z):
+    - Method: probe each year's Jan 1 grid keys through the `(venue, interval, time)` index,
+      then count the non-Monday exchange-local keys per series.
+    - 2,544 series hold 1,082,613 rows (stocks 2,536, indices 3, bonds 3, forex 1,
+      commodities 1). 31 more series hold 1-9 such rows (54 rows), of mixed cause: UWKI's are
+      this bug (Friday weeks from `period1` 2016-01-02), DTSQR's Saturday row is an anchorless
+      thin-stock row that equals its calendar week.
+    - The snapshot overlaps #654's deploy (09:01Z) by about 20 minutes.
+    - Per-series CSVs are in session local_0fa5389f's side-session notes:
+      `week-anchor-count-raw.csv` (every counted series), `week-anchor-series.csv` (2,487 to
+      refetch, the 31 small ones included) and `week-anchor-first-trade-series.csv` (the 88
+      listings).
+    - 2016 class: 2,418 series, 1,051,738 rows; 855 of them end by 2020-07-31.
+    - Year-start listings: 88 series, 22,866 rows, which #654 alone still fetches anchored.
+    - My samples below agree with it.
+  - **2016 windows.** The history audit's first window starts 3,942.4 days back
+    (512 weeks x 1.1). From 2026-10-17 09:36Z to 2026-10-20 09:36Z that is 2016-01-01..03, so
+    every series with history before then got Friday rows 2016-01-08 onward.
+    - A SIP rebuild replaces them from 2020-07-27 on, except disputed weeks: TSLA 2021-03-05,
+      UBS 2022-09-02, VZ 2026-01-09, WMT and XOM 2023-01-27.
+    - Without a rebuild (OTC names, ^GSPC 559, RB=F 559, DX-Y.NYB 562) the Friday rows run
+      through 2026.
+    - 31 of 150 sampled stocks first stored before 2016-01-04 hold 15,080 such rows, 7,383 of
+      them before 2020-07-27: about 2,100 series and 1M rows over the 10,236 such stocks.
+    - 3,607 of these windows are logged in `market_fetch_windows`. A window that ends unresolved
+      logs nothing (TSLA, UBS, VZ and WMT have none), so the log undercounts.
+  - **Epoch windows.** Every history cycle ends with a window from 1 ms, and backfill pages to
+    `from=0`. 28 stocks (IBM, KO, GE, XOM...), ^GSPC and the bonds ^FVX, ^IRX and ^TNX (keyed
+    at Chicago midnight, 06:00Z) hold 144 or 145 Thursday rows, 1970-01-01..1972-10. ^N225 holds
+    144 Tokyo-Thursday rows. HPQ and LMT also hold one `legacy` Thursday row at 1972-10-05.
+    All 57 non-stock series were read in full; the other 49 are on their own Monday grid.
+  - **Year-start listings.** 93 series first stored at a non-Monday Jan 1 key hold 23,715 rows on
+    the Jan 1 grid. Each runs from its listing to the end of the window holding it, and through
+    2026 without a SIP rebuild.
+  - **Later series.** 0 of 200 sampled stocks first stored after 2016-01-04 (not year-start
+    listings) hold an off-grid row.
+  - **Before 2016.** Outside the 1970 and listing classes, 150 sampled stocks first stored before
+    2016-01-04 hold 87,417 weekly rows from 1973-02-19 to 2015-12-21, all Mon 00:00. No other
+    year's window (for example a cycle started 2026-08-03..05, whose second window starts in
+    2005's partial week) left rows.
+- **Repair routes** (after deploy only; the user picks one, never both):
+  - **This runbook** (`docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql`) resets the
+    audit's 1w history jobs.
+    - It needs no damaged-series list and reaches jobs stuck on `unresolved`.
+    - The lane finished at least 7,650 1w history audits in the 24 h to 09:27Z (68-502 an hour;
+      60 in 09:00-09:30Z), so the first windows take about 2 days, up to 4-5 at the slow rate.
+  - **`week-anchor-repair.mjs`** (session local_0fa5389f's side-session notes) refetches each
+    counted series once.
+    - It reads `week-anchor-series.csv` (2,487 series) inside the market-data container, and
+      writes a series only when every fetched row is Monday-keyed.
+    - It takes about 1-1.5 h. Its 88 year-start listings need #655 deployed.
+    - It was rehearsed on a disposable Postgres with production's DHY, WMT and IBM rows.
+    - Its plan carries the same 32-row delete. With it, skip both passes here.
+- **Runbook details.**
+  - Pass A, step 1, sets the 1w history jobs of 13,538 series to cursor
+    2026-10-13T00:00Z at the head of the queue. That is every series with history before
+    2016-01-04, every year-start listing, and every logged epoch or year-start window.
+    - The first window is then 2015-12-27T14:24Z..2026-10-13 (512 weeks x 1.1). It covers the
+      2016 class, both boundary weeks, and every post-2016 listing week.
+    - A Monday row deletes the stale row in its UTC week (the 1w upsert's same-UTC-week delete;
+      a settled Yahoo key move is accepted). Each ^N225 Tokyo-Thursday row shares a UTC week
+      with a Monday-in-Tokyo row.
+  - Not `cursor = null`, because a stuck job would never heal. About 2,270 of these jobs are
+    unresolved with a null cursor, including TSLA, UBS, VZ and WMT, each on one row that does not
+    converge. A stuck job retries its window, and that window still writes, since only a
+    concurrent change rolls back. With a null cursor the retried window would start after
+    2016-01-04 once 10-20 has passed, and would miss the boundary weeks.
+  - Pass A, step 2, deletes the 32 rows keyed 1970-01-01 at 05:00Z (New York) or 06:00Z (Chicago:
+    the bonds), each Thu 01-01..Wed 01-07.
+    Their Monday week starts 1969-12-29, which the lake cannot store (`time > 0`).
+  - Pass B (`-v deep=1`) moves the 33 1970-class jobs to cursor 1973-01-01, and the 61
+    pre-2016 listings to a window starting a week before their Jan 1 key. It skips a job that has
+    walked past that point, and a job whose pass-A window has not run yet (`next_check_at` still
+    the epoch).
+    - Many of these series also hold 2016-class rows (XOM, ^GSPC, AA, BA, CNP, UNP, CGLD), and
+      only pass A's window heals them.
+    - Pass A takes 2-3 days to drain at about 5,000 checks a day, so pass B is rerun until it
+      moves 0 jobs.
+    - Of these jobs, 7 and 8 were stuck (`unresolved`) on 2026-10-19.
+  - Read-only counts of the selections matched these numbers. Both passes, dry and applied, ran
+    against a disposable `postgres:17-alpine` with fixture rows:
+    - the dry run left the jobs unchanged;
+    - pass A skipped a locked job, a window outside the trigger and a crypto job, and reset the
+      bonds, commodities and forex jobs;
+    - the delete removed the 05:00Z and 06:00Z (bonds) rows and kept the 1M rows and the
+      1970-01-05 rows;
+    - pass B sent IBM and ^GSPC to 1973-01-01 and ABBV to 2023-10-11T14:36Z (its window starts
+      2012-12-25), and left a 2025 listing and TSLA alone.
+  - The dry runs and the applies in production are the user's steps.
+- **Not done here.**
+  - Nothing in production was written or triggered.
+  - #654 has been live since 09:01Z: the market-data and data-quality containers run image
+    `sha-e2170693`. So the 2016 and epoch windows no longer write anchored rows. Until #655
+    deploys, each epoch window still rewrites a year-start listing's rows.
+  - An unresolved job retries its first window. After 10-20 09:36Z that window starts after
+    2016-01-03 and puts most of its weeks back on Monday, so the census will move a little
+    before the repair.
