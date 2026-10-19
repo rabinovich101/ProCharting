@@ -6954,3 +6954,5 @@ released them to VM 102, or, with `image_tag`, ran that branch's `deploy-vm.sh` 
   session. It is not on main, so this PR cannot edit it.
 - Nothing from main was dispatched. Both test runs came from `claude/sad-swartz-da82d4`, whose
   content equals main.
+- ARCHITECTURE.md is unchanged: its deploy-and-infra.md row already lists "VM release and
+  rollback", where the guard is documented.
