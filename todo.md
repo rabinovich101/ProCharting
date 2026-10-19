@@ -408,6 +408,14 @@ needs production access or a live session to confirm.
 - [ ] Run the alert lifecycle (create, trigger, edit, delete) in production with the test account
   and clean up; only the mocked chart-alerts.spec.ts covers it. Source: Authenticated main-page
   exploratory QA (2026-08-28), old log L5097. (unconfirmed: production check)
+- [ ] Financials at 390px (phone web):
+  - Statements' sticky `th.lead` is 370 of 390px and covers the period columns.
+  - The Statements chart's year labels collide.
+  - Holdings' name column collapses to one letter.
+  - USD units and three sunburst labels end past the right edge.
+  - Metrics and Back are under 44px.
+  - No committed test opens Metrics at phone width.
+  Source: Financials Phase 7: mobile and MCP, research and plan (2026-10-19), Findings and Wave 0.
 
 ### Market data: lake and data-quality reliability
 
