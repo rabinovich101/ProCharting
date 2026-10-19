@@ -151,8 +151,7 @@ dispatchable workflow on `procharts-vm`, `market-data-daily-tail.yml`, has no re
 `.github/workflows/scanner-availability.yml` checks the public stock scan every five
 minutes and on manual dispatch. It runs on `procharts-ci` (VM 104), separately from
 the application on VM 102. The fixed self-hosted runner avoids consuming the private
-repository's hosted-minute allowance. A runner or shared-host outage can queue checks;
-GitHub scheduling can also be delayed, so five minutes is not a delivery guarantee.
+repository's hosted-minute allowance. A runner or shared-host outage can queue checks.
 
 `scripts/scanner-availability-monitor.mjs` requires HTTP 200, nonempty valid rows, and
 a response within 12 seconds, with a 20-second deadline including body parsing.
@@ -163,10 +162,63 @@ consecutive healthy probes to close; recurrence reopens the same issue. Unchange
 failures do not add comments. A marker and direct paginated issue listing reconcile
 an uncertain create response without blindly retrying it.
 
-Measured cadence is far below five minutes. GitHub created 3 scheduled runs between
-2026-10-05 19:00Z and 2026-10-06 07:00Z: 19:11Z, 00:47Z and 06:53Z. It created none
-during the 05:00–05:39Z scanner outage, so no issue opened. Treat the issue as a
-best-effort signal. Its absence does not show the scanner was available.
+GitHub drops most runs of the `3-58/5` schedule:
+
+- It created 3 scheduled runs between 2026-10-05 19:00Z and 2026-10-06 07:00Z (19:11Z,
+  00:47Z and 06:53Z), none during the 05:00–05:39Z scanner outage, so no issue opened.
+- On 2026-10-19 it created runs at 00:33Z, 05:12Z and 10:45Z. The 05:12Z run reopened
+  the issue at 05:14Z. Scans recovered at about 05:28Z, but the issue stayed open until
+  the 10:45Z run closed it at 10:46Z.
+
+`procharts-ci-scanner-dispatch.timer` on VM 104 therefore sends a `workflow_dispatch`
+event at the cron's minutes (`OnCalendar=*:03/5`). GitHub does not shed dispatch events
+the way it sheds scheduled runs; the run list after installation is to confirm that
+(todo.md). The job, its per-run `issues: write` token and its concurrency group are
+unchanged. The schedule stays as the fallback: a dead timer or an expired token degrades
+to the sparse schedule rather than to no checks. Units, installer and token setup are in
+`infra/github-runner/` ([README](../../infra/github-runner/README.md), "Scanner monitor
+dispatch"). Limits:
+
+- A dispatched run waits behind any CI job on the one runner. The concurrency group keeps
+  one pending run and cancels the older one, so during a CI job longer than five minutes
+  dispatches are dropped on purpose, and five minutes holds only while the runner is idle.
+- A VM 104 outage stops both the timer and the runner. The absence of an issue therefore
+  does not show the scanner was available.
+- Each run ends with the runner's job-completed cleanup (`cleanup.sh --job-completed`: a
+  full `docker system prune` and the Playwright keeper), so that runs about 288 times a day
+  instead of 3-8. CI already prunes after every job, so no CI job depends on what it removes.
+- The run's actor is the token owner, and a failing check fails the run, so during an
+  outage GitHub also sends a "run failed" email about every five minutes, beside the issue.
+- About 288 runs a day appear in the Actions list. On 2026-10-19 a healthy run took 14 s,
+  a recovery run 29 s and a failing run 93 s.
+
+Dispatch needs a stored credential, which the job itself never did:
+
+- **Token.** A fine-grained token for this repository with **Actions: read and write**,
+  the narrowest permission that can create a dispatch event. It lives on VM 104 at
+  `/etc/procharts-ci/scanner-dispatch.token` (root, 0600), never in the repository, a unit
+  file or GitHub secrets. `LoadCredential=` hands it to a `DynamicUser=` service, and the
+  script passes it to `curl` on stdin, not in its arguments.
+- **What a leak allows.** The permission can dispatch any workflow on any existing branch,
+  cancel or re-run runs, and disable workflows. It cannot push, so whatever it runs is code
+  already on a branch of the repository.
+  - `deploy-vm.yml` refuses a dispatch from any ref but `main` (#662), but a dispatch runs
+    the named branch's copy of the file. A branch cut before the guard still builds and
+    deploys until it is deleted or updated from `main`. List them with `git fetch --prune
+    origin && git branch -r --no-contains 7984d70e`; two remained on 2026-10-19.
+  - From `main` it can still release any existing `sha-` image tag, and re-run a past
+    deploy.
+  - `market-data-daily-tail.yml` has no ref guard: a dispatch runs the named branch's
+    scripts on VM 102.
+- **Who can read it.** `gha` is in the `docker` group, which is root-equivalent, so every
+  CI job on VM 104 can read the file. VM 104 is already inside the production trust
+  boundary: `deploy-vm.yml`'s `build` job runs there with `packages: write` and pushes the
+  images VM 102 releases. The token adds no new boundary, but it is a credential that
+  keeps working off the VM until it expires or is revoked.
+- **Rejected alternative.** A timer that runs the monitor script itself with an
+  issues-only token would leak less. It would need Node and a copy of the script on the
+  host, reinstalled with sudo after every change. It would lose the run link and run logs,
+  and its issue writes would sit outside the concurrency group.
 
 The job uses its own `issues: write` token and does not depend on the optional
 data-quality webhook or GitHub token in production. Outages and notification errors

@@ -225,6 +225,7 @@ jobs:
         bash scripts/tests/setup-vm-caddy.test.sh
         bash scripts/tests/caddy-routing.test.sh
         bash scripts/tests/github-runner-cleanup.test.sh
+        bash scripts/tests/github-runner-scanner-dispatch.test.sh
         node --test scripts/tests/ci-runner-budget.test.mjs
 
     - name: Build production market-data image
