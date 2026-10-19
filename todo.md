@@ -693,8 +693,14 @@ needs production access or a live session to confirm.
   scheduled reboot. Docker SIGKILLed Postgres after 10 s on the 2026-10-03 and 2026-10-06 reboots,
   and on 2026-10-01 crash recovery took about 8 min. Source: Finish Codex's health-watch investigation (2026-10-06).
 - [ ] `scanner-availability.yml` (`3-58/5`) got 3 scheduled runs in 12 h (2026-10-05 19:00Z to
-  2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. Move the probe to a timer GitHub does not
-  drop, for example a systemd timer on VM 104, or document it as best-effort only. Source: Finish Codex's health-watch investigation (2026-10-06).
+  2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. On 2026-10-19 its 05:12Z run reopened
+  #636, which stayed open until the 10:45Z run although scans recovered at about 05:28Z.
+  `procharts-ci-scanner-dispatch.timer` (infra/github-runner/) now dispatches the workflow every
+  5 min. User steps: create the Actions-write token, install it on VM 104
+  (infra/github-runner/README.md, "Scanner monitor dispatch"), then confirm `workflow_dispatch`
+  runs arrive about every 5 min and the next 08:00 reboot reopens and closes #636 within about
+  10 min. Source: Finish Codex's health-watch investigation (2026-10-06); Scanner monitor
+  dispatch timer (2026-10-19).
 - [ ] User decision: Redis's cache and its admission/lockout keys share one `noeviction` ceiling
   (512 MB on the VM, 192 MB in Kubernetes). Nothing bounds the 7-day stock candle snapshots (up to
   about 260-330 KB each; `/api/stocks` has no admission), so about 1,600-2,000 distinct series
@@ -6861,3 +6867,56 @@ year-start listing case it does not cover, the damage census and the repair.
   - An unresolved job retries its first window. After 10-20 09:36Z that window starts after
     2016-01-03 and puts most of its weeks back on Monday, so the census will move a little
     before the repair.
+
+# Scanner monitor dispatch timer (2026-10-19)
+
+GitHub drops most runs of `scanner-availability.yml`'s `3-58/5` schedule, so incident #636 opens
+late or never and closes hours after recovery. Give the probe a cadence GitHub cannot drop.
+
+- [x] Read the workflow, the monitor script, the runner drop-ins and their test
+- [x] Choose between a VM 104 timer running the script and one dispatching the workflow
+- [x] Timer, service, dispatch script and installer under `infra/github-runner/`
+- [x] `scripts/tests/github-runner-scanner-dispatch.test.sh`, wired into `ci.yml`
+- [x] deploy-and-infra.md, runner README, both feature maps, the Open item
+- [ ] User: create the token, install on VM 104, confirm the cadence and the next reboot
+
+## Review
+
+- **Evidence.** GitHub created scheduled runs on 2026-10-19 at 00:33Z, 05:12Z and 10:45Z only
+  (`gh run list`). #636's timeline: reopened 05:13:56Z, closed 10:46:18Z, both by
+  `github-actions[bot]`. Job times: 14 s healthy, 29 s recovery, 93 s failing.
+- **Choice: the timer dispatches the workflow.** `procharts-ci-scanner-dispatch.timer`
+  (`OnCalendar=*:03/5`) starts a oneshot service that POSTs `{"ref":"main"}` to the workflow's
+  `dispatches` endpoint with `curl`.
+  - The job, its per-run `issues: write` token, the concurrency group, the run link and the run
+    logs stay as they are. The schedule stays as the fallback, so a dead timer or an expired
+    token degrades to today's behaviour.
+  - Rejected: a timer running `scanner-availability-monitor.mjs` on the host with an issues-only
+    token. Its token leaks less, but it needs Node and a copy of the script on the host (a sudo
+    reinstall per change, and CI tests a copy that is not the one running). It loses the run
+    link and logs, and its issue writes sit outside the concurrency group.
+- **Token.** Fine-grained, this repository only, **Actions: read and write**, the narrowest
+  permission that can dispatch.
+  - It is stored at `/etc/procharts-ci/scanner-dispatch.token` (root, 0600) on VM 104 and
+    reaches a `DynamicUser=` service through `LoadCredential=`. The script sends it to curl on
+    stdin, never in arguments. It is never in the repo, a unit or GitHub secrets.
+  - The installer never takes it as an argument and refuses a missing file or one with the
+    wrong owner or mode. The README writes it with `read -rs` piped into `install -m 0600`.
+  - Risk, written into deploy-and-infra.md: the permission can dispatch any workflow on any
+    branch. `deploy-vm.yml` has no main-only guard, so a leaked token can build and deploy any
+    branch or release any `image_tag`. `gha`'s Docker access means every CI job on VM 104 can
+    read the file. VM 104 already builds and pushes production images, so this adds no new
+    trust boundary, but the token keeps working off the VM until it expires or is revoked.
+- **Behaviour.** A dispatched run waits behind any CI job on the one runner; the concurrency
+  group keeps one pending run. The run's actor is the token owner, so each failing run during
+  an outage also sends a "run failed" email, about every five minutes. About 288 runs a day.
+- **Verification.**
+  - The new test passed on macOS (systemd part skipped) and under Ubuntu 24.04's systemd 255.4
+    in Docker, where `systemd-analyze verify` parsed both units with no output. Each of 11
+    mutations failed it; the unchanged copy passed. `github-runner-cleanup.test.sh` still passes.
+  - Real curl 8.7.1 against a local echo server: the `Authorization` header arrived from stdin,
+    with the JSON body and the three other headers. A 204 exited 0; a 401 exited 22 and printed
+    the body.
+  - Not done: no real dispatch (no token exists yet), nothing installed on VM 104, no browser
+    check (no app route changes; the private repo's Actions UI is 404 signed out).
+- **Install (user, sudo).** Commands are in the PR description and the runner README.

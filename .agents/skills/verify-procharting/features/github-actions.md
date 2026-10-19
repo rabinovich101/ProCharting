@@ -1,4 +1,4 @@
-# GitHub Actions runner cleanup, restart policy and placement
+# GitHub Actions runner cleanup, restart policy, placement and scanner dispatch
 
 ## Entry points
 
@@ -116,3 +116,40 @@ setup must proceed past action-policy validation and the reporter must confirm b
 delivery. Static validation does not prove the configured ingestion endpoint accepted an event.
 No application UI behavior changes for action-pin-only fixes, so use Actions job/annotation
 and authenticated delivery evidence rather than rerunning chart or admin browser suites.
+
+## Scanner monitor dispatch timer
+
+Entry points: `infra/github-runner/` (`procharts-ci-scanner-dispatch.timer`, `.service`,
+`scanner-dispatch.sh`, `install-scanner-dispatch.sh`), **Actions -> Scanner availability**
+runs with event `workflow_dispatch`, and VM 104 administration.
+
+1. Run `rtk proxy bash scripts/tests/github-runner-scanner-dispatch.test.sh`. With a fake
+   `curl` it covers the refusals (no credential directory, missing, empty, two-line or spaced
+   token), the exact dispatch request (`{"ref":"main"}` to the workflow's `dispatches`
+   endpoint, `--fail-with-body`, `--proto =https`), the token arriving on stdin and never in
+   curl's arguments, and a failed request failing the script. It also checks that the timer's
+   `OnCalendar=*:03/5` matches the workflow's `3-58/5` cron, that the service gets the token
+   through `LoadCredential=` as a `DynamicUser` with no `User=` or `Environment=`, that no
+   token literal is committed, and that the installer installs what the units run, keeps its
+   root/hostname guard and mode check, and leaves the runner service alone. Where
+   `systemd-analyze` exists it parses both units and fails on any warning; on macOS that part
+   prints `SKIP`. On 2026-10-19 it passed under Ubuntu 24.04's systemd 255.4 in Docker, and
+   each of 11 mutations (unknown key, bad value, token in argv, no token check, `User=gha`,
+   cadence drift, wrong ref, no fail flag, failure logged as success, installer dropping the
+   timer or the mode check) failed it.
+2. After the user installs it on VM 104: `systemctl list-timers
+   procharts-ci-scanner-dispatch.timer` shows the next tick at a minute ending in 3 or 8, and
+   `journalctl -u procharts-ci-scanner-dispatch.service` logs `Dispatched
+   scanner-availability.yml on main.` per tick.
+3. From a workstation, `gh run list --repo rabinovich101/ProCharting --workflow
+   scanner-availability.yml --event workflow_dispatch --limit 12 --json createdAt,conclusion`
+   must show runs about five minutes apart while the runner is idle, each with a `monitor` job
+   on `procharts-ci`. Issue writes still come from `github-actions[bot]`, so the issue
+   timeline does not change actor.
+4. Do not manufacture a scanner outage. The live test is the next VM 102 reboot at 08:00
+   Asia/Jerusalem (05:00Z, 06:00Z from 2026-10-25): the incident issue should reopen within
+   about ten minutes of the first failing scan and close within about ten minutes of
+   recovery. Record both times against the issue timeline
+   (`gh api repos/rabinovich101/ProCharting/issues/636/timeline`) in `todo.md`.
+5. A rejected token shows as a failed `procharts-ci-scanner-dispatch.service` with GitHub's
+   message in its journal. Never paste the token into a browser, URL or log to test this.

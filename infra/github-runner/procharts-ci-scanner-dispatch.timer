@@ -1,0 +1,13 @@
+# Installed by install-scanner-dispatch.sh.
+[Unit]
+Description=Dispatch the scanner availability workflow every five minutes
+
+[Timer]
+# The minutes of scanner-availability.yml's cron (3-58/5).
+OnCalendar=*:03/5
+AccuracySec=1s
+# A missed tick is not caught up; the next one is at most five minutes away.
+Persistent=false
+
+[Install]
+WantedBy=timers.target
