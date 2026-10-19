@@ -408,6 +408,14 @@ needs production access or a live session to confirm.
 - [ ] Run the alert lifecycle (create, trigger, edit, delete) in production with the test account
   and clean up; only the mocked chart-alerts.spec.ts covers it. Source: Authenticated main-page
   exploratory QA (2026-08-28), old log L5097. (unconfirmed: production check)
+- [ ] Financials at 390px (phone web):
+  - Statements' sticky `th.lead` is 370 of 390px and covers the period columns.
+  - The Statements chart's year labels collide.
+  - Holdings' name column collapses to one letter.
+  - USD units and three sunburst labels end past the right edge.
+  - Metrics and Back are under 44px.
+  - No committed test opens Metrics at phone width.
+  Source: Financials Phase 7: mobile and MCP, research and plan (2026-10-19), Findings and Wave 0.
 
 ### Market data: lake and data-quality reliability
 
@@ -6900,3 +6908,421 @@ is `48a32bac`.
   VXX; Overview and Holdings). Then rerun the "SQL to run after deploy" block of "Financials Phase 6:
   build" (fund documents by status and size, fund sockets per hour, fund back-offs) and compare
   SPY's About with TradingView's in-chart About.
+
+# Financials Phase 7: mobile and MCP, research and plan (2026-10-19)
+
+The last phase in "Financials view: architecture and Phase 0 design (2026-10-09)": Financials and
+the fund Profile in the native app (`app/mobile`), and financials tools in the MCP server
+(`app/procharts/lib/mcp`, `packages/mcp`). It also covers the phone-width check that Phase 2 left
+open ("Not verified: phone width (390px), where the Metrics button lives in the widget drawer").
+Branch `claude/distracted-wozniak-70dac5` from `48a32bac`. This entry is the plan only. Nothing is
+built until the decisions below are answered.
+
+## Checklist — orchestrator
+
+- [x] Research (read-only): the native symbol page, its API clients and sign-in; the
+  `/api/financials` contract and `features/financials/lib`; `lib/mcp` and `packages/mcp`; the web
+  view at 390×844 (a throwaway Playwright spec, deleted); TradingView's phone web pages (iPhone
+  user agent, logged out); TradingView's iOS release notes.
+- [ ] Decisions from the user ("Decisions needed" below).
+- [ ] Wave 0: phone web fixes and a committed phone e2e (decision 7 says where).
+- [ ] Wave 1: MCP `get_financials`, SEC-sourced sections.
+- [ ] Wave 2: MCP, TradingView-relayed sections (if decision 3 allows).
+- [ ] Wave 3: native design: gallery, DESIGN.md (needs prerequisite 1 or decision 12).
+- [ ] Wave 4: native data layer.
+- [ ] Wave 5: native Overview, Statements and the fund Profile.
+- [ ] Wave 6: native Statistics, Earnings, Dividends, Segments and the charts.
+- [ ] Docs, the verify map, adversarial review, verify-procharting, the iOS Simulator.
+- [ ] PR for each wave group (the merge is the user's).
+
+## Findings
+
+### Web app at 390×844
+
+Mocked answers (`installFinancialsMocks`, the fixture clock), signed in with `signInAsTestUser`.
+
+- **Entry path works.** ☰ Menu → Watchlist opens the drawer ("Watchlist, details, and news"),
+  with the details panel under the watchlist at y 465. Metrics sits at 267,470 and is 38×38,
+  below the 44px target QA-03 sets for the drawer's close button. Its menu opens as a 135px-wide
+  dropdown at the top of the drawer (x 255, y 46), 424px above the button, with the disabled
+  rows (Documents, Technicals, Seasonals, News, Forecast and others) listed. Financials or
+  Profile closes the drawer, and the view fills 390×806 under the 56px `.fin-header`.
+- **QA-03 does not use this path.** It opens the drawer through "More chart actions", which is
+  present but hidden at 390px for a signed-in user. That test fails on main since 2026-09-16 (Open
+  items above); no committed test opens Metrics at phone width.
+- **Back** is icon-only, 36×34, with the gallery's `#i-back` glyph (TradingView's). Not drift.
+- **Defects:**
+  - **Statements can't be read.** The sticky `th.lead` is 370 of 390px wide. A hit test along
+    the Total revenue row returns the label cell at x 120, 250 and 330, and only the last 20px
+    of a value cell at 385 ("595.97 M"). TradingView's phone page keeps a label column of about
+    200px with two periods visible (2025, TTM).
+  - The Statements chart's year labels run together ("2019202020212022…").
+  - Holdings: the name column collapses to one letter ("MU M", "LLY E"), and the `fin-dunit` USD
+    units end at 395px.
+  - Profile Overview: three sunburst `text.is-label` labels end past the edge (394, 398 and
+    413px).
+  - Five of the six Financials tabs sit behind `•••`, as DESIGN.md's ≤750 rule says.
+    TradingView's phone page scrolls the pills sideways (`overflow-x: auto`) and has no `•••`.
+  - No horizontal page scroll (`scrollWidth` 390).
+
+### Native app (`app/mobile`)
+
+- **Navigation.** No router. `watchlist-screen.tsx:79` holds `route: 'symbol' | 'chart' | null`.
+  Both screens render in one `Modal` (`:265-292`). The symbol page, top to bottom: Back and an
+  overflow button (it opens `QuoteDetailsSheet`); identity; quote; plot; `RangeBar` with expand;
+  bottom bar. It has no section tabs. DESIGN.md leaves financials out on purpose ("nothing behind
+  them exists in the app", `:5815-5817`), and new actions behind the overflow button need their
+  own proposal (`:5744-5746`).
+- **Sign-in exists:**
+  - Supabase (`@supabase/supabase-js` 2.114.0), the session in SecureStore, email plus Google
+    and GitHub PKCE.
+  - `autoRefreshToken: false` (`mobile-auth-client.ts:43`).
+  - No screen gets a token today. The only Bearer call is telemetry, which reads
+    `getSession()` (`runtime-telemetry.tsx:17-20`).
+  - The Supabase client's own fetch refuses other paths (`auth-fetch.ts:18-26`).
+- **Data.** Plain `fetch` to `EXPO_PUBLIC_API_URL` (default production) with `Accept` only.
+  Symbols are bare (`AAPL`); `/api/financials` reads a bare key as Binance and answers
+  `unsupported-instrument`, so the client must send `STOCK:AAPL`. Account assets already carry the
+  prefix.
+- **Instrument kind.** `WatchlistAsset.category` is `'index' | 'stock' | 'crypto' | 'etf'`; only
+  the seed sets `etf` (SPY, IWM, QQQ, RSP). Search types every ETF as a stock. Nothing calls
+  `/api/asset-details`, which is public and returns `instrument: { type, typespecs }`.
+- **Rendering.** `react-native-svg` 15.15.4 and hand-drawn SVG; `SectionList`, `FlatList` and
+  `ScrollView`; no FlashList, gesture or reanimated library. Light theme only (`app.json`), system
+  fonts (no Rubik).
+- **Code sharing.** `app/mobile` is its own pnpm project. It imports pure code from
+  `app/procharts` by relative path only (`features/auth/lib`, `types/saved-watchlists`,
+  `lib/telemetry-event`); Metro `watchFolders` lists only those (`metro.config.cjs:24-29`). It
+  imports nothing from `packages/*`.
+- **Expo web proxy.** The Metro allowlist (`metro.config.cjs:5-23`) lacks `/api/financials` and
+  `/api/asset-details`. It forwards `authorization` only for auth paths and passes back only
+  `Content-Type` and `Cache-Control`, so `Retry-After`, `ETag` and `x-financials-stale` would be
+  lost. Native builds don't use it; the expo-web Playwright suite does.
+- **CI.** The "Mobile app" job (`ci.yml:731-806`) runs on `app/mobile/` plus three
+  `app/procharts` paths (`ci.yml:97`); any shared financials file needs adding there.
+
+### `/api/financials` and the shared libs
+
+- **Wire facts:**
+  - `viewKind` is `'company' | 'fund'` and only on ready answers.
+  - No `contractRevision` field is sent; revision 2 lives only in the Redis key.
+  - A 202 never says company or fund.
+  - The route never answers 403 or 404. Its statuses are 200, 202, 304, 400, 401, 429, 499, 502
+    and 503.
+  - Every response is `Cache-Control: private, no-store`, with a sha256 ETag.
+- **Admission, per account:** 120 requests a minute with cache hits counted, and 30 pending
+  symbols per 10 minutes. Polling one symbol takes no second slot.
+- **Sizes.** Fixture bodies, minified (raw / gzip):
+
+  | Fixture | Raw | Gzip |
+  | --- | --- | --- |
+  | AAOI | 140 KB | 25 KB |
+  | AAPL | 113 KB | 21 KB |
+  | BND, 1,000 holdings | 110 KB | 31 KB |
+  | SPY | 52 KB | 21 KB |
+  | VXX | 12 KB | 4 KB |
+
+  The code's worst case is about 230 KB.
+- **`features/financials/lib`** (43 modules) is runtime-pure: no React, DOM, Next or CSS imports.
+  It can't be imported into `app/mobile` as it stands:
+  - 39 files hold 144 `@/` imports.
+  - `features/financials/types.ts` type-imports `ReactNode`.
+  - View models emit CSS custom-property names (`--viz-series-N`).
+  - `fund-classification.ts:379` builds `Intl.DisplayNames` at module scope, and Hermes support
+    is unchecked.
+  - `price-closes.ts` uses `Intl.DateTimeFormat` with `America/New_York`.
+  - Mobile's `noUncheckedIndexedAccess` raises 74 errors in the shared code: 65 in
+    `features/financials/lib`, 3 in `lib/financial-number-format.ts` and 6 in
+    `packages/scanner-core/src/financials`. That is `tsc --noEmit --noUncheckedIndexedAccess` on
+    the web project.
+- **The MCP bundle can reuse these libs today:** `packages/mcp/build.mjs` maps `@/` and shims
+  `server-only`. It must not import `lib/financials-service.ts`, for four reasons:
+  - `import 'server-only'`;
+  - `./redis-cache.ts` by relative path, which skips the in-memory shim and bundles the real
+    client;
+  - an import of `features/chart/lib/symbol-venue.ts`, which `repository.md:98` forbids;
+  - `SCANNER_URL` read at module load.
+- **Logic still in components,** to extract wherever native or MCP needs it:
+  - the view-kind switch (`financials-view.tsx:83`);
+  - `resolveSectionView`;
+  - `listDividendCards`, `listCardPeriods` and `listKeyFactSlots`;
+  - the "now" bucketing in the Statistics, Dividends and Earnings tabs;
+  - the Metrics menu rows.
+
+### MCP
+
+- **Twelve tools today:**
+  - `server.ts` returns one text block of `JSON.stringify(result, null, 2)`, and errors as text
+    with `isError`.
+  - There is no `structuredContent` or `outputSchema`.
+  - Schemas are plain JSON Schema.
+  - Tools that are sure to error are hidden (`tools.ts:1465-1475`).
+- **Hosted `/api/mcp` has no identity.** It is stateless streamable HTTP and authenticates nobody.
+  Its limit is `admitAnonymousRequest` `mcp-http`: 120 POSTs per 60 s per IP. Without
+  `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` that is one global bucket. The durable backtest tools are
+  already kept off it for this reason.
+- **Stdio.** `packages/mcp` (private, `procharting-mcp` 0.1.0) runs the same tool code with the
+  full scope and no limiter. It sends the user's `PROCHARTING_ACCESS_TOKEN` as Bearer to
+  `PROCHARTING_API_URL`, over HTTPS or loopback only (`lib/mcp/backtester.ts:77, 93-94, 175-194`).
+  The README tells the user to paste a fresh token when it expires; Supabase access tokens last
+  an hour by default.
+- **Pending work.** `get_us_backtest` answers `done`, `pollAfterSeconds` and `nextStep` as a
+  normal result, with an optional `waitSeconds` of 25 at most. A warming scanner (202) is thrown
+  as plain `isError` text with no retry hint. A 429 becomes "Retry in N seconds" from
+  `Retry-After`.
+- **What a new tool touches:**
+  - the exact tool-name `deepEqual` in `mcp-backtester.test.mts:136-150`, and the `listMcpTools`
+    assertions;
+  - the README and `content/mcp-server.mdx` tool tables, which are kept in sync;
+  - "Twelve tools" in `docs/architecture/mcp-server.md`.
+
+### TradingView
+
+These are TradingView's phone **web** pages (iPhone 13 user agent, logged out), not the iOS app.
+
+- **Where Financials lives.** On the symbol page, as a page tab: Overview | Financials |
+  Documents | News | Community | Technicals | Forecasts | Seasonals | Options | ETFs | Bonds. The
+  phone chart page has no Metrics entry.
+- **Financials.** "Fundamentals and stats", a round search button, then pills that scroll
+  sideways: Overview, Statements, Statistics, Dividends, Earnings, Segments. The Overview keeps
+  the desktop sections (Key facts, Valuation, Growth and Profitability, Segment revenue, Earnings,
+  Dividends, Financial health) in one column, with legends wrapping under the donuts.
+- **Statements.** The chart, then the statement pills, Annual/Quarterly, then a table with a label
+  column of about 200px and two periods visible (2025 Sep 2025, TTM). Logged out, 2006–2020 is
+  locked. A compact quote bar pins at the top on scroll.
+- **ETFs.** The page tabs are Overview | Profile | Holdings | News | …
+  (`/symbols/AMEX-SPY/profile/`, `/holdings/`). Holdings: "Fund composition, As of October 15, 2026" with Symbol, Weight % and
+  Shares on screen, scrolling sideways.
+- **iOS app** (App Store release notes only; no capture was possible): the Symbol screen has
+  "Overview" and "Metrics" sections. 2.127.0 added "Exposure Type for Fund ETFs to the Overview
+  section of the Symbol screen".
+
+## Proposed contract (pending decisions)
+
+### MCP: `get_financials`
+
+Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
+
+
+- **Transport.** `GET {PROCHARTING_API_URL}/api/financials?symbol=STOCK:<SYM>` with
+  `Authorization: Bearer <PROCHARTING_ACCESS_TOKEN>`, under the host rules in `backtester.ts`.
+  - It inherits the Bearer check, the per-account admission, the Redis cache (10 min fresh,
+    7 days stale) and the ETag.
+  - Listed only when both variables are set.
+  - One symbol per call; the pending cap is per account.
+- **Input:**
+  - `symbol` (required): `AAPL`, `BRK.B`, `BRK-B` or `STOCK:AAPL` (`toFinancialsSymbol` folds
+    the dash form).
+  - `section`, default `overview`. Companies: `overview` | `statements` | `statistics` |
+    `earnings` | `dividends` | `segments`. Funds: `overview` | `holdings`.
+  - `statement`: `income` | `balance-sheet` | `cash-flow`, default `income`.
+  - `period`: `annual` | `quarterly`, default `annual`.
+  - `periods`: 1–20, newest first; default 5 annual, 8 quarterly.
+  - `offset` and `limit` for holdings: 25 by default, 100 at most, with `nextOffset`.
+- **Ready output.** One compact JSON text block; this tool skips the pretty-print.
+
+  ```
+  { status: 'ready', symbol, ticker, viewKind, section, source, currency, asOf, stale, refreshing,
+    sections, availableSections, data }
+  ```
+
+  `data` comes from the same builders the tabs use, so every value equals the screen:
+  - statements: `buildStatementTableModel` gives `columns` (label, period end, SEC filing URL)
+    and `rows` (id, label, depth, values, YoY);
+  - statistics: `buildStatisticsTabModel` rows with a `current` column;
+  - earnings: reported, estimate and surprise per period, plus the next report date, with
+    `epsBasis: 'adjusted'`;
+  - dividends: yield, payout ratio, and payments by ex-date with pay date and amount;
+  - segments: by source and by country;
+  - fund overview: Key stats, Returns, Fund info, Classification labels, exposure, regions and
+    payouts;
+  - holdings: as-of date, total, `truncated`, and rows of symbol, name, weight, shares and
+    market value.
+- **Other outcomes:**
+  - **Pending (202):** a normal result, not `isError`:
+
+    ```
+    { status: 'pending', symbol, sections, retryAfterSeconds, nextStep }
+    ```
+
+    `nextStep` reads, for example, "Call get_financials again in N s; a symbol's first fetch can
+    take minutes". `retryAfterSeconds` is the larger of `Retry-After` and `retryAfterMs`.
+  - **Unavailable:** a normal result: `{ status: 'unavailable', symbol, reason }`, with `reason`
+    one of `not-listed`, `unsupported-instrument` or `no-data`.
+  - **Section not applicable** (`segments` on a fund): a normal result that names `viewKind` and
+    `availableSections`.
+  - **Errors** (`isError` text with the recovery step):
+    - 401: "refresh the session and update `PROCHARTING_ACCESS_TOKEN`";
+    - 429: "Retry in N seconds";
+    - 502 and 503: "the financials service is unavailable, retry in 30 seconds".
+
+### Native client
+
+- **Entry, kind and sign-in.**
+  - Entry: decision 8.
+  - On the symbol page, `/api/asset-details?venue=stocks&symbol=` gives `instrument`, and
+    `isFundListing` picks Financials or Profile. The answer's `viewKind` wins once loaded, as on
+    the web.
+  - Crypto and `^` indices get no entry.
+  - Signed out, the entry is locked and opens the account screen (the 2026-10-09 rule; Phase 6
+    decision 10).
+- **Fetching.**
+  - Bearer from `getMobileAuthClient().supabase.auth.getSession()`. On a 401, refresh once
+    (`refreshSession`), then show the sign-in card. `autoRefreshToken` is off.
+  - Polling: the `financials-poll.ts` schedule (2, 2, 3, 5, 8 s, then 15 s), waiting
+    max(backoff, `Retry-After`, `retryAfterMs`). Paused while the app is in the background
+    (`AppState`).
+  - The Metro proxy gets `/api/financials` and `/api/asset-details`, forwards `authorization` and
+    passes back `Retry-After`, `ETag` and `x-financials-stale`; `tests/metro-proxy.test.mts`
+    pins the change.
+- **Screens.**
+  - Tabs as sideways-scrolling pills, as on TradingView's phone page.
+  - Tables: a label column of about half the width, the newest periods first, horizontal scroll.
+  - Fund: Profile with Overview and Holdings pills, the web's model.
+  - Light theme, system font with `fontVariant: ['tabular-nums']`.
+
+## Waves
+
+- **Wave 0, phone web** (decision 7):
+  - Phase 2's ≤767 rules for the Statements label column (about 200px, two periods visible), the
+    Statements chart's year labels, the Holdings name column and units, and the sunburst labels.
+  - The tab pills per decision 6.
+  - 44px Metrics and Back targets.
+  - A committed `financials-phone.spec.ts` at 390×844 through ☰ Menu → Watchlist → Metrics, for
+    a company and a fund, asserting the hit tests above.
+  - Gallery first (`financials-view.html`, `-statements`, `-profile`), then DESIGN.md.
+- **Wave 1, MCP:**
+  - `lib/mcp/financials.ts`: the HTTP client, the outcome mapping, the section builders for
+    statements and statistics.
+  - The `get_financials` definition and listing gate in `tools.ts`.
+  - Tests: `test:mcp-financials` (mocked fetch answering 200, 202, 401, 429, 503, stale and 304),
+    the protocol test across both scopes, and the tool-name `deepEqual`.
+  - Docs: README, `mcp-server.mdx`, `mcp-server.md`, a `financials.md` MCP section, the
+    ARCHITECTURE.md row, the verify feature map.
+- **Wave 2, MCP** (decision 3): overview key facts, earnings, dividends, segments, the fund
+  overview and paged holdings.
+- **Wave 3, native design:**
+  - `design/gallery/components/native-financials.html` (light, system font): the entry, the
+    view shell, the tabs, tables and cards.
+  - States: loading, pending ("Preparing"), failed with Retry, signed out, unavailable, no
+    dividends, and an ETN without holdings.
+  - Review against the TradingView recording, promote to DESIGN.md "Native app symbol page", and
+    lift the "left out" line for financials.
+- **Wave 4, native data:**
+  - `features/financials/api` (the `STOCK:` key, the token getter, refresh on 401) and the
+    asset-details kind.
+  - The poll loop; the Metro proxy entries; the shared-lib path (decision 10).
+  - A Hermes check of `Intl.DisplayNames` and the `America/New_York` time zone.
+  - Unit tests, plus the CI path filter.
+- **Wave 5, native screens:** the route, Overview (key facts, valuation numbers), Statements, and
+  the fund Overview and Holdings.
+  - Playwright on expo web (402×874) with `page.route` mocks and a signed-in session (a spec that
+    signs in uses `tests/telemetry-route.ts`).
+  - iOS Simulator Release-build screenshots, per the native verification recipe.
+- **Wave 6, native:** Statistics, Earnings, Dividends and Segments; the cards' charts in
+  `react-native-svg`.
+- **Throughout:** `docs/architecture/mobile.md`, `financials.md`, ARCHITECTURE.md rows, and the
+  verify map's Financials entry (native and MCP rows).
+
+## Decisions needed
+
+1. **Order:** MCP first (waves 1–2: small, reuses the route and libs today), then the phone web
+   fixes, then native (recommended); native first; or MCP now and native as a separate Phase 8.
+2. **MCP sign-in:**
+   - **Stdio only (recommended).** The tool calls `/api/financials` with
+     `PROCHARTING_ACCESS_TOKEN` and is hidden on hosted `/api/mcp`. The hourly token paste stays
+     a known cost, as for durable runs.
+   - **Bearer passthrough on hosted `/api/mcp`.** The client sends `Authorization`, and the
+     route verifies it and passes the identity into the tool scope. Claude Code can send a
+     header; claude.ai connectors expect OAuth.
+   - **Long-lived personal MCP tokens,** the `health_api_tokens` pattern: a migration, a
+     settings UI, and `/api/financials` accepting them.
+3. **TradingView-relayed data over MCP.** The 2026-10-17 decision 3 covered display on screen.
+   An MCP answer is machine-readable redistribution, which is a different channel. The options:
+   - SEC statements and SEC/lake-computed statistics in wave 1. Overview facts from the quote,
+     estimates, segments, TradingView dividends and the fund Profile only after a terms check
+     (recommended).
+   - All sections now, each with its `source` label.
+   - SEC only.
+4. **MCP tool shape:** one `get_financials` with a `section` selector (recommended), or one tool
+   per area (statements, ratios, earnings, dividends, segments, fund profile, holdings).
+5. **MCP pending:** a normal pending result with `retryAfterSeconds` and `nextStep`, no waiting
+   (recommended); or an optional `waitSeconds` of 25 at most that polls, like `get_us_backtest`.
+6. **Phone tabs:** TradingView's sideways-scrolling pills below 768px (recommended; DESIGN.md's
+   ≤750 `•••` rule changes for phones); or keep `•••`.
+7. **Phone web fixes:** a separate fix PR now, independent of the other decisions (recommended),
+   or wave 0 on this branch.
+8. **Native entry:**
+   - **A row on the symbol page (recommended).** "Financials ›" or "Profile ›" under the range
+     row opens a new `financials` route in the watchlist modal.
+   - **Section tabs on the symbol page** (Overview | Financials), like TradingView's phone page.
+   - **A group in the chart tools sheet.**
+
+   The overflow button stays as it is.
+9. **Native kind:** `/api/asset-details` when the symbol page opens (recommended); a neutral entry
+   that becomes Financials or Profile after the answer; or the seed's `category` only (searched
+   ETFs would open as Financials).
+10. **Native code sharing:**
+    - **(a) Relative-path imports (recommended).** Import each needed pure module by relative
+      path, the rule `docs/architecture/mobile.md` already sets. Turn its `@/` imports into
+      relative `.ts` imports, move `ReactNode` out of the shared types, and fix its share of the
+      74 strict-index errors, wave by wave. One copy; web files change mechanically.
+    - **(b) A `@/` alias** in Metro and mobile's `tsconfig`: no import churn, but the same 74
+      errors, and `@/` would mean `app/procharts` inside `app/mobile`.
+    - **(c) A new `packages/financials-model`:** the cleanest boundary and the largest diff.
+    - **(d) A port into `app/mobile`:** two copies that drift.
+11. **Native scope per wave:** Overview, Statements and the fund Profile first, with tables and key
+    facts and no charts; the other tabs and the charts next (recommended). Or full parity in one
+    PR, or Overview only.
+12. **Native reference:** a TradingView iOS screen recording first (prerequisite 1, recommended),
+    or design from the phone web captures only.
+
+## User-owned prerequisites
+
+1. A TradingView iOS recording, like the one supplied on 2026-09-15. It should show a stock's
+   Symbol screen into Metrics and Financials (Overview, Statements scrolled sideways), and an
+   ETF's Overview, Profile and Holdings. The Simulator can't install TradingView, and tap input
+   into the Simulator is blocked here.
+2. For a live MCP check: a fresh `PROCHARTING_ACCESS_TOKEN` at test time, or the user runs the
+   stdio check.
+
+## SQL for the user (read-only, production)
+
+The auto-mode classifier refused production reads in this session, so no production numbers are
+quoted above.
+
+```sql
+set default_transaction_read_only = on;
+-- Symbols by view kind, and how many were viewed in the last 7 days.
+select view_kind, count(*),
+       count(*) filter (where last_viewed_at > now() - interval '7 days') as viewed_7d
+  from public.financials_symbols group by 1 order by 2 desc;
+-- Stored document size by source and kind: the budget of an MCP answer.
+select source, coalesce(document ->> 'kind', '') as kind, status, count(*),
+       round(avg(length(document::text))) as avg_chars, max(length(document::text)) as max_chars
+  from public.financials_documents group by 1, 2, 3 order by 1, 2, 3;
+```
+
+## Unknowns
+
+- **TradingView iOS:** where Financials and Profile live on the Symbol screen, and its table and
+  chart layout.
+- **Hermes:** whether `Intl.DisplayNames` exists on the app's runtime (Expo 57, RN 0.86).
+- **Expiry:** how often an hourly `PROCHARTING_ACCESS_TOKEN` would expire mid-session for a
+  real MCP user.
+- **Limits:** whether 120 requests a minute per account is enough for an agent walking many
+  sections of many symbols.
+- **Wire size on mobile networks:** about 25 KB gzip per company, 31 KB for BND.
+
+## Review
+
+- **What changed:** this entry only (docs-only PR). No code or design files changed.
+- **Probes:**
+  - The 390px check ran as a throwaway spec (`tests/e2e/zz-phase7-phone.tmp.spec.ts`) against the
+    e2e mocks, then was deleted with its `test-results/`.
+  - The TradingView captures and the `tsc --noUncheckedIndexedAccess` count were made in the
+    session scratchpad.
+- **Not done:**
+  - No production SQL (refused by the auto-mode classifier).
+  - No TradingView iOS capture.
+  - No native build.
