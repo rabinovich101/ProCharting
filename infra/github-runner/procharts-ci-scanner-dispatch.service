@@ -1,0 +1,14 @@
+# Installed by install-scanner-dispatch.sh and started by procharts-ci-scanner-dispatch.timer.
+[Unit]
+Description=Dispatch the ProCharts scanner availability workflow
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# A throwaway account, not gha. LoadCredential copies the root-only token into a
+# directory only this service can read, and the script reads it from there.
+DynamicUser=yes
+LoadCredential=github-token:/etc/procharts-ci/scanner-dispatch.token
+ExecStart=/usr/local/lib/procharts-ci/scanner-dispatch.sh
+TimeoutStartSec=60s
