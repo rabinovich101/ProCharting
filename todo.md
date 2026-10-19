@@ -6948,10 +6948,23 @@ PR, independent of the plan's other decisions. Measured at 390 × 844 with `isMo
     only differences are the header logo (the app draws the symbol's logo), the 2025 cell's box
     (the specimen trims it to the 74px beside the column; the text ends at 274 in both) and the
     table thumb (the app's sticks to the scroller bottom).
-  - Selenium (headless Chrome) against Playwright: the gallery's phone sections render the same
-    apart from antialiasing on the inverted pills and the Back glyph (500–1,100 pixels over a 16
-    delta in 1300 × 957); the app's serialized Statements view, in a 390 × 844 iframe (headless
-    Chrome will not size a window under 500), matches the live Playwright screenshot.
+  - Selenium (headless Chrome) against Playwright, both themes:
+    - the gallery's three phone sections render the same apart from antialiasing on the inverted
+      pills and the Back glyph (500–1,100 pixels over a 16 delta in 1300 × 957);
+    - the app's Statements, Holdings and sunburst views, serialized (CSS and fonts inlined) and
+      rendered in a 390 × 844 iframe (headless Chrome will not size a window under 500), differ
+      from the live Playwright screenshots by 256–855 pixels over a 16 delta in 390 × 844, all
+      text antialiasing; side by side they match the gallery frames.
+  - The other paged charts at 390 on the fixed code (AAOI Statistics, Earnings and Segments,
+    AAPL Dividends and Earnings, Annual and Quarterly): every x label 3.4px or more from the next,
+    bars 4.28px or wider (Earnings 11.2, Dividends 19.1, Segments 24.4), the FORECAST hatch and
+    chip in place, nothing past the right edge.
+  - The raised Metrics trigger (`z-index: 3`) covers no drawer menu: at 390 × 844 and 375 × 667
+    the Watchlist ⌄ menu (z-index 101) ends at x 218 and the Metrics menu opens at the drawer's
+    top, neither over the button.
+- **Additions beyond the five defects**, deliberate: the grouped-bar phone gap (the Statements
+  chart's 1px bars are the same chart's defect; it also reaches Statistics, Earnings and the
+  Dividends tab), and the gallery `.pc-fin-subtabs` wrap, which the app already had.
 - **Not changed** (Open items, "Financials at 390px, still open"): the tab pills (decision 6),
   the statement pills running past the edge, the Returns and payout history tables, the Overview
   cards' 1px bars and the waterfall's category labels, the exposure list's order, and the 28px
