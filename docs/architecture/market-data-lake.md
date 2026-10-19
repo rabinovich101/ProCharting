@@ -258,6 +258,18 @@ a session held by half the venue becomes one the data-quality census expects of 
   aggregates seven days from that weekday: 2016-01-01..03 give Friday rows, 1970 gives Thursday
   rows, and ^N225 does the same at 2026-01-04 15:00Z. The extra week this returns is keyed before
   the start and is filtered out. `1mo` rows are always keyed on the 1st, so `1mo` keeps the start.
+- **Year-start listings** (`readYearStartListingWeek`):
+  - Yahoo grids a `1wk` response from the later of `period1` and `meta.firstTradeDate`. A listing
+    whose first trade falls in a year-start partial week therefore gets the Jan 1 grid from any
+    `period1` up to it, a Monday one included.
+  - ABBV (2013-01-02) gets Tuesday rows through 2026 and ^DJI (1992-01-02) Wednesday rows. So do
+    the January buffer ETFs, and names whose Yahoo history starts 1980-01-02 (LUV, PEG, UNP).
+  - The weeks from the year's first Monday come from a second request starting there. The listing
+    week comes from its `1d` bars, keyed at its New York Monday, as Yahoo keys any other listing
+    week (DHY 1998-07-27). No `1wk` request returns it: ABBV's 2013-01-01 row is Wed 01-02..Mon
+    01-07 whatever `period2` is.
+  - A failed extra request fails the fetch. The stored damage and its repair are in todo.md
+    (`docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql`).
 - **Forming period recovery** (`recoverFormingPeriodCandles`): the running week or month is also a
   null placeholder. While the session is open and today's row is missing, recovery rebuilds the
   period from Yahoo `1d` under one 2.5 s deadline; a failure costs only the forming bar.

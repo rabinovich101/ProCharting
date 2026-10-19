@@ -122,6 +122,42 @@ single-letter dot suffix once in Yahoo's spelling after a symbol-level `Not Foun
 - **Expected to remain:** warrants and rights (Yahoo returns one invalid snapshot row and no
   history, and Alpaca has no 1w), delisted symbols, and queue backlog.
 
+## Yahoo 1wk year-start grid
+
+Yahoo keys every row of a 1wk response at Jan 1's weekday when its grid starts between Jan 1 and
+the day before the year's first Monday (UTC). The grid starts at the later of `period1` and the
+listing's first trade. The lake asks 1wk from the UTC Monday on or before the window start, never
+before 1970-01-05 (#654). For a listing whose first trade is in such a week, it asks again from
+the year's first Monday and takes the listing week from its daily bars.
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/stocks-upstream.test.mts`.
+  - WMT from 2016-01-01 and IBM from 1 ms store Monday weeks; the `period1` table pins 1wk on the
+    UTC Monday (#654).
+  - ABBV makes three requests (1wk, 1wk from 2013-01-07, 1d) and gets its listing week at
+    2012-12-31: 34.92/35.40/34.10/34.39, volume 51,879,300.
+  - ABBV from 2013-01-07 makes one request. A forming listing week makes two (1wk, 1d).
+  - `tests/server.test.mts` "1970 inception" pins `1d 0`, `1wk 345600`, `1mo 0`.
+- **Live provider:** call Yahoo's chart API with `interval=1wk`:
+  - DHY from `period1` 2016-01-01, then 2015-12-28: Friday rows, then Monday rows.
+  - ABBV from 2012-12-31, then 2013-01-07: Tuesday rows, then Monday rows.
+- **Production, after deploy:**
+  1. Run `docs/runbooks/yahoo-1wk-year-start-census.sql` (read-only) for the baseline.
+  2. Run `docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql` as a dry run, then with
+     `-v apply=1` (a user-approved write).
+     - Pass A points the 1w history jobs of 13,473 series at a first window of
+       2015-12-27..2026-10-13, and deletes 29 rows keyed 1970-01-01T05:00Z.
+     - Pass B (`-v deep=1`) then moves the 1970 class and pre-2016 year-start listings to the
+       window holding their damage, once their pass-A window has run. Rerun it until it moves 0
+       jobs: pass A takes 2-3 days to drain.
+  3. Re-run the census after pass B's windows have run. Query 2 should find no off-grid row
+     within a day of pass A (the stuck TSLA, UBS, VZ and WMT included). On the chart, CVX 1W for
+     2016–2020 and TSLA's week of 2021-03-01 (230.04/240.37/179.83/199.32) should be Monday bars.
+     Queries 3 and 4 should come back empty once pass B's windows have run, and query 5 should
+     stay empty.
+- **Expected to remain:** thin names keyed at their last trade (todo.md, AIIOW). Off-grid rows a
+  stuck (`unresolved`) job holds in a window it never reaches: pass A's window and pass B's
+  window are each audited even when stuck, but nothing between them is.
+
 ## Nightly daily sweep and scanner freshness
 
 The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks
