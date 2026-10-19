@@ -695,7 +695,7 @@ needs production access or a live session to confirm.
 - [ ] `scanner-availability.yml` (`3-58/5`) got 3 scheduled runs in 12 h (2026-10-05 19:00Z to
   2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. On 2026-10-19 its 05:12Z run reopened
   #636, which stayed open until the 10:45Z run although scans recovered at about 05:28Z.
-  `procharts-ci-scanner-dispatch.timer` (infra/github-runner/) now dispatches the workflow every
+  `procharts-ci-scanner-dispatch.timer` (infra/github-runner/, #660) dispatches the workflow every
   5 min. User steps: create the Actions-write token, install it on VM 104
   (infra/github-runner/README.md, "Scanner monitor dispatch"), then confirm `workflow_dispatch`
   runs arrive about every 5 min and the next 08:00 reboot reopens and closes #636 within about
@@ -6919,4 +6919,4 @@ late or never and closes hours after recovery. Give the probe a cadence GitHub c
     the body.
   - Not done: no real dispatch (no token exists yet), nothing installed on VM 104, no browser
     check (no app route changes; the private repo's Actions UI is 404 signed out).
-- **Install (user, sudo).** Commands are in the PR description and the runner README.
+- **Install (user, sudo).** Commands are in #660's description and the runner README.
