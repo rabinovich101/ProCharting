@@ -409,18 +409,21 @@ test('a refuted dispute on one price basis still keeps the period on Yahoo', () 
     '14:30',
   ).map((day) => ({ ...day, sourceProvider: 'yahoo' as const }));
   const disputes = [dispute('2023-01-24T14:30:00Z', 'high', 53.29, 48.8466, 'refuted')];
-  assert.deepEqual(
+  const rebuild = (referenceCandles: SourcedCandle[]) =>
     rebuildSettledPeriodCandles(
       [yahoo],
       '1w',
       daily(days, yahoo.time, Date.parse('2023-01-30T00:00:00Z'), {
         disputes,
-        referenceCandles: yahooDays,
+        referenceCandles,
       }),
       NOW,
-    ),
-    [yahoo],
-  );
+    );
+  assert.deepEqual(rebuild(yahooDays), [yahoo]);
+
+  // A session Yahoo has no row for says nothing about the basis (Yahoo's DHY 2026-09-29 and
+  // 09-30 rows are all null).
+  assert.deepEqual(rebuild(yahooDays.filter((_, index) => index !== 2)), [yahoo]);
 });
 
 // DHY, week of 2026-04-27. A 1-for-10 reverse split in 2026-09 put SIP's days at 17.5-17.9, while
