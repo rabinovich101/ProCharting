@@ -7135,9 +7135,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* ---------- dividend payout history (stock Dividends tab, fund Profile) ---------- */
 /* A record list on the statement-table grammar (50px header between two rules, 40px rows,
    20px lead inset, 16px cell inset, no rule under the last row). Column edges are
-   TradingView's: 20% / 20% / 20% / 13% (Amount, right-aligned to 73%), then Frequency from
-   82%. Amount always takes track 4 and Frequency track 6, so a list without Record date
-   (the fund's latest distribution) keeps the same edges. */
+   TradingView's: 20% / 20% / 20% / 13% (Amount, right-aligned to 73%), then Frequency 32px past
+   80% (82% at a 1,526 row, 85.5% at 584). Amount always takes track 4 and Frequency track 6, so a
+   list without Record date (the fund's latest distribution) keeps the same edges. */
 .pc-fin-history-title {
   font-size: var(--type-body-strong-size);
   font-weight: var(--type-body-strong-weight);
@@ -7152,13 +7152,13 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   align-items: center;
   border-bottom: 1px solid var(--fin-rule);
   display: grid;
-  grid-template-columns: 20% 20% 20% 13% 9.125% minmax(0, 1fr);
+  grid-template-columns: 20% 20% 20% 13% 7% minmax(0, 1fr);
   height: 40px;
   padding-right: 20px;
 }
 .pc-fin-history-row > * { min-width: 0; overflow: hidden; padding-left: 16px; text-overflow: ellipsis; white-space: nowrap; }
 .pc-fin-history-row > :first-child { padding-left: 20px; }
-.pc-fin-history-row > :last-child { grid-column: 6; padding-left: 0; }
+.pc-fin-history-row > :last-child { grid-column: 6; padding-left: 32px; }
 .pc-fin-history-row > .num { grid-column: 4; text-align: right; }
 /* Figures only: the dates and the amount. Frequency, the last cell, is a label. */
 .pc-fin-history-row:not(.is-head) > :not(:last-child) { font-variant-numeric: tabular-nums; }
@@ -7592,19 +7592,40 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-frame.is-phone .pc-fin-back .pc-fin-back-label { display: none; }
 /* Paged charts: the pagers leave the plot's sides for a row under its labels, ‹ at the left edge
    and › at the right, so the plot takes the content width and a page's seven columns keep about
-   40px each (TradingView 40.4). Grouped bars take TradingView's phone column gap (24 at ≤767, 16
-   at ≤479) and no inset floor: 4.28 bars in a 39.36 pitch, theirs 4.5 in 40.4. */
+   40px each (TradingView 40.4). Each pager is a 44 × 44 touch target around its 18px glyph.
+   Grouped bars, the large charts' and the Overview cards' alike, take TradingView's phone column
+   gap (24 at ≤767, 16 at ≤479) and its spacer floor (1 at ≤767, none at ≤479): 4.28 bars in a
+   39.36 pitch, theirs 4.2 in 38.98. */
 .pc-fin-frame.is-phone .pc-fin-paged { flex-wrap: wrap; justify-content: space-between; row-gap: 8px; }
 .pc-fin-frame.is-phone .pc-fin-paged-plot { flex-basis: 100%; order: -1; }
 .pc-fin-frame.is-phone .pc-fin-paged > .pc-fin-pager { margin-top: 0; }
+.pc-fin-frame.is-phone .pc-fin-pager { height: 44px; width: 44px; }
+/* Statement pills: a row that scrolls sideways under the window's edges, as TradingView's phone
+   row does (padding 4px 20px against a −4px −20px margin, no scrollbar), so "Cash flow" is a swipe
+   away rather than clipped. The period segment takes its own row 16 under it, at the left. */
+.pc-fin-frame.is-phone .pc-fin-subtabs { row-gap: 16px; }
+.pc-fin-frame.is-phone .pc-fin-subtabs .pc-fin-pills {
+  flex: 0 0 calc(100% + 40px);
+  margin: -4px -20px;
+  overflow: auto hidden;
+  padding: 4px 20px;
+  scroll-padding-inline: 20px;
+  scrollbar-width: none;
+}
+.pc-fin-frame.is-phone .pc-fin-subtabs .pc-fin-pills::-webkit-scrollbar { display: none; }
+.pc-fin-frame.is-phone .pc-fin-subtabs .pc-fin-segment { margin-left: 0; }
 /* Period tables: a 200px frozen label column, so the newest period and TTM show beside it. */
 .pc-fin-frame.is-phone .pc-fin-table .lead { width: 200px; }
-/* Holdings: the table scrolls sideways under a frozen 160px Symbol column with the seam shade,
-   and three 140px figure columns. The column shows the logo and the ticker; the name stays for
-   screen readers, and a row without a ticker shows its name. */
+/* Holdings and Returns scroll sideways under a frozen first column with the seam shade. Holdings:
+   a 160px Symbol column and three 140px figure columns. The column shows the logo and the ticker;
+   the name stays for screen readers, and a row without a ticker shows its name. Returns: a 200px
+   label column and six 144px periods (1,064), TradingView's phone Returns. */
 .pc-fin-frame.is-phone .pc-fin-dtable.is-holdings { --cols: 160px repeat(3, 140px); overflow-x: auto; }
-.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings > .pc-fin-drow { width: max-content; }
-.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings > .pc-fin-drow > :first-child {
+.pc-fin-frame.is-phone .pc-fin-dtable.is-returns { --cols: 200px repeat(6, 144px); overflow-x: auto; }
+.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings > .pc-fin-drow,
+.pc-fin-frame.is-phone .pc-fin-dtable.is-returns > .pc-fin-drow { width: max-content; }
+.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings > .pc-fin-drow > :first-child,
+.pc-fin-frame.is-phone .pc-fin-dtable.is-returns > .pc-fin-drow > :first-child {
   align-self: stretch;
   background: var(--fin-bg);
   box-shadow: 6px 0 6px -6px var(--fin-seam);
@@ -7612,6 +7633,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   position: sticky;
   z-index: 1;
 }
+/* The stretched Returns label keeps its text centred in the row, as the Symbol cell's flex does. */
+.pc-fin-frame.is-phone .pc-fin-dtable.is-returns > .pc-fin-drow > :first-child { align-items: center; display: flex; }
 .pc-fin-frame.is-phone .pc-fin-dtable.is-holdings.is-hoverable > .pc-fin-drow:not(.pc-fin-dhead):hover > :first-child,
 .pc-fin-frame.is-phone .pc-fin-dtable.is-holdings > .pc-fin-drow.is-hover > :first-child { background: var(--fin-row-hover); }
 .pc-fin-frame.is-phone .pc-fin-dtable.is-holdings .pc-fin-ticker + .name {
@@ -7629,6 +7652,19 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-frame.is-phone .pc-fin-sunburst > svg { height: 215px; width: 200px; }
 .pc-fin-frame.is-phone .pc-fin-sunburst .pc-fin-chart text.is-label { font-size: calc(var(--type-micro-cap-size) / 0.625); }
 .pc-fin-frame.is-phone .pc-fin-sunburst .pc-fin-donut-center.is-strong { font-size: calc(var(--type-control-size) / 0.625) !important; }
+/* What's in the fund: the app's sunburst column, centred. At phone width it comes before the
+   exposure list, as TradingView's phone page draws it, and the list starts 32 under the 200px
+   circle, loaded or loading: the box's last 15px (the hanging labels) reach into the gap. */
+.pc-fin-sunburst-col { display: flex; justify-content: center; }
+.pc-fin-frame.is-phone .pc-fin-sunburst-col { order: -1; }
+.pc-fin-frame.is-phone .pc-fin-sunburst-col > .pc-fin-sunburst > svg { margin-bottom: -15px; }
+/* Dividend payout history keeps its grid and scrolls sideways at TradingView's phone minimum: a
+   604px row at a window of 567 or less (five 116.8 tracks), 774 at 568–767. */
+.pc-fin-frame.is-phone .pc-fin-history { overflow-x: auto; }
+.pc-fin-frame.is-phone .pc-fin-history-row { min-width: 604px; }
+/* "Ex-dividend date" is wider than its 96.8 there: it wraps to two lines in the 50px head
+   ("Ex-dividend" / "date") rather than run into Record date (TradingView's font fits it on one). */
+.pc-fin-frame.is-phone .pc-fin-history-row.is-head > :first-child { white-space: normal; }
 /* @financials-p4-gallery-end */
 
 /* ============================================================================

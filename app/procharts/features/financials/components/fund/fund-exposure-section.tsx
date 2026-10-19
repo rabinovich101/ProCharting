@@ -118,10 +118,10 @@ interface FundExposureSectionProps {
 }
 
 /**
- * What's in the fund (financials-profile.html): the exposure list beside the sunburst, Breakdown by
- * region, Top 10 holdings, under the holdings date. A block the socket did not publish is left
- * out; with none of the three the section goes. Loading: the real title, a skeleton date, six list
- * rows and the 320 circle.
+ * What's in the fund (financials-profile.html): the exposure list beside the sunburst (under it at
+ * phone width, globals.css), Breakdown by region, Top 10 holdings, under the holdings date. A block
+ * the socket did not publish is left out; with none of the three the section goes. Loading: the
+ * real title, a skeleton date, six list rows and the 320 circle (200, and first, at phone width).
  */
 export function FundExposureSection({ fund, onTabSelect }: FundExposureSectionProps) {
   if (fund.status === 'loading') {
@@ -137,7 +137,7 @@ export function FundExposureSection({ fund, onTabSelect }: FundExposureSectionPr
             ))}
           </div>
           <div className="fin-sunburst-col">
-            <Skeleton variant="circle" width={320} height={320} />
+            <Skeleton variant="circle" className="fin-sunburst-skeleton" />
           </div>
         </div>
       </FundSection>

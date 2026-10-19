@@ -95,9 +95,10 @@ export const resolvePlotSpan = (
 };
 
 /**
- * A category label wrapped at the column width: breaks fall between words and after a slash,
- * never inside a word ("Non-Op income/expenses" → "Non-Op" / "income/" / "expenses" at 79.84).
- * A word wider than the column keeps its own line.
+ * A category label wrapped at the column width: breaks fall between words and after a slash
+ * ("Non-Op income/expenses" → "Non-Op" / "income/" / "expenses" at 79.84). A word wider than the
+ * column breaks inside it, as TradingView's labels do (`word-break: break-word`): "Expenses &
+ * adjustments" → "Expenses" / "&" / "adjustme" / "nts" at 55.54.
  */
 export const wrapAxisLabel = (
   label: string,
@@ -114,6 +115,13 @@ export const wrapAxisLabel = (
         line = part;
       } else {
         line = candidate;
+      }
+      // Only a part on its own can be too wide here: it gives up its widest head that fits.
+      while (line.length > 1 && measure(line) > maxWidth) {
+        let end = line.length - 1;
+        while (end > 1 && measure(line.slice(0, end)) > maxWidth) end -= 1;
+        lines.push(line.slice(0, end));
+        line = line.slice(end);
       }
     });
   }

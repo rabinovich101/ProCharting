@@ -24,6 +24,8 @@
   .fs-clip-first > * > tr > :nth-child(2) { padding-left: 0; width: 80px; }
   /* At phone width the table opens with 2025's last 74px beside the 200px column, then TTM. */
   .fs-clip-phone > * > tr > :nth-child(2) { padding-left: 0; width: 74px; }
+  /* Static stand-in for the statement pills scrolled to their end (scrollLeft 77): Cash flow ends 20 inside. */
+  .fs-pills-end > .pc-fin-pills > :first-child { margin-left: -77px; }
   /* The next column's first 4px, visible at the right edge when the table is not at its end. */
   .fs-gap { padding: 0 !important; width: 4px; }
   .fs-skel { height: 720px; margin: 0 -20px; position: relative; }
@@ -437,7 +439,10 @@
 <div class="pc-fin-hscroll" aria-hidden="true"><i style="left: 285.45px; width: 102.55px"></i></div>
 </div>
 </div>
-<p class="spec-note">Phone (a window of 767px or less; TradingView's phone page measured 2026-10-19 at 390). Chart: the pagers leave the plot's sides for a row under the year labels (‹ at the left edge, › at the right), so the plot takes the 350px content width and the seven columns keep a 39.36 pitch (TradingView 40.4); the year labels no longer touch. The bars take TradingView's phone column gap, 16 at ≤479 (24 at ≤767), and no inset floor: 4.28 bars in 4.67 slots (TradingView 4.5 in 4.88). Table: the frozen label column is 200px, so 2025 (its first 22px under the column) and TTM show beside it, their values ending at 274 and 370 as on TradingView; labels past 168px end in an ellipsis. The thumb is 386 × 390 ÷ 1372. The statement pills still run past the edge ("Cash flow" is clipped): an open item, not part of this design.</p>
+<div class="pc-fin-frame fs-frame is-phone" style="margin-top: 16px">
+<div class="pc-fin-subtabs fs-pills-end" style="margin: 0; padding-bottom: 12px"><div class="pc-fin-pills" role="tablist" aria-label="Statement"><button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Income statement</button><button class="pc-fin-pill" role="tab" type="button">Balance sheet</button><button class="pc-fin-pill" role="tab" type="button">Cash flow</button></div><div class="pc-fin-segment" role="group" aria-label="Period"><button class="pc-fin-segment-btn is-active" type="button" aria-pressed="true">Annual</button><button class="pc-fin-segment-btn" type="button" aria-pressed="false">Quarterly</button></div></div>
+</div>
+<p class="spec-note">Phone (a window of 767px or less; TradingView's phone page measured 2026-10-19 at 390). Chart: the pagers leave the plot's sides for a row under the year labels (‹ at the left edge, › at the right), so the plot takes the 350px content width and the seven columns keep a 39.36 pitch (TradingView 40.4); the year labels no longer touch. Each pager is a 44 × 44 touch target around its 18px glyph, so the row is 44 tall and the legend 8 under it. The bars take TradingView's phone column gap, 16 at ≤479 (24 at ≤767), and its spacer floor, none at ≤479 (1 at ≤767): 4.28 bars in 4.67 slots (TradingView 4.2 in 4.6). Statement pills: one row that scrolls sideways under the window's edges, as TradingView's phone row does (padding 4px 20px against a −4px −20px margin, no scrollbar); at rest Income statement starts at 20 and Cash flow runs past the right edge, and scrolled to its end (the second frame, 77px) Cash flow ends at 370. The Annual | Quarterly segment takes its own row 16 under the pills, at the left, and the table follows 12 under it. Table: the frozen label column is 200px, so 2025 (its first 22px under the column) and TTM show beside it, their values ending at 274 and 370 as on TradingView; labels past 168px end in an ellipsis. The thumb is 386 × 390 ÷ 1372.</p>
 </section>
 
   <script src="../preview.js"></script>

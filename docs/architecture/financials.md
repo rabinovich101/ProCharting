@@ -1844,12 +1844,32 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       (`max(100%, calc(var(--fin-label-column-width) + Npx))`), so the media query switches
       both tables of the split head and body.
     - `ChartPager` keeps its DOM order; CSS wraps `.fin-paged`, so the plot takes the content
-      width and the pagers sit in a row under it.
-    - Grouped bars on the large charts (`GroupedBarChart`, and `BarLineChart` when `large`) take
-      `usePhoneColumnGap()` (TradingView's 24, 16 at ≤479) as their column padding and
-      `insetFloor: 0` (`layoutBarSlots`). The Overview cards keep the desktop rule.
-    - Holdings scroll sideways under a sticky 160px Symbol cell; the name after a ticker is
-      visually hidden, not removed.
+      width and the pagers sit in a row under it. Each pager is 44 × 44.
+    - The statement pills (`.fin-subtabs > .fin-pills`, Statements only) are a sideways scroller
+      under the window's edges (padding 4px 20px against a −4px −20px margin, no scrollbar); the
+      period segment wraps to its own row, at the left. CSS only: a focused pill scrolls itself
+      into view, so the arrow keys still reach Cash flow.
+    - Grouped bars take TradingView's phone column gap and spacer floor through
+      `usePhoneBarSlotOptions()`: `resolvePhoneBarSlotOptions(window)` in `lib/stacked-bars.ts`
+      gives `layoutBarSlots` the gap as its padding (12 a side, 8 at ≤479) and an `insetFloor` of 1
+      (0 at ≤479). Every grouped bar chart reads it: `GroupedBarChart`, `BarLineChart` (large and
+      card) and the fund's `FundDividendsChart`. The hook's snapshot is the phone step (767, 479
+      or `null`), so a resize renders only when a step is crossed. Category columns
+      (`BarLineChart`'s `hasCategoryColumns`, Financial position analysis) pass `isAbutting` at
+      every width: no inset, as TradingView's category bars have none.
+    - Revenue to profit conversion: `RevenueConversionCard` reads `useWindowAtMost(567)`
+      (`FOLDED_REVENUE_CONVERSION_MAX_WINDOW_WIDTH`) and, at or under it, hands the chart
+      `foldRevenueConversionSteps(model.steps)`: Revenue, COGS, Gross profit, Expenses &
+      adjustments (Net income − Gross profit, a `delta` step) and Net income. The tooltip and the
+      accessible name read the same five steps. `wrapAxisLabel` breaks a word wider than its
+      column inside it (TradingView's `word-break: break-word`).
+    - Holdings and Returns scroll sideways under a sticky first cell (160px Symbol, 200px label);
+      the name after a ticker is visually hidden, not removed. The payout history
+      (`.fin-history`, the fund's and the Dividends tab's) keeps its grid at a minimum row of 774px
+      (604 at a ≤567 window) and scrolls sideways; its first head wraps.
+    - What's in the fund: CSS `order` puts `.fin-sunburst-col` before the list (the DOM keeps the
+      list first). The loading circle is sized by `.fin-sunburst-skeleton` (320, 200 at phone
+      width), not by Skeleton's inline size, so the media query can resize it.
     - The sunburst's SVG draws its 320 × 344 box at 200 × 215. `FundSunburst` passes
       `FUND_SUNBURST_PHONE_LABEL_LEADING` (25.6 box units, a 16px line) to
       `layoutFundSunburstLabels`, and CSS sets the label and centre sizes in box units.

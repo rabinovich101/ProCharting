@@ -309,6 +309,38 @@ export const buildRevenueConversionCard = (
       );
 };
 
+/** At a window this wide or narrower TradingView draws Revenue to profit conversion in five columns. */
+export const FOLDED_REVENUE_CONVERSION_MAX_WINDOW_WIDTH = 567;
+const FOLDED_KEPT_STEP_IDS: ReadonlySet<string> = new Set([
+  'revenue',
+  'cost-of-goods-sold',
+  'gross-profit',
+]);
+
+/**
+ * Revenue to profit conversion in TradingView's five narrow columns: Revenue, COGS, Gross profit,
+ * Expenses & adjustments, Net income. Expenses & adjustments is one step from the Gross profit
+ * level to the Net income level, so it stands for Op expenses, Op income's change, Non-Op and Taxes
+ * & Other together (AAOI 2025: 136.91 M to −38.23 M, −175.14 M).
+ */
+export const foldRevenueConversionSteps = (
+  steps: readonly WaterfallStepModel[],
+): WaterfallStepModel[] => {
+  const readLevel = (id: string) => steps.find((step) => step.id === id)?.value ?? null;
+  const grossProfit = readLevel('gross-profit');
+  const netIncome = readLevel('net-income');
+  const expensesAndAdjustments = buildStep(
+    'expenses-and-adjustments',
+    'Expenses & adjustments',
+    'delta',
+    grossProfit === null || netIncome === null ? null : netIncome - grossProfit,
+  );
+  return steps.flatMap((step) => {
+    if (step.id === 'net-income') return [expensesAndAdjustments, step];
+    return FOLDED_KEPT_STEP_IDS.has(step.id) ? [step] : [];
+  });
+};
+
 export const buildDebtCoverageCard = (
   response: FinancialsReady,
   context: StatementCardContext,
