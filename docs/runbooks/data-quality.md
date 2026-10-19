@@ -372,7 +372,11 @@ a time, 5 s apart. A refused print is repaired in that pass (`sip_daily_reverify
 `status: repaired`, and market-data's `refused SIP daily ...` line); its
 `consistency:stocks:<symbol>:period_extreme_mismatch` issue closes on the next pass. A healthy
 answer is logged by nobody and leaves the issue open: SIP's intraday bars carry the print too
-(`confirmed`), or Yahoo lacks the session. The pass records the last symbol it finished in
+(`confirmed`), or Yahoo lacks the session. A session whose provider close sits more than 1% from
+the stored close is not written (`status: unresolved`, `reason: off-stored-basis`): after a
+split the provider serves it on today's basis while its stored neighbours keep the old one, and
+one session cannot rebase a series. Writing it put DHY 2026-04-30 at 17.6 between days of 1.76 on
+2026-10-19. Rebase such a series with `repair-candle-adjustments` below. The pass records the last symbol it finished in
 `data_quality_leases.cursor` (`name = 'lake-consistency'`), so a pass a reboot or a timeout cut
 short resumes there within the hour. `lake_consistency` logs `reverified` and `resumedAfter`. To
 repair named symbols now, inside the market-data container (the image holds only the compiled

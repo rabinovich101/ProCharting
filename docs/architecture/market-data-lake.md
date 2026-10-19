@@ -430,7 +430,8 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   compared only when daily history covers it from day one and has a later session. A daily
   extreme beyond its period on a SIP row (`selectSipDailyOutliers`) is audited again as a
   one-session window, so `verifySipDailyCandles` repairs a refutable bad print within one pass;
-  the rest is reported only. A pass resumes after the last symbol it finished
+  a session the provider now serves on another price basis (close more than 1% off the stored
+  one, after a split the lake never rebased) is not written. The rest is reported only. A pass resumes after the last symbol it finished
   (`data_quality_leases.cursor`, migration 048) and reads a timed-out batch up to three times.
   Other repairs: audit windows or `repair-adjustments --symbols=... --intervals=1d`.
 

@@ -318,7 +318,7 @@ test('the consistency pass resumes at its cursor and audits a SIP outlier as one
       return { rows: [], rowCount: 0 };
     },
   };
-  const audits: { job: unknown; window: unknown }[] = [];
+  const audits: { job: unknown; window: unknown; storedBasisOnly: unknown }[] = [];
   const state: WorkerState = {
     startedAt: Date.now(),
     lastProgressAt: Date.now(),
@@ -332,8 +332,12 @@ test('the consistency pass resumes at its cursor and audits a SIP outlier as one
     { ...config, enabled: true, quoteAuditEnabled: false, pollMs: 1 },
     state,
     {
-      candles: (async (_db: unknown, job: unknown, options: { window?: unknown }) => {
-        audits.push({ job, window: options.window });
+      candles: (async (
+        _db: unknown,
+        job: unknown,
+        options: { window?: unknown; storedBasisOnly?: unknown },
+      ) => {
+        audits.push({ job, window: options.window, storedBasisOnly: options.storedBasisOnly });
         return {
           status: 'healthy',
           checked: 1,
@@ -360,6 +364,7 @@ test('the consistency pass resumes at its cursor and audits a SIP outlier as one
     {
       job: { venue: 'stocks', symbol: 'SPY', interval: '1d', mode: 'tail', cursor: null },
       window: { start: monday, end: monday },
+      storedBasisOnly: true,
     },
   ]);
   // The pass was cut short inside its only batch, so the stored position is left for the next.

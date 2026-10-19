@@ -6229,3 +6229,43 @@ select c.source_provider, count(*) sessions, count(distinct d.symbol) symbols
    where m.venue = 'stocks' and m.symbol = d.symbol and m.interval = '1d' and m.time = d.t) c
  group by 1;
 ```
+
+# The SIP re-verify wrote rows on a newer price basis (2026-10-19)
+
+The first lake consistency pass after #647 (claimed 2026-10-18 20:43Z) repaired ATMP 2022-07-14
+but moved 9 sessions 2x to 1600x off both neighbours: AGRZ 2026-09-02, BGM 2026-09-17, BSFC
+2025-12-01, BTLN 2026-09-16, CM 2022-03-22, CMND 2026-09-18, CTNT 2026-09-16, DHY 2026-04-30 and
+2026-09-16 (production check in PR rabinovich101/ProCharting#648).
+
+- [x] Read the check's evidence: each series holds dailies from before a split the lake never
+  rebased. The provider serves the session on today's basis, and the one-session audit wrote it.
+- [x] `candle-audit.ts`: `storedBasisOnly` writes nothing when a provider close is more than 1%
+  off the stored close (`unresolved`, `off-stored-basis`, `offBasisTimes`).
+  `stockDailySessionAudit` sets it for every re-verify.
+- [x] `sip_daily_reverify` logs the session as `sessionTime`. As `time` it overwrote the line's
+  ISO timestamp.
+- [x] Unit, worker and Postgres tests; docs
+
+## Review
+
+- **Cause.** One session cannot rebase a series. After a split, Alpaca serves the session
+  split-adjusted while its stored neighbours keep the old basis. The period bar is on the new
+  basis, so the old-basis daily sticks out and gets blamed. #647's one-session audit then wrote
+  the provider's bar as a "revision". It recurs: each pass blames the next old-basis daily.
+- **Fix.** The re-verify keeps the stored basis. A clamp leaves open and close alone; a split
+  moves the close by at least 1.5x, so 1% separates them. `unclampedSipDaily` and the regular
+  audit windows are unchanged.
+- **Tests.** `services/data-quality` `npm test` against a disposable `postgres:17-alpine` with all
+  four database URLs: 118 tests, 111 pass, 7 skipped (session census), 0 fail; `tsc` clean.
+  - New Postgres case `SPLIT`: dailies and week on a tenth of the provider's basis. The re-verify
+    returns `off-stored-basis`, the row keeps low 6.9005, and the issue stays open. SPY and MIXED
+    are still repaired.
+  - A unit case with DHY's values.
+  - The worker test asserts `storedBasisOnly: true`.
+  - Each of these fails a test: the helper not setting the option, no check, and a 20x tolerance.
+- **Not done here (production writes, need approval).**
+  - The 9 rows above, plus any the running pass writes before this deploys (it was at `DOCU` at
+    00:42Z), need their series rebased: `repair-candle-adjustments --symbols=AGRZ,BGM,BSFC,BTLN,CM,CMND,CTNT,DHY --intervals=1d`,
+    dry run first.
+  - The open items #648 adds for this defect and for the `time` field are closed by this change
+    once both are merged.

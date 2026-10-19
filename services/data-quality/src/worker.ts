@@ -329,13 +329,13 @@ export class QualityWorker {
   private async reverifySipDaily({ symbol, time }: SipDailySession): Promise<void> {
     const series = `stocks:${symbol}:1d`;
     const started = Date.now();
-    const { job, window } = stockDailySessionAudit(symbol, time);
+    const { job, options } = stockDailySessionAudit(symbol, time);
     try {
       const outcome = await this.audits.candles(this.db, job, {
         now: started,
         timeoutMs: this.config.fetchTimeoutMs,
         signal: this.controller.signal,
-        window,
+        ...options,
       });
       // A healthy answer is the stored row confirmed (SIP's intraday bars carry the print, or no
       // reference disputes it); the open issue and the pass summary already say so.
@@ -345,7 +345,7 @@ export class QualityWorker {
         | undefined;
       logQualityEvent(outcome.status === 'repaired' ? 'info' : 'warn', 'sip_daily_reverify', {
         series,
-        time,
+        sessionTime: time,
         status: outcome.status,
         reason: outcome.details.reason ?? null,
         verdicts: disputes?.samples.map((dispute) => dispute.verdict) ?? [],
@@ -357,7 +357,7 @@ export class QualityWorker {
       // The next pass asks again; one session must not end the sweep.
       logQualityEvent('warn', 'sip_daily_reverify', {
         series,
-        time,
+        sessionTime: time,
         status: 'failed',
         errorCategory: errorCategory(error),
         errorCode: errorCode(error),

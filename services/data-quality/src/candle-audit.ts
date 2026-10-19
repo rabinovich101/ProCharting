@@ -35,6 +35,12 @@ const AUDIT_HISTORY_BARS = 512;
 const AUDIT_FETCH_LIMIT = 10_000;
 const AUDIT_SAMPLE_LIMIT = 20;
 
+/**
+ * How far a provider close may sit from the stored close and still be the same price basis. A
+ * split moves it by at least 1.5x; a bad print the SIP check clamps leaves open and close alone.
+ */
+const STORED_BASIS_TOLERANCE = 0.01;
+
 export interface CandleAuditJob {
   venue: Venue;
   symbol: string;
@@ -52,6 +58,11 @@ export interface CandleAuditOptions {
    * sessions (the lake consistency sweep's SIP daily outliers). Inclusive, epoch ms.
    */
   window?: { start: number; end: number };
+  /**
+   * Writes nothing when a provider close is off the stored close by more than 1%: a window this
+   * small cannot rebase a series stored on an older price basis.
+   */
+  storedBasisOnly?: boolean;
 }
 
 export interface CandleAuditWindow {
@@ -179,15 +190,17 @@ export const persistAuditedCandles = async (
 };
 
 /**
- * The job and window that audit exactly one settled stock daily session, keyed at its open. A tail
- * job, because the result advances no history cursor.
+ * The job and options that audit exactly one settled stock daily session, keyed at its open. A tail
+ * job, because the result advances no history cursor. Stored basis only: after a split the
+ * provider serves the session on today's basis while its stored neighbours keep the old one, and
+ * writing it put DHY 2026-04-30 at 17.6 between sessions of 1.76 (2026-10-19).
  */
 export const stockDailySessionAudit = (
   symbol: string,
   time: number,
-): { job: CandleAuditJob; window: { start: number; end: number } } => ({
+): { job: CandleAuditJob; options: Pick<CandleAuditOptions, 'window' | 'storedBasisOnly'> } => ({
   job: { venue: 'stocks', symbol, interval: '1d', mode: 'tail', cursor: null },
-  window: { start: time, end: time },
+  options: { window: { start: time, end: time }, storedBasisOnly: true },
 });
 
 /** Window sizes limit both provider work and memory, including 24-hour FX sessions. */
@@ -471,6 +484,32 @@ export const auditCandleSeries = async (
     batch.coverageStart > window.start ||
     batch.coverageEnd < window.end;
   details.incompleteCoverage = incompleteCoverage;
+  if (options.storedBasisOnly && candles.length > 0) {
+    const stored = new Map(
+      (await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end)).map(
+        (candle) => [candle.time, candle],
+      ),
+    );
+    const offBasisTimes = candles
+      .filter((candle) => {
+        const row = stored.get(candle.time);
+        return row !== undefined && Math.abs(candle.close / row.close - 1) > STORED_BASIS_TOLERANCE;
+      })
+      .map((candle) => candle.time);
+    if (offBasisTimes.length > 0) {
+      return {
+        ...base,
+        status: 'unresolved',
+        nextCursor: job.cursor,
+        details: {
+          ...details,
+          historyCycleCompleted: false,
+          reason: 'off-stored-basis',
+          offBasisTimes: offBasisTimes.slice(0, AUDIT_SAMPLE_LIMIT),
+        },
+      };
+    }
+  }
   if (candles.length === 0) {
     if (
       job.mode === 'history' &&

@@ -163,7 +163,10 @@ audited again on its own (`stockDailySessionAudit`), so the extreme check above 
 the history walk would reach only months later. SPY's 2026-02-02 row, stored on 2026-08-07 before
 that check existed, sat in this report from 2026-10-04 until a chart page happened to refetch it.
 Re-verifies run one at a time, 5 s apart (a session is up to three Alpaca requests on the key live
-charts share), and only an outcome other than `healthy` is logged (`sip_daily_reverify`).
+charts share), and only an outcome other than `healthy` is logged (`sip_daily_reverify`). A
+session whose provider close is more than 1% off the stored close is left alone
+(`off-stored-basis`): the series is stored on an older price basis, and writing that one session
+put it 2x to 1600x off its neighbours (9 sessions on 2026-10-18/19, DHY 2026-04-30 among them).
 
 | Kind | Means | Seen on 2026-09-28 |
 | --- | --- | --- |

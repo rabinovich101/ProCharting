@@ -374,6 +374,49 @@ test('history walks backward without gaps and resets only after reaching provide
   assert.equal(last.nextCursor, null);
 });
 
+test('a stored-basis-only audit leaves a row the provider serves on another price basis', async () => {
+  // DHY 2026-04-30: the lake holds the pre-split session; the provider now serves it after a 1:10
+  // reverse split. Written, it sat at 17.6 between neighbours of 1.76 (2026-10-19).
+  const stored: Candle = {
+    time: settledSession,
+    open: 1.76,
+    high: 1.77,
+    low: 0.0026,
+    close: 1.76,
+    volume: 620_236,
+  };
+  const split: SourcedCandle = {
+    time: settledSession,
+    open: 17.6,
+    high: 17.7,
+    low: 17.6,
+    close: 17.6,
+    volume: 62_023,
+    sourceProvider: 'alpaca_sip',
+  };
+  const options = {
+    now,
+    timeoutMs: 1000,
+    window: { start: settledSession, end: settledSession },
+    storedBasisOnly: true,
+  };
+  const off = harness([split], [stored]);
+  const refused = await auditCandleSeries(db, job, options, off.io);
+  assert.equal(refused.status, 'unresolved');
+  assert.equal(refused.details.reason, 'off-stored-basis');
+  assert.deepEqual(refused.details.offBasisTimes, [settledSession]);
+  assert.equal(off.state().writes, 0);
+  assert.deepEqual(off.state().stored, [stored]);
+
+  // On the stored basis, the clamped low is written like any revision.
+  const clamped: SourcedCandle = { ...split, open: 1.76, high: 1.77, low: 1.75, close: 1.76 };
+  const same = harness([clamped], [stored]);
+  const repaired = await auditCandleSeries(db, job, options, same.io);
+  assert.equal(repaired.status, 'repaired');
+  assert.equal(same.state().writes, 1);
+  assert.equal(same.state().stored[0]!.low, 1.75);
+});
+
 test('cancellation propagates and prevents persistence', async () => {
   const controller = new AbortController();
   const { io, state } = harness([candle(now - day)]);
