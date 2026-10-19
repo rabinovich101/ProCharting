@@ -188,18 +188,32 @@ Optional HTTPS webhook delivery requires `OBSERVABILITY_ALERT_WEBHOOK_URL` and a
 `OBSERVABILITY_ALERT_WEBHOOK_TOKEN` of at least 32 characters. Without a destination, the page
 explicitly reports notification delivery unconfigured; incidents still persist.
 
-Deployments start a passive candidate, verify it, stop the prior archive writer, then authenticate
-`POST /activate`. The candidate reloads durable state before writing. Persisted instance identity
-allows the active collector to resume after a restart. Archive and host metric mounts are narrow;
-the app retains no Docker or host filesystem access. No environment file is rewritten.
+A deployment that swaps the collector starts a passive candidate, verifies it, stops the prior
+archive writer, then authenticates `POST /activate`. The candidate reloads durable state before
+writing. Persisted instance identity allows the active collector to resume after a restart.
+Archive and host metric mounts are narrow; the app retains no Docker or host filesystem access. No
+environment file is rewritten.
 
-Every Deploy VM run swaps the collector, even when its image is unchanged, and the swap leaves a
-gap in event ingestion. The candidate joins the `observability` network alias before the prior
-writer stops. From then until activation, `/events` is either refused or answers 503
-"Collector not active", so `/api/telemetry` answers 503. Measured from code, the gap is about 1.5 s
-when the old collector is idle and up to about 16 s when it is mid-collection. On 2026-10-19 it
-included 10:02:05Z. Browser, mobile and MCP events sent during the gap are dropped; the CI
-reporter retries.
+A Deploy VM run keeps the running collector when nothing it runs has changed.
+`deploy-observability.sh` reuses `procharts-observability` when all of these hold:
+
+- Its image has the release image's layers and config. This is deploy-vm.sh's release signature;
+  every commit's image has a new ID, so the ID itself is not compared.
+- Its `procharts.observability.config` label equals the SHA-256 of the network name, the
+  `docker run` options and mounts, and the rendered env file's content. The label is a digest of
+  values `docker inspect` already shows in the container's env.
+- It is running, healthy and attached to that network, and `/health` reports `active: true`.
+
+The deploy log then prints "Observability image and runtime configuration unchanged; reusing
+healthy collector." `PROCHARTS_FORCE_DEPLOY=1` always swaps. A collector started before this check
+existed has no label, so the first deploy with it swaps once.
+
+Any other run swaps the collector, and the swap leaves a gap in event ingestion. The candidate
+joins the `observability` network alias before the prior writer stops. From then until
+activation, `/events` is either refused or answers 503 "Collector not active", so `/api/telemetry`
+answers 503. Measured from code, the gap is about 1.5 s when the old collector is idle and up to
+about 16 s when it is mid-collection. On 2026-10-19 it included 10:02:05Z. Browser, mobile and MCP
+events sent during the gap are dropped; the CI reporter retries.
 
 ## Application and client instrumentation
 

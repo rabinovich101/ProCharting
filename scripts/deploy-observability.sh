@@ -74,11 +74,77 @@ if [[ -d /var/log/caddy ]]; then
 fi
 if [[ -d /var/log/journal ]]; then mounts+=(--mount type=bind,src=/var/log/journal,dst=/host-journal/persistent,readonly); fi
 if [[ -d /run/log/journal ]]; then mounts+=(--mount type=bind,src=/run/log/journal,dst=/host-journal/runtime,readonly); fi
-docker run --detach --name "$candidate" --restart unless-stopped --network none \
-  --add-host host.docker.internal:host-gateway \
-  --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 64 \
-  --memory 512m --cpus 0.5 --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
-  --env-file "$runtime_env" "${mounts[@]}" "${groups[@]}" "$image" >/dev/null
+options=(--restart unless-stopped --add-host host.docker.internal:host-gateway
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 64
+  --memory 512m --cpus 0.5 --log-driver json-file --log-opt max-size=10m --log-opt max-file=3
+  "${mounts[@]}" "${groups[@]}")
+# The rendered env's content, not its temporary path, so an unchanged configuration hashes the same.
+config_hash="$({ printf '%s\n' "$network" "${options[@]}"; cat "$runtime_env"; } | node -e '
+  const hash = require("node:crypto").createHash("sha256");
+  process.stdin.on("data", (chunk) => hash.update(chunk));
+  process.stdin.on("end", () => process.stdout.write(hash.digest("hex")));
+')"
+
+# deploy-vm.sh's image_release_signature: each commit's image has a new ID, but an unchanged
+# service keeps its layers and config.
+image_release_signature() {
+  docker image inspect "$1" 2>/dev/null | node -e '
+    const { createHash } = require("node:crypto");
+    let input = "";
+    process.stdin.on("data", (chunk) => { input += chunk; });
+    process.stdin.on("end", () => {
+      const image = JSON.parse(input)[0];
+      const config = image.Config ?? {};
+      const labels = { ...(config.Labels ?? {}) };
+      delete labels["org.opencontainers.image.revision"];
+      const signature = {
+        architecture: image.Architecture,
+        os: image.Os,
+        rootfs: image.RootFS?.Layers ?? [],
+        config: {
+          env: config.Env ?? [],
+          entrypoint: config.Entrypoint ?? [],
+          cmd: config.Cmd ?? [],
+          user: config.User ?? "",
+          workingDir: config.WorkingDir ?? "",
+          exposedPorts: config.ExposedPorts ?? {},
+          healthcheck: config.Healthcheck ?? null,
+          volumes: config.Volumes ?? {},
+          stopSignal: config.StopSignal ?? "",
+          shell: config.Shell ?? [],
+          labels,
+        },
+      };
+      process.stdout.write(createHash("sha256").update(JSON.stringify(signature)).digest("hex"));
+    });
+  '
+}
+
+# Every swap leaves /events answering 503 until activation, so a collector that already runs this
+# image and configuration, is attached and accepts events stays in place.
+collector_unchanged() {
+  local state running_image running_signature target_signature
+  case "${PROCHARTS_FORCE_DEPLOY:-0}" in 1|true|yes|on) return 1 ;; esac
+  state="$(docker inspect --format "{{.State.Running}} {{.State.Health.Status}} {{index .Config.Labels \"procharts.observability.config\"}} {{if index .NetworkSettings.Networks \"$network\"}}attached{{end}}" "$current" 2>/dev/null)" || return 1
+  [[ "$state" == "true healthy $config_hash attached" ]] || return 1
+  running_image="$(docker inspect --format '{{.Image}}' "$current" 2>/dev/null)" || return 1
+  running_signature="$(image_release_signature "$running_image")" || return 1
+  target_signature="$(image_release_signature "$image")" || return 1
+  [[ -n "$running_signature" && "$running_signature" == "$target_signature" ]] || return 1
+  docker exec "$current" node --input-type=module -e '
+    const response = await fetch("http://127.0.0.1:8096/health", { signal: AbortSignal.timeout(5000) });
+    if (!response.ok || (await response.json()).active !== true) process.exit(1);
+  ' >/dev/null 2>&1
+}
+
+if collector_unchanged; then
+  echo 'Observability image and runtime configuration unchanged; reusing healthy collector.'
+  exit 0
+fi
+
+docker run --detach --name "$candidate" --network none \
+  --label "procharts.observability.config=$config_hash" \
+  --env-file "$runtime_env" "${options[@]}" "$image" >/dev/null
 candidate_started=1
 
 ready=0

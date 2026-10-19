@@ -349,8 +349,10 @@ test('background collection persists without dashboard requests and passive cand
   await withServer({ archive: passiveArchive, passive: true, background: true }, async (origin) => {
     assert.equal((await fetch(`${origin}/snapshot`, { headers })).status, 200);
     assert.equal(passiveArchive.getState().lastCollectedAt, undefined);
+    assert.equal((await (await fetch(`${origin}/health`)).json()).active, false);
     assert.equal((await fetch(`${origin}/activate`, { method: 'POST', headers })).status, 200);
     assert.ok(passiveArchive.getState().lastCollectedAt);
+    assert.equal((await (await fetch(`${origin}/health`)).json()).active, true);
   });
 });
 

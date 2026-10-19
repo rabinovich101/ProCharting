@@ -697,11 +697,12 @@ needs production access or a live session to confirm.
 - [ ] `scanner-availability.yml` (`3-58/5`) got 3 scheduled runs in 12 h (2026-10-05 19:00Z to
   2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. Move the probe to a timer GitHub does not
   drop, for example a systemd timer on VM 104, or document it as best-effort only. Source: Finish Codex's health-watch investigation (2026-10-06).
-- [ ] Reuse the running observability collector when its image and rendered runtime env are
+- [x] Reuse the running observability collector when its image and rendered runtime env are
   unchanged, as deploy-vm.sh already does for scanner, data-quality and market-data.
   deploy-observability.sh swaps it on every Deploy VM run (63 runs from 10-06 to 10-19; about 6 in
   89 commits touch services/observability). Each swap drops browser, mobile and MCP events for
   about 1.5-16 s. Source: Report workflow health failed during a collector swap (2026-10-19).
+  Done 2026-10-19. Source: Reuse an unchanged observability collector on deploy (2026-10-19).
 - [ ] User decision: Redis's cache and its admission/lockout keys share one `noeviction` ceiling
   (512 MB on the VM, 192 MB in Kubernetes). Nothing bounds the 7-day stock candle snapshots (up to
   about 260-330 KB each; `/api/stocks` has no admission), so about 1,600-2,000 distinct series
@@ -6985,3 +6986,76 @@ means and fix the root cause.
     `Observability: reported`, and the health API `service=ci` entry must carry its `runId`.
   - Re-running failed run 39234471863 would deliver the lost event for run 39234179071. Left to
     the user.
+
+# Reuse an unchanged observability collector on deploy (2026-10-19)
+
+`scripts/deploy-observability.sh` swapped the collector on every Deploy VM run. Each swap leaves
+`/events` answering 503 "Collector not active" for about 1.5-16 s, so browser, mobile and MCP
+telemetry is dropped. Keep the running collector when its image and rendered runtime env are
+unchanged, as deploy-vm.sh does for scanner, data-quality and market-data. Requested by the
+session behind PR #659.
+
+- [x] Read the deploy script, its tests, and deploy-vm.sh's reuse helpers
+- [x] Check on VM 102 (read-only) how observability images differ between commits
+- [x] Reuse check in `deploy-observability.sh`; `active` in the collector's `/health`
+- [x] Tests: reuse, six swap causes, missing container; mutation checks
+- [x] End-to-end run against a real Docker daemon with an event prober
+- [x] `observability.md`, `deploy-and-infra.md`, the collector README, the health feature map,
+  the `ARCHITECTURE.md` row, the `ci.yml` app-area pattern
+
+## Review
+
+- **Image identity.** On VM 102 every `procharting-observability:sha-*` tag has its own image ID,
+  but the layers, config and `Created` time are identical (all built 2026-10-06 13:21:46Z from
+  cache). Comparing the image ID would never reuse. The script copies deploy-vm.sh's
+  `image_release_signature` (layers plus config, without the revision label), so a commit that
+  does not touch the collector matches.
+- **Change.** `deploy-observability.sh`, after the pull and the stale-candidate removal:
+  - builds the `docker run` options once and hashes the network name, those options with the
+    mounts and groups, and the rendered env content (not its `mktemp` path) with SHA-256 in node;
+  - stores the hash on the candidate as `procharts.observability.config`;
+  - reuses `procharts-observability` and exits 0 when it is running, healthy, attached to the
+    network, carries the same hash, matches the target image signature and `/health` reports
+    `active: true`. It prints "Observability image and runtime configuration unchanged; reusing
+    healthy collector." and never prints the hash;
+  - otherwise swaps exactly as before, so a failed candidate still keeps the old collector;
+  - `PROCHARTS_FORCE_DEPLOY` (exported by deploy-vm.sh from `app.env` and on recovery) always
+    swaps.
+- **`/health` reports `active`.** No other endpoint reports the passive state without a side
+  effect. A collector left passive by an interrupted deploy answers `/events` with 503 forever, so
+  the check must not reuse it. The Dockerfile healthcheck reads only the status code.
+- **Tests.** `node --test services/observability/tests/*.test.mjs`: 72/72 pass. `deploy.test.mjs`
+  runs the real script against a fake `docker`. The reuse test feeds the first run's label back
+  as the running collector's label, which also proves the hash is stable across runs. Swap cases:
+  changed `REDIS_URL`, changed image layers, unhealthy, off the network, passive, forced. Missing
+  container: no stop, no rename to `-previous`, candidate promoted. `reliability.test.mjs` checks
+  `active` before and after `POST /activate`.
+  - Mutation checks: hashing the env path instead of its content, dropping the network check, the
+    signature compare, the force switch, the whole active probe, or the reuse branch each fails at
+    least one test. The fake cannot run the probe's JavaScript, so that part was checked
+    end-to-end.
+- **End-to-end (local Docker Desktop, real daemon, not committed).** Two tags of a locally built
+  collector image with different IDs and the same layers; a `docker` shim that only skips `pull`;
+  a prober container posting one event every 350 ms to `observability:8096/events`.
+  - First run (no collector): swap, ready.
+  - Same tag: reused. New tag, same layers: reused. Changed `REDIS_URL`: swapped. Same again:
+    reused. `PROCHARTS_FORCE_DEPLOY=1`: swapped. Then reused.
+  - Prober: 110 × 202 and 2 × 503, one at each swap, none during the four reuses.
+  - The probe's JavaScript exits 1 in a real passive collector (`{"status":"ok","active":false}`)
+    and 0 in the active one.
+  - Containers, network, volume and images removed afterwards.
+- **CI.** `ci.yml`'s app area now also matches `scripts/deploy-observability.sh`, so a change to
+  the script alone runs these tests in the `admin-security` job.
+- **Browser suites.** Not run. No app route or UI changed; the collector's deploy behaviour is
+  proven by the deploy log and `docker inspect`, per the health feature map.
+- **Branch.** Built on PR #659's head, because its `observability.md` paragraph and the Open item
+  this closes exist only there. The PR targets `main` and carries #659's commits until #659
+  merges.
+- **Not done here.**
+  - Production check after merge: the first Deploy VM run swaps once, since the running collector
+    has no label and its image lacks `active`. From the second run on, a release that leaves
+    `services/observability` and the rendered env unchanged must print the reuse line, and
+    `docker inspect --format '{{index .Config.Labels "procharts.observability.config"}}'
+    procharts-observability` must show a 64-character hash.
+  - The `deploy-observability.sh` comment calling the overlap "two compatible read-only
+    collectors" is still inaccurate (#659's note). Unrelated, left as is.

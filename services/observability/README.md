@@ -55,9 +55,11 @@ well as the returned rows. A successful request does not prove that every source
 
 `deploy-vm.yml` builds `procharting-observability:sha-<commit>`. `deploy-vm.sh` invokes
 `scripts/deploy-observability.sh`, health-gates a candidate, attaches its `observability` alias to
-the Supabase network, and retires the previous collector. An unsuccessful update keeps the old
-collector and does not interrupt product recovery. `PROCHARTS_OBSERVABILITY_DEPLOY=off` disables
-collector updates.
+the Supabase network, and retires the previous collector. A running collector with the release's
+image signature and the same rendered env, run options and network is kept when it is healthy and
+active, because a swap drops telemetry events for a few seconds. An unsuccessful update keeps the
+old collector and does not interrupt product recovery. `PROCHARTS_OBSERVABILITY_DEPLOY=off`
+disables collector updates.
 
 The app uses `OBSERVABILITY_URL=http://observability:8096`. Both sides accept a server-only
 `OBSERVABILITY_TOKEN` override of at least 32 characters. Without it, the deployment derives
@@ -65,7 +67,8 @@ SHA-256 of `procharts-observability:` followed by the trimmed existing `PROCHART
 Only the derived token is passed to the collector. No `.env` file is modified. Restart/deploy both
 sides after rotating that source credential. The token is sent in
 `x-procharts-observability-token`; every snapshot requires it. `/health` exposes process status
-only. The collector has no publicly published port.
+and whether the collector is the active writer, nothing else. The collector has no publicly
+published port.
 
 The container is read-only, capability-free, resource-limited, and has no application database
 credentials. It receives the existing Redis URL for PING, the deployment's public origin, and

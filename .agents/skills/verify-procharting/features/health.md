@@ -52,6 +52,11 @@ traces, downloads, and task-created Next output after inspection per the parent 
 
 - `node --experimental-strip-types --test app/procharts/tests/health-snapshot.test.mts`
 - `node --test services/observability/tests/*.test.mjs`
+- Collector deploys: `tests/deploy.test.mjs` runs `scripts/deploy-observability.sh` against a fake
+  `docker`. An unchanged, healthy, active collector is reused; a changed env value, image, health,
+  network attachment, passive state or `PROCHARTS_FORCE_DEPLOY=1` swaps it. In production, a Deploy
+  VM run that changes nothing in the collector prints "Observability image and runtime
+  configuration unchanged; reusing healthy collector."
 - Logger coverage regressions must preserve safe nested diagnostic causes through normalization,
   archive append/replay/reload, collector HTTP reads, and app snapshot redaction. Exercise the
   current application and data-quality JSON envelopes and confirm private fields remain redacted.
