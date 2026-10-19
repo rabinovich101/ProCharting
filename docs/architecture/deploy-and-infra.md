@@ -103,6 +103,14 @@ concurrency group `procharts-vm-deploy` (shared with `market-data-daily-tail.yml
 cancelling). Dispatch with `image_tag` (`sha-` + 40 hex) skips the build and re-runs the cutover
 with migrations in `auto`, because it also retries a release that stopped before migrations.
 
+Both jobs start with `Require main`, which fails the job when `github.ref` is not `refs/heads/main`,
+before Checkout. A dispatch from another branch or a tag therefore neither builds nor deploys, and
+a rollback must be dispatched from `main`; from there it still takes any existing `sha-` tag. A
+dispatch runs the dispatched ref's copy of the workflow, so the guard holds only on refs that carry
+it. A branch cut before the guard still builds and deploys when dispatched until it is deleted or
+updated from `main`, and merged branches are not deleted automatically here. The other
+dispatchable workflow on `procharts-vm`, `market-data-daily-tail.yml`, has no ref guard.
+
 ### Release sequence
 
 `scripts/deploy-vm.sh` `main()`:
