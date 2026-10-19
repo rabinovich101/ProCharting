@@ -6944,8 +6944,11 @@ dispatcher on VM 104) could run unmerged code on production. #662 closed the sam
   started run 39270002813 at `fd9d433c` on runner `procharts-vm`. `Refresh 1D candles` failed at
   `Require main` in 10 s with `Maintain Daily Market Data must be dispatched from main, not
   refs/heads/claude/determined-rubin-d45dff.`; Checkout, `Refresh completed daily candles` and
-  `Audit bellwether freshness` were `skipped`. The group was idle again afterwards. The guard's
-  pass on main is unproven until the first scheduled run after the merge.
+  `Audit bellwether freshness` were `skipped`. The group was idle again afterwards.
+- Open after the merge: the first scheduled run must show `Require main` `success` and `Audit
+  bellwether freshness` run (`success` or `failure`, not `skipped`). The refused run proves only
+  that the audit's new `if:` can be false; a skipped audit on main would mean it never passes and
+  the freshness audit is silently off.
 - `deploy-vm.yml` has no step-level `always()` or `failure()`, so #662's guard has no such gap; run
   39265517616 shows every step after `Require main` skipped.
 - Not done here:

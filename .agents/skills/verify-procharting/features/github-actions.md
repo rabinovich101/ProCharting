@@ -138,13 +138,15 @@ Entry point: **Actions -> Maintain Daily Market Data -> Run workflow** (branch p
    steps must be unchanged. Run the extracted `run:` with `bash --noprofile --norc -eo pipefail`:
    `refs/heads/main` exits 0; another branch, `refs/heads/main-x`, a tag and an empty ref exit 1.
 2. Live, only from a branch that carries the guard, and only while the `procharts-vm-deploy`
-   group is idle (the same `gh run list` checks as Deploy VM step 2). Scheduled runs start at
-   21:30 UTC or later on weekdays, so dispatch earlier in the day.
+   group is idle (the same `gh run list` checks as Deploy VM step 2). A scheduled run can start
+   hours after its 21:30 UTC cron and runs for hours, so the idle check decides, not the clock.
 3. `gh workflow run market-data-daily-tail.yml --ref <branch>`. `daily-tail` must fail at
    `Require main`, with Checkout, `Refresh completed daily candles` and `Audit bellwether
    freshness` all `skipped`. Read conclusions with the `gh run view` command in Deploy VM step 5.
 4. Never dispatch from `main` to test: that runs the real 1D refresh, which takes hours and holds
-   the deploy group. The next scheduled run must show `Require main` succeeding.
+   the deploy group. The first scheduled run after a change to the guard must show `Require main`
+   `success` and `Audit bellwether freshness` run: `success` or `failure`, never `skipped`. A
+   skipped audit on main means its `if:` never passes, and the audit is silently off.
 
 ## Workflow health reporter action policy
 
