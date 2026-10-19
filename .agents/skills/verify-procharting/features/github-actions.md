@@ -1,4 +1,4 @@
-# GitHub Actions runner cleanup, restart policy and placement
+# GitHub Actions runner cleanup, restart policy, placement and scanner dispatch
 
 ## Entry points
 
@@ -126,18 +126,100 @@ Entry point: **Actions -> Deploy VM -> Run workflow** (branch picker and `image_
    (.steps[] | "\(.name)=\(.conclusion)")] | @tsv'`. Never dispatch from `main` to test: that is
    a production release. The next push to main must show `Require main` succeeding in both jobs.
 
-## Workflow health reporter action policy
+## Daily tail main-only dispatch
+
+Entry point: **Actions -> Maintain Daily Market Data -> Run workflow** (branch picker, no inputs).
+
+1. Parse `.github/workflows/market-data-daily-tail.yml` (`ruby -ryaml`; Psych reads `on:` as
+   `true`) and compare it with main's copy. Step 0 of `daily-tail` must be `Require main` with
+   `id: require-main`, before Checkout, with `WORKFLOW_REF: ${{ github.ref }}` in `env:` and no
+   `${{` in its `run:`. `Audit bellwether freshness` must have
+   `if: always() && steps.require-main.outcome == 'success'`. Triggers, concurrency and the other
+   steps must be unchanged. Run the extracted `run:` with `bash --noprofile --norc -eo pipefail`:
+   `refs/heads/main` exits 0; another branch, `refs/heads/main-x`, a tag and an empty ref exit 1.
+2. Live, only from a branch that carries the guard, and only while the `procharts-vm-deploy`
+   group is idle (the same `gh run list` checks as Deploy VM step 2). A scheduled run can start
+   hours after its 21:30 UTC cron and runs for hours, so the idle check decides, not the clock.
+3. `gh workflow run market-data-daily-tail.yml --ref <branch>`. `daily-tail` must fail at
+   `Require main`, with Checkout, `Refresh completed daily candles` and `Audit bellwether
+   freshness` all `skipped`. Read conclusions with the `gh run view` command in Deploy VM step 5.
+4. Never dispatch from `main` to test: that runs the real 1D refresh, which takes hours and holds
+   the deploy group. The first scheduled run after a change to the guard must show `Require main`
+   `success` and `Audit bellwether freshness` run: `success` or `failure`, never `skipped`. A
+   skipped audit on main means its `if:` never passes, and the audit is silently off.
+
+## Workflow health reporter: action policy and delivery retries
 
 Entry point: **Actions → Report workflow health** (`.github/workflows/report-observability.yml`).
 The organization requires every external action reference to use a complete 40-character commit
 SHA. Match the checkout and setup-node pins in `ci.yml`; tags such as `@v4` fail before a job
 starts, as seen in [run 37353214013](https://github.com/rabinovich101/ProCharting/actions/runs/37353214013).
 
-Before release, parse the workflow YAML and verify every `uses` reference is fully pinned,
-checkout still selects the repository default branch with persisted credentials disabled,
-Node remains 22, permissions remain `contents: read`, and the completion trigger invokes
-`scripts/report-observability.mjs`. After merge, inspect a new authenticated Actions run:
-setup must proceed past action-policy validation and the reporter must confirm bounded event
-delivery. Static validation does not prove the configured ingestion endpoint accepted an event.
+Before release, parse the workflow YAML and check these hold:
+
+- every `uses` reference is fully pinned;
+- checkout still selects the repository default branch, with persisted credentials disabled;
+- Node remains 22, and permissions remain `contents: read`;
+- `timeout-minutes` stays at 2 or more, because the reporter's retry schedule is sized to it
+  (worst case about 75 s plus about 10 s of setup);
+- the completion trigger invokes `scripts/report-observability.mjs`.
+
+`npm run test:health` in `app/procharts` covers the reporter's retry rules in
+`tests/telemetry.test.mts`. CI runs it in the app job, which `ci.yml` also selects when
+`scripts/report-observability.mjs` changes:
+
+- 5xx and network failures are retried after 5, 10 and 20 s;
+- 3xx, 4xx and 429 fail on their first attempt;
+- a malformed-token error prints fixed text, and an errored body is still retried.
+
+To reproduce the collector gap locally, run the real `node scripts/report-observability.mjs`
+against an HTTPS stand-in for `/api/telemetry`. The stand-in uses `parseTelemetryEvent` and
+`forwardTelemetryEvent`, in front of a `createObservabilityServer` started with `passive: true`
+and sent `POST /activate` a few seconds later. Set `NODE_EXTRA_CA_CERTS` to the stand-in's
+self-signed certificate. Expect one "HTTP 503. Retrying in 5 s." line, then
+`Observability: reported`, and the event in the archive. The pre-fix script exits 1 at once.
+
+After merge, inspect a new authenticated Actions run. Setup must proceed past action-policy
+validation, and the reporter must confirm bounded event delivery. Retry warnings followed by
+`Observability: reported` count as delivery. A failed run names the HTTP status or network
+error code. Only a 3xx or a 4xx other than 429 points at endpoint or token configuration. Static
+validation does not prove the configured ingestion endpoint accepted an event.
 No application UI behavior changes for action-pin-only fixes, so use Actions job/annotation
 and authenticated delivery evidence rather than rerunning chart or admin browser suites.
+
+## Scanner monitor dispatch timer
+
+Entry points: `infra/github-runner/` (`procharts-ci-scanner-dispatch.timer`, `.service`,
+`scanner-dispatch.sh`, `install-scanner-dispatch.sh`), **Actions -> Scanner availability**
+runs with event `workflow_dispatch`, and VM 104 administration.
+
+1. Run `rtk proxy bash scripts/tests/github-runner-scanner-dispatch.test.sh`. With a fake
+   `curl` it covers the refusals (no credential directory, missing, empty, two-line or spaced
+   token), the exact dispatch request (`{"ref":"main"}` to the workflow's `dispatches`
+   endpoint, `--fail-with-body`, `--proto =https`), the token arriving on stdin and never in
+   curl's arguments, and a failed request failing the script. It also checks that the timer's
+   `OnCalendar=*:03/5` matches the workflow's `3-58/5` cron, that the service gets the token
+   through `LoadCredential=` as a `DynamicUser` with no `User=` or `Environment=`, that no
+   token literal is committed, and that the installer installs what the units run, keeps its
+   root/hostname guard and mode check, and leaves the runner service alone. Where
+   `systemd-analyze` exists it parses both units and fails on any warning; on macOS that part
+   prints `SKIP`. On 2026-10-19 it passed under Ubuntu 24.04's systemd 255.4 in Docker, and
+   each of 11 mutations (unknown key, bad value, token in argv, no token check, `User=gha`,
+   cadence drift, wrong ref, no fail flag, failure logged as success, installer dropping the
+   timer or the mode check) failed it.
+2. After the user installs it on VM 104: `systemctl list-timers
+   procharts-ci-scanner-dispatch.timer` shows the next tick at a minute ending in 3 or 8, and
+   `journalctl -u procharts-ci-scanner-dispatch.service` logs `Dispatched
+   scanner-availability.yml on main.` per tick.
+3. From a workstation, `gh run list --repo rabinovich101/ProCharting --workflow
+   scanner-availability.yml --event workflow_dispatch --limit 12 --json createdAt,conclusion`
+   must show runs about five minutes apart while the runner is idle, each with a `monitor` job
+   on `procharts-ci`. Issue writes still come from `github-actions[bot]`, so the issue
+   timeline does not change actor.
+4. Do not manufacture a scanner outage. The live test is the next VM 102 reboot at 08:00
+   Asia/Jerusalem (05:00Z, 06:00Z from 2026-10-25): the incident issue should reopen within
+   about ten minutes of the first failing scan and close within about ten minutes of
+   recovery. Record both times against the issue timeline
+   (`gh api repos/rabinovich101/ProCharting/issues/636/timeline`) in `todo.md`.
+5. A rejected token shows as a failed `procharts-ci-scanner-dispatch.service` with GitHub's
+   message in its journal. Never paste the token into a browser, URL or log to test this.

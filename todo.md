@@ -708,16 +708,29 @@ needs production access or a live session to confirm.
   Source: PostgreSQL WAL storage runbook (2026-09-28), old log L14515. (unconfirmed: needs VM
   access)
 
-- [ ] User decision: keep, move or remove root's daily `/usr/sbin/reboot` cron on VM 102 (08:00
+- [x] User decision: keep, move or remove root's daily `/usr/sbin/reboot` cron on VM 102 (08:00
   Asia/Jerusalem). Each reboot takes the site down for about 1.5 min and the scanner for about
   40 min. Read the entry with `sudo crontab -l -u root`. See docs/architecture/deploy-and-infra.md
   ("VM 102 daily reboot"). Source: Finish Codex's health-watch investigation (2026-10-06).
+  Decided 2026-10-19: keep it as it is. Source: Report workflow health failed during a collector
+  swap (2026-10-19).
 - [ ] Give `supabase-db` a stop grace period of about 120 s, or stop the stack cleanly before any
   scheduled reboot. Docker SIGKILLed Postgres after 10 s on the 2026-10-03 and 2026-10-06 reboots,
   and on 2026-10-01 crash recovery took about 8 min. Source: Finish Codex's health-watch investigation (2026-10-06).
 - [ ] `scanner-availability.yml` (`3-58/5`) got 3 scheduled runs in 12 h (2026-10-05 19:00Z to
-  2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. Move the probe to a timer GitHub does not
-  drop, for example a systemd timer on VM 104, or document it as best-effort only. Source: Finish Codex's health-watch investigation (2026-10-06).
+  2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. On 2026-10-19 its 05:12Z run reopened
+  #636, which stayed open until the 10:45Z run although scans recovered at about 05:28Z.
+  `procharts-ci-scanner-dispatch.timer` (infra/github-runner/, #660) dispatches the workflow every
+  5 min. User steps: once no branch predates #662's deploy guard, create the Actions-write
+  token, install it on VM 104 (infra/github-runner/README.md, "Scanner monitor dispatch"),
+  then confirm `workflow_dispatch` runs arrive about every 5 min and the next 08:00 reboot
+  reopens and closes #636 within about 10 min. Source: Finish Codex's health-watch investigation (2026-10-06); Scanner monitor
+  dispatch timer (2026-10-19).
+- [ ] Reuse the running observability collector when its image and rendered runtime env are
+  unchanged, as deploy-vm.sh already does for scanner, data-quality and market-data.
+  deploy-observability.sh swaps it on every Deploy VM run (63 runs from 10-06 to 10-19; about 6 in
+  89 commits touch services/observability). Each swap drops browser, mobile and MCP events for
+  about 1.5-16 s. Source: Report workflow health failed during a collector swap (2026-10-19).
 - [ ] User decision: Redis's cache and its admission/lockout keys share one `noeviction` ceiling
   (512 MB on the VM, 192 MB in Kubernetes). Nothing bounds the 7-day stock candle snapshots (up to
   about 260-330 KB each; `/api/stocks` has no admission), so about 1,600-2,000 distinct series
@@ -6923,6 +6936,658 @@ is `48a32bac`.
   VXX; Overview and Holdings). Then rerun the "SQL to run after deploy" block of "Financials Phase 6:
   build" (fund documents by status and size, fund sockets per hour, fund back-offs) and compare
   SPY's About with TradingView's in-chart About.
+
+# Financials Phase 7: mobile and MCP, research and plan (2026-10-19)
+
+The last phase in "Financials view: architecture and Phase 0 design (2026-10-09)": Financials and
+the fund Profile in the native app (`app/mobile`), and financials tools in the MCP server
+(`app/procharts/lib/mcp`, `packages/mcp`). It also covers the phone-width check that Phase 2 left
+open ("Not verified: phone width (390px), where the Metrics button lives in the widget drawer").
+Branch `claude/distracted-wozniak-70dac5` from `48a32bac`. This entry is the plan only. Nothing is
+built until the decisions below are answered.
+
+## Checklist — orchestrator
+
+- [x] Research (read-only): the native symbol page, its API clients and sign-in; the
+  `/api/financials` contract and `features/financials/lib`; `lib/mcp` and `packages/mcp`; the web
+  view at 390×844 (a throwaway Playwright spec, deleted); TradingView's phone web pages (iPhone
+  user agent, logged out); TradingView's iOS release notes.
+- [ ] Decisions from the user ("Decisions needed" below).
+- [ ] Wave 0: phone web fixes and a committed phone e2e (decision 7 says where).
+- [ ] Wave 1: MCP `get_financials`, SEC-sourced sections.
+- [ ] Wave 2: MCP, TradingView-relayed sections (if decision 3 allows).
+- [ ] Wave 3: native design: gallery, DESIGN.md (needs prerequisite 1 or decision 12).
+- [ ] Wave 4: native data layer.
+- [ ] Wave 5: native Overview, Statements and the fund Profile.
+- [ ] Wave 6: native Statistics, Earnings, Dividends, Segments and the charts.
+- [ ] Docs, the verify map, adversarial review, verify-procharting, the iOS Simulator.
+- [ ] PR for each wave group (the merge is the user's).
+
+## Findings
+
+### Web app at 390×844
+
+Mocked answers (`installFinancialsMocks`, the fixture clock), signed in with `signInAsTestUser`.
+
+- **Entry path works.** ☰ Menu → Watchlist opens the drawer ("Watchlist, details, and news"),
+  with the details panel under the watchlist at y 465. Metrics sits at 267,470 and is 38×38,
+  below the 44px target QA-03 sets for the drawer's close button. Its menu opens as a 135px-wide
+  dropdown at the top of the drawer (x 255, y 46), 424px above the button, with the disabled
+  rows (Documents, Technicals, Seasonals, News, Forecast and others) listed. Financials or
+  Profile closes the drawer, and the view fills 390×806 under the 56px `.fin-header`.
+- **QA-03 does not use this path.** It opens the drawer through "More chart actions", which is
+  present but hidden at 390px for a signed-in user. That test fails on main since 2026-09-16 (Open
+  items above); no committed test opens Metrics at phone width.
+- **Back** is icon-only, 36×34, with the gallery's `#i-back` glyph (TradingView's). Not drift.
+- **Defects:**
+  - **Statements can't be read.** The sticky `th.lead` is 370 of 390px wide. A hit test along
+    the Total revenue row returns the label cell at x 120, 250 and 330, and only the last 20px
+    of a value cell at 385 ("595.97 M"). TradingView's phone page keeps a label column of about
+    200px with two periods visible (2025, TTM).
+  - The Statements chart's year labels run together ("2019202020212022…").
+  - Holdings: the name column collapses to one letter ("MU M", "LLY E"), and the `fin-dunit` USD
+    units end at 395px.
+  - Profile Overview: three sunburst `text.is-label` labels end past the edge (394, 398 and
+    413px).
+  - Five of the six Financials tabs sit behind `•••`, as DESIGN.md's ≤750 rule says.
+    TradingView's phone page scrolls the pills sideways (`overflow-x: auto`) and has no `•••`.
+  - No horizontal page scroll (`scrollWidth` 390).
+
+### Native app (`app/mobile`)
+
+- **Navigation.** No router. `watchlist-screen.tsx:79` holds `route: 'symbol' | 'chart' | null`.
+  Both screens render in one `Modal` (`:265-292`). The symbol page, top to bottom: Back and an
+  overflow button (it opens `QuoteDetailsSheet`); identity; quote; plot; `RangeBar` with expand;
+  bottom bar. It has no section tabs. DESIGN.md leaves financials out on purpose ("nothing behind
+  them exists in the app", `:5815-5817`), and new actions behind the overflow button need their
+  own proposal (`:5744-5746`).
+- **Sign-in exists:**
+  - Supabase (`@supabase/supabase-js` 2.114.0), the session in SecureStore, email plus Google
+    and GitHub PKCE.
+  - `autoRefreshToken: false` (`mobile-auth-client.ts:43`).
+  - No screen gets a token today. The only Bearer call is telemetry, which reads
+    `getSession()` (`runtime-telemetry.tsx:17-20`).
+  - The Supabase client's own fetch refuses other paths (`auth-fetch.ts:18-26`).
+- **Data.** Plain `fetch` to `EXPO_PUBLIC_API_URL` (default production) with `Accept` only.
+  Symbols are bare (`AAPL`); `/api/financials` reads a bare key as Binance and answers
+  `unsupported-instrument`, so the client must send `STOCK:AAPL`. Account assets already carry the
+  prefix.
+- **Instrument kind.** `WatchlistAsset.category` is `'index' | 'stock' | 'crypto' | 'etf'`; only
+  the seed sets `etf` (SPY, IWM, QQQ, RSP). Search types every ETF as a stock. Nothing calls
+  `/api/asset-details`, which is public and returns `instrument: { type, typespecs }`.
+- **Rendering.** `react-native-svg` 15.15.4 and hand-drawn SVG; `SectionList`, `FlatList` and
+  `ScrollView`; no FlashList, gesture or reanimated library. Light theme only (`app.json`), system
+  fonts (no Rubik).
+- **Code sharing.** `app/mobile` is its own pnpm project. It imports pure code from
+  `app/procharts` by relative path only (`features/auth/lib`, `types/saved-watchlists`,
+  `lib/telemetry-event`); Metro `watchFolders` lists only those (`metro.config.cjs:24-29`). It
+  imports nothing from `packages/*`.
+- **Expo web proxy.** The Metro allowlist (`metro.config.cjs:5-23`) lacks `/api/financials` and
+  `/api/asset-details`. It forwards `authorization` only for auth paths and passes back only
+  `Content-Type` and `Cache-Control`, so `Retry-After`, `ETag` and `x-financials-stale` would be
+  lost. Native builds don't use it; the expo-web Playwright suite does.
+- **CI.** The "Mobile app" job (`ci.yml:731-806`) runs on `app/mobile/` plus three
+  `app/procharts` paths (`ci.yml:97`); any shared financials file needs adding there.
+
+### `/api/financials` and the shared libs
+
+- **Wire facts:**
+  - `viewKind` is `'company' | 'fund'` and only on ready answers.
+  - No `contractRevision` field is sent; revision 2 lives only in the Redis key.
+  - A 202 never says company or fund.
+  - The route never answers 403 or 404. Its statuses are 200, 202, 304, 400, 401, 429, 499, 502
+    and 503.
+  - Every response is `Cache-Control: private, no-store`, with a sha256 ETag.
+- **Admission, per account:** 120 requests a minute with cache hits counted, and 30 pending
+  symbols per 10 minutes. Polling one symbol takes no second slot.
+- **Sizes.** Fixture bodies, minified (raw / gzip):
+
+  | Fixture | Raw | Gzip |
+  | --- | --- | --- |
+  | AAOI | 140 KB | 25 KB |
+  | AAPL | 113 KB | 21 KB |
+  | BND, 1,000 holdings | 110 KB | 31 KB |
+  | SPY | 52 KB | 21 KB |
+  | VXX | 12 KB | 4 KB |
+
+  The code's worst case is about 230 KB.
+- **`features/financials/lib`** (43 modules) is runtime-pure: no React, DOM, Next or CSS imports.
+  It can't be imported into `app/mobile` as it stands:
+  - 39 files hold 144 `@/` imports.
+  - `features/financials/types.ts` type-imports `ReactNode`.
+  - View models emit CSS custom-property names (`--viz-series-N`).
+  - `fund-classification.ts:379` builds `Intl.DisplayNames` at module scope, and Hermes support
+    is unchecked.
+  - `price-closes.ts` uses `Intl.DateTimeFormat` with `America/New_York`.
+  - Mobile's `noUncheckedIndexedAccess` raises 74 errors in the shared code: 65 in
+    `features/financials/lib`, 3 in `lib/financial-number-format.ts` and 6 in
+    `packages/scanner-core/src/financials`. That is `tsc --noEmit --noUncheckedIndexedAccess` on
+    the web project.
+- **The MCP bundle can reuse these libs today:** `packages/mcp/build.mjs` maps `@/` and shims
+  `server-only`. It must not import `lib/financials-service.ts`, for four reasons:
+  - `import 'server-only'`;
+  - `./redis-cache.ts` by relative path, which skips the in-memory shim and bundles the real
+    client;
+  - an import of `features/chart/lib/symbol-venue.ts`, which `repository.md:98` forbids;
+  - `SCANNER_URL` read at module load.
+- **Logic still in components,** to extract wherever native or MCP needs it:
+  - the view-kind switch (`financials-view.tsx:83`);
+  - `resolveSectionView`;
+  - `listDividendCards`, `listCardPeriods` and `listKeyFactSlots`;
+  - the "now" bucketing in the Statistics, Dividends and Earnings tabs;
+  - the Metrics menu rows.
+
+### MCP
+
+- **Twelve tools today:**
+  - `server.ts` returns one text block of `JSON.stringify(result, null, 2)`, and errors as text
+    with `isError`.
+  - There is no `structuredContent` or `outputSchema`.
+  - Schemas are plain JSON Schema.
+  - Tools that are sure to error are hidden (`tools.ts:1465-1475`).
+- **Hosted `/api/mcp` has no identity.** It is stateless streamable HTTP and authenticates nobody.
+  Its limit is `admitAnonymousRequest` `mcp-http`: 120 POSTs per 60 s per IP. Without
+  `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` that is one global bucket. The durable backtest tools are
+  already kept off it for this reason.
+- **Stdio.** `packages/mcp` (private, `procharting-mcp` 0.1.0) runs the same tool code with the
+  full scope and no limiter. It sends the user's `PROCHARTING_ACCESS_TOKEN` as Bearer to
+  `PROCHARTING_API_URL`, over HTTPS or loopback only (`lib/mcp/backtester.ts:77, 93-94, 175-194`).
+  The README tells the user to paste a fresh token when it expires; Supabase access tokens last
+  an hour by default.
+- **Pending work.** `get_us_backtest` answers `done`, `pollAfterSeconds` and `nextStep` as a
+  normal result, with an optional `waitSeconds` of 25 at most. A warming scanner (202) is thrown
+  as plain `isError` text with no retry hint. A 429 becomes "Retry in N seconds" from
+  `Retry-After`.
+- **What a new tool touches:**
+  - the exact tool-name `deepEqual` in `mcp-backtester.test.mts:136-150`, and the `listMcpTools`
+    assertions;
+  - the README and `content/mcp-server.mdx` tool tables, which are kept in sync;
+  - "Twelve tools" in `docs/architecture/mcp-server.md`.
+
+### TradingView
+
+These are TradingView's phone **web** pages (iPhone 13 user agent, logged out), not the iOS app.
+
+- **Where Financials lives.** On the symbol page, as a page tab: Overview | Financials |
+  Documents | News | Community | Technicals | Forecasts | Seasonals | Options | ETFs | Bonds. The
+  phone chart page has no Metrics entry.
+- **Financials.** "Fundamentals and stats", a round search button, then pills that scroll
+  sideways: Overview, Statements, Statistics, Dividends, Earnings, Segments. The Overview keeps
+  the desktop sections (Key facts, Valuation, Growth and Profitability, Segment revenue, Earnings,
+  Dividends, Financial health) in one column, with legends wrapping under the donuts.
+- **Statements.** The chart, then the statement pills, Annual/Quarterly, then a table with a label
+  column of about 200px and two periods visible (2025 Sep 2025, TTM). Logged out, 2006–2020 is
+  locked. A compact quote bar pins at the top on scroll.
+- **ETFs.** The page tabs are Overview | Profile | Holdings | News | …
+  (`/symbols/AMEX-SPY/profile/`, `/holdings/`). Holdings: "Fund composition, As of October 15, 2026" with Symbol, Weight % and
+  Shares on screen, scrolling sideways.
+- **iOS app** (App Store release notes only; no capture was possible): the Symbol screen has
+  "Overview" and "Metrics" sections. 2.127.0 added "Exposure Type for Fund ETFs to the Overview
+  section of the Symbol screen".
+
+## Proposed contract (pending decisions)
+
+### MCP: `get_financials`
+
+Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
+
+
+- **Transport.** `GET {PROCHARTING_API_URL}/api/financials?symbol=STOCK:<SYM>` with
+  `Authorization: Bearer <PROCHARTING_ACCESS_TOKEN>`, under the host rules in `backtester.ts`.
+  - It inherits the Bearer check, the per-account admission, the Redis cache (10 min fresh,
+    7 days stale) and the ETag.
+  - Listed only when both variables are set.
+  - One symbol per call; the pending cap is per account.
+- **Input:**
+  - `symbol` (required): `AAPL`, `BRK.B`, `BRK-B` or `STOCK:AAPL` (`toFinancialsSymbol` folds
+    the dash form).
+  - `section`, default `overview`. Companies: `overview` | `statements` | `statistics` |
+    `earnings` | `dividends` | `segments`. Funds: `overview` | `holdings`.
+  - `statement`: `income` | `balance-sheet` | `cash-flow`, default `income`.
+  - `period`: `annual` | `quarterly`, default `annual`.
+  - `periods`: 1–20, newest first; default 5 annual, 8 quarterly.
+  - `offset` and `limit` for holdings: 25 by default, 100 at most, with `nextOffset`.
+- **Ready output.** One compact JSON text block; this tool skips the pretty-print.
+
+  ```
+  { status: 'ready', symbol, ticker, viewKind, section, source, currency, asOf, stale, refreshing,
+    sections, availableSections, data }
+  ```
+
+  `data` comes from the same builders the tabs use, so every value equals the screen:
+  - statements: `buildStatementTableModel` gives `columns` (label, period end, SEC filing URL)
+    and `rows` (id, label, depth, values, YoY);
+  - statistics: `buildStatisticsTabModel` rows with a `current` column;
+  - earnings: reported, estimate and surprise per period, plus the next report date, with
+    `epsBasis: 'adjusted'`;
+  - dividends: yield, payout ratio, and payments by ex-date with pay date and amount;
+  - segments: by source and by country;
+  - fund overview: Key stats, Returns, Fund info, Classification labels, exposure, regions and
+    payouts;
+  - holdings: as-of date, total, `truncated`, and rows of symbol, name, weight, shares and
+    market value.
+- **Other outcomes:**
+  - **Pending (202):** a normal result, not `isError`:
+
+    ```
+    { status: 'pending', symbol, sections, retryAfterSeconds, nextStep }
+    ```
+
+    `nextStep` reads, for example, "Call get_financials again in N s; a symbol's first fetch can
+    take minutes". `retryAfterSeconds` is the larger of `Retry-After` and `retryAfterMs`.
+  - **Unavailable:** a normal result: `{ status: 'unavailable', symbol, reason }`, with `reason`
+    one of `not-listed`, `unsupported-instrument` or `no-data`.
+  - **Section not applicable** (`segments` on a fund): a normal result that names `viewKind` and
+    `availableSections`.
+  - **Errors** (`isError` text with the recovery step):
+    - 401: "refresh the session and update `PROCHARTING_ACCESS_TOKEN`";
+    - 429: "Retry in N seconds";
+    - 502 and 503: "the financials service is unavailable, retry in 30 seconds".
+
+### Native client
+
+- **Entry, kind and sign-in.**
+  - Entry: decision 8.
+  - On the symbol page, `/api/asset-details?venue=stocks&symbol=` gives `instrument`, and
+    `isFundListing` picks Financials or Profile. The answer's `viewKind` wins once loaded, as on
+    the web.
+  - Crypto and `^` indices get no entry.
+  - Signed out, the entry is locked and opens the account screen (the 2026-10-09 rule; Phase 6
+    decision 10).
+- **Fetching.**
+  - Bearer from `getMobileAuthClient().supabase.auth.getSession()`. On a 401, refresh once
+    (`refreshSession`), then show the sign-in card. `autoRefreshToken` is off.
+  - Polling: the `financials-poll.ts` schedule (2, 2, 3, 5, 8 s, then 15 s), waiting
+    max(backoff, `Retry-After`, `retryAfterMs`). Paused while the app is in the background
+    (`AppState`).
+  - The Metro proxy gets `/api/financials` and `/api/asset-details`, forwards `authorization` and
+    passes back `Retry-After`, `ETag` and `x-financials-stale`; `tests/metro-proxy.test.mts`
+    pins the change.
+- **Screens.**
+  - Tabs as sideways-scrolling pills, as on TradingView's phone page.
+  - Tables: a label column of about half the width, the newest periods first, horizontal scroll.
+  - Fund: Profile with Overview and Holdings pills, the web's model.
+  - Light theme, system font with `fontVariant: ['tabular-nums']`.
+
+## Waves
+
+- **Wave 0, phone web** (decision 7):
+  - Phase 2's ≤767 rules for the Statements label column (about 200px, two periods visible), the
+    Statements chart's year labels, the Holdings name column and units, and the sunburst labels.
+  - The tab pills per decision 6.
+  - 44px Metrics and Back targets.
+  - A committed `financials-phone.spec.ts` at 390×844 through ☰ Menu → Watchlist → Metrics, for
+    a company and a fund, asserting the hit tests above.
+  - Gallery first (`financials-view.html`, `-statements`, `-profile`), then DESIGN.md.
+- **Wave 1, MCP:**
+  - `lib/mcp/financials.ts`: the HTTP client, the outcome mapping, the section builders for
+    statements and statistics.
+  - The `get_financials` definition and listing gate in `tools.ts`.
+  - Tests: `test:mcp-financials` (mocked fetch answering 200, 202, 401, 429, 503, stale and 304),
+    the protocol test across both scopes, and the tool-name `deepEqual`.
+  - Docs: README, `mcp-server.mdx`, `mcp-server.md`, a `financials.md` MCP section, the
+    ARCHITECTURE.md row, the verify feature map.
+- **Wave 2, MCP** (decision 3): overview key facts, earnings, dividends, segments, the fund
+  overview and paged holdings.
+- **Wave 3, native design:**
+  - `design/gallery/components/native-financials.html` (light, system font): the entry, the
+    view shell, the tabs, tables and cards.
+  - States: loading, pending ("Preparing"), failed with Retry, signed out, unavailable, no
+    dividends, and an ETN without holdings.
+  - Review against the TradingView recording, promote to DESIGN.md "Native app symbol page", and
+    lift the "left out" line for financials.
+- **Wave 4, native data:**
+  - `features/financials/api` (the `STOCK:` key, the token getter, refresh on 401) and the
+    asset-details kind.
+  - The poll loop; the Metro proxy entries; the shared-lib path (decision 10).
+  - A Hermes check of `Intl.DisplayNames` and the `America/New_York` time zone.
+  - Unit tests, plus the CI path filter.
+- **Wave 5, native screens:** the route, Overview (key facts, valuation numbers), Statements, and
+  the fund Overview and Holdings.
+  - Playwright on expo web (402×874) with `page.route` mocks and a signed-in session (a spec that
+    signs in uses `tests/telemetry-route.ts`).
+  - iOS Simulator Release-build screenshots, per the native verification recipe.
+- **Wave 6, native:** Statistics, Earnings, Dividends and Segments; the cards' charts in
+  `react-native-svg`.
+- **Throughout:** `docs/architecture/mobile.md`, `financials.md`, ARCHITECTURE.md rows, and the
+  verify map's Financials entry (native and MCP rows).
+
+## Decisions needed
+
+1. **Order:** MCP first (waves 1–2: small, reuses the route and libs today), then the phone web
+   fixes, then native (recommended); native first; or MCP now and native as a separate Phase 8.
+2. **MCP sign-in:**
+   - **Stdio only (recommended).** The tool calls `/api/financials` with
+     `PROCHARTING_ACCESS_TOKEN` and is hidden on hosted `/api/mcp`. The hourly token paste stays
+     a known cost, as for durable runs.
+   - **Bearer passthrough on hosted `/api/mcp`.** The client sends `Authorization`, and the
+     route verifies it and passes the identity into the tool scope. Claude Code can send a
+     header; claude.ai connectors expect OAuth.
+   - **Long-lived personal MCP tokens,** the `health_api_tokens` pattern: a migration, a
+     settings UI, and `/api/financials` accepting them.
+3. **TradingView-relayed data over MCP.** The 2026-10-17 decision 3 covered display on screen.
+   An MCP answer is machine-readable redistribution, which is a different channel. The options:
+   - SEC statements and SEC/lake-computed statistics in wave 1. Overview facts from the quote,
+     estimates, segments, TradingView dividends and the fund Profile only after a terms check
+     (recommended).
+   - All sections now, each with its `source` label.
+   - SEC only.
+4. **MCP tool shape:** one `get_financials` with a `section` selector (recommended), or one tool
+   per area (statements, ratios, earnings, dividends, segments, fund profile, holdings).
+5. **MCP pending:** a normal pending result with `retryAfterSeconds` and `nextStep`, no waiting
+   (recommended); or an optional `waitSeconds` of 25 at most that polls, like `get_us_backtest`.
+6. **Phone tabs:** TradingView's sideways-scrolling pills below 768px (recommended; DESIGN.md's
+   ≤750 `•••` rule changes for phones); or keep `•••`.
+7. **Phone web fixes:** a separate fix PR now, independent of the other decisions (recommended),
+   or wave 0 on this branch.
+8. **Native entry:**
+   - **A row on the symbol page (recommended).** "Financials ›" or "Profile ›" under the range
+     row opens a new `financials` route in the watchlist modal.
+   - **Section tabs on the symbol page** (Overview | Financials), like TradingView's phone page.
+   - **A group in the chart tools sheet.**
+
+   The overflow button stays as it is.
+9. **Native kind:** `/api/asset-details` when the symbol page opens (recommended); a neutral entry
+   that becomes Financials or Profile after the answer; or the seed's `category` only (searched
+   ETFs would open as Financials).
+10. **Native code sharing:**
+    - **(a) Relative-path imports (recommended).** Import each needed pure module by relative
+      path, the rule `docs/architecture/mobile.md` already sets. Turn its `@/` imports into
+      relative `.ts` imports, move `ReactNode` out of the shared types, and fix its share of the
+      74 strict-index errors, wave by wave. One copy; web files change mechanically.
+    - **(b) A `@/` alias** in Metro and mobile's `tsconfig`: no import churn, but the same 74
+      errors, and `@/` would mean `app/procharts` inside `app/mobile`.
+    - **(c) A new `packages/financials-model`:** the cleanest boundary and the largest diff.
+    - **(d) A port into `app/mobile`:** two copies that drift.
+11. **Native scope per wave:** Overview, Statements and the fund Profile first, with tables and key
+    facts and no charts; the other tabs and the charts next (recommended). Or full parity in one
+    PR, or Overview only.
+12. **Native reference:** a TradingView iOS screen recording first (prerequisite 1, recommended),
+    or design from the phone web captures only.
+
+## User-owned prerequisites
+
+1. A TradingView iOS recording, like the one supplied on 2026-09-15. It should show a stock's
+   Symbol screen into Metrics and Financials (Overview, Statements scrolled sideways), and an
+   ETF's Overview, Profile and Holdings. The Simulator can't install TradingView, and tap input
+   into the Simulator is blocked here.
+2. For a live MCP check: a fresh `PROCHARTING_ACCESS_TOKEN` at test time, or the user runs the
+   stdio check.
+
+## SQL for the user (read-only, production)
+
+The auto-mode classifier refused production reads in this session, so no production numbers are
+quoted above.
+
+```sql
+set default_transaction_read_only = on;
+-- Symbols by view kind, and how many were viewed in the last 7 days.
+select view_kind, count(*),
+       count(*) filter (where last_viewed_at > now() - interval '7 days') as viewed_7d
+  from public.financials_symbols group by 1 order by 2 desc;
+-- Stored document size by source and kind: the budget of an MCP answer.
+select source, coalesce(document ->> 'kind', '') as kind, status, count(*),
+       round(avg(length(document::text))) as avg_chars, max(length(document::text)) as max_chars
+  from public.financials_documents group by 1, 2, 3 order by 1, 2, 3;
+```
+
+## Unknowns
+
+- **TradingView iOS:** where Financials and Profile live on the Symbol screen, and its table and
+  chart layout.
+- **Hermes:** whether `Intl.DisplayNames` exists on the app's runtime (Expo 57, RN 0.86).
+- **Expiry:** how often an hourly `PROCHARTING_ACCESS_TOKEN` would expire mid-session for a
+  real MCP user.
+- **Limits:** whether 120 requests a minute per account is enough for an agent walking many
+  sections of many symbols.
+- **Wire size on mobile networks:** about 25 KB gzip per company, 31 KB for BND.
+
+## Review
+
+- **What changed:** this entry only (docs-only PR). No code or design files changed.
+- **Probes:**
+  - The 390px check ran as a throwaway spec (`tests/e2e/zz-phase7-phone.tmp.spec.ts`) against the
+    e2e mocks, then was deleted with its `test-results/`.
+  - The TradingView captures and the `tsc --noUncheckedIndexedAccess` count were made in the
+    session scratchpad.
+- **Not done:**
+  - No production SQL (refused by the auto-mode classifier).
+  - No TradingView iOS capture.
+  - No native build.
+
+# Scanner monitor dispatch timer (2026-10-19)
+
+GitHub drops most runs of `scanner-availability.yml`'s `3-58/5` schedule, so incident #636 opens
+late or never and closes hours after recovery. Give the probe a cadence GitHub cannot drop.
+
+- [x] Read the workflow, the monitor script, the runner drop-ins and their test
+- [x] Choose between a VM 104 timer running the script and one dispatching the workflow
+- [x] Timer, service, dispatch script and installer under `infra/github-runner/`
+- [x] `scripts/tests/github-runner-scanner-dispatch.test.sh`, wired into `ci.yml`
+- [x] deploy-and-infra.md, runner README, both feature maps, the Open item
+- [ ] User: create the token, install on VM 104, confirm the cadence and the next reboot
+
+## Review
+
+- **Evidence.** GitHub created scheduled runs on 2026-10-19 at 00:33Z, 05:12Z and 10:45Z only
+  (`gh run list`). #636's timeline: reopened 05:13:56Z, closed 10:46:18Z, both by
+  `github-actions[bot]`. Job times: 14 s healthy, 29 s recovery, 93 s failing.
+- **Choice: the timer dispatches the workflow.** `procharts-ci-scanner-dispatch.timer`
+  (`OnCalendar=*:03/5`) starts a oneshot service that POSTs `{"ref":"main"}` to the workflow's
+  `dispatches` endpoint with `curl`.
+  - The job, its per-run `issues: write` token, the concurrency group, the run link and the run
+    logs stay as they are. The schedule stays as the fallback, so a dead timer or an expired
+    token degrades to today's behaviour.
+  - Rejected: a timer running `scanner-availability-monitor.mjs` on the host with an issues-only
+    token. Its token leaks less, but it needs Node and a copy of the script on the host (a sudo
+    reinstall per change, and CI tests a copy that is not the one running). It loses the run
+    link and logs, and its issue writes sit outside the concurrency group.
+- **Token.** Fine-grained, this repository only, **Actions: read and write**, the narrowest
+  permission that can dispatch.
+  - It is stored at `/etc/procharts-ci/scanner-dispatch.token` (root, 0600) on VM 104 and
+    reaches a `DynamicUser=` service through `LoadCredential=`. The script sends it to curl on
+    stdin, never in arguments. It is never in the repo, a unit or GitHub secrets.
+  - The installer never takes it as an argument and refuses a missing file or one with the
+    wrong owner or mode. The README writes it with `read -rs` piped into `install -m 0600`.
+  - Risk, written into deploy-and-infra.md: the permission can dispatch any workflow on any
+    branch, but cannot push. `deploy-vm.yml` refuses a non-main dispatch since #662 (merged
+    into this branch), yet a branch cut before #662 still builds and deploys when dispatched:
+    two remained on 2026-10-19 (`git branch -r --no-contains 7984d70e`). From main it can
+    release any existing image tag. `market-data-daily-tail.yml` has no ref guard and runs the
+    dispatched branch's scripts on VM 102. `gha`'s Docker access means every CI job on VM 104 can
+    read the file. VM 104 already builds and pushes production images, so this adds no new
+    trust boundary, but the token keeps working off the VM until it expires or is revoked.
+- **Behaviour.** A dispatched run waits behind any CI job on the one runner; the concurrency
+  group keeps one pending run. The run's actor is the token owner, so each failing run during
+  an outage also sends a "run failed" email, about every five minutes. About 288 runs a day,
+  each followed by the runner's job-completed `docker system prune`.
+  - That GitHub does not shed dispatch events the way it sheds the schedule is the premise,
+    not yet measured: the post-install run list must show runs about 5 min apart.
+- **Verification.**
+  - The new test passed on macOS (systemd part skipped) and under Ubuntu 24.04's systemd 255.4
+    in Docker, as root and as uid 1000 (CI runs it unprivileged), where `systemd-analyze
+    verify` parsed both units with no output. Each of 11 mutations failed it; the unchanged
+    copy passed. `github-runner-cleanup.test.sh` still passes.
+  - Real curl 8.7.1 against a local echo server: the `Authorization` header arrived from stdin,
+    with the JSON body and the three other headers. A 204 exited 0; a 401 exited 22 and printed
+    the body.
+  - Not done: no real dispatch (no token exists yet), nothing installed on VM 104, no browser
+    check (no app route changes; the private repo's Actions UI is 404 signed out).
+- **Install (user, sudo).** Commands are in #660's description and the runner README.
+
+# Report workflow health failed during a collector swap; scanner issue #636 (2026-10-19)
+
+The user received two notification emails: "Run failed: Report workflow health - main (2bc6d84)"
+(run 39234471863, 10:02Z) and issue #636 "[Scanner] Public stock scan unavailable or slow",
+reopened 05:14Z and closed 10:46Z by the scanner availability monitor. Find out what each one
+means and fix the root cause.
+
+- [x] Read both emails, the failed job log, issue #636 and its timeline
+- [x] Find what answered the reporter's POST at 10:02:05Z (deploy log, health API `service=ci`)
+- [x] Retry the reporter on 5xx and network failures within the job limit; print the real cause
+- [x] Unit tests (fail against the old script), local HTTPS reproduction with the real collector
+- [x] Adversarial review (three read-only lenses)
+- [x] `observability.md`, the github-actions feature map
+
+## Review
+
+- **The failed run.** Run 39234471863 (Report workflow health, 10:01:57Z) failed in 0.8 s on its
+  POST to `/api/telemetry`. That POST carried the outcome of CI run 39234179071, a pull_request
+  run on `claude/yahoo-1wk-repair-route`.
+  - At that moment, Deploy VM 39233913781 (c18ec455) was swapping the observability collector.
+    The deploy log shows data-quality reused at 10:01:46.8Z and "Observability collector ready" at
+    10:02:15.8Z.
+  - `deploy-observability.sh` connects the passive candidate to the `observability` alias, stops
+    the old writer, then sends `POST /activate`. In between, `/events` is refused or answers 503
+    "Collector not active" (`server.mjs`). The forwarder returns false, and the route answers 503.
+  - The health API (`service=ci`) holds CI events at 10:01:59, 10:02:01 and 10:02:19Z, but none
+    for run 39234179071. The event was lost.
+  - The script threw on the first non-2xx and printed a fixed "Check endpoint and ingest-token
+    configuration" line. It hid the status, which was not a configuration problem.
+  - Record: 1 failure in the 594 reporter runs from 10-06 to 10-19 11:10Z, against 63 collector
+    swaps (one per Deploy VM run).
+- **Fix.** `scripts/report-observability.mjs`:
+  - retries a 5xx or a thrown fetch error after 5, 10 and 20 s;
+  - fails a 3xx or 4xx at once, with the configuration hint except for a 429 (`redirect:
+    'manual'`, so the token never follows a redirect);
+  - fails a malformed-token build error at once, with fixed text (fetch's message carries the
+    header value);
+  - ignores a body-cancel error, so a broken 5xx body still retries;
+  - names the status or error code in the failure line.
+
+  Worst case is 4 attempts of 10 s plus 35 s of waits, measured at 75.6 s with the real CLI against
+  a server that never answers. That fits `timeout-minutes: 2` with about 8 s of setup. Delivery is
+  now at least once: a retry after a slow store can archive the same run twice, and nothing counts
+  these events.
+- **Tests.** `tests/telemetry.test.mts` (part of `npm run test:health`, 39/39 pass) covers:
+  - 503 then 204;
+  - ECONNRESET, 502 and 520 then 204;
+  - a 502 whose body errors;
+  - a persistent 503 and a timeout giving up after 4 attempts;
+  - 308, 400, 403, 415 and 429 sent once;
+  - a malformed token whose message never reaches a log line.
+
+  Mutation-checked: the old script fails 2 of the 5 tests. Removing the cancel catch, restoring
+  `redirect: 'error'` or dropping the malformed-token branch each fails one.
+- **Local reproduction** (scratch harness, not committed):
+  - Setup: the real CLI calls an HTTPS stand-in for `/api/telemetry`. The stand-in runs the real
+    `parseTelemetryEvent` and `forwardTelemetryEvent` against a real `createObservabilityServer`,
+    started passive and activated at +3 s.
+  - Old script: 503, exit 1 at +0.3 s, and 0 events archived. This matches production.
+  - New script: 503, then "Retrying in 5 s", then 204 at +5.4 s, exit 0, and 1 event archived.
+  - Collector never activated: 4 attempts, exit 1 at +35.4 s.
+  - Wrong token: 401, exit 1 at once, with the hint.
+  - Closed port: 4 ECONNREFUSED attempts, exit 1 at 35 s.
+  - Real 308: 1 request, exit 1 in 73 ms, with the hint.
+- **Adversarial review** (three read-only lenses: correctness, security, root cause).
+  - Applied:
+    - `redirect: 'manual'`;
+    - the cancel catch;
+    - fail-fast on a malformed token;
+    - a regression test that the token never reaches a log line;
+    - a header comment saying the delays do not cover a VM reboot;
+    - the docs below.
+  - Declined:
+    - Retrying a 408: neither the app nor Cloudflare sends it on this path.
+    - Moving the fix into the forwarder: it would hold browser admission leases and change every
+      source.
+    - Moving it into the deploy order: the single archive writer must stop before activation, and
+      activation needs the network for `collect()`.
+    - Making the passive collector accept events: that changes the durability contract.
+    - Rewording the `deploy-observability.sh` comment that calls the overlap "two compatible
+      read-only collectors": the old one is still the writer. This is unrelated code, so it is
+      noted here only.
+- **Issue #636.** The scanner availability monitor opened it 10-15 05:12Z and closed it 09:53Z,
+  then reopened it 10-19 05:14Z and closed it 10:46Z. Both openings follow root's 08:00
+  Asia/Jerusalem reboot of VM 102 (`last -x reboot`: 10-19 08:01 local).
+  - Scanner log (health API) for 10-19:
+    - Postgres shut down cleanly at 05:00:03Z, and the scanner restarted at 05:02:55-05:02:59Z.
+    - Stock scans were abandoned at the probes' 9.7 s and 20 s deadlines from 05:03 to 05:28Z.
+      This is the cold base-row read after a restart (scanner-engine.md, deploy-and-infra.md
+      "VM 102 daily reboot").
+    - `/coverage` reads timed out at 8 s until 06:16Z, and there were scattered abandoned scans at
+      06:32-06:37Z.
+  - The issue stayed open until 10:46Z because GitHub created only 2 scheduled monitor runs between
+    04:30 and 10:46Z (05:12 and 10:45). The cron asks for one every 5 minutes; the monitor got
+    3-8 runs a day from 10-06 to 10-19.
+  - No code change here. Both causes are existing Open items: the user's reboot-cron decision with
+    a `supabase-db` stop grace period, and a probe on a timer GitHub does not drop. From
+    2026-10-25 (IST) the reboot falls at 06:00Z.
+  - The user decided to keep the daily reboot cron as it is. That Open item is ticked; the
+    `supabase-db` stop grace period stays open, and so does the probe timer (now its own session).
+- **Docs.**
+  - `docs/architecture/observability.md`: the ingestion gap during a collector swap, and the
+    reporter's retry and failure rules.
+  - The github-actions feature map and its README row.
+  - The `ARCHITECTURE.md` observability row.
+  - A new Open item: reuse an unchanged collector on deploy.
+- **CI gate.** The reporter's tests run in `test:health`, in the app job. A change to
+  `scripts/report-observability.mjs` alone matched only the `market_data` area (`scripts/`), so it
+  ran none of them. `ci.yml` now adds that path to the `app` area pattern.
+- **Browser suites.** Not run. No app route or UI changed, and the feature map says to verify this
+  workflow from Actions and delivery evidence.
+- **Not done here.**
+  - Production verification: after merge, the next Report workflow health run on main must print
+    `Observability: reported`, and the health API `service=ci` entry must carry its `runId`.
+  - Re-running failed run 39234471863 would deliver the lost event for run 39234179071. Left to
+    the user.
+
+# Daily tail refuses a dispatch from any ref but main (2026-10-19)
+
+`market-data-daily-tail.yml` accepts `workflow_dispatch` and runs on `[self-hosted, procharts-vm]`
+(VM 102). A dispatch can name any existing branch and runs that branch's copy of the workflow and
+its scripts, so anyone holding a token with Actions write (such as #660's scanner-availability
+dispatcher on VM 104) could run unmerged code on production. #662 closed the same hole in
+`deploy-vm.yml`.
+
+## Checklist
+
+- [x] Step 0 of `daily-tail` is #662's `Require main` step, with the workflow's own name in the
+  message and the ref only through `env.WORKFLOW_REF`.
+- [x] `Audit bellwether freshness` runs under `always()`, which would have run it after a refused
+  ref. It now also requires `steps.require-main.outcome == 'success'`. Checkout uses
+  `clean: false` on a persistent workspace, so without this a refused dispatch would still run
+  whatever copy of `audit-tail-freshness.sh` an earlier job left there.
+- [x] `docs/architecture/deploy-and-infra.md` (VM deployment) and the verify-procharting feature
+  map (`github-actions.md` "Daily tail main-only dispatch", README row).
+- [x] YAML and guard checks (below).
+- [x] Live dispatch from this branch (run 39270002813).
+
+## Review
+
+- Changed: one new step and one changed `if:` in `market-data-daily-tail.yml`; everything else in
+  the file is byte-identical (`git diff origin/main` shows only those hunks and two comments).
+- Checked with `ruby -ryaml` (Ruby 2.6) against main's copy:
+  - step 0 is `Require main` with keys `name`, `id`, `env`, `run`, and
+    `env == {WORKFLOW_REF: '${{ github.ref }}'}`; its `run:` has no `${{`;
+  - steps 1-3 equal main's steps 0-2, apart from the audit step's `if:`;
+  - every step after the guard either has no `if:` or requires the guard's success;
+  - triggers (`schedule`, `workflow_dispatch`), permissions, concurrency, runner and timeout are
+    unchanged;
+  - the step equals both of `deploy-vm.yml`'s guards apart from `id` and the name in the message.
+- The extracted `run:` under `bash --noprofile --norc -eo pipefail`: `refs/heads/main` exits 0;
+  `refs/heads/main-x`, `refs/heads/claude/determined-rubin-d45dff`, `refs/tags/v1`,
+  `refs/pull/1/merge`, an empty ref and an unset variable exit 1 with the message on stderr.
+- A schedule always runs on the default branch, so `github.ref` is `refs/heads/main` there and the
+  guard passes. A dispatch from main still runs the real refresh.
+- Live: with `procharts-vm-deploy` idle (no queued or in-progress Deploy VM or daily-tail run at
+  14:33Z), `gh workflow run market-data-daily-tail.yml --ref claude/determined-rubin-d45dff`
+  started run 39270002813 at `fd9d433c` on runner `procharts-vm`. `Refresh 1D candles` failed at
+  `Require main` in 10 s with `Maintain Daily Market Data must be dispatched from main, not
+  refs/heads/claude/determined-rubin-d45dff.`; Checkout, `Refresh completed daily candles` and
+  `Audit bellwether freshness` were `skipped`. The group was idle again afterwards.
+- Open after the merge: the first scheduled run must show `Require main` `success` and `Audit
+  bellwether freshness` run (`success` or `failure`, not `skipped`). The refused run proves only
+  that the audit's new `if:` can be false; a skipped audit on main would mean it never passes and
+  the freshness audit is silently off.
+- `deploy-vm.yml` has no step-level `always()` or `failure()`, so #662's guard has no such gap; run
+  39265517616 shows every step after `Require main` skipped.
+- Not done here:
+  - The guard holds only on refs that carry it. Branches cut before it stay dispatchable until
+    deleted or updated from main.
+  - A runner-side job-started hook on VM 102 (`ACTIONS_RUNNER_HOOK_JOB_STARTED` on the
+    `procharts-vm` runner) that refuses non-main refs would also cover those branches. It needs
+    sudo on VM 102, so it is the user's step.
 
 # Financials at phone width: the 390px defects (2026-10-19)
 
