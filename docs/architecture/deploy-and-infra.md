@@ -105,11 +105,15 @@ with migrations in `auto`, because it also retries a release that stopped before
 
 Both jobs start with `Require main`, which fails the job when `github.ref` is not `refs/heads/main`,
 before Checkout. A dispatch from another branch or a tag therefore neither builds nor deploys, and
-a rollback must be dispatched from `main`; from there it still takes any existing `sha-` tag. A
-dispatch runs the dispatched ref's copy of the workflow, so the guard holds only on refs that carry
-it. A branch cut before the guard still builds and deploys when dispatched until it is deleted or
-updated from `main`, and merged branches are not deleted automatically here. The other
-dispatchable workflow on `procharts-vm`, `market-data-daily-tail.yml`, has no ref guard.
+a rollback must be dispatched from `main`; from there it still takes any existing `sha-` tag. The
+other dispatchable workflow on `procharts-vm`, `market-data-daily-tail.yml`, starts its one job
+with the same `Require main` step. A schedule always runs on `main` and passes it. The job's
+`Audit bellwether freshness` step runs under `always()`, so it also requires that guard to have
+succeeded: after a refused ref Checkout is skipped, and the script on disk would be whatever an
+earlier job left in the runner's persistent workspace. A dispatch runs the dispatched ref's copy of
+the workflow, so each guard holds only on refs that carry it. A branch cut before a workflow's
+guard still runs its own unguarded copy when dispatched, until it is deleted or updated from
+`main`, and merged branches are not deleted automatically here.
 
 ### Release sequence
 
