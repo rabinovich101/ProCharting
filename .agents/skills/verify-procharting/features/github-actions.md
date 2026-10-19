@@ -101,6 +101,31 @@ A refused job cannot be produced on demand without spending the account's includ
 the refused-job shape (`failure`, no runner, no steps) is covered only by the unit test until the
 first real month-end. When it happens, record the job's annotation text from the monitor log.
 
+## Deploy VM main-only dispatch
+
+Entry point: **Actions -> Deploy VM -> Run workflow** (branch picker and `image_tag`).
+
+1. Parse `.github/workflows/deploy-vm.yml` and compare it with main's copy. Step 0 of both `build`
+   and `deploy` must be `Require main`, before Checkout, with `WORKFLOW_REF: ${{ github.ref }}`
+   in `env:` and no `${{` in its `run:`. The job `if:`, `needs:`, triggers and remaining steps
+   must be unchanged. Run each extracted `run:` with `bash -e`: `refs/heads/main` exits 0; another
+   branch, `refs/heads/main-x`, a tag and an empty ref exit 1.
+2. Live, only from a branch that carries the guard. First confirm the `procharts-vm-deploy` group
+   is idle: `gh run list --workflow <file> --status queued` and `--status in_progress` for
+   `deploy-vm.yml` and `market-data-daily-tail.yml` must be empty. A new pending run cancels an
+   older pending one, so a test can cancel a real deploy.
+3. Rollback path first, with a tag that cannot validate:
+   `gh workflow run deploy-vm.yml --ref <branch> -f image_tag=not-a-tag`. `build` must be
+   `skipped` and `deploy` must fail at `Require main`, with Checkout and every later step
+   skipped. If the guard were wrong, `Resolve release tag` would still reject the tag before
+   `deploy-vm.sh`.
+4. Then the build path, `gh workflow run deploy-vm.yml --ref <branch>`, while `procharts-ci` is
+   idle. `build` must fail at `Require main` and `deploy` must be `skipped`. Cancel the run if
+   `Require main` has not failed once the job starts: a build past it pushes `:latest`.
+5. Read conclusions with `gh run view <id> --json jobs --jq '.jobs[] | [.name, .conclusion,
+   (.steps[] | "\(.name)=\(.conclusion)")] | @tsv'`. Never dispatch from `main` to test: that is
+   a production release. The next push to main must show `Require main` succeeding in both jobs.
+
 ## Workflow health reporter action policy
 
 Entry point: **Actions → Report workflow health** (`.github/workflows/report-observability.yml`).
