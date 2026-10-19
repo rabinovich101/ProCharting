@@ -195,22 +195,20 @@ needs production access or a live session to confirm.
 - [ ] Yahoo rows the SIP rebase cannot reach:
   - 1d rows before 2020-07-27 on the old basis: DHY 10x, IMMP 20x (and GPMT 9.9x once rebased);
   - BSFC's Yahoo segments on either side of its SIP rows;
-  - IMMP's 1w 2026-09-14 (a 0.28 low), and FMFC's 1M 2025-09, which the period dry run never
-    compared.
+  - FMFC's 1M 2025-09, which the period dry run never compared.
 
   These need a Yahoo refetch only once Yahoo serves them on the current basis.
 
-  DHY's week of 2026-04-27 is different. It reads 1.76 beside rebased dailies of 17.6, so it will
-  show as `period_close_mismatch`, and a refetch returns the same bar. DHY's 1w history audit
-  wrote it at 03:03:43Z, in one statement with 238 other Yahoo weeks.
-  - Yahoo still serves DHY on the pre-split basis: its 04-30 low is 0.01 raw.
-  - `rebuildSettledPeriodCandles` (market-data `upstream/stocks.ts`) keeps Yahoo's bar for any
-    period with a SIP/Yahoo dispute, whatever the verdict, and 04-30 is one. That rule is
-    deliberate: busted SIP days that SIP's intraday bars "confirm" (LLY and WMT on 2023-01-24).
-  - The defect is narrower: the kept Yahoo bar can sit on another price basis. The closes give
-    the ratio, here 0.1.
+  (Rule fixed by "Rebuild disputed weeks Yahoo serves on another price basis (2026-10-19)" below;
+  the rows change on each symbol's next 1w fetch after deploy.) Two Yahoo weeks were kept by the
+  period rebuild's dispute rule while Yahoo sat on another price basis:
+  - DHY's week of 2026-04-27: 1.76 beside rebased dailies of 17.6;
+  - IMMP's week of 2026-09-14: a 0.28 low. Yahoo serves it on two bases (6.8 on 09-14, 0.33
+    from 09-15). Its dispute is Yahoo's cent at a 20x basis: the 09-17 SIP high is 6.642 against
+    6.536.
 
-  Fix that rule rather than the refetch.
+  Check both rows after each symbol's next 1w history audit. They should read SIP's days
+  (DHY: 17.5/17.9/17.5/17.7).
 
   Source: "SIP re-verify basis guard: test gaps and the rebase list (2026-10-19)" below.
 - [ ] 10 consistency re-verifies failed with 57014 in the first quarter of the first pass. All were
@@ -6540,3 +6538,73 @@ do: the tests #649 misses, the full list of damaged series, and the `repair-adju
   during an apply, a refused print can be written. After the next apply, check CMND 2023-03-22's
   high in the audit file: 282240 is right, 288000 is the refused print (dry-run stderr: `refused
   SIP daily high 288000`).
+
+# Rebuild disputed weeks Yahoo serves on another price basis (2026-10-19)
+
+Fix `rebuildSettledPeriodCandles` (market-data `upstream/stocks.ts`): a settled 1w/1M Yahoo bar on
+another price basis than SIP's dailies survived every refetch (DHY's week of 2026-04-27). Keep the
+LLY/WMT 2023-01-24 protection.
+
+- [x] Read the rule, its fixtures and the production rows (read-only SQL, Yahoo's public chart API)
+- [x] Release a disputed period whose Yahoo prices are on another basis
+- [x] Unit and provider tests, mutation-checked
+- [x] Runbook, `market-data-lake.md`, the data-quality feature map, the Open item
+
+## Review
+
+- **Cause.** The rebuild keeps Yahoo's bar for any period with a SIP/Yahoo extreme dispute.
+  - DHY's 04-30 is one: SIP's 0.026 low (refuted, clamped to 17.6) against Yahoo's 0.01 print
+    (0.1 on SIP's basis).
+  - Yahoo has not applied DHY's 1-for-10 reverse split there, so the kept week reads 1.75-1.79
+    beside SIP's 17.5-17.9 days.
+- **Rule.** I chose "rebuild from SIP when the kept bar is off-basis" over treating a sustained
+  basis split as a separate signal.
+  - A bar on another basis is wrong in every price, so the rule's premise (Yahoo right, SIP's day
+    suspect) fails there. A rebuild is wrong at most where a SIP print its intraday bars confirm
+    sets the open or an extreme.
+  - The basis comes from the closes, two ways. Each SIP close is compared with Yahoo's reference
+    close for the same session, the ratio the dispute check scales by. The bar's own close is
+    compared with the last SIP close. The tolerance is 1% plus Yahoo's cent, as in the dispute
+    filter.
+  - Sessions, not only the period close: a week a split falls in closes on SIP's basis. Yahoo's
+    DHY week of 2026-09-28 opens at 1.62 and closes at 16.07, the same close as SIP. Requiring every
+    session to be off ("sustained") would miss that week too.
+  - Unchanged: a period with a session SIP has no bar for (SUMAU) keeps Yahoo's bar on any basis,
+    and `SipDailyExtremeDispute` (it reaches the data-quality logs) keeps its shape.
+- **Production rows** (read-only):
+  - **DHY's stored week.** It is keyed 2026-05-01 04:00Z: Yahoo, 1.78/1.79/1.75/1.76, ingested
+    03:03:43Z. Yahoo's 1wk now serves 1.75/1.79/0.01/1.77.
+  - **DHY rebuilt.** The rebuilt week is 17.5/17.9/17.5/17.7, volume 413,438, keyed
+    2026-04-27 04:00Z. The 1w upsert's stale-key delete removes the 05-01 row, because both fall
+    in one UTC week.
+  - **IMMP's 1w 2026-09-14 is the same class.** The row is Yahoo, 6.8/7/0.28/0.29. Yahoo serves
+    09-14 at 6.6 and 09-15..18 at 0.29-0.33. `findSipDailyExtremeClaims` on today's rows finds a
+    09-17 high claim (6.642 against 6.536) that passes the period filter. The filter's cent is not
+    scaled by the basis, and Yahoo's cent is 0.198 on SIP's basis at 20x. With this rule that
+    claim no longer keeps an off-basis week.
+  - **DHY's stored 1M 2026-04 shows the rule's cost.** It is Yahoo, 18.8/19/0.1/17.6, ingested
+    2026-09-24, when Yahoo served DHY on the new basis. A same-basis disputed period keeps Yahoo's
+    bar, so Yahoo's own 0.1 print was kept. Today Yahoo is off-basis for April, so the next 1M
+    fetch rebuilds it.
+- **Tests.**
+  - `services/market-data` `npm test`: 562 tests, 554 pass, 8 skipped (Postgres), 0 fail.
+    `npm run build` (tsc) is clean.
+  - New cases:
+    - DHY's week from the stored row, including Yahoo's days on SIP's basis beside an old-basis bar,
+      and a missing SIP session that still keeps the week;
+    - DHY through `fetchStockCandlesWithProvider` (Yahoo 1wk/1d on the old basis, SIP 30-minute
+      bars refuting 04-30);
+    - DHY's straddled week of 2026-09-28;
+    - WMT 2023-01-24, a refuted high clamped to 50.63, with and without a Yahoo row for 01-25;
+    - MSN with Yahoo's own cent-rounded closes.
+  - The LLY unit and provider tests are unchanged.
+  - Each of these 7 mutations fails a test:
+    - the old rule;
+    - letting refuted disputes rebuild;
+    - releasing periods with a session SIP lacks;
+    - no cent step;
+    - the period close only;
+    - the sessions only;
+    - a session Yahoo lacks counted as off-basis.
+- **Not done here.** The stored rows change only on each symbol's next 1w/1M fetch after deploy,
+  for example its 1w history audit. Nothing was triggered.
