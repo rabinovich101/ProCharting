@@ -7021,7 +7021,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-tab-head > .pc-fin-segment { margin-left: auto; }
 .pc-fin-scroll > .pc-fin-tab-head:first-child { margin-top: 24px; }
 /* Statement pills with the table segment on the right: 32px under the legend, the table 8px under it. */
-.pc-fin-subtabs { align-items: center; display: flex; margin-top: 32px; padding: 4px 20px; }
+/* A narrow area keeps 16px between the pills and the segment, then wraps the segment (the app's
+   rule; at phone width the segment sits on its own row, right-aligned). */
+.pc-fin-subtabs { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 32px; padding: 4px 20px; }
 .pc-fin-subtabs .pc-fin-segment { margin-left: auto; }
 .pc-fin-subtabs + .pc-fin-table-wrap { margin-top: 8px; }
 /* Segments block: title · paged stacked chart · table. Title and chart are padded 20 like a
@@ -7575,6 +7577,58 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    moon after the close. */
 .pc-fin-fact-value.is-soon { color: var(--fin-down); }
 .pc-fin-fact-value > .pc-fin-session { color: var(--fin-ink-muted); height: 18px; margin-left: 4px; vertical-align: -3px; width: 18px; }
+
+/* ---------- Financials at phone width (a window of 767px or less) ---------- */
+/* Drawn on a 390px .pc-fin-frame.is-phone; the app applies them under @media (max-width: 767px),
+   by window, as TradingView's phone pages do (measured 2026-10-19, iPhone 13). At that width the
+   ≤1150 area rules (header, tab bar and sections pad 20, content 0) and the ≤750 ••• pill already
+   apply, and the compact Back is icon-only. */
+.pc-fin-frame.is-phone .pc-fin-header { padding: 15px 20px 7px; }
+.pc-fin-frame.is-phone .pc-fin-tabbar { padding: 0 20px; }
+.pc-fin-frame.is-phone .pc-fin-scroll { padding: 0 0 40px; }
+/* Back to chart: a 44 × 44 touch target around the compact button's glyph. The 5px overhang
+   above and below keeps the 56px header; the right margin keeps the glyph where it was. */
+.pc-fin-frame.is-phone .pc-fin-back { height: 44px; margin: -5px -12px -5px 0; padding: 0 7px; }
+.pc-fin-frame.is-phone .pc-fin-back .pc-fin-back-label { display: none; }
+/* Paged charts: the pagers leave the plot's sides for a row under its labels, ‹ at the left edge
+   and › at the right, so the plot takes the content width and a page's seven columns keep about
+   40px each (TradingView 40.4). Grouped bars take TradingView's phone column gap (24 at ≤767, 16
+   at ≤479) and no inset floor: 4.28 bars in a 39.36 pitch, theirs 4.5 in 40.4. */
+.pc-fin-frame.is-phone .pc-fin-paged { flex-wrap: wrap; justify-content: space-between; row-gap: 8px; }
+.pc-fin-frame.is-phone .pc-fin-paged-plot { flex-basis: 100%; order: -1; }
+.pc-fin-frame.is-phone .pc-fin-paged > .pc-fin-pager { margin-top: 0; }
+/* Period tables: a 200px frozen label column, so the newest period and TTM show beside it. */
+.pc-fin-frame.is-phone .pc-fin-table .lead { width: 200px; }
+/* Holdings: the table scrolls sideways under a frozen 160px Symbol column with the seam shade,
+   and three 140px figure columns. The column shows the logo and the ticker; the name stays for
+   screen readers, and a row without a ticker shows its name. */
+.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings { --cols: 160px repeat(3, 140px); overflow-x: auto; }
+.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings > .pc-fin-drow { width: max-content; }
+.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings > .pc-fin-drow > :first-child {
+  align-self: stretch;
+  background: var(--fin-bg);
+  box-shadow: 6px 0 6px -6px var(--fin-seam);
+  left: 0;
+  position: sticky;
+  z-index: 1;
+}
+.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings.is-hoverable > .pc-fin-drow:not(.pc-fin-dhead):hover > :first-child,
+.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings > .pc-fin-drow.is-hover > :first-child { background: var(--fin-row-hover); }
+.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings .pc-fin-ticker + .name {
+  clip-path: inset(50%);
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+/* Sunburst: the 320 × 344 box draws at 200 × 215 (× 0.625), as TradingView's phone page scales
+   its own. Text sizes are box units, so they render at TradingView's phone sizes: labels 10px on
+   a 16px line (25.6 units), the centre title 12px; the arc label and the gaps scale with the box. */
+.pc-fin-frame.is-phone .pc-fin-sunburst > svg { height: 215px; width: 200px; }
+.pc-fin-frame.is-phone .pc-fin-sunburst .pc-fin-chart text.is-label { font-size: calc(var(--type-micro-cap-size) / 0.625); }
+.pc-fin-frame.is-phone .pc-fin-sunburst .pc-fin-donut-center.is-strong { font-size: calc(var(--type-control-size) / 0.625) !important; }
 /* @financials-p4-gallery-end */
 
 /* ============================================================================
