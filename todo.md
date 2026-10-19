@@ -7913,3 +7913,21 @@ session behind PR #659.
     procharts-observability` must show a 64-character hash.
   - The `deploy-observability.sh` comment calling the overlap "two compatible read-only
     collectors" is still inaccurate (#659's note). Unrelated, left as is.
+
+# Observability doc: drop the paragraph #661's merge left behind (2026-10-19)
+
+#661 deleted the "Every Deploy VM run swaps the collector, even when its image is unchanged"
+paragraph from `docs/architecture/observability.md`, because #661 makes deploys reuse an unchanged
+collector. The branch carried #659's commits that added the paragraph, so merging main (where #659
+was squash-merged) brought it back without a conflict, and the squash of #661 kept it.
+
+- [x] Remove the paragraph. `docs/architecture/observability.md` now equals #661's own version
+  (`git show d1d19602:docs/architecture/observability.md`).
+- Found by comparing, per file, the added and removed lines of `git diff -U0 5c18f178^ 5c18f178`
+  with `git diff -U0 13a81bcf d1d19602`. Only this file differed (want +26/-12, got +26/-4).
+
+## Review
+
+One file, 8 lines removed, plus this entry. No code or behavior change. Lesson: when a branch
+carries another PR's commits that main squash-merged, a file can merge cleanly and still be wrong;
+check each file's added and removed lines against the PR's own commit, not just the conflicts.
