@@ -8,7 +8,9 @@
 -- Thursday), or a listing whose first trade is in that week. Each row holds the 7 days from that
 -- weekday, and the lake stored them over the Monday rows. Exact count, 2026-10-19 07:59-09:20Z
 -- (session local_86ff687b, read-only; todo.md): 2,544 series hold 1,082,613 such rows (stocks
--- 2,536, indices 3, bonds 3, forex 1, commodities 1), plus 31 series with 1-9 such rows.
+-- 2,536, indices 3, bonds 3, forex 1, commodities 1), plus 31 series with 1-9 such rows (UWKI
+-- is this bug, DTSQR's Saturday row is not). The snapshot overlaps #654's deploy (09:01Z) by about
+-- 20 minutes. Its per-series CSVs are in session local_0fa5389f's side-session notes.
 --   - 2016 class: 2,418 series, 1,051,738 Friday rows. History audits since 10-17 started their
 --     first window at 2016-01-01..03 (3,942.4 days back, which stops at 2026-10-20 09:36Z). 855
 --     series end by 2020-07-31, where the SIP rebuild takes over. The rest run through 2026: OTC
@@ -20,7 +22,8 @@
 --   - Year-start listings (ABBV, ^DJI, ZMDTF, the January ETFs, names whose Yahoo history starts
 --     1980-01-02 such as LUV, PEG, UNP): 88 series, 22,866 rows that #654 alone still fetches on
 --     the Jan 1 grid.
---   - The epoch and listing windows recur every cycle until deploy.
+--   - #654 has been live since 09:01Z, so only the listing class is still rewritten (by each
+--     epoch window) until #655 deploys.
 --
 -- Two repair routes; the user picks one. Never run both: they write the same series.
 --   - This file: reset the data-quality 1w history jobs, below. It needs no damaged-series list,

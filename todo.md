@@ -6760,7 +6760,14 @@ year-start listing case it does not cover, the damage census and the repair.
     - Method: probe each year's Jan 1 grid keys through the `(venue, interval, time)` index,
       then count the non-Monday exchange-local keys per series.
     - 2,544 series hold 1,082,613 rows (stocks 2,536, indices 3, bonds 3, forex 1,
-      commodities 1). 31 more series hold 1-9 such rows, of mixed cause.
+      commodities 1). 31 more series hold 1-9 such rows (54 rows), of mixed cause: UWKI's are
+      this bug (Friday weeks from `period1` 2016-01-02), DTSQR's Saturday row is an anchorless
+      thin-stock row that equals its calendar week.
+    - The snapshot overlaps #654's deploy (09:01Z) by about 20 minutes.
+    - Per-series CSVs are in session local_0fa5389f's side-session notes:
+      `week-anchor-count-raw.csv` (every counted series), `week-anchor-series.csv` (2,487 to
+      refetch, the 31 small ones included) and `week-anchor-first-trade-series.csv` (the 88
+      listings).
     - 2016 class: 2,418 series, 1,051,738 rows; 855 of them end by 2020-07-31.
     - Year-start listings: 88 series, 22,866 rows, which #654 alone still fetches anchored.
     - My samples below agree with it.
@@ -6840,8 +6847,9 @@ year-start listing case it does not cover, the damage census and the repair.
   - The dry runs and the applies in production are the user's steps.
 - **Not done here.**
   - Nothing in production was written or triggered.
-  - Until the fix deploys, every epoch and listing window rewrites its rows on each cycle. The
-    2016 windows stop on their own at 2026-10-20 09:36Z.
+  - #654 has been live since 09:01Z: the market-data and data-quality containers run image
+    `sha-e2170693`. So the 2016 and epoch windows no longer write anchored rows. Until #655
+    deploys, each epoch window still rewrites a year-start listing's rows.
   - An unresolved job retries its first window. After 10-20 09:36Z that window starts after
     2016-01-03 and puts most of its weeks back on Monday, so the census will move a little
     before the repair.
