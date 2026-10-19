@@ -335,6 +335,11 @@ test('Statements: the statement pills scroll sideways under the window edges, th
   expect(scroller.overflowX).toBe('auto');
   expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
 
+  // Annual | Quarterly: its own row 16 under the pills, at the left, as on TradingView.
+  const segment = await readBox(financialsView(page).getByRole('group', { name: 'Period' }));
+  expect(segment.x).toBe(20);
+  expect(segment.y).toBeCloseTo(first.y + first.height + 16, 0);
+
   // A sideways wheel over the row moves it; a clipped row (overflow hidden) would not.
   await page.mouse.move(row.x + 100, row.y + row.height / 2);
   await page.mouse.wheel(120, 0);
@@ -358,10 +363,15 @@ test('Statements: the statement pills scroll sideways under the window edges, th
   await expect(cashFlow).toHaveAttribute('aria-selected', 'true');
   await expect(financialsView(page).getByRole('table', { name: 'Cash flow' })).toBeVisible();
 
-  // Annual | Quarterly: its own row 16 under the pills, at the left, as on TradingView.
-  const segment = await readBox(financialsView(page).getByRole('group', { name: 'Period' }));
-  expect(segment.x).toBe(20);
-  expect(segment.y).toBeCloseTo(first.y + first.height + 16, 0);
+  // The arrow keys bring a partly hidden pill in whole, 20 inside the edge (Chromium's own focus
+  // scroll would leave Income statement at −57).
+  await cashFlow.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  const incomeStatement = tabs.filter({ hasText: 'Income statement' });
+  await expect(incomeStatement).toBeFocused();
+  await expect(incomeStatement).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(async () => (await readBox(incomeStatement)).x).toBe(20);
 });
 
 test('Profile: Returns scrolls sideways under a frozen 200px label column', async ({ page }) => {
@@ -520,7 +530,7 @@ test('Overview: Revenue to profit conversion folds to five columns at 390, its l
   // Expenses & adjustments: one decrease from Gross profit (136.91 M) to Net income (−38.23 M).
   await expect(chart).toHaveAttribute(
     'aria-label',
-    /^Revenue to profit conversion, 2025\. Revenue [^,]+, COGS [^,]+, Gross profit 136\.91 M USD, Expenses & adjustments −175\.14 M USD, Net income −38\.23 M USD$/,
+    /^Revenue to profit conversion, 2025\. Revenue [^,]+, COGS [^,]+, Gross profit 136\.91\sM USD, Expenses & adjustments −175\.14\sM USD, Net income −38\.23\sM USD$/,
   );
   const labels = await chart.evaluate((svg) => {
     const plotRight = Math.max(

@@ -1,8 +1,12 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
-import { resolveStackedColumnGap } from '@/features/financials/lib/stacked-bars';
+import type { BarSlotOptions } from '@/features/financials/lib/scale';
+import {
+  NARROW_PHONE_WINDOW_MAX_WIDTH,
+  resolvePhoneBarSlotOptions,
+} from '@/features/financials/lib/stacked-bars';
 
 /**
  * The phone breakpoint (design/DESIGN.md § Breakpoints, Mobile ≤ 767px). globals.css applies the
@@ -16,19 +20,37 @@ const subscribeToWindowResize = (onWindowResize: () => void) => {
 };
 
 const readIsPhoneWindow = () => window.innerWidth <= PHONE_WINDOW_MAX_WIDTH;
-/** TradingView's column gap at phone width (24, 16 at ≤479); `null` above it. */
-const readPhoneColumnGap = () =>
-  readIsPhoneWindow() ? resolveStackedColumnGap(window.innerWidth) : null;
+/** The phone step the window is on, as the widest window of that step; `null` above 767. */
+const readPhoneWindowStep = () => {
+  if (!readIsPhoneWindow()) return null;
+  return window.innerWidth <= NARROW_PHONE_WINDOW_MAX_WIDTH
+    ? NARROW_PHONE_WINDOW_MAX_WIDTH
+    : PHONE_WINDOW_MAX_WIDTH;
+};
 const readServerIsPhoneWindow = () => false;
-const readServerPhoneColumnGap = () => null;
+const readServerPhoneWindowStep = () => null;
 
 /** Whether the window is phone width. A resize renders only when the answer flips. */
 export const usePhoneWindow = (): boolean =>
   useSyncExternalStore(subscribeToWindowResize, readIsPhoneWindow, readServerIsPhoneWindow);
 
+/** Whether the window is at most `maxWidth` wide. A resize renders only when the answer flips. */
+export const useWindowAtMost = (maxWidth: number): boolean =>
+  useSyncExternalStore(
+    subscribeToWindowResize,
+    () => window.innerWidth <= maxWidth,
+    readServerIsPhoneWindow,
+  );
+
 /**
- * The large charts' grouped-bar column gap at phone width, `null` above it (the desktop rule
- * stands). A resize renders only when a step is crossed.
+ * Grouped bars' slot options at phone width (TradingView's phone column gap and spacer floor),
+ * `undefined` above it (the desktop rule stands). A resize renders only when a step is crossed.
  */
-export const usePhoneColumnGap = (): number | null =>
-  useSyncExternalStore(subscribeToWindowResize, readPhoneColumnGap, readServerPhoneColumnGap);
+export const usePhoneBarSlotOptions = (): BarSlotOptions | undefined => {
+  const step = useSyncExternalStore(
+    subscribeToWindowResize,
+    readPhoneWindowStep,
+    readServerPhoneWindowStep,
+  );
+  return useMemo(() => (step === null ? undefined : resolvePhoneBarSlotOptions(step)), [step]);
+};

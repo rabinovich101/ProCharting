@@ -4143,7 +4143,8 @@ and 767 where a rule steps).
 - Statement pills (Income statement, Balance sheet, Cash flow): one row that scrolls sideways under
   the window's edges, as TradingView's phone row does: padding 4px 20px against a −4px −20px
   margin, so it spans the window, with no scrollbar. At rest Income statement starts at 20 and
-  Cash flow runs past the right edge; scrolled to the end, Cash flow ends at 370. The Annual |
+  Cash flow runs past the right edge; scrolled to the end, Cash flow ends at 370. A pill the arrow
+  keys reach scrolls in whole, 20 inside the edge (`scroll-padding-inline: 20px`). The Annual |
   Quarterly segment takes its own row 16 under the pills, at the left, and the table follows 12
   under it.
 - Paged charts: the pagers leave the plot's sides for a row 8px under the x labels, ‹ at the left

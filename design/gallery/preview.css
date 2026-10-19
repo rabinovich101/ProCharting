@@ -7609,6 +7609,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   margin: -4px -20px;
   overflow: auto hidden;
   padding: 4px 20px;
+  scroll-padding-inline: 20px;
   scrollbar-width: none;
 }
 .pc-fin-frame.is-phone .pc-fin-subtabs .pc-fin-pills::-webkit-scrollbar { display: none; }

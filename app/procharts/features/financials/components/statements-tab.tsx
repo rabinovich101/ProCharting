@@ -89,7 +89,11 @@ export function StatementsTab({ response, isDepositaryReceipt }: StatementsTabPr
           : (index + (event.key === 'ArrowRight' ? 1 : -1) + statements.length) % statements.length;
     const next = statements[nextIndex];
     handleStatementSelect(next);
-    document.getElementById(`${idBase}-statement-${next}`)?.focus();
+    const pill = document.getElementById(`${idBase}-statement-${next}`);
+    pill?.focus();
+    // At phone width the pills scroll sideways, and Chromium's focus scroll leaves a partly
+    // visible pill where it is: bring it in whole (globals.css keeps it 20 inside the edge).
+    pill?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
 
   const panelId = `${idBase}-statement-panel`;

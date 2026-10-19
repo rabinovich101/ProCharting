@@ -25,7 +25,7 @@ import type {
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
-import { usePhoneColumnGap } from '@/features/financials/hooks/use-phone-window';
+import { usePhoneBarSlotOptions } from '@/features/financials/hooks/use-phone-window';
 import {
   CARD_FRAME,
   LARGE_FRAME,
@@ -150,16 +150,13 @@ export function BarLineChart({
 
   const barSeries = valueSeries.filter((entry) => entry.mark === 'bar');
   const lineSeries = visibleSeries.filter((entry) => entry.mark === 'line');
-  // The large chart at phone width takes TradingView's phone gap and no inset floor (Charts,
-  // Phone); the cards keep the desktop rule.
-  const phoneColumnGap = usePhoneColumnGap();
-  const barSlots = layoutBarSlots(
-    pitch,
-    barSeries.length,
-    isLarge && phoneColumnGap !== null
-      ? { columnPadding: phoneColumnGap / 2, insetFloor: 0 }
-      : undefined,
-  );
+  // At phone width the bars, large and card, take TradingView's phone gap and spacer floor (Charts,
+  // Phone). Category columns (Financial position) abut at every width, as TradingView's do.
+  const phoneBarSlotOptions = usePhoneBarSlotOptions();
+  const barSlots = layoutBarSlots(pitch, barSeries.length, {
+    ...phoneBarSlotOptions,
+    isAbutting: hasCategoryColumns,
+  });
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
     pitch,
     plotLeft: plot.left,
