@@ -143,15 +143,48 @@ needs production access or a live session to confirm.
   (dry run, then `-v apply=1`) to restart 1w/1M history for the ~60 dot keys. Source: Weekly scanner
   coverage gap: dot-form class shares and units never got 1w/1M (2026-09-28), old log L15114.
   (unconfirmed: needs #544 deployed and approval)
-- [ ] After the lake consistency re-verify deploys, check the first full pass repaired DHY
-  2026-04-30 (stored low 0.0026, session ~1.76) and ATMP 2022-07-14 (stored high 24.84, session
-  ~16.6), and that the open SIP-outlier count fell from 1,094 sessions (query in the 2026-10-18 entry
-  below). SPY, IVW, MRK, VZ, NVDA, TSLA, UBS and KODK were repaired on 2026-10-18. Source: SPY 1D
-  2026-02-02 phantom candle came back (2026-10-18). (unconfirmed: needs the deploy)
-- [ ] Measure what the consistency pass's SIP re-verifies cost once the backlog is gone. A session
-  the check keeps (SIP's intraday bars carry the print, or Yahoo lacks the session) is audited again
-  every pass, up to three Alpaca requests each. If the Alpaca per-minute p99 moves, remember each
-  kept verdict per stored row. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
+- [ ] Finish checking the lake consistency re-verify in production (deployed 2026-10-18 20:09Z,
+  first pass claimed 20:43Z). Done in that first pass: ATMP 2022-07-14 repaired, high 16.65.
+  DHY 2026-04-30 failed: the bad 0.0026 low is gone, but the row is now on the post-split basis
+  (17.6) while its neighbours read 1.76. Still to check:
+  - The pass completes: cursor null, a `lake_consistency` event, and `resumedAfter` set if the
+    05:00Z reboot cut it.
+  - On the next pass, ATMP's `period_extreme_mismatch` issue closes.
+  - The SIP-outlier count drops below 1,067 sessions on 641 symbols (the pre-pass baseline).
+  Query and evidence: the 2026-10-19 production verification under the 2026-10-18 entry below.
+  Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
+- [ ] Measure what the consistency pass's SIP re-verifies cost once the backlog is gone. The
+  backlog does not drain. In the first quarter of the first pass, about 418 of 439 completed
+  re-verifies were healthy: the stored row was kept, and it is audited again every pass, up to
+  three Alpaca requests each. That pass ran on a Sunday:
+  - one-session Alpaca windows peaked at 12 a minute (the 5 s spacing);
+  - hourly p99 of all Alpaca fetch-window rows was at most 30 a minute.
+  Measure a weekday pass against the 2026-09-29 baseline (avg 54, p99 100). If the p99 moves,
+  remember each kept verdict per stored row. Source: SPY 1D 2026-02-02 phantom candle came back
+  (2026-10-18).
+- [x] (Done in #649: `storedBasisOnly`, `off-stored-basis`.) The consistency re-verify writes the provider's current price basis into a series stored on
+  an older one. On 2026-10-18/19 it moved 9 sessions 2x to 1600x off both neighbours: AGRZ
+  2026-09-02, BGM 2026-09-17, BSFC 2025-12-01, BTLN 2026-09-16, CM 2022-03-22, CMND 2026-09-18,
+  CTNT 2026-09-16, DHY 2026-04-30 and 2026-09-16. Their series hold dailies from before a split
+  that were never rebased. The 1w/1M bar is on the new basis, so the old-basis daily sticks out and
+  is blamed. A one-session window cannot rebase a series. It should skip a session whose fetched
+  close disagrees with the stored close by more than the tolerance, and leave it to the adjustment
+  repair. DHY 2022-03-28 was already off-basis before the deploy (high 21.4, week high 2.21).
+  It recurs every pass. A period blames one daily per side, so each pass rewrites the next
+  old-basis session. AGRZ's September dailies 09-01 and 09-03 to 09-18 still read about 0.21-0.24
+  against a 1M low of 3. The next pass starts about 24 h after this one ends. Source: SPY 1D
+  2026-02-02 phantom candle came back (2026-10-18).
+- [ ] With user approval, rebase the 1d history of AGRZ, BGM, BSFC, BTLN, CM, CMND, CTNT and DHY so
+  the 9 sessions above and their neighbours share one basis (production write). Source: SPY 1D
+  2026-02-02 phantom candle came back (2026-10-18).
+- [ ] 10 consistency re-verifies failed with 57014 in the first quarter of the first pass. All were
+  sessions from 2026-10-05 to 10-08, mostly of thin rights and warrants: AFJKR, APACR, APXTW, ASPSZ, BTOC,
+  CAPNR, CCXIW, CHARR, CORZZ, DAVEW. The audit transaction sets `statement_timeout = '15s'`
+  (candle-audit.ts `persistAuditedCandles`). Find the statement that runs long; each pass retries
+  them. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
+- [x] (Done in #649: `sessionTime`.) `sip_daily_reverify` log lines pass the session's `time` into `logQualityEvent`, which spreads
+  it over the line's ISO `time` (seen: `"time":1791207000000`). Rename the field, for example
+  `sessionTime`. Source: SPY 1D 2026-02-02 phantom candle came back (2026-10-18).
 - [ ] Daily rows outside their settled week or month that the SIP check cannot judge: about 4,600
   Yahoo or legacy daily extremes on about 700 symbols, and about 14,900 samples where the 1w/1M bar
   reaches past its dailies (open `period_extreme_mismatch` issues, 2026-10-18). Needs a second
@@ -6230,6 +6263,88 @@ select c.source_provider, count(*) sessions, count(distinct d.symbol) symbols
  group by 1;
 ```
 
+### Production verification of #647 (2026-10-19)
+
+Read-only: SQL with `default_transaction_read_only`, the health API, `docker logs`, no app or
+`/api/stocks` reads of DHY or ATMP. The first pass on the new code claimed the lease at
+2026-10-18 20:43:06Z. At 00:32Z it was at `DOCU`, about a quarter of the 24,244 series. A 5-minute
+sampler recorded the lease and cursor, the two rows, the two issues and the log lines.
+
+| Check | Result | Evidence |
+|---|---|---|
+| #647 merged and deployed | Passed | Merged 20:04:01Z as `fa8d249f`; Deploy VM run 39161600868 succeeded; `data-quality-data-quality-1` runs `procharting-data-quality:sha-fa8d249f…` since 20:09:11Z (`listening`); `git merge-base --is-ancestor fa8d249f fa8d249f` holds |
+| Migration 048 | Passed | `data_quality_leases.cursor text` (nullable) |
+| Old code's last pass | Context | Claimed 19:43:05Z, `worker_failed` `maintenance:lake-consistency` 57014 at 19:51:11Z; no `lake_consistency` event in the 24 h archive |
+| `lake_consistency` event, `reverified`, `resumedAfter` | Not reached | Logged only when a pass returns; the pass is running |
+| `sip_daily_reverify` lines | Passed | 32 lines 20:43Z-00:31Z: 21 `repaired` (6 with verdict `refuted`), 10 `failed` 57014, 1 `unavailable` (DBRG 2021-06-01, `no-provider-candles`). `healthy` logs nothing: about 418 more re-verifies left one-bar fetch windows |
+| `refused SIP daily` lines | Passed | 14 in data-quality's log, including ATMP and DHY at their re-verify times |
+| ATMP 1d 2022-07-14 | Passed | 20:55:50Z `repaired`, `["refuted"]`, changed 1; `refused SIP daily high 24.84 ... (Yahoo 16.6449, SIP intraday 16.65)`; row now `16.65 16.65 15.99 16.405 8528 alpaca_sip`; fetch window alpaca 1d `[1657805400000, 1657805400000]` bars 1 at 20:55:50.06Z |
+| DHY 1d 2026-04-30 | Failed | 00:24:33Z `repaired`, `["refuted"]`; `refused SIP daily low 0.026 ... (Yahoo 0.1000, SIP intraday 17.6)`. Row now `17.6 17.7 17.6 17.6 62023`, was `1.76 1.77 0.0026 1.76 620236`. Neighbours: 04-29 close 1.76, 05-01 close 1.77. DHY did a 1:10 reverse split (dailies go from 1.68 on 09-21 to 16.5 on 09-22). Alpaca now serves the session split-adjusted, and its pre-split history in the lake was never rebased |
+| Issues resolved | Not reached | Samples are saved before a batch's re-verifies, so a pass's own repairs show on the next pass. ATMP should close then: week max daily high 16.7149 against the 1w 16.71, July 18.85 against the 1M 18.85. DHY cannot close: its 1w 2026-04-27 (Yahoo, low 0.01) and 1M 2026-04 (Yahoo, low 0.10) carry the print, and 17.7 now sits in a week topping at 1.79 |
+| SIP-outlier count (query above) | Not reached | Before the pass (20:09Z): `alpaca_sip` 1,067 sessions on 641 symbols, already down from 1,094 because of the chart-read repairs. Mid-pass (00:31Z): 1,049 on 625. Same day, yahoo bucket 6,090 on 492 before, 13,566 on 977 mid-pass |
+| Cursor advances | Passed | `AAYYY` 20:44, `ASCK` 20:54, `BCAUF` 21:04, `BKPKF` 21:25, `CAAS` 22:05, `COCM` 23:01, `CYAN` 23:56, `DLNG` 00:27 |
+| Cursor null after a pass | Not reached | The pass is running |
+| Alpaca load | Measured (lower bound) | See below |
+
+**Re-verifies that changed a row.** For each of the 21, the stored row was compared with its
+neighbouring sessions. The before values come from the issue samples the pass saved seconds before
+the re-verify.
+
+- Correct clamps, now in line with both neighbours (5): ACON 2022-10-12, AGYS 2021-01-11, ANEB
+  2022-08-12, ATMP 2022-07-14, CTA 2022-05-05.
+- Moved off both neighbours' basis (9):
+
+  | Session | Before | After |
+  |---|---|---|
+  | AGRZ 2026-09-02 | low 0.1927 | close 4.414 (neighbours 0.21) |
+  | BGM 2026-09-17 | low 0.2341 | close 7.77 (neighbours 0.25) |
+  | BSFC 2025-12-01 | high 0.1476 | 236.16 (neighbours 0.1476) |
+  | BTLN 2026-09-16 | low 0.6358 | close 5.482 (neighbours 0.7) |
+  | CM 2022-03-22 | high 131.61 | close 65.28 (neighbours 130) |
+  | CMND 2026-09-18 | low 0.77 | close 6.395 (neighbours 0.8) |
+  | CTNT 2026-09-16 | low 0.0385 | close 6.255 (neighbours 0.05) |
+  | DHY 2026-04-30 | low 0.0026 | 17.6 |
+  | DHY 2026-09-16 | low 1.62 | 16.2 (neighbours 1.63) |
+
+  In each case the period bar was on the newer basis, the daily row on the older one. The
+  re-verify fetched the provider's current bar for one session. All but DHY 04-30 had verdicts `[]`:
+  no extreme dispute, only a restated row. It repeats on each pass: after the rewrite, the next
+  old-basis daily becomes the period's extreme (AGRZ 09-01 low 0.2054 against the 1M low 3).
+- On a split boundary, now matching the next session but not the previous one (6, not counted as
+  failures): BGM 2026-09-22, CDT 2026-09-18, CM 2022-03-28, CTNT 2026-09-21, DCX 2026-09-18, DHY
+  2026-09-22.
+- In line with both neighbours, restated (1): BEAGR 2026-09-15.
+
+**Alpaca load** (Sunday, `market_fetch_windows` provider `alpaca`, per minute):
+
+| Hour (UTC) | All rows avg | All rows p99 | One-session rows (re-verifies) | Peak one-session |
+|---|---|---|---|---|
+| 18 20:43-20:59 | 10.6 | 18.4 | 118 | 11 |
+| 18 21 | 14.2 | 29.4 | 138 | 11 |
+| 18 22 | 11.4 | 25.3 | 75 | 12 |
+| 18 23 | 5.5 | 15.8 | 88 | 12 |
+| 19 00:00-00:28 | 5.0 | 10.9 | 20 | 6 |
+
+The same Sunday before the pass: hourly avg 1.8-12.5, p99 7-23. Each re-verify is 2-3 Alpaca
+requests (calendar, 1Day, 30Min when Yahoo disputes), and only the 1Day leg leaves a row. So the
+peak is about 24-36 requests a minute from re-verifies, under the 5 s spacing. A failed or
+unresolved re-verify leaves no row. Against the 2026-09-29 weekday baseline (avg 54, p99 100) this
+is far below, but a weekday pass is not measured.
+
+**Other observations**
+
+- The pass is slower than migration 048's "about three hours":
+  - The first 2,500 series took 27 minutes.
+  - From 21:25Z it ran at about 20-30 series a minute.
+  - The pause between batches is `max(5 s, 4 × the batch's database time)`, and batch reads reached
+    40 s or more (pg_stat_activity 21:08:51-21:09:34Z, 43.4 s, then a new read at 21:09:36Z).
+  - At that pace it reaches the 05:00Z reboot before `Z` and resumes from the cursor.
+- 10 re-verifies failed with 57014, all on 2026-10-05 to 10-08 sessions, mostly thin rights and
+  warrants.
+  During the pass, single-series `market_candles` reads ran 5-10 s in `DataFileRead`.
+- `sip_daily_reverify` lines in `docker logs` carry the session time in `time`, overwriting the log
+  timestamp. The health API keeps its own timestamp.
+
 # The SIP re-verify wrote rows on a newer price basis (2026-10-19)
 
 The first lake consistency pass after #647 (claimed 2026-10-18 20:43Z) repaired ATMP 2022-07-14
@@ -6267,5 +6382,4 @@ but moved 9 sessions 2x to 1600x off both neighbours: AGRZ 2026-09-02, BGM 2026-
   - The 9 rows above, plus any the running pass writes before this deploys (it was at `DOCU` at
     00:42Z), need their series rebased: `repair-candle-adjustments --symbols=AGRZ,BGM,BSFC,BTLN,CM,CMND,CTNT,DHY --intervals=1d`,
     dry run first.
-  - The open items #648 adds for this defect and for the `time` field are closed by this change
-    once both are merged.
+  - The open items #648 added for this defect and for the `time` field are ticked above.
