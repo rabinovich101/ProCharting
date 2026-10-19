@@ -14119,6 +14119,15 @@ button.watchlist-advanced-row:hover {
     display: none;
   }
 }
+/* Phone (≤767): a 44 × 44 touch target around the same glyph. The 5px overhang above and below
+   keeps the 56px header; the right margin keeps the glyph where the compact button has it. */
+@media (max-width: 767px) {
+  .fin-back {
+    height: 44px;
+    margin: -5px -12px -5px 0;
+    padding: 0 7px;
+  }
+}
 
 /* ---------- tab bar: search │ pills ······ share ---------- */
 .fin-tabbar {
@@ -14526,6 +14535,26 @@ button.watchlist-advanced-row:hover {
   outline: 0;
 }
 
+/* Phone (≤767, by window, as on TradingView's phone pages): the pagers leave the plot's sides
+   for a row under its labels, ‹ at the left edge and › at the right, so the plot takes the
+   content width and a page's seven columns keep about 40px each. */
+@media (max-width: 767px) {
+  .fin-paged {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 8px;
+  }
+
+  .fin-paged-plot {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  .fin-paged > .fin-pager {
+    margin-top: 0;
+  }
+}
+
 /* Chart: inline SVG at one unit per CSS px. Large charts draw every rule in the grid tone. */
 .fin-chart {
   display: block;
@@ -14730,6 +14759,17 @@ button.watchlist-advanced-row:hover {
 
 .fin-table-block {
   --fin-table-head-height: 50px;
+  /* The frozen label column, read by statement-table.tsx: 370px, 200px at phone width. */
+  --fin-label-column-width: 370px;
+}
+
+/* Phone (≤767): TradingView's phone tables keep a 200px label column, so the newest period and
+   TTM show beside it. Every period table shares it: Statements, Statistics, Earnings, Dividends
+   and Segments. */
+@media (max-width: 767px) {
+  .fin-table-block {
+    --fin-label-column-width: 200px;
+  }
 }
 
 .fin-table-head {
@@ -14768,7 +14808,8 @@ button.watchlist-advanced-row:hover {
   padding: 0;
 }
 
-/* Label column: 370px, frozen, 20px lead (16 + the 4px accent when charted). */
+/* Label column: 370px (200 at phone width), frozen, 20px lead (16 + the 4px accent when
+   charted). */
 .fin-table .lead {
   background: var(--fin-bg);
   left: 0;
@@ -16078,6 +16119,18 @@ button.fin-fact-label:focus-visible {
 
 .metrics-menu-trigger[aria-disabled='true']:hover:not(:disabled) {
   background: transparent;
+}
+
+/* Phone (≤767): in the widget drawer the button is a 44 × 44 touch target, the size of the
+   drawer's close button; the 48px header holds it. The split handle above the header reaches 4px
+   into it, so the button stacks over the handle and keeps its top 2px. */
+@media (max-width: 767px) {
+  .metrics-menu-trigger {
+    height: 44px;
+    position: relative;
+    width: 44px;
+    z-index: 3;
+  }
 }
 
 .metrics-menu {
@@ -17482,6 +17535,61 @@ button.fin-fact-label:focus-visible {
 @container fin-view (max-width: 450px) {
   .fin-stats {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phone (≤767), TradingView's phone Holdings (measured 2026-10-19): the table scrolls sideways
+   under a frozen 160px Symbol column with the seam shade, and three 140px figure columns. The
+   column shows the logo and the ticker; the name stays for screen readers, and a row without a
+   ticker shows its name. */
+@media (max-width: 767px) {
+  .fin-dtable.is-holdings {
+    --cols: 160px repeat(3, 140px);
+    overflow-x: auto;
+  }
+
+  .fin-dtable.is-holdings > .fin-drow {
+    width: max-content;
+  }
+
+  .fin-dtable.is-holdings > .fin-drow > :first-child {
+    align-self: stretch;
+    background: var(--fin-bg);
+    box-shadow: 6px 0 6px -6px var(--fin-seam);
+    left: 0;
+    position: sticky;
+    z-index: 1;
+  }
+
+  .fin-dtable.is-holdings.is-hoverable > .fin-drow:not(.fin-dhead):hover > :first-child {
+    background: var(--fin-row-hover);
+  }
+
+  .fin-dtable.is-holdings .fin-ticker + .name {
+    clip-path: inset(50%);
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+
+  /* The sunburst draws its 320 × 344 box at 200 × 215 (× 0.625), as TradingView's phone page
+     scales its own. Text sizes here are box units, so they render at TradingView's phone sizes:
+     the labels 10px on a 16px line (fund-sunburst.tsx), the centre title 12px. The arc label and
+     the gaps scale with the box. */
+  .fin-sunburst > svg {
+    height: 215px;
+    width: 200px;
+  }
+
+  .fin-sunburst .fin-chart text.is-label {
+    font-size: calc(var(--type-micro-cap-size) / 0.625);
+  }
+
+  .fin-sunburst .fin-chart text.fin-donut-center.is-strong {
+    font-size: calc(var(--type-control-size) / 0.625);
   }
 }
 /* @financials-fund-profile-end */

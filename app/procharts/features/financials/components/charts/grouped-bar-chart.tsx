@@ -20,6 +20,7 @@ import {
 } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
+import { usePhoneColumnGap } from '@/features/financials/hooks/use-phone-window';
 import {
   AXIS_GAP,
   LARGE_FRAME,
@@ -103,6 +104,7 @@ export function GroupedBarChart({
   const axisSampleRef = useRef<SVGTextElement>(null);
   const axisRef = useRef<SVGGElement>(null);
   const boxWidth = usePlotBoxWidth(plotBoxRef);
+  const phoneColumnGap = usePhoneColumnGap();
   const tooltipUnit = unit === undefined ? currency : unit;
 
   const pageWindow = resolvePageWindow(columns.length, pageFromNewest);
@@ -124,7 +126,12 @@ export function GroupedBarChart({
   const pitch = plotWidth / PERIODS_PER_PAGE;
   const zeroY = RULE_ROWS[scale.zeroIndex];
   const pixelsPerUnit = FRAME.bandHeight / scale.step;
-  const barSlots = layoutBarSlots(pitch, series.length);
+  // At phone width the bars take TradingView's phone gap and no inset floor (Charts, Phone).
+  const barSlots = layoutBarSlots(
+    pitch,
+    series.length,
+    phoneColumnGap === null ? undefined : { columnPadding: phoneColumnGap / 2, insetFloor: 0 },
+  );
   // An empty plot draws its rules alone (financials-charts.html, the empty specimen).
   const forecastZone =
     hasPlot && hasValues ? resolveForecastZone({ pageWindow, forecastFromIndex, pitch }) : null;

@@ -1833,6 +1833,26 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     its section is pending).
   - The breakpoints follow the analysis-area width through container queries on `.fin-view` and
     `.fin-header`.
+  - **Phone width** follows the window instead, as TradingView's phone pages do: `@media
+    (max-width: 767px)` in `globals.css`, and `hooks/use-phone-window.ts` where a chart needs the
+    step in JS. The hook reads `window.innerWidth`, the width that media query reads, through a
+    resize subscription, so a render happens only when a step is crossed. The rules
+    (design/DESIGN.md § Financials view, Phone):
+    - Back to chart is 44 × 44; its 5px overhang keeps the 56px header.
+    - The frozen label column of every period table is 200px. `--fin-label-column-width` on
+      `.fin-table-block` is read by `TableColGroup` and `buildTableStyle`
+      (`max(100%, calc(var(--fin-label-column-width) + Npx))`), so the media query switches
+      both tables of the split head and body.
+    - `ChartPager` keeps its DOM order; CSS wraps `.fin-paged`, so the plot takes the content
+      width and the pagers sit in a row under it.
+    - Grouped bars on the large charts (`GroupedBarChart`, and `BarLineChart` when `large`) take
+      `usePhoneColumnGap()` (TradingView's 24, 16 at ≤479) as their column padding and
+      `insetFloor: 0` (`layoutBarSlots`). The Overview cards keep the desktop rule.
+    - Holdings scroll sideways under a sticky 160px Symbol cell; the name after a ticker is
+      visually hidden, not removed.
+    - The sunburst's SVG draws its 320 × 344 box at 200 × 215. `FundSunburst` passes
+      `FUND_SUNBURST_PHONE_LABEL_LEADING` (25.6 box units, a 16px line) to
+      `layoutFundSunburstLabels`, and CSS sets the label and centre sizes in box units.
 - **Data hook** (`hooks/use-financials-document.ts`, `lib/financials-poll.ts`).
   - It sends `GET /api/financials?symbol=<chart key>` with `Authorization: Bearer <access token>`.
   - Each chain (a symbol, or a Retry) owns one AbortController, one poll timer and a 60 s clock.

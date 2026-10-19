@@ -143,6 +143,26 @@ test('bar slots: card groups, capped categories and waterfall columns', () => {
   assert.deepEqual(rounded(layoutBarSlots(345.5 / 3, 1, waterfall)), [{ x: 37.58, width: 40 }]);
 });
 
+test("bar slots at phone width: TradingView's phone column gap and no inset floor", () => {
+  const rounded = (slots: { x: number; width: number }[]) =>
+    slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
+  // AAOI's Statements chart at 390: a 275.5 plot over seven columns, the 16px gap of a ≤479
+  // window. 4.28 bars in 4.67 slots; the desktop rule's 2px floor would leave 1px.
+  const phone = { columnPadding: 16 / 2, insetFloor: 0 };
+  const statements = rounded(layoutBarSlots(275.5 / 7, 5, phone));
+  assert.deepEqual(statements[0], { x: 8.19, width: 4.28 });
+  assert.equal(statements[4].x, 26.88);
+  assert.deepEqual(
+    rounded(layoutBarSlots(275.5 / 7, 5)).map((slot) => slot.width),
+    [1, 1, 1, 1, 1],
+  );
+  // The default floor is unchanged above phone width.
+  assert.deepEqual(
+    rounded(layoutBarSlots(127.74, 3, { insetFloor: 2 })),
+    rounded(layoutBarSlots(127.74, 3)),
+  );
+});
+
 test('bar paths: rounded far end, square and floating waterfall bars, negatives', () => {
   // A small negative card bar under the 72.5 baseline: square at the zero end, 2px corners below.
   assert.equal(

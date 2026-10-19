@@ -175,6 +175,25 @@ must leave the chart exactly as it was on Back.
     sections and the charts keep their own loading shapes; an unavailable document keeps each
     title over "TradingView data isn't available for this fund right now."; a fund answer without
     its scan document (an older scanner) stays Preparing and polls. No lock or upgrade prompt.
+- `financials-phone` (a window of 767px or less, design/DESIGN.md § Financials view, Phone): the
+  entry is ☰ Menu → Watchlist (the widget drawer) → the details header's Metrics; choosing a row
+  closes the drawer and the view fills 390 × 806 under the 56px header, with no sideways page
+  scroll.
+  - Metrics (in the drawer) and Back to chart are 44 × 44: a press 21px out from the centre on
+    every side lands on the control. Metrics stacks over the split handle above it; Back
+    overhangs its row 5px and the header stays 56px.
+  - Statements (every period table): the frozen label column is 200px; along Total revenue the
+    label answers at x 100, 2025 at 240 ("455.71 M") and TTM at 340 ("595.97 M"), and both
+    period names sit wholly right of the column.
+  - Paged charts: the pagers sit in a row under the x labels (‹ at x 20, › ending at 370) and the
+    plot is 350 wide. AAOI's seven year labels, Annual and Quarterly, stay 2px or more apart;
+    grouped bars are at least 3px (4.28 at a 39.36 pitch).
+  - Holdings (SPY): the sticky Symbol cell is 160 wide and shows the logo and the ticker, which
+    is wholly inside and answers a hit test; the name is visually hidden (1px) but named for
+    screen readers ("NVDA NVIDIA Corporation"). Scrolled to its end, each Market value's unit
+    ends inside its cell's 20px inset (370).
+  - Sunburst (SPY Overview): the SVG is 200 × 215 at x 95; its five labels sit between x 20
+    and 370.
 - `financials-states`: Loading skeleton, Preparing (202) and "Still preparing" with Retry after
   60 s, ready, the "No financials for this symbol" fact, Failed with Retry (a poll that fails
   after a ready answer keeps the page), and the signed-out card.
@@ -195,6 +214,9 @@ must leave the chart exactly as it was on Back.
 - For a fund, open `/?symbol=STOCK:SPY` (BND for the 1,000-row cut, VXX for an ETN) → Metrics →
   Profile.
 - Back to chart is at the top right of the analysis area.
+- On a phone (a window of 767px or less): ☰ Menu (top left) → Watchlist opens the widget drawer,
+  then Metrics in the details header → Financials or Profile. "More chart actions" (QA-03's path)
+  is hidden at 390px.
 
 ## Driving it with Playwright
 
@@ -232,7 +254,8 @@ The support helpers:
   (19 tests), then the next specs one at a time (the e2e server port is fixed):
   `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (25),
   `financials-earnings.spec.ts` (15), `financials-dividends.spec.ts` (7),
-  `financials-segments.spec.ts` (12) and `financials-profile.spec.ts` (11, one with touch).
+  `financials-segments.spec.ts` (12), `financials-profile.spec.ts` (11, one with touch) and
+  `financials-phone.spec.ts` (6, at 390 × 844 with `isMobile` and `hasTouch`).
   `financials.spec.ts` declares 18 `test(` calls; one of them runs at two widths, hence 19.
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
   Without it, a week after the fixtures' latest close the settled close is dropped and the price
@@ -347,6 +370,11 @@ The support helpers:
     for 2026.
   - Quarterly book-value rows stay "—" outside Q4: NVDA's 10-Qs have no share count in
     companyfacts.
+- **Phone** (`financials-phone.spec.ts`): the drawer path above for AAOI and SPY. At 390 only
+  Overview shows in the tab bar; open the other sections from `More sections`. To prove a
+  regression test catches the old layout, revert the app files and run it: on the pre-fix code
+  the five defect tests fail (label column 370, labels −0.63px apart, Symbol cell 117.5, the
+  sunburst 320 wide at x 35, Metrics 38) and the path test passes.
 - **Proof:** the spec's assertions plus a screenshot of the view in both themes.
 
 ## Check by hand
@@ -411,6 +439,15 @@ Playwright's.
 - **Segments and the Overview's Phase 5 specimens.** The gallery draws them from the committed
   fixtures' data, so the app matches cell for cell. Open the app at 1917×1038: that gives the
   gallery's 1566px area, where 1916 gives 1565.
+- **Phone frames** (`financials-view.html`, `financials-statements.html`, `financials-profile.html`,
+  the "phone — a 390px window" sections): open the app at 390 × 844 with `isMobile` and
+  `hasTouch` through the drawer, and probe the gallery's `.pc-fin-frame.is-phone` with rects
+  relative to the frame (Statements: the header; Holdings: the table; the sunburst: its box). On
+  2026-10-19 every probed rect matched within 1px in both themes. Known differences: the header
+  logo (the app draws the symbol's logo), the 2025 cell's box (the specimen trims it to the 74px
+  beside the column; its text ends at 274 in both), and the table thumb (the app's sticks to the
+  scroller's bottom). For Selenium, render the gallery section in a standalone page and the app
+  snapshot inside a 390 × 844 iframe (headless Chrome will not size a window under 500).
 - **The fund Profile** (`financials-profile.html`): open SPY at 1917×3400 (sections fit, so element
   screenshots are not clipped by the scroller) and pair `.fin-*` with `.pc-fin-*` per section,
   rects relative to each element's `section`. The SPY fixture's 1M AUM and flows window is the
