@@ -4,7 +4,7 @@
  * bond funds, N/A (BND −0.22); both are dropped and the regions are rescaled to 100, as TradingView
  * rescales them (SPY: North America 97.74 of 99.72 → 98.02%). Pure.
  */
-import { formatPercentFigure } from '@/lib/financial-number-format';
+import { formatPercentFigure } from '../../../../lib/financial-number-format.ts';
 
 import type { TradingViewFundRegions } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 

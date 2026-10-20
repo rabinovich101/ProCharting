@@ -9,19 +9,10 @@
  * has no cost lines, no current/non-current split and cash only as a current figure, so those
  * cards or series are unavailable for such a company.
  */
-import { resolveDividendHistory } from '@/features/financials/lib/dividends/dividend-history';
-import {
-  OVERVIEW_UNAVAILABLE_COPY,
-  NO_STATEMENTS_COPY,
-  buildSplitWindowCopy,
-  buildUnavailableCard,
-} from '@/features/financials/lib/overview/overview-copy';
-import { formatQuarterLabel } from '@/features/financials/lib/statement-view-model';
-import { readLatestSecPeriod } from '@/features/financials/lib/statistics/guard-notes';
-import type {
-  AnswerStatistics,
-  RatioSourceReadiness,
-} from '@/features/financials/lib/statistics-view-model';
+import { resolveDividendHistory } from '../dividends/dividend-history.ts';
+import { formatQuarterLabel } from '../statement-view-model.ts';
+import { readLatestSecPeriod } from '../statistics/guard-notes.ts';
+import type { AnswerStatistics, RatioSourceReadiness } from '../statistics-view-model.ts';
 import type {
   CardChartModel,
   CardChartSeries,
@@ -33,9 +24,15 @@ import type {
   PeriodModels,
   RevenueConversionModel,
   WaterfallStepModel,
-} from '@/features/financials/types';
-import { formatCompactFigure } from '@/lib/financial-number-format';
-import type { FinancialsReady } from '@/types/financials';
+} from '../../types.ts';
+import { formatCompactFigure } from '../../../../lib/financial-number-format.ts';
+import type { FinancialsReady } from '../../../../types/financials.ts';
+import {
+  OVERVIEW_UNAVAILABLE_COPY,
+  NO_STATEMENTS_COPY,
+  buildSplitWindowCopy,
+  buildUnavailableCard,
+} from './overview-copy.ts';
 
 /** Every card chart shows the five newest periods of its mode. */
 const CARD_PERIOD_COUNT = 5;
@@ -86,10 +83,10 @@ const buildColumns = (
   indexes: readonly number[],
   mode: FinancialsPeriodMode,
 ): ChartColumn[] =>
-  indexes.map((index) => ({
-    id: periods[index].id,
-    label: formatPeriodLabel(periods[index], mode),
-  }));
+  indexes.flatMap((index) => {
+    const period = periods[index];
+    return period ? [{ id: period.id, label: formatPeriodLabel(period, mode) }] : [];
+  });
 
 const pick = (values: readonly (number | null)[], indexes: readonly number[]) =>
   indexes.map((index) => values[index] ?? null);
@@ -219,7 +216,7 @@ export const buildPerformanceCard = (
               axis: 'percent',
               valueKind: 'percent',
             },
-            incomes.map((income, index) => marginOf(income, revenues[index])),
+            incomes.map((income, index) => marginOf(income, revenues[index] ?? null)),
           ),
         ],
         currency: inputs.currency,
@@ -263,7 +260,8 @@ export const buildRevenueConversionCard = (
   const models = buildPeriodModels((mode): RevenueConversionModel | null => {
     const periods = inputs.periods[mode];
     const index = periods.length - 1;
-    if (index < 0) return null;
+    const period = periods[index];
+    if (period === undefined) return null;
     const costOfGoodsSold = read('cost-of-goods-sold', mode, index);
     const grossProfit = read('gross-profit', mode, index);
     const operatingIncome = read('operating-income', mode, index);
@@ -271,7 +269,7 @@ export const buildRevenueConversionCard = (
     const netIncome = read('net-income', mode, index);
     const pretaxIncome = read('pretax-income', mode, index);
     return {
-      periodLabel: formatPeriodLabel(periods[index], mode),
+      periodLabel: formatPeriodLabel(period, mode),
       currency: inputs.currency,
       steps: [
         buildStep('revenue', 'Revenue', 'start', read('total-revenue', mode, index)),
@@ -428,12 +426,13 @@ export const buildFinancialPositionCard = (
   const models = buildPeriodModels((mode): FinancialPositionModel | null => {
     const periods = inputs.periods[mode];
     const index = periods.length - 1;
-    if (index < 0) return null;
+    const period = periods[index];
+    if (period === undefined) return null;
     const currentAssets = read('total-current-assets', mode, index);
     const currentLiabilities = read('total-current-liabilities', mode, index);
     if (currentAssets === null || currentLiabilities === null) return null;
     return {
-      periodLabel: formatPeriodLabel(periods[index], mode),
+      periodLabel: formatPeriodLabel(period, mode),
       chart: {
         columns: [
           { id: 'short-term', label: 'Short term' },

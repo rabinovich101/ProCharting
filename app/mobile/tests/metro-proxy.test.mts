@@ -239,3 +239,98 @@ test('watchlist preview forwards only authenticated reads and preserves account 
   assert.equal((await fetch(fixture.url + '/rest/v1/other')).status, 404);
   assert.deepEqual(fixture.upstreamRequests, [path]);
 });
+
+test('financials forwards only the Bearer, Accept and ETag, and passes the poll headers back', async (t) => {
+  const received: IncomingMessage['headers'][] = [];
+  const fixture = await createProxy(t, (request, response) => {
+    received.push(request.headers);
+    if (request.headers['if-none-match'] === '"tag-1"') {
+      response.writeHead(304, { ETag: '"tag-1"', 'x-financials-stale': '1' });
+      response.end();
+    } else if (received.length === 1) {
+      response.writeHead(202, { 'Content-Type': 'application/json', 'Retry-After': '5' });
+      response.end('{"status":"pending","retryAfterMs":4200}');
+    } else {
+      response.writeHead(200, { 'Content-Type': 'application/json', ETag: '"tag-1"' });
+      response.end('{"status":"ready"}');
+    }
+  });
+  const path = '/api/financials?symbol=STOCK%3AAAPL';
+  const send = (etag?: string) =>
+    fetch(fixture.url + path, {
+      headers: {
+        Authorization: 'Bearer test-user',
+        Accept: 'application/json',
+        ...(etag ? { 'If-None-Match': etag } : {}),
+        Cookie: 'private=no',
+        apikey: 'must-not-forward',
+        'x-unrelated-header': 'must-not-forward',
+      },
+    });
+
+  const pending = await send();
+  assert.equal(pending.status, 202);
+  assert.equal(pending.headers.get('retry-after'), '5');
+  assert.equal(pending.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await pending.json(), { status: 'pending', retryAfterMs: 4200 });
+
+  const ready = await send();
+  assert.equal(ready.status, 200);
+  assert.equal(ready.headers.get('etag'), '"tag-1"');
+  assert.equal(ready.headers.get('x-financials-stale'), null);
+
+  const unchanged = await send('"tag-1"');
+  assert.equal(unchanged.status, 304);
+  assert.equal(unchanged.headers.get('etag'), '"tag-1"');
+  assert.equal(unchanged.headers.get('x-financials-stale'), '1');
+  assert.equal(await unchanged.text(), '');
+
+  for (const headers of received) {
+    assert.equal(headers.authorization, 'Bearer test-user');
+    assert.equal(headers.accept, 'application/json');
+    assert.equal(headers.cookie, undefined);
+    assert.equal(headers.apikey, undefined);
+    assert.equal(headers['x-unrelated-header'], undefined);
+  }
+  assert.equal(received[2]?.['if-none-match'], '"tag-1"');
+  assert.deepEqual(fixture.upstreamRequests, [path, path, path]);
+  assert.deepEqual(fixture.middlewareErrors, []);
+});
+
+test('financials is GET only and reports its own outage', async (t) => {
+  const refused = await createProxy(t, (_request, response) => response.end('Unexpected upstream'));
+  const post = await fetch(`${refused.url}/api/financials?symbol=STOCK%3AAAPL`, { method: 'POST' });
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get('allow'), 'GET');
+  assert.deepEqual(refused.upstreamRequests, []);
+
+  const failing = await createProxy(t, (_request, response) => response.destroy());
+  const outage = await fetch(`${failing.url}/api/financials?symbol=STOCK%3AAAPL`);
+  assert.equal(outage.status, 502);
+  assert.deepEqual(await outage.json(), { error: 'Financials are temporarily unavailable.' });
+});
+
+test('asset details and quotes are public reads that never forward the Bearer', async (t) => {
+  const received: IncomingMessage['headers'][] = [];
+  const fixture = await createProxy(t, (request, response) => {
+    received.push(request.headers);
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end('{"details":{"instrument":{"type":"fund","typespecs":["etf"]}}}');
+  });
+  const paths = [
+    '/api/asset-details?venue=stocks&symbol=SPY',
+    '/api/stocks/snapshots?symbols=AAPL',
+  ];
+  for (const path of paths) {
+    const result = await fetch(fixture.url + path, {
+      headers: { Authorization: 'Bearer test-user', 'If-None-Match': '"tag"' },
+    });
+    assert.equal(result.status, 200);
+  }
+  for (const headers of received) {
+    assert.equal(headers.authorization, undefined);
+    assert.equal(headers['if-none-match'], undefined);
+  }
+  assert.deepEqual(fixture.upstreamRequests, paths);
+  assert.deepEqual(fixture.middlewareErrors, []);
+});

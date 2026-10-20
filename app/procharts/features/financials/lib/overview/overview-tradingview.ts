@@ -9,13 +9,9 @@
  * company-wide (GOOGL 4.28 T, not price × class shares). When the page's price and the capture
  * price are more than a split apart, the re-priced values show —.
  */
-import {
-  buildUnavailableCard,
-  TRADINGVIEW_UNAVAILABLE_COPY,
-} from '@/features/financials/lib/overview/overview-copy';
-import { readAnnualEarnings, readReportDates } from '@/features/financials/lib/quote-document';
-import { formatQuarterLabel } from '@/features/financials/lib/statement-view-model';
-import { parseQuarterLabel } from '@/features/financials/lib/yoy';
+import { readAnnualEarnings, readReportDates } from '../quote-document.ts';
+import { formatQuarterLabel } from '../statement-view-model.ts';
+import { parseQuarterLabel } from '../yoy.ts';
 import type {
   CapitalStructureModel,
   DividendSummaryModel,
@@ -31,7 +27,7 @@ import type {
   PeriodModels,
   PriceBasis,
   ValuationSummaryModel,
-} from '@/features/financials/types';
+} from '../../types.ts';
 import {
   NO_VALUE,
   formatCalendarDate,
@@ -41,14 +37,15 @@ import {
   formatMultiple,
   formatPercentFigure,
   formatPerShareFigure,
-} from '@/lib/financial-number-format';
-import type { FinancialsReady } from '@/types/financials';
+} from '../../../../lib/financial-number-format.ts';
+import type { FinancialsReady } from '../../../../types/financials.ts';
 
 import type {
   TradingViewEstimatePoint,
   TradingViewHistoryDocument,
   TradingViewQuoteDocument,
 } from '../../../../../../packages/scanner-core/src/financials/document.ts';
+import { buildUnavailableCard, TRADINGVIEW_UNAVAILABLE_COPY } from './overview-copy.ts';
 
 /**
  * Page price over capture price outside this range: a 2-for-1 (or larger) split happened between

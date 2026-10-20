@@ -10,7 +10,7 @@
  *   members, so a 0.00% member still draws (SPY's Electronic Technology 30.87% of 22 members →
  *   2° + 30.87% × 316° = 99.6°). Each arc is drawn 1px short at its ring's radius, the gap.
  */
-import { formatPercentFigure } from '@/lib/financial-number-format';
+import { formatPercentFigure } from '../../../../lib/financial-number-format.ts';
 
 import type { TradingViewFundExposure } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 

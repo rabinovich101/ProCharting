@@ -17,29 +17,18 @@
  *
  * The six forward rows are not computed here: their values come in through `context.forward`.
  */
-import { findPriorYearIndexes } from '@/features/financials/lib/yoy';
-import type {
-  ForwardRatioInputs,
-  ForwardRatioRowId,
-} from '@/features/financials/lib/statistics/forward-ratios';
-import {
-  listTrailingWindows,
-  round4,
-  sumWindow,
-} from '@/features/financials/lib/statistics/period-math';
-import type { StatisticsGuards } from '@/features/financials/lib/statistics/statistics-guards';
-import type {
-  PeriodSeries,
-  StatisticsInputs,
-} from '@/features/financials/lib/statistics/statistics-inputs';
+import { findPriorYearIndexes } from '../yoy.ts';
 import type {
   PriceBasis,
   StatisticsGroupId,
   StatisticsRowId,
   StatisticsValueFormat,
-} from '@/features/financials/types';
-
+} from '../../types.ts';
 import type { TradingViewHistoryDocument } from '../../../../../../packages/scanner-core/src/financials/document.ts';
+import type { ForwardRatioInputs, ForwardRatioRowId } from './forward-ratios.ts';
+import { listTrailingWindows, round4, sumWindow } from './period-math.ts';
+import type { StatisticsGuards } from './statistics-guards.ts';
+import type { PeriodSeries, StatisticsInputs } from './statistics-inputs.ts';
 
 /** How a TradingView-sourced table shows a row (addendum A1); an SEC table shows every row. */
 export type StatisticsRowAvailability = 'history' | 'current' | 'hidden';
@@ -460,7 +449,7 @@ export const computeStatistics = (
     computeColumn({
       mode: 'annual',
       index,
-      priorIndex: annualPriors[index],
+      priorIndex: annualPriors[index] ?? null,
       window: null,
       price: closeAt(period.end),
       isCurrent: false,
@@ -470,8 +459,8 @@ export const computeStatistics = (
     computeColumn({
       mode: 'quarterly',
       index,
-      priorIndex: quarterlyPriors[index],
-      window: windows[index],
+      priorIndex: quarterlyPriors[index] ?? null,
+      window: windows[index] ?? null,
       price: closeAt(period.end),
       isCurrent: false,
     }),
@@ -485,8 +474,8 @@ export const computeStatistics = (
       ? computeColumn({
           mode: 'quarterly',
           index: latestQuarter,
-          priorIndex: quarterlyPriors[latestQuarter],
-          window: windows[latestQuarter],
+          priorIndex: quarterlyPriors[latestQuarter] ?? null,
+          window: windows[latestQuarter] ?? null,
           price: currentPrice,
           isCurrent: true,
         })
@@ -494,7 +483,7 @@ export const computeStatistics = (
         ? computeColumn({
             mode: 'annual',
             index: latestYear,
-            priorIndex: annualPriors[latestYear],
+            priorIndex: annualPriors[latestYear] ?? null,
             window: null,
             price: currentPrice,
             isCurrent: true,

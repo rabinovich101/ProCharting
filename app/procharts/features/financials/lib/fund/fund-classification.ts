@@ -9,6 +9,7 @@
  * a numeric region code our name for the region.
  */
 import type { TradingViewFundClassification } from '../../../../../../packages/scanner-core/src/financials/document.ts';
+import { COUNTRY_NAMES } from './fund-country-names.ts';
 
 export type FundClassificationField = Exclude<keyof TradingViewFundClassification, 'geography'>;
 
@@ -376,13 +377,20 @@ export const FUND_CLASSIFICATION_LABELS: Readonly<Record<FundClassificationField
 export const FUND_GEOGRAPHY_REGIONS = GEOGRAPHY_REGIONS;
 
 const COUNTRY_CODE = /^[A-Z]{2}$/;
-const countryNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+// Hermes (the native app) has no Intl.DisplayNames, and constructing it there throws on import.
+const countryNames =
+  typeof Intl.DisplayNames === 'function'
+    ? new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' })
+    : null;
 
 /** An ISO country code's English name ("United States"), our name for a region code, else `null`. */
 export const readFundGeographyLabel = (code: string | null): string | null => {
   if (code === null) return null;
-  if (Object.hasOwn(GEOGRAPHY_REGIONS, code)) return GEOGRAPHY_REGIONS[code];
+  if (Object.hasOwn(GEOGRAPHY_REGIONS, code)) return GEOGRAPHY_REGIONS[code] ?? null;
   if (!COUNTRY_CODE.test(code)) return null;
+  if (countryNames === null) {
+    return Object.hasOwn(COUNTRY_NAMES, code) ? (COUNTRY_NAMES[code] ?? null) : null;
+  }
   try {
     return countryNames.of(code) ?? null;
   } catch {
@@ -396,7 +404,7 @@ export const readFundClassificationLabel = (
   code: string | null,
 ): string | null => {
   const table = FUND_CLASSIFICATION_LABELS[field];
-  return code !== null && Object.hasOwn(table, code) ? table[code] : null;
+  return code !== null && Object.hasOwn(table, code) ? (table[code] ?? null) : null;
 };
 
 export interface FundClassificationRow {

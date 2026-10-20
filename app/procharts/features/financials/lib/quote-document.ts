@@ -10,8 +10,8 @@
  * `segments` blocks are checked only by their own state readers, never by `isQuoteDocument`, so a
  * revision-1 document keeps serving every Phase 4 view and a malformed block fails alone. Pure.
  */
-import type { FinancialsSourceReadiness } from '@/features/financials/types';
-import type { FinancialsReady } from '@/types/financials';
+import type { FinancialsSourceReadiness } from '../types.ts';
+import type { FinancialsReady } from '../../../types/financials.ts';
 
 import {
   FINANCIALS_SCHEMA_VERSION,

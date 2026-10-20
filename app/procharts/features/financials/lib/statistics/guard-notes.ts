@@ -3,8 +3,8 @@
  * date; financials-statistics.html, guard notes). Statistics shows them as note rows, and the
  * Overview's Valuation ratios and Dividend history say the split in their unavailable line.
  */
-import { formatQuarterLabel } from '@/features/financials/lib/statement-view-model';
-import type { StatisticsInputs } from '@/features/financials/lib/statistics/statistics-inputs';
+import { formatQuarterLabel } from '../statement-view-model.ts';
+import type { StatisticsInputs } from './statistics-inputs.ts';
 
 /** The SEC period the Current column is computed from: its latest quarter, else its latest year. */
 export interface LatestSecPeriod {

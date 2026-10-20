@@ -2,14 +2,11 @@
  * Key facts Founded, CEO, Website and About (design/DESIGN.md § Financials view, Key facts profile
  * and About), from the quote document's revision-2 `profile` block. Pure.
  */
-import {
-  buildUnavailableCard,
-  PROFILE_UNAVAILABLE_COPY,
-} from '@/features/financials/lib/overview/overview-copy';
-import { readWebsiteHost, type QuoteBlockState } from '@/features/financials/lib/quote-document';
-import type { CompanyProfileModel, OverviewCard } from '@/features/financials/types';
+import { readWebsiteHost, type QuoteBlockState } from '../quote-document.ts';
+import type { CompanyProfileModel, OverviewCard } from '../../types.ts';
 
 import type { TradingViewQuoteProfile } from '../../../../../../packages/scanner-core/src/financials/document.ts';
+import { buildUnavailableCard, PROFILE_UNAVAILABLE_COPY } from './overview-copy.ts';
 
 /**
  * The Website fact: the stored URL the link opens and the host it prints ("ao-inc.com"); `null`

@@ -9,8 +9,8 @@
  * malformed document never throws in a render. A section pending while the hook polls reads as
  * loading. Keys this app does not know are ignored: content revisions only add fields. Pure.
  */
-import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
-import type { FinancialsReady, FinancialsSectionState } from '@/types/financials';
+import { readSourceReadiness } from '../financials-poll.ts';
+import type { FinancialsReady, FinancialsSectionState } from '../../../../types/financials.ts';
 
 import {
   FINANCIALS_SCHEMA_VERSION,

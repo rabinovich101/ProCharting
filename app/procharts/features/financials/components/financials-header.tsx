@@ -1,9 +1,21 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import { FinancialsIcon } from '@/features/financials/components/financials-icons';
-import type { FinancialsHeaderProps } from '@/features/financials/types';
+import type { MetricsEntry } from '@/features/financials/types';
+
+/** Hosted inside `header.chart-topbar`. */
+export interface FinancialsHeaderProps {
+  /** Company or fund name. */
+  title: string;
+  kind: MetricsEntry;
+  /** The symbol's logo, rendered at 20px (the widget bar's SymbolLogo). */
+  logo: ReactNode;
+  /** Width of the widget bar column, so Back to chart ends where the analysis area ends. */
+  rightInset: number;
+  onBack: () => void;
+}
 
 /**
  * The view's header (financials-view.html): logo, title, kind, then Back to chart. Hosted in

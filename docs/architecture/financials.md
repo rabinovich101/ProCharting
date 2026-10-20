@@ -1594,6 +1594,41 @@ with daylight saving time.
 - **Not in wave 1.** Overview facts, earnings, dividends, segments and the fund Profile (wave 2,
   after a terms check of TradingView-relayed data).
 
+### Native app (Phase 7, wave 4)
+
+`app/mobile/features/financials` ([mobile.md](mobile.md#financials-data-layer-featuresfinancials-phase-7-wave-4)),
+data layer only. It calls the app route as the view does, with these differences:
+
+- **Key and kind.** `STOCK:<SYM>`, never a bare symbol. The kind comes from `/api/asset-details`
+  (`venue=stocks`, the directory spelling as `symbol` and `base`) through `getStockMetricsEntry`
+  (`features/financials/lib/stock-metrics-entry.ts`, split out of `metrics-entry.ts` so it carries
+  no chart import); the answer's `viewKind` wins.
+- **Revalidation.** The client keeps the last 200's body and sends its ETag as `If-None-Match`; a
+  304 is classified as that body with the 304's own `x-financials-stale`. The website hook never
+  sends `If-None-Match`.
+- **401.** One `refreshSession()` (the app's client has `autoRefreshToken: false`), then
+  `signed-out`. A refresh the account server could not answer fails with Retry instead.
+- **Background.** The chain pauses while the app is not active: the request in flight is aborted
+  without failing, the attempt count and the next poll's due time carry over.
+- **Shared code.** `app/mobile` imports `financials-poll.ts`, `statement-view-model.ts`,
+  `overview-view-model.ts`, the fund Profile modules (`fund/`, all but `fund-series-chart.ts`),
+  their dependencies, `types.ts`, `lib/financial-number-format.ts` and
+  `packages/scanner-core/src/financials` by relative path. Those files must:
+  - import by relative `.ts` path (no `@/`; Metro and plain Node resolve them);
+  - carry no React type (`FinancialsHeaderProps` lives in `financials-header.tsx`;
+    `DonutArcInput` and `ChartLegendItem` live in `types.ts`, `chart-types.ts` re-exports them);
+  - pass `noUncheckedIndexedAccess`, which the mobile typecheck enforces;
+  - use no engine API Hermes lacks. `Intl.DisplayNames` is missing there, so
+    `readFundGeographyLabel` falls back to `fund/fund-country-names.ts`, generated from Node's
+    CLDR names.
+- **Known gap.** Hermes rounds a decimal tie half-even in `Intl.NumberFormat`/`toLocaleString`
+  (`1.125` → `1.12`); V8 rounds it up (`1.13`). Figures that land exactly on a tie can differ by
+  one in the last digit between the website and the native app until `financial-number-format.ts`
+  rounds before formatting.
+- The chart-only modules (`fund-series-chart.ts`, `scale.ts`, `stacked-bars.ts`, `page-window.ts`,
+  `chart-frame.ts`) and the other tabs' models still use `@/` and are not strict-index clean;
+  waves 5 and 6 convert what their screens need.
+
 ### Version skew
 
 The VM's blue-green release, rollbacks and Kubernetes ordering run old and new code side by side.

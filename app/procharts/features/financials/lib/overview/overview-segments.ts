@@ -3,18 +3,20 @@
  * revenue; TradingView's measured overview rule): one donut per breakdown for its newest period.
  * Pure.
  */
-import type { DonutArcInput } from '@/features/financials/components/charts/chart-types';
+import type { QuoteBlockState, QuoteSegmentsBlock } from '../quote-document.ts';
+import { resolveSeriesColorVar } from '../segment-series.ts';
+import type { DonutArcInput, OverviewCard, SegmentRevenueCardModel } from '../../types.ts';
+import {
+  formatCompactFigure,
+  formatPercentFigure,
+} from '../../../../lib/financial-number-format.ts';
+
+import type { TradingViewQuoteSegments } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 import {
   buildUnavailableCard,
   SEGMENT_REVENUE_COPY,
   TRADINGVIEW_UNAVAILABLE_COPY,
-} from '@/features/financials/lib/overview/overview-copy';
-import type { QuoteBlockState, QuoteSegmentsBlock } from '@/features/financials/lib/quote-document';
-import { resolveSeriesColorVar } from '@/features/financials/lib/segment-series';
-import type { OverviewCard, SegmentRevenueCardModel } from '@/features/financials/types';
-import { formatCompactFigure, formatPercentFigure } from '@/lib/financial-number-format';
-
-import type { TradingViewQuoteSegments } from '../../../../../../packages/scanner-core/src/financials/document.ts';
+} from './overview-copy.ts';
 
 export type SegmentBreakdownKey = keyof TradingViewQuoteSegments;
 
@@ -58,11 +60,12 @@ export const buildSegmentRevenueCard = (
   const { currency, segments } = state.block;
   const breakdown = segments[breakdownKey];
   const newestIndex = breakdown.periods.length - 1;
+  const periodLabel = breakdown.periods[newestIndex];
   const notReported = buildUnavailableCard<SegmentRevenueCardModel>(
     'not-reported',
     NOT_REPORTED_COPY[breakdownKey],
   );
-  if (breakdown.status !== 'ok' || newestIndex < 0) return notReported;
+  if (breakdown.status !== 'ok' || periodLabel === undefined) return notReported;
 
   const entries = breakdown.series.flatMap((series) => {
     const value = series.values[newestIndex];
@@ -82,7 +85,6 @@ export const buildSegmentRevenueCard = (
     unit: currency,
     shareText: periodSum > 0 ? formatSegmentPercent((entry.value / periodSum) * 100) : null,
   }));
-  const periodLabel = breakdown.periods[newestIndex];
   return {
     status: 'ready',
     model: {

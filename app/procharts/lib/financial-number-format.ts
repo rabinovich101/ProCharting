@@ -83,7 +83,7 @@ export const formatCompactCount = (value: number | null | undefined): string => 
   const figure = formatCompactFigure(value);
   const [digits, suffix] = figure.split(NARROW_NO_BREAK_SPACE);
   // Only a scaled figure has a suffix, and its digits always end in two decimals ("100.00").
-  return suffix === undefined
+  return digits === undefined || suffix === undefined
     ? figure
     : `${digits.replace(/\.?0+$/, '')}${NARROW_NO_BREAK_SPACE}${suffix}`;
 };
@@ -183,7 +183,7 @@ const formatDateParts = (year: number, monthIndex: number, day: number): string 
 
 /** "Oct 9, 2026" from `2026-10-09`, read from the string so no time zone can move the day. */
 export const formatCalendarDate = (isoDate: string): string => {
-  const [year, month, day] = isoDate.split('-').map(Number);
+  const [year = NaN, month = NaN, day = NaN] = isoDate.split('-').map(Number);
   return formatDateParts(year, month - 1, day);
 };
 

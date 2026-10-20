@@ -4,8 +4,11 @@
  * method, Dividend treatment, Primary advisor or CFI code). Structure, replication and the two tax
  * rows arrive as readable codes and print in our own sentence case. Pure.
  */
-import { readWebsiteHost } from '@/features/financials/lib/quote-document';
-import { formatCalendarDate, formatPercentFigure } from '@/lib/financial-number-format';
+import { readWebsiteHost } from '../quote-document.ts';
+import {
+  formatCalendarDate,
+  formatPercentFigure,
+} from '../../../../lib/financial-number-format.ts';
 
 import type { TradingViewFundDocument } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -66,11 +69,11 @@ const INCOME_TAX_TYPES: Readonly<Record<string, string>> = {
 /** A readable code we have no label for, in sentence case: `grantor-trust` → "Grantor trust". */
 const humanize = (code: string): string => {
   const text = code.replace(/[-_]+/g, ' ').trim();
-  return text === '' ? code : text[0].toUpperCase() + text.slice(1).toLowerCase();
+  return text === '' ? code : text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
 };
 
 const readLabel = (table: Readonly<Record<string, string>>, code: string | null): string | null =>
-  code === null ? null : Object.hasOwn(table, code) ? table[code] : humanize(code);
+  code === null ? null : Object.hasOwn(table, code) ? (table[code] ?? null) : humanize(code);
 
 /** The rows to print for a fund document, in TradingView's order. */
 export const buildFundInfoRows = (fund: TradingViewFundDocument): FundInfoRow[] => {
@@ -118,14 +121,9 @@ export const buildFundInfoRows = (fund: TradingViewFundDocument): FundInfoRow[] 
     { name: 'CUSIP', value: info.cusip },
     { name: 'FIGI', value: info.figi },
   ].filter((identifier): identifier is { name: string; value: string } => identifier.value !== null);
-  if (identifiers.length > 0) {
-    rows.push({
-      id: 'identifiers',
-      label: 'Identifiers',
-      kind: 'identifiers',
-      primary: identifiers[0],
-      more: identifiers.slice(1),
-    });
+  const [primary, ...more] = identifiers;
+  if (primary) {
+    rows.push({ id: 'identifiers', label: 'Identifiers', kind: 'identifiers', primary, more });
   }
   if (info.cfiCode !== null) rows.push({ id: 'cfi-code', label: 'CFI code', kind: 'copy', value: info.cfiCode });
   return rows;

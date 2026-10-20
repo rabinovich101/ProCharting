@@ -7,11 +7,8 @@
  * (Dividend history's `source-unavailable` is a document not rebuilt yet, every TradingView card's
  * is the source being down).
  */
-import {
-  describeSplitWindow,
-  type LatestSecPeriod,
-} from '@/features/financials/lib/statistics/guard-notes';
-import type { OverviewCard, OverviewUnavailableReason } from '@/features/financials/types';
+import { describeSplitWindow, type LatestSecPeriod } from '../statistics/guard-notes.ts';
+import type { OverviewCard, OverviewUnavailableReason } from '../../types.ts';
 
 export const NO_STATEMENTS_COPY = 'No financial statements are available for this company.';
 export const TRADINGVIEW_UNAVAILABLE_COPY =
@@ -100,8 +97,8 @@ export const buildSectionUnavailableMessage = (
   cards: readonly OverviewCard<unknown>[],
 ): string | null => {
   const unavailable = cards.flatMap((card) => (card.status === 'unavailable' ? [card] : []));
-  if (unavailable.length === 0 || unavailable.length !== cards.length) return null;
   const [first] = unavailable;
+  if (first === undefined || unavailable.length !== cards.length) return null;
   if (
     section === 'financial-health' &&
     unavailable.every(

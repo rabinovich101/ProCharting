@@ -10,40 +10,6 @@
  *   the rows its figures support.
  * - Neither: unavailable. While a source the table needs is still loading: the tab skeleton.
  */
-import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
-import { readQuoteDocument } from '@/features/financials/lib/quote-document';
-import {
-  formatPeriodEndLabel,
-  formatQuarterLabel,
-} from '@/features/financials/lib/statement-view-model';
-import {
-  buildSecLagNote,
-  buildSplitWindowNote,
-  readLatestSecPeriod,
-} from '@/features/financials/lib/statistics/guard-notes';
-import {
-  buildForwardRatioInputs,
-  type ForwardRatioInputs,
-} from '@/features/financials/lib/statistics/forward-ratios';
-import {
-  buildPeriodCloseIndex,
-  resolveLakePrice,
-} from '@/features/financials/lib/statistics/price-closes';
-import {
-  buildStatisticsGuards,
-  type StatisticsGuards,
-} from '@/features/financials/lib/statistics/statistics-guards';
-import {
-  STATISTICS_ROW_SPECS,
-  computeStatistics,
-  type StatisticsRowSpec,
-  type StatisticsValues,
-} from '@/features/financials/lib/statistics/statistics-engine';
-import {
-  buildSecStatisticsInputs,
-  type StatisticsInputs,
-} from '@/features/financials/lib/statistics/statistics-inputs';
-import { buildTradingViewStatisticsInputs } from '@/features/financials/lib/statistics/tradingview-inputs';
 import type {
   ChartColumn,
   FinancialsPeriodMode,
@@ -58,13 +24,32 @@ import type {
   StatisticsTabModel,
   StatisticsValueFormat,
   StatisticsViewModelInput,
-} from '@/features/financials/types';
+} from '../types.ts';
 import {
   formatCalendarDate,
   formatCompactCount,
   formatCompactFigure,
-} from '@/lib/financial-number-format';
-import type { FinancialsReady } from '@/types/financials';
+} from '../../../lib/financial-number-format.ts';
+import type { FinancialsReady } from '../../../types/financials.ts';
+import { readSourceReadiness } from './financials-poll.ts';
+import { readQuoteDocument } from './quote-document.ts';
+import { formatPeriodEndLabel, formatQuarterLabel } from './statement-view-model.ts';
+import {
+  buildSecLagNote,
+  buildSplitWindowNote,
+  readLatestSecPeriod,
+} from './statistics/guard-notes.ts';
+import { buildForwardRatioInputs, type ForwardRatioInputs } from './statistics/forward-ratios.ts';
+import { buildPeriodCloseIndex, resolveLakePrice } from './statistics/price-closes.ts';
+import { buildStatisticsGuards, type StatisticsGuards } from './statistics/statistics-guards.ts';
+import {
+  STATISTICS_ROW_SPECS,
+  computeStatistics,
+  type StatisticsRowSpec,
+  type StatisticsValues,
+} from './statistics/statistics-engine.ts';
+import { buildSecStatisticsInputs, type StatisticsInputs } from './statistics/statistics-inputs.ts';
+import { buildTradingViewStatisticsInputs } from './statistics/tradingview-inputs.ts';
 
 const GROUP_LABELS: Record<StatisticsGroupId, string> = {
   'key-stats': 'Key stats',
@@ -285,7 +270,9 @@ export const buildStatisticsTabModel = ({
   const { inputs, price, guards } = statistics;
 
   const availablePeriods = listAvailablePeriods(inputs);
-  const activePeriod = availablePeriods.includes(period) ? period : availablePeriods[0];
+  const activePeriod = availablePeriods.includes(period)
+    ? period
+    : (availablePeriods[0] ?? 'annual');
   const columns = buildColumns(inputs, activePeriod, price);
   const groups = buildGroups(statistics, activePeriod);
   const periodColumns = columns.filter((column) => column.kind === 'period');

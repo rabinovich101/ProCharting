@@ -4,16 +4,11 @@
  * in. The wire contract itself is `types/financials.ts`; the stored documents are
  * `packages/scanner-core/src/financials/document.ts`.
  */
-import type { ReactNode } from 'react';
-import type {
-  ChartLegendItem,
-  DonutArcInput,
-} from '@/features/financials/components/charts/chart-types';
 import type {
   FinancialsReady,
   FinancialsSectionState,
   FinancialsUnavailableReason,
-} from '@/types/financials';
+} from '../../types/financials.ts';
 import type {
   FinancialPeriod,
   StatementKind,
@@ -230,18 +225,6 @@ export interface StatementsTabProps {
   isDepositaryReceipt: boolean;
 }
 
-/** `components/financials-header.tsx`, hosted inside `header.chart-topbar`. */
-export interface FinancialsHeaderProps {
-  /** Company or fund name. */
-  title: string;
-  kind: MetricsEntry;
-  /** The symbol's logo, rendered at 20px (the widget bar's SymbolLogo). */
-  logo: ReactNode;
-  /** Width of the widget bar column, so Back to chart ends where the analysis area ends. */
-  rightInset: number;
-  onBack: () => void;
-}
-
 /** `components/financials-view.tsx`, mounted by ChartStage over grid columns 1-2. */
 export interface FinancialsViewProps {
   /**
@@ -283,6 +266,38 @@ export interface ChartColumn {
   id: string;
   /** The x label: "2025", "Q3 '25", "Short term". */
   label: string;
+}
+
+/**
+ * One arc of a donut (`components/charts/chart-types.ts`, `DonutChartProps`). Lives here, not
+ * beside the chart props, so the view models stay free of React types for the native app.
+ */
+export interface DonutArcInput {
+  id: string;
+  /** The tooltip label: "Revenue (TTM)". */
+  label: string;
+  colorVar: string;
+  /**
+   * Percent, signed; a non-zero share draws at least the chart's `minArcShare` (1 by default); a
+   * negative one runs counter-clockwise.
+   */
+  share: number | null;
+  /** The tooltip value without its unit or share: "595.97 M". */
+  valueText: string;
+  /** The tooltip unit after the value ("USD"), styled as a unit; absent or `null` for counts. */
+  unit?: string | null;
+  /** The share printed in brackets after the value ("94.85%"), with only the brackets un-tabular. */
+  shareText?: string | null;
+  /** The tooltip dot's colour when it differs from the arc's (Dividend payout's retained arc). */
+  swatchColorVar?: string;
+}
+
+/** One entry of a chart legend (`components/charts/chart-legend.tsx`). */
+export interface ChartLegendItem {
+  id: string;
+  label: string;
+  /** `null` draws the hollow estimate ring (`.fin-dot.is-ring`). */
+  colorVar: string | null;
 }
 
 /** How one source reads for rendering: `loading` only while it is pending and the hook polls. */

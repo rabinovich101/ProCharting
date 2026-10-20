@@ -246,6 +246,16 @@ must leave the chart exactly as it was on Back.
     502 and 503 are errors with their recovery step. Proof: `test:mcp-financials` (mocked route).
     A live check needs a fresh access token (see [MCP](#mcp-get_financials)).
 
+- `financials-native-data` (Phase 7 wave 4): the Expo app's data layer, no screen yet
+  (`app/mobile/features/financials`).
+  - `STOCK:<SYM>` keys for stock and ETF rows only; the kind from `/api/asset-details` (directory
+    spelling as `symbol` and `base`), the answer's `viewKind` winning.
+  - The poll loop on 2, 2, 3, 5, 8, then 15 s, each wait max(backoff, `Retry-After`,
+    `retryAfterMs`); ETag revalidation (304); one `refreshSession()` per 401; paused in the
+    background.
+  - The website's statement, overview and fund Profile models, imported by relative path.
+  - Proof: [Native data layer](#native-data-layer).
+
 ## How to get to it (user POV)
 
 - Sign in, open `/?symbol=STOCK:AAPL` (or pick a stock), then click the grid button in the
@@ -543,6 +553,24 @@ Playwright's.
   Expect `ready` with `source: "sec"`, then repeat with `section=statistics`, `symbol=BRK.B` and
   `symbol=TSM`. A symbol nobody opened recently answers `pending` first; call again after
   `retryAfterSeconds`.
+
+## Native data layer
+
+- Unit proof, no network: `cd app/mobile && pnpm typecheck && pnpm test`. The `financials-*`
+  suites drive the poll loop on a hand-moved clock, the API clients against mocked `fetch`, and the
+  shared models from plain Node (which resolves imports as Metro does). `financials-shared-models`
+  deletes `Intl.DisplayNames` to run the Hermes fallback. `metro-proxy.test.mts` pins the web
+  preview's financials and asset-details proxying.
+- Hermes proof (the app's real engine; findings in
+  [mobile.md](../../../../docs/architecture/mobile.md#financials-data-layer-featuresfinancials-phase-7-wave-4)).
+  Taps cannot reach the Simulator here, so make a temporary probe the entry (`index.ts`) that
+  renders the shared builders' results on the committed fixtures, plus `fetchStockInstrument` and
+  `startFinancialsPoller` against production. Then `expo prebuild --platform ios` (run
+  `pod install` with `LANG=en_US.UTF-8`), build Release for the Simulator with `xcodebuild`,
+  screenshot with `xcrun simctl io <udid> screenshot`, and delete the probe. A bogus token must end
+  `signed-out` after token reads `[false, true]`; SPY's instrument is `fund`/`etf`.
+- The Expo web suite (`app/mobile` `playwright test`) has no financials spec yet. It proves Metro
+  still bundles with the extra `watchFolders`.
 
 ## Gotchas
 

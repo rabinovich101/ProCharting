@@ -3,7 +3,10 @@
  * § Holdings): rows as printed, and the table's sort. Every stored row is listed (up to 1,000);
  * a list cut at 1,000 says so under the table. Pure.
  */
-import { formatCompactFigure, formatPercentFigure } from '@/lib/financial-number-format';
+import {
+  formatCompactFigure,
+  formatPercentFigure,
+} from '../../../../lib/financial-number-format.ts';
 
 import type {
   TradingViewFundHolding,
@@ -128,7 +131,7 @@ const LONG_MONTHS = [
 /** "As of October 7, 2026": the holdings' report date, read from the string; `null` without one. */
 export const describeFundHoldingsAsOf = (holdings: TradingViewFundHoldings): string | null => {
   if (holdings.asOf === null) return null;
-  const [year, month, day] = holdings.asOf.split('-').map(Number);
+  const [year = NaN, month = NaN, day = NaN] = holdings.asOf.split('-').map(Number);
   const monthName = LONG_MONTHS[month - 1];
   return monthName && Number.isInteger(day) ? `As of ${monthName} ${day}, ${year}` : null;
 };

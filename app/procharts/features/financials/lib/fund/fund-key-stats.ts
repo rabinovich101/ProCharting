@@ -7,7 +7,7 @@ import {
   formatPercentFigure,
   formatSignedPercent,
   NO_VALUE,
-} from '@/lib/financial-number-format';
+} from '../../../../lib/financial-number-format.ts';
 
 import type {
   FundReturnPeriod,

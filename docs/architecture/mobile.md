@@ -10,8 +10,10 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
 - `app/app.tsx` composes providers and opens on Watchlist; `features/{watchlist,chart,auth}` own
   their data and views, `components/` shared primitives, `theme/` mobile-only tokens. No Next.js
   runtime, provider secrets or web-renderer modules in the bundle; shared code is pure only, by
-  relative path (`app/procharts/features/auth/lib`, `app/procharts/types`). Quote types stay
-  feature-owned because the web one drags a component dependency.
+  relative path (`app/procharts/features/auth/lib`, `app/procharts/types`, the Financials view
+  models below). Quote types stay feature-owned because the web one drags a component dependency.
+  Every directory a value import reaches must be in `metro.config.cjs` `watchFolders` (tsc and
+  the node tests resolve without it; only a bundle fails), and in CI's `mobile` path filter.
 - Bottom bar (`components/bottom-navigation.tsx`): Watchlist, Chart (disabled until a chart target
   exists), Explore and Community ("coming later" placeholders), Menu.
 
@@ -67,6 +69,41 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
 - Gaps: no add-to-watchlist, no paging past the 500 loaded bars (`CHART_BARS`), no double-tap reset,
   native indicators, drawings or alerts.
 
+## Financials data layer (`features/financials/`, Phase 7 wave 4)
+
+No screen yet: the entry and the design wait on a TradingView iOS recording (Phase 7 decisions 8
+and 12). [financials.md](financials.md#native-app-phase-7-wave-4) has the route contract.
+
+- **Key.** `lib/financials-chart-key.ts`: `STOCK:<SYM>` for a stock or ETF row only (a bare symbol
+  reads as Binance). `^GSPC` and account `INDEX:`/`FOREX:`/`COMMODITY:`/`BOND:` rows also quote from
+  the stocks venue, so the venue alone does not decide it.
+- **Kind** (decision 9). `lib/use-stock-instrument.ts` reads `/api/asset-details` with the
+  directory spelling (`BRK.B`, not `BRK-B`, or the typed row is missed) as `symbol` and `base` (the
+  route refuses a request without `base`). `lib/financials-entry.ts` turns it into Financials or
+  Profile through the website's `getStockMetricsEntry`; a ready answer's `viewKind` wins.
+- **Fetch.** `api/financials-api.ts` sends the Bearer and `If-None-Match`; every status comes back
+  as an answer for the shared `classifyFinancialsAnswer`. `lib/financials-access-token.ts` reads
+  `getSession()`, and `refreshSession()` once after a 401 (`autoRefreshToken` is off); an
+  unreachable account server throws (Retry), a refused refresh token reads as signed out.
+- **Poll.** `lib/financials-poller.ts` is the website hook's decision table plus what native adds:
+  waits are max(backoff, `Retry-After`, `retryAfterMs`) on 2, 2, 3, 5, 8, then 15 s; the last
+  200's body is kept with its ETag, so an unchanged poll is a bodiless 304; `pause()` aborts the
+  request in flight (never a failure) and holds the next poll's due time, `resume()` repeats or
+  re-arms it. `lib/use-financials-document.ts` binds it to `AppState` (paused whenever not
+  `active`, as the watchlist does) and to `getMobileAuthClient()`.
+- **Models.** `lib/financials-view-models.ts` re-exports the website's statement, overview and
+  fund Profile builders, so screens show the website's values and `pnpm typecheck` holds those
+  files to this app's `noUncheckedIndexedAccess`. The shared files must keep relative `.ts`
+  imports, no React types, and no engine API Hermes lacks.
+- **Hermes** (RN 0.86 Release build, iOS Simulator, 2026-10-20):
+  - `Intl.DisplayNames` is missing; `fund-classification.ts` falls back to a generated CLDR table
+    (`fund-country-names.ts`).
+  - `Intl.DateTimeFormat` with `America/New_York` and `formatToParts` match Node across DST.
+  - `findLast`, `Object.hasOwn`, `.at` and `replaceAll` are present.
+  - **Open:** `Intl.NumberFormat` and `toLocaleString` round a decimal tie half-even (`1.125` →
+    `1.12`, `0.2465` → `0.246`), while V8 rounds it up (`1.13`, `0.247`).
+    `lib/financial-number-format.ts` uses them, so a tie can differ by one in the last digit.
+
 ## Native accounts and OAuth
 
 - `features/auth` does Google/GitHub, email, signup, recovery and logout via the Supabase gateway;
@@ -85,6 +122,11 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
 - The API has no browser CORS allowance, so the Expo web preview uses the allowlist proxy in
   `metro.config.cjs` (`/rest/v1/user_watchlists` is authenticated GET only). Native calls bypass it;
   exported web hosting must reverse-proxy the same paths.
+  - `/api/asset-details` is a public GET like the quote paths.
+  - `/api/financials` is GET only and forwards only `authorization`, `accept` and
+    `if-none-match`.
+  - Every answer passes back `Retry-After`, `ETag` and `x-financials-stale`, a 304 included
+    (`tests/metro-proxy.test.mts`).
 - Metro serves the `app/mobile` of the checkout it started in, so a Next.js deploy or another
   checkout's edits never reach the phone: update that worktree, install changed deps, open its
   current QR or URL. `--go` / `--dev-client` picks the runtime; the phone must share Metro's LAN.

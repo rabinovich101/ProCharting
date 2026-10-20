@@ -17,11 +17,10 @@
  * so does a Current ratio over a missing or non-positive estimate, and all of Current when the
  * estimates are not in the price's currency.
  */
-import { readTradingViewShareBasis } from '@/features/financials/lib/overview/overview-tradingview';
-import { readForwardRatios } from '@/features/financials/lib/quote-document';
-import { findTradingViewYearShift } from '@/features/financials/lib/statement-view-model';
-import { divide } from '@/features/financials/lib/statistics/statistics-engine';
-import type { PriceBasis, StatisticsRowId } from '@/features/financials/types';
+import { readTradingViewShareBasis } from '../overview/overview-tradingview.ts';
+import { readForwardRatios } from '../quote-document.ts';
+import { findTradingViewYearShift } from '../statement-view-model.ts';
+import type { PriceBasis, StatisticsRowId } from '../../types.ts';
 
 import type {
   FinancialPeriod,
@@ -30,6 +29,7 @@ import type {
   TradingViewHistoryDocument,
   TradingViewQuoteDocument,
 } from '../../../../../../packages/scanner-core/src/financials/document.ts';
+import { divide } from './statistics-engine.ts';
 
 export type ForwardRatioRowId = Extract<StatisticsRowId, `${string}-forward`>;
 
