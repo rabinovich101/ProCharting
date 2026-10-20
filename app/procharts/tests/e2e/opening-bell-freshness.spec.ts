@@ -1,11 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { fetchStockCandlesWithProvider } from '../../../../services/market-data/src/upstream/stocks';
-import type { Candle } from '../../../../services/market-data/src/types';
+import {
+  filterValidProviderCandles,
+  type Candle,
+} from '../../../../services/market-data/src/types';
 import { signInAsTestUser } from './support/session';
 
 const DAY_MS = 86_400_000;
-const SESSION_OPEN = Date.parse('2026-09-23T13:30:00Z');
+// A Monday: on a week's first session Yahoo's running 1wk row is its day row, impossible or not.
+const SESSION_OPEN = Date.parse('2026-09-21T13:30:00Z');
 const SESSION_NOW = SESSION_OPEN + 2 * 60_000;
 const REGULAR_PRICE = 243.475;
 const PREVIOUS_CLOSE = 250.35;
@@ -57,7 +61,9 @@ const createRecoveredProviderFixtures = async (symbol: string) => {
       volume: 210_000,
     },
   ];
-  const fixtureCandles = { '1d': dailyCandles, '1wk': createHistory('1w'), '1m': minuteCandles };
+  const weeklyCandles = createHistory('1w');
+  weeklyCandles[179] = dailyCandles[179];
+  const fixtureCandles = { '1d': dailyCandles, '1wk': weeklyCandles, '1m': minuteCandles };
   const providerRequests: string[] = [];
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
@@ -114,7 +120,14 @@ const createRecoveredProviderFixtures = async (symbol: string) => {
         5_000,
       );
       expect(result.degraded).toBe(false);
-      rows[timeframe] = result.candles.map(({ time, open, high, low, close, volume }) => [
+      // The rows the lake would store: its persistence boundary drops impossible candles.
+      const stored = filterValidProviderCandles(result.candles, {
+        venue: 'stocks',
+        symbol,
+        interval: timeframe,
+        provider: result.providers.join('+'),
+      });
+      rows[timeframe] = stored.map(({ time, open, high, low, close, volume }) => [
         time,
         open,
         high,
@@ -131,7 +144,15 @@ const createRecoveredProviderFixtures = async (symbol: string) => {
       REGULAR_PRICE,
       330_000,
     ]);
-    // The `1wk` fixture has no row for the running session, so the week is rebuilt from
+    expect(rows['1w'].at(-1)).toEqual([
+      SESSION_OPEN,
+      249.81,
+      250.32,
+      242.52,
+      REGULAR_PRICE,
+      330_000,
+    ]);
+    // The `1wk` fixture's running row is the impossible day row, so the week is rebuilt from
     // the daily bars, whose own forming row is recovered from the minutes again.
     expect(
       providerRequests.map((request) => new URL(request).searchParams.get('interval')),

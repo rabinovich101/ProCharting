@@ -10,6 +10,7 @@ import {
 import { INTERVALS, INTERVAL_MS } from '../../market-data/src/intervals.ts';
 import { VENUES, type Candle, type SourcedCandle } from '../../market-data/src/types.ts';
 import type { Db } from '../../market-data/src/db.ts';
+import { fetchStockCandlesForPersistence } from '../../market-data/src/upstream/stocks.ts';
 
 const now = Date.UTC(2026, 8, 21, 15, 0);
 const day = 86_400_000;
@@ -481,4 +482,97 @@ test('one audit deadline bounds provider work even if the adapter returns after 
   const result = await auditCandleSeries(db, job, { now, timeoutMs: 1 }, io);
   assert.equal(result.status, 'unavailable');
   assert.equal(state().writes, 0);
+});
+
+test("a weekly audit stores the forming week Yahoo serves impossible, from the session's minutes", async () => {
+  // CMI, Monday 2026-10-19 at 14:46Z: Yahoo's day row, which is also the week's first-session row,
+  // opened at 536.15 with a high of 535.495. Its own 09:30 minute reached 536.59.
+  const session = { start: Date.UTC(2026, 9, 19, 13, 30), end: Date.UTC(2026, 9, 19, 20) };
+  const week = Date.UTC(2026, 9, 19, 4);
+  const at = session.start + 76 * 60_000;
+  const impossible = [536.15, 535.495, 521.39, 522.13, 1_229_909];
+  const rowsFor: Record<string, [number, number[]][]> = {
+    '1wk': [[week, impossible]],
+    '1d': [[session.start, impossible]],
+    '1m': [
+      [session.start, [536.15, 536.59, 534.08, 535.495, 10_658]],
+      [session.start + 75 * 60_000, [522.5, 522.6, 521.39, 522.4, 3_000]],
+    ],
+  };
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ];
+  const originalAlpaca = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+  Date.now = () => at;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    const rows = rowsFor[url.searchParams.get('interval') ?? ''] ?? [];
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              meta: {
+                exchangeTimezoneName: 'America/New_York',
+                regularMarketTime: (at - 60_000) / 1000,
+                currentTradingPeriod: {
+                  regular: { start: session.start / 1000, end: session.end / 1000 },
+                },
+              },
+              timestamp: rows.map(([time]) => time / 1000),
+              indicators: {
+                quote: [
+                  {
+                    open: rows.map(([, bar]) => bar[0]),
+                    high: rows.map(([, bar]) => bar[1]),
+                    low: rows.map(([, bar]) => bar[2]),
+                    close: rows.map(([, bar]) => bar[3]),
+                    volume: rows.map(([, bar]) => bar[4]),
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+  const weeklyJob: CandleAuditJob = { ...job, symbol: 'CMI', interval: '1w' };
+  const { io, state } = harness([], [], weeklyJob, at);
+  try {
+    const result = await auditCandleSeries(
+      db,
+      weeklyJob,
+      { now: at, timeoutMs: 12_000 },
+      { ...io, fetch: fetchStockCandlesForPersistence },
+    );
+    assert.equal(result.details.invalid, 0);
+    assert.equal(result.status, 'repaired');
+    assert.deepEqual(state().stored, [
+      {
+        time: week,
+        open: 536.15,
+        high: 536.59,
+        low: 521.39,
+        close: 522.4,
+        volume: 13_658,
+        sourceProvider: 'yahoo',
+      },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    for (const [key, value] of originalAlpaca) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

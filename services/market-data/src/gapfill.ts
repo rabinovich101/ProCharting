@@ -364,6 +364,9 @@ export const getLakeCandles = async (
   // same fact. Only an upstream that answered and held nothing is evidence about the
   // tail; a leg that never called upstream is evidence about contention.
   let tailDeferred = false;
+  // Live-tail keys the provider sent but the persistence boundary rejected, newer than every
+  // valid row it sent.
+  const rejectedTailTimes: number[] = [];
   if (fetches.length > 0) {
     const settled = await Promise.allSettled(
       fetches.map(async (range) => {
@@ -478,6 +481,10 @@ export const getLakeCandles = async (
             }),
           );
           if (range.refreshTail === true) {
+            const newestValid = candles.at(-1)?.time ?? -Infinity;
+            for (const candle of result.candles) {
+              if (candle.time > newestValid) rejectedTailTimes.push(candle.time);
+            }
             // Count the provider's own rows, never `upserted`: an unchanged restatement
             // is a real answer that reports zero affected rows.
             tailRows += candles.length;
@@ -587,6 +594,11 @@ export const getLakeCandles = async (
   request.signal?.throwIfAborted();
   const finalCandles = fetches.length === 0 ? initial : await readCached(db, request);
   request.signal?.throwIfAborted();
+  // A rejected newest row the lake does not hold leaves the tail a bar or a period short of the
+  // quote (CMI's 1W on 2026-10-19): not fresh. One it holds from an earlier valid write is
+  // already served; while that bar is forming, its own recovery reports any failure.
+  const storedTimes = new Set(finalCandles.map((candle) => candle.time));
+  if (rejectedTailTimes.some((time) => !storedTimes.has(time))) degraded = true;
   if (finalCandles.length === 0 && failed === fetches.length && fetches.length > 0) {
     throw new Error(
       `No cached candles and upstream failed for ${request.symbol} ${request.interval}.`,

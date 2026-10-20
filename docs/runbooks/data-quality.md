@@ -72,7 +72,7 @@ Start here when a user quotes a message.
 | *"The scanner snapshot does not maintain a 1w series for N of M candidates"* | Those candidates have daily candles but no weekly candles under the same key. On 2026-09-28, 305 rows came back. About 213 were warrants and rights Yahoo has no history for, 31 were delisted, and 60 were dot-form keys (`BRK.B`, `AAC.U`) that Yahoo only serves as `BRK-B` / `AAC-UN`, fixed in #544. | Classify them with `docs/runbooks/scanner-weekly-coverage-gap.sql` (read-only; the header explains each bucket). After #544 deploys, run `docs/runbooks/2026-09-28-dot-key-weekly-audit-reset.sql` (dry run first) so the dot keys' history restarts from now. |
 | *"Fundamental data is N minutes old"* | The fundamentals worker is behind. | [`scanner_fundamentals_stale`](#issue-kinds) |
 | A hole in a chart, or a price that stopped | A real candle gap, or ingestion stalled for that series. | [A specific symbol has a gap](#a-specific-symbol-has-a-gap) |
-| The last **1W or 1M** candle disagrees with the quote, for hours, while 1D is correct | The forming period's bar stopped accepting refreshes — today that is a live-quote-keyed row, for a symbol whose Yahoo response has no period anchor. Check `market-data` logs for `rejected N regressive period candle(s)` and the job's `result->'details'->>'rejected'`. | [A rejected forming period](#a-rejected-forming-period) |
+| The last **1W or 1M** candle disagrees with the quote, for hours, while 1D is correct | Either Yahoo's current-period row is impossible and could not be rebuilt (log `invalid provider candle omitted ... interval=1w` or `1M` for the current period; the tail reads `degraded`), or the forming period's bar stopped accepting refreshes: a live-quote-keyed row for a symbol whose Yahoo response has no period anchor (log `rejected N regressive period candle(s)`, job `result->'details'->>'rejected'`). | [A rejected forming period](#a-rejected-forming-period) |
 
 ## Procedures
 
@@ -181,7 +181,18 @@ provider failing, and forcing the audit only spends the round trip again. See be
 ### A rejected forming period
 
 A 1W or 1M bar whose close stops tracking while the same symbol's 1D bar stays correct is the
-signature. Before 2026-09-22 the forming-period guard in `services/market-data/src/db.ts` rejected
+signature.
+
+**An impossible provider row.** Since 2026-10-20 an impossible current-period row is rebuilt from
+the lake's daily path (`rebuildRejectedFormingPeriod`, see
+[market-data-lake.md](../architecture/market-data-lake.md#weekly-and-monthly-candles)). Before
+that, CMI's 1W ended on the previous week from 2026-10-19 13:31Z: Yahoo's Monday row opened at
+536.15 with a high of 535.495, and on a week's first session the 1wk row is that row. Still in the
+logs (`invalid provider candle omitted ... interval=1w time=<current period>`) means the rebuild
+failed: a settled day neither Yahoo nor SIP serves validly (no Alpaca access, or a null
+placeholder SIP does not fill), or the budget. The tail then reads
+`degraded` and the chart shows `Stale`. Read Yahoo's `1wk`, `1d` and `1m` for the symbol before
+changing code. Before 2026-09-22 the forming-period guard in `services/market-data/src/db.ts` rejected
 a whole candle when any one field looked regressive, so a provider restatement — Yahoo moving
 META's forming weekly open from `680.380004882812` to `680.2999877929688` — dropped every later
 refresh for the rest of the week. That guard is now a per-field merge. One refusal remains: inside
