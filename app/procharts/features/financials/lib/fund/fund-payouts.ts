@@ -3,8 +3,12 @@
  * distribution chart over the newest seven distributions, as TradingView draws it, and the payout
  * history in Phase 4's table, every distribution behind "Show more". Pure.
  */
-import type { DividendPayoutRow } from '@/features/financials/lib/dividends-view-model';
-import { formatCalendarDate, formatPayoutAmount, NO_VALUE } from '@/lib/financial-number-format';
+import type { DividendPayoutRow } from '../dividends-view-model.ts';
+import {
+  formatCalendarDate,
+  formatPayoutAmount,
+  NO_VALUE,
+} from '../../../../lib/financial-number-format.ts';
 
 import type { TradingViewPayout } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -25,7 +29,7 @@ export interface FundDividendColumn {
 
 /** `2025-03-21` → "Mar '25". */
 const formatMonthLabel = (isoDate: string): string => {
-  const [year, month] = isoDate.split('-');
+  const [year = '', month] = isoDate.split('-');
   return `${MONTHS[Number(month) - 1] ?? NO_VALUE} '${year.slice(2)}`;
 };
 

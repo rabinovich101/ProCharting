@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadReadyFixture } from '../../procharts/tests/fixtures/financials/financials-fixtures.mts';
+import {
+  buildFundClassificationRows,
+  buildFundHoldingRows,
+  buildOverviewModel,
+  buildStatementTableModel,
+  describeFundHoldingsAsOf,
+  describeFundHoldingsTotal,
+  readFundDocumentState,
+} from '../features/financials/lib/financials-view-models.ts';
+
+// Plain Node resolves these exactly as Metro does: relative `.ts` paths, no `@/` alias.
+
+test("the website's statement and overview models run from the native app", () => {
+  const aapl = loadReadyFixture('aapl');
+  const table = buildStatementTableModel({
+    response: aapl,
+    statement: 'income',
+    period: 'annual',
+    isDepositaryReceipt: false,
+  });
+  assert.equal(table.source, 'sec');
+  assert.deepEqual(
+    table.columns.map((column) => column.label),
+    ['2020', '2021', '2022', '2023', '2024', '2025', 'TTM'],
+  );
+  assert.equal(table.rows[0]?.label, 'Total revenue');
+  assert.equal(table.rows[0]?.cells.at(-1)?.text, '466.82 B');
+
+  const overview = buildOverviewModel({
+    response: aapl,
+    isPolling: false,
+    isDepositaryReceipt: false,
+    displaySymbol: 'AAPL',
+    nowMs: Date.parse('2026-10-15T20:00:00Z'),
+  });
+  assert.equal(overview.keyFacts.status, 'ready');
+});
+
+test('the fund Profile models run from the native app', () => {
+  const fund = readFundDocumentState(loadReadyFixture('spy'), false);
+  assert.equal(fund.status, 'ready');
+  if (fund.status !== 'ready') return;
+  assert.equal(describeFundHoldingsTotal(fund.document.holdings), '505 total holdings');
+  assert.equal(describeFundHoldingsAsOf(fund.document.holdings), 'As of October 15, 2026');
+  assert.equal(buildFundHoldingRows(fund.document.holdings)[0]?.ticker, 'NVDA');
+  assert.deepEqual(
+    buildFundClassificationRows(fund.document.classification).find((row) => row.id === 'geography'),
+    { id: 'geography', label: 'Geography', value: 'United States' },
+  );
+});
+
+test('on an engine without Intl.DisplayNames (Hermes) countries keep their English names', async () => {
+  const engineNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+  const intl = Intl as { DisplayNames?: typeof Intl.DisplayNames };
+  const saved = intl.DisplayNames;
+  delete intl.DisplayNames;
+  let classification: typeof import('../../procharts/features/financials/lib/fund/fund-classification.ts');
+  try {
+    // A fresh module instance, so its module-scope check runs without the API.
+    classification = await import(
+      '../../procharts/features/financials/lib/fund/fund-classification.ts?without-display-names'
+    );
+  } finally {
+    intl.DisplayNames = saved;
+  }
+  const { readFundGeographyLabel } = classification;
+  for (const code of ['US', 'JP', 'GB', 'KR', 'HK', 'TW', 'CH', 'BR', 'IL', 'SA', 'NL']) {
+    assert.equal(readFundGeographyLabel(code), engineNames.of(code), code);
+  }
+  assert.equal(readFundGeographyLabel('59'), 'Global');
+  assert.equal(readFundGeographyLabel('QQ'), null);
+  assert.equal(readFundGeographyLabel('__proto__'), null);
+});

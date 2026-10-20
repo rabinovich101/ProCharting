@@ -3,8 +3,8 @@
  * Statement table). A period is compared with the same fiscal period one fiscal year earlier, found
  * by its (fiscal year, fiscal period) key, never by column position: filers skip quarters and years.
  */
-import type { YoyTone } from '@/features/financials/types';
-import { formatSignedPercent, NO_VALUE } from '@/lib/financial-number-format';
+import type { YoyTone } from '../types.ts';
+import { formatSignedPercent, NO_VALUE } from '../../../lib/financial-number-format.ts';
 
 export interface YoyFigure {
   text: string;
@@ -24,7 +24,7 @@ const QUARTER_LABEL = /^(\d{4})-(Q[1-4])$/;
 /** TradingView's `2025-Q3` quarter label as a fiscal key, `null` for any other shape. */
 export const parseQuarterLabel = (label: string): FiscalPeriodKey | null => {
   const match = label.match(QUARTER_LABEL);
-  return match ? { fiscalYear: Number(match[1]), fiscalPeriod: match[2] } : null;
+  return match?.[2] ? { fiscalYear: Number(match[1]), fiscalPeriod: match[2] } : null;
 };
 
 const toLookupKey = ({ fiscalYear, fiscalPeriod }: FiscalPeriodKey) =>

@@ -7,10 +7,7 @@
  * - a multi-class issuer's per-class figures from TradingView: SEC reports one company-wide count,
  *   which matches neither class's per-share figures.
  */
-import {
-  findTradingViewYearShift,
-  readClassSpecificValues,
-} from '@/features/financials/lib/statement-view-model';
+import { findTradingViewYearShift, readClassSpecificValues } from '../statement-view-model.ts';
 
 import {
   readContentRevision,
@@ -19,10 +16,7 @@ import {
   type StatementRow,
   type TradingViewHistoryDocument,
 } from '../../../../../../packages/scanner-core/src/financials/document.ts';
-import {
-  countPeriodDays,
-  deriveFourthQuarterShares,
-} from '@/features/financials/lib/statistics/period-math';
+import { countPeriodDays, deriveFourthQuarterShares } from './period-math.ts';
 
 /** One figure per column, aligned to the periods of each mode. */
 export interface PeriodSeries {
@@ -68,22 +62,24 @@ export const buildWeightedDilutedShares = (statements: SecStatementsDocument): P
     ]),
   );
   const filled = periods.quarterly.map((period, index): number | null => {
-    const reported = quarterly[index];
+    const reported = quarterly[index] ?? null;
     if (reported !== null || period.fiscalPeriod !== 'Q4') return reported;
     const yearIndex = periods.annual.findIndex(
       (entry) => entry.fiscalYear === period.fiscalYear && entry.fiscalPeriod === 'FY',
     );
+    const yearPeriod = periods.annual[yearIndex];
     const yearShares = annual[yearIndex];
-    if (yearIndex === -1 || !isPositive(yearShares)) return null;
+    if (yearPeriod === undefined || !isPositive(yearShares)) return null;
     const earlier: { shares: number; days: number }[] = [];
     for (const fiscalPeriod of ['Q1', 'Q2', 'Q3']) {
       const quarterIndex = quarterIndexByKey.get(`${period.fiscalYear}|${fiscalPeriod}`);
+      const quarter = quarterIndex === undefined ? undefined : periods.quarterly[quarterIndex];
       const shares = quarterIndex === undefined ? null : quarterly[quarterIndex];
-      if (quarterIndex === undefined || !isPositive(shares)) return null;
-      earlier.push({ shares, days: countPeriodDays(periods.quarterly[quarterIndex]) });
+      if (quarter === undefined || !isPositive(shares)) return null;
+      earlier.push({ shares, days: countPeriodDays(quarter) });
     }
     return deriveFourthQuarterShares(
-      { shares: yearShares, days: countPeriodDays(periods.annual[yearIndex]) },
+      { shares: yearShares, days: countPeriodDays(yearPeriod) },
       earlier,
       countPeriodDays(period),
     );

@@ -11,38 +11,29 @@
  * rows; otherwise the block is omitted. The scanner splices Yahoo in only while the quote websocket
  * is not covering the payer. Both documents are read through `quote-document.ts`. Pure.
  */
-import { resolveDividendHistory } from '@/features/financials/lib/dividends/dividend-history';
-import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
-import { TRADINGVIEW_UNAVAILABLE_COPY } from '@/features/financials/lib/overview/overview-copy';
-import {
-  buildDividendSummary,
-  describeDividendNonPayer,
-  isDividendNonPayer,
-} from '@/features/financials/lib/overview/overview-tradingview';
-import {
-  readQuoteDocument,
-  readQuotePayouts,
-  readYahooDividendsDocument,
-} from '@/features/financials/lib/quote-document';
-import {
-  computeAnswerStatistics,
-  readRatioSourceReadiness,
-} from '@/features/financials/lib/statistics-view-model';
-import type {
-  CardChartSeries,
-  ChartColumn,
-  PeriodMetricsTableModel,
-  TabFact,
-} from '@/features/financials/types';
+import type { CardChartSeries, ChartColumn, PeriodMetricsTableModel, TabFact } from '../types.ts';
 import {
   NO_VALUE,
   formatCalendarDate,
   formatCompactFigure,
   formatPayoutAmount,
-} from '@/lib/financial-number-format';
-import type { FinancialsReady } from '@/types/financials';
-
+} from '../../../lib/financial-number-format.ts';
+import type { FinancialsReady } from '../../../types/financials.ts';
 import type { TradingViewHistoryDocument } from '../../../../../packages/scanner-core/src/financials/document.ts';
+import { resolveDividendHistory } from './dividends/dividend-history.ts';
+import { readSourceReadiness } from './financials-poll.ts';
+import { TRADINGVIEW_UNAVAILABLE_COPY } from './overview/overview-copy.ts';
+import {
+  buildDividendSummary,
+  describeDividendNonPayer,
+  isDividendNonPayer,
+} from './overview/overview-tradingview.ts';
+import {
+  readQuoteDocument,
+  readQuotePayouts,
+  readYahooDividendsDocument,
+} from './quote-document.ts';
+import { computeAnswerStatistics, readRatioSourceReadiness } from './statistics-view-model.ts';
 
 export const YAHOO_PAYOUTS_NOTE =
   "Ex-dividend dates and amounts from Yahoo Finance. Record and payment dates and the frequency aren't available from this source.";
@@ -268,9 +259,12 @@ const buildDividendsHistory = ({
       ariaLabel: 'Dividend metrics',
       currency,
       columns,
-      rows: [dividendsPerShare, dividendYield, payoutRatio].map((values, index) => ({
-        ...DIVIDEND_METRIC_ROWS[index],
-        cells: values.map((value) => ({ text: formatMetric(value), tone: null })),
+      rows: DIVIDEND_METRIC_ROWS.map((row, index) => ({
+        ...row,
+        cells: ([dividendsPerShare, dividendYield, payoutRatio][index] ?? []).map((value) => ({
+          text: formatMetric(value),
+          tone: null,
+        })),
       })),
       unitNote:
         history.source === 'tradingview' && isDepositaryReceipt ? `${currency} · per ADR` : null,

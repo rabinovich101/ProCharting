@@ -12,16 +12,16 @@ import {
   OVERVIEW_UNAVAILABLE_COPY,
   NO_STATEMENTS_COPY,
   buildSplitWindowCopy,
-} from '@/features/financials/lib/overview/overview-copy';
-import type { StatementCardContext } from '@/features/financials/lib/overview/overview-sec';
-import { readLatestSecPeriod } from '@/features/financials/lib/statistics/guard-notes';
-import type { AnswerStatistics } from '@/features/financials/lib/statistics-view-model';
+} from '../overview/overview-copy.ts';
+import type { StatementCardContext } from '../overview/overview-sec.ts';
+import { readLatestSecPeriod } from '../statistics/guard-notes.ts';
+import type { AnswerStatistics } from '../statistics-view-model.ts';
 import type {
   FinancialPeriod,
   FinancialsRowSource,
   OverviewUnavailableReason,
-} from '@/features/financials/types';
-import type { FinancialsReady } from '@/types/financials';
+} from '../../types.ts';
+import type { FinancialsReady } from '../../../../types/financials.ts';
 
 import { readContentRevision } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -130,13 +130,16 @@ export const resolveDividendHistory = (
     dividendsPerShare,
     dividendYield: periods.map((period, index) => {
       const close = closes.get(period.end) ?? null;
-      const amount = dividendsPerShare[index];
+      const amount = dividendsPerShare[index] ?? null;
       return !isPriceCurrencyAllowed || amount === null || close === null
         ? null
         : (amount / close) * 100;
     }),
     payoutRatio: periods.map((_period, index) =>
-      computePayoutRatio(dividendsPerShare[index], inputs.dilutedEps.annual[first + index] ?? null),
+      computePayoutRatio(
+        dividendsPerShare[index] ?? null,
+        inputs.dilutedEps.annual[first + index] ?? null,
+      ),
     ),
     isPriceCurrencyAllowed,
   };

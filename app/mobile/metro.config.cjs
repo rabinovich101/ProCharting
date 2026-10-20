@@ -11,8 +11,24 @@ const quotePaths = new Set([
   // Symbol search: the website's directory lookup and the Binance spot catalog.
   '/api/symbols/search',
   '/api/binance/tickers',
+  // A stock's TradingView type: Financials or Profile.
+  '/api/asset-details',
 ]);
 const publicGetPaths = new Set([...quotePaths, '/api/auth/config']);
+// Signed-in reads: the Bearer and the revalidation tag go up; no cookie or other header does.
+const accountReadHeaders = new Map([
+  ['/api/financials', ['authorization', 'accept', 'if-none-match']],
+]);
+const authHeaders = [
+  'authorization',
+  'accept',
+  'apikey',
+  'content-type',
+  'x-client-info',
+  'x-supabase-api-version',
+];
+// The financials poll reads the server's wait, the body's tag and the stale-copy flag.
+const passedResponseHeaders = ['retry-after', 'etag', 'x-financials-stale'];
 const authMethods = new Map([
   ['/auth/v1/token', 'POST'],
   ['/auth/v1/signup', 'POST'],
@@ -24,8 +40,10 @@ const authMethods = new Map([
 config.watchFolders = [
   ...(config.watchFolders || []),
   path.resolve(__dirname, '../procharts/features/auth/lib'),
+  path.resolve(__dirname, '../procharts/features/financials'),
   path.resolve(__dirname, '../procharts/lib'),
   path.resolve(__dirname, '../procharts/types'),
+  path.resolve(__dirname, '../../packages/scanner-core/src/financials'),
 ];
 const enhanceMiddleware = config.server.enhanceMiddleware;
 
@@ -66,7 +84,8 @@ config.server.enhanceMiddleware = (middleware, server) => {
   return async (request, response, nextMiddleware) => {
     const incoming = new URL(request.url, 'http://localhost');
     const authMethod = authMethods.get(incoming.pathname);
-    if (!publicGetPaths.has(incoming.pathname) && !authMethod)
+    const accountHeaders = accountReadHeaders.get(incoming.pathname);
+    if (!publicGetPaths.has(incoming.pathname) && !authMethod && !accountHeaders)
       return next(request, response, nextMiddleware);
     const allowedMethod = authMethod || 'GET';
     if (request.method !== allowedMethod) {
@@ -81,18 +100,11 @@ config.server.enhanceMiddleware = (middleware, server) => {
       );
       const headers = {};
       let requestBody;
+      for (const name of authMethod ? authHeaders : (accountHeaders ?? [])) {
+        const value = request.headers[name];
+        if (typeof value === 'string') headers[name] = value;
+      }
       if (authMethod) {
-        for (const name of [
-          'authorization',
-          'accept',
-          'apikey',
-          'content-type',
-          'x-client-info',
-          'x-supabase-api-version',
-        ]) {
-          const value = request.headers[name];
-          if (typeof value === 'string') headers[name] = value;
-        }
         if (authMethod === 'POST') {
           requestBody = await readAuthBody(request);
           if (requestBody === null) {
@@ -113,10 +125,12 @@ config.server.enhanceMiddleware = (middleware, server) => {
         signal: AbortSignal.timeout(15_000),
       });
       const body = await result.text();
-      response.writeHead(result.status, {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store',
-      });
+      const responseHeaders = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+      for (const name of passedResponseHeaders) {
+        const value = result.headers.get(name);
+        if (value !== null) responseHeaders[name] = value;
+      }
+      response.writeHead(result.status, responseHeaders);
       response.end(body);
     } catch {
       response.writeHead(502, { 'Content-Type': 'application/json' });
@@ -124,7 +138,9 @@ config.server.enhanceMiddleware = (middleware, server) => {
         JSON.stringify({
           error: quotePaths.has(incoming.pathname)
             ? 'Market data is temporarily unavailable.'
-            : 'Account access is temporarily unavailable.',
+            : accountHeaders
+              ? 'Financials are temporarily unavailable.'
+              : 'Account access is temporarily unavailable.',
         }),
       );
     }

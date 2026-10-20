@@ -9,12 +9,6 @@
  * - A row with no value in the current period mode is hidden. A missing value is never 0, and a
  *   row of dashes says nothing the reader can use.
  */
-import {
-  computeYoy,
-  findPriorYearIndexes,
-  parseQuarterLabel,
-  type FiscalPeriodKey,
-} from '@/features/financials/lib/yoy';
 import type {
   FinancialsPeriodMode,
   FinancialsRowSource,
@@ -24,9 +18,9 @@ import type {
   StatementTableModel,
   StatementTableRow,
   StatementViewModelInput,
-} from '@/features/financials/types';
-import { formatCompactFigure, formatPerShareFigure } from '@/lib/financial-number-format';
-import type { FinancialsReady } from '@/types/financials';
+} from '../types.ts';
+import { formatCompactFigure, formatPerShareFigure } from '../../../lib/financial-number-format.ts';
+import type { FinancialsReady } from '../../../types/financials.ts';
 
 import type {
   FinancialPeriod,
@@ -38,6 +32,12 @@ import type {
   TradingViewHistoryField,
 } from '../../../../../packages/scanner-core/src/financials/document.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
+import {
+  computeYoy,
+  findPriorYearIndexes,
+  parseQuarterLabel,
+  type FiscalPeriodKey,
+} from './yoy.ts';
 
 export const SEC_STATEMENT_KINDS: readonly StatementKind[] = ['income', 'balance', 'cash-flow'];
 
@@ -249,12 +249,12 @@ interface PeriodAxis {
 
 const buildCells = (draft: RowDraft, axis: PeriodAxis): StatementCell[] => {
   const cells: StatementCell[] = draft.values.map((value, index) => {
-    const priorIndex = axis.priorIndexes[index];
+    const priorIndex = axis.priorIndexes[index] ?? null;
     return {
       value,
       text: formatValue(value, draft.unit),
       yoy: draft.hasYoy
-        ? computeYoy(value, priorIndex === null ? null : draft.values[priorIndex])
+        ? computeYoy(value, priorIndex === null ? null : (draft.values[priorIndex] ?? null))
         : null,
     };
   });
@@ -369,7 +369,7 @@ export const findTradingViewYearShift = (document: SecStatementsDocument): numbe
     document.periods.annual.at(-1) ??
     document.periods.quarterly.findLast((entry) => entry.fiscalPeriod === 'Q4');
   if (!yearEnd) return 0;
-  const [endYear, endMonth] = yearEnd.end.split('-').map(Number);
+  const [endYear = NaN, endMonth = NaN] = yearEnd.end.split('-').map(Number);
   if (!Number.isInteger(endYear) || !Number.isInteger(endMonth)) return 0;
   const tradingViewYear = endMonth <= 5 ? endYear - 1 : endYear;
   return yearEnd.fiscalYear - tradingViewYear;
@@ -478,10 +478,13 @@ const buildTradingViewAxis = (
     period === 'annual'
       ? document.annualPeriods.map((year) => ({ fiscalYear: year, fiscalPeriod: 'FY' }))
       : document.quarterlyPeriods.map(parseQuarterLabel);
+  const ids =
+    period === 'annual'
+      ? document.annualPeriods.map((year) => `FY${year}`)
+      : document.quarterlyPeriods;
   const ends = listTradingViewPeriodEnds(document)[period];
-  const columns = keys.map((key, index): StatementColumn => {
-    const id =
-      period === 'annual' ? `FY${document.annualPeriods[index]}` : document.quarterlyPeriods[index];
+  const columns = ids.map((id, index): StatementColumn => {
+    const key = keys[index] ?? null;
     const end = ends[index];
     return {
       id,

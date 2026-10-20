@@ -7,8 +7,8 @@
  * A 1d key sits at 13:30Z/14:30Z of its New York trading date, so the bar's `date` is already the
  * New York date: nothing here converts time zones for closes. Pure, with `nowMs` injected.
  */
-import type { PriceBasis } from '@/features/financials/types';
-import type { FinancialsPrices, FinancialsReady } from '@/types/financials';
+import type { PriceBasis } from '../../types.ts';
+import type { FinancialsPrices, FinancialsReady } from '../../../../types/financials.ts';
 
 /**
  * A close more than this many calendar days before the date it stands for is not that date's

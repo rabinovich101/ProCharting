@@ -13,12 +13,9 @@
  * when it is not ready, and they are skipped. Neither applies to a TradingView-sourced table (one
  * source) or to a multi-class issuer (no company-wide count to compare).
  */
-import {
-  readClassSpecificValues,
-  findTradingViewYearShift,
-} from '@/features/financials/lib/statement-view-model';
-import type { StatisticsInputs } from '@/features/financials/lib/statistics/statistics-inputs';
-import type { FinancialsReady } from '@/types/financials';
+import { readClassSpecificValues, findTradingViewYearShift } from '../statement-view-model.ts';
+import type { FinancialsReady } from '../../../../types/financials.ts';
+import type { StatisticsInputs } from './statistics-inputs.ts';
 
 /** Days a TradingView quarter may run ahead of SEC's before Statistics names Current's quarter. */
 export const SEC_LAG_DAYS = 45;
@@ -102,17 +99,17 @@ export const detectSplitWindow = (
   if (factor === undefined) return null;
 
   const quarterIndex = inputs.periods.quarterly.length - 1;
-  const secEps = quarterIndex >= 0 ? inputs.dilutedEps.quarterly[quarterIndex] : null;
-  const [tradingViewEps] =
-    quarterIndex >= 0
-      ? readClassSpecificValues(
-          tradingview,
-          'eps-diluted',
-          [inputs.periods.quarterly[quarterIndex]],
-          'quarterly',
-          findTradingViewYearShift(statements),
-        )
-      : [null];
+  const latestQuarter = inputs.periods.quarterly[quarterIndex];
+  const secEps = latestQuarter ? (inputs.dilutedEps.quarterly[quarterIndex] ?? null) : null;
+  const [tradingViewEps = null] = latestQuarter
+    ? readClassSpecificValues(
+        tradingview,
+        'eps-diluted',
+        [latestQuarter],
+        'quarterly',
+        findTradingViewYearShift(statements),
+      )
+    : [null];
   if (secEps === null || tradingViewEps === null || Math.abs(secEps) < MIN_CONFIRMING_EPS) {
     return { factor };
   }

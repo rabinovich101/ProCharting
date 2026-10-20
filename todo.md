@@ -436,6 +436,12 @@ needs production access or a live session to confirm.
   command is in `.agents/skills/verify-procharting/features/financials.md`, "MCP". Only mocked
   and loopback-stub runs exist. Source: Financials Phase 7 wave 1: MCP `get_financials`
   (2026-10-19), Review.
+- [ ] Financials on the native app: Hermes rounds a decimal tie half-even in `Intl.NumberFormat`
+  and `toLocaleString` (`1.125` → "1.12", `0.2465` → "0.246"), V8 rounds it up ("1.13", "0.247").
+  `lib/financial-number-format.ts` (`formatFixed`, `PAYOUT_AMOUNT_FORMAT`) formats through them, so
+  a figure on a tie differs by one in the last digit between the website and the native app.
+  Round before formatting, before the native screens ship (wave 5). Source: Financials Phase 7
+  wave 4: native data layer (2026-10-20), Review.
 
 ### Market data: lake and data-quality reliability
 
@@ -6965,7 +6971,8 @@ built until the decisions below are answered.
   MCP `get_financials` (2026-10-19)".
 - [ ] Wave 2: MCP, TradingView-relayed sections (if decision 3 allows).
 - [ ] Wave 3: native design: gallery, DESIGN.md (needs prerequisite 1 or decision 12).
-- [ ] Wave 4: native data layer.
+- [x] Wave 4: native data layer. Done in "Financials Phase 7 wave 4: native data layer
+  (2026-10-20)".
 - [ ] Wave 5: native Overview, Statements and the fund Profile.
 - [ ] Wave 6: native Statistics, Earnings, Dividends, Segments and the charts.
 - [ ] Docs, the verify map, adversarial review, verify-procharting, the iOS Simulator.
@@ -8039,3 +8046,84 @@ marked in that entry as adopted and revisable. Decisions 6 and 8-12 stay open; t
     (`isError`). No UI changed.
 - **Not done:** the live production call (no fresh token in this session); wave 2 (overview
   facts, earnings, dividends, segments, the fund Profile), which waits on a terms check.
+
+# Financials Phase 7 wave 4: native data layer (2026-10-20)
+
+Wave 4 of "Financials Phase 7: mobile and MCP, research and plan (2026-10-19)": the native app's
+financials data, with no screens (decisions 8 and 12 wait on the user's TradingView iOS
+recording). Decisions applied (2026-10-20): 9 (the kind from `/api/asset-details`, then
+`isFundListing`; the answer's `viewKind` wins), 10 (share the web's pure code by relative path),
+11 (the data for Overview, Statements and the fund Overview and Holdings). Branch
+`claude/brave-feistel-191f3c`.
+
+## Checklist
+
+- [x] Shared libs (decision 10): the statement, overview and fund Profile models, the poll plan
+  and their dependencies import by relative `.ts` path; no React type in `features/financials/types.ts`;
+  their strict-index errors fixed (the mobile typecheck enforces it).
+- [x] `getStockMetricsEntry` split out of `metrics-entry.ts`, so the kind rule carries no chart
+  import.
+- [x] `app/mobile/features/financials`: the `/api/financials` client (`STOCK:` key, Bearer, ETag),
+  the asset-details kind lookup, the session reader (one `refreshSession()` per 401), the poll
+  controller paused in the background, the `AppState` hooks, the view-model re-exports.
+- [x] Metro: `/api/financials` and `/api/asset-details` in the proxy, `authorization` and
+  `if-none-match` forwarded, `Retry-After`, `ETag` and `x-financials-stale` passed back;
+  `watchFolders` for the shared folders.
+- [x] CI `mobile` path filter covers the shared financials files and fixtures.
+- [x] Hermes check in the iOS Simulator (Release); `Intl.DisplayNames` fallback.
+- [x] Unit tests in `app/mobile/tests`; web suites green.
+- [x] Docs: mobile.md, financials.md, ARCHITECTURE.md, the verify feature map.
+
+## Review
+
+- **Shared libs.**
+  - 28 `features/financials/lib` files plus `types.ts` lost their `@/` imports; `eslint --fix`
+    reordered the imports it flagged.
+  - `FinancialsHeaderProps` moved into `financials-header.tsx`; `DonutArcInput` and
+    `ChartLegendItem` moved into `types.ts`, and `chart-types.ts` re-exports them.
+  - The mobile typecheck reported 48 strict-index errors in the closure, not the plan's 74: the
+    other files (chart helpers, earnings, segments, `lib/mcp`) are not imported yet. Each fix
+    keeps behaviour: `?? null` where the index is in range, destructuring defaults where a
+    malformed date read `NaN` before, a guard where a loop's index was provably valid.
+  - Whole-file prettier ran only on files that were prettier-clean on main; six fund files were
+    not, and only their changed lines were wrapped.
+- **Native code** (`app/mobile/features/financials`):
+  - `api/financials-api.ts` and `api/asset-details-api.ts`;
+  - `lib/financials-poller.ts`, pure, so node tests drive it on a hand-moved clock;
+  - `lib/use-financials-document.ts` and `lib/use-stock-instrument.ts`, the React bindings;
+  - `lib/financials-chart-key.ts`, `lib/financials-entry.ts`, `lib/financials-access-token.ts`;
+  - `lib/financials-view-models.ts`: a re-export module (the repo avoids barrels in
+    `app/procharts`). It is the one import site for the screens, and it is what makes the mobile
+    typecheck hold the shared files to `noUncheckedIndexedAccess`.
+- **Found on the device, fixed.**
+  - `/api/asset-details` answers 400 without `base`; a stock's base is its symbol, as the website
+    sends it.
+  - The dash form (`BRK-B`) finds no directory row and so no instrument. The dot form (`BRK.B`)
+    does, so the native lookup sends `toFinancialsSymbol(key)`. The website sends the dash form
+    and gets Financials until the answer settles the kind; not changed here.
+- **Hermes** (Expo 57 / RN 0.86, Release build, iPhone 17 Simulator, iOS 26):
+  - `Intl.DisplayNames` is `undefined`. `fund-classification.ts` built it at module scope, so the
+    import itself threw. Now it is guarded, and a country name falls back to
+    `fund/fund-country-names.ts`: 280 codes generated from Node 22.22.2's CLDR 48, the names the
+    website prints.
+  - `Intl.DateTimeFormat` with `America/New_York` and `formatToParts` match Node at the midnight
+    edges in January, July and around both DST changes. `toNewYorkDate` matches.
+  - `findLast`, `findLastIndex`, `Object.hasOwn`, `.at`, `replaceAll` and `localeCompare` are
+    present.
+  - The shared builders ran on the AAPL and SPY fixtures with the website's values: statement
+    columns and TTM revenue "466.82 B", key facts "4.91 T | 0.32% | 38.59", SPY "505 total
+    holdings", "As of October 15, 2026", NVDA "7.86%", Geography "United States".
+  - Against production: SPY's instrument `fund`/`etf`, AAPL's `stock`/`common`; the poller with a
+    bogus token ended `signed-out` after token reads `[false, true]`.
+  - **Open:** Hermes rounds a decimal tie half-even (`1.125` → "1.12", `12.345` → "12.34",
+    `0.2465` → "0.246"); V8 rounds it up. Added to Open items; the formatter change touches every
+    web figure, so it is its own PR.
+- **Tests.**
+  - `app/mobile`: `pnpm typecheck`, `pnpm lint`, `pnpm test` 145/145, including 33 new financials
+    tests and 3 new proxy tests (they fail on main's `metro.config.cjs`).
+  - `playwright test`: 40/40 on Expo web (Metro bundles with the new `watchFolders`).
+  - `app/procharts`: `tsc`, `test:financials-view` 466/466, `test:financials-route` 39/39,
+    `test:mcp-financials` 22/22, eslint on the changed files.
+- **Not done.**
+  - No screen, no gallery (waves 3 and 5).
+  - No signed-in live answer: the poll loop met production only with a bogus token.

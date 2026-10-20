@@ -3,7 +3,7 @@
  * and the fourth quarter's diluted share count, which SEC filers never tag (the 10-K reports the
  * full year only). Pure.
  */
-import type { FinancialPeriod } from '@/features/financials/types';
+import type { FinancialPeriod } from '../../types.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -39,11 +39,12 @@ export const listTrailingWindows = (
 ): (readonly number[] | null)[] =>
   quarters.map((_quarter, index) => {
     if (index < 3) return null;
-    const window = [index - 3, index - 2, index - 1, index];
-    for (let slot = 1; slot < window.length; slot += 1) {
-      if (!areConsecutiveQuarters(quarters[window[slot - 1]], quarters[window[slot]])) return null;
+    for (let quarterIndex = index - 2; quarterIndex <= index; quarterIndex += 1) {
+      const previous = quarters[quarterIndex - 1];
+      const next = quarters[quarterIndex];
+      if (!previous || !next || !areConsecutiveQuarters(previous, next)) return null;
     }
-    return window;
+    return [index - 3, index - 2, index - 1, index];
   });
 
 /** The sum over a window, `null` when there is no window or any value in it is missing. */

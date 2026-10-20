@@ -3,6 +3,8 @@
  * through `buildSecStatisticsInputs`; companies without SEC statements through the TradingView
  * adapter (`tradingview-inputs.ts`). The engine never touches a document directly.
  */
+import type { FinancialPeriod } from '../../types.ts';
+import type { FinancialsReady } from '../../../../types/financials.ts';
 import {
   buildClassEps,
   buildImpliedClassShares,
@@ -10,9 +12,7 @@ import {
   readPeriodEndShares,
   readSecRowSeries,
   type PeriodSeries,
-} from '@/features/financials/lib/statistics/share-basis';
-import type { FinancialPeriod } from '@/features/financials/types';
-import type { FinancialsReady } from '@/types/financials';
+} from './share-basis.ts';
 
 export type { PeriodSeries };
 

@@ -9,11 +9,13 @@ import type { ReactNode } from 'react';
 import type {
   CardChartSeries,
   ChartColumn,
+  ChartLegendItem,
+  DonutArcInput,
   StatementChartSeries,
   WaterfallStepKind,
 } from '@/features/financials/types';
 
-export type { CardChartSeries, ChartColumn };
+export type { CardChartSeries, ChartColumn, ChartLegendItem, DonutArcInput };
 
 /**
  * Bars and/or lines on a card (711 wide at a 1566 analysis area, fluid): periods or categories.
@@ -101,26 +103,6 @@ export interface WaterfallChartProps {
   currency: string | null;
 }
 
-export interface DonutArcInput {
-  id: string;
-  /** The tooltip label: "Revenue (TTM)". */
-  label: string;
-  colorVar: string;
-  /**
-   * Percent, signed; a non-zero share draws at least the chart's `minArcShare` (1 by default); a
-   * negative one runs counter-clockwise.
-   */
-  share: number | null;
-  /** The tooltip value without its unit or share: "595.97 M". */
-  valueText: string;
-  /** The tooltip unit after the value ("USD"), styled as a unit; absent or `null` for counts. */
-  unit?: string | null;
-  /** The share printed in brackets after the value ("94.85%"), with only the brackets un-tabular. */
-  shareText?: string | null;
-  /** The tooltip dot's colour when it differs from the arc's (Dividend payout's retained arc). */
-  swatchColorVar?: string;
-}
-
 export interface DonutChartProps {
   title: string;
   /**
@@ -203,13 +185,6 @@ export interface StackedBarChartProps {
   /** 0 is the newest page. */
   pageFromNewest: number;
   onPageChange: (pageFromNewest: number) => void;
-}
-
-export interface ChartLegendItem {
-  id: string;
-  label: string;
-  /** `null` draws the hollow estimate ring (`.fin-dot.is-ring`). */
-  colorVar: string | null;
 }
 
 export interface SideLegendRow {

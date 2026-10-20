@@ -10,14 +10,9 @@
  * - Equity, cash and the share count exist only as current scalars, so the rows built on them
  *   have a Current value and no history.
  */
-import { computeImpliedShares } from '@/features/financials/lib/statistics/share-basis';
-import type {
-  PeriodSeries,
-  StatisticsInputs,
-} from '@/features/financials/lib/statistics/statistics-inputs';
-import { parseQuarterLabel } from '@/features/financials/lib/yoy';
-import type { FinancialPeriod } from '@/features/financials/types';
-import type { FinancialsReady } from '@/types/financials';
+import { parseQuarterLabel } from '../yoy.ts';
+import type { FinancialPeriod } from '../../types.ts';
+import type { FinancialsReady } from '../../../../types/financials.ts';
 
 import type {
   FiscalPeriodKind,
@@ -25,6 +20,8 @@ import type {
   TradingViewHistoryField,
 } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 import { listTradingViewPeriodEnds } from '../../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
+import type { PeriodSeries, StatisticsInputs } from './statistics-inputs.ts';
+import { computeImpliedShares } from './share-basis.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -61,7 +58,8 @@ const buildPeriods = (
 ): FinancialPeriod[] =>
   keys.map((key, index) => {
     const previousEnd = index > 0 ? ends[index - 1] : null;
-    const isAdjacent = index > 0 && key.ordinal - keys[index - 1].ordinal === 1;
+    const previousKey = index > 0 ? keys[index - 1] : undefined;
+    const isAdjacent = previousKey !== undefined && key.ordinal - previousKey.ordinal === 1;
     return {
       id: key.id,
       fiscalYear: key.fiscalYear,
@@ -78,11 +76,12 @@ const readQuarterKeys = (labels: readonly string[]) => {
   const keys = labels.map((label) => {
     const key = parseQuarterLabel(label);
     const quarter = key ? QUARTER_KINDS.indexOf(key.fiscalPeriod as FiscalPeriodKind) : -1;
-    return key && quarter !== -1
+    const fiscalPeriod = QUARTER_KINDS[quarter];
+    return key && fiscalPeriod !== undefined
       ? {
           id: label,
           fiscalYear: key.fiscalYear,
-          fiscalPeriod: QUARTER_KINDS[quarter],
+          fiscalPeriod,
           ordinal: key.fiscalYear * 4 + quarter,
         }
       : null;

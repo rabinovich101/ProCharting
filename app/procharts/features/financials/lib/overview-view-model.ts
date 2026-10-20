@@ -11,11 +11,15 @@
  * cards' Annual mode and report dates; the profile is its own field, so Key facts never waits
  * for the quote document.
  */
-import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
-import {
-  buildUnavailableCard,
-  TRADINGVIEW_UNAVAILABLE_COPY,
-} from '@/features/financials/lib/overview/overview-copy';
+import type {
+  DividendsSectionModel,
+  OverviewCard,
+  OverviewModel,
+  OverviewViewModelInput,
+} from '../types.ts';
+import type { FinancialsReady } from '../../../types/financials.ts';
+import { readSourceReadiness } from './financials-poll.ts';
+import { buildUnavailableCard, TRADINGVIEW_UNAVAILABLE_COPY } from './overview/overview-copy.ts';
 import {
   buildDebtCoverageCard,
   buildDividendHistoryCard,
@@ -24,7 +28,7 @@ import {
   buildRevenueConversionCard,
   buildValuationRatiosCard,
   type StatementCardContext,
-} from '@/features/financials/lib/overview/overview-sec';
+} from './overview/overview-sec.ts';
 import {
   buildCapitalStructure,
   buildDividendSummary,
@@ -35,26 +39,16 @@ import {
   describeDividendNonPayer,
   isDividendNonPayer,
   type TradingViewCardContext,
-} from '@/features/financials/lib/overview/overview-tradingview';
-import { buildCompanyProfileCard } from '@/features/financials/lib/overview/overview-profile';
-import { buildSegmentRevenueCard } from '@/features/financials/lib/overview/overview-segments';
+} from './overview/overview-tradingview.ts';
+import { buildCompanyProfileCard } from './overview/overview-profile.ts';
+import { buildSegmentRevenueCard } from './overview/overview-segments.ts';
 import {
   readQuoteDocument,
   readQuoteProfileState,
   readQuoteSegmentsState,
-} from '@/features/financials/lib/quote-document';
-import { resolveOverviewPrice } from '@/features/financials/lib/statistics/price-closes';
-import {
-  computeAnswerStatistics,
-  readRatioSourceReadiness,
-} from '@/features/financials/lib/statistics-view-model';
-import type {
-  DividendsSectionModel,
-  OverviewCard,
-  OverviewModel,
-  OverviewViewModelInput,
-} from '@/features/financials/types';
-import type { FinancialsReady } from '@/types/financials';
+} from './quote-document.ts';
+import { resolveOverviewPrice } from './statistics/price-closes.ts';
+import { computeAnswerStatistics, readRatioSourceReadiness } from './statistics-view-model.ts';
 
 /**
  * The Dividends section: TradingView decides payer or non-payer. A payer shows TradingView's
