@@ -6959,7 +6959,9 @@ built until the decisions below are answered.
   `/api/financials` contract and `features/financials/lib`; `lib/mcp` and `packages/mcp`; the web
   view at 390×844 (a throwaway Playwright spec, deleted); TradingView's phone web pages (iPhone
   user agent, logged out); TradingView's iOS release notes.
-- [ ] Decisions from the user ("Decisions needed" below).
+- [x] Decisions from the user ("Decisions needed" below). All 12 are settled: 1-5 are the
+  recommended options adopted on the user's start instruction (2026-10-19), revisable; 7 shipped
+  as #663 and #666; 6 and 8-12 are the user's answers of 2026-10-20.
 - [x] Wave 0: phone web fixes and a committed phone e2e (decision 7 says where). Done in #663,
   #666 and "Financials at phone width: the tab pills (2026-10-20)".
 - [x] Wave 1: MCP `get_financials`, SEC-sourced sections. Done in "Financials Phase 7 wave 1:
@@ -7294,8 +7296,10 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
    (recommended); or an optional `waitSeconds` of 25 at most that polls, like `get_us_backtest`.
    **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
 6. **Phone tabs:** TradingView's sideways-scrolling pills below 768px (recommended; DESIGN.md's
-   ≤750 `•••` rule changes for phones); or keep `•••`. **Answered 2026-10-20: TradingView's
-   sideways-scrolling pills. Built in "Financials at phone width: the tab pills (2026-10-20)".**
+   ≤750 `•••` rule changes for phones); or keep `•••`.
+   **User's answer (2026-10-20):** the sideways-scrolling pills below 768px, as on TradingView's
+   phone page. DESIGN.md's ≤750 `•••` rule changes for phone windows only. Built in "Financials at
+   phone width: the tab pills (2026-10-20)".
 7. **Phone web fixes:** a separate fix PR now, independent of the other decisions (recommended),
    or wave 0 on this branch. **Done: the phone web fixes shipped as #663 and #666.**
 8. **Native entry:**
@@ -7305,9 +7309,14 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
    - **A group in the chart tools sheet.**
 
    The overflow button stays as it is.
+
+   **User's answer (2026-10-20):** match the user's TradingView iOS recording, which the user will
+   send. The release notes point to section tabs. The design wave waits for it.
 9. **Native kind:** `/api/asset-details` when the symbol page opens (recommended); a neutral entry
    that becomes Financials or Profile after the answer; or the seed's `category` only (searched
    ETFs would open as Financials).
+   **User's answer (2026-10-20):** `/api/asset-details` when the symbol page opens, then
+   `isFundListing`. The answer's `viewKind` wins once loaded.
 10. **Native code sharing:**
     - **(a) Relative-path imports (recommended).** Import each needed pure module by relative
       path, the rule `docs/architecture/mobile.md` already sets. Turn its `@/` imports into
@@ -7317,11 +7326,19 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
       errors, and `@/` would mean `app/procharts` inside `app/mobile`.
     - **(c) A new `packages/financials-model`:** the cleanest boundary and the largest diff.
     - **(d) A port into `app/mobile`:** two copies that drift.
+
+    **User's answer (2026-10-20):** (a), relative-path imports, as `docs/architecture/mobile.md`
+    already says.
 11. **Native scope per wave:** Overview, Statements and the fund Profile first, with tables and key
     facts and no charts; the other tabs and the charts next (recommended). Or full parity in one
     PR, or Overview only.
+    **User's answer (2026-10-20):** the first native PR is Overview, Statements and the fund
+    Overview and Holdings, with no charts. Statistics, Earnings, Dividends, Segments and the
+    charts come next.
 12. **Native reference:** a TradingView iOS screen recording first (prerequisite 1, recommended),
     or design from the phone web captures only.
+    **User's answer (2026-10-20):** the recording first, for the design wave. The data layer (wave
+    4) does not depend on it and starts in a separate session.
 
 ## User-owned prerequisites
 
@@ -7329,6 +7346,7 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
    Symbol screen into Metrics and Financials (Overview, Statements scrolled sideways), and an
    ETF's Overview, Profile and Holdings. The Simulator can't install TradingView, and tap input
    into the Simulator is blocked here.
+   **Pending (2026-10-20):** the user said they will send it.
 2. For a live MCP check: a fresh `PROCHARTING_ACCESS_TOKEN` at test time, or the user runs the
    stdio check.
 
