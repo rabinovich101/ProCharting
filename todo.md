@@ -8318,10 +8318,10 @@ the watchlist and widget bar figures, so website output must not change. PR #676
 
 ## Review
 
-- **Root cause.** Hermes formats numbers through the platform (iOS: Foundation), whose default
-  rounding is half-even, and its `Intl.NumberFormat` predates the ES2023 rounding options:
-  `roundingMode: 'halfExpand'` is ignored and `resolvedOptions().roundingMode` is `undefined`
-  (probe below). The option cannot be the fix. `toFixed` follows the spec on both engines
+- **Root cause** (measured, probe below). Hermes's `Intl.NumberFormat` and `toLocaleString`
+  round a decimal tie half-even, and its Intl has no ES2023 rounding options:
+  `roundingMode: 'halfExpand'` is ignored and `resolvedOptions().roundingMode` is `undefined`.
+  The option cannot be the fix. `toFixed` follows the spec on both engines
   (`1.125` → "1.13", `2.675` → "2.67", `12.345` → "12.35"), so the scaled compact path
   (`(magnitude / threshold).toFixed(2)`) was never affected.
 - **Fix** (`lib/financial-number-format.ts`). `roundHalfUp(magnitude, fractionDigits)` reads
@@ -8353,8 +8353,11 @@ the watchlist and widget bar figures, so website output must not change. PR #676
   - the new formatter: 0 differ (`payout(0.2465)` "0.247", `payout(1.0005)` "1.001",
     `perShare(1.125)` "1.13", `perShare(2.675)` "2.68", statement `12.345` "12.35", `0.125` "0.13").
   The probe files and `ios/` were deleted afterwards.
-- **Checks.** `app/procharts`: `tsc`, `test:financials-view` 469/469, `npm test`. `app/mobile`:
-  `pnpm typecheck` (holds the formatter to `noUncheckedIndexedAccess`), `pnpm test` 145/145.
+- **Checks.** `app/procharts`: `tsc`, `test:financials-view` 469/469, `npm test`, Playwright
+  `tests/e2e/financials*.spec.ts` 122/122 (mocked fixtures; statements, payouts, per-share and
+  percent cells). `app/mobile`: `pnpm typecheck` (holds the formatter to
+  `noUncheckedIndexedAccess`), `pnpm test` 145/145. CI runs Node 22, which honours the half-even
+  suite's `roundingMode`.
 - **Not changed, for wave 5.** `features/financials/lib/scale.ts` `formatPercentTick` still lets
   Intl round a percent axis tick; it converts when a native screen imports the chart helpers
   (noted in financials.md). The native watchlist's own `watchlist-selectors.ts` formats prices
