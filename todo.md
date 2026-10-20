@@ -8023,6 +8023,12 @@ marked in that entry as adopted and revisable. Decisions 6 and 8-12 stay open; t
   - `pnpm typecheck:packages` clean. It failed first: `packages/mcp` typechecks the bundled app
     code against the root's ES2022 lib, and `features/financials/lib` uses ES2023's `findLast`
     and `findLastIndex`. `packages/mcp/tsconfig.json` now sets `lib` to ES2023 (Node 18 has both).
+  - CI's "Build packages" then failed the same typecheck: its root-only install has no React
+    types, and `features/financials/types.ts` and `charts/chart-types.ts` type-import
+    `ReactNode`. Locally they resolved through `app/procharts/node_modules`. `packages/mcp` now
+    maps `react` to `src/shims/react.ts` (`ReactNode` only), as it shims `server-only`. A
+    `--traceResolution` run shows nothing else in that typecheck resolving through the app's
+    `node_modules`.
   - `packages/mcp` builds. `get_financials` adds about 81 KB to `dist/index.js` (esbuild
     metafile, with and without the module); no React. The built binary over stdio against a
     loopback stub serving the fixtures: listed, AAPL statements `ready` (6.4 KB), BRK.B

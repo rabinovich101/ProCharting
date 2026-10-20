@@ -24,6 +24,7 @@
     "noUnusedParameters": false,
     "paths": {
       "server-only": ["./src/shims/server-only.ts"],
+      "react": ["./src/shims/react.ts"],
       "@/lib/redis-cache": ["./src/shims/redis-cache.ts"],
       "@/*": ["../../app/procharts/*"],
       // Shared TEST sources import the SDK; resolve its types from this

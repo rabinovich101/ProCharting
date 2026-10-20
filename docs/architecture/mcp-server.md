@@ -24,7 +24,9 @@ fails on drift. Tests: `app/procharts/tests/mcp-{backtester,candles,scanner,scan
 
 - stdio: `packages/mcp/src/index.ts`, bundled by esbuild `build.mjs`, runs as
   `node packages/mcp/dist/index.js` with no app runtime (`server-only` shimmed empty,
-  `@/lib/redis-cache` a per-process in-memory map) and the default (full) `McpToolScope`. Do not
+  `@/lib/redis-cache` a per-process in-memory map; for its typecheck only, `react` maps to a
+  `ReactNode` stand-in, since `features/financials` types reach two type-only imports) and the
+  default (full) `McpToolScope`. Do not
   pass a scope there: stdio alone serves the five run tools (`start`/`get`/`cancel_us_backtest`, two
   list tools) and `get_financials`.
 - Hosted, `app/procharts/app/api/mcp/route.ts`: stateless streamable HTTP, public like
