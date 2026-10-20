@@ -36,6 +36,23 @@ needs production access or a live session to confirm.
 
 ### Market data: tail verdicts and alerts
 
+- [ ] PR B of the chart-vs-quote plan (2026-10-20): data-quality issue kind `forming_bar_rejected`
+  on its own key (provider OHLC, reason, stored tail; open while the stored tail is behind the
+  period, resolve only on a valid current row or a settled period), a quote audit that reads the
+  lake (`chart_quote_divergence` per 1d/1w/1M for sentinels and charted series), one deduplicated
+  log event per open/resolve, a `kind` filter on `/issues`, and an observability check that reads
+  only that kind. Source: Rejected forming 1W/1M self-heal (2026-10-20).
+- [ ] PR C of the same plan: `scripts/health-incident-monitor.mjs` as a `main`-only job in
+  `scanner-availability.yml` on procharts-ci, reading the health API with a read-only
+  `PROCHARTS_HEALTH_TOKEN` repository secret (the user creates it) and opening, updating and
+  closing one assigned GitHub issue per incident. Source: Rejected forming 1W/1M self-heal
+  (2026-10-20).
+- [ ] Cut the repeat cost of `rebuildRejectedFormingPeriod`: every poll of a series whose merged
+  current-period row stays impossible repeats Yahoo 1d (+1m) and the Alpaca calendar and 1Day legs
+  until Yahoo's row turns valid or the period settles. Share the daily request with
+  `rebuildSettledPeriodsFromSip`, or skip the Alpaca leg while no session of the period has
+  settled. Source: Rejected forming 1W/1M self-heal (2026-10-20), review finding F3.
+
 - [ ] Park chart alerts while the lake tail is unproven: `canEvaluateCandleAlerts`
   (features/chart/lib/candle-series.ts:493) checks only `candlesConfirmed`, so a symbol whose
   upstream went dark still fires alerts and `/api/stocks` reports `confirmed:true`. Run the
@@ -6965,7 +6982,9 @@ built until the decisions below are answered.
   `/api/financials` contract and `features/financials/lib`; `lib/mcp` and `packages/mcp`; the web
   view at 390×844 (a throwaway Playwright spec, deleted); TradingView's phone web pages (iPhone
   user agent, logged out); TradingView's iOS release notes.
-- [ ] Decisions from the user ("Decisions needed" below).
+- [x] Decisions from the user ("Decisions needed" below). All 12 are settled: 1-5 are the
+  recommended options adopted on the user's start instruction (2026-10-19), revisable; 7 shipped
+  as #663 and #666; 6 and 8-12 are the user's answers of 2026-10-20.
 - [x] Wave 0: phone web fixes and a committed phone e2e (decision 7 says where). Done in #663,
   #666 and "Financials at phone width: the tab pills (2026-10-20)".
 - [x] Wave 1: MCP `get_financials`, SEC-sourced sections. Done in "Financials Phase 7 wave 1:
@@ -7301,8 +7320,10 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
    (recommended); or an optional `waitSeconds` of 25 at most that polls, like `get_us_backtest`.
    **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
 6. **Phone tabs:** TradingView's sideways-scrolling pills below 768px (recommended; DESIGN.md's
-   ≤750 `•••` rule changes for phones); or keep `•••`. **Answered 2026-10-20: TradingView's
-   sideways-scrolling pills. Built in "Financials at phone width: the tab pills (2026-10-20)".**
+   ≤750 `•••` rule changes for phones); or keep `•••`.
+   **User's answer (2026-10-20):** the sideways-scrolling pills below 768px, as on TradingView's
+   phone page. DESIGN.md's ≤750 `•••` rule changes for phone windows only. Built in "Financials at
+   phone width: the tab pills (2026-10-20)".
 7. **Phone web fixes:** a separate fix PR now, independent of the other decisions (recommended),
    or wave 0 on this branch. **Done: the phone web fixes shipped as #663 and #666.**
 8. **Native entry:**
@@ -7312,9 +7333,14 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
    - **A group in the chart tools sheet.**
 
    The overflow button stays as it is.
+
+   **User's answer (2026-10-20):** match the user's TradingView iOS recording, which the user will
+   send. The release notes point to section tabs. The design wave waits for it.
 9. **Native kind:** `/api/asset-details` when the symbol page opens (recommended); a neutral entry
    that becomes Financials or Profile after the answer; or the seed's `category` only (searched
    ETFs would open as Financials).
+   **User's answer (2026-10-20):** `/api/asset-details` when the symbol page opens, then
+   `isFundListing`. The answer's `viewKind` wins once loaded.
 10. **Native code sharing:**
     - **(a) Relative-path imports (recommended).** Import each needed pure module by relative
       path, the rule `docs/architecture/mobile.md` already sets. Turn its `@/` imports into
@@ -7324,11 +7350,19 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
       errors, and `@/` would mean `app/procharts` inside `app/mobile`.
     - **(c) A new `packages/financials-model`:** the cleanest boundary and the largest diff.
     - **(d) A port into `app/mobile`:** two copies that drift.
+
+    **User's answer (2026-10-20):** (a), relative-path imports, as `docs/architecture/mobile.md`
+    already says.
 11. **Native scope per wave:** Overview, Statements and the fund Profile first, with tables and key
     facts and no charts; the other tabs and the charts next (recommended). Or full parity in one
     PR, or Overview only.
+    **User's answer (2026-10-20):** the first native PR is Overview, Statements and the fund
+    Overview and Holdings, with no charts. Statistics, Earnings, Dividends, Segments and the
+    charts come next.
 12. **Native reference:** a TradingView iOS screen recording first (prerequisite 1, recommended),
     or design from the phone web captures only.
+    **User's answer (2026-10-20):** the recording first, for the design wave. The data layer (wave
+    4) does not depend on it and starts in a separate session.
 
 ## User-owned prerequisites
 
@@ -7336,6 +7370,7 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
    Symbol screen into Metrics and Financials (Overview, Statements scrolled sideways), and an
    ETF's Overview, Profile and Holdings. The Simulator can't install TradingView, and tap input
    into the Simulator is blocked here.
+   **Pending (2026-10-20):** the user said they will send it.
 2. For a live MCP check: a fresh `PROCHARTING_ACCESS_TOKEN` at test time, or the user runs the
    stdio check.
 
@@ -8133,6 +8168,59 @@ at 390×844 and decision 6. Branch `claude/ecstatic-hellman-b1eb60` from `0cfedc
 - **Not changed:** the statement pills' own rule (#666), and the Open item about them clipping in
   a narrow desktop area.
 - **todo.md conflicts.** If this lands after another session's todo.md edits, keep both sides.
+
+# Rejected forming 1W/1M self-heal (2026-10-20)
+
+CMI's 1W chart showed last week's close (531.33) all of Monday 2026-10-19 while the watchlist
+showed 522.13. Yahoo served CMI's day row with its open at the opening print and its high from
+later prints (O 536.15, H 535.495; its own 09:30 minute reached 536.59). On a week's first session
+the 1wk row is that row, the lake's validator dropped it 144 times, and the forming-period recovery
+(#547) only fired for a missing row. The tail still read `fresh`, and no data-quality check
+compares a 1W tail with the quote. Not a regression: #495 made the 1D recovery validity-aware five
+days before #547 added the period recovery without it.
+
+- [x] `rebuildRejectedFormingPeriod` (`services/market-data/src/upstream/stocks.ts`): when the
+  merged current-period row is impossible, rebuild it from `fetchStockCandlesForPersistence` `1d`
+  (SIP settled days, Yahoo or its minute fold today). Written only when whole: last trade day
+  present, every day valid, and every session Yahoo's daily response lists up to it covered
+  (`listedTimes`, null placeholders included). Ignores Yahoo's session meta. Budget: min(4 s,
+  `timeoutMs` - elapsed - 1.5 s), skipped under 1 s.
+- [x] `recoverFormingDailyCandle` folds until close plus 15 minutes (SIP settlement); the evening
+  guard is judged at `min(now, session.end)` so GC=F keeps it after midnight.
+- [x] `gapfill.ts`: a rejected provider row newer than every valid one, whose key the lake does not
+  hold after the write, makes the tail `degraded` (Stale chip).
+- [x] Tests: `tests/forming-period-rejected.test.mts` (20), gapfill (3), the closing-bell and GC=F
+  boundary tests in `stocks-upstream.test.mts`, a data-quality weekly audit test, and
+  `opening-bell-freshness.spec.ts` moved to a Monday whose 1wk row is the impossible day row and
+  served through the lake's validator. Each new test was run against the old code and fails there
+  (guard tests excepted).
+- [x] Docs: `market-data-lake.md`, `quotes-and-symbols.md`, the data-quality runbook symptom row
+  and section, the verify-procharting chart feature map, the ARCHITECTURE.md index line.
+- [ ] Deploy, then verify on production: CMI, MHK, MIG, MICC and MNGZ 1W end on this week's anchor
+  with the 1D close, and the health API shows no `invalid provider candle omitted ... interval=1w`
+  for them. Repeat on Mon 2026-10-26 and Mon 2026-11-02 (a week and month start).
+
+## Review
+
+Two changes in market-data, one in its tail verdict, plus tests and docs. An adversarial review
+(3 lenses, each finding verified) confirmed 7 findings in the first version: 4 distinct problems,
+two of them reported twice, plus a cost nit. All are edge cases the CMI shape does not hit: a rebuilt period could silently miss a session Yahoo served as a null
+placeholder (no SIP, or a failed SIP leg); the post-close fold let a futures period fold the next
+session's evening after midnight; a raw-row trigger marked valid merged weeks degraded on
+Yahoo-only symbols; and the degraded rule fired on a key the lake already stored. Each was fixed and
+pinned by a test that fails on the first version. A second check of those fixes found the first
+completeness rule judged sessions by Yahoo's period keys, which refused every weekend-start month
+and holiday-Monday week (Mon 2026-11-02 included), and vetoed on a failed SIP leg. Completeness
+now reads the sessions Yahoo's daily response lists; four more tests pin it. A third check found
+only refusal-side or pre-existing nits; the one taken: the daily request now reaches a whole period
+back (a one-session window fails the parse on a lone null placeholder). Known limits, none writing
+wrong data for US stocks: a New York midnight future's first trade date folds minutes from 00:00,
+not the 18:00 reopen (pre-existing, also the 1D row); futures refuse the rebuild from 18:00 to
+midnight and on Sunday evening; a session key Yahoo omits entirely and SIP does not fill cannot be
+seen. Left open (above): the repeat cost per poll of an
+affected series, and PRs B and C of the plan (detection in data-quality and the logs system, and
+the GitHub issue monitor). Market-data 585 pass / 8 skipped, data-quality 80 pass / 13 skipped
+(Postgres), browser specs 11/11.
 
 # Financials Phase 7 wave 4: native data layer (2026-10-20)
 

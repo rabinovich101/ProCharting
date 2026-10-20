@@ -3515,6 +3515,38 @@ test("after the evening reopen the next session's row never reaches the current 
   }
 });
 
+test("past a midnight period's end the fold still leaves the evening session out", async () => {
+  // 00:05 New York, while Yahoo's meta still names Monday's period and serves Monday as a null
+  // placeholder. Folding until SIP's settlement would mint Tuesday's evening under Monday's key.
+  const now = Date.parse('2026-09-29T04:05:00Z');
+  const meta = { ...GOLD_MONDAY_EVENING, regularMarketTime: '2026-09-29T04:04:30Z' };
+  const daily = dailyChart(meta, [...GOLD_WEEK, GOLD_MONDAY]);
+  const quote = daily.chart.result[0]!.indicators.quote[0]!;
+  for (const field of ['open', 'high', 'low', 'close', 'volume'] as const) {
+    (quote[field] as (number | null)[])[GOLD_WEEK.length] = null;
+  }
+  await withSundayEveningYahoo(
+    now,
+    daily,
+    dailyChart(meta, [
+      ['2026-09-28T13:30:00Z', 4315, 4315.6, 4143.1, 4168.4, 3000],
+      ['2026-09-28T22:00:00Z', 4150.1, 4201, 4148.1, 4199, 1200],
+    ]),
+    async (requested) => {
+      const result = await fetchStockCandlesForPersistence(
+        'GC=F',
+        '1d',
+        now - 8 * DAY,
+        now,
+        300,
+        1_000,
+      );
+      assert.deepEqual(requested, ['1d']);
+      assert.equal(isoKeys(result.candles).at(-1), GOLD_WEEK_KEYS.at(-1));
+    },
+  );
+});
+
 test("the evening rule keeps the current day's bar whenever the quote clock cannot hold the next session", () => {
   const keys = (meta: typeof GOLD_MONDAY_EVENING, rows: DailyRow[], symbol = 'GC=F') =>
     isoKeys(parseYahooCandles(dailyChart(meta, rows), symbol, '1d'));
@@ -4186,7 +4218,47 @@ test("a rate-limited minute feed cannot spend the caller's live-tail budget", as
   }
 });
 
-test('the rebuild stops at the closing bell and hands the key back to the provider', async () => {
+test('an impossible row is folded after the closing bell until SIP settles the session', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input) => {
+    const interval = new URL(String(input)).searchParams.get('interval') ?? '';
+    requested.push(interval);
+    const payload = interval === '1m' ? minutePayload() : dailyPayloadWithMalformedFormingRow();
+    return new Response(JSON.stringify(payload), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    // Yahoo's meta still names the session after 16:00 New York, and SIP has not settled it.
+    const now = SESSION_END_S * 1000 + 5 * 60_000;
+    Date.now = () => now;
+    const result = await fetchStockCandlesWithProvider(
+      '^TESTX',
+      '1d',
+      now - 8 * DAY,
+      now,
+      300,
+      1_000,
+    );
+    assert.deepEqual(requested, ['1d', '1m']);
+    assert.equal(result.degraded, false);
+    assert.deepEqual(result.candles.at(-1), {
+      time: SESSION_START_S * 1000,
+      open: 510,
+      high: 516,
+      low: 495.09,
+      close: 495.24,
+      volume: 141_344,
+      sourceProvider: 'yahoo',
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('the rebuild stops once SIP settles the session and hands the key back to the provider', async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
   const requested: string[] = [];
@@ -4196,11 +4268,11 @@ test('the rebuild stops at the closing bell and hands the key back to the provid
   }) as typeof fetch;
 
   try {
-    // One second past 16:00 New York the session is no longer running, so the row is the
-    // provider's to fill. Its settled value supersedes any bar folded earlier under the
-    // same key: both carry sourceProvider 'yahoo', and the upsert accepts an equal-rank
-    // provider whose values differ (see db.ts's ON CONFLICT rule).
-    const now = SESSION_END_S * 1000 + 1_000;
+    // One second past SIP's settlement of the 16:00 New York close, the row is the provider's
+    // to fill. Its settled value supersedes any bar folded earlier under the same key: both
+    // carry sourceProvider 'yahoo', and the upsert accepts an equal-rank provider whose
+    // values differ (see db.ts's ON CONFLICT rule).
+    const now = SESSION_END_S * 1000 + ALPACA_SIP_DELAY_MS + 1_000;
     Date.now = () => now;
     const result = await fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 1_000);
     assert.deepEqual(requested, ['1d']);

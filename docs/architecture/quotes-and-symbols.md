@@ -80,7 +80,10 @@ Why:
   only `degraded` writer is the bootstrap and nothing writes `live` back, so they would latch stale.
   Derived at render, never stored; a 30 s legend tick lets a silent lapse cross the grace.
 
-Not caught: an upstream answering with merely old rows vouches every tick (open item in `todo.md`:
+A newest provider row the lake rejects and does not already hold scores `degraded`
+([market-data-lake.md](market-data-lake.md#refresh-verdicts)), so a period the boundary drops
+lights the chip on its closed predecessor. Not caught: an upstream
+answering with merely old rows vouches every tick (open item in `todo.md`:
 after bounding the snapshots fallback by age, add a trigger comparing an independent live quote with
 the newest bar). A Yahoo-only outage on a US equity with Alpaca credentials is masked while the
 Alpaca leg returns settled rows; an Alpaca-only fault (the lake scores `degraded` when either leg

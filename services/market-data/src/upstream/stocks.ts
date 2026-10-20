@@ -698,6 +698,11 @@ export interface StockCandleFetchResult {
   disputes?: SipDailyExtremeDispute[];
   /** Yahoo's daily rows for the range: the reference a settled SIP daily fetch was checked against. */
   referenceCandles?: SourcedCandle[];
+  /**
+   * Every key Yahoo's daily response listed, null placeholders included: the sessions it knows
+   * of, which the parsed rows alone cannot show.
+   */
+  listedTimes?: number[];
 }
 
 export const getStockProviderMode = (
@@ -1950,15 +1955,23 @@ const recoverFormingDailyCandle = async (
   const session = readRegularSessionWindow(payload);
   if (!session) return null;
   // Only the session running right now forms a bar, and only when the caller's window
-  // actually wants that key -- historical pagination must not pay for this fetch.
-  if (now < session.start || now >= session.end) return null;
+  // actually wants that key -- historical pagination must not pay for this fetch. It runs on
+  // until SIP settles the session: Yahoo's meta still names it after the close (measured
+  // 2026-10-19 at 20:50Z), and until then nothing else replaces an impossible or null row, so a
+  // week or month rebuilt from these days would lack its latest session.
+  if (now < session.start || now >= session.end + ALPACA_SIP_DELAY_MS) return null;
   if (session.start < startTime || session.start > endTime) return null;
   // A New York Sunday period is Monday's evening session under a key Yahoo never publishes;
   // its minutes would re-mint the Sunday bar the parser dropped.
   if (isWeekendKeyForNewYorkListing(session.start, exchangeTimeZone)) return null;
   // After the evening reopen the minutes since the period start span the current day and the
-  // next session, so a fold would mix both under the current key.
-  if (isNextSessionTimeForNewYorkPeriod(now, session.start, exchangeTimeZone)) return null;
+  // next session, so a fold would mix both under the current key. Judged at the period's own
+  // end once it has passed, so a midnight period (GC=F) keeps that guard after the close.
+  if (
+    isNextSessionTimeForNewYorkPeriod(Math.min(now, session.end), session.start, exchangeTimeZone)
+  ) {
+    return null;
+  }
   // A finite provider row can still have impossible OHLCV. It must not block
   // recovery before the persistence boundary rejects it.
   const currentCandle = candles.find((candle) => candle.time === session.start);
@@ -2039,6 +2052,8 @@ interface PeriodCandleRecovery {
  * nothing to fold and the two extra requests are skipped. `regularMarketVolume` cannot say
  * the same: Yahoo carries the last session's volume forward until the next print (SUMAU on
  * 2026-09-28 at 12:00 New York: quote time Friday 20:00, volume 150).
+ *
+ * A row that is present but impossible is rebuilt too (`rebuildRejectedFormingPeriod`).
  */
 const recoverFormingPeriodCandles = async (
   symbol: string,
@@ -2050,9 +2065,35 @@ const recoverFormingPeriodCandles = async (
   endTime: number,
   timeoutMs: number,
   now: number,
+  rebuildBudgetMs: number,
   signal?: AbortSignal,
   validationOptions: ValidateCandleOptions = {},
 ): Promise<PeriodCandleRecovery | null> => {
+  const periodOf = (time: number): number =>
+    canonicalPeriodOpen(exchangeDayStart(time, timeZone), interval);
+  const currentPeriod = periodOf(now);
+  // The merged row is the one the persistence boundary judges: a later session that trades above
+  // an impossible first session's open makes the period valid again.
+  const currentRow = canonicalizePeriodCandles(candles, interval, [], timeZone).find(
+    (candle) => periodOf(candle.time) === currentPeriod,
+  );
+  if (
+    periodOf(endTime) === currentPeriod &&
+    currentRow !== undefined &&
+    validateCandle(currentRow, validationOptions) !== null
+  ) {
+    return rebuildRejectedFormingPeriod(
+      symbol,
+      interval,
+      candles,
+      payload,
+      timeZone,
+      now,
+      rebuildBudgetMs,
+      signal,
+      validationOptions,
+    );
+  }
   const session = readRegularSessionWindow(payload);
   if (!session) return null;
   if (now < session.start || now >= session.end) return null;
@@ -2064,8 +2105,6 @@ const recoverFormingPeriodCandles = async (
   const quoteTime = readRegularMarketTime(payload);
   if (quoteTime === undefined || quoteTime < session.start) return null;
 
-  const periodOf = (time: number): number =>
-    canonicalPeriodOpen(exchangeDayStart(time, timeZone), interval);
   const formingPeriod = periodOf(session.start);
   // One deadline for the daily request and the minute request inside it, so a slow
   // opening-bell feed costs the forming bar and never the settled periods.
@@ -2103,6 +2142,112 @@ const recoverFormingPeriodCandles = async (
   } catch {
     // Same contract as the daily recovery: our own deadline or a failed request only costs
     // the forming bar, while a caller that aborted still gets its abort.
+    signal?.throwIfAborted();
+    return { candles: null, degraded: true };
+  }
+};
+
+/** Below this the daily request behind a rejected forming period cannot finish. */
+const REJECTED_PERIOD_REBUILD_MIN_MS = 1_000;
+
+/** The rejected-period rebuild's own ceiling, inside the caller's live-tail budget. */
+const REJECTED_PERIOD_REBUILD_MAX_MS = 4_000;
+
+/**
+ * Rebuilds the forming week or month from the lake's own daily bars when a row of it is present
+ * but impossible.
+ *
+ * Yahoo's day row can take its open from the opening print and its high and low only from later
+ * prints. CMI on 2026-10-19 (a Monday): O 536.15 H 535.495, while Yahoo's own 09:30 minute bar
+ * reached 536.59. On a period's first session the `1wk`/`1mo` row is that day row, and Monday's
+ * open stays the week's open, so the week stays impossible for every later poll of the period.
+ * The persistence boundary rejects it and the series ends on the previous period, a week behind
+ * the quote. 385 weekly and monthly series met a rejected row in that day's audits.
+ *
+ * The days come from `fetchStockCandlesForPersistence`, the request the lake's own 1d rows come
+ * from: settled sessions are verified SIP, the running one Yahoo's row or its minute fold. So
+ * the period agrees with the 1D chart, including a SIP day the check disputed. Every day must be
+ * valid, the last trade's day present, and every session Yahoo's daily response lists up to it
+ * covered (a null-placeholder day SIP does not fill leaves a hole); otherwise nothing is written
+ * and the refresh is degraded. Yahoo's own row replaces this one once it is valid; the stored row
+ * keeps the greater high and lower low (`upsertCandlesWithExecutor`).
+ */
+const rebuildRejectedFormingPeriod = async (
+  symbol: string,
+  interval: '1w' | '1M',
+  candles: readonly Candle[],
+  payload: unknown,
+  timeZone: string,
+  now: number,
+  budgetMs: number,
+  signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
+): Promise<PeriodCandleRecovery> => {
+  if (budgetMs < REJECTED_PERIOD_REBUILD_MIN_MS) return { candles: null, degraded: true };
+  const periodOf = (time: number): number =>
+    canonicalPeriodOpen(exchangeDayStart(time, timeZone), interval);
+  const formingPeriod = periodOf(now);
+  // A whole period back, as the missing-row path asks: a window holding one session is the shape
+  // Yahoo serves as a lone row, which fails the parse when that row is a null placeholder. It also
+  // reaches a session keyed the evening before in UTC (east of UTC).
+  const start = formingPeriod - INTERVAL_MS[interval];
+  const timeoutMs = Math.min(budgetMs, REJECTED_PERIOD_REBUILD_MAX_MS);
+  const deadline = AbortSignal.timeout(timeoutMs);
+  try {
+    const daily = await fetchStockCandlesForPersistence(
+      symbol,
+      '1d',
+      start,
+      now,
+      Math.ceil((now - start) / DAY_MS) + 1,
+      timeoutMs,
+      signal ? AbortSignal.any([signal, deadline]) : deadline,
+      validationOptions,
+    );
+    const days = daily.candles.filter((candle) => periodOf(candle.time) === formingPeriod);
+    const quoteTime = readRegularMarketTime(payload);
+    const lastTradeDay =
+      quoteTime !== undefined && periodOf(quoteTime) === formingPeriod
+        ? exchangeDayStart(quoteTime, timeZone)
+        : undefined;
+    const dayKeys = new Set(days.map((candle) => exchangeDayStart(candle.time, timeZone)));
+    // A period missing one of its sessions would be written as a wrong bar, so every session
+    // Yahoo lists up to the last trade must have a valid day. The parsed rows cannot show one:
+    // a null-placeholder day is dropped without trace, its key is not.
+    if (
+      lastTradeDay === undefined ||
+      daily.listedTimes === undefined ||
+      !dayKeys.has(lastTradeDay) ||
+      days.some((candle) => validateCandle(candle, validationOptions) !== null) ||
+      daily.listedTimes.some((time) => {
+        const day = exchangeDayStart(time, timeZone);
+        return (
+          periodOf(time) === formingPeriod &&
+          day <= lastTradeDay &&
+          !dayKeys.has(day) &&
+          !isWeekendKeyForNewYorkListing(time, timeZone)
+        );
+      })
+    ) {
+      return { candles: null, degraded: true };
+    }
+    return {
+      candles: [
+        ...candles.filter((candle) => periodOf(candle.time) !== formingPeriod),
+        ...days.map(({ time, open, high, low, close, volume }) => ({
+          time,
+          open,
+          high,
+          low,
+          close,
+          volume,
+        })),
+      ],
+      degraded: daily.degraded,
+    };
+  } catch {
+    // Our own deadline or a failed request leaves the stored period standing; a caller that
+    // aborted still gets its abort.
     signal?.throwIfAborted();
     return { candles: null, degraded: true };
   }
@@ -2266,6 +2411,13 @@ const fetchYahooCandles = async (
           endTime,
           timeoutMs,
           now,
+          // The settled-period SIP rebuild below keeps its minimum.
+          Math.floor(
+            timeoutMs -
+              (performance.now() - startedAt) -
+              SETTLED_PERIOD_REBUILD_MARGIN_MS -
+              SETTLED_PERIOD_REBUILD_MIN_MS,
+          ),
           signal,
           validationOptions,
         )
@@ -2337,6 +2489,13 @@ const fetchYahooCandles = async (
     providers: ['yahoo'],
     coverageStart: start,
     coverageEnd: endTime,
+    ...(interval === '1d'
+      ? {
+          listedTimes: timestamps
+            .filter((time): time is number => typeof time === 'number')
+            .map((time) => time * 1000),
+        }
+      : {}),
     degraded:
       (dailyRecovery?.degraded ?? periodRecovery?.degraded ?? false) ||
       (listingDaily?.degraded ?? false) ||
@@ -2470,6 +2629,7 @@ export const fetchStockCandlesForPersistence = async (
     providers: ['yahoo', 'alpaca'],
     coverageStart: yahooResult.coverageStart,
     coverageEnd: yahooResult.coverageEnd,
+    ...(yahooResult.listedTimes ? { listedTimes: yahooResult.listedTimes } : {}),
     degraded:
       yahooResult.degraded ||
       alpacaResult.degraded ||

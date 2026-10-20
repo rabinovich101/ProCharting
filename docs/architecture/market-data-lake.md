@@ -92,7 +92,11 @@ mirror it. Zero volume is valid. Rejected bars become gaps; prices are never fab
 
 ### Refresh verdicts
 
-- `degraded`: a failed range, or one failed leg of a Yahoo/SIP hybrid. Never `fresh`.
+- `degraded`: a failed range, or one failed leg of a Yahoo/SIP hybrid. Never `fresh`. A live
+  tail is `degraded` too when the boundary rejected a provider row newer than every valid one and
+  the lake does not already hold that key: the tail stops short of the quote (CMI's 1W on
+  2026-10-19). A key it holds from an earlier valid write (a Yahoo-only session's minute fold) is
+  served as is.
 - `fresh-unverified`: completed without a single bar. The window spans the stored maximum, so an
   empty live-tail answer means upstream stopped serving the series (delisted), never "market
   closed".
@@ -215,7 +219,9 @@ rows have no read-side filter; they depend on this chain and on `repair-daily`.
 ## Forming daily bar recovery (`recoverFormingDailyCandle`)
 
 Yahoo publishes the running session as a null placeholder, so without recovery the last candle at
-the bell is yesterday's. While the session is open, recovery folds Yahoo's 1m bars into the row at
+the bell is yesterday's. From the open until SIP settles the session (close plus 15 minutes;
+Yahoo's meta still names the session after the close; a New York midnight period such as GC=F
+keeps its evening guard judged at the period's end), recovery folds Yahoo's 1m bars into the row at
 `currentTradingPeriod.regular.start` (volume is a floor) and rebuilds a session row with invalid
 OHLCV; a failure marks the result degraded so the old tail is not confirmed fresh. No prints
 means no bar; Yahoo's filled daily row, and later the settled SIP row, supersede it. No ticker
@@ -273,6 +279,22 @@ a session held by half the venue becomes one the data-quality census expects of 
 - **Forming period recovery** (`recoverFormingPeriodCandles`): the running week or month is also a
   null placeholder. While the session is open and today's row is missing, recovery rebuilds the
   period from Yahoo `1d` under one 2.5 s deadline; a failure costs only the forming bar.
+- **Impossible forming period** (`rebuildRejectedFormingPeriod`): Yahoo's day row can open at the
+  opening print with a high from later prints (CMI 2026-10-19: O 536.15, H 535.495; its 09:30
+  minute reached 536.59). On a period's first session the `1wk`/`1mo` row is that row and its open
+  stays the period's open, so the boundary rejected the period all week and the series ended on the
+  previous one. When the merged current-period row is impossible, the period is rebuilt from
+  `fetchStockCandlesForPersistence` `1d` (SIP for settled days, Yahoo or its minute fold today),
+  asked from a whole period back, so it agrees with the 1D series. It is written only when whole: every day valid, the last trade's
+  day present, and every session Yahoo's daily response lists up to it covered. The listed keys
+  (`listedTimes`) include null placeholders, which the parsed rows drop without trace, and a period
+  key on a weekend or holiday (a month's 1st, Labor Day's Monday) says nothing about sessions.
+  Otherwise nothing is written and the result is degraded; a failed SIP leg on a whole period
+  writes it and still reports degraded. It
+  ignores Yahoo's session meta (so it works after the close and on weekends) and runs on what is
+  left of `timeoutMs` less the settled rebuild's 1.5 s, at most 4 s, skipped under 1 s. A period
+  whose merged row is valid makes no extra request. Each poll of an affected series repeats the
+  rebuild until Yahoo's row turns valid or the period settles.
 
 ### East of UTC and the UTC period index
 
@@ -384,8 +406,8 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
   rights Yahoo cannot serve keep stocks at 10).
   - **Why SIP.** It is the only source of unviewed stocks' daily bars, and so of the scanner's.
     From about 00:00Z until Yahoo restates the day (00:30Z-02:00Z, varying by night) Yahoo has
-    no valid row for the session that just closed, and `recoverFormingDailyCandle` stops at the
-    close. A Yahoo-only sweep therefore left most of the universe one session behind every night,
+    no valid row for the session that just closed, and `recoverFormingDailyCandle` stops once SIP
+    settles the session (close plus 15 minutes). A Yahoo-only sweep therefore left most of the universe one session behind every night,
     and a Friday miss lasted the weekend. `backfill.ts` fetches through
     `fetchStockCandlesForPersistence`: at the live edge it takes the settled SIP bar (from close
     plus 15 minutes) beside Yahoo's rows and keeps Yahoo's row where SIP has none. Tail-cursor
