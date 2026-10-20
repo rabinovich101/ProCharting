@@ -1621,10 +1621,13 @@ data layer only. It calls the app route as the view does, with these differences
   - use no engine API Hermes lacks. `Intl.DisplayNames` is missing there, so
     `readFundGeographyLabel` falls back to `fund/fund-country-names.ts`, generated from Node's
     CLDR names.
-- **Known gap.** Hermes rounds a decimal tie half-even in `Intl.NumberFormat`/`toLocaleString`
-  (`1.125` → `1.12`); V8 rounds it up (`1.13`). Figures that land exactly on a tie can differ by
-  one in the last digit between the website and the native app until `financial-number-format.ts`
-  rounds before formatting.
+- **Decimal ties.** Hermes rounds a decimal tie half-even in `Intl.NumberFormat`/`toLocaleString`
+  (`1.125` → `1.12`) and ignores `roundingMode`; V8 rounds it up (`1.13`).
+  `financial-number-format.ts` rounds half up on the shortest decimal that prints the figure
+  (`roundHalfUp`: 2.675 → 2.68, though the double sits below the tie) and leaves Intl only the
+  thousands separators, so both engines print the same digits. A shared file that prints a
+  fraction goes through this formatter. `scale.ts`'s percent ticks still let Intl round; convert
+  them when a native screen imports the chart helpers.
 - The chart-only modules (`fund-series-chart.ts`, `scale.ts`, `stacked-bars.ts`, `page-window.ts`,
   `chart-frame.ts`) and the other tabs' models still use `@/` and are not strict-index clean;
   waves 5 and 6 convert what their screens need.

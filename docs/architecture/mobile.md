@@ -100,9 +100,11 @@ and 12). [financials.md](financials.md#native-app-phase-7-wave-4) has the route 
     (`fund-country-names.ts`).
   - `Intl.DateTimeFormat` with `America/New_York` and `formatToParts` match Node across DST.
   - `findLast`, `Object.hasOwn`, `.at` and `replaceAll` are present.
-  - **Open:** `Intl.NumberFormat` and `toLocaleString` round a decimal tie half-even (`1.125` →
-    `1.12`, `0.2465` → `0.246`), while V8 rounds it up (`1.13`, `0.247`).
-    `lib/financial-number-format.ts` uses them, so a tie can differ by one in the last digit.
+  - `Intl.NumberFormat` and `toLocaleString` round a decimal tie half-even (`1.125` → `1.12`,
+    `0.2465` → `0.246`), while V8 rounds it up (`1.13`, `0.247`). Hermes ignores `roundingMode`
+    (`resolvedOptions()` has none). `lib/financial-number-format.ts` rounds half up on the
+    shortest decimal before Intl formats, so both engines print the website's digits.
+    `toFixed` already matches V8.
 
 ## Native accounts and OAuth
 
