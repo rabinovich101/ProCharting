@@ -488,6 +488,31 @@ test.describe('signed in', () => {
     await expect(menu.getByRole('menuitem', { name: 'Segments' })).toHaveAttribute('aria-current', 'true');
   });
 
+  // The ••• pill is a desktop window's: a phone window (≤767) keeps every pill in a row that
+  // scrolls sideways, and a desktop window measures again (DESIGN.md § Financials view, Phone).
+  test('a phone window keeps every pill in the row; a desktop window brings the ••• pill back', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    const overflowPill = financialsView(page).getByRole('button', { name: 'More sections' });
+    const segments = sectionTabs(page).filter({ hasText: 'Segments' });
+    await expect(overflowPill).toBeVisible();
+    await expect(segments).toBeHidden();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(overflowPill).toHaveCount(0);
+    await expect(sectionTabs(page).filter({ visible: true })).toHaveCount(6);
+    await expect(
+      financialsView(page).locator('.fin-pill[data-clipped], .fin-pill[data-overflow]'),
+    ).toHaveCount(0);
+
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await expect(overflowPill).toBeVisible();
+    await expect(segments).toBeHidden();
+  });
+
   // The ••• pill follows the visible pills (financials-earnings-dividends.html, the 450 and 750
   // frames). 450 comes first, so the pills the menu took there must come back at 750.
   test('the overflow pill follows the last visible pill at 450 and 750px of analysis area', async ({
