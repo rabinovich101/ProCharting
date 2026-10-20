@@ -439,6 +439,23 @@ from 09:30 New York and require every series' first `bars` event to end on the c
 week's anchor (for example `2026-09-28T04:00:00Z`). A `bars` event carries only changed
 rows (`lib/stock-stream.ts`), so read the tail after applying each batch by time.
 
+## Impossible forming weekly and monthly bars
+
+A 1W or 1M chart ends on the current period even when Yahoo's row for it is impossible (CMI on
+2026-10-19: O 536.15, H 535.495), and its close matches 1D and the watchlist. Unit coverage:
+`services/market-data/tests/forming-period-rejected.test.mts` (in session, close to close plus 15
+minutes, after SIP settles, Yahoo meta naming the next session, a later session, a month, no
+Alpaca, missing last-trade day, a missing earlier session with and without SIP, a later high
+that makes the merged week valid, a Sunday-start month, a holiday-Monday week, a failed SIP leg,
+settled-only or historical windows, budget) and
+`services/data-quality/tests/candle-audit.test.mts` (the weekly audit stores the rebuilt week).
+Browser coverage: `tests/e2e/opening-bell-freshness.spec.ts` runs on a Monday whose 1wk row is the
+impossible day row and checks 1D, 1W and 1m against the quote. A rebuild that fails reports
+`degraded`, so the `Stale` chip lights (`services/market-data/tests/gapfill.test.mts`,
+`tests/e2e/pane-stale.spec.ts`). Live check: on a symbol whose market-data log shows
+`invalid provider candle omitted ... interval=1w` for the current week, `/api/stocks?interval=1w`
+must end on that week's anchor with the 1D close.
+
 ## Stock stream admission across a deploy
 
 With `REDIS_URL` set, both app slots count one address's live streams in Redis (6 concurrent).

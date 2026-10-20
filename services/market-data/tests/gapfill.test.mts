@@ -2094,3 +2094,145 @@ test('a dropped terminal quote row does not make a real tail look unverified', a
     }
   }
 });
+
+for (const { name, rows, storedRejected, refresh } of [
+  {
+    // CMI's Monday: Yahoo's newest row has its open above its high, so the stored tail would
+    // stop a session short of the quote.
+    name: 'a rejected newest provider row makes the live tail degraded, not fresh',
+    rows: [
+      [100, 101, 99, 100.5, 250_000],
+      [536.15, 535.495, 521.39, 522.13, 1_229_909],
+    ],
+    storedRejected: false,
+    refresh: 'degraded',
+  },
+  {
+    // A Yahoo-only series after the close: the session's minute fold is stored, and Yahoo's own
+    // row for it is still impossible. The served tail is the stored bar, not a short one.
+    name: 'a rejected newest row the lake already holds leaves the tail fresh',
+    rows: [
+      [100, 101, 99, 100.5, 250_000],
+      [536.15, 535.495, 521.39, 522.13, 1_229_909],
+    ],
+    storedRejected: true,
+    refresh: 'fresh',
+  },
+  {
+    name: 'an impossible older provider row leaves a valid newest row fresh',
+    rows: [
+      [536.15, 535.495, 521.39, 522.13, 1_229_909],
+      [100, 101, 99, 100.5, 250_000],
+    ],
+    storedRejected: false,
+    refresh: 'fresh',
+  },
+] as const) {
+  test(name, async () => {
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    const alpacaKeys = [
+      'ALPACA_API_KEY',
+      'ALPACA_API_KEY_ID',
+      'ALPACA_SECRET_KEY',
+      'ALPACA_API_SECRET_KEY',
+    ] as const;
+    const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+    for (const key of alpacaKeys) delete process.env[key];
+
+    const now = Date.UTC(2026, 9, 19, 20, 43);
+    const times = [Date.UTC(2026, 9, 16, 13, 30), Date.UTC(2026, 9, 19, 13, 30)];
+    const cached = [
+      { time: times[0]!, open: 100, high: 101, low: 99, close: 100.5, volume: 250_000 },
+      ...(storedRejected
+        ? [
+            {
+              time: times[1]!,
+              open: 536.15,
+              high: 536.59,
+              low: 521.39,
+              close: 522.4,
+              volume: 16_578,
+            },
+          ]
+        : []),
+    ];
+
+    Date.now = () => now;
+    // No trading-period meta, so no forming-bar recovery runs: the rows reach the boundary as is.
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          chart: {
+            result: [
+              {
+                meta: { symbol: 'CMI' },
+                timestamp: times.map((time) => time / 1000),
+                indicators: {
+                  quote: [
+                    {
+                      open: rows.map((row) => row[0]),
+                      high: rows.map((row) => row[1]),
+                      low: rows.map((row) => row[2]),
+                      close: rows.map((row) => row[3]),
+                      volume: rows.map((row) => row[4]),
+                    },
+                  ],
+                },
+              },
+            ],
+            error: null,
+          },
+        }),
+        { status: 200 },
+      )) as typeof fetch;
+
+    const upserted: number[] = [];
+    const db = {
+      query: async (text: string, values: unknown[] = []) => {
+        if (text.includes('from public.market_candles')) {
+          const limit = Number(values[4]);
+          return { rowCount: cached.length, rows: [...cached].reverse().slice(0, limit) };
+        }
+        if (text.includes('from public.market_fetch_windows')) return { rowCount: 0, rows: [] };
+        if (text.includes('insert into public.market_candles')) {
+          const [times] = values.slice(3) as number[][];
+          upserted.push(...times!);
+          return { rowCount: times!.length, rows: [] };
+        }
+        if (text.includes('insert into public.market_ingestion_state')) {
+          return { rowCount: 1, rows: [{ '?column?': 1 }] };
+        }
+        if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+          return { rowCount: 1, rows: [{ '?column?': 1 }] };
+        }
+        if (text.includes('insert into public.market_fetch_windows')) {
+          return { rowCount: 1, rows: text.includes('claim_token') ? [{ '?column?': 1 }] : [] };
+        }
+        throw new Error(`Unexpected query in rejected-tail test: ${text}`);
+      },
+    } as unknown as Db;
+
+    try {
+      const result = await getLakeCandles(db, {
+        venue: 'stocks',
+        symbol: 'CMI',
+        interval: '1d',
+        limit: 2,
+        end: now,
+        refreshTail: true,
+      });
+
+      assert.equal(result.refresh, refresh);
+      // The valid row is still persisted either way; only the verdict changes.
+      assert.equal(upserted.length, 1);
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+      for (const [key, value] of originalAlpacaValues) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+}
