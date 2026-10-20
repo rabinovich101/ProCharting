@@ -8310,7 +8310,8 @@ the watchlist and widget bar figures, so website output must not change. PR #676
 
 - [x] Root cause on the device: does Hermes honour `roundingMode: 'halfExpand'`?
 - [x] Round in JS before Intl formats; Intl only groups thousands.
-- [x] Website output unchanged: V8 sweep of old against new, `test:financials-view`, `tsc`, `npm test`.
+- [x] Website output unchanged: V8 sweep of old against new, `test:financials-view`, `tsc`,
+  `npm test`.
 - [x] Unit cases for the ties, on V8 and on a half-even Intl.
 - [x] Hermes proof: Release build on the iOS Simulator, probe deleted.
 - [x] Docs: financials.md, mobile.md, the verify feature map; Open item removed.
@@ -8331,8 +8332,8 @@ the watchlist and widget bar figures, so website output must not change. PR #676
   sees a tie. Every caller passes a magnitude.
   - A first version moved the decimal point through `Number("…e2")` and `Math.round`. The V8
     sweep caught it: a 17-digit figure above about 1e11 parses onto the tie
-    (`421871691942.21497` → "…942.22", the website prints "…942.21"). The string version has no
-    such range.
+    (`421871691942.21497` → "…942.22"; the website prints "…942.21"). The string version has
+    no such range.
 - **Website output.** A sweep compared the new exports with the pre-change file on V8: 800,020
   values (ties at 0–3 decimals and the three floats on each side of each tie, randomly picked
   figures, magnitudes 1e-4 to 1e15, both signs) through all ten helpers and modes: no difference.
