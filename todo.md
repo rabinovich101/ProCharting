@@ -8303,7 +8303,7 @@ Wave 4 (branch `claude/brave-feistel-191f3c`, PR #673) found Hermes printing a d
 lower than the website: `formatPayoutAmount(0.2465)` "0.246" (V8 "0.247"), `formatPerShareFigure(1.125)`
 "1.12" ("1.13"), statement `12.345` "12.34" ("12.35"). The native screens (wave 5) must show the
 website's digits, and `lib/financial-number-format.ts` also prints the watchlist and widget bar
-figures, so website output must not change. Branch `claude/hermes-decimal-ties`, stacked on #673.
+figures, so website output must not change. PR #676, branch `claude/hermes-decimal-ties` (begun on #673's branch, which merged first).
 
 ## Checklist
 
