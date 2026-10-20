@@ -1872,7 +1872,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `•••` overflow pill, and Share, disabled because the URL holds no view state.
     - The overflow pill holds Segments at ≤750px of analysis area, plus any pill that no longer
       fits. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
-      which pills wrapped, so a pill is shown whole or listed in the menu.
+      which pills wrapped, so a pill is shown whole or listed in the menu. This is a desktop
+      window's rule; at phone width the row scrolls instead (Phone width below).
     - A listed pill is `display: none`, so the row ends at the last visible pill and the overflow
       pill follows it 8px later. While measuring, the row carries `is-measuring`, which wraps the
       listed pills again, so a pill that fits leaves the menu when the area widens.
@@ -1905,6 +1906,16 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       both tables of the split head and body.
     - `ChartPager` keeps its DOM order; CSS wraps `.fin-paged`, so the plot takes the content
       width and the pagers sit in a row under it. Each pager is 44 × 44.
+    - The tab pills (`.fin-tabbar > .fin-pills`) are one sideways scroller to the window's right
+      edge, with no overflow pill and no Share (`display: none` on `.fin-spacer` and
+      `.fin-icon-btn`). `FinancialsTabs` reads `usePhoneWindow()`: it skips the ResizeObserver,
+      ignores the last measurement and sets no `data-overflow`, so the ≤750 container rule and the
+      `data-clipped` rule match nothing. After the search button the row clips at x 63
+      (`.fin-tabbar-divider + .fin-pills`: margin −12, padding 12), the pixels TradingView draws
+      with a 9px page-colour strip over its scroller. An effect on `activeTab` (`revealPhonePill`)
+      centres a chosen pill that is not wholly in view between the bar's content start and the
+      window's edge, where TradingView's row rests after the same choice; it runs after a tap, the
+      arrow keys and a content link alike, and before `FinancialsView`'s focus effect.
     - The statement pills (`.fin-subtabs > .fin-pills`, Statements only) are a sideways scroller
       under the window's edges (padding 4px 20px against a −4px −20px margin, no scrollbar); the
       period segment wraps to its own row, at the left. CSS only: a focused pill scrolls itself
@@ -2261,7 +2272,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - Neither breakdown with data: "Segment revenue isn't in this company's TradingView figures."
     - One breakdown not `ok`, or with only negative values: that block's title over its line
       ("Revenue by country isn't in this company's TradingView figures."), the other block as usual.
-  - At 750px of analysis area or less the Segments pill sits in the `•••` overflow menu.
+  - At 750px of analysis area or less (a desktop window) the Segments pill sits in the `•••`
+    overflow menu.
 - **Value axis** (`lib/scale.ts`). Every chart follows TradingView's own rule
   (`buildBoundedValueScale`, its page bundle's `getBoundingParams`): Statements, Statistics, the
   Earnings and Dividends tabs and every Overview chart, Capital structure's bar heights included.
