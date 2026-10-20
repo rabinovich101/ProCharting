@@ -8059,7 +8059,7 @@ at 390×844 and decision 6. Branch `claude/ecstatic-hellman-b1eb60` from `0cfedc
   fund's; every `financials*.spec.ts`
 - [x] App against gallery (Playwright probe, both themes), Selenium against Playwright
 - [x] Feature map, architecture doc, the plan entry (decision 6, Wave 0)
-- [ ] PR, merge, clean up
+- [x] PR #672 (merge once CI is green)
 
 ## Review
 
