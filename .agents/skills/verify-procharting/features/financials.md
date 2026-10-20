@@ -148,7 +148,7 @@ must leave the chart exactly as it was on Back.
     not refreshing), "TradingView data isn't available for this company right now." (no quote
     document) and "Segment revenue isn't in this company's TradingView figures." (neither
     breakdown); one breakdown missing shows its title over its line, 5px under it.
-  - At 750px of analysis area the Segments pill sits in the `•••` menu.
+  - At 750px of analysis area (a desktop window) the Segments pill sits in the `•••` menu.
 - `financials-profile` (Phase 6): a fund's Profile, Overview and Holdings, no search or Share.
   - Overview in TradingView's order: Key stats (AUM and Fund flows 1Y with USD), Fund info (only
     the rows sent, Identifiers with copy and "+2 more" (Escape from inside it returns focus to the
@@ -190,6 +190,13 @@ must leave the chart exactly as it was on Back.
     grouped bars are at least 3px (4.28 at a 39.36 pitch). Every pager (Statements, Statistics,
     Earnings, Segments, AAPL's Dividends tab) is a 44 × 44 touch target, and the legend starts
     under the pager row.
+  - Tab pills (Phase 7 decision 6): all six sections in one row, no `More sections` and no Share
+    link shown. The search button is at x 20, the row spans x 63–390 with `overflow-x: auto`, and
+    Overview starts at 75. A sideways wheel moves it; scrolled to its end Segments ends at 370 and
+    takes a tap. Choosing a pill not wholly in view centres it at x 205 (TradingView's resting
+    place): a tap on Statistics' visible part, ArrowRight from Statements, or Valuation's chevron.
+    A tap on a pill already in view leaves `scrollLeft` as it was. SPY's Profile: Overview and
+    Holdings from x 20, `scrollWidth` equal to `clientWidth`.
   - Statement pills: the row spans x 0–390 with `overflow-x: auto` (Income statement at x 20); a
     sideways wheel moves it; scrolled to its end Cash flow ends at 370 and takes a press. From
     there two ArrowLeft presses bring Income statement back in whole at x 20 (Chromium's own focus
@@ -293,12 +300,12 @@ The support helpers:
 | `readQuoteWithoutSegmentsFixture(name, breakdown)` | Takes `'bySource' \| 'byCountry' \| 'both'`: that breakdown reads `absent` with no periods or series, as when TradingView does not send the field |
 
 - **Run.** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`
-  (19 tests), then the next specs one at a time (the e2e server port is fixed):
+  (20 tests), then the next specs one at a time (the e2e server port is fixed):
   `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (25),
   `financials-earnings.spec.ts` (15), `financials-dividends.spec.ts` (7),
   `financials-segments.spec.ts` (12), `financials-profile.spec.ts` (11, one with touch) and
-  `financials-phone.spec.ts` (14, at 390 × 844 with `isMobile` and `hasTouch`).
-  `financials.spec.ts` declares 18 `test(` calls; one of them runs at two widths, hence 19.
+  `financials-phone.spec.ts` (17, at 390 × 844 with `isMobile` and `hasTouch`).
+  `financials.spec.ts` declares 19 `test(` calls; one of them runs at two widths, hence 20.
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
   Without it, a week after the fixtures' latest close the settled close is dropped and the price
   cells read "—", and the Earnings tab's next report distances move.
@@ -321,6 +328,9 @@ The support helpers:
   then press the real Shift+Tab to the oldest and Tab back. On each link, check
   `toBeInViewport()` and `readGapRightOfLabelColumn` ≥ 2 (support file), and check that head and
   body `scrollLeft` match.
+- **Phone window, no overflow menu:** open at 1100×900 (Segments in `More sections`), resize to
+  390×844: `More sections` is gone, all six tabs show, and no pill has `data-clipped` or
+  `data-overflow`. Back at 1100×900 the pill returns and Segments is hidden again.
 - **Overflow menu:** at 801×1038 (450px of analysis area) and 1101×1038 (750px), open
   `More sections`. The menu lies inside `section.fin-view`, its right edge on the pill's right
   edge and its top 6px below the pill, and `elementFromPoint` just inside its right edge hits the
@@ -412,8 +422,9 @@ The support helpers:
     for 2026.
   - Quarterly book-value rows stay "—" outside Q4: NVDA's 10-Qs have no share count in
     companyfacts.
-- **Phone** (`financials-phone.spec.ts`): the drawer path above for AAOI and SPY. At 390 only
-  Overview shows in the tab bar; open the other sections from `More sections`. To prove a
+- **Phone** (`financials-phone.spec.ts`): the drawer path above for AAOI and SPY. At 390 every
+  section is a pill in the sideways row; tap or click it (Playwright scrolls a pill in before it
+  presses it). To prove a
   regression test catches the old layout, revert the app files and run it: on #663's pre-fix code
   its five defect tests fail (label column 370, labels −0.63px apart, Symbol cell 117.5, the
   sunburst 320 wide at x 35, Metrics 38) and the path test passes. On #663's code the next eight

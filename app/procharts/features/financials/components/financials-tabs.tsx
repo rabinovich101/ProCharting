@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 
 import { FinancialsIcon } from '@/features/financials/components/financials-icons';
+import { usePhoneWindow } from '@/features/financials/hooks/use-phone-window';
 import type {
   FinancialsTabDefinition,
   FinancialsTabId,
@@ -12,7 +13,7 @@ import type {
 import { useDismissLayer } from '@/lib/useDismissLayer';
 import { cn } from '@/lib/utils';
 
-/** Pills that move into the overflow menu when the analysis area is 750px or narrower. */
+/** Pills that move into the overflow menu at 750px of analysis area or less (a desktop window). */
 const OVERFLOW_TAB_IDS: ReadonlySet<FinancialsTabId> = new Set<FinancialsTabId>(['segments']);
 
 /**
@@ -30,6 +31,22 @@ const measureHiddenTabIds = (pillRow: HTMLElement): FinancialsTabId[] => {
     .map((pill) => pill.dataset.tabId as FinancialsTabId);
   pillRow.classList.remove('is-measuring');
   return hiddenTabIds;
+};
+
+/**
+ * At phone width a chosen pill not wholly in view is centred between the tab bar's content start
+ * and the row's right edge, the window's: where TradingView's phone row rests after the same choice
+ * (centre 205 at 390). A pill wholly in view stays where it is.
+ */
+const revealPhonePill = (pillRow: HTMLElement, pill: HTMLElement) => {
+  const rowBox = pillRow.getBoundingClientRect();
+  const pillBox = pill.getBoundingClientRect();
+  if (pillBox.left >= rowBox.left && pillBox.right <= rowBox.right) return;
+  const tabBar = pillRow.parentElement;
+  if (!tabBar) return;
+  const spanLeft =
+    tabBar.getBoundingClientRect().left + parseFloat(getComputedStyle(tabBar).paddingLeft);
+  pillRow.scrollLeft += (pillBox.left + pillBox.right) / 2 - (spanLeft + rowBox.right) / 2;
 };
 
 const MENU_KEYS: ReadonlySet<string> = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
@@ -54,7 +71,8 @@ interface FinancialsTabsProps {
 /**
  * The tab bar (financials-view.html): search, pills, share for a company; two pills for a
  * fund. Selection follows focus (ArrowLeft/ArrowRight/Home/End): a tab switch fetches nothing,
- * the document is already loaded for the whole view.
+ * the document is already loaded for the whole view. At phone width (≤767) every pill stays in a
+ * row that scrolls sideways (globals.css), so nothing is measured or moved into the overflow menu.
  */
 export function FinancialsTabs({
   kind,
@@ -68,8 +86,9 @@ export function FinancialsTabs({
   const panelId = getFinancialsPanelElementId(idBase);
   const navRef = useRef<HTMLElement>(null);
   const pillRowRef = useRef<HTMLDivElement>(null);
+  const isPhoneWindow = usePhoneWindow();
   const [hiddenTabKey, setHiddenTabKey] = useState('');
-  const hiddenTabIds = new Set(hiddenTabKey === '' ? [] : hiddenTabKey.split(' '));
+  const hiddenTabIds = new Set(isPhoneWindow || hiddenTabKey === '' ? [] : hiddenTabKey.split(' '));
   const overflowTabs = tabs.filter((tab) => hiddenTabIds.has(tab.id));
 
   // Which pills do not fit. The pill row wraps and clips its second line, so a pill is either
@@ -78,12 +97,20 @@ export function FinancialsTabs({
   useEffect(() => {
     const nav = navRef.current;
     const pillRow = pillRowRef.current;
-    if (!nav || !pillRow) return undefined;
+    if (isPhoneWindow || !nav || !pillRow) return undefined;
     const observer = new ResizeObserver(() => setHiddenTabKey(measureHiddenTabIds(pillRow).join(' ')));
     observer.observe(nav);
     observer.observe(pillRow);
     return () => observer.disconnect();
-  }, [tabs]);
+  }, [tabs, isPhoneWindow]);
+
+  // At phone width the chosen pill comes into view however it was chosen: a tap, the arrow keys,
+  // or a link in the content. Chromium's own focus scroll leaves a partly visible pill where it is.
+  useEffect(() => {
+    const pillRow = pillRowRef.current;
+    const pill = pillRow?.querySelector<HTMLElement>(`[data-tab-id="${activeTab}"]`);
+    if (isPhoneWindow && pillRow && pill) revealPhonePill(pillRow, pill);
+  }, [activeTab, isPhoneWindow]);
 
   // The tablist keeps one tab stop: when the open tab's pill is hidden in the overflow menu, the
   // first visible pill takes it, or the keyboard could not reach the tablist at all.
@@ -146,7 +173,7 @@ export function FinancialsTabs({
               aria-controls={isSelected ? panelId : undefined}
               tabIndex={tab.id === tabStopId ? 0 : -1}
               data-tab-id={tab.id}
-              data-overflow={OVERFLOW_TAB_IDS.has(tab.id) ? 'true' : undefined}
+              data-overflow={!isPhoneWindow && OVERFLOW_TAB_IDS.has(tab.id) ? 'true' : undefined}
               data-clipped={hiddenTabIds.has(tab.id) ? 'true' : undefined}
               onClick={() => onTabSelect(tab.id)}
               onKeyDown={handlePillKeyDown}

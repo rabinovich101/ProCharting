@@ -12,7 +12,8 @@ import { signInAsTestUser } from './support/session';
  * edge, the sunburst labels past the edge, and Metrics and Back under 44px. Then the ones that fix
  * left open: the statement pills clipped at the edge, Returns and the payout history squeezed
  * instead of scrolling, the Overview cards' 1px bars and the waterfall's colliding labels, the
- * exposure list before the sunburst, and the 28px pagers.
+ * exposure list before the sunburst, and the 28px pagers. Then the tab pills (Phase 7 decision 6):
+ * every section in one row that scrolls sideways, as on TradingView's phone page, with no ••• pill.
  */
 
 const VIEWPORT = { width: 390, height: 844 };
@@ -36,10 +37,12 @@ const openFromDrawer = async (page: Page, chartKey: string, row: 'Financials' | 
   await expect(financialsView(page)).toBeVisible();
 };
 
-/** At 390 only Overview shows; the other sections are in the ••• menu. */
+const sectionPills = (page: Page, kind: 'Financials' | 'Profile' = 'Financials') =>
+  financialsView(page).getByRole('tablist', { name: `${kind} sections` });
+
+/** Every section is a pill in the row; Playwright scrolls a pill into view to press it. */
 const openSection = async (page: Page, name: string) => {
-  await financialsView(page).getByRole('button', { name: 'More sections' }).click();
-  await page.getByRole('menuitem', { name }).click();
+  await sectionPills(page).getByRole('tab', { name, exact: true }).click();
 };
 
 /** The element under a viewport point, described by its cell and text. */
@@ -623,4 +626,155 @@ test('Paged charts: each pager is a 44px touch target in the row under the plot'
   await openFromDrawer(page, 'STOCK:AAPL', 'Financials');
   await openSection(page, 'Dividends');
   await expectPagers();
+});
+
+test('Tab pills: every section in one row that scrolls sideways, with no ••• pill and no Share', async ({
+  page,
+}) => {
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  const view = financialsView(page);
+  const pills = sectionPills(page);
+  const tabs = pills.getByRole('tab');
+  await expect(tabs).toHaveText([
+    'Overview',
+    'Statements',
+    'Statistics',
+    'Dividends',
+    'Earnings',
+    'Segments',
+  ]);
+  // No pill is moved into a menu or hidden, and Share leaves the bar, as on TradingView's phone
+  // page.
+  await expect(view.getByRole('button', { name: 'More sections' })).toHaveCount(0);
+  await expect(tabs.filter({ visible: true })).toHaveCount(6);
+  await expect(view.getByRole('button', { name: 'Share link' })).toBeHidden();
+
+  // TradingView's row: the search button at 20, the row clipped at 63 and running to the window's
+  // edge, Overview at 75.
+  const search = await readBox(view.getByRole('button', { name: 'Search symbol' }));
+  expect(search).toMatchObject({ x: 20, width: 34 });
+  const row = await readBox(pills);
+  expect(row.x).toBe(63);
+  expect(row.x + row.width).toBe(VIEWPORT.width);
+  expect((await readBox(tabs.first())).x).toBe(75);
+  const scroller = await pills.evaluate((element) => ({
+    overflowX: getComputedStyle(element).overflowX,
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  expect(scroller.overflowX).toBe('auto');
+  expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+
+  // A sideways wheel over the row moves it; a clipped row (overflow hidden) would not.
+  await page.mouse.move(row.x + 100, row.y + row.height / 2);
+  await page.mouse.wheel(120, 0);
+  await expect.poll(() => pills.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+
+  // At its end Segments ends 20 inside the window, whole and pressable by a tap.
+  await pills.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+  });
+  const segments = tabs.filter({ hasText: 'Segments' });
+  const segmentsBox = await readBox(segments);
+  expect(segmentsBox.x + segmentsBox.width).toBeCloseTo(VIEWPORT.width - 20, 0);
+  const isSegmentsHit = await segments.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return element.contains(
+      document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2),
+    );
+  });
+  expect(isSegmentsHit).toBe(true);
+  await page.touchscreen.tap(
+    segmentsBox.x + segmentsBox.width / 2,
+    segmentsBox.y + segmentsBox.height / 2,
+  );
+  await expect(segments).toHaveAttribute('aria-selected', 'true');
+  await expect(
+    view.getByRole('img', { name: 'By source revenue, stacked by segment, 2019 to 2025' }),
+  ).toBeVisible();
+});
+
+test('Tab pills: a chosen pill not wholly in view is centred, by tap, arrow key or content link', async ({
+  page,
+}) => {
+  const pills = sectionPills(page);
+  const statistics = pills.getByRole('tab', { name: 'Statistics', exact: true });
+  const readScrollLeft = () => pills.evaluate((element) => element.scrollLeft);
+  // TradingView's row rests with such a pill centred between x 20 and the window's edge: 205.
+  const readCentre = async () => {
+    const box = await readBox(statistics);
+    return box.x + box.width / 2;
+  };
+  const waitForEffects = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+
+  // A tap on the part of Statistics that shows: at rest it runs past the window's edge.
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  const atRest = await readBox(statistics);
+  expect(atRest.x + atRest.width).toBeGreaterThan(VIEWPORT.width);
+  await page.touchscreen.tap(atRest.x + 20, atRest.y + atRest.height / 2);
+  await expect(statistics).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(readCentre).toBeCloseTo(205, 0);
+
+  // A pill wholly in view does not move the row.
+  const centredScrollLeft = await readScrollLeft();
+  const dividends = pills.getByRole('tab', { name: 'Dividends', exact: true });
+  const dividendsBox = await readBox(dividends);
+  expect(dividendsBox.x + dividendsBox.width).toBeLessThanOrEqual(VIEWPORT.width);
+  await page.touchscreen.tap(dividendsBox.x + 20, dividendsBox.y + dividendsBox.height / 2);
+  await expect(dividends).toHaveAttribute('aria-selected', 'true');
+  await waitForEffects();
+  expect(await readScrollLeft()).toBe(centredScrollLeft);
+
+  // The arrow keys: from Statements, wholly in view at rest, to Statistics. Chromium's own focus
+  // scroll would leave it past the edge.
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  await pills.getByRole('tab', { name: 'Statements', exact: true }).click();
+  await waitForEffects();
+  expect(await readScrollLeft()).toBe(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(statistics).toBeFocused();
+  await expect(statistics).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(readCentre).toBeCloseTo(205, 0);
+
+  // A link in the content: Valuation's chevron opens Statistics and focuses its pill.
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  await financialsView(page)
+    .getByRole('heading', { level: 2, name: 'Valuation' })
+    .getByRole('button')
+    .press(' ');
+  await expect(statistics).toBeFocused();
+  await expect.poll(readCentre).toBeCloseTo(205, 0);
+});
+
+test('Tab pills: the fund Profile keeps both pills in the row, nothing behind •••', async ({
+  page,
+}) => {
+  await openFromDrawer(page, 'STOCK:SPY', 'Profile');
+  const view = financialsView(page);
+  const pills = sectionPills(page, 'Profile');
+  const tabs = pills.getByRole('tab');
+  await expect(tabs).toHaveText(['Overview', 'Holdings']);
+  await expect(view.getByRole('button', { name: 'More sections' })).toHaveCount(0);
+  await expect(tabs.filter({ visible: true })).toHaveCount(2);
+
+  // No search button before them: the pills start at 20 and fit, so nothing scrolls.
+  expect((await readBox(tabs.first())).x).toBe(20);
+  const scroller = await pills.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  expect(scroller.scrollWidth).toBe(scroller.clientWidth);
+
+  const holdings = tabs.filter({ hasText: 'Holdings' });
+  const holdingsBox = await readBox(holdings);
+  await page.touchscreen.tap(
+    holdingsBox.x + holdingsBox.width / 2,
+    holdingsBox.y + holdingsBox.height / 2,
+  );
+  await expect(holdings).toHaveAttribute('aria-selected', 'true');
+  await expect(view.getByRole('table', { name: 'Fund composition' })).toBeVisible();
 });

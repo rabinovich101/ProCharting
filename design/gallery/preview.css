@@ -7581,10 +7581,26 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* ---------- Financials at phone width (a window of 767px or less) ---------- */
 /* Drawn on a 390px .pc-fin-frame.is-phone; the app applies them under @media (max-width: 767px),
    by window, as TradingView's phone pages do (measured 2026-10-19, iPhone 13). At that width the
-   ≤1150 area rules (header, tab bar and sections pad 20, content 0) and the ≤750 ••• pill already
-   apply, and the compact Back is icon-only. */
+   ≤1150 area rules (header, tab bar and sections pad 20, content 0) already apply, and the compact
+   Back is icon-only. */
 .pc-fin-frame.is-phone .pc-fin-header { padding: 15px 20px 7px; }
 .pc-fin-frame.is-phone .pc-fin-tabbar { padding: 0 20px; }
+/* Tab pills: every pill in one row that scrolls sideways to the window's right edge, with no •••
+   pill and no Share, as TradingView's phone row does (measured 2026-10-20: padding 4px 20px against
+   a −4px −20px margin, no scrollbar). After the search button the row clips at x 63, 9px past the
+   button, where TradingView lays a 9px strip of page colour over its scroller; at rest the first
+   pill still starts at 75, so the divider shows until a pill scrolls over it. */
+.pc-fin-frame.is-phone .pc-fin-tabbar > .pc-fin-pills {
+  flex: 1 1 0;
+  margin: -4px -20px;
+  overflow: auto hidden;
+  padding: 4px 20px;
+  scrollbar-width: none;
+}
+.pc-fin-frame.is-phone .pc-fin-tabbar > .pc-fin-tabbar-divider + .pc-fin-pills { margin-left: -12px; padding-left: 12px; }
+.pc-fin-frame.is-phone .pc-fin-tabbar > .pc-fin-pills::-webkit-scrollbar { display: none; }
+.pc-fin-frame.is-phone .pc-fin-tabbar > .pc-fin-spacer,
+.pc-fin-frame.is-phone .pc-fin-tabbar > .pc-fin-icon-btn { display: none; }
 .pc-fin-frame.is-phone .pc-fin-scroll { padding: 0 0 40px; }
 /* Back to chart: a 44 × 44 touch target around the compact button's glyph. The 5px overhang
    above and below keeps the 56px header; the right margin keeps the glyph where it was. */
