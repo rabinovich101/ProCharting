@@ -448,6 +448,11 @@ needs production access or a live session to confirm.
 - [ ] Financials: the statement pills still clip (`overflow: hidden`) in an analysis area narrower
   than about 470px on a desktop window (above 767): the phone row's sideways scroll follows the
   window only. Source: Financials at phone width: the remaining 390px defects (2026-10-19), Review.
+- [ ] Financials over MCP: run `get_financials` live over stdio against production with a fresh
+  `PROCHARTING_ACCESS_TOKEN` (AAPL statements, BRK.B statistics, TSM `source-not-offered`); the
+  command is in `.agents/skills/verify-procharting/features/financials.md`, "MCP". Only mocked
+  and loopback-stub runs exist. Source: Financials Phase 7 wave 1: MCP `get_financials`
+  (2026-10-19), Review.
 
 ### Market data: lake and data-quality reliability
 
@@ -6972,8 +6977,10 @@ built until the decisions below are answered.
   view at 390×844 (a throwaway Playwright spec, deleted); TradingView's phone web pages (iPhone
   user agent, logged out); TradingView's iOS release notes.
 - [ ] Decisions from the user ("Decisions needed" below).
-- [ ] Wave 0: phone web fixes and a committed phone e2e (decision 7 says where).
-- [ ] Wave 1: MCP `get_financials`, SEC-sourced sections.
+- [x] Wave 0: phone web fixes and a committed phone e2e (decision 7 says where). Done in #663,
+  #666 and "Financials at phone width: the tab pills (2026-10-20)".
+- [x] Wave 1: MCP `get_financials`, SEC-sourced sections. Done in "Financials Phase 7 wave 1:
+  MCP `get_financials` (2026-10-19)".
 - [ ] Wave 2: MCP, TradingView-relayed sections (if decision 3 allows).
 - [ ] Wave 3: native design: gallery, DESIGN.md (needs prerequisite 1 or decision 12).
 - [ ] Wave 4: native data layer.
@@ -7275,10 +7282,12 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
 
 1. **Order:** MCP first (waves 1–2: small, reuses the route and libs today), then the phone web
    fixes, then native (recommended); native first; or MCP now and native as a separate Phase 8.
+   **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
 2. **MCP sign-in:**
    - **Stdio only (recommended).** The tool calls `/api/financials` with
      `PROCHARTING_ACCESS_TOKEN` and is hidden on hosted `/api/mcp`. The hourly token paste stays
      a known cost, as for durable runs.
+     **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
    - **Bearer passthrough on hosted `/api/mcp`.** The client sends `Authorization`, and the
      route verifies it and passes the identity into the tool scope. Claude Code can send a
      header; claude.ai connectors expect OAuth.
@@ -7291,14 +7300,21 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
      (recommended).
    - All sections now, each with its `source` label.
    - SEC only.
+
+   **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
+   SEC statements and SEC/lake statistics, applied per section and per row by source (the wave 1
+   entry).
 4. **MCP tool shape:** one `get_financials` with a `section` selector (recommended), or one tool
    per area (statements, ratios, earnings, dividends, segments, fund profile, holdings).
+   **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
 5. **MCP pending:** a normal pending result with `retryAfterSeconds` and `nextStep`, no waiting
    (recommended); or an optional `waitSeconds` of 25 at most that polls, like `get_us_backtest`.
+   **Recommended option adopted on the user's start instruction (2026-10-19), revisable.**
 6. **Phone tabs:** TradingView's sideways-scrolling pills below 768px (recommended; DESIGN.md's
-   ≤750 `•••` rule changes for phones); or keep `•••`.
+   ≤750 `•••` rule changes for phones); or keep `•••`. **Answered 2026-10-20: TradingView's
+   sideways-scrolling pills. Built in "Financials at phone width: the tab pills (2026-10-20)".**
 7. **Phone web fixes:** a separate fix PR now, independent of the other decisions (recommended),
-   or wave 0 on this branch.
+   or wave 0 on this branch. **Done: the phone web fixes shipped as #663 and #666.**
 8. **Native entry:**
    - **A row on the symbol page (recommended).** "Financials ›" or "Profile ›" under the range
      row opens a new `financials` route in the watchlist modal.
@@ -7971,6 +7987,162 @@ so main contradicted itself. Found by a read-only review of that day's seven mer
 
 Docs only: three live statements corrected, plus this entry. Dated entries above that say "has no
 ref guard" were true when written and stay as they are.
+
+# Financials Phase 7 wave 1: MCP `get_financials` (2026-10-19)
+
+Wave 1 of "Financials Phase 7: mobile and MCP, research and plan (2026-10-19)". The user said to
+start without answering the plan's decisions, so decisions 1-5 take the recommended options,
+marked in that entry as adopted and revisable. Decisions 6 and 8-12 stay open; the native app
+(waves 3-6) is not started.
+
+## Checklist
+
+- [x] `app/procharts/lib/mcp/financials.ts`: the `/api/financials` client (Bearer, the host
+  rules exported from `lib/mcp/backtester.ts`), the outcome mapping (200, 202, 304, 400, 401,
+  429, 502, 503, stale, timeout) and the statement and statistics builders over
+  `buildStatementTableModel` and `buildStatisticsTabModel`.
+- [x] The source rule (decision 3) per section and per row:
+  - statements only when `statementSource` is `sec`, else `source-not-offered`;
+  - statistics only when the built table's source is `sec`;
+  - every row the screen badges as TradingView's is dropped;
+  - other sections `section-not-offered`, funds `not-applicable`;
+  - every result carries `source`.
+- [x] `tools.ts`: the definition, `McpToolScope.accountTools`, the listing gate (both variables
+  and a URL the token may go to), the refusal on the hosted scope. `app/api/mcp/route.ts` passes
+  `accountTools: false`. `server.ts` sends this tool's result as compact JSON.
+- [x] Tests: `tests/mcp-financials.test.mts` (22), the tool-name `deepEqual` and listing counts in
+  `mcp-backtester.test.mts` (now independent of a token in the shell), the route's scope in
+  `mcp-scanner-protocol.test.mts`. `test:mcp-financials` is in the `test` script and in `ci.yml`.
+- [x] Docs: README, `content/mcp-server.mdx`, `docs/architecture/mcp-server.md` (thirteen
+  tools), `financials.md` § MCP, `repository.md` (the `lib` → `features/financials/lib`
+  exception), ARCHITECTURE.md rows, the verify feature map (`financials-mcp`, § MCP).
+- [ ] Live stdio check against production: needs a fresh `PROCHARTING_ACCESS_TOKEN` (the plan's
+  prerequisite 2). Open item under "Chart, watchlist and indicators: correctness".
+
+## Review
+
+- **Contract changes from the plan:**
+  - `section` defaults to `statements`. The plan said `overview`, which wave 1 does not serve, so
+    a bare call would always answer `section-not-offered`.
+  - `unavailable` gained three reasons beside the route's: `source-not-offered`,
+    `section-not-offered` and `not-applicable`. Not-offered sections answer without a request.
+  - `asOf` is the newest SEC filing date among the shown periods.
+- **Waiting.** MCP has no poll chain, so statistics are built with `isPolling: false` and a
+  pending TradingView section does not hold them (the web shows the same table after its poll
+  cap). Statements wait for SEC statements, and for TradingView only while no source is chosen;
+  statistics wait for SEC statements and prices. A stale copy never waits.
+- **304.** The route answers 304 only to `If-None-Match`, so the stdio process keeps the last
+  200 of 8 symbols with its ETag. An agent reading several sections of one symbol gets 304s.
+- **Verification:**
+  - `test:mcp-financials` 22/22. A mutation run (badge filters and both source checks disabled)
+    failed 5 of them, the TSM, BRK.B, AAPL and successor-filer tests.
+  - `test:mcp-backtester` 22/22, `test:mcp-scanner` 12/12, `test:mcp-candles` 9/9,
+    `test:scanner-vwap-mcp` 3/3; the MCP suites also pass with `PROCHARTING_API_URL` and
+    `PROCHARTING_ACCESS_TOKEN` set in the shell. `tsc --noEmit` clean.
+  - `pnpm typecheck:packages` clean. It failed first: `packages/mcp` typechecks the bundled app
+    code against the root's ES2022 lib, and `features/financials/lib` uses ES2023's `findLast`
+    and `findLastIndex`. `packages/mcp/tsconfig.json` now sets `lib` to ES2023 (Node 18 has both).
+  - CI's "Build packages" then failed the same typecheck: its root-only install has no React
+    types, and `features/financials/types.ts` and `charts/chart-types.ts` type-import
+    `ReactNode`. Locally they resolved through `app/procharts/node_modules`. `packages/mcp` now
+    maps `react` to `src/shims/react.ts` (`ReactNode` only), as it shims `server-only`. A
+    `--traceResolution` run shows nothing else in that typecheck resolving through the app's
+    `node_modules`.
+  - `packages/mcp` builds. `get_financials` adds about 81 KB to `dist/index.js` (esbuild
+    metafile, with and without the module); no React. The built binary over stdio against a
+    loopback stub serving the fixtures: listed, AAPL statements `ready` (6.4 KB), BRK.B
+    statistics `ready` (2.9 KB), TSM `source-not-offered`; the Inspector CLI command in the
+    feature map was run the same way.
+  - Hosted `/api/mcp` on a local `next dev` started with both variables set: `tools/list` returns
+    the seven hosted tools without `get_financials`, and a `get_financials` call is refused
+    (`isError`). No UI changed.
+- **Not done:** the live production call (no fresh token in this session); wave 2 (overview
+  facts, earnings, dividends, segments, the fund Profile), which waits on a terms check.
+
+# Financials at phone width: the tab pills (2026-10-20)
+
+Phase 7 decision 6, answered by the user on 2026-10-20: on a window of 767px or less the Financials
+view's tab pills sit in one row that scrolls sideways, as on TradingView's phone page, with no `•••`
+pill. Plan: "Financials Phase 7: mobile and MCP, research and plan (2026-10-19)", Findings → Web app
+at 390×844 and decision 6. Branch `claude/ecstatic-hellman-b1eb60` from `0cfedcb3`.
+
+- [x] Measure TradingView's phone row (iPhone 13 user agent, logged out, AAPL's financials pages)
+  at 390, 480, 600, 767 and 768, in both themes (its `theme` cookie)
+- [x] Draw the phone states on `financials-view.html` (rest, Statistics centred, the end with focus,
+  the fund's two pills) and promote to design/DESIGN.md § Financials view, Phone
+- [x] App: `globals.css` (the ≤767 row) and `financials-tabs.tsx` (no measuring or hiding at phone
+  width, the chosen pill brought into view)
+- [x] e2e: three phone tests, one desktop resize test; all fail on main's app code except the
+  fund's; every `financials*.spec.ts`
+- [x] App against gallery (Playwright probe, both themes), Selenium against Playwright
+- [x] Feature map, architecture doc, the plan entry (decision 6, Wave 0)
+- [x] PR #672 (merge once CI is green)
+
+## Review
+
+- **TradingView's phone row** (2026-10-20):
+  - At ≤767 the row is the search button at 20, a divider at 64, and a scroller with `overflow:
+    auto hidden`, padding 4px 20px against a −4px −20px margin, that spans 55 to the window's
+    right edge. A 9px strip of page colour (54–63, `z-index: 1`) covers the scroller's first 8px,
+    so scrolled pills are cut at 63 and cover the divider. Overview starts at 75, the pills are 34
+    tall and 8 apart, and scrolled to its end Segments ends at 370.31. There is no Share and no
+    overflow pill.
+  - At 768 Share returns and the row stops scrolling (`overflow: visible`); Segments goes into an
+    overflow pill. The step is the window's 767/768, the same as ours.
+  - Each section is a page there. On load the row is scrolled so a pill not wholly in view is
+    centred between x 20 and the window's edge: Statements 0, Statistics 150, Dividends 259,
+    Earnings and Segments at the end (362) at 390; at 480 Statistics 0 (in view) and Dividends 214
+    (centre 250.48, the span's 250).
+  - Its fund pages (`/symbols/AMEX-SPY/profile/`, `/holdings/`) have no pill row: Profile and
+    Holdings are page tabs.
+  - Dark (`theme=dark` cookie): the selected pill 242 on 15 ink, the others 46 on 219, the page 0.
+    Our palette is the financials tokens from Phase 0, so the comparison with TradingView is by
+    geometry; the pixel comparison is the app against the gallery.
+- **Changes:**
+  - CSS at ≤767: `.fin-tabbar > .fin-pills` is the scroller (`flex: 1 1 0`, no wrap, padding 4px
+    20px against −4px −20px, no scrollbar); after the divider its left margin and padding are 12,
+    so it clips at 63 and draws TradingView's strip without one; this also keeps the search button's
+    focus ring whole, which a strip over x 54 would cover. `.fin-spacer` and Share are hidden.
+  - `financials-tabs.tsx`: `usePhoneWindow()` turns off the ResizeObserver, ignores the last
+    measurement and drops `data-overflow`, so the ≤750 container rule, the `data-clipped` rule and
+    the overflow menu do nothing at phone width. Back on a desktop window the observer's first
+    callback measures again.
+  - `revealPhonePill` in an effect on `activeTab`: a chosen pill not wholly in view is centred
+    between the bar's content start and the window's edge, TradingView's resting place, after a
+    tap, the arrow keys or a content link alike. Chromium's own focus scroll moves a pill sideways
+    only when it is wholly hidden. The statement pills (#666) keep `scrollIntoView` with `nearest`
+    on the arrow keys only.
+  - The gallery's 390 frame on `financials-view.html` had a 1px border inside its 390, so its
+    content was 388; it is an outline now, as on the profile page.
+  - Desktop windows: unchanged.
+- **Proof:**
+  - `financials-phone.spec.ts`, three new tests at 390 × 844 through ☰ Menu → Watchlist → Metrics:
+    the row (six tabs shown, no `More sections`, Share hidden, search 20, row 63–390, Overview 75,
+    a sideways wheel scrolls it, Segments ends at 370 and takes a tap); the centring (a tap on
+    Statistics' visible part, ArrowRight from Statements, Valuation's chevron: centre 205; a tap on
+    a pill in view leaves `scrollLeft` alone); the fund (two pills from 20, nothing scrolls).
+    `openSection` now taps the pill instead of the `•••` menu.
+  - `financials.spec.ts`: 1100 → 390 → 1100 with Segments in `•••`: at 390 no `More sections`,
+    six tabs, no `data-clipped` or `data-overflow`; at 1100 the pill is back.
+  - On main's app code (the tests unchanged) the row, centring and resize tests fail (five tabs
+    missing, Statistics hidden, `More sections` still there); the fund test passes, as the fund's
+    pills never went behind `•••` at 390. With the CSS and measuring changes but no reveal, the
+    tap leaves Statistics centred at 362.34, not 205.
+  - Every `financials*.spec.ts` (one run, `next dev` on 3100): 122 passed in 4.7 min. The `•••`
+    tests from #629 and #630 at 450 and 750px of analysis area pass unchanged.
+  - `test:financials-view` 466/466, `tsc --noEmit` clean, `test:design-token-parity` clean.
+  - App against gallery (a throwaway Playwright spec, both themes, the gallery given the app's
+    `-webkit-font-smoothing: antialiased`, which the gallery body lacks): every rect (search,
+    divider, row, the six pills) and every pill style except the font-family string are equal;
+    `scrollLeft` 157 after Statistics and 378 at the end, the gallery's drawn offsets. Tab bar
+    pixels over a 16 delta: rest 0, fund 0, Statistics 0 (max delta 11), the end 2 (the search
+    button's edge).
+  - Selenium (headless Chrome) against Playwright: the app's four states per theme, serialized and
+    rendered in a 390 × 844 iframe, differ by 72–106 bar pixels; the gallery's four phone frames by
+    72–106 too. All of it is antialiasing on the selected pill's rounded ends and the search icon.
+- **Not changed:** the statement pills' own rule (#666), and the Open item about them clipping in
+  a narrow desktop area.
+- **todo.md conflicts.** If this lands after another session's todo.md edits, keep both sides.
 
 # Rejected forming 1W/1M self-heal (2026-10-20)
 

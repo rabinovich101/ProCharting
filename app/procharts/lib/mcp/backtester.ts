@@ -71,10 +71,11 @@ export const resolveBacktesterBase = (): BacktesterBase => {
 export const isBacktesterConfigured = (): boolean =>
   Boolean(process.env.MARKET_DATA_URL || process.env.PROCHARTING_API_URL);
 
-const timeoutMs = (): number =>
+export const timeoutMs = (): number =>
   Number(process.env.PROCHARTING_MCP_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
 
-const appAccessToken = (): string | null => process.env.PROCHARTING_ACCESS_TOKEN?.trim() || null;
+export const appAccessToken = (): string | null =>
+  process.env.PROCHARTING_ACCESS_TOKEN?.trim() || null;
 
 const isLoopbackHostname = (hostname: string): boolean => {
   const normalized = hostname.toLowerCase();
@@ -90,7 +91,8 @@ const isLoopbackHostname = (hostname: string): boolean => {
   );
 };
 
-const canSendAppAccessToken = (url: URL): boolean =>
+/** The access token travels over HTTPS, or plain HTTP to a loopback host during development. */
+export const canSendAppAccessToken = (url: URL): boolean =>
   url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHostname(url.hostname));
 
 const readError = async (response: Response): Promise<string> => {

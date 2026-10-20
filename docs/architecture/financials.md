@@ -26,6 +26,8 @@ check, per-account limits and a cache in front, and adds the lake closes the rat
   (Founded, CEO, Website and About), all from the quote document's content revision 2.
 - Phase 6 built the fund Profile (Overview and Holdings) for ETFs and ETNs, with its own sources:
   the fund scan, the fund session and the fund series ([Fund Profile](#fund-profile-phase-6)).
+- Phase 7 wave 1 added the MCP tool `get_financials`: SEC statements and statistics only
+  ([MCP: `get_financials`](#mcp-get_financials-phase-7-wave-1)).
 
 ## Data path
 
@@ -1534,6 +1536,64 @@ with daylight saving time.
 
   Every one is `Cache-Control: private, no-store`, so Cloudflare never keeps account-gated data.
 
+### MCP: `get_financials` (Phase 7, wave 1)
+
+`app/procharts/lib/mcp/financials.ts`, listed and dispatched by `lib/mcp/tools.ts`
+([mcp-server.md](mcp-server.md)). It imports `features/financials/lib`, the exception
+[repository.md](repository.md#nextjs-app-module-boundaries) records.
+
+- **Transport.** stdio only. `GET {PROCHARTING_API_URL}/api/financials?symbol=STOCK:<directory key>`
+  with `Authorization: Bearer <PROCHARTING_ACCESS_TOKEN>`, so the route's auth, per-account
+  limits, cache and ETag apply unchanged. The token goes only to HTTPS or loopback HTTP
+  (`canSendAppAccessToken`, `lib/mcp/backtester.ts`). The tool is listed only when both variables
+  are set and the URL passes that rule. Hosted `/api/mcp` passes `accountTools: false`: it neither
+  lists nor runs the tool, since a caller there would read as the server's token.
+- **Input.**
+  - `symbol`: `AAPL`, `BRK.B`, `BRK-B` or `STOCK:AAPL`, folded by `toFinancialsSymbol`.
+  - `section`: defaults to `statements`. The plan's default was `overview`, which wave 1 does not
+    serve.
+  - `statement`: `income`, `balance-sheet` or `cash-flow`.
+  - `period`: `annual` or `quarterly`. A filer without the asked mode answers the other, as the
+    Statements tab does (`listPeriodModes`).
+  - `periods`: 1-20 newest columns, 5 annual and 8 quarterly by default. TTM or Current is always
+    kept.
+- **Values.** Built by `buildStatementTableModel` and `buildStatisticsTabModel` from the whole
+  answer, then sliced to the newest columns, so every value equals the screen and the oldest kept
+  column keeps its YoY. Statistics are built with `isPolling: false`.
+- **Source rule (decision 3, wave 1).** Nothing relayed from TradingView leaves.
+  - Statements answer only when `statementSource` is `sec`. A `tradingview` source answers
+    `unavailable`, `source-not-offered`, `source: 'tradingview'`, with no data (TSM, NRDBY, XOM's
+    successor CIK).
+  - Statistics answer only when the built table's source is `sec`. A filer with SEC quarters only
+    (XOM) gets SEC statistics and no statements.
+  - Rows the screen badges are dropped: a multi-class issuer's per-share statement rows, and in
+    Statistics the TradingView Current rows (free float, employees, shareholders), the six forward
+    rows and a multi-class issuer's weighted-share rows.
+  - The guards still read TradingView's document (the split window blanks share-based cells; the
+    SEC lag adds a note). No TradingView figure is sent.
+  - `overview`, `earnings`, `dividends`, `segments` and `holdings` answer `section-not-offered`
+    without a request. A fund answers `not-applicable`.
+- **Outcomes.**
+
+  | Route answer | Tool result |
+  | --- | --- |
+  | 200 ready | `ready`: `symbol`, `ticker`, `viewKind`, `section`, `source: 'sec'`, `currency`, `asOf` (the newest filing date shown), `stale`, `refreshing`, `sections`, `availableSections`, `data` |
+  | 200 ready, an input still pending | `pending`, `retryAfterSeconds: 5`. Statements wait for SEC statements, and for TradingView only while no source is chosen. Statistics wait for SEC statements and prices |
+  | 200 unavailable | `unavailable` with the route's reason |
+  | 202 | `pending`: `retryAfterSeconds` is the larger of `Retry-After` and `retryAfterMs`, rounded up, with `nextStep` |
+  | 304 | The kept body. The process keeps the last 200 of 8 symbols and sends its ETag as `If-None-Match` |
+  | `x-financials-stale: 1` | `stale: true` and never pending. A stale copy without statements is an error, "Retry in 30 seconds" |
+  | 400 | Error with the route's message |
+  | 401 | Error: refresh the session, update `PROCHARTING_ACCESS_TOKEN`, reconnect |
+  | 429 | Error: the route's message and "Retry in N seconds" (`Retry-After`) |
+  | 502, 503, timeout | Error: "Retry in N seconds" (`Retry-After`, else 30) |
+
+  `pending` and `unavailable` are normal results, not `isError`, and every result carries `source`.
+- **Output.** One compact JSON text block (`isCompactResultTool`, `lib/mcp/server.ts`): about 6 KB
+  for AAPL's income statement and 3 KB for BRK.B's statistics.
+- **Not in wave 1.** Overview facts, earnings, dividends, segments and the fund Profile (wave 2,
+  after a terms check of TradingView-relayed data).
+
 ### Version skew
 
 The VM's blue-green release, rollbacks and Kubernetes ordering run old and new code side by side.
@@ -1812,7 +1872,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `•••` overflow pill, and Share, disabled because the URL holds no view state.
     - The overflow pill holds Segments at ≤750px of analysis area, plus any pill that no longer
       fits. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
-      which pills wrapped, so a pill is shown whole or listed in the menu.
+      which pills wrapped, so a pill is shown whole or listed in the menu. This is a desktop
+      window's rule; at phone width the row scrolls instead (Phone width below).
     - A listed pill is `display: none`, so the row ends at the last visible pill and the overflow
       pill follows it 8px later. While measuring, the row carries `is-measuring`, which wraps the
       listed pills again, so a pill that fits leaves the menu when the area widens.
@@ -1845,6 +1906,16 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       both tables of the split head and body.
     - `ChartPager` keeps its DOM order; CSS wraps `.fin-paged`, so the plot takes the content
       width and the pagers sit in a row under it. Each pager is 44 × 44.
+    - The tab pills (`.fin-tabbar > .fin-pills`) are one sideways scroller to the window's right
+      edge, with no overflow pill and no Share (`display: none` on `.fin-spacer` and
+      `.fin-icon-btn`). `FinancialsTabs` reads `usePhoneWindow()`: it skips the ResizeObserver,
+      ignores the last measurement and sets no `data-overflow`, so the ≤750 container rule and the
+      `data-clipped` rule match nothing. After the search button the row clips at x 63
+      (`.fin-tabbar-divider + .fin-pills`: margin −12, padding 12), the pixels TradingView draws
+      with a 9px page-colour strip over its scroller. An effect on `activeTab` (`revealPhonePill`)
+      centres a chosen pill that is not wholly in view between the bar's content start and the
+      window's edge, where TradingView's row rests after the same choice; it runs after a tap, the
+      arrow keys and a content link alike, and before `FinancialsView`'s focus effect.
     - The statement pills (`.fin-subtabs > .fin-pills`, Statements only) are a sideways scroller
       under the window's edges (padding 4px 20px against a −4px −20px margin, no scrollbar); the
       period segment wraps to its own row, at the left. CSS only: a focused pill scrolls itself
@@ -2201,7 +2272,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - Neither breakdown with data: "Segment revenue isn't in this company's TradingView figures."
     - One breakdown not `ok`, or with only negative values: that block's title over its line
       ("Revenue by country isn't in this company's TradingView figures."), the other block as usual.
-  - At 750px of analysis area or less the Segments pill sits in the `•••` overflow menu.
+  - At 750px of analysis area or less (a desktop window) the Segments pill sits in the `•••`
+    overflow menu.
 - **Value axis** (`lib/scale.ts`). Every chart follows TradingView's own rule
   (`buildBoundedValueScale`, its page bundle's `getBoundingParams`): Statements, Statistics, the
   Earnings and Dividends tabs and every Overview chart, Capital structure's bar heights included.
@@ -2610,6 +2682,10 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     against TradingView's measured ticks) and the Profile's markup on the three fixtures;
     `financials-poll` the fund sections and a fund answer without its scan document.
   - The e2e specs are listed under [The view](#the-view).
+  - `npm run test:mcp-financials` (`tests/mcp-financials.test.mts`): `get_financials` against a
+    mocked route (200, 202, 304, 401, 429, 502, 503, stale), the source rule on the TSM, BRK.B
+    and AAPL fixtures, values equal to the two builders, the listing gate and both protocol
+    scopes.
 - **data-quality.** `scanner-audit` and `scanner-audit-postgres` cover `financials_worker_stale`
   and `financials_source_degraded`: each of its three rules, and silence without the table, without
   a row, and for a `disabled` source.

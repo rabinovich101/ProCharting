@@ -45,7 +45,8 @@ function parseToolResultText(result: Awaited<ReturnType<Client['callTool']>>): s
   return content.text;
 }
 
-for (const scope of [{}, { durableBacktester: false }]) {
+// The second scope is the one `app/api/mcp/route.ts` passes.
+for (const scope of [{}, { durableBacktester: false, accountTools: false }]) {
   const surface = scope.durableBacktester === false ? 'anonymous HTTP' : 'stdio';
 
   test(`${surface} protocol advertises scanner capabilities and expanded scan options`, async (context) => {

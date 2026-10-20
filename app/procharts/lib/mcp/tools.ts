@@ -69,6 +69,15 @@ import {
   type McpMarket,
   type McpTimeframe,
 } from './candles';
+import {
+  DEFAULT_FINANCIALS_PERIODS,
+  FINANCIALS_MAX_PERIODS,
+  FINANCIALS_PERIOD_MODES,
+  FINANCIALS_SECTIONS,
+  FINANCIALS_STATEMENTS,
+  getFinancials,
+  isFinancialsConfigured,
+} from './financials';
 
 import {
   getScannerCapabilities,
@@ -1426,6 +1435,60 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       },
     },
   },
+  {
+    name: 'get_financials',
+    description:
+      "Read one US stock's financial statements (income, balance sheet, cash flow) or statistics " +
+      '(valuation, profitability, liquidity, solvency and per-share ratios) as the ProCharting ' +
+      'Financials view shows them, from SEC 10-K/10-Q filings and settled daily closes. One symbol ' +
+      'and one section per call. Returns status "ready" with columns (oldest to newest, then TTM ' +
+      'or Current) and rows whose values align to the columns; "pending" with retryAfterSeconds ' +
+      'while the first fetch runs (call again then; do not read it as no data); or "unavailable" ' +
+      'with a reason. Only SEC-sourced data is served: depositary receipts and filers without SEC ' +
+      'annual history answer "source-not-offered", funds "not-applicable", and the overview, ' +
+      'earnings, dividends, segments and holdings sections "section-not-offered". Reads as the ' +
+      'signed-in account in PROCHARTING_ACCESS_TOKEN, limited to 120 requests a minute.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        symbol: {
+          type: 'string',
+          maxLength: 64,
+          description: 'A US stock ticker: AAPL, BRK.B, BRK-B or STOCK:AAPL.',
+        },
+        section: {
+          type: 'string',
+          enum: [...FINANCIALS_SECTIONS],
+          description:
+            'Defaults to statements. Only statements and statistics are served in this version.',
+        },
+        statement: {
+          type: 'string',
+          enum: [...FINANCIALS_STATEMENTS],
+          description: 'The statement for section "statements". Defaults to income.',
+        },
+        period: {
+          type: 'string',
+          enum: [...FINANCIALS_PERIOD_MODES],
+          description:
+            'Defaults to annual; a filer with no fiscal year filed yet answers quarterly. Quarterly ' +
+            'statistics use trailing-twelve-month flows.',
+        },
+        periods: {
+          type: 'integer',
+          minimum: 1,
+          maximum: FINANCIALS_MAX_PERIODS,
+          description:
+            `Newest periods to return, 1-${FINANCIALS_MAX_PERIODS}. Defaults to ` +
+            `${DEFAULT_FINANCIALS_PERIODS.annual} annual, ${DEFAULT_FINANCIALS_PERIODS.quarterly} ` +
+            'quarterly. The TTM or Current column is always included.',
+        },
+      },
+      required: ['symbol'],
+    },
+  },
 ];
 
 /** Tools that only make sense once a durable backtester host is configured. */
@@ -1437,16 +1500,25 @@ const BACKTESTER_READ_TOOLS = new Set([
 /** Tools that create or cancel work on that host. */
 const BACKTESTER_WRITE_TOOLS = new Set(['start_us_backtest', 'cancel_us_backtest']);
 const MARKET_DATA_READ_TOOLS = new Set(['scan_us_stocks_proscript']);
+/** Tools that read as the account behind `PROCHARTING_ACCESS_TOKEN`. */
+const ACCOUNT_TOOLS = new Set(['get_financials']);
+/** Tools whose result is sent as compact JSON: their tables would double in size pretty-printed. */
+const COMPACT_RESULT_TOOLS = new Set(['get_financials']);
+
+export const isCompactResultTool = (name: string): boolean => COMPACT_RESULT_TOOLS.has(name);
 
 /**
  * Who is asking. The stdio binary runs on the caller's own machine, under their
  * own environment and their own `PROCHARTING_ACCESS_TOKEN`, so it gets every
  * tool. The app's `/api/mcp` route authenticates nobody, and a durable run is
  * addressed by a bare UUID with no per-user authorization behind it — so that
- * surface must not carry the durable-backtester tools at all.
+ * surface must not carry the durable-backtester tools at all. Nor the account
+ * tools: an anonymous caller there would read as whichever account the
+ * server's token belongs to, inside that account's limits.
  */
 export interface McpToolScope {
   durableBacktester?: boolean;
+  accountTools?: boolean;
 }
 
 const isDurableBacktesterTool = (name: string): boolean =>
@@ -1456,16 +1528,22 @@ const DURABLE_BACKTESTER_UNAVAILABLE =
   'is not available over this server. Durable backtest runs are addressed by run id with no ' +
   'per-user authorization, so they are served only by the local stdio MCP server.';
 
+const ACCOUNT_TOOL_UNAVAILABLE =
+  'is not available over this server. It reads as the signed-in account in ' +
+  'PROCHARTING_ACCESS_TOKEN, so it is served only by the local stdio MCP server.';
+
 /**
  * The advertised tool list for this deployment. A tool that is guaranteed to
  * error is worse than an absent one — it spends the client's tool budget and
- * invites the model to keep retrying — so the durable-backtester tools appear
- * only when they can actually run.
+ * invites the model to keep retrying — so the durable-backtester and account
+ * tools appear only when they can actually run.
  */
 export const listMcpTools = (scope: McpToolScope = {}): McpToolDefinition[] => {
   const durableBacktester = scope.durableBacktester ?? true;
+  const accountTools = scope.accountTools ?? true;
   const configured = isBacktesterConfigured();
   return MCP_TOOL_DEFINITIONS.filter((tool) => {
+    if (ACCOUNT_TOOLS.has(tool.name)) return accountTools && isFinancialsConfigured();
     if (MARKET_DATA_READ_TOOLS.has(tool.name) && !configured) return false;
     if (!durableBacktester && isDurableBacktesterTool(tool.name)) return false;
     if (BACKTESTER_WRITE_TOOLS.has(tool.name)) return configured && runsEnabled();
@@ -1486,6 +1564,11 @@ export const callMcpTool = async (
   if (name === 'screen_us_stocks') return handleScreenUsStocks(args);
   if (name === 'scan_us_stocks_proscript') return handleScanUsStocksProscript(args);
   if (name === 'get_us_backtest_guide') return handleGetUsBacktestGuide(args);
+
+  if (scope.accountTools === false && ACCOUNT_TOOLS.has(name)) {
+    throw new Error(`${name} ${ACCOUNT_TOOL_UNAVAILABLE}`);
+  }
+  if (name === 'get_financials') return getFinancials(args);
 
   if (scope.durableBacktester === false && isDurableBacktesterTool(name)) {
     throw new Error(`${name} ${DURABLE_BACKTESTER_UNAVAILABLE}`);

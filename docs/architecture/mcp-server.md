@@ -5,33 +5,40 @@ durable backtest runs) and its stdio and hosted transports.
 
 ## Tools and code layout
 
-Twelve tools: `get_scanner_capabilities`, `scan_market` (stocks, indices, crypto spot and futures),
-`backtest_proscript`, `validate_proscript` (compile only), `scan_us_stocks_proscript` and the
+Thirteen tools: `get_scanner_capabilities`, `scan_market` (stocks, indices, crypto spot and
+futures), `backtest_proscript`, `validate_proscript` (compile only), `scan_us_stocks_proscript`, the
 durable `/backtester` family (`screen_us_stocks`, `start_us_backtest`, `get_us_backtest`,
 `list_us_backtest_results`, `list_us_backtest_trades`, `cancel_us_backtest`,
-`get_us_backtest_guide`). Logic lives once in `app/procharts/lib/mcp/`: `candles.ts` (Binance, Bybit
-and lake candles), `tools.ts` (schemas, handlers, row trimming, caps, `McpToolScope` gate),
-`scanner-schema.ts` (describes filter settings), `scanner-input.ts` (validates arguments),
-`server.ts` (a fresh low-level SDK `Server` per consumer from plain JSON Schema, no zod).
-`backtesterVocabulary.ts` copies the service's intervals and sort lists (the app cannot import
-`services/market-data`); `services/market-data/tests/backtest-result-sort.test.mts` fails on drift.
-Tests: `app/procharts/tests/mcp-{backtester,candles,scanner,scanner-protocol}.test.mts`.
+`get_us_backtest_guide`) and `get_financials` (SEC statements and statistics,
+[financials.md](financials.md#mcp-get_financials-phase-7-wave-1)). Logic lives once in
+`app/procharts/lib/mcp/`: `candles.ts` (Binance, Bybit and lake candles), `tools.ts` (schemas,
+handlers, row trimming, caps, `McpToolScope` gate), `financials.ts` (the `/api/financials` client
+and the SEC-only section builders), `scanner-schema.ts` (describes filter settings),
+`scanner-input.ts` (validates arguments), `server.ts` (a fresh low-level SDK `Server` per consumer
+from plain JSON Schema, no zod; `get_financials` answers compact JSON, every other tool
+pretty-printed). `backtesterVocabulary.ts` copies the service's intervals and sort lists (the app
+cannot import `services/market-data`); `services/market-data/tests/backtest-result-sort.test.mts`
+fails on drift. Tests: `app/procharts/tests/mcp-{backtester,candles,scanner,scanner-protocol,financials}.test.mts`.
 
 ## Transports and tool scope
 
 - stdio: `packages/mcp/src/index.ts`, bundled by esbuild `build.mjs`, runs as
   `node packages/mcp/dist/index.js` with no app runtime (`server-only` shimmed empty,
-  `@/lib/redis-cache` a per-process in-memory map) and the default (full) `McpToolScope`. Do not
+  `@/lib/redis-cache` a per-process in-memory map; for its typecheck only, `react` maps to a
+  `ReactNode` stand-in, since `features/financials` types reach two type-only imports) and the
+  default (full) `McpToolScope`. Do not
   pass a scope there: stdio alone serves the five run tools (`start`/`get`/`cancel_us_backtest`, two
-  list tools).
+  list tools) and `get_financials`.
 - Hosted, `app/procharts/app/api/mcp/route.ts`: stateless streamable HTTP, public like
   `/api/scanner` (no auth, no CORS headers: browsers need a server-side connector). It passes
-  `{ durableBacktester: false }`, honoured by `listMcpTools` and `callMcpTool`: a run is a bare UUID
-  with no owner, so the five run tools would bypass the bearer check and rate limits on
-  `/api/backtester/runs`. The rest run on both transports.
+  `{ durableBacktester: false, accountTools: false }`, honoured by `listMcpTools` and `callMcpTool`:
+  a run is a bare UUID with no owner, so the five run tools would bypass the bearer check and rate
+  limits on `/api/backtester/runs`; `get_financials` would read as whichever account the server's
+  `PROCHARTING_ACCESS_TOKEN` belongs to. The rest run on both transports.
 - `listMcpTools` lists `scan_us_stocks_proscript`, `get_us_backtest` and the two list tools only
   with a configured host, `start`/`cancel_us_backtest` only with `PROCHARTING_MCP_ENABLE_RUNS=1`
-  too, `screen_us_stocks` and the guide always. A tool sure to error is worse than an absent one (it
+  too, `get_financials` only with `PROCHARTING_API_URL` and `PROCHARTING_ACCESS_TOKEN` and a URL
+  the token may go to (HTTPS or loopback), `screen_us_stocks` and the guide always. A tool sure to error is worse than an absent one (it
   spends the tool budget, invites retries).
 - ProScript is a closed grammar: no arbitrary code, filesystem, network, env or database API.
 
