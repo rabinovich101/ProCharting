@@ -82,7 +82,8 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    durable runs that `services/market-data` executes.
    [strategy-lab.md](docs/architecture/strategy-lab.md)
 6. **MCP.** `/api/mcp` (hosted) and `packages/mcp` (stdio) expose scans and backtests to LLM
-   clients over the same engines. [mcp-server.md](docs/architecture/mcp-server.md)
+   clients over the same engines; stdio also serves SEC financials through `/api/financials`
+   (`get_financials`). [mcp-server.md](docs/architecture/mcp-server.md)
    Private health and logs use `/api/observability` and `/api/observability/mcp`, with
    read-only tokens managed at `/admin/health/tokens`.
 7. **Accounts.** Supabase Auth owns identities. Saved layouts and watchlists are owner-scoped rows;
@@ -133,13 +134,13 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [chart-data-loading.md](docs/architecture/chart-data-loading.md) | Bar density, opening load, kline proxies, stock routes and SSE, crypto sockets, series authority |
 | [quotes-and-symbols.md](docs/architecture/quotes-and-symbols.md) | Instruments, sessions and extended hours, snapshots, price flash, symbol search, market breadth |
 | [scanner engine, worker admission and database pools](docs/architecture/scanner-engine.md) | Scanner service, pools and leadership, shared snapshot reads, support diagnostics, refresh queue, session bars (today's delayed bar for stocks nobody charts), sweeps, fundamentals, symbol directory, where the financials worker and `/financials` sit |
-| [financials.md](docs/architecture/financials.md) | SEC statements, TradingView history, the TradingView quote websocket (profile and segment blocks), TradingView's symbol description (About) and the Yahoo payout fallback, and the fund Profile's sources (fund scan, fund session, chart websocket, the shared socket gate): sources per view section, identity, normalizers and their known limits, migrations 044, 045 and 046, worker triggers and the quote, Yahoo and fund steps, content revision convergence, provider outages and quiet window, SEC budget, scanner and app API contracts and version skew, ratio data (lake closes, settled close, the browser ratio engine, guards, forward rows, known limits), the Financials view (shell and its phone-width rules, data hook, Overview with profile and Segment revenue, Statements, Statistics, Earnings, Dividends and Segments tabs, chart primitives, value axis), operations |
+| [financials.md](docs/architecture/financials.md) | SEC statements, TradingView history, the TradingView quote websocket (profile and segment blocks), TradingView's symbol description (About) and the Yahoo payout fallback, and the fund Profile's sources (fund scan, fund session, chart websocket, the shared socket gate): sources per view section, identity, normalizers and their known limits, migrations 044, 045 and 046, worker triggers and the quote, Yahoo and fund steps, content revision convergence, provider outages and quiet window, SEC budget, scanner and app API contracts and version skew, ratio data (lake closes, settled close, the browser ratio engine, guards, forward rows, known limits), the Financials view (shell and its phone-width rules, data hook, Overview with profile and Segment revenue, Statements, Statistics, Earnings, Dividends and Segments tabs, chart primitives, value axis), the MCP tool `get_financials` (SEC-only source rule, outcome mapping), operations |
 | [scanner-fields.md](docs/architecture/scanner-fields.md) | `/scanner` request path, paging, export, filter builder and its typed-value checks, field families, table views and the pinned header, presets |
 | [indicators.md](docs/architecture/indicators.md) | VWAP, MACD divergence, Moving Average Distance, Supertrend, slope, Custom ProScript indicators, community signals, volume studies |
 | [support-resistance.md](docs/architecture/support-resistance.md) | Multi-timeframe SNR, S/R Vol zones, S/R Breaks, and their scanner filters |
 | [auto-trend-lines.md](docs/architecture/auto-trend-lines.md) | Trend line detector, chart study, scanner fields, settings and coverage |
 | [strategy-lab.md](docs/architecture/strategy-lab.md) | ProScript engine, Strategy Lab, `/backtester`, durable runs, Python beta, `/docs` |
-| [mcp-server.md](docs/architecture/mcp-server.md) | MCP tools, transports, capability discovery, candle windowing, durable runs |
+| [mcp-server.md](docs/architecture/mcp-server.md) | MCP tools, transports, capability discovery, candle windowing, durable runs, `get_financials` (stdio, SEC-only) |
 | [chart-workspace.md](docs/architecture/chart-workspace.md) | `/` page ownership, startup path, split panes, the Financials view's workspace gates, navigation, time zone, edit history, deep link |
 | [chart-canvas.md](docs/architecture/chart-canvas.md) | ChartWorkspace modules, render loop (and its Financials paint gate) and dismiss contracts, drawings and their persistence |
 | [chart-widget-bar.md](docs/architecture/chart-widget-bar.md) | Widget bar, watchlist and its menu (recently used lists), Metrics menu, asset details, performance block, live browser title |

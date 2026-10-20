@@ -237,6 +237,13 @@ multi-symbol backtester behind `/backtester`. See
 | `cancel_us_backtest`       | Request cancellation of a run.                                                                            |
 | `get_us_backtest_guide`    | Scope rules, execution semantics, the 90% cache-coverage gate, and the hard limits.                       |
 
+The local stdio server also reads company financials as a signed-in account; see
+[Service-Backed US-Stock Tools](#service-backed-us-stock-tools) for when it is listed.
+
+| Tool             | Purpose                                                                                                                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `get_financials` | One US stock's financial statements (income, balance sheet, cash flow) or statistics (valuation, profitability, liquidity, solvency, per share) from SEC filings, as the chart's Financials view shows them. |
+
 `scan_us_stocks_proscript` is synchronous, stateless, and read-only. It defaults to the Russell
 3000, the `enterLong` signal, `1d` bars, and 300 bars of history. A request can instead provide
 explicit symbols or choose an index and market-cap universe, evaluate any declared entry or exit
@@ -264,12 +271,13 @@ existing sandboxed, no-`eval` execution boundary.
 over HTTP. The scanner is advertised whenever that service is available; durable-run tools are
 additionally restricted to the trusted local stdio transport. For a local stdio server:
 
-| Environment                                    | Tools listed                                                               |
-| ---------------------------------------------- | -------------------------------------------------------------------------- |
-| Nothing set                                    | The three core tools, plus `screen_us_stocks` and the guide                |
-| `PROCHARTING_API_URL` **or** `MARKET_DATA_URL` | …plus `scan_us_stocks_proscript` and the three read-only durable-run tools |
-| …and `PROCHARTING_MCP_ENABLE_RUNS=1`           | …plus `start_us_backtest` and `cancel_us_backtest`                         |
-| …and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`     | …and `start_us_backtest` accepts `scope: "full"`                           |
+| Environment                                              | Tools listed                                                               |
+| -------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Nothing set                                              | The three core tools, plus `screen_us_stocks` and the guide                |
+| `PROCHARTING_API_URL` **or** `MARKET_DATA_URL`           | …plus `scan_us_stocks_proscript` and the three read-only durable-run tools |
+| …and `PROCHARTING_MCP_ENABLE_RUNS=1`                     | …plus `start_us_backtest` and `cancel_us_backtest`                         |
+| …and `PROCHARTING_MCP_ENABLE_FULL_SCOPE=1`               | …and `start_us_backtest` accepts `scope: "full"`                           |
+| `PROCHARTING_API_URL` **and** `PROCHARTING_ACCESS_TOKEN` | `get_financials`, when the URL is HTTPS or loopback HTTP                   |
 
 | Variable                            | Meaning                                                                                                                                     |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -300,6 +308,12 @@ access tokens expire; when one does, refresh the signed-in session (or sign in
 again), update `PROCHARTING_ACCESS_TOKEN`, then restart or reconnect the MCP
 server. `MARKET_DATA_URL` remains the trusted private-service option and never
 receives this token.
+
+`get_financials` reads `/api/financials` on `PROCHARTING_API_URL` with that token, under the
+signed-in account's limits (120 requests a minute). It serves SEC-sourced statements and statistics
+only: depositary receipts and filers without SEC annual history answer `source-not-offered`, and
+the overview, earnings, dividends, segments and fund sections answer `section-not-offered`. A
+symbol's first fetch answers `pending` with `retryAfterSeconds`; call again after that wait.
 
 ### Choose a Transport
 
@@ -393,8 +407,9 @@ ProCharting and keep `/api/mcp` as the path.
 
 The public deployment exposes the core scan, validation, and single-symbol backtest tools,
 `screen_us_stocks`, `get_us_backtest_guide`, and the read-only, stateless
-`scan_us_stocks_proscript` tool. It exposes no durable-run tools; starting, inspecting, and
-cancelling durable multi-symbol runs remain local-stdio capabilities as described in
+`scan_us_stocks_proscript` tool. It exposes no durable-run tools and no `get_financials`; starting,
+inspecting, and cancelling durable multi-symbol runs and reading financials remain local-stdio
+capabilities as described in
 [Service-Backed US-Stock Tools](#service-backed-us-stock-tools).
 
 If `procharting` is already registered as a local stdio server, either keep
@@ -541,8 +556,8 @@ For a local stdio registration, replace `procharting` with
 `procharting-local` in those commands.
 
 For a protocol-level local check, open the server with the official MCP
-Inspector and confirm that the tools are listed — five with no environment set,
-and up to ten with a durable backtester configured:
+Inspector and confirm that the tools are listed — six with no environment set,
+and up to thirteen with a durable backtester, runs and an access token configured:
 
 ```bash
 npx -y @modelcontextprotocol/inspector \

@@ -1,7 +1,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
-import { callMcpTool, listMcpTools, type McpToolScope } from './tools';
+import { callMcpTool, isCompactResultTool, listMcpTools, type McpToolScope } from './tools';
 
 export const MCP_SERVER_NAME = 'procharting-mcp';
 export const MCP_SERVER_VERSION = '0.1.0';
@@ -32,8 +32,11 @@ export const createProChartingMcpServer = (
         (request.params.arguments ?? {}) as Record<string, unknown>,
         scope,
       );
+      const text = isCompactResultTool(request.params.name)
+        ? JSON.stringify(result)
+        : JSON.stringify(result, null, 2);
       return {
-        content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+        content: [{ type: 'text' as const, text }],
       };
     } catch (error) {
       try {

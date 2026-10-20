@@ -109,7 +109,8 @@ The public server can:
 - screen US-listed stocks and explain the durable multi-symbol backtester's scope and limits.
 
 It does not place trades or connect to brokerage accounts. Starting, inspecting, and cancelling
-durable multi-symbol runs are intentionally unavailable on the public endpoint.
+durable multi-symbol runs are intentionally unavailable on the public endpoint, and so is
+`get_financials`, which reads SEC statements and statistics as a signed-in account.
 
 ## Discover scanner capabilities
 
@@ -306,6 +307,11 @@ Tool arguments sent to the hosted MCP server are processed by the public ProChar
 Use the local stdio server when strategy source or parameters must stay on your machine. The full
 [local installation guide](https://github.com/rabinovich101/ProCharting#local-installation-privacy-and-self-hosting)
 covers the build, client registration, and optional durable-backtester settings.
+
+The local stdio server adds `get_financials` when `PROCHARTING_API_URL` and
+`PROCHARTING_ACCESS_TOKEN` (a signed-in session's access token) are set. It returns one US stock's
+income statement, balance sheet, cash flow or statistics from SEC filings, with the values the
+chart's Financials view shows. Data relayed from other providers is not served over MCP.
 
 <Callout type="warning">
   Do not configure the hosted and local transports under the same server name. Use names such as
