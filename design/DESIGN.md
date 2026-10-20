@@ -4117,7 +4117,7 @@ fill: track < hover < thumb.
     below it, with the open tab committed; the pill itself is committed while it holds the open
     tab. The menu's right edge aligns with the pill's: the pill sits near the bar's trailing end
     and the view clips what crosses its edge, so the menu opens inside the analysis area at every
-    width, phone included.
+    width. A desktop window only: a phone window has no `•••` pill (Phone, tab pills).
   - ≤450: one fact per row, and a donut card wraps its legend under the donut at full width.
   - Below about 1000px of window: Back to chart becomes icon-only.
   - A window of 767px or less: the phone rules below.
@@ -4128,8 +4128,8 @@ TradingView's phone pages measured 2026-10-19 at 390 with an iPhone 13 user agen
 and 767 where a rule steps).
 
 - The rules follow the window, as TradingView's phone pages do, not the analysis area: a 750px area
-  on a desktop window keeps the desktop ones. At phone width the ≤1150, ≤950, ≤750 and ≤450 area
-  rules also apply, so the tab bar is Overview and the `•••` pill.
+  on a desktop window keeps the desktop ones. At phone width the ≤1150, ≤950 and ≤450 area rules
+  also apply. The ≤750 `•••` pill does not: the tab pills scroll sideways instead.
 - The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
   a row closes the drawer and the view fills the window under the 56px header.
 - Touch targets: Back to chart is 44 × 44 around its 28px glyph (7px a side), overhanging the 34px
@@ -4140,6 +4140,28 @@ and 767 where a rule steps).
 - Period tables (Statements, Statistics, Earnings, Dividends, Segments): the frozen label column is
   200px, so the newest period and TTM show beside it, their values ending at 274 and 370 as on
   TradingView; a label past 168px ends in an ellipsis.
+- Tab pills (decision 6 of Phase 7, 2026-10-20; TradingView's phone row measured 2026-10-20 with
+  an iPhone 13 user agent at 390, 480, 600, 767 and 768):
+  - Every pill sits in one row that scrolls sideways to the window's right edge. There is no `•••`
+    pill and no Share. The tab bar neither measures nor hides a pill: the ≤750 overflow rule and the
+    clipped-pill rule are for a desktop window. TradingView's own row switches at the same 767/768
+    step: at 768 it shows Share and an overflow pill.
+  - The row's padding is 4px 20px against a −4px −20px margin, and it has no scrollbar.
+  - After the search button the row clips at x 63, 9px past the button. TradingView lays a 9px strip
+    of page colour (54–63) over its scroller; clipping there draws the same pixels and leaves the
+    button's focus ring whole.
+  - At rest Overview starts at 75, after the 34px search button and the divider at 64. The divider
+    shows until a pill scrolls over it. Scrolled to the end, Segments ends at 370.
+  - Choosing a pill that is not wholly in view scrolls the row to centre it between x 20 and the
+    window's edge: its centre is at 205 at 390 and at 250 at 480. This holds for a tap, an arrow
+    key, or a link in the content. A pill already wholly in view does not move the row. This is
+    where TradingView's row rests after the same choice, which there loads a page. Measured
+    there: Statements 0, Statistics 150, Dividends 259, Earnings and Segments at the end.
+  - The arrow keys, Home and End move between all the pills, and selection follows focus, as on
+    the desktop bar.
+  - The fund's two pills (Overview, Holdings) take the same row from x 20, with no search button,
+    divider or Share, and fit at every phone width. TradingView's fund pages have no pill row:
+    Profile and Holdings are page tabs there.
 - Statement pills (Income statement, Balance sheet, Cash flow): one row that scrolls sideways under
   the window's edges, as TradingView's phone row does: padding 4px 20px against a −4px −20px
   margin, so it spans the window, with no scrollbar. At rest Income statement starts at 20 and
@@ -4189,8 +4211,6 @@ and 767 where a rule steps).
   page scales its own. Text sizes are box units, so they render at TradingView's phone sizes: the
   labels 10px on a 16px line (25.6 units), the centre title 12px; the arc label and the gaps scale
   with the box. Centred in the content, the box sits at x 95 and the labels end by x 338.
-- Open at phone width, not part of these rules: the tab pills (sideways-scrolling pills against the
-  `•••` pill is an open decision).
 
 **Charts are hand-built SVG.**
 

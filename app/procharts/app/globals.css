@@ -14321,6 +14321,38 @@ button.watchlist-advanced-row:hover {
   }
 }
 
+/* Phone (≤767): every pill in one row that scrolls sideways to the window's right edge, with no •••
+   pill and no Share, as TradingView's phone row does (padding 4px 20px against a −4px −20px margin,
+   no scrollbar). After the search button the row clips at x 63, 9px past the button, where
+   TradingView lays a 9px strip of page colour over its scroller; at rest the first pill still
+   starts at 75. financials-tabs.tsx sets no `data-overflow` or `data-clipped` here, and scrolls a
+   chosen pill into view. */
+@media (max-width: 767px) {
+  .fin-tabbar > .fin-pills {
+    flex: 1 1 0;
+    flex-wrap: nowrap;
+    height: auto;
+    margin: -4px -20px;
+    overflow: auto hidden;
+    padding: 4px 20px;
+    scrollbar-width: none;
+  }
+
+  .fin-tabbar > .fin-tabbar-divider + .fin-pills {
+    margin-left: -12px;
+    padding-left: 12px;
+  }
+
+  .fin-tabbar > .fin-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fin-tabbar > .fin-spacer,
+  .fin-tabbar > .fin-icon-btn {
+    display: none;
+  }
+}
+
 /* ---------- states ---------- */
 /* Preparing: the status line above the skeleton, inset like a section's content. */
 .fin-status {

@@ -11,7 +11,7 @@
   /* Specimen layout only — the recipes are .pc-fin-* in preview.css. */
   .fv-frame { border: 1px solid var(--border-subtle); width: 1566px; }
   .fv-frame.is-narrow { width: 950px; }
-  .fv-frame.is-phone { width: 390px; }
+  .fv-frame.is-phone { border: 0; outline: 1px solid var(--border-subtle); width: 390px; } /* a phone window: the view fills all 390 (an outline, not a border) */
   .fv-states { display: flex; flex-wrap: wrap; gap: 16px 24px; }
   .fv-state { display: grid; gap: 6px; justify-items: start; }
   .fv-state > .tone { color: var(--text-muted); font-size: var(--type-label-dense-size); }
@@ -28,6 +28,10 @@
   /* At phone width the drawer's details header is 48px wide to the window, with 8px insets. */
   .fv-dt-head.is-phone { height: 48px; padding: 0 8px 0 16px; width: 390px; }
   .fv-dt-btn.is-touch { height: 44px; width: 44px; }
+  /* The phone tab row drawn scrolled: the first pill's margin stands in for scrollLeft. */
+  .fv-pills-statistics > .pc-fin-pills > :first-child { margin-left: -157px; }
+  .fv-pills-end > .pc-fin-pills > :first-child { margin-left: -378px; }
+  .fv-phone-h3 { color: var(--text-muted); font-size: var(--type-label-dense-size); font-weight: 400; margin: 16px 0 6px; }
   .fv-tip { background: var(--fin-tooltip-bg); border-radius: var(--radius-xs); color: var(--fin-tooltip-ink); font-size: var(--type-body-dense-size); line-height: 18px; margin-top: 6px; padding: 6px 8px; width: max-content; }
   .fv-menu .pc-menu-item svg { flex: none; height: 28px; width: 28px; }
   .fv-error { align-items: center; display: grid; gap: 10px; justify-items: center; margin: 72px auto 0; max-width: 420px; text-align: center; }
@@ -425,7 +429,7 @@
 
   <!-- ============================================================ -->
   <section class="spec-section">
-    <h2>phone — a 390px window (≤767): the header's 44 × 44 Back, and the drawer's 44 × 44 Metrics</h2>
+    <h2>phone — a 390px window (≤767): the header's 44 × 44 Back, the tab pills that scroll sideways, and the drawer's 44 × 44 Metrics</h2>
     <div class="pc-fin-frame fv-frame is-phone">
       <header class="pc-fin-header">
         <span class="pc-fin-logo">AO</span>
@@ -438,10 +442,53 @@
         <span class="pc-fin-tabbar-divider"></span>
         <div class="pc-fin-pills" role="tablist">
           <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button>
-          <button class="pc-fin-pill is-overflow" type="button" aria-label="More sections">•••</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+          <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+          <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+          <button class="pc-fin-pill" role="tab" type="button">Segments</button>
         </div>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-icon-btn is-disabled" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
+      </nav>
+    </div>
+    <h3 class="fv-phone-h3">tab pills · Statistics chosen: scrolled to centre it between x 20 and the window's edge</h3>
+    <div class="pc-fin-frame fv-frame is-phone">
+      <nav class="pc-fin-tabbar fv-pills-statistics" aria-label="Financials sections">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Statistics</button>
+          <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+          <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+          <button class="pc-fin-pill" role="tab" type="button">Segments</button>
+        </div>
+      </nav>
+    </div>
+    <h3 class="fv-phone-h3">tab pills · Segments chosen: scrolled to the end, Segments ends at 370; the focused pill keeps its ring</h3>
+    <div class="pc-fin-frame fv-frame is-phone">
+      <nav class="pc-fin-tabbar fv-pills-end" aria-label="Financials sections">
+        <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
+        <span class="pc-fin-tabbar-divider"></span>
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill" role="tab" type="button">Overview</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statements</button>
+          <button class="pc-fin-pill" role="tab" type="button">Statistics</button>
+          <button class="pc-fin-pill" role="tab" type="button">Dividends</button>
+          <button class="pc-fin-pill" role="tab" type="button">Earnings</button>
+          <button class="pc-fin-pill is-active is-focus" role="tab" aria-selected="true" type="button">Segments</button>
+        </div>
+      </nav>
+    </div>
+    <h3 class="fv-phone-h3">fund Profile · two pills, the same row (no search, no divider): both fit, nothing scrolls</h3>
+    <div class="pc-fin-frame fv-frame is-phone">
+      <nav class="pc-fin-tabbar" aria-label="Profile sections">
+        <div class="pc-fin-pills" role="tablist">
+          <button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button>
+          <button class="pc-fin-pill" role="tab" type="button">Holdings</button>
+        </div>
       </nav>
     </div>
     <div class="fv-pad pc-fin-frame is-phone" style="margin-top: 16px">
@@ -463,7 +510,7 @@
         <div class="fv-dt-head is-phone"><span class="sym">AAOI</span><span class="pc-fin-spacer"></span><button class="fv-dt-btn is-touch is-open" type="button" title="Metrics" aria-expanded="true"><svg><use href="#i-metrics"/></svg></button></div>
       </div>
     </div>
-    <p class="spec-note">Phone (a window of 767px or less). Back to chart is icon-only below a 1000px window; at phone width it is a 44 × 44 touch target around the same 28px glyph (7px a side), overhanging the 34px row 5px above and below so the header stays 56px, and its right margin (−12) keeps the glyph where the 36 × 34 compact button had it. Its hover fill and focus ring take the whole 44 × 44. In the widget drawer (☰ Menu → Watchlist), the details header is 48px and its Metrics button 44 × 44, the size of the drawer's close button; the two disabled neighbours stay 38. The tab bar at this width is the ≤750 one (Overview and •••); whether the pills scroll sideways instead is an open decision.</p>
+    <p class="spec-note">Phone (a window of 767px or less). Back to chart is icon-only below a 1000px window; at phone width it is a 44 × 44 touch target around the same 28px glyph (7px a side), overhanging the 34px row 5px above and below so the header stays 56px, and its right margin (−12) keeps the glyph where the 36 × 34 compact button had it. Its hover fill and focus ring take the whole 44 × 44. In the widget drawer (☰ Menu → Watchlist), the details header is 48px and its Metrics button 44 × 44, the size of the drawer's close button; the two disabled neighbours stay 38. Tab pills (TradingView's phone row, measured 2026-10-20 with an iPhone 13 user agent at 390, 480, 600, 767 and 768): every pill sits in one row that scrolls sideways to the window's right edge, with no ••• pill and no Share. The row's padding is 4px 20px against a −4px −20px margin, and it has no scrollbar. After the search button it clips at x 63, 9px past the button, where TradingView lays a 9px strip of page colour over its scroller. At rest Overview starts at 75, and the divider at 64 shows until a pill scrolls over it. Scrolled to the end, Segments ends at 370. Choosing a pill that is not wholly in view, by tap, arrow key or a link in the content, scrolls the row to centre it between x 20 and the window's edge, so its centre is at 205: Statistics moves the row 157px. A pill already in view does not move the row. This is where TradingView's row rests after the same choice. The fund's two pills take the same row and fit, so nothing scrolls; TradingView's fund pages have no pill row to measure. From a 768px window the desktop rules apply: Share, and the ≤750 ••• pill by analysis area.</p>
   </section>
 
   <script src="../preview.js"></script>
