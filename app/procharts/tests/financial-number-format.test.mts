@@ -16,7 +16,9 @@ import {
   formatPerShareFigure,
   formatSignedPercent,
 } from '../lib/financial-number-format.ts';
+import * as financialNumberFormat from '../lib/financial-number-format.ts';
 import { formatWbCompact } from '../features/chart/lib/widgetbar-format.ts';
+import { DECIMAL_TIES } from './fixtures/decimal-ties.mts';
 
 // Strings are the AAOI income statement in design/gallery/components/financials-statements.html.
 const NNBSP = NARROW_NO_BREAK_SPACE;
@@ -225,6 +227,15 @@ describe('formatPayoutAmount', () => {
     assert.equal(formatPayoutAmount(-0.0000001), '0.000');
     assert.equal(formatPayoutAmount(0), '0.000');
     assert.equal(formatPayoutAmount(Number.NaN), NO_VALUE);
+  });
+});
+
+describe('decimal ties', () => {
+  // financial-number-format-half-even.test.mts runs the same cases on a half-even Intl (Hermes).
+  test('round half up on the decimal as written', () => {
+    for (const [value, print, expected] of DECIMAL_TIES) {
+      assert.equal(print(financialNumberFormat), expected, `value ${value}`);
+    }
   });
 });
 

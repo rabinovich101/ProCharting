@@ -453,12 +453,6 @@ needs production access or a live session to confirm.
   command is in `.agents/skills/verify-procharting/features/financials.md`, "MCP". Only mocked
   and loopback-stub runs exist. Source: Financials Phase 7 wave 1: MCP `get_financials`
   (2026-10-19), Review.
-- [ ] Financials on the native app: Hermes rounds a decimal tie half-even in `Intl.NumberFormat`
-  and `toLocaleString` (`1.125` → "1.12", `0.2465` → "0.246"), V8 rounds it up ("1.13", "0.247").
-  `lib/financial-number-format.ts` (`formatFixed`, `PAYOUT_AMOUNT_FORMAT`) formats through them, so
-  a figure on a tie differs by one in the last digit between the website and the native app.
-  Round before formatting, before the native screens ship (wave 5). Source: Financials Phase 7
-  wave 4: native data layer (2026-10-20), Review.
 
 ### Market data: lake and data-quality reliability
 
@@ -8302,3 +8296,69 @@ recording). Decisions applied (2026-10-20): 9 (the kind from `/api/asset-details
 - **Not done.**
   - No screen, no gallery (waves 3 and 5).
   - No signed-in live answer: the poll loop met production only with a bogus token.
+
+# Financials: the same digits on Hermes and V8 for a decimal tie (2026-10-20)
+
+Wave 4 (branch `claude/brave-feistel-191f3c`, PR #673) found Hermes printing a decimal tie one
+lower than the website: `formatPayoutAmount(0.2465)` "0.246" (V8 "0.247"),
+`formatPerShareFigure(1.125)` "1.12" ("1.13"), statement `12.345` "12.34" ("12.35"). The native
+screens (wave 5) must show the website's digits, and `lib/financial-number-format.ts` also prints
+the watchlist and widget bar figures, so website output must not change. PR #676, branch
+`claude/hermes-decimal-ties` (begun on #673's branch, which merged first).
+
+## Checklist
+
+- [x] Root cause on the device: does Hermes honour `roundingMode: 'halfExpand'`?
+- [x] Round in JS before Intl formats; Intl only groups thousands.
+- [x] Website output unchanged: V8 sweep of old against new, `test:financials-view`, `tsc`,
+  `npm test`.
+- [x] Unit cases for the ties, on V8 and on a half-even Intl.
+- [x] Hermes proof: Release build on the iOS Simulator, probe deleted.
+- [x] Docs: financials.md, mobile.md, the verify feature map; Open item removed.
+
+## Review
+
+- **Root cause** (measured, probe below). Hermes's `Intl.NumberFormat` and `toLocaleString`
+  round a decimal tie half-even, and its Intl has no ES2023 rounding options:
+  `roundingMode: 'halfExpand'` is ignored and `resolvedOptions().roundingMode` is `undefined`.
+  The option cannot be the fix. `toFixed` follows the spec on both engines
+  (`1.125` → "1.13", `2.675` → "2.67", `12.345` → "12.35"), so the scaled compact path
+  (`(magnitude / threshold).toFixed(2)`) was never affected.
+- **Fix** (`lib/financial-number-format.ts`). `roundHalfUp(magnitude, fractionDigits)` reads
+  `String(magnitude)`, the shortest decimal that prints the double, and rounds it on the first
+  dropped digit. That is V8's Intl rounding: `2.675` prints "2.68" although the double sits below
+  the tie. `formatFixed`, the trimmed small-figure path of `formatCompactFigure` and
+  `formatPayoutAmount` (after its existing `toFixed(6)` noise strip) round with it, so Intl never
+  sees a tie. Every caller passes a magnitude.
+  - A first version moved the decimal point through `Number("…e2")` and `Math.round`. The V8
+    sweep caught it: a 17-digit figure above about 1e11 parses onto the tie
+    (`421871691942.21497` → "…942.22"; the website prints "…942.21"). The string version has
+    no such range.
+- **Website output.** A sweep compared the new exports with the pre-change file on V8: 800,020
+  values (ties at 0–3 decimals and the three floats on each side of each tie, randomly picked
+  figures, magnitudes 1e-4 to 1e15, both signs) through all ten helpers and modes: no difference.
+- **Tests.** `tests/fixtures/decimal-ties.mts` holds 23 ties with the strings V8 printed before
+  the change (the brief's six, `2.675`, `1.005`, `−1.125`, a 17-digit figure, whole percents at
+  0.5 and 2.5, `999.995` in both small-figure modes, payout `0.2464999999`).
+  `financial-number-format.test.mts` runs them on V8. `financial-number-format-half-even.test.mts`
+  swaps in a half-even Intl before the formatter first loads (its payout formatter is built at
+  module load) and runs them again; on the old file it fails at `0.2465`.
+  - A `?test=` re-import inside the existing file did not re-run the module: the payout formatter
+    kept the real Intl. Hence the separate file.
+- **Hermes proof** (RN 0.86.3 Release, iPhone 17 Pro Simulator, iOS 26). A temporary `index.ts`
+  ran 7,290 cases (810 values × 9 helpers, expected strings from the old file on V8):
+  - raw Intl: `1.125` → "1.12", `0.2465` → "0.246", `0.5` (0 decimals) → "0", the same with
+    `roundingMode: 'halfExpand'`;
+  - the old formatter: 1,528 differ from V8;
+  - the new formatter: 0 differ (`payout(0.2465)` "0.247", `payout(1.0005)` "1.001",
+    `perShare(1.125)` "1.13", `perShare(2.675)` "2.68", statement `12.345` "12.35", `0.125` "0.13").
+  The probe files and `ios/` were deleted afterwards.
+- **Checks.** `app/procharts`: `tsc`, `test:financials-view` 469/469, `npm test`, Playwright
+  `tests/e2e/financials*.spec.ts` 122/122 (mocked fixtures; statements, payouts, per-share and
+  percent cells). `app/mobile`: `pnpm typecheck` (holds the formatter to
+  `noUncheckedIndexedAccess`), `pnpm test` 145/145. CI runs Node 22, which honours the half-even
+  suite's `roundingMode`.
+- **Not changed, for wave 5.** `features/financials/lib/scale.ts` `formatPercentTick` still lets
+  Intl round a percent axis tick; it converts when a native screen imports the chart helpers
+  (noted in financials.md). The native watchlist's own `watchlist-selectors.ts` formats prices
+  with Intl too, outside this formatter.

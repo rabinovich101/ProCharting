@@ -28,8 +28,25 @@ const COMPACT_SCALES: ReadonlyArray<readonly [number, string]> = [
 const isFiniteNumber = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
-const formatFixed = (value: number, fractionDigits: number) =>
-  value.toLocaleString('en-US', {
+/**
+ * A non-negative figure rounded to `fractionDigits`, half up on the shortest decimal that prints
+ * it: 1.125 → 1.13, 2.675 → 2.68 (the double sits below the tie, the decimal does not), 0.2465 →
+ * 0.247. V8's Intl rounds this way. Hermes's Intl (the native app) rounds a tie to even and
+ * ignores `roundingMode`, so figures round here and Intl only groups the thousands.
+ */
+const roundHalfUp = (magnitude: number, fractionDigits: number): number => {
+  const [mantissa = '', exponent = '0'] = String(magnitude).split('e');
+  const [whole = '', fraction = ''] = mantissa.split('.');
+  const digits = `${whole}${fraction}`;
+  const keptDigitCount = whole.length + Number(exponent) + fractionDigits;
+  if (keptDigitCount >= digits.length) return magnitude;
+  if (keptDigitCount < 0) return 0;
+  const carry = digits.charAt(keptDigitCount) >= '5' ? 1 : 0;
+  return Number(`${Number(digits.slice(0, keptDigitCount)) + carry}e-${fractionDigits}`);
+};
+
+const formatFixed = (magnitude: number, fractionDigits: number) =>
+  roundHalfUp(magnitude, fractionDigits).toLocaleString('en-US', {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
   });
@@ -64,7 +81,7 @@ export const formatCompactFigure = (
     return `${sign}${scaled}${NARROW_NO_BREAK_SPACE}${suffix}`;
   }
   if (!options.fixedSmallFigures) {
-    return `${sign}${magnitude.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+    return `${sign}${roundHalfUp(magnitude, 2).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
   }
   const small = formatFixed(magnitude, 2);
   // 999.996 rounds to "1,000.00": the statement prints it as "1.00 K", like any other thousand.
@@ -125,7 +142,7 @@ const PAYOUT_AMOUNT_FORMAT = new Intl.NumberFormat('en-US', {
  */
 export const formatPayoutAmount = (value: number): string => {
   if (!isFiniteNumber(value)) return NO_VALUE;
-  const digits = PAYOUT_AMOUNT_FORMAT.format(Math.abs(Number(value.toFixed(6))));
+  const digits = PAYOUT_AMOUNT_FORMAT.format(roundHalfUp(Math.abs(Number(value.toFixed(6))), 3));
   return value < 0 && digits !== '0.000' ? `${MINUS_SIGN}${digits}` : digits;
 };
 

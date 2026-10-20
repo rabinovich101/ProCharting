@@ -560,7 +560,9 @@ Playwright's.
   suites drive the poll loop on a hand-moved clock, the API clients against mocked `fetch`, and the
   shared models from plain Node (which resolves imports as Metro does). `financials-shared-models`
   deletes `Intl.DisplayNames` to run the Hermes fallback. `metro-proxy.test.mts` pins the web
-  preview's financials and asset-details proxying.
+  preview's financials and asset-details proxying. In `app/procharts`,
+  `financial-number-format-half-even.test.mts` (part of `test:financials-view`) runs the
+  formatter on a half-even Intl, Hermes's tie rounding, and expects the website's digits.
 - Hermes proof (the app's real engine; findings in
   [mobile.md](../../../../docs/architecture/mobile.md#financials-data-layer-featuresfinancials-phase-7-wave-4)).
   Taps cannot reach the Simulator here, so make a temporary probe the entry (`index.ts`) that
