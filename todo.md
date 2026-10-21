@@ -8365,15 +8365,16 @@ the watchlist and widget bar figures, so website output must not change. PR #676
 
 # Proxmox NVMe hang: APST off, root fsck, off-host outage alert (2026-10-21)
 
-Context: at 01:35:54Z the host's only NVMe (Samsung PM961, `144d:a804`, FW `CXB73H1Q`) stopped
-answering writes, the reset failed (`CSTS=0x1`, FLR gave up after 65 s) and VMs 101/102/104 died.
-Both sites served Cloudflare 530 for about 8 h and nothing alerted. Evidence:
+Context: the host's only NVMe (Samsung PM961, `144d:a804`, FW `CXB73H1Q`) stopped completing
+commands. The first write was stuck at about 01:35:24Z, during the nightly daily-tail run. The
+reset failed (`CSTS=0x1`, FLR gave up after 65 s) and VMs 101/102/104 died. Both sites served
+Cloudflare 530 for about 8 h and nothing alerted. Evidence:
 `~/Documents/ooo/procharts-incident-2026-10-21/`.
 
 - [x] Read the saved kernel log for the failure sequence (docs/architecture/deploy-and-infra.md,
   "Proxmox host NVMe").
 - [x] Research PM961 hangs: APST, ASPM, firmware. v6.17's APST table sent this drive to PS4 after
-  100 ms idle. `CXB73H1Q` is HP's latest build (SoftPaq SP87543), so there is no firmware fix.
+  100 ms idle. `CXB73H1Q` is HP's latest build (SoftPaq SP87543), so HP offers no fix.
 - [x] With the user's yes: APST off live through `pm_qos_latency_tolerance_us`, and
   `nvme_core.default_ps_max_latency_us=0` in GRUB plus `update-grub` (no reboot). nvme-cli
   installed for the check (`APSTE: Disabled`). apt also took util-linux 2.41-5 to 2.41.5-0+deb13u1
@@ -8381,42 +8382,70 @@ Both sites served Cloudflare 530 for about 8 h and nothing alerted. Evidence:
 - [x] With the user's yes: `e2scrub /dev/pve/root`, a full `e2fsck -f` on an LVM snapshot. No
   errors; "Last checked" moved from 2025-12-16 to 2026-10-21.
 - [x] Outage alert, as the user chose: the Cloudflare Worker `infra/outage-monitor/`, with
-  `scripts/tests/outage-monitor.test.mjs` (19 tests) run in CI's market-data job.
-- [ ] Owner: create the GitHub App, run `wrangler login`, and store the key (infra/outage-monitor/README.md).
-- [ ] Deploy, then run the alert drill: a 404 path opens an `[Outage drill]` issue, a healthy path
-  closes it, then delete the drill Worker. Store the App's client ID either in `wrangler.jsonc` (a
-  small follow-up PR) or pass `--var GITHUB_APP_CLIENT_ID:...` at deploy time. The user chose to
-  merge first and deploy later, so until this is done the alert exists only in code and unit tests.
-  Unverified until a real outage: whether the Worker's subrequest sees 530 while every tunnel is
-  down.
-- [ ] If the drive hangs again with APST off: disable ASPM L1.2 on `0000:3b:00.0` only, and replace
-  the drive. SMART is clean today, so wear is not a reason to replace it now.
+  `scripts/tests/outage-monitor.test.mjs` (31 tests) run in CI's market-data job.
+- [x] Adversarial review of PR #677 (ultracode workflow; three skeptics per finding).
+  - 22 findings survived and 3 were refuted, all fixed in the PR.
+  - Code: a deleted or transferred issue blocked every later alert; a stale "open" state
+    silenced new outages; a site failing 9 minutes in 10 never alerted; an already-open issue got
+    no email; missing App credentials hid until an outage; GitHub error text was dropped.
+  - Docs: the drill was described as already run; "the reboot never alerts", the
+    Tunnel-alert reason, "GitHub never notifies" and the `pcie_aspm=off` reason were wrong or
+    overstated; the README deleted the key before the drill needed it; `wrangler login` was
+    unscoped; the drill timing ignored the up-to-15-minute start of a new cron.
+- [x] Root-cause re-check after learning the hang came during the nightly write window. Three
+  independent analysts agree on these points:
+  - The controller firmware deadlocked with the link up.
+  - The trigger is unproven: APST and a power-independent lockup are equally likely.
+  - APST off stays as a test, not a fix.
+  - ASPM stays untouched.
+  - The drive gets a planned replacement.
+- [ ] Owner: create the GitHub App, `wrangler login` (scoped, keyring), store the key
+  (infra/outage-monitor/README.md). Commit the client ID in `wrangler.jsonc` in a small PR.
+- [ ] Deploy, check the first `wrangler tail` summary is `"ok":true`, and run the alert drill: a
+  404 path opens an `[Outage drill]` issue, a healthy path closes it, then delete the drill Worker
+  and the `.pem`. The user chose to merge first and deploy later, so until this is done the alert
+  exists only in code and unit tests. Unverified until a real outage: whether the Worker's
+  subrequest sees 530 while every tunnel is down.
+- [ ] During the next nightly run with APST off, read the NVMe composite and sensor 2 against the
+  68 °C warning threshold. If it nears it, fall back to `default_ps_max_latency_us=5500`.
+- [ ] Plan the drive replacement within weeks. The owner declined VM and Postgres backups on
+  2026-10-21, so the replacement has to move the host root and VM disks itself. If it hangs again with
+  APST off: replace it at once and disable L1.2 on `0000:3b:00.0` only (`l1_2_aspm`, `l1_2_pcipm`).
+  Before power-cycling a hung host, save `dmesg`, `lspci -vvv -s 3b:00.0 -s 00:1d.0` and `setpci
+  -s 3b:00.0 VENDOR_ID.l` off the host, because the journal lives on the dead disk.
 - [ ] Optional: `periodic_e2scrub=1` in the host's `/etc/e2scrub.conf`, so the weekly e2scrub timer
   actually checks the root fs. Today it exits without checking.
 
 ## Review
 
 - **Mitigation.** One variable changed: APST off. The PCIe link stayed up during the hang, so ASPM
-  is the weaker suspect and is kept as the next step. Global `pcie_aspm=off` was rejected because
-  it would also cover the WiFi uplink and the passed-through GPU.
+  is left as the next step and so a recurrence can tell the two apart. A global switch was
+  rejected: `pcie_aspm=off` disables nothing and hides the per-link controls, and
+  `pcie_aspm.policy=performance` hits every link.
 - **Alerting.** Two options were rejected:
   - A GitHub-hosted scheduled workflow: GitHub sheds scheduled runs, every hosted job bills at
     least a minute, October had already used 1,653 minutes by the 21st, and hosted jobs are
     refused once the allowance runs out.
-  - A Cloudflare Tunnel Health Alert: it has no per-tunnel filter, so VM 102's 08:00 reboot would
-    mail every morning.
+  - A Cloudflare Tunnel Health Alert: it fires on each tunnel status change and has no
+    minimum-duration setting, so VM 102's 08:00 reboot would mail every morning.
 - **The Worker.**
   - It probes `/api/ready` and `thefiscalwire.com/api/health` every minute.
-  - It opens or reopens one issue after a site has been down for 10 minutes, which outlasts the
-    roughly 2.5-minute daily reboot, and closes it after every site has been up for 2 minutes.
+  - A down episode survives passes shorter than 2 minutes. Each episode reaching 10 minutes opens
+    or reopens the one issue, with an @-mention when the issue already exists.
+  - It closes after every site has been up for 2 minutes and leaves alone an issue that was
+    closed by hand or deleted. It finds the issue by marker, never by a stored number.
+  - The 08:00 reboot keeps `/api/ready` failing about 2.5 minutes after a fast recovery, but
+    2026-10-01's 8-minute crash recovery left only about 2 minutes of margin.
   - State lives in a SQLite Durable Object, because KV's cross-location read lag would keep
     restarting the 10-minute clock.
-  - It authenticates as a GitHub App, because GitHub sends no notification for an issue the owner
-    opens with their own token.
+  - It authenticates as a GitHub App, because by default GitHub emails no one about their own
+    activity.
 - **Checks.**
-  - `node --test scripts/tests/outage-monitor.test.mjs`: 19 pass. A mutation of the outage threshold
-    (`>=` to `>`) fails 6 of them.
-  - `wrangler@4.148.0 deploy --dry-run` bundles 13 KiB and lists the DO binding and vars.
+  - `node --test scripts/tests/outage-monitor.test.mjs`: 31 pass. Seven targeted mutations
+    (threshold, hysteresis, mention, open-while-open, credentials, gone issue, closed issue) each
+    fail at least one test.
+  - `wrangler@4.148.0 deploy --dry-run` bundles 15.7 KiB and lists the DO binding and vars.
+  - The flags in the README were checked against 4.148.0's `--help`.
   - The drill URL returns 404.
   - GitHub accepts the bot `creator` filter that `findIncident` sends: `creator=github-actions[bot]`
     returns #636.

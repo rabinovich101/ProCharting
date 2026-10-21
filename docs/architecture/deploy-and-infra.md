@@ -242,29 +242,50 @@ On 2026-10-21 the Proxmox host's only NVMe hung at 01:35Z (see "Proxmox host NVM
 hours. Nothing alerted: the scanner monitor and its dispatch timer run on VM 104, and the
 scheduled fallback queued for 5 hours. A host-wide outage needs a checker that runs off the host.
 
-`infra/outage-monitor/` ([README](../../infra/outage-monitor/README.md)) is a Cloudflare Worker:
+`infra/outage-monitor/` ([README](../../infra/outage-monitor/README.md)) is a Cloudflare Worker.
+It is not deployed yet: deploying waits on the owner's GitHub App and `wrangler login` (todo.md).
 
 - **Probes.** Its cron (`* * * * *`) probes `https://procharts.thefiscalwire.com/api/ready` and
   `https://thefiscalwire.com/api/health` from Cloudflare's edge. Only HTTP 200 counts as up.
   Redirects are not followed, and the probe deadline is 10 s.
-- **Open.** A site down for 10 minutes opens one GitHub issue (`[Outage] Public site
-  unreachable`) assigned to `rabinovich101`, or reopens it. The wait spans VM 102's daily 08:00
-  reboot (about 2.5 minutes down), so the reboot never alerts.
-- **Close.** The issue closes once every site has been up for 2 minutes.
-- **State.** Each site's last up/down change and the issue number live in one SQLite-backed
-  Durable Object. Workers KV would let a read miss a write made up to a minute earlier, which
-  would keep restarting the 10-minute clock.
+- **Down episodes.** A site's episode starts at its first failed probe. Only a pass of 2 minutes
+  ends it, so a site that fails 9 minutes in every 10 still alerts.
+- **Open.** An episode reaching 10 minutes opens the GitHub issue (`[Outage] Public site
+  unreachable`), assigned to `rabinovich101`. A later episode reopens the same issue with an
+  @-mention: a recurrence, a second site failing while the issue is open, or a failure after
+  the issue was closed by hand. Each episode notifies once.
+- **Close.** The issue closes once every site has been up for 2 minutes. An issue already
+  closed by hand, deleted or transferred is left alone, and the monitor's own state is cleared.
+  The issue is found again by its marker among the App's issues, never by a stored number, so a
+  deleted issue cannot block the next alert.
+- **The 08:00 reboot.** VM 102's reboot takes the page down for about 1.5 minutes.
+  - `/api/ready` fails until Postgres accepts connections and the scanner is back: about 2.5
+    minutes after a clean or fast recovery (2026-10-06), so the 10-minute wait absorbs it.
+  - A crash recovery like 2026-10-01's (about 8 minutes) leaves about 2 minutes of margin. A
+    slower one opens the issue, which then closes 2 minutes after recovery.
+- **State.** Per-site up/down changes, down episodes and the episodes already reported live in
+  one SQLite-backed Durable Object. A Workers KV read can miss a write made a minute or more
+  earlier, which would keep restarting the 10-minute clock.
 - **Identity.** It authenticates as a GitHub App limited to Issues on this repository, so the
-  issue author is `<app>[bot]` and assigning the owner sends an email. A token of the owner's own
-  account would not: GitHub never notifies people about their own activity.
+  issue author is `<app>[bot]` and the assignment or mention notifies the owner under their
+  notification settings.
+  - By default GitHub sends no email about a person's own activity ("Your own updates" is off),
+    so an issue opened with the owner's own token would normally reach no one.
+- **Credentials.** A missing client ID or key fails every check (`ok:false` in Workers Logs)
+  rather than only the first outage's. Cloudflare emails no one about a failed cron
+  invocation, so check `wrangler tail` after each deploy.
 - **Cost.** It fits the Workers Free plan: 1,440 invocations a day, a few milliseconds of CPU
-  each, and GitHub calls only when the state changes.
+  each, and GitHub calls only when an episode is reported or the issue closes.
 
-Rejected: a GitHub-hosted scheduled workflow. GitHub sheds scheduled runs (3 in 12 hours for the
-scanner's 5-minute cron, above). Every hosted job bills at least one minute: a 15-minute check
-is about 3,000 minutes a month, and October 2026 had used 1,653 by the 21st (CI runner log).
-Hosted jobs are refused once the included minutes run out. A Cloudflare Tunnel Health Alert
-would add no code, but it has no per-tunnel filter, so the 08:00 reboot would mail every morning.
+Rejected alternatives:
+- **A GitHub-hosted scheduled workflow.**
+  - GitHub sheds scheduled runs: 3 in 12 hours for the scanner's 5-minute cron, above.
+  - Every hosted job bills at least one minute, so a 15-minute check is about 3,000 minutes a
+    month. October 2026 had used 1,653 by the 21st (CI runner log), and hosted jobs are refused
+    once the included minutes run out.
+- **A Cloudflare Tunnel Health Alert.** It would add no code, but it fires on each tunnel status
+  change and has no minimum-duration setting. VM 102's tunnel drops during the 08:00 reboot, so
+  watching it would mail every morning.
 
 Limits:
 - It sees what a visitor sees. It cannot tell a dead host from a dead tunnel; the issue's
@@ -273,13 +294,15 @@ Limits:
   too, not the scanner's latency or data.
 - A Cloudflare-wide outage takes the monitor down with the sites.
 - Nothing deploys it on merge: redeploy by hand after changing it.
-- What is proven: unit tests cover a 530 opening the issue, and the drill covers a 404 end to end.
-  Whether a Worker subrequest sees 530 while every tunnel is down is unverified until a real
-  outage. Cloudflare returns 530 to any client, and `global_fetch_strictly_public` sends the
-  probe the way a visitor's request goes.
-
-The [alert drill](../../infra/outage-monitor/README.md#alert-drill) proves the full path
-against a 404 path, with no production outage.
+- What is proven so far: unit tests (31, in CI's market-data job) cover a 530 opening the issue
+  and the episode rules above. The [alert drill](../../infra/outage-monitor/README.md#alert-drill)
+  will prove the deployed path (cron, Durable Object, App token, issue, email) against a 404
+  path, with no production outage. It has not run yet.
+- Whether a Worker's subrequest sees 530 while every tunnel is down stays unverified until a real
+  outage. The Worker has no route on the thefiscalwire.com zone, so each probe enters that zone
+  the way an outside client's request does, and Cloudflare answers any client 530 then.
+  `global_fetch_strictly_public` only matters for a zone the Worker is routed on; it is kept so
+  that a future route cannot make the probes skip the tunnel.
 
 ### App gate and cutover
 
@@ -475,32 +498,70 @@ to the shared `local-lvm` thin pool: check its headroom before extending a guest
 The host's only NVMe is a Samsung PM961 (`MZVLW256HEHP-000H1`, PCI `144d:a804`, firmware
 `CXB73H1Q`). It holds the host root, `local-lvm`, VM 101 and VM 104 whole, and VM 102's `scsi2`.
 
-On 2026-10-21 at 01:35:54Z, eight writes timed out and the controller reset failed with
-`CSTS=0x1`. The registers still read, so the PCIe link was up and the controller firmware had
-hung. FLR gave up after 65 s, the kernel disabled the device, and every VM exited. A cold power
-cycle revived it. SMART is clean (21% used, 0 media errors). Evidence:
+On 2026-10-21 the controller stopped completing commands. Evidence:
 `~/Documents/ooo/procharts-incident-2026-10-21/`.
+- **Sequence.**
+  - Its first stuck command, one 16 KB write, was issued at about 01:35:24Z and timed out at
+    01:35:54Z (`io_timeout` 30 s). Seven 64 KB writes followed about 3 s later. The drive was
+    close to idle, not saturated.
+  - The reset failed with `CSTS=0x1`: the registers still read, so the PCIe link was up while
+    the controller firmware ignored the disable.
+  - FLR gave up after 65 s, the kernel disabled the device, and every VM exited.
+  - Kernel lines stamped 04:39:39 IDT are the time journald received them after its watchdog
+    restart, not the time they happened.
+- **Context.** It came during the nightly market-data-daily-tail run, whose paced WAL commits
+  leave many idle gaps of 100 ms or more. Only a cold power cycle (power and charger out)
+  revived it. The kernel carries a quirk because FLR of this controller misbehaves, so expect
+  the next hang to need a cold power cycle too.
+- **SMART** is clean: 21% used, 0 media errors, and no time ever spent above the temperature
+  warning threshold.
 
-- **APST is off**, applied 2026-10-21. `nvme_core.default_ps_max_latency_us=0` is in
-  `/etc/default/grub` (backup `/root/grub.default.before-apst-2026-10-21`). It was applied live
-  through `/sys/class/nvme/nvme0/power/pm_qos_latency_tolerance_us`.
-  - Before, the v6.17 APST table sent this drive from every active state to PS4 (5 mW, 6 ms exit)
-    after 100 ms idle. PS4's 8.2 ms round trip fits the 15 ms primary tolerance, so PS3 was
-    skipped.
-  - The kernel already disables APST for `144d:a804` on two ASUS boards, and the deepest state
-    for `144d:a802` on two Dell laptops. HP board 8467 matches neither.
-  - Check: `nvme get-feature /dev/nvme0 -f 0x0c -H` shows `APSTE: Disabled`.
+The trigger is not proven. Three independent reviews (2026-10-21) rate two causes as equally
+likely: an APST power-state transition, and a firmware lockup that has nothing to do with power
+states. Both rate a PCIe link fault (ASPM L1.2) and heat as unlikely.
+
+- **APST is off**, applied 2026-10-21, as a test of the first hypothesis, not a proven fix.
+  - Where: `nvme_core.default_ps_max_latency_us=0` is in `/etc/default/grub` (backup
+    `/root/grub.default.before-apst-2026-10-21`). It was applied live through
+    `/sys/class/nvme/nvme0/power/pm_qos_latency_tolerance_us`.
+  - Check: `nvme get-feature /dev/nvme0 -f 0x0c -H` shows `APSTE: Disabled`. After a reboot,
+    `/proc/cmdline` carries the parameter.
+  - Why: before, the v6.17 APST table sent this drive from every active state to PS4 (5 mW,
+    6 ms exit) after 100 ms idle. PS4's 8.2 ms round trip fits the 15 ms primary tolerance, so
+    PS3 was skipped, and every gap of 100 ms or more between the nightly job's writes was a PS4
+    round trip.
+  - Precedent: the kernel already disables APST for `144d:a804` on two ASUS boards, and the
+    deepest state for `144d:a802` on two Dell laptops. HP board 8467 matches neither.
+  - Proving it takes time. The base rate is one hang in about 20 nightly runs, so it takes about
+    60 clean nights before a clean record means anything.
   - Cost: the idle drive no longer drops to milliwatts. The host is always on AC, so this only
     shows as heat. Thirty minutes after the change the composite read 41.9 °C (37.9 before) and
     sensor 2 read 59.9 °C (48.9). The 68 °C warning and 71 °C critical thresholds apply to the
-    composite. If the composite nears them, `default_ps_max_latency_us=5500` keeps PS3 (40 mW)
-    and bars only PS4.
-- **Firmware.** `CXB73H1Q` is HP's latest PM961 build (SoftPaq SP87543, 2018), so there is no
-  firmware fix.
-- **If it hangs again with APST off,** next disable ASPM L1.2 on this link only
-  (`/sys/bus/pci/devices/0000:3b:00.0/link/l1_2_aspm`) and replace the drive. Never set global
-  `pcie_aspm=off`: it also covers the WiFi card, which is the only uplink, and the passed-through
-  GPU.
+    composite. Check it during a nightly run. If it nears them, `default_ps_max_latency_us=5500`
+    keeps PS3 (40 mW) and bars only PS4; upstream found barring PS4 alone too weak for this
+    controller.
+- **Firmware.** `CXB73H1Q` is HP's latest PM961 build (SoftPaq SP87543, 2018), so HP offers no
+  fix. Do not cross-flash another vendor's CXB7 build onto the only boot disk.
+- **ASPM is untouched**, so that a recurrence tells something. If it hangs again with APST off:
+  - disable L1.2 on this link only (`/sys/bus/pci/devices/0000:3b:00.0/link/l1_2_aspm` and
+    `l1_2_pcipm` set to 0, persisted by a udev rule), and
+  - replace the drive.
+  Do not use a global switch:
+  - `pcie_aspm=off` disables nothing. It leaves the firmware's settings, including L1.2 on this
+    link, and hides the per-link controls above.
+  - `pcie_aspm.policy=performance` turns ASPM off on every link, the passed-through GPU
+    included.
+- **Replacement.** Plan one within weeks. It is not an emergency, and wear is not the reason.
+  There are no VM backups (the owner declined them on 2026-10-21; procharts' market data can be
+  re-fetched), so the replacement has to move the host root and the VM disks itself. The
+  reasons:
+  - The drive is a 2018 OEM part with no firmware path left.
+  - It is the single disk under the host root, the thin pool and VM 102's WAL.
+  - Recovering it needs someone at the laptop to cut power.
+  Replace it at once if it hangs again with APST off.
+- **Evidence for next time.** The persistent journal lives on this disk, so a hang loses the
+  kernel log once power is cut. Before any reboot, save `dmesg`, `lspci -vvv -s 3b:00.0 -s
+  00:1d.0` and `setpci -s 3b:00.0 VENDOR_ID.l` off the host.
 - **Root fs check.** After the hang the root fs only replayed its journal: the superblock write
   that would have flagged the error failed. `e2scrub /dev/pve/root` ran a full `e2fsck -f` on an
   LVM snapshot with no downtime and found no errors, so "Last checked" now reads 2026-10-21.

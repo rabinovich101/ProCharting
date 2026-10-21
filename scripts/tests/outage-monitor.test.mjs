@@ -5,6 +5,7 @@ import {
   OutageMonitor,
   createAppJwt,
   evaluateSites,
+  findCredentialProblem,
   probeSite,
   readConfig,
   runOutageCheck,
@@ -13,6 +14,7 @@ import {
 const READY_URL = 'https://procharts.thefiscalwire.com/api/ready';
 const NEWS_URL = 'https://thefiscalwire.com/api/health';
 const BOT_LOGIN = 'procharts-outage-alert[bot]';
+const REPO_PATH = '/repos/rabinovich101/ProCharting';
 const MINUTE = 60_000;
 const START_MS = Date.UTC(2026, 9, 21, 1, 35);
 
@@ -74,12 +76,14 @@ function jsonResponse(body, status = 200) {
 
 /**
  * The sites answer from `siteStatus(url)`; api.github.com is an in-memory issue tracker that
- * checks which token each endpoint receives and can be told to fail one call.
+ * checks which token each endpoint receives, answers 410 for a deleted issue, and can be told
+ * to fail one call.
  */
 function createWorld() {
   const world = {
     siteStatus: () => 200,
     issues: [],
+    comments: [],
     calls: [],
     failNext: null,
   };
@@ -105,21 +109,21 @@ function createWorld() {
     } else {
       assert.equal(auth, 'Bearer installation-token', `${path} must use the installation token`);
     }
-    if (method === 'GET' && path === '/repos/rabinovich101/ProCharting/installation') {
-      return jsonResponse({ id: 77 });
-    }
-    if (method === 'GET' && path === '/app')
+    if (method === 'GET' && path === `${REPO_PATH}/installation`) return jsonResponse({ id: 77 });
+    if (method === 'GET' && path === '/app') {
       return jsonResponse({ slug: 'procharts-outage-alert' });
+    }
     if (method === 'POST' && path === '/app/installations/77/access_tokens') {
       const body = JSON.parse(init.body);
       assert.deepEqual(body, { repositories: ['ProCharting'], permissions: { issues: 'write' } });
       return jsonResponse({ token: 'installation-token' });
     }
-    if (method === 'GET' && path === '/repos/rabinovich101/ProCharting/issues') {
+    const live = world.issues.filter((issue) => !issue.deleted);
+    if (method === 'GET' && path === `${REPO_PATH}/issues`) {
       assert.equal(url.searchParams.get('creator'), BOT_LOGIN);
-      return jsonResponse(world.issues.filter((issue) => issue.user.login === BOT_LOGIN));
+      return jsonResponse(live.filter((issue) => issue.user.login === BOT_LOGIN).toReversed());
     }
-    if (method === 'POST' && path === '/repos/rabinovich101/ProCharting/issues') {
+    if (method === 'POST' && path === `${REPO_PATH}/issues`) {
       const issue = {
         number: world.issues.length + 101,
         user: { login: BOT_LOGIN },
@@ -128,8 +132,16 @@ function createWorld() {
       world.issues.push(issue);
       return jsonResponse(issue, 201);
     }
+    const commentMatch = path.match(
+      /^\/repos\/rabinovich101\/ProCharting\/issues\/(\d+)\/comments$/,
+    );
+    if (commentMatch && method === 'POST') {
+      world.comments.push({ number: Number(commentMatch[1]), ...JSON.parse(init.body) });
+      return jsonResponse({ id: world.comments.length }, 201);
+    }
     const issueMatch = path.match(/^\/repos\/rabinovich101\/ProCharting\/issues\/(\d+)$/);
     const issue = issueMatch && world.issues.find((item) => item.number === Number(issueMatch[1]));
+    if (issue?.deleted) return jsonResponse({ message: 'This issue was deleted' }, 410);
     if (issue && method === 'GET') return jsonResponse(issue);
     if (issue && method === 'PATCH') {
       Object.assign(issue, JSON.parse(init.body));
@@ -154,6 +166,16 @@ async function runMinutes({ world, storage, env = createEnv(), from, to }) {
     );
   }
   return summaries;
+}
+
+/** One outage of every site from minute 0 to 10, then recovery closing it by minute 13. */
+async function runFirstIncident(world, storage) {
+  world.siteStatus = () => 530;
+  await runMinutes({ world, storage, from: 0, to: 10 });
+  world.siteStatus = () => 200;
+  await runMinutes({ world, storage, from: 11, to: 13 });
+  assert.equal(world.issues.length, 1);
+  assert.equal(world.issues[0].state, 'closed');
 }
 
 describe('probeSite', () => {
@@ -209,95 +231,112 @@ describe('evaluateSites', () => {
   const recoveryMs = 2 * MINUTE;
   const down = { up: false, status: 530, reason: 'http_error' };
   const up = { up: true, status: 200, reason: 'ok' };
-
-  test('starts every site clock on the first check', () => {
-    const result = evaluateSites({
-      previous: { sites: {}, incident: null },
-      results: { [READY_URL]: down },
-      nowMs: START_MS,
+  const step = (previous, result, minute) =>
+    evaluateSites({
+      previous,
+      results: { [READY_URL]: result },
+      nowMs: START_MS + minute * MINUTE,
       outageMs,
       recoveryMs,
     });
-    assert.deepEqual(result.sites, { [READY_URL]: { up: false, since: START_MS } });
+
+  test('starts every site clock on the first check', () => {
+    const result = step({ sites: {}, incident: null }, down, 0);
+    assert.deepEqual(result.sites, {
+      [READY_URL]: { up: false, since: START_MS, downSince: START_MS },
+    });
     assert.equal(result.sitesChanged, true);
     assert.equal(result.action, 'none');
   });
 
-  test('opens only after a site has failed for the whole outage window', () => {
-    const previous = { sites: { [READY_URL]: { up: false, since: START_MS } }, incident: null };
-    const early = evaluateSites({
-      previous,
-      results: { [READY_URL]: down },
-      nowMs: START_MS + 9 * MINUTE,
-      outageMs,
-      recoveryMs,
-    });
-    const late = evaluateSites({
-      previous,
-      results: { [READY_URL]: down },
-      nowMs: START_MS + 10 * MINUTE,
-      outageMs,
-      recoveryMs,
-    });
+  test('opens only after a site has been down for the whole outage window', () => {
+    const previous = {
+      sites: { [READY_URL]: { up: false, since: START_MS, downSince: START_MS } },
+      incident: null,
+    };
+    const early = step(previous, down, 9);
+    const late = step(previous, down, 10);
     assert.equal(early.action, 'none');
     assert.equal(early.sitesChanged, false);
     assert.equal(late.action, 'open');
   });
 
-  test('does not reopen while the incident is open, and closes after the recovery window', () => {
-    const incident = { key: 'site-outage', number: 101, open: true };
-    const stillDown = evaluateSites({
-      previous: { sites: { [READY_URL]: { up: false, since: START_MS } }, incident },
-      results: { [READY_URL]: down },
-      nowMs: START_MS + 30 * MINUTE,
-      outageMs,
-      recoveryMs,
-    });
-    const recovering = { sites: { [READY_URL]: { up: true, since: START_MS } }, incident };
-    const tooSoon = evaluateSites({
-      previous: recovering,
-      results: { [READY_URL]: up },
-      nowMs: START_MS + MINUTE,
-      outageMs,
-      recoveryMs,
-    });
-    const recovered = evaluateSites({
-      previous: recovering,
-      results: { [READY_URL]: up },
-      nowMs: START_MS + 2 * MINUTE,
-      outageMs,
-      recoveryMs,
-    });
-    assert.equal(stillDown.action, 'none');
-    assert.equal(tooSoon.action, 'none');
-    assert.equal(recovered.action, 'close');
+  test('a pass shorter than the recovery window does not restart the outage clock', () => {
+    // Down 9 minutes, up 1, down again: 90% down must still alert.
+    let state = { sites: {}, incident: null };
+    const actions = [];
+    for (let minute = 0; minute <= 10; minute += 1) {
+      const result = step(state, minute === 9 ? up : down, minute);
+      state = { ...state, sites: result.sites };
+      actions.push(result.action);
+    }
+    assert.equal(state.sites[READY_URL].downSince, START_MS);
+    assert.equal(actions.at(-1), 'open');
   });
 
-  test('a flapping site restarts its clock and drops URLs no longer configured', () => {
-    const result = evaluateSites({
-      previous: {
+  test('a full recovery window ends the down episode', () => {
+    let state = { sites: {}, incident: null };
+    for (let minute = 0; minute <= 8; minute += 1) {
+      state = { ...state, sites: step(state, minute < 5 ? down : up, minute).sites };
+    }
+    assert.deepEqual(state.sites[READY_URL], {
+      up: true,
+      since: START_MS + 5 * MINUTE,
+      downSince: null,
+    });
+  });
+
+  test('an open incident reports only down episodes it has not reported', () => {
+    const sites = { [READY_URL]: { up: false, since: START_MS, downSince: START_MS } };
+    const reported = { [READY_URL]: START_MS };
+    const sameEpisode = step(
+      { sites, incident: { key: 'site-outage', number: 101, open: true, reported } },
+      down,
+      30,
+    );
+    const newEpisode = step(
+      { sites, incident: { key: 'site-outage', number: 101, open: true, reported: {} } },
+      down,
+      30,
+    );
+    assert.equal(sameEpisode.action, 'none');
+    assert.equal(newEpisode.action, 'open');
+  });
+
+  test('closes after every site has been up for the recovery window', () => {
+    const incident = { key: 'site-outage', number: 101, open: true, reported: {} };
+    const recovering = {
+      sites: { [READY_URL]: { up: true, since: START_MS, downSince: START_MS - MINUTE } },
+      incident,
+    };
+    assert.equal(step(recovering, up, 1).action, 'none');
+    assert.equal(step(recovering, up, 2).action, 'close');
+  });
+
+  test('drops URLs no longer configured', () => {
+    const result = step(
+      {
         sites: {
-          [READY_URL]: { up: false, since: START_MS },
-          'https://removed.example/': { up: true, since: START_MS },
+          [READY_URL]: { up: true, since: START_MS, downSince: null },
+          'https://removed.example/': { up: true, since: START_MS, downSince: null },
         },
         incident: null,
       },
-      results: { [READY_URL]: up },
-      nowMs: START_MS + 5 * MINUTE,
-      outageMs,
-      recoveryMs,
-    });
-    assert.deepEqual(result.sites, { [READY_URL]: { up: true, since: START_MS + 5 * MINUTE } });
+      up,
+      5,
+    );
+    assert.deepEqual(Object.keys(result.sites), [READY_URL]);
     assert.equal(result.sitesChanged, true);
   });
 });
 
-describe('readConfig', () => {
+describe('readConfig and credentials', () => {
   test('accepts the deployed configuration', () => {
     const config = readConfig(createEnv());
     assert.deepEqual(config.siteUrls, [READY_URL, NEWS_URL]);
     assert.equal(config.outageMs, 10 * MINUTE);
     assert.equal(config.marker, '<!-- procharts-site-outage:v1 -->');
+    assert.equal(findCredentialProblem(config), null);
   });
 
   test('rejects unsafe or missing settings', () => {
@@ -309,6 +348,16 @@ describe('readConfig', () => {
     assert.throws(() => readConfig(createEnv({ GITHUB_REPOSITORY: 'nope' })), /GITHUB_REPOSITORY/);
     assert.throws(() => readConfig(createEnv({ INCIDENT_ASSIGNEE: 'a b' })), /INCIDENT_ASSIGNEE/);
     assert.throws(() => readConfig(createEnv({ INCIDENT_KEY: 'Bad Key' })), /INCIDENT_KEY/);
+  });
+
+  test('names a missing client ID, a missing key and the PKCS#1 key GitHub downloads', () => {
+    const problem = (overrides) => findCredentialProblem(readConfig(createEnv(overrides)));
+    assert.match(problem({ GITHUB_APP_CLIENT_ID: '' }), /CLIENT_ID is not set/);
+    assert.match(problem({ GITHUB_APP_PRIVATE_KEY: '' }), /PRIVATE_KEY is not set/);
+    assert.match(
+      problem({ GITHUB_APP_PRIVATE_KEY: '-----BEGIN RSA PRIVATE KEY-----\nAAAA' }),
+      /PKCS#1/,
+    );
   });
 });
 
@@ -382,7 +431,14 @@ describe('runOutageCheck', () => {
       /procharts\.thefiscalwire\.com\/api\/ready: failing since 2026-10-21T01:35:00\.000Z \(last check: HTTP 530/,
     );
     assert.match(issue.body, /thefiscalwire\.com\/api\/health: failing since/);
-    assert.deepEqual(down[10].incident, { key: 'site-outage', number: 101, open: true });
+    // A new issue notifies through its assignment, so it gets no extra mention.
+    assert.equal(world.comments.length, 0);
+    assert.deepEqual(down[10].incident, {
+      key: 'site-outage',
+      number: 101,
+      open: true,
+      reported: { [READY_URL]: START_MS, [NEWS_URL]: START_MS },
+    });
 
     world.siteStatus = () => 200;
     const recovery = await runMinutes({ world, storage, from: 12, to: 14 });
@@ -399,14 +455,10 @@ describe('runOutageCheck', () => {
     assert.equal(storage.values.get('state').incident.open, false);
   });
 
-  test('a recurrence reopens the same issue instead of creating another', async () => {
+  test('a recurrence reopens the same issue and mentions the owner', async () => {
     const world = createWorld();
     const storage = createStorage();
-    world.siteStatus = () => 530;
-    await runMinutes({ world, storage, from: 0, to: 10 });
-    world.siteStatus = () => 200;
-    await runMinutes({ world, storage, from: 11, to: 13 });
-    assert.equal(world.issues[0].state, 'closed');
+    await runFirstIncident(world, storage);
 
     world.siteStatus = (url) => (url === NEWS_URL ? 530 : 200);
     const again = await runMinutes({ world, storage, from: 20, to: 30 });
@@ -418,6 +470,10 @@ describe('runOutageCheck', () => {
       /thefiscalwire\.com\/api\/health: failing since 2026-10-21T01:55:00\.000Z/,
     );
     assert.match(world.issues[0].body, /api\/ready: passing since/);
+    assert.equal(world.comments.length, 1);
+    assert.equal(world.comments[0].number, 101);
+    assert.match(world.comments[0].body, /^@rabinovich101 outage at 2026-10-21T02:05:00\.000Z:/);
+    assert.match(world.comments[0].body, /api\/health: failing since/);
   });
 
   test("VM 102's three-minute daily reboot never reaches GitHub", async () => {
@@ -429,11 +485,134 @@ describe('runOutageCheck', () => {
     await runMinutes({ world, storage, from: 3, to: 3 });
     world.siteStatus = () => 200;
     const after = await runMinutes({ world, storage, from: 4, to: 20 });
-    assert.ok(after.every((summary) => summary.action === 'none'));
+    assert.ok(after.every((summary) => summary.action === 'none' && summary.ok));
     assert.deepEqual(world.calls, []);
+    assert.equal(storage.values.get('state').sites[READY_URL].downSince, null);
   });
 
-  test('a GitHub failure keeps the outage clock and retries the next minute', async () => {
+  test('a site that fails 9 minutes in every 10 still opens the issue', async () => {
+    const world = createWorld();
+    const storage = createStorage();
+    world.siteStatus = (url) => (url === READY_URL ? 503 : 200);
+    await runMinutes({ world, storage, from: 0, to: 8 });
+    world.siteStatus = () => 200;
+    await runMinutes({ world, storage, from: 9, to: 9 });
+    world.siteStatus = (url) => (url === READY_URL ? 503 : 200);
+    const [summary] = await runMinutes({ world, storage, from: 10, to: 10 });
+    assert.equal(summary.action, 'open');
+    assert.equal(world.issues.length, 1);
+  });
+
+  test('a second site going down during an open incident is reported once', async () => {
+    const world = createWorld();
+    const storage = createStorage();
+    world.siteStatus = (url) => (url === READY_URL ? 530 : 200);
+    await runMinutes({ world, storage, from: 0, to: 10 });
+    assert.equal(world.issues.length, 1);
+
+    world.siteStatus = () => 530;
+    const later = await runMinutes({ world, storage, from: 11, to: 25 });
+    assert.deepEqual(
+      later.map((summary, index) => [11 + index, summary.action]).filter(([, a]) => a !== 'none'),
+      [[21, 'open']],
+    );
+    assert.equal(world.issues.length, 1);
+    assert.equal(world.comments.length, 1);
+    assert.match(world.comments[0].body, /api\/health: failing since 2026-10-21T01:46:00\.000Z/);
+  });
+
+  test('an issue the owner reopened by hand still gets a mention on the next outage', async () => {
+    const world = createWorld();
+    const storage = createStorage();
+    await runFirstIncident(world, storage);
+    world.issues[0].state = 'open';
+
+    world.siteStatus = () => 530;
+    await runMinutes({ world, storage, from: 20, to: 30 });
+    assert.equal(world.issues.length, 1);
+    assert.equal(world.comments.length, 1);
+    assert.match(world.comments[0].body, /^@rabinovich101 /);
+  });
+
+  test('a deleted issue never blocks the next alert', async () => {
+    const world = createWorld();
+    const storage = createStorage();
+    await runFirstIncident(world, storage);
+    world.issues[0].deleted = true;
+
+    world.siteStatus = () => 530;
+    const again = await runMinutes({ world, storage, from: 20, to: 30 });
+    assert.ok(again.every((summary) => summary.ok));
+    assert.equal(again.at(-1).action, 'open');
+    assert.equal(world.issues.filter((issue) => !issue.deleted).length, 1);
+    assert.equal(world.issues.at(-1).state, 'open');
+  });
+
+  test('an issue deleted while open is cleared at recovery, so the next outage alerts', async () => {
+    const world = createWorld();
+    const storage = createStorage();
+    world.siteStatus = () => 530;
+    await runMinutes({ world, storage, from: 0, to: 10 });
+    world.issues[0].deleted = true;
+
+    world.siteStatus = () => 200;
+    const recovery = await runMinutes({ world, storage, from: 11, to: 13 });
+    assert.equal(recovery.at(-1).action, 'close');
+    assert.equal(recovery.at(-1).ok, true);
+    assert.equal(storage.values.get('state').incident.open, false);
+
+    world.siteStatus = () => 530;
+    const again = await runMinutes({ world, storage, from: 20, to: 30 });
+    assert.equal(again.at(-1).action, 'open');
+    assert.equal(world.issues.at(-1).state, 'open');
+    assert.equal(world.issues.at(-1).deleted, undefined);
+  });
+
+  test('an issue the owner closed by hand is left as they closed it at recovery', async () => {
+    const world = createWorld();
+    const storage = createStorage();
+    world.siteStatus = () => 530;
+    await runMinutes({ world, storage, from: 0, to: 10 });
+    world.issues[0].state = 'closed';
+    const bodyBefore = world.issues[0].body;
+
+    world.siteStatus = () => 200;
+    world.calls.length = 0;
+    const recovery = await runMinutes({ world, storage, from: 11, to: 13 });
+    assert.equal(recovery.at(-1).action, 'close');
+    assert.equal(recovery.at(-1).ok, true);
+    assert.ok(!world.calls.some((call) => call.startsWith('PATCH ')));
+    assert.equal(world.issues[0].body, bodyBefore);
+    assert.equal(storage.values.get('state').incident.open, false);
+  });
+
+  test('a lost close response does not hide the next outage', async () => {
+    const world = createWorld();
+    const storage = createStorage();
+    world.siteStatus = () => 530;
+    await runMinutes({ world, storage, from: 0, to: 10 });
+    const realFetch = world.fetch;
+    world.fetch = async (input, init = {}) => {
+      const response = await realFetch(input, init);
+      if (init.method === 'PATCH') return jsonResponse({ message: 'gateway timeout' }, 504);
+      return response;
+    };
+    world.siteStatus = () => 200;
+    const lost = (await runMinutes({ world, storage, from: 11, to: 13 })).at(-1);
+    assert.equal(lost.action, 'close');
+    assert.equal(lost.ok, false);
+    assert.equal(world.issues[0].state, 'closed');
+    assert.equal(storage.values.get('state').incident.open, true);
+
+    world.fetch = realFetch;
+    world.siteStatus = () => 530;
+    const again = await runMinutes({ world, storage, from: 14, to: 24 });
+    assert.equal(again.at(-1).action, 'open');
+    assert.equal(world.issues[0].state, 'open');
+    assert.equal(world.comments.length, 1);
+  });
+
+  test("a GitHub failure keeps the outage clock, logs GitHub's reason, and retries", async () => {
     const world = createWorld();
     const storage = createStorage();
     world.siteStatus = () => 530;
@@ -441,8 +620,8 @@ describe('runOutageCheck', () => {
     world.failNext = 'POST /app/installations/77/access_tokens';
     const [failed] = await runMinutes({ world, storage, from: 10, to: 10 });
     assert.equal(failed.ok, false);
-    assert.match(failed.error, /access_tokens failed: HTTP 500/);
-    assert.equal(storage.values.get('state').sites[READY_URL].since, START_MS);
+    assert.match(failed.error, /access_tokens failed: HTTP 500 \(boom\)/);
+    assert.equal(storage.values.get('state').sites[READY_URL].downSince, START_MS);
     assert.equal(world.issues.length, 0);
 
     const [retried] = await runMinutes({ world, storage, from: 11, to: 11 });
@@ -466,17 +645,25 @@ describe('runOutageCheck', () => {
     };
     const [summary] = await runMinutes({ world, storage, from: 10, to: 10 });
     assert.equal(summary.ok, true);
-    assert.deepEqual(summary.incident, { key: 'site-outage', number: 101, open: true });
+    assert.equal(summary.incident.number, 101);
     assert.equal(world.issues.length, 1);
+  });
+
+  test('missing App credentials fail every check, while the outage clock keeps running', async () => {
+    const world = createWorld();
+    const storage = createStorage();
+    world.siteStatus = () => 530;
+    const env = createEnv({ GITHUB_APP_CLIENT_ID: '' });
+    const summaries = await runMinutes({ world, storage, env, from: 0, to: 3 });
+    assert.ok(summaries.every((summary) => !summary.ok));
+    assert.match(summaries[0].error, /GITHUB_APP_CLIENT_ID is not set/);
+    assert.equal(storage.values.get('state').sites[READY_URL].downSince, START_MS);
   });
 
   test('a drill key never reuses the production issue', async () => {
     const world = createWorld();
     const storage = createStorage();
-    world.siteStatus = () => 530;
-    await runMinutes({ world, storage, from: 0, to: 10 });
-    world.siteStatus = () => 200;
-    await runMinutes({ world, storage, from: 11, to: 13 });
+    await runFirstIncident(world, storage);
 
     const drillEnv = createEnv({
       INCIDENT_KEY: 'site-outage-drill',
