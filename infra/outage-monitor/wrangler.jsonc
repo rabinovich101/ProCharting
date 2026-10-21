@@ -4,7 +4,8 @@
   "name": "procharts-outage-monitor",
   "main": "outage-monitor.mjs",
   "compatibility_date": "2026-09-01",
-  // Fetch the sites through the public internet path, exactly as a visitor reaches them.
+  // The Worker has no route on thefiscalwire.com, so its probes already enter that zone like any
+  // visitor's request. The flag keeps it that way if a route on the zone is ever added.
   "compatibility_flags": ["global_fetch_strictly_public"],
   // No HTTP surface: the Worker only runs on its cron.
   "workers_dev": false,

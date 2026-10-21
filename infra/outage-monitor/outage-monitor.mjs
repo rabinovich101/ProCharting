@@ -9,6 +9,8 @@ const PROBE_TIMEOUT_MS = 10_000;
 const GITHUB_TIMEOUT_MS = 10_000;
 const GITHUB_API = 'https://api.github.com';
 const DEFAULT_TITLE = '[Outage] Public site unreachable';
+// GitHub statuses for an issue that is gone from this repository: transferred, hidden, deleted.
+const ISSUE_GONE_STATUSES = new Set([301, 404, 410]);
 
 /**
  * One GET against a public URL. Only HTTP 200 counts as up: Cloudflare answers a dead tunnel
@@ -38,9 +40,13 @@ export async function probeSite(url, { fetchImpl = fetch, nowMs = Date.now } = {
 }
 
 /**
- * Pure state step. Each site keeps `since`, the time of its last up/down change, so an outage is
- * a site that has been down for `outageMs` and a recovery is every site up for `recoveryMs`.
- * The waits absorb VM 102's daily 08:00 reboot (about 2.5 minutes down) and single slow probes.
+ * Pure state step. Per site, `since` is the last up/down change and `downSince` the start of
+ * the current down episode. A pass shorter than `recoveryMs` does not end the episode, so a
+ * site that fails 9 minutes in every 10 still reaches `outageMs`.
+ *
+ * `open` fires for every down episode the incident has not reported yet, also while an
+ * incident is open: a second site going down, an issue closed by hand, or a close whose
+ * response was lost all get a fresh notification. `close` needs every site up for `recoveryMs`.
  * @returns the next per-site state, whether it changed, and `open`, `close` or `none`.
  */
 export function evaluateSites({ previous, results, nowMs, outageMs, recoveryMs }) {
@@ -48,18 +54,38 @@ export function evaluateSites({ previous, results, nowMs, outageMs, recoveryMs }
   let sitesChanged = Object.keys(previous.sites ?? {}).some((url) => !(url in results));
   for (const [url, result] of Object.entries(results)) {
     const known = previous.sites?.[url];
-    if (known && known.up === result.up) {
-      sites[url] = known;
+    let site;
+    if (!known) {
+      site = { up: result.up, since: nowMs, downSince: result.up ? null : nowMs };
     } else {
-      sites[url] = { up: result.up, since: nowMs };
+      const downSince = known.downSince ?? (known.up ? null : known.since);
+      site =
+        known.up === result.up
+          ? { ...known, downSince }
+          : {
+              up: result.up,
+              since: nowMs,
+              downSince: result.up ? downSince : (downSince ?? nowMs),
+            };
+    }
+    if (site.up && site.downSince !== null && nowMs - site.since >= recoveryMs) {
+      site = { ...site, downSince: null };
+    }
+    if (!known || known.up !== site.up || (known.downSince ?? null) !== site.downSince) {
       sitesChanged = true;
     }
+    sites[url] = site;
   }
-  const entries = Object.values(sites);
-  const outage = entries.some((site) => !site.up && nowMs - site.since >= outageMs);
-  const recovered = entries.every((site) => site.up && nowMs - site.since >= recoveryMs);
+  const reported = previous.incident?.reported ?? {};
+  const unreported = Object.entries(sites).some(
+    ([url, site]) =>
+      !site.up && nowMs - site.downSince >= outageMs && reported[url] !== site.downSince,
+  );
+  const recovered = Object.values(sites).every(
+    (site) => site.up && nowMs - site.since >= recoveryMs,
+  );
   const incidentOpen = previous.incident?.open === true;
-  const action = outage && !incidentOpen ? 'open' : incidentOpen && recovered ? 'close' : 'none';
+  const action = unreported ? 'open' : incidentOpen && recovered ? 'close' : 'none';
   return { sites, sitesChanged, action };
 }
 
@@ -112,6 +138,20 @@ export function readConfig(env) {
   };
 }
 
+/**
+ * Format check of the GitHub App credentials. It cannot catch a revoked key or an uninstalled
+ * App; it only stops a deploy without them from logging ok every minute until an outage.
+ * @returns the problem, or null.
+ */
+export function findCredentialProblem({ appClientId, appPrivateKey }) {
+  if (!appClientId) return 'GITHUB_APP_CLIENT_ID is not set.';
+  if (appPrivateKey.includes('BEGIN RSA PRIVATE KEY')) {
+    return 'GITHUB_APP_PRIVATE_KEY is PKCS#1; store the PKCS#8 form (README.md).';
+  }
+  if (!appPrivateKey.includes('BEGIN PRIVATE KEY')) return 'GITHUB_APP_PRIVATE_KEY is not set.';
+  return null;
+}
+
 function base64UrlEncode(bytes) {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -120,16 +160,11 @@ function base64UrlEncode(bytes) {
 
 /**
  * Signs the 9-minute RS256 app JWT GitHub requires before it issues an installation token.
- * @throws when the key is the PKCS#1 file GitHub downloads; README.md converts it to PKCS#8.
+ * @throws when the client ID or the PKCS#8 key is missing (findCredentialProblem).
  */
 export async function createAppJwt({ clientId, privateKeyPem, nowMs = Date.now }) {
-  if (!clientId) throw new Error('GITHUB_APP_CLIENT_ID is not set.');
-  if (privateKeyPem.includes('BEGIN RSA PRIVATE KEY')) {
-    throw new Error('GITHUB_APP_PRIVATE_KEY is PKCS#1; store the PKCS#8 form (README.md).');
-  }
-  if (!privateKeyPem.includes('BEGIN PRIVATE KEY')) {
-    throw new Error('GITHUB_APP_PRIVATE_KEY is not set.');
-  }
+  const problem = findCredentialProblem({ appClientId: clientId, appPrivateKey: privateKeyPem });
+  if (problem) throw new Error(problem);
   const base64 = privateKeyPem
     .replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '')
     .replace(/\s+/g, '');
@@ -157,6 +192,22 @@ export async function createAppJwt({ clientId, privateKeyPem, nowMs = Date.now }
   return `${unsigned}.${base64UrlEncode(new Uint8Array(signature))}`;
 }
 
+/** GitHub's own reason for a failure: `message` plus any `errors[]` (resource, field, code). */
+async function describeGitHubFailure(response) {
+  const text = await response.text();
+  try {
+    const payload = JSON.parse(text);
+    const details = Array.isArray(payload?.errors)
+      ? payload.errors.map((item) =>
+          [item?.resource, item?.field, item?.code, item?.message].filter(Boolean).join(' '),
+        )
+      : [];
+    return [payload?.message, ...details].filter(Boolean).join('; ').slice(0, 300);
+  } catch {
+    return text.slice(0, 200);
+  }
+}
+
 async function requestGitHub({ fetchImpl, method, path, token, body }) {
   const response = await fetchImpl(`${GITHUB_API}${path}`, {
     method,
@@ -172,16 +223,21 @@ async function requestGitHub({ fetchImpl, method, path, token, body }) {
     signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
   });
   if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`GitHub ${method} ${path.split('?')[0]} failed: HTTP ${response.status}`);
+    const reason = await describeGitHubFailure(response);
+    const error = new Error(
+      `GitHub ${method} ${path.split('?')[0]} failed: HTTP ${response.status}${reason ? ` (${reason})` : ''}`,
+    );
+    error.status = response.status;
+    throw error;
   }
   return response.json();
 }
 
 /**
  * Authenticates as the GitHub App's installation, narrowed to Issues on one repository. The
- * issue author is then `<app>[bot]`, so assigning the owner notifies them; a token of the owner's
- * own account would not, because GitHub never notifies people about their own activity.
+ * issue author is then `<app>[bot]`, so assigning or mentioning the owner notifies them under
+ * their normal settings. By default GitHub sends no email about a person's own activity, so a
+ * token of the owner's account would reach the owner only with "Your own updates" turned on.
  */
 export async function createGitHubClient({ config, fetchImpl = fetch, nowMs = Date.now }) {
   const jwt = await createAppJwt({
@@ -222,7 +278,10 @@ export async function createGitHubClient({ config, fetchImpl = fetch, nowMs = Da
   };
 }
 
-/** Lists only the app's own issues, newest first, so the lookup stays one small page. */
+/**
+ * Lists only the app's own issues, newest first, so the lookup stays one small page. A deleted
+ * or transferred issue is not listed, so the next outage opens a new one instead of failing.
+ */
 export async function findIncident(github, marker) {
   const issues = await github.repo(
     'GET',
@@ -240,16 +299,20 @@ export async function findIncident(github, marker) {
   );
 }
 
+const toIso = (timeMs) => new Date(timeMs).toISOString();
+
 function describeSite(url, site, result) {
   const status = result.status === null ? 'no response' : `HTTP ${result.status}`;
-  const state = site.up ? 'passing' : 'failing';
-  return `- ${url}: ${state} since ${new Date(site.since).toISOString()} (last check: ${status}, ${result.reason}).`;
+  const state = site.up
+    ? `passing since ${toIso(site.since)}`
+    : `failing since ${toIso(site.downSince)}`;
+  return `- ${url}: ${state} (last check: ${status}, ${result.reason}).`;
 }
 
 export function incidentBody({ config, sites, results, checkedAt }) {
   return [
     config.marker,
-    `A public site failed every check for at least ${config.outageMinutes} minutes, probed once a minute from Cloudflare's edge.`,
+    `A public site has failed for at least ${config.outageMinutes} minutes with no ${config.recoveryMinutes}-minute recovery, probed once a minute from Cloudflare's edge.`,
     '',
     `Checked: ${checkedAt}.`,
     '',
@@ -261,46 +324,64 @@ export function incidentBody({ config, sites, results, checkedAt }) {
   ].join('\n');
 }
 
-async function openIncident({ github, config, stored, body }) {
-  const update = { title: config.title, body, state: 'open', assignees: [config.assignee] };
-  let issue = null;
-  if (stored?.key === config.incidentKey && Number.isSafeInteger(stored.number)) {
-    issue = await github.repo('GET', `/issues/${stored.number}`);
-  }
-  issue ??= await findIncident(github, config.marker);
+async function openIncident({ github, config, sites, results, checkedAt }) {
+  const update = {
+    title: config.title,
+    body: incidentBody({ config, sites, results, checkedAt }),
+    state: 'open',
+    assignees: [config.assignee],
+  };
+  const issue = await findIncident(github, config.marker);
   if (issue) {
     await github.repo('PATCH', `/issues/${issue.number}`, update);
-    return { key: config.incidentKey, number: issue.number, open: true };
+    // Reopening an issue, or re-sending the state of one that is already open, is not reliably
+    // an email; a mention notifies the owner as a participant in either case. A retry after a
+    // failed comment can mention twice, which is preferable to no email.
+    const failing = config.siteUrls
+      .filter((url) => !sites[url].up)
+      .map((url) => describeSite(url, sites[url], results[url]));
+    await github.repo('POST', `/issues/${issue.number}/comments`, {
+      body: [`@${config.assignee} outage at ${checkedAt}:`, '', ...failing].join('\n'),
+    });
+    return issue.number;
   }
   try {
     const created = await github.repo('POST', '/issues', update);
-    if (!Number.isSafeInteger(created?.number))
+    if (!Number.isSafeInteger(created?.number)) {
       throw new Error('GitHub returned an invalid issue.');
-    return { key: config.incidentKey, number: created.number, open: true };
+    }
+    return created.number;
   } catch (error) {
     // Never retry a POST whose response may have been lost; look for what it created instead.
     const recovered = await findIncident(github, config.marker);
-    if (recovered?.state === 'open') {
-      return { key: config.incidentKey, number: recovered.number, open: true };
-    }
+    if (recovered?.state === 'open') return recovered.number;
     throw error;
   }
 }
 
-async function closeIncident({ github, stored, recoveredSince, checkedAt }) {
-  const issue = await github.repo('GET', `/issues/${stored.number}`);
-  await github.repo('PATCH', `/issues/${stored.number}`, {
+/** @returns false when the issue is gone or already closed, true when this call closed it. */
+async function closeIncident({ github, number, recoveredSince, checkedAt }) {
+  let issue;
+  try {
+    issue = await github.repo('GET', `/issues/${number}`);
+  } catch (error) {
+    if (ISSUE_GONE_STATUSES.has(error.status)) return false;
+    throw error;
+  }
+  if (issue.state === 'closed') return false;
+  await github.repo('PATCH', `/issues/${number}`, {
     state: 'closed',
     state_reason: 'completed',
     body: `${issue.body ?? ''}\n\nRecovered: every site passed from ${recoveredSince} to ${checkedAt}.`,
   });
-  return { ...stored, open: false };
+  return true;
 }
 
 /**
  * One monitor step: probe, persist the per-site state, then open or close the incident. Site
  * state is saved before any GitHub call, so a GitHub failure delays the issue by a minute
- * instead of restarting the outage clock.
+ * instead of restarting the outage clock. Missing App credentials fail every step, not only
+ * the first outage's.
  */
 export async function runOutageCheck({ storage, env, fetchImpl = fetch, nowMs = Date.now }) {
   const config = readConfig(env);
@@ -310,7 +391,7 @@ export async function runOutageCheck({ storage, env, fetchImpl = fetch, nowMs = 
   );
   const results = Object.fromEntries(probed);
   const checkedAtMs = nowMs();
-  const checkedAt = new Date(checkedAtMs).toISOString();
+  const checkedAt = toIso(checkedAtMs);
   const evaluation = evaluateSites({
     previous,
     results,
@@ -326,26 +407,41 @@ export async function runOutageCheck({ storage, env, fetchImpl = fetch, nowMs = 
     results,
     incident: state.incident ?? null,
   };
-  if (evaluation.action === 'none') return { ok: true, ...summary };
+  const credentialProblem = findCredentialProblem(config);
+  if (evaluation.action === 'none') {
+    return credentialProblem
+      ? { ok: false, ...summary, error: credentialProblem }
+      : { ok: true, ...summary };
+  }
 
   try {
     const github = await createGitHubClient({ config, fetchImpl, nowMs });
-    const incident =
-      evaluation.action === 'open'
-        ? await openIncident({
-            github,
-            config,
-            stored: previous.incident,
-            body: incidentBody({ config, sites: evaluation.sites, results, checkedAt }),
-          })
-        : await closeIncident({
-            github,
-            stored: previous.incident,
-            recoveredSince: new Date(
-              Math.max(...Object.values(evaluation.sites).map((site) => site.since)),
-            ).toISOString(),
-            checkedAt,
-          });
+    let incident;
+    if (evaluation.action === 'open') {
+      const number = await openIncident({
+        github,
+        config,
+        sites: evaluation.sites,
+        results,
+        checkedAt,
+      });
+      const reported = Object.fromEntries(
+        Object.entries(evaluation.sites)
+          .filter(([, site]) => site.downSince !== null)
+          .map(([url, site]) => [url, site.downSince]),
+      );
+      incident = { key: config.incidentKey, number, open: true, reported };
+    } else {
+      await closeIncident({
+        github,
+        number: previous.incident.number,
+        recoveredSince: toIso(
+          Math.max(...Object.values(evaluation.sites).map((site) => site.since)),
+        ),
+        checkedAt,
+      });
+      incident = { ...previous.incident, open: false, reported: {} };
+    }
     state = { ...state, incident };
     await storage.put(STATE_KEY, state);
     return { ok: true, ...summary, incident };
@@ -356,7 +452,7 @@ export async function runOutageCheck({ storage, env, fetchImpl = fetch, nowMs = 
 
 /**
  * Holds the monitor state. A Durable Object rather than Workers KV: KV reads can lag a write by
- * up to a minute across locations, which would keep restarting the outage clock. Only this
+ * a minute or more across locations, which would keep restarting the outage clock. Only this
  * Worker's scheduled handler can reach it; a Durable Object has no public URL.
  */
 export class OutageMonitor {
