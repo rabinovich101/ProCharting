@@ -86,6 +86,9 @@ compile memory in the main process, which OOM-killed app-image's buildx client o
 exit 255). `memory-report.sh` (same directory) wraps the stale-chip step and app-image's
 `docker buildx build`, where it samples the BuildKit container; measurements are in the README's
 "What the stale-chip step holds" and "The app-image build".
+`ci.yml` sets `SEGMENT_DOWNLOAD_TIMEOUT_MINS: 3` for every job: a GitHub cache restore can stall
+near 100% until the toolkit's 10-minute default, which on 2026-10-21 cost admin-security its
+15-minute budget in setup-node's npm cache restore. A stall now falls through to a cache miss.
 
 ## VM deployment
 
