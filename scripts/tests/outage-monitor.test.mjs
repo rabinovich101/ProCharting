@@ -313,6 +313,23 @@ describe('evaluateSites', () => {
     assert.equal(step(recovering, up, 2).action, 'close');
   });
 
+  test('a gap of over 3 minutes without a check restarts every clock', () => {
+    const previous = {
+      sites: { [READY_URL]: { up: false, since: START_MS, downSince: START_MS } },
+      incident: null,
+      checkedAt: START_MS + 5 * MINUTE,
+    };
+    const result = step(previous, down, 10);
+    assert.equal(result.action, 'none');
+    assert.deepEqual(result.sites[READY_URL], {
+      up: false,
+      since: START_MS + 10 * MINUTE,
+      downSince: START_MS + 10 * MINUTE,
+    });
+    const noGap = step({ ...previous, checkedAt: START_MS + 9 * MINUTE }, down, 10);
+    assert.equal(noGap.action, 'open');
+  });
+
   test('drops URLs no longer configured', () => {
     const result = step(
       {
@@ -610,6 +627,33 @@ describe('runOutageCheck', () => {
     assert.equal(again.at(-1).action, 'open');
     assert.equal(world.issues[0].state, 'open');
     assert.equal(world.comments.length, 1);
+  });
+
+  test('a gap in checks can neither open nor close the incident on its first check back', async () => {
+    const world = createWorld();
+    const storage = createStorage();
+    world.siteStatus = () => 530;
+    await runMinutes({ world, storage, from: 0, to: 10 });
+    assert.equal(world.issues[0].state, 'open');
+    world.siteStatus = () => 200;
+    await runMinutes({ world, storage, from: 11, to: 11 });
+
+    // Back after a 20-minute gap, already up: the 2-minute confirmation starts over.
+    const back = await runMinutes({ world, storage, from: 31, to: 33 });
+    assert.deepEqual(
+      back.map((summary) => summary.action),
+      ['none', 'none', 'close'],
+    );
+
+    // Down before a gap and down after it: the 10-minute wait starts over too.
+    world.siteStatus = () => 530;
+    await runMinutes({ world, storage, from: 40, to: 45 });
+    const resumed = await runMinutes({ world, storage, from: 60, to: 70 });
+    assert.deepEqual(
+      resumed.map((summary, index) => [60 + index, summary.action]).filter(([, a]) => a !== 'none'),
+      [[70, 'open']],
+    );
+    assert.equal(storage.values.get('state').checkedAt, START_MS + 70 * MINUTE);
   });
 
   test("a GitHub failure keeps the outage clock, logs GitHub's reason, and retries", async () => {
