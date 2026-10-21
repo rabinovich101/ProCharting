@@ -171,7 +171,7 @@ test('PMC leaves a gap where the benchmark has no bar and resumes the average af
   assert.ok(Math.abs(withGap.average[6]! - resumed) < 1e-12);
 });
 
-test('benchmark alignment: daily bars by UTC date, intraday by the newest bar since the previous one', () => {
+test('benchmark alignment: crypto days against stock sessions, intraday by the newest bar since the previous one', () => {
   const day = (date: string, hour = 0, minute = 0) =>
     Date.parse(`${date}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00Z`);
   const bar = (time: number, close: number): Candle => ({ time, open: close, high: close, low: close, close, volume: 1 });
@@ -192,6 +192,83 @@ test('benchmark alignment: daily bars by UTC date, intraday by the newest bar si
   const stockHours = hourlyCandles([1, 2, 3]);
   const benchmarkHours = hourlyCandles([7, 8, 9]);
   assert.deepEqual(alignBenchmarkCloses(stockHours, benchmarkHours, '1h'), [7, 8, 9]);
+});
+
+test('benchmark alignment: daily and longer bars match the period each provider key names', () => {
+  const at = (iso: string, close: number): Candle => ({
+    time: Date.parse(iso),
+    open: close,
+    high: close,
+    low: close,
+    close,
+    volume: 1,
+  });
+
+  // Yahoo FX days are keyed at London midnight: 23:00Z the evening before under BST.
+  const eurusdDays = [at('2026-09-13T23:00:00Z', 1), at('2026-09-14T23:00:00Z', 2), at('2026-09-17T23:00:00Z', 3)];
+  const spyDays = [
+    at('2026-09-14T13:30:00Z', 600),
+    at('2026-09-15T13:30:00Z', 601),
+    at('2026-09-18T13:30:00Z', 604),
+  ];
+  assert.deepEqual(alignBenchmarkCloses(eurusdDays, spyDays, '1d'), [600, 601, 604]);
+  // US winter sessions open at 14:30Z and keep their date.
+  assert.deepEqual(
+    alignBenchmarkCloses([at('2026-12-01T14:30:00Z', 1)], [at('2026-12-01T14:30:00Z', 650)], '1d'),
+    [650],
+  );
+
+  // A Tokyo week is keyed at Sunday 15:00Z, SPY's at Monday 04:00Z; a London week at Sunday 23:00Z.
+  const spyWeeks = [at('2026-09-14T04:00:00Z', 700), at('2026-09-21T04:00:00Z', 701)];
+  assert.deepEqual(
+    alignBenchmarkCloses([at('2026-09-13T15:00:00Z', 1), at('2026-09-20T15:00:00Z', 2)], spyWeeks, '1w'),
+    [700, 701],
+  );
+  assert.deepEqual(alignBenchmarkCloses([at('2026-09-20T23:00:00Z', 1)], spyWeeks, '1w'), [701]);
+  // A crypto week opens Monday 00:00Z; a holiday week's stock bar may open on Tuesday.
+  assert.deepEqual(
+    alignBenchmarkCloses([at('2026-09-21T00:00:00Z', 1)], [at('2026-09-22T13:30:00Z', 702)], '1w'),
+    [702],
+  );
+
+  // A Tokyo month is keyed on the previous month's last day at 15:00Z.
+  const spyMonths = [at('2026-09-01T04:00:00Z', 800), at('2026-10-01T04:00:00Z', 801)];
+  assert.deepEqual(
+    alignBenchmarkCloses([at('2026-08-31T15:00:00Z', 1), at('2026-09-30T15:00:00Z', 2)], spyMonths, '1M'),
+    [800, 801],
+  );
+});
+
+test('PMC with no benchmark bar on any chart bar paints No data', () => {
+  const tokyoWeeks = skhy.map((candle) => ({ ...candle, time: candle.time - 400 * 86_400_000 }));
+  assert.equal(compute('pmc', tokyoWeeks, { timeframe: '1d', benchmarkCandles: spy }).noData, true);
+});
+
+test('PPS: a close equal to a band keeps the side, however much history is loaded', () => {
+  // 300 two-decimal bars of a seeded walk, then a flat run (an untraded symbol's O=H=L=C rows).
+  // Once both windows are flat every close equals both averages, so no arrow may print there,
+  // whatever bar the history starts on. Strict comparisons printed a buy at bar 307 here when the
+  // history started on bars 0-3: the running sum carried 10.179999999999998.
+  let state = 430;
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const candles: Candle[] = [];
+  let price = 10 + random() * 5;
+  for (let index = 0; index < 300; index += 1) {
+    price = Math.round((price + (random() - 0.5) * 0.6) * 100) / 100;
+    const high = Math.round((price + random() * 0.3) * 100) / 100;
+    const low = Math.round((price - random() * 0.3) * 100) / 100;
+    candles.push({ time: Date.UTC(2020, 0, 1) + index * 86_400_000, open: price, high, low, close: price, volume: 1 });
+  }
+  const flat = price;
+  for (let index = 300; index < 360; index += 1) {
+    candles.push({ time: Date.UTC(2020, 0, 1) + index * 86_400_000, open: flat, high: flat, low: flat, close: flat, volume: 0 });
+  }
+  const flatStart = 306;
+  for (const historyStart of [0, 1, 2, 3, 50, 100, 200]) {
+    const study = calculatePersonsPivotStudy(candles.slice(historyStart), 4, 7);
+    const flatArrows = study.signals.filter(({ index }) => index + historyStart >= flatStart);
+    assert.deepEqual(flatArrows, [], `history from bar ${historyStart}`);
+  }
 });
 
 test('PPS starts both averages on the bar the longer one first exists', () => {

@@ -5051,7 +5051,14 @@ function ChartWorkspaceContent() {
     PMC_BENCHMARK_SYMBOL,
     displayPanes.flatMap((pane, paneIndex) =>
       pane.candles.length > 0 && hasVisibleBenchmarkIndicator(paneIndicatorsByPane[paneIndex] ?? [])
-        ? [{ timeframe: pane.timeframe, oldestTime: pane.candles[0]!.time, refreshNonce: pane.refreshNonce }]
+        ? [
+            {
+              timeframe: pane.timeframe,
+              oldestTime: pane.candles[0]!.time,
+              newestTime: pane.candles[pane.candles.length - 1]!.time,
+              refreshNonce: pane.refreshNonce,
+            },
+          ]
         : [],
     ),
     candleRequestPoolRef.current,
@@ -5127,6 +5134,13 @@ function ChartWorkspaceContent() {
         return cached;
       }
 
+      // Replay reveals the benchmark no faster than the chart: a SPY bar counts once it has closed
+      // by the cutoff, so a forming cursor bar never reads SPY's settled close for that period.
+      const revealedBenchmark =
+        benchmark && replayCutoff !== undefined
+          ? benchmark.filter((candle) => getCandleCloseTime(candle.time, pane.timeframe) <= replayCutoff)
+          : benchmark;
+
       return {
         candles: pane.candles,
         indicators: paneIndicators,
@@ -5145,7 +5159,7 @@ function ChartWorkspaceContent() {
             timeZone: getSymbolExchangeTimeZone(pane.symbol),
             sessionOpenMinutes: getSymbolSessionOpenMinutes(pane.symbol),
             vwapEventDates: eventDates,
-            benchmarkCandles: benchmark,
+            benchmarkCandles: revealedBenchmark,
           });
           return seriesById;
         }, {}),

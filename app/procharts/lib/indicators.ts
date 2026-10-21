@@ -1305,12 +1305,10 @@ export const computeIndicatorSeries = (
 
     case 'pmc': {
       if (!context?.benchmarkCandles?.length) return { lines: [], noData: true };
-      const pmc = calculatePersonsMarketCatcher(
-        closes,
-        alignBenchmarkCloses(candles, context.benchmarkCandles, context.timeframe),
-        period,
-        signalPeriod,
-      );
+      const benchmarkCloses = alignBenchmarkCloses(candles, context.benchmarkCandles, context.timeframe);
+      // No benchmark bar on any chart bar: say so rather than draw an empty pane.
+      if (benchmarkCloses.every((value) => value === null)) return { lines: [], noData: true };
+      const pmc = calculatePersonsMarketCatcher(closes, benchmarkCloses, period, signalPeriod);
       const averageFallingColor = settings.senaryColor ?? defaults.senaryColor ?? '#0000ff';
       return {
         lines: [

@@ -10,25 +10,42 @@ export const PMC_DEFAULT_AVERAGE_LENGTH = 7;
 export const PPS_DEFAULT_FAST_LENGTH = 4;
 export const PPS_DEFAULT_SLOW_LENGTH = 7;
 
-const DAILY_PLUS_TIMEFRAMES = new Set(['1d', '1w', '1M']);
+const HOUR_MS = 3_600_000;
+const PERIOD_TIMEFRAMES = new Set(['1d', '1w', '1M']);
 
-const toUtcDate = (time: number): string => new Date(time).toISOString().slice(0, 10);
+/**
+ * The calendar period a daily, weekly or monthly bar names. Providers key a period at their
+ * exchange's midnight or session open, so raw UTC dates disagree across venues: SPY's day at 13:30Z
+ * (14:30Z in winter), a crypto day at 00:00Z, Yahoo's FX day at London midnight (23:00Z the evening
+ * before under BST); a New York week at Monday 04:00Z, a Tokyo week at Sunday 15:00Z, a Tokyo month
+ * on the previous month's last day at 15:00Z. Shifted 6 hours (days) or 12 hours (weeks, months),
+ * every one of those keys lands inside its own period's UTC calendar day; weeks then group by their
+ * Monday and months by year and month.
+ */
+const getPeriodKey = (time: number, timeframe: string): string => {
+  if (timeframe === '1d') return new Date(time + 6 * HOUR_MS).toISOString().slice(0, 10);
+  const shifted = new Date(time + 12 * HOUR_MS);
+  if (timeframe === '1M') return shifted.toISOString().slice(0, 7);
+  const daysSinceMonday = (shifted.getUTCDay() + 6) % 7;
+  return new Date(shifted.getTime() - daysSinceMonday * 24 * HOUR_MS).toISOString().slice(0, 10);
+};
 
 /**
  * The benchmark's close on each chart bar, null where it has none. Daily and longer bars match by
- * UTC date, as ratio symbols do, because a stock's session bar opens at 13:30Z and a crypto day at
- * 00:00Z. Shorter bars take the newest benchmark bar that opened after the previous chart bar and
- * no later than this one: a crypto 14:00 hour reads the stock 13:30 hour, a weekend reads nothing.
- * Both arrays are in ascending time order.
+ * the period they name (`getPeriodKey`). Shorter bars take the newest benchmark bar that opened
+ * after the previous chart bar and no later than this one: a crypto 14:00 hour reads the stock
+ * 13:30 hour, a weekend reads nothing. Both arrays are in ascending time order.
  */
 export const alignBenchmarkCloses = (
   candles: readonly Candle[],
   benchmarkCandles: readonly Candle[],
   timeframe: string,
 ): Series => {
-  if (DAILY_PLUS_TIMEFRAMES.has(timeframe)) {
-    const closeByDate = new Map(benchmarkCandles.map((candle) => [toUtcDate(candle.time), candle.close]));
-    return candles.map((candle) => closeByDate.get(toUtcDate(candle.time)) ?? null);
+  if (PERIOD_TIMEFRAMES.has(timeframe)) {
+    const closeByPeriod = new Map(
+      benchmarkCandles.map((candle) => [getPeriodKey(candle.time, timeframe), candle.close]),
+    );
+    return candles.map((candle) => closeByPeriod.get(getPeriodKey(candle.time, timeframe)) ?? null);
   }
 
   const result = emptySeries(candles.length);
@@ -139,8 +156,12 @@ const calculatePersonsPivotSignals = (
     const lower = lowAverage[index];
     if (upper === null || lower === null) return;
 
-    const isAbove = candle.close > upper;
-    const isBelow = candle.close < lower;
+    // A close equal to a band is a tie and keeps the side. The averages are running sums whose
+    // rounding depends on how much history is loaded, so an exact comparison would let a flat run
+    // print arrows that appear or vanish as the chart backfills.
+    const tolerance = 1e-10 * Math.abs(candle.close);
+    const isAbove = candle.close - upper > tolerance;
+    const isBelow = lower - candle.close > tolerance;
     const next: PersonsPivotSignalDirection | null =
       isAbove && !isBelow ? 'buy' : isBelow && !isAbove ? 'sell' : side;
     if (next !== null && next !== side) signals.push({ index, direction: next });
