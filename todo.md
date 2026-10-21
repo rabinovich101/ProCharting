@@ -8382,7 +8382,8 @@ Cloudflare 530 for about 8 h and nothing alerted. Evidence:
 - [x] With the user's yes: `e2scrub /dev/pve/root`, a full `e2fsck -f` on an LVM snapshot. No
   errors; "Last checked" moved from 2025-12-16 to 2026-10-21.
 - [x] Outage alert, as the user chose: the Cloudflare Worker `infra/outage-monitor/`, with
-  `scripts/tests/outage-monitor.test.mjs` (31 tests) run in CI's market-data job.
+  `scripts/tests/outage-monitor.test.mjs` (33 tests) run in CI's market-data job. #677 merged
+  (by the owner) before the review below; the fixes are in #678.
 - [x] Adversarial review of PR #677 (ultracode workflow; three skeptics per finding).
   - 22 findings survived and 3 were refuted, all fixed in the PR.
   - Code: a deleted or transferred issue blocked every later alert; a stale "open" state
@@ -8392,13 +8393,26 @@ Cloudflare 530 for about 8 h and nothing alerted. Evidence:
     Tunnel-alert reason, "GitHub never notifies" and the `pcie_aspm=off` reason were wrong or
     overstated; the README deleted the key before the drill needed it; `wrangler login` was
     unscoped; the drill timing ignored the up-to-15-minute start of a new cron.
-- [x] Root-cause re-check after learning the hang came during the nightly write window. Three
-  independent analysts agree on these points:
-  - The controller firmware deadlocked with the link up.
-  - The trigger is unproven: APST and a power-independent lockup are equally likely.
-  - APST off stays as a test, not a fix.
-  - ASPM stays untouched.
-  - The drive gets a planned replacement.
+- [x] Root-cause re-check after learning the hang came during the weekday write window. Three
+  independent analysts and a reconciling critic agree on these points:
+  - The controller stalled with the link up.
+  - The trigger is unproven: APST and a power-independent lockup are about equally likely.
+  - The upstream APST quirk signature (CSTS all-ones) differs from this one.
+  - APST off stays as a test, not a fix; ASPM stays untouched; the drive gets a planned
+    replacement.
+  The critic's ~20 doc corrections are applied in "Proxmox host NVMe".
+- [x] Read-only evidence the critic asked for:
+  - `acl` 7: the 8 aborts were the limit.
+  - Thin pool chunks are 64 KiB, the size of the stuck writes.
+  - The job is a weekday cron.
+  - Earlier boots logged no NVMe timeout, and their unclean ends have other explanations.
+  - The NVMe error-log count is unchanged at 2,797.
+  - `show-regs` (`CAP.TO`) is blocked by kernel lockdown.
+- [x] Completing the approved APST-off: `/sys/module/nvme_core/parameters/default_ps_max_latency_us`
+  set to 0 live, so a re-probe before the next boot cannot turn APST back on.
+- [x] Worker: after more than 3 minutes without a check (a failed deploy), every clock restarts,
+  so the first check back can neither open nor close the issue. The reconcile run upheld this
+  finding.
 - [ ] Owner: create the GitHub App, `wrangler login` (scoped, keyring), store the key
   (infra/outage-monitor/README.md). Commit the client ID in `wrangler.jsonc` in a small PR.
 - [ ] Deploy, check the first `wrangler tail` summary is `"ok":true`, and run the alert drill: a
@@ -8415,6 +8429,14 @@ Cloudflare 530 for about 8 h and nothing alerted. Evidence:
   -s 3b:00.0 VENDOR_ID.l` off the host, because the journal lives on the dead disk.
 - [ ] Optional: `periodic_e2scrub=1` in the host's `/etc/e2scrub.conf`, so the weekly e2scrub timer
   actually checks the root fs. Today it exits without checking.
+- [ ] Owner's call, proposed and not applied:
+  - forward kernel messages to `/mnt/hdd-backup` so the next hang keeps its log;
+  - a 5-minute `lspci` error-register log for `0000:3b:00.0` and `00:1d.0`;
+  - a udev rule logging AC adapter changes;
+  - smartd temperature logging for `nvme0`.
+- [ ] Identify the 5-minute root SSH poller from the owner's Mac (192.168.1.162, three sessions
+  per round, the last at 04:34:55 IDT, 29 s before the first stuck write). It is not the NewsApi
+  launchd monitor, and it adds no NVMe error-log entries.
 
 ## Review
 
@@ -8441,10 +8463,10 @@ Cloudflare 530 for about 8 h and nothing alerted. Evidence:
   - It authenticates as a GitHub App, because by default GitHub emails no one about their own
     activity.
 - **Checks.**
-  - `node --test scripts/tests/outage-monitor.test.mjs`: 31 pass. Seven targeted mutations
-    (threshold, hysteresis, mention, open-while-open, credentials, gone issue, closed issue) each
-    fail at least one test.
-  - `wrangler@4.148.0 deploy --dry-run` bundles 15.7 KiB and lists the DO binding and vars.
+  - `node --test scripts/tests/outage-monitor.test.mjs`: 33 pass. Eight targeted mutations
+    (threshold, hysteresis, mention, open-while-open, credentials, gone issue, closed issue, gap
+    reset) each fail at least one test.
+  - `wrangler@4.148.0 deploy --dry-run` bundles 15.9 KiB and lists the DO binding and vars.
   - The flags in the README were checked against 4.148.0's `--help`.
   - The drill URL returns 404.
   - GitHub accepts the bot `creator` filter that `findIncident` sends: `creator=github-actions[bot]`

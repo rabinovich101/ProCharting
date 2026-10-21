@@ -263,9 +263,12 @@ It is not deployed yet: deploying waits on the owner's GitHub App and `wrangler 
     minutes after a clean or fast recovery (2026-10-06), so the 10-minute wait absorbs it.
   - A crash recovery like 2026-10-01's (about 8 minutes) leaves about 2 minutes of margin. A
     slower one opens the issue, which then closes 2 minutes after recovery.
-- **State.** Per-site up/down changes, down episodes and the episodes already reported live in
-  one SQLite-backed Durable Object. A Workers KV read can miss a write made a minute or more
-  earlier, which would keep restarting the 10-minute clock.
+- **State.** Per-site up/down changes, down episodes, the episodes already reported and the
+  last check time live in one SQLite-backed Durable Object.
+  - A Workers KV read can miss a write made a minute or more earlier, which would keep restarting
+    the 10-minute clock.
+  - After more than 3 minutes without a check (a failed deploy, a Cloudflare gap) every clock
+    restarts, so the first check back can neither open nor close the issue.
 - **Identity.** It authenticates as a GitHub App limited to Issues on this repository, so the
   issue author is `<app>[bot]` and the assignment or mention notifies the owner under their
   notification settings.
@@ -274,8 +277,9 @@ It is not deployed yet: deploying waits on the owner's GitHub App and `wrangler 
 - **Credentials.** A missing client ID or key fails every check (`ok:false` in Workers Logs)
   rather than only the first outage's. Cloudflare emails no one about a failed cron
   invocation, so check `wrangler tail` after each deploy.
-- **Cost.** It fits the Workers Free plan: 1,440 invocations a day, a few milliseconds of CPU
-  each, and GitHub calls only when an episode is reported or the issue closes.
+- **Cost.** It fits the Workers Free plan: 1,440 invocations and Durable Object writes a day, a
+  few milliseconds of CPU each, and GitHub calls only when an episode is reported or the issue
+  closes.
 
 Rejected alternatives:
 - **A GitHub-hosted scheduled workflow.**
@@ -294,7 +298,7 @@ Limits:
   too, not the scanner's latency or data.
 - A Cloudflare-wide outage takes the monitor down with the sites.
 - Nothing deploys it on merge: redeploy by hand after changing it.
-- What is proven so far: unit tests (31, in CI's market-data job) cover a 530 opening the issue
+- What is proven so far: unit tests (33, in CI's market-data job) cover a 530 opening the issue
   and the episode rules above. The [alert drill](../../infra/outage-monitor/README.md#alert-drill)
   will prove the deployed path (cron, Durable Object, App token, issue, email) against a 404
   path, with no production outage. It has not run yet.
@@ -496,72 +500,113 @@ to the shared `local-lvm` thin pool: check its headroom before extending a guest
 ### Proxmox host NVMe
 
 The host's only NVMe is a Samsung PM961 (`MZVLW256HEHP-000H1`, PCI `144d:a804`, firmware
-`CXB73H1Q`). It holds the host root, `local-lvm`, VM 101 and VM 104 whole, and VM 102's `scsi2`.
+`CXB73H1Q`, `acl` 7). It holds everything the host needs to boot and every VM's fast storage:
+- the host root, `/boot/efi` and the 8 GiB swap;
+- the `local-lvm` thin pool (64 KiB chunks, zeroing on, discards passed down), which holds VM 101
+  and VM 104 whole, the stopped VMs 100 (52 GiB) and 103 (40 GiB), and VM 102's `scsi2`
+  (`pg_wal`, Docker).
 
 On 2026-10-21 the controller stopped completing commands. Evidence:
 `~/Documents/ooo/procharts-incident-2026-10-21/`.
 - **Sequence.**
-  - Its first stuck command, one 16 KB write, was issued at about 01:35:24Z and timed out at
-    01:35:54Z (`io_timeout` 30 s). Seven 64 KB writes followed about 3 s later. The drive was
-    close to idle, not saturated.
-  - The reset failed with `CSTS=0x1`: the registers still read, so the PCIe link was up while
-    the controller firmware ignored the disable.
-  - FLR gave up after 65 s, the kernel disabled the device, and every VM exited.
-  - Kernel lines stamped 04:39:39 IDT are the time journald received them after its watchdog
-    restart, not the time they happened.
-- **Context.** It came during the nightly market-data-daily-tail run, whose paced WAL commits
-  leave many idle gaps of 100 ms or more. Only a cold power cycle (power and charger out)
-  revived it. The kernel carries a quirk because FLR of this controller misbehaves, so expect
-  the next hang to need a cold power cycle too.
-- **SMART** is clean: 21% used, 0 media errors, and no time ever spent above the temperature
-  warning threshold.
+  - The first stuck command, one 16 KB write, was issued at about 01:35:24Z and timed out at
+    01:35:54Z (`io_timeout` 30 s). Seven 64 KB writes, the thin pool's chunk size, followed
+    about 3 s later. The queue was not saturated.
+  - The 8 aborts the log shows are the `acl` limit, so later timeouts went unlogged. The drive
+    never answered them (`0x371` means the host cancelled them).
+  - The drive ignored `CC.EN=0` (`CSTS=0x1`). Its registers still read, so the PCIe link was up
+    until the FLR, and the log has no IOMMU faults.
+  - When the disable failed, v6.17 fell back to a plain FLR (`pcie_reset_flr`), and the drive
+    never came back from it. The kernel's PM961 quirk (disable before FLR) could not have
+    helped, because the disable itself had failed.
+  - The running VMs (101, 102, 104) exited.
+  - The persistent journal on this disk ends at 01:35:00Z. Kernel lines stamped 04:39:39 IDT are
+    the time journald received them after its watchdog restart, not the time they happened.
+- **Context.** It came about 1 h 36 min into the market-data-daily-tail run. That is a weekday
+  cron (`30 21 * * 1-5`); Tuesday's run started late, at 23:59Z. The job is paced (one request
+  about every 0.7 s), so it likely leaves idle gaps of 100 ms or more, but no one has measured
+  them. The timing favors neither cause below.
+- **Recovery.** A cold power cycle (power and charger out) revived it. No warm reboot was tried,
+  although SSH kept working for about 8 hours.
+- **SMART** is clean: 21% used, 0 media errors. The warning and critical temperature-time
+  counters are 0, but they track the composite sensor only, not sensor 2.
+- **Earlier boots** (back to 2025-12-16) logged no NVMe timeout, but a hang would take its own
+  log with it. Every earlier end that was not a clean shutdown has another explanation:
+  - restarts within minutes, on install day and during maintenance;
+  - the 2026-10-02 power-key power-off at 01:12, which the journal recorded cleanly and which
+    left the host down until 08:38;
+  - the repaste that morning.
+  This is the only known hang.
 
-The trigger is not proven. Three independent reviews (2026-10-21) rate two causes as equally
-likely: an APST power-state transition, and a firmware lockup that has nothing to do with power
-states. Both rate a PCIe link fault (ASPM L1.2) and heat as unlikely.
+What failed is well supported: the controller stalled while the link stayed up. What triggered
+it is not known. Three independent reviews (2026-10-21) rate two triggers as about equally
+likely: an APST power-state transition, and a lockup independent of power states. They rate a
+link fault (ASPM L1.2), heat and wear as unlikely. The upstream APST quirks for this controller
+describe a different signature: the drive dropping off the bus (`CSTS=0xffffffff`).
 
-- **APST is off**, applied 2026-10-21, as a test of the first hypothesis, not a proven fix.
-  - Where: `nvme_core.default_ps_max_latency_us=0` is in `/etc/default/grub` (backup
-    `/root/grub.default.before-apst-2026-10-21`). It was applied live through
-    `/sys/class/nvme/nvme0/power/pm_qos_latency_tolerance_us`.
-  - Check: `nvme get-feature /dev/nvme0 -f 0x0c -H` shows `APSTE: Disabled`. After a reboot,
-    `/proc/cmdline` carries the parameter.
-  - Why: before, the v6.17 APST table sent this drive from every active state to PS4 (5 mW,
-    6 ms exit) after 100 ms idle. PS4's 8.2 ms round trip fits the 15 ms primary tolerance, so
-    PS3 was skipped, and every gap of 100 ms or more between the nightly job's writes was a PS4
-    round trip.
-  - Precedent: the kernel already disables APST for `144d:a804` on two ASUS boards, and the
-    deepest state for `144d:a802` on two Dell laptops. HP board 8467 matches neither.
-  - Proving it takes time. The base rate is one hang in about 20 nightly runs, so it takes about
-    60 clean nights before a clean record means anything.
-  - Cost: the idle drive no longer drops to milliwatts. The host is always on AC, so this only
-    shows as heat. Thirty minutes after the change the composite read 41.9 °C (37.9 before) and
-    sensor 2 read 59.9 °C (48.9). The 68 °C warning and 71 °C critical thresholds apply to the
-    composite. Check it during a nightly run. If it nears them, `default_ps_max_latency_us=5500`
-    keeps PS3 (40 mW) and bars only PS4; upstream found barring PS4 alone too weak for this
-    controller.
-- **Firmware.** `CXB73H1Q` is HP's latest PM961 build (SoftPaq SP87543, 2018), so HP offers no
-  fix. Do not cross-flash another vendor's CXB7 build onto the only boot disk.
-- **ASPM is untouched**, so that a recurrence tells something. If it hangs again with APST off:
-  - disable L1.2 on this link only (`/sys/bus/pci/devices/0000:3b:00.0/link/l1_2_aspm` and
-    `l1_2_pcipm` set to 0, persisted by a udev rule), and
-  - replace the drive.
-  Do not use a global switch:
+- **APST is off**, applied 2026-10-21, as a test of the first trigger, not a proven fix.
+  - Live: per device (`/sys/class/nvme/nvme0/power/pm_qos_latency_tolerance_us` = 0) and as the
+    module default (`/sys/module/nvme_core/parameters/default_ps_max_latency_us` = 0), so a
+    re-probe keeps it off too.
+  - Next boot: `nvme_core.default_ps_max_latency_us=0` in `/etc/default/grub`, with
+    `update-grub` (backup `/root/grub.default.before-apst-2026-10-21`). `/boot/grub/grub.cfg`
+    carries it in both entries. The host has not rebooted since.
+  - Check: `nvme get-feature /dev/nvme0 -f 0x0c -H` shows `APSTE: Disabled`. After a reboot, also
+    check `/proc/cmdline` and the module parameter.
+  - What the default table did: v6.17's APST table sent this drive from every active state to
+    PS4 (5 mW, 6 ms exit) after 100 ms idle. PS4's 8.2 ms round trip fits the 15 ms primary
+    tolerance, so PS3 was never used.
+  - Proving it takes time. This boot had 12 clean weekday runs before the hang, and about 21 ran
+    since `pg_wal` moved to the NVMe (2026-09-21). With one event as the rate, a clean record
+    means something only after about 60 runs, roughly 12 weeks.
+  - Cost: the idle drive no longer drops to milliwatts, so the cost is heat. At a steady daytime
+    load (18:11 IDT) the composite read 43 °C and sensor 2 61 °C. The 68 °C warning and 71 °C
+    critical thresholds apply to the composite. An earlier reading taken 30 minutes after the
+    change overlapped VM 102's restart, so it is not a clean before/after.
+  - Fallback: if the composite nears 68 °C during a weekday run, set
+    `default_ps_max_latency_us=5500`. That keeps PS3 (40 mW) and bars only PS4; upstream found
+    barring PS4 alone too weak for this controller. "Always on AC" is assumed: the kernel logs
+    the adapter state only at boot.
+- **Firmware.** `CXB73H1Q` is HP SoftPaq SP87543 (2018, listed for ZBook G4 models). No newer
+  HP-channel build was found. Other OEMs' CXB7 builds reportedly exist, but HP's firmware refuses
+  a cross-flash, and this is the only boot disk. Do not flash it.
+- **ASPM is untouched**, so that a recurrence can tell the causes apart. Do not use a global
+  switch:
   - `pcie_aspm=off` disables nothing. It leaves the firmware's settings, including L1.2 on this
-    link, and hides the per-link controls above.
+    link, and hides the per-link controls.
   - `pcie_aspm.policy=performance` turns ASPM off on every link, the passed-through GPU
     included.
-- **Replacement.** Plan one within weeks. It is not an emergency, and wear is not the reason.
+- **If it hangs again:**
+  1. Do not cut power first; the host stays up over SSH. Save the evidence off the host:
+     - `journalctl -k -o short-monotonic`. It reads the runtime journal, which still worked
+       last time, while uncached binaries such as `dmesg` failed with I/O errors.
+     - `lspci -vvv -s 3b:00.0 -s 00:1d.0` and `setpci -s 3b:00.0 VENDOR_ID.l`.
+     - The two APST values above.
+  2. Read the signature:
+     - `CSTS=0x1` again, with APST off: APST is not required for the hang. Replace the drive at
+       once.
+     - `CSTS=0xffffffff`, or the kernel's power-saving hint: the link dropped. Set
+       `link/l1_aspm=0` on `0000:3b:00.0` (a udev rule), which also stops L1.1 and CLKREQ#
+       gating, and suspect the slot or board.
+  3. Try one warm reboot before a cold power cycle, and record whether the drive comes back.
+- **Replacement.** Plan one within weeks; it is not an emergency, and wear is not the reason.
+  The reasons:
+  - The trigger is unknown, and APST off needs months to prove itself.
+  - There is no firmware path.
+  - Each recurrence needs someone at the laptop.
+  - This disk holds everything listed above.
   There are no VM backups (the owner declined them on 2026-10-21; procharts' market data can be
-  re-fetched), so the replacement has to move the host root and the VM disks itself. The
-  reasons:
-  - The drive is a 2018 OEM part with no firmware path left.
-  - It is the single disk under the host root, the thin pool and VM 102's WAL.
-  - Recovering it needs someone at the laptop to cut power.
-  Replace it at once if it hangs again with APST off.
-- **Evidence for next time.** The persistent journal lives on this disk, so a hang loses the
-  kernel log once power is cut. Before any reboot, save `dmesg`, `lspci -vvv -s 3b:00.0 -s
-  00:1d.0` and `setpci -s 3b:00.0 VENDOR_ID.l` off the host.
+  re-fetched), so the replacement has to move all of it itself, ESP and stopped VMs included:
+  for example, clone the disk through a USB NVMe enclosure, or move the PVs.
+  - Choose a current drive whose PCI ID has no quirk entry in `drivers/nvme/host/pci.c`.
+  - Keep the APST-off parameter at first.
+  - A different controller in the same slot also tests the platform: if it hangs too, suspect
+    the board.
+- **Proposed host changes** (not applied; each needs the owner's yes):
+  - forward kernel messages to `/mnt/hdd-backup` (the SSHD), so the next hang keeps its log;
+  - a 5-minute log of this link's `lspci` error and status registers (firmware keeps AER);
+  - a udev rule that logs AC adapter changes;
+  - smartd temperature logging for `nvme0`.
 - **Root fs check.** After the hang the root fs only replayed its journal: the superblock write
   that would have flagged the error failed. `e2scrub /dev/pve/root` ran a full `e2fsck -f` on an
   LVM snapshot with no downtime and found no errors, so "Last checked" now reads 2026-10-21.
