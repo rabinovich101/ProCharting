@@ -14,6 +14,13 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# setup-node's npm cache (~445 MB) restores in about 30s, and `npm ci` without it takes about as
+# long. On 2026-10-21 a restore stalled at 99% until the cache toolkit's default 10-minute segment
+# timeout, which left admin-security one minute of its 15 and cancelled it mid-test (run
+# 39639428722). Three minutes still lets a slow segment through and turns a stall into a miss.
+env:
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: 3
+
 jobs:
   # The heavy jobs run on GitHub-hosted runners while the CI_RUNNER repository variable is
   # `github-hosted`, and on VM 104 otherwise; ci-runner.yml sets it from the account's included

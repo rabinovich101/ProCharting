@@ -8552,3 +8552,27 @@ Branch `claude/pmc-ppc-indicator-62a4e9`.
     Remaining differences are app conventions: dashed zero guide, legend order (lines, then the
     histogram), pane height. thinkorswim's cyan and yellow read poorly on the light theme; they
     are editable data colours.
+
+# CI: a stalled npm cache restore cancelled main's admin-security (2026-10-21)
+
+Main's CI for #680 (run 39639428722) failed in `CI required` because `admin-security` was
+cancelled. Branch `claude/ci-cache-download-timeout`.
+
+## Checklist
+
+- [x] Find the cancelled job and the step that used its time.
+- [x] Rerun the failed jobs of run 39639428722.
+- [x] `SEGMENT_DOWNLOAD_TIMEOUT_MINS: 3` at workflow level in `ci.yml`; deploy-and-infra.md note.
+
+## Review
+
+- **Cause.** setup-node's npm cache (444,832,197 bytes) reached 98.1% at 17:13:37 and 99.1% at
+  17:16:57, then stalled until the cache toolkit's default 10-minute segment timeout aborted it at
+  17:23:21. `npm ci` without the cache then took 29 s. The stale-chip spec started at 17:26:33 and
+  the job's 15-minute timeout cancelled it at 17:27:50. Not a code failure: the same job took
+  6m18s on the PR run, setup-node 29 s.
+- **Fix.** The timeout is documented in actions/cache (`SEGMENT_DOWNLOAD_TIMEOUT_MINS`, read by
+  the bundled toolkit that setup-node uses). Three minutes still covers a slow 128 MB segment and
+  bounds a stall. The other workflows that run setup-node do not enable its cache.
+- **Checks.** The workflow parses (js-yaml), with the variable in `env` and 11 jobs. The PR's own
+  CI run exercises it; a stall cannot be reproduced on demand.
