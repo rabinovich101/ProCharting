@@ -17,6 +17,7 @@ limits: [`docs/architecture/deploy-and-infra.md`](../../docs/architecture/deploy
 
 Each down episode is reported once: the first site to fail, a second site failing later, and a
 new failure after the issue was closed (by the monitor or by hand) each send one notification.
+After more than 3 minutes without a check, every clock restarts.
 
 ## One-time setup
 
@@ -61,8 +62,9 @@ npx --yes wrangler@4.148.0 deploy --config infra/outage-monitor/wrangler.jsonc
 
 Nothing deploys it on merge. Redeploy by hand after changing `outage-monitor.mjs` or
 `wrangler.jsonc`. `workers_dev` is off and there are no routes, so the Worker has no URL. The
-state (each site's last up/down change and down episode, the episodes the incident has reported)
-lives in one SQLite-backed Durable Object, the only kind the Workers Free plan allows.
+state (each site's last up/down change and down episode, the episodes the incident has reported,
+the last check time) lives in one SQLite-backed Durable Object, the only kind the Workers Free
+plan allows. It is written every minute.
 
 After each deploy, confirm that the first summary in
 `npx --yes wrangler@4.148.0 tail --config infra/outage-monitor/wrangler.jsonc` shows `"ok":true`.

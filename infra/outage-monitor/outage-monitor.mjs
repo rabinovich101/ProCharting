@@ -11,6 +11,9 @@ const GITHUB_API = 'https://api.github.com';
 const DEFAULT_TITLE = '[Outage] Public site unreachable';
 // GitHub statuses for an issue that is gone from this repository: transferred, hidden, deleted.
 const ISSUE_GONE_STATUSES = new Set([301, 404, 410]);
+// Longer than this without a check (a failed deploy, a Cloudflare gap), the clocks restart: the
+// state no longer says what happened in between.
+const MAX_CHECK_GAP_MS = 3 * 60_000;
 
 /**
  * One GET against a public URL. Only HTTP 200 counts as up: Cloudflare answers a dead tunnel
@@ -47,13 +50,18 @@ export async function probeSite(url, { fetchImpl = fetch, nowMs = Date.now } = {
  * `open` fires for every down episode the incident has not reported yet, also while an
  * incident is open: a second site going down, an issue closed by hand, or a close whose
  * response was lost all get a fresh notification. `close` needs every site up for `recoveryMs`.
+ * After a gap of over `MAX_CHECK_GAP_MS` every site starts afresh, so a gap can neither open
+ * nor close the incident on its first check back.
  * @returns the next per-site state, whether it changed, and `open`, `close` or `none`.
  */
 export function evaluateSites({ previous, results, nowMs, outageMs, recoveryMs }) {
+  const resumed =
+    Number.isFinite(previous.checkedAt) && nowMs - previous.checkedAt > MAX_CHECK_GAP_MS;
+  const knownSites = resumed ? {} : (previous.sites ?? {});
   const sites = {};
   let sitesChanged = Object.keys(previous.sites ?? {}).some((url) => !(url in results));
   for (const [url, result] of Object.entries(results)) {
-    const known = previous.sites?.[url];
+    const known = knownSites[url];
     let site;
     if (!known) {
       site = { up: result.up, since: nowMs, downSince: result.up ? null : nowMs };
@@ -399,8 +407,9 @@ export async function runOutageCheck({ storage, env, fetchImpl = fetch, nowMs = 
     outageMs: config.outageMs,
     recoveryMs: config.recoveryMs,
   });
-  let state = { ...previous, sites: evaluation.sites };
-  if (evaluation.sitesChanged) await storage.put(STATE_KEY, state);
+  // Saved every minute: `checkedAt` is how the next check notices a gap.
+  let state = { ...previous, sites: evaluation.sites, checkedAt: checkedAtMs };
+  await storage.put(STATE_KEY, state);
   const summary = {
     checkedAt,
     action: evaluation.action,
