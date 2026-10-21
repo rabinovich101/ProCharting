@@ -254,7 +254,15 @@ export const drawIndicatorSeriesLine = (
     const pointColor = line.colors?.[index] ?? line.color;
 
     if (pathColor !== null && (pointColor !== pathColor || line.breakBefore?.[index])) {
+      // A joined line carries its last point into the new colour, so the segment into this
+      // point is drawn, in this point's colour.
+      const carriedPoint =
+        line.joinColorChanges && !line.breakBefore?.[index] ? pathPoints[pathPoints.length - 1] : undefined;
       flushPath();
+      if (carriedPoint) {
+        pathColor = pointColor;
+        pathPoints.push(carriedPoint);
+      }
     }
 
     if (pathColor === null) {
@@ -440,6 +448,26 @@ export const drawIndicatorMarkers = (
         ctx.lineTo(x - 4, y - 3.5);
         ctx.lineTo(x + 4, y - 3.5);
       }
+      ctx.closePath();
+      ctx.fill();
+      return;
+    }
+
+    if (marker.shape === 'arrowUp' || marker.shape === 'arrowDown') {
+      // thinkorswim's signal arrow: a 6px head on a 2px shaft, 13px tip to tail, pointing at the
+      // bar from 2px beyond the price.
+      const toward = marker.position === 'above' ? 1 : -1;
+      const tipY = baseY - toward * 2;
+      const headBaseY = tipY - toward * 6;
+      const tailY = tipY - toward * 13;
+      ctx.beginPath();
+      ctx.moveTo(x, tipY);
+      ctx.lineTo(x + 4, headBaseY);
+      ctx.lineTo(x + 1, headBaseY);
+      ctx.lineTo(x + 1, tailY);
+      ctx.lineTo(x - 1, tailY);
+      ctx.lineTo(x - 1, headBaseY);
+      ctx.lineTo(x - 4, headBaseY);
       ctx.closePath();
       ctx.fill();
       return;

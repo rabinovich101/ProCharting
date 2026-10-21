@@ -26,6 +26,7 @@ import {
   hasIndicatorDefinition,
   isVwapEventAnchor,
   migrateActiveIndicatorSettings,
+  PMC_BENCHMARK_SYMBOL,
   PROSCRIPT_INDICATOR_DEFINITION_ID,
   resolveVwapSettings,
   type ActiveIndicator,
@@ -513,6 +514,7 @@ import {
   fetchMarketCandles,
   type MarketCandleBatch,
 } from '@/features/chart/services/market-data';
+import { getBenchmarkSeriesKey, useBenchmarkCandles } from '@/features/chart/lib/use-benchmark-candles';
 import { useSessionVolumeProfileSources } from '@/features/chart/lib/use-session-volume-profile-sources';
 import { useSupportResistanceSources } from '@/features/chart/lib/use-support-resistance-sources';
 import { useVwapEventDates } from '@/features/chart/lib/use-vwap-event-dates';
@@ -825,9 +827,16 @@ interface PaneIndicatorSeriesCache {
   seriesById: Record<string, IndicatorComputedSeries>;
   supportResistanceSources?: ReturnType<typeof useSupportResistanceSources>[string];
   vwapEventDates?: ReturnType<typeof useVwapEventDates>[string];
+  benchmarkCandles?: readonly Candle[];
   live?: boolean;
   replayCutoff?: number;
 }
+
+/** Persons Market Catcher reads the benchmark's bars; nothing else on a pane does. */
+const hasVisibleBenchmarkIndicator = (indicators: readonly ActiveIndicator[]) =>
+  indicators.some(
+    (indicator) => indicator.visible && getIndicatorDefinition(indicator.definitionId).formula === 'pmc',
+  );
 
 interface IndicatorTemplate {
   id: string;
@@ -2980,12 +2989,14 @@ const getIndicatorLegendValues = ({
     legendIndex >= 0 && !isHoveringBar
       ? getIndicatorComputedValueIndex(computed, legendIndex)
       : legendIndex;
+  // A value takes its plot's colour on that bar, so a plot coloured per bar (PMC's average,
+  // MACD's four-shade histogram) reads in the colour drawn there.
   const values: IndicatorLegendValue[] =
     computed?.lines
       .filter((line) => !line.hidden)
       .map((line) => ({
         label: line.label,
-        color: line.color,
+        color: (valueIndex >= 0 ? line.colors?.[valueIndex] : null) ?? line.color,
         value: valueIndex >= 0 ? line.values[valueIndex] : null,
       })) ?? [];
   const histogramValue = valueIndex >= 0 ? computed?.histogram?.[valueIndex] : null;
@@ -2994,9 +3005,10 @@ const getIndicatorLegendValues = ({
     values.push({
       label: 'Histogram',
       color:
-        histogramValue !== null && histogramValue !== undefined && histogramValue < 0
+        (valueIndex >= 0 ? computed.histogramColors?.[valueIndex] : null) ??
+        (histogramValue !== null && histogramValue !== undefined && histogramValue < 0
           ? computed.histogramNegative ?? negativeColor
-          : computed.histogramPositive ?? positiveColor,
+          : computed.histogramPositive ?? positiveColor),
       value: histogramValue,
     });
   }
@@ -5034,6 +5046,23 @@ function ChartWorkspaceContent() {
         : [],
     ),
   );
+  // The benchmark at each PMC pane's own timeframe, back to that pane's oldest bar.
+  const benchmarkCandles = useBenchmarkCandles(
+    PMC_BENCHMARK_SYMBOL,
+    displayPanes.flatMap((pane, paneIndex) =>
+      pane.candles.length > 0 && hasVisibleBenchmarkIndicator(paneIndicatorsByPane[paneIndex] ?? [])
+        ? [
+            {
+              timeframe: pane.timeframe,
+              oldestTime: pane.candles[0]!.time,
+              newestTime: pane.candles[pane.candles.length - 1]!.time,
+              refreshNonce: pane.refreshNonce,
+            },
+          ]
+        : [],
+    ),
+    candleRequestPoolRef.current,
+  );
   // Hourly bars only for panes coarser than 1h: below that the pane's own bars already resolve
   // a session, and above 1D there is no session for a profile to attach to.
   const sessionVolumeProfileSources = useSessionVolumeProfileSources(
@@ -5071,6 +5100,9 @@ function ChartWorkspaceContent() {
       const cached = indicatorSeriesCacheRef.current[paneIndex];
       const sources = supportResistanceSources[pane.symbol];
       const eventDates = vwapEventDates[pane.symbol];
+      const benchmark = hasVisibleBenchmarkIndicator(paneIndicators)
+        ? benchmarkCandles[getBenchmarkSeriesKey(pane.timeframe, pane.refreshNonce)]
+        : undefined;
       const terminalCandle = pane.candles[pane.candles.length - 1];
       const subBars =
         replay?.updateInterval && replay.cursorTime !== null
@@ -5095,17 +5127,26 @@ function ChartWorkspaceContent() {
         cached.indicators === paneIndicators &&
         cached.supportResistanceSources === sources &&
         cached.vwapEventDates === eventDates &&
+        cached.benchmarkCandles === benchmark &&
         cached.live === supportResistanceLive &&
         cached.replayCutoff === replayCutoff
       ) {
         return cached;
       }
 
+      // Replay reveals the benchmark no faster than the chart: a SPY bar counts once it has closed
+      // by the cutoff, so a forming cursor bar never reads SPY's settled close for that period.
+      const revealedBenchmark =
+        benchmark && replayCutoff !== undefined
+          ? benchmark.filter((candle) => getCandleCloseTime(candle.time, pane.timeframe) <= replayCutoff)
+          : benchmark;
+
       return {
         candles: pane.candles,
         indicators: paneIndicators,
         supportResistanceSources: sources,
         vwapEventDates: eventDates,
+        benchmarkCandles: benchmark,
         live: supportResistanceLive,
         replayCutoff,
         seriesById: paneIndicators.reduce<Record<string, IndicatorComputedSeries>>((seriesById, indicator) => {
@@ -5118,6 +5159,7 @@ function ChartWorkspaceContent() {
             timeZone: getSymbolExchangeTimeZone(pane.symbol),
             sessionOpenMinutes: getSymbolSessionOpenMinutes(pane.symbol),
             vwapEventDates: eventDates,
+            benchmarkCandles: revealedBenchmark,
           });
           return seriesById;
         }, {}),
@@ -5131,6 +5173,7 @@ function ChartWorkspaceContent() {
     paneIndicatorsByPane,
     supportResistanceSources,
     vwapEventDates,
+    benchmarkCandles,
     supportResistanceLive,
     replay,
     replaySubBars,

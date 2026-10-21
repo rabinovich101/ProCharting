@@ -8474,3 +8474,81 @@ Cloudflare 530 for about 8 h and nothing alerted. Evidence:
   - NVMe temperature 30 min after APST off: composite 37.9 to 41.9 °C, sensor 2 48.9 to 59.9 °C
     (warning threshold 68 °C, composite). No nvme kernel messages since the change.
   - No browser check: nothing the app renders changed.
+
+# PMC and PPS: John Person's thinkorswim studies (2026-10-21)
+
+The user asked for John L. Person's "PMC" and "PPC" in the indicator collection and supplied a
+thinkorswim screenshot of SKHY 1D (10/21/26) to check the values against. The legend there reads
+PPS (Person's Pivot Study); no John Person study named PPC exists, so PPC is read as PPS.
+Branch `claude/pmc-ppc-indicator-62a4e9`.
+
+## Checklist
+
+- [x] Research both studies (official thinkorswim pages, usethinkscript and NexusFi threads,
+  Person's own material, ports). Both sources are locked in thinkorswim.
+- [x] Fit PMC against the screenshot: histogram, signal line, colours, benchmark, warm-up.
+- [x] Fit the PPS lines against the screenshot.
+- [x] PPS arrows: no published rule. Ship the rule that reproduces all 11 SKHY arrows, in one
+  function.
+- [ ] PPS arrows: confirm on a second thinkorswim chart (out of sample).
+- [x] scanner-core: `pmc` and `pps` formulas, `arrowUp`/`arrowDown` marker shapes, a joined
+  two-colour line option.
+- [x] `lib/indicators.ts`: definitions, compute cases, benchmark alignment, legend and labels.
+- [x] Painter: joined colour changes, arrow glyphs.
+- [x] Benchmark fetch hook (SPY at the pane timeframe, paged back to the pane's oldest bar) and the
+  pane series cache.
+- [x] Unit tests: golden SKHY/SPY values from the screenshot, colours, alignment, arrows, painter.
+- [x] E2E spec with the frozen SKHY and SPY bars, legend values against the screenshot.
+- [x] Docs: indicators.md, ARCHITECTURE.md row, DESIGN.md paragraph, verify feature map.
+- [x] Browser check against the screenshot (Playwright dark, Selenium light); probes removed.
+
+## Review
+
+- **What thinkorswim computes** (fitted to the user's SKHY 1D screenshot; PMC also matches the
+  GOOG example on thinkorswim's own PMC page to five decimals):
+  - PMC Diff = `100 * (C / C[20] - 1) - 100 * (SPY / SPY[20] - 1)`, DiffMA = EMA(7) seeded on the
+    first Diff, neither drawn on that seed bar. SPY, not `^GSPC`: fed thinkorswim's last Diff, SPY
+    lands on its DiffMA to four decimals (-21.6603), `^GSPC` gives -21.678. Stage colour compares
+    Diff with DiffMA (52/52 bars); the average is yellow rising, blue falling (51/51 segments).
+  - PPS slowAvg = SMA(close, 7), fastAvg = SMA(hlc3, 4), both from bar 6 (144.58 / 141.15).
+  - PPS arrows: no source publishes the rule and every forum replica misses (8/11 at best). Shipped:
+    close > SMA(high, 7) turns bullish, close < SMA(low, 4) bearish, else hold; 11/11 on SKHY and
+    the only such rule in a 2,400-rule family built on the study's own lengths. The runner-up
+    (7/7 lengths) scores 10/11, so a second chart is needed to call it confirmed.
+- **"PPC"**: no John Person study by that name exists (thinkorswim's index, his catalogue); the
+  screenshot's legend is PPS.
+- **Code.** Pure math in `packages/scanner-core/src/persons-studies.ts`; chart cases and
+  definitions in `lib/indicators.ts`; `use-benchmark-candles.ts` fetches SPY at the pane timeframe
+  only for panes with a visible PMC, pages back to the pane's oldest bar and keeps loaded pages
+  across backfill. Painter: `joinColorChanges` (segment into a point takes its colour) and
+  `arrowUp`/`arrowDown`. The legend now colours each value by its plot's colour on that bar, which
+  also changes the legend colour of MACD's four-shade histogram and Volatility Stop.
+- **Adversarial review** (four read-only reviewers, each finding checked by a skeptic): six
+  confirmed and fixed in a second commit.
+  - Daily/weekly/monthly SPY matching used the raw UTC date, so Yahoo FX days (London midnight,
+    23:00Z under BST) read the previous US session and Tokyo/London weeks and months matched
+    nothing. Now each key is read as the period it names; an all-gap result paints No data.
+  - The intraday live bar read no SPY bar until the next 60s poll; the tail now refreshes when
+    the pane has a newer bar, and a pass requested mid-pass is queued, not dropped.
+  - Sub-bar replay paired the forming cursor bar with SPY's settled close; SPY bars not closed by
+    the replay cutoff are dropped.
+  - PPS arrows in flat O=H=L=C runs depended on running-sum rounding and so on how much history
+    was loaded; a close within 1e-10 of a band is now a tie.
+  - A tail page that did not reach the held SPY bars left a permanent hole; it now restarts the
+    series and pages back.
+  - indicators.md said 51 plotted bars; it is 52.
+  New tests fail on the old code (alignment, tie) and pass on the new. The hook changes have no
+  unit harness; they are covered by tsc, the e2e spec and the live check only.
+- **Checks.**
+  - `test:indicators`: 121,496 checks plus 11 PMC/PPS tests against the frozen fixture
+    (`tests/fixtures/thinkorswim-persons-skhy-1d.json`), all pass. `test:snr` (painter) 49/49,
+    `test:line-probe` 16/16, `tsc` clean, eslint clean on the changed files.
+  - `tests/e2e/persons-studies.spec.ts` passes. Legend and indicator specs: 52 pass, 2 fail, both
+    pre-existing: auto-trend-lines "ON keeps one rising support" (known baseline) and
+    indicator-pane-sizes "collapsed bottom panes" (a 503 console error; fails identically on the
+    parent commit c9909240).
+  - Visual: Playwright (dark) and Selenium (light, real `/api/stocks` through a stub lake) against
+    the screenshot. PMC matches bar for bar; PPS lines and all 11 arrows sit on the same bars.
+    Remaining differences are app conventions: dashed zero guide, legend order (lines, then the
+    histogram), pane height. thinkorswim's cyan and yellow read poorly on the light theme; they
+    are editable data colours.

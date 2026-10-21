@@ -2933,7 +2933,9 @@ INDICATOR_DEFINITIONS.forEach((definition) => {
             timeframe: '1d',
             live: true,
           }
-        : undefined
+        : definition.formula === 'pmc'
+          ? { benchmarkCandles: makeCandles(candles.length, 7), timeframe: '1h' }
+          : undefined
     );
   } catch (error) {
     fail(`${definition.id}: computeIndicatorSeries threw ${error}`);

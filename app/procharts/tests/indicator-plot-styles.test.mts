@@ -486,6 +486,74 @@ test('a study that plots nothing still draws its markers', () => {
   assert.ok(computed.markers?.every((marker) => marker.shape === 'cross'));
 });
 
+test('a joined line draws every segment, in the colour of the point it leads into', () => {
+  const canvas = paint(
+    {
+      style: 'line',
+      values: [10, 20, 15, 25, 30],
+      colors: ['#0000ff', '#ffff00', '#0000ff', '#ffff00', '#ffff00'],
+      joinColorChanges: true,
+    },
+    4,
+  );
+  // A one-point run (bar 2) still draws its incoming segment.
+  assert.deepEqual(
+    canvas.strokes.map((path) => [path.color, path.points]),
+    [
+      ['#ffff00', [[0, 90], [10, 80]]],
+      ['#0000ff', [[10, 80], [20, 85]]],
+      ['#ffff00', [[20, 85], [30, 75], [40, 70]]],
+    ],
+  );
+
+  const broken = paint(
+    {
+      style: 'line',
+      values: [10, 20, 30, 40],
+      colors: ['#0000ff', '#0000ff', '#ffff00', '#ffff00'],
+      joinColorChanges: true,
+      breakBefore: [false, false, true, false],
+    },
+    3,
+  );
+  // breakBefore still wins: no segment joins bar 1 to bar 2.
+  assert.deepEqual(
+    broken.strokes.map((path) => path.points),
+    [
+      [[0, 90], [10, 80]],
+      [[20, 70], [30, 60]],
+    ],
+  );
+});
+
+test('signal arrows point at their bar: a buy arrow up from below the low, a sell arrow down from above the high', () => {
+  const canvas = createCanvasRecorder();
+  drawIndicatorMarkers(
+    canvas.context,
+    {
+      lines: [],
+      markers: [
+        { index: 1, price: 50, shape: 'arrowUp', color: '#55ffff', position: 'below' },
+        { index: 2, price: 60, shape: 'arrowDown', color: '#e7c600', position: 'above' },
+      ],
+    },
+    0,
+    3,
+    (index) => index * 10,
+    (price) => 100 - price,
+    12,
+  );
+
+  const [buy, sell] = canvas.fills;
+  assert.equal(buy?.color, '#55ffff');
+  assert.equal(sell?.color, '#e7c600');
+  // The tip is the first point, 2px clear of the price; the tail runs 13px away from the bar.
+  assert.deepEqual(buy?.points[0], [10, 52]);
+  assert.equal(Math.max(...buy!.points.map(([, y]) => y)), 65);
+  assert.deepEqual(sell?.points[0], [20, 38]);
+  assert.equal(Math.min(...sell!.points.map(([, y]) => y)), 25);
+});
+
 test('plotshape markers reach the canvas as filled triangles that point the right way', () => {
   const computed = computeShapeStudy();
   const canvas = createCanvasRecorder();
