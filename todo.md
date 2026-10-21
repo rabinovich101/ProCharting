@@ -8384,7 +8384,11 @@ Both sites served Cloudflare 530 for about 8 h and nothing alerted. Evidence:
   `scripts/tests/outage-monitor.test.mjs` (19 tests) run in CI's market-data job.
 - [ ] Owner: create the GitHub App, run `wrangler login`, and store the key (infra/outage-monitor/README.md).
 - [ ] Deploy, then run the alert drill: a 404 path opens an `[Outage drill]` issue, a healthy path
-  closes it, then delete the drill Worker.
+  closes it, then delete the drill Worker. Store the App's client ID either in `wrangler.jsonc` (a
+  small follow-up PR) or pass `--var GITHUB_APP_CLIENT_ID:...` at deploy time. The user chose to
+  merge first and deploy later, so until this is done the alert exists only in code and unit tests.
+  Unverified until a real outage: whether the Worker's subrequest sees 530 while every tunnel is
+  down.
 - [ ] If the drive hangs again with APST off: disable ASPM L1.2 on `0000:3b:00.0` only, and replace
   the drive. SMART is clean today, so wear is not a reason to replace it now.
 - [ ] Optional: `periodic_e2scrub=1` in the host's `/etc/e2scrub.conf`, so the weekly e2scrub timer
@@ -8414,3 +8418,8 @@ Both sites served Cloudflare 530 for about 8 h and nothing alerted. Evidence:
     (`>=` to `>`) fails 6 of them.
   - `wrangler@4.148.0 deploy --dry-run` bundles 13 KiB and lists the DO binding and vars.
   - The drill URL returns 404.
+  - GitHub accepts the bot `creator` filter that `findIncident` sends: `creator=github-actions[bot]`
+    returns #636.
+  - NVMe temperature 30 min after APST off: composite 37.9 to 41.9 °C, sensor 2 48.9 to 59.9 °C
+    (warning threshold 68 °C, composite). No nvme kernel messages since the change.
+  - No browser check: nothing the app renders changed.

@@ -273,6 +273,10 @@ Limits:
   too, not the scanner's latency or data.
 - A Cloudflare-wide outage takes the monitor down with the sites.
 - Nothing deploys it on merge: redeploy by hand after changing it.
+- What is proven: unit tests cover a 530 opening the issue, and the drill covers a 404 end to end.
+  Whether a Worker subrequest sees 530 while every tunnel is down is unverified until a real
+  outage. Cloudflare returns 530 to any client, and `global_fetch_strictly_public` sends the
+  probe the way a visitor's request goes.
 
 The [alert drill](../../infra/outage-monitor/README.md#alert-drill) proves the full path
 against a 404 path, with no production outage.
@@ -487,7 +491,10 @@ cycle revived it. SMART is clean (21% used, 0 media errors). Evidence:
     for `144d:a802` on two Dell laptops. HP board 8467 matches neither.
   - Check: `nvme get-feature /dev/nvme0 -f 0x0c -H` shows `APSTE: Disabled`.
   - Cost: the idle drive no longer drops to milliwatts. The host is always on AC, so this only
-    shows as heat. Before the change it read 38/49 °C; the warning threshold is 68 °C.
+    shows as heat. Thirty minutes after the change the composite read 41.9 °C (37.9 before) and
+    sensor 2 read 59.9 °C (48.9). The 68 °C warning and 71 °C critical thresholds apply to the
+    composite. If the composite nears them, `default_ps_max_latency_us=5500` keeps PS3 (40 mW)
+    and bars only PS4.
 - **Firmware.** `CXB73H1Q` is HP's latest PM961 build (SoftPaq SP87543, 2018), so there is no
   firmware fix.
 - **If it hangs again with APST off,** next disable ASPM L1.2 on this link only
