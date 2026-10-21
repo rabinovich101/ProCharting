@@ -235,6 +235,52 @@ market, account flow, or data-freshness guarantee. See
 [`scanner-availability-incident.md`](../verification/scanner-availability-incident.md)
 for the incident evidence and maintenance plan.
 
+### Outage monitoring
+
+On 2026-10-21 the Proxmox host's only NVMe hung at 01:35Z (see "Proxmox host NVMe" below). VMs
+101, 102 and 104 died together, and both sites served Cloudflare 530 (error 1033) for about 8
+hours. Nothing alerted: the scanner monitor and its dispatch timer run on VM 104, and the
+scheduled fallback queued for 5 hours. A host-wide outage needs a checker that runs off the host.
+
+`infra/outage-monitor/` ([README](../../infra/outage-monitor/README.md)) is a Cloudflare Worker:
+
+- **Probes.** Its cron (`* * * * *`) probes `https://procharts.thefiscalwire.com/api/ready` and
+  `https://thefiscalwire.com/api/health` from Cloudflare's edge. Only HTTP 200 counts as up.
+  Redirects are not followed, and the probe deadline is 10 s.
+- **Open.** A site down for 10 minutes opens one GitHub issue (`[Outage] Public site
+  unreachable`) assigned to `rabinovich101`, or reopens it. The wait spans VM 102's daily 08:00
+  reboot (about 2.5 minutes down), so the reboot never alerts.
+- **Close.** The issue closes once every site has been up for 2 minutes.
+- **State.** Each site's last up/down change and the issue number live in one SQLite-backed
+  Durable Object. Workers KV would let a read miss a write made up to a minute earlier, which
+  would keep restarting the 10-minute clock.
+- **Identity.** It authenticates as a GitHub App limited to Issues on this repository, so the
+  issue author is `<app>[bot]` and assigning the owner sends an email. A token of the owner's own
+  account would not: GitHub never notifies people about their own activity.
+- **Cost.** It fits the Workers Free plan: 1,440 invocations a day, a few milliseconds of CPU
+  each, and GitHub calls only when the state changes.
+
+Rejected: a GitHub-hosted scheduled workflow. GitHub sheds scheduled runs (3 in 12 hours for the
+scanner's 5-minute cron, above). Every hosted job bills at least one minute: a 15-minute check
+is about 3,000 minutes a month, and October 2026 had used 1,653 by the 21st (CI runner log).
+Hosted jobs are refused once the included minutes run out. A Cloudflare Tunnel Health Alert
+would add no code, but it has no per-tunnel filter, so the 08:00 reboot would mail every morning.
+
+Limits:
+- It sees what a visitor sees. It cannot tell a dead host from a dead tunnel; the issue's
+  first step is `ssh proxmox 'qm list; lsblk'`.
+- It checks `/api/ready`, which fails on a missing market-data, scanner or Supabase dependency
+  too, not the scanner's latency or data.
+- A Cloudflare-wide outage takes the monitor down with the sites.
+- Nothing deploys it on merge: redeploy by hand after changing it.
+- What is proven: unit tests cover a 530 opening the issue, and the drill covers a 404 end to end.
+  Whether a Worker subrequest sees 530 while every tunnel is down is unverified until a real
+  outage. Cloudflare returns 530 to any client, and `global_fetch_strictly_public` sends the
+  probe the way a visitor's request goes.
+
+The [alert drill](../../infra/outage-monitor/README.md#alert-drill) proves the full path
+against a 404 path, with no production outage.
+
 ### App gate and cutover
 
 The app image is pulled (failure aborts before any slot changes) and started on the idle slot,
@@ -423,6 +469,44 @@ NVMe-backed, all of it LVM `vg_fast` (about 18 GiB free): `container_runtime` (2
 directories, and a WAL drop-in makes Docker require the WAL mount. Runbook:
 [postgres-wal-storage.md](../runbooks/postgres-wal-storage.md). Guest trim on `scsi2` returns blocks
 to the shared `local-lvm` thin pool: check its headroom before extending a guest LV.
+
+### Proxmox host NVMe
+
+The host's only NVMe is a Samsung PM961 (`MZVLW256HEHP-000H1`, PCI `144d:a804`, firmware
+`CXB73H1Q`). It holds the host root, `local-lvm`, VM 101 and VM 104 whole, and VM 102's `scsi2`.
+
+On 2026-10-21 at 01:35:54Z, eight writes timed out and the controller reset failed with
+`CSTS=0x1`. The registers still read, so the PCIe link was up and the controller firmware had
+hung. FLR gave up after 65 s, the kernel disabled the device, and every VM exited. A cold power
+cycle revived it. SMART is clean (21% used, 0 media errors). Evidence:
+`~/Documents/ooo/procharts-incident-2026-10-21/`.
+
+- **APST is off**, applied 2026-10-21. `nvme_core.default_ps_max_latency_us=0` is in
+  `/etc/default/grub` (backup `/root/grub.default.before-apst-2026-10-21`). It was applied live
+  through `/sys/class/nvme/nvme0/power/pm_qos_latency_tolerance_us`.
+  - Before, the v6.17 APST table sent this drive from every active state to PS4 (5 mW, 6 ms exit)
+    after 100 ms idle. PS4's 8.2 ms round trip fits the 15 ms primary tolerance, so PS3 was
+    skipped.
+  - The kernel already disables APST for `144d:a804` on two ASUS boards, and the deepest state
+    for `144d:a802` on two Dell laptops. HP board 8467 matches neither.
+  - Check: `nvme get-feature /dev/nvme0 -f 0x0c -H` shows `APSTE: Disabled`.
+  - Cost: the idle drive no longer drops to milliwatts. The host is always on AC, so this only
+    shows as heat. Thirty minutes after the change the composite read 41.9 °C (37.9 before) and
+    sensor 2 read 59.9 °C (48.9). The 68 °C warning and 71 °C critical thresholds apply to the
+    composite. If the composite nears them, `default_ps_max_latency_us=5500` keeps PS3 (40 mW)
+    and bars only PS4.
+- **Firmware.** `CXB73H1Q` is HP's latest PM961 build (SoftPaq SP87543, 2018), so there is no
+  firmware fix.
+- **If it hangs again with APST off,** next disable ASPM L1.2 on this link only
+  (`/sys/bus/pci/devices/0000:3b:00.0/link/l1_2_aspm`) and replace the drive. Never set global
+  `pcie_aspm=off`: it also covers the WiFi card, which is the only uplink, and the passed-through
+  GPU.
+- **Root fs check.** After the hang the root fs only replayed its journal: the superblock write
+  that would have flagged the error failed. `e2scrub /dev/pve/root` ran a full `e2fsck -f` on an
+  LVM snapshot with no downtime and found no errors, so "Last checked" now reads 2026-10-21.
+  - The weekly `e2scrub_all.timer` does nothing until `/etc/e2scrub.conf` sets
+    `periodic_e2scrub=1` (Debian's default is 0).
+  - The snapshot needs 256 MiB free in VG `pve`, which has 460 MiB.
 
 ## VM 102 daily reboot
 

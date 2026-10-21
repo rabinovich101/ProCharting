@@ -1,0 +1,28 @@
+// Deploy: npx --yes wrangler@4.148.0 deploy --config infra/outage-monitor/wrangler.jsonc
+// The GitHub App private key is a Worker secret (README.md), never a var in this file.
+{
+  "name": "procharts-outage-monitor",
+  "main": "outage-monitor.mjs",
+  "compatibility_date": "2026-09-01",
+  // Fetch the sites through the public internet path, exactly as a visitor reaches them.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  // No HTTP surface: the Worker only runs on its cron.
+  "workers_dev": false,
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": {
+    "bindings": [{ "name": "OUTAGE_MONITOR", "class_name": "OutageMonitor" }],
+  },
+  // SQLite-backed Durable Objects are the only kind the Workers Free plan allows.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OutageMonitor"] }],
+  "observability": { "enabled": true },
+  "vars": {
+    "SITE_URLS": "https://procharts.thefiscalwire.com/api/ready,https://thefiscalwire.com/api/health",
+    "OUTAGE_MINUTES": "10",
+    "RECOVERY_MINUTES": "2",
+    "INCIDENT_KEY": "site-outage",
+    "INCIDENT_TITLE": "[Outage] Public site unreachable",
+    "GITHUB_REPOSITORY": "rabinovich101/ProCharting",
+    "INCIDENT_ASSIGNEE": "rabinovich101",
+    "GITHUB_APP_CLIENT_ID": "",
+  },
+}
