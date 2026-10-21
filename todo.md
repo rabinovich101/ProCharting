@@ -8408,7 +8408,8 @@ Cloudflare 530 for about 8 h and nothing alerted. Evidence:
   subrequest sees 530 while every tunnel is down.
 - [ ] During the next nightly run with APST off, read the NVMe composite and sensor 2 against the
   68 °C warning threshold. If it nears it, fall back to `default_ps_max_latency_us=5500`.
-- [ ] Plan the drive replacement within weeks, after the VM backups exist. If it hangs again with
+- [ ] Plan the drive replacement within weeks. The owner declined VM and Postgres backups on
+  2026-10-21, so the replacement has to move the host root and VM disks itself. If it hangs again with
   APST off: replace it at once and disable L1.2 on `0000:3b:00.0` only (`l1_2_aspm`, `l1_2_pcipm`).
   Before power-cycling a hung host, save `dmesg`, `lspci -vvv -s 3b:00.0 -s 00:1d.0` and `setpci
   -s 3b:00.0 VENDOR_ID.l` off the host, because the journal lives on the dead disk.

@@ -551,8 +551,10 @@ states. Both rate a PCIe link fault (ASPM L1.2) and heat as unlikely.
     link, and hides the per-link controls above.
   - `pcie_aspm.policy=performance` turns ASPM off on every link, the passed-through GPU
     included.
-- **Replacement.** Plan one within weeks, after the VM backups exist. It is not an emergency, and
-  wear is not the reason. The reasons:
+- **Replacement.** Plan one within weeks. It is not an emergency, and wear is not the reason.
+  There are no VM backups (the owner declined them on 2026-10-21; procharts' market data can be
+  re-fetched), so the replacement has to move the host root and the VM disks itself. The
+  reasons:
   - The drive is a 2018 OEM part with no firmware path left.
   - It is the single disk under the host root, the thin pool and VM 102's WAL.
   - Recovering it needs someone at the laptop to cut power.
