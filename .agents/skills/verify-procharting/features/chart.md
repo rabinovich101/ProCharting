@@ -311,6 +311,36 @@ A failed page drops the whole history and the legend shows only the title and in
   - The default layout already shows `SMA 20 close` on the price pane; its line crosses the
     candles where the distance crosses zero.
 
+## PMC and PPS
+
+`chart-persons-studies`: John Person's thinkorswim studies, `pmc` (Persons Market Catcher,
+oscillator pane, against SPY) and `pps` (Person's Pivot Study, price pane, arrows) in
+`app/procharts/lib/indicators.ts`; the fitted rules are in `docs/architecture/indicators.md`.
+
+- **Run:**
+  - `rtk pnpm --dir app/procharts run test:indicators`: `tests/persons-studies.test.mts` checks
+    thinkorswim's SKHY 1D readings bar by bar (fixture
+    `tests/fixtures/thinkorswim-persons-skhy-1d.json`), plus alignment, gaps and warm-up.
+  - `rtk pnpm --dir app/procharts exec playwright test tests/e2e/persons-studies.spec.ts --trace on`.
+- **Drive:** `/?symbol=STOCK%3ASKHY` → `Indicators, N active` → search `Persons Market Catcher`
+  or `Person's Pivot Study` → the `menuitemcheckbox` whose name starts with it.
+- **States to require:**
+  - PMC: pane canvas `PMC SPY 20 7 indicator pane`; the chart requests `/api/stocks?symbol=SPY`
+    at the pane's interval. On the fixture the legend reads DiffMA `-21.66` in blue and the
+    histogram `-25.33` in red (thinkorswim: -21.6603, -25.3317).
+  - PPS: legend `PPS 4 7` with `144.58` cyan and `141.15` gold; 11 arrows on the fixture, the
+    last two a buy under 10/1's low (182.68) and a sell over 10/6's high (191.84).
+  - Without SPY bars the PMC pane paints No data, not zeros.
+- **Proof:** legend value text and colours, the pane `aria-label`, no console or page errors.
+  The canvas against the user's thinkorswim screenshot is a visual comparison: 4-colour
+  histogram, yellow/blue DiffMA without gaps at colour changes, cyan and gold averages and arrows.
+- **Gotchas:**
+  - Indicators need a signed-in chart (`signInAsTestUser`).
+  - A local chart has no stock bars without a stub lake (see the local stock chart notes); the
+    stub must answer SPY as well as the charted symbol.
+  - The PPS arrow rule reproduces thinkorswim on SKHY only; compare a second thinkorswim chart
+    before calling it confirmed.
+
 ## Touch navigation bar
 
 `tests/e2e/mobile-chart-shell.spec.ts` (393x852, `hasTouch`, trusted CDP touches through

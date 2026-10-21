@@ -226,6 +226,15 @@ import {
   type SupportResistanceTimeframe,
 } from '../../../packages/scanner-core/src/multi-timeframe-support-resistance.ts';
 import {
+  PMC_DEFAULT_AVERAGE_LENGTH,
+  PMC_DEFAULT_LENGTH,
+  PPS_DEFAULT_FAST_LENGTH,
+  PPS_DEFAULT_SLOW_LENGTH,
+  alignBenchmarkCloses,
+  calculatePersonsMarketCatcher,
+  calculatePersonsPivotStudy,
+} from '../../../packages/scanner-core/src/persons-studies.ts';
+import {
   VOLUME_SR_ZONE_DEFAULTS,
   VOLUME_SR_ZONE_TIER_INITIALS,
   calculateVolumeSupportResistanceZones,
@@ -259,7 +268,17 @@ export interface IndicatorSeriesContext {
   sessionOpenMinutes?: number;
   /** Exchange-local earnings, dividend and split dates for VWAP's event anchors. */
   vwapEventDates?: VwapEventDates;
+  /** PMC_BENCHMARK_SYMBOL's bars at the pane's timeframe, for Persons Market Catcher. */
+  benchmarkCandles?: readonly Candle[];
 }
+
+/**
+ * Persons Market Catcher measures against SPY, not the S&P 500 index: with SPY its average lands on
+ * thinkorswim's SKHY reading to four decimals (-21.6603), with ^GSPC it misses by 0.017.
+ * thinkorswim's PMC has no input for it.
+ */
+export const PMC_BENCHMARK_TICKER = 'SPY';
+export const PMC_BENCHMARK_SYMBOL = `STOCK:${PMC_BENCHMARK_TICKER}`;
 
 /**
  * VWAP's seven plots in TradingView's order. The position is the line index, fixed whatever
@@ -331,6 +350,31 @@ const deltaColorHistogram = (histogram: Series, riseColor: string, fallColor: st
 
 const signColorHistogram = (histogram: Series, positive: string, negative: string): Array<string | null> =>
   histogram.map((value) => (value === null ? null : value >= 0 ? positive : negative));
+
+/**
+ * PMC's four stages, read against the average rather than the previous bar: above zero and above
+ * the average outperforming, above zero and below it weakening, below zero and below it lagging,
+ * otherwise improving. Ties go to the first match, as in thinkorswim.
+ */
+const personsMarketCatcherColors = (
+  diff: Series,
+  average: Series,
+  [outperforming, weakening, lagging, improving]: readonly [string, string, string, string],
+): Array<string | null> =>
+  diff.map((value, index) => {
+    const averageValue = average[index];
+    if (value === null || averageValue === null) return null;
+    if (value >= 0) return value >= averageValue ? outperforming : weakening;
+    return value <= averageValue ? lagging : improving;
+  });
+
+/** Each point takes the rising colour when it is above the previous point, as thinkorswim does. */
+const risingFallingColors = (values: Series, rising: string, falling: string): Array<string | null> =>
+  values.map((value, index) => {
+    if (value === null) return null;
+    const previous = index > 0 ? values[index - 1] : null;
+    return previous !== null && value > previous ? rising : falling;
+  });
 
 export const computeIndicatorSeries = (
   indicator: ActiveIndicator,
@@ -544,6 +588,22 @@ export const computeIndicatorSeries = (
           { label: `${crossLabel} ${period2}`, color: secondaryColor, values: longMa },
         ],
         markers,
+      };
+    }
+
+    case 'pps': {
+      // thinkorswim's plot order: slowAvg, fastAvg, BuySignal at the low, SellSignal at the high.
+      const study = calculatePersonsPivotStudy(candles, period, period2);
+      return {
+        lines: [
+          { label: 'Slow', color, values: study.slow, lineWidth: 1 },
+          { label: 'Fast', color: secondaryColor, values: study.fast, lineWidth: 1 },
+        ],
+        markers: study.signals.map(({ index, direction }) =>
+          direction === 'buy'
+            ? { index, price: candles[index].low, shape: 'arrowUp', color: tertiaryColor, position: 'below' }
+            : { index, price: candles[index].high, shape: 'arrowDown', color: quaternaryColor, position: 'above' },
+        ),
       };
     }
 
@@ -1239,6 +1299,39 @@ export const computeIndicatorSeries = (
         histogramColors: hasCustomHistogramColors
           ? signColorHistogram(macd.histogram, histogramPositiveColor, histogramNegativeColor)
           : fourColorHistogram(macd.histogram),
+        guideLines: [{ value: 0 }],
+      };
+    }
+
+    case 'pmc': {
+      if (!context?.benchmarkCandles?.length) return { lines: [], noData: true };
+      const pmc = calculatePersonsMarketCatcher(
+        closes,
+        alignBenchmarkCloses(candles, context.benchmarkCandles, context.timeframe),
+        period,
+        signalPeriod,
+      );
+      const averageFallingColor = settings.senaryColor ?? defaults.senaryColor ?? '#0000ff';
+      return {
+        lines: [
+          {
+            label: 'DiffMA',
+            color: quinaryColor,
+            values: pmc.average,
+            colors: risingFallingColors(pmc.average, quinaryColor, averageFallingColor),
+            joinColorChanges: true,
+            lineWidth: 2,
+          },
+        ],
+        histogram: pmc.diff,
+        histogramPositive: color,
+        histogramNegative: tertiaryColor,
+        histogramColors: personsMarketCatcherColors(pmc.diff, pmc.average, [
+          color,
+          secondaryColor,
+          tertiaryColor,
+          quaternaryColor,
+        ]),
         guideLines: [{ value: 0 }],
       };
     }
@@ -2751,6 +2844,25 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     defaults: { period: 9, period2: 21, source: 'close', color: '#2962ff', secondaryColor: '#ff6d00', tertiaryColor: '#ff9800' },
   },
   {
+    id: 'pps',
+    name: "Person's Pivot Study",
+    shortName: 'PPS',
+    description: "John Person's pivot and close averages with buy and sell arrows",
+    category: 'Trend',
+    pane: 'price',
+    formula: 'pps',
+    // thinkorswim's colours, sampled from its chart: cyan slow average and buy arrow, gold fast
+    // average and sell arrow.
+    defaults: {
+      period: PPS_DEFAULT_FAST_LENGTH,
+      period2: PPS_DEFAULT_SLOW_LENGTH,
+      color: '#55ffff',
+      secondaryColor: '#e7c600',
+      tertiaryColor: '#55ffff',
+      quaternaryColor: '#e7c600',
+    },
+  },
+  {
     id: 'ema-ma',
     name: 'EMA + MA',
     shortName: 'EMA+MA',
@@ -2779,6 +2891,26 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
       secondaryColor: '#ff6d00',
       histogramPositiveColor: '#26a69a',
       histogramNegativeColor: '#ef5350',
+    },
+  },
+  {
+    id: 'pmc',
+    name: 'Persons Market Catcher',
+    shortName: 'PMC',
+    description: "John Person's relative strength against SPY",
+    category: 'Momentum',
+    pane: 'oscillator',
+    formula: 'pmc',
+    // thinkorswim's colours: the four histogram stages, then the average rising and falling.
+    defaults: {
+      period: PMC_DEFAULT_LENGTH,
+      signalPeriod: PMC_DEFAULT_AVERAGE_LENGTH,
+      color: '#55ffff',
+      secondaryColor: '#0000ff',
+      tertiaryColor: '#ff0000',
+      quaternaryColor: '#ff00ff',
+      quinaryColor: '#ffff00',
+      senaryColor: '#0000ff',
     },
   },
   {
@@ -3560,8 +3692,11 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
     case 'ema-ma':
     case 'ma-cross':
     case 'ema-cross':
+    case 'pps':
     case 'pivots-hl':
       return `${period} ${period2}`;
+    case 'pmc':
+      return `${PMC_BENCHMARK_TICKER} ${period} ${signalPeriod}`;
     case 'ma-ribbon':
       return `${period} ${period2} ${period3} ${period4}`;
     case 'bb':
@@ -3714,6 +3849,8 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
   crsi: { period: 'RSI length', period2: 'Up/down length', period3: 'ROC length' },
   'ma-cross': { period: 'Short length', period2: 'Long length' },
   'ema-cross': { period: 'Short length', period2: 'Long length' },
+  pps: { period: 'Fast length', period2: 'Slow length' },
+  pmc: { period: 'Length', signalPeriod: 'Average length' },
   tema: { period: 'Fast length', period2: 'Medium length', period3: 'Slow length' },
   'ema-ma': { period: 'EMA length', period2: 'MA length' },
   'ma-distance': { smoothingType: 'MA type' },
@@ -3808,6 +3945,20 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   'smi-ergodic': { color: 'SMI color', secondaryColor: 'Signal color' },
   'ma-cross': { color: 'Short SMA', secondaryColor: 'Long SMA', tertiaryColor: 'Crosses' },
   'ema-cross': { color: 'Short EMA', secondaryColor: 'Long EMA', tertiaryColor: 'Crosses' },
+  pps: {
+    color: 'Slow average',
+    secondaryColor: 'Fast average',
+    tertiaryColor: 'Buy signal',
+    quaternaryColor: 'Sell signal',
+  },
+  pmc: {
+    color: 'Outperforming',
+    secondaryColor: 'Weakening',
+    tertiaryColor: 'Lagging',
+    quaternaryColor: 'Improving',
+    quinaryColor: 'Average rising',
+    senaryColor: 'Average falling',
+  },
   tema: { color: 'Fast EMA', secondaryColor: 'Medium EMA', tertiaryColor: 'Slow EMA' },
   'ema-ma': { color: 'EMA', secondaryColor: 'MA' },
   'ma-ribbon': {

@@ -48,6 +48,7 @@ export type IndicatorFormula =
   | 'ema-ma'
   | 'ma-cross'
   | 'ema-cross'
+  | 'pps'
   | 'ma-ribbon'
   | 'bb'
   | 'bb-percent'
@@ -75,6 +76,7 @@ export type IndicatorFormula =
   | 'rsi'
   | 'macd'
   | 'macd-divergence'
+  | 'pmc'
   | 'stochastic'
   | 'stoch-rsi'
   | 'smi'
@@ -254,6 +256,11 @@ export interface IndicatorLineSeries {
   /** Draw the stroke dashed: the series is history rather than a level in force. */
   dashed?: boolean;
   colors?: Array<string | null>;
+  /**
+   * Draw the segment into each point in that point's colour, so a colour change never leaves a gap
+   * (thinkScript's AssignValueColor). Without it a colour change starts a new path at the point.
+   */
+  joinColorChanges?: boolean;
   connectNulls?: boolean;
   /** Break the stroke before this index, so no segment joins it to the previous point. */
   breakBefore?: boolean[];
@@ -263,7 +270,7 @@ export interface IndicatorMarker {
   index: number;
   /** The pane's own value space: a price on price panes, the oscillator value on oscillator panes. */
   price: number;
-  shape: 'triangleUp' | 'triangleDown' | 'cross' | 'label';
+  shape: 'triangleUp' | 'triangleDown' | 'arrowUp' | 'arrowDown' | 'cross' | 'label';
   color: string;
   text?: string;
   position: 'above' | 'below';

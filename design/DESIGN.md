@@ -4986,6 +4986,16 @@ picker, input dialog, oscillator pane and legend. Its MA type is the Inputs tab'
 row, labelled `MA type`; the `#2962ff` line is an editable data color. No new chrome token is
 introduced.
 
+The chart catalog exposes John Person's **Persons Market Catcher** (`PMC`) and **Person's Pivot
+Study** (`PPS`) through the existing picker, input dialog, panes and legend, in thinkorswim's own
+data colors sampled from its chart: PMC's histogram `#55ffff` / `#0000ff` / `#ff0000` / `#ff00ff`
+by stage and its 2px average `#ffff00` rising, `#0000ff` falling; PPS's 1px averages `#55ffff` slow
+and `#e7c600` fast. All six and four are editable data colors. PMC's average changes color without
+a gap: the segment into a bar takes that bar's color. PPS marks signals with a new plot marker
+shape, a thinkorswim-style arrow (6px head, 2px shaft, 13px long) pointing at the bar from 2px
+beyond its low (buy) or high (sell), in the signal's data color. A legend value takes its plot's
+color on the bar it reads. No new chrome token is introduced.
+
 The scanner separates commands from committed state. Its first lane is stable:
 
 `[Search symbols] [Choose indices] [+ Add filter] [Strategies] ······ [Reset]`

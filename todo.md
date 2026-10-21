@@ -8452,3 +8452,29 @@ Cloudflare 530 for about 8 h and nothing alerted. Evidence:
   - NVMe temperature 30 min after APST off: composite 37.9 to 41.9 °C, sensor 2 48.9 to 59.9 °C
     (warning threshold 68 °C, composite). No nvme kernel messages since the change.
   - No browser check: nothing the app renders changed.
+
+# PMC and PPS: John Person's thinkorswim studies (2026-10-21)
+
+The user asked for John L. Person's "PMC" and "PPC" in the indicator collection and supplied a
+thinkorswim screenshot of SKHY 1D (10/21/26) to check the values against. The legend there reads
+PPS (Person's Pivot Study); no John Person study named PPC exists, so PPC is read as PPS.
+Branch `claude/pmc-ppc-indicator-62a4e9`.
+
+## Checklist
+
+- [x] Research both studies (official thinkorswim pages, usethinkscript and NexusFi threads,
+  Person's own material, ports). Both sources are locked in thinkorswim.
+- [x] Fit PMC against the screenshot: histogram, signal line, colours, benchmark, warm-up.
+- [x] Fit the PPS lines against the screenshot.
+- [ ] PPS arrows: no published rule. Pick the rule that reproduces all 11 SKHY arrows and keep it in
+  one function; confirm on a second thinkorswim chart.
+- [ ] scanner-core: `pmc` and `pps` formulas, `arrowUp`/`arrowDown` marker shapes, a joined
+  two-colour line option.
+- [ ] `lib/indicators.ts`: definitions, compute cases, benchmark alignment, legend and labels.
+- [ ] Painter: joined colour changes, arrow glyphs.
+- [ ] Benchmark fetch hook (SPY at the pane timeframe, paged back to the pane's oldest bar) and the
+  pane series cache.
+- [ ] Unit tests: golden SKHY/SPY values from the screenshot, colours, alignment, arrows, painter.
+- [ ] E2E spec with the frozen SKHY and SPY bars, legend values against the screenshot.
+- [ ] Docs: indicators.md, ARCHITECTURE.md row, DESIGN.md paragraph, verify feature map.
+- [ ] Browser check against the screenshot; clean up probes and screenshots.

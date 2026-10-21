@@ -165,6 +165,55 @@ Defaults are Length 20, Source close, MA type SMA. A zero average plots a gap; P
 
 Tests: `tests/indicators.test.mts`, `tests/e2e/ma-distance.spec.ts`.
 
+## Persons Market Catcher and Person's Pivot Study
+
+John L. Person's thinkorswim studies `PMC` and `PPS` (`pmc`, `pps` in `lib/indicators.ts`; math in
+`packages/scanner-core/src/persons-studies.ts`). thinkorswim protects both sources and documents
+no inputs, so every rule here was fitted to its output: the user's SKHY 1D chart of 2026-10-21
+(frozen with SPY in `tests/fixtures/thinkorswim-persons-skhy-1d.json`) and, for PMC, the GOOG
+example on thinkorswim's PMC reference page. A "PPC" by Person does not exist; the request meant
+PPS.
+
+**PMC** (oscillator pane):
+
+- Diff = `100 * (C / C[20] - 1) - 100 * (SPY / SPY[20] - 1)`; DiffMA = an EMA(7) of Diff
+  (smoothing 2/8). Over SKHY's 51 plotted bars the Diff fits the screenshot's pixels to 0.5.
+- The benchmark is SPY, `PMC_BENCHMARK_SYMBOL`, not the S&P 500 index. Fed thinkorswim's own last
+  Diff, SPY reproduces its DiffMA to four decimals (-21.66027 against -21.6603); `^GSPC` gives
+  -21.678. thinkorswim has no input for it, and the app adds none.
+- The average is thinkorswim's `ExpAverage`, seeded on the first Diff, not the repo's SMA-seeded
+  EMA. Neither plot is drawn on that seed bar: thinkorswim's SKHY Diff starts on bar 21, though
+  bar 20 already has one.
+- Histogram stage against DiffMA, not against the previous bar: above zero and >= DiffMA
+  outperforming (cyan), above zero below it weakening (blue), below zero and <= DiffMA lagging
+  (red), otherwise improving (magenta). DiffMA is yellow when above its previous value, else blue,
+  and the segment into each point takes that point's colour (`joinColorChanges`). Both rules
+  match every bar of the screenshot (52 stages, 51 segments).
+- `IndicatorSeriesContext.benchmarkCandles` carries SPY at the pane's timeframe, fetched by
+  `features/chart/lib/use-benchmark-candles.ts` only for panes with a visible PMC. It pages back
+  to the pane's oldest bar and keeps loaded pages while history backfills, so PMC never blanks,
+  and refreshes the tail every 60s. The pane series cache keys on it.
+- Alignment (`alignBenchmarkCloses`): daily and longer bars match by UTC date, as ratio symbols
+  do; shorter bars take the newest SPY bar opened after the previous chart bar. A chart bar with no
+  SPY bar is a gap in Diff, and DiffMA resumes after it. Without SPY bars the pane shows No data.
+
+**PPS** (price pane):
+
+- slowAvg = SMA(close, 7), cyan; fastAvg = SMA((H + L + C) / 3, 4), gold. Both start on bar 6,
+  where the slower first exists, as on thinkorswim. Legend values match (144.58, 141.15).
+- Signals: thinkorswim publishes no rule and the forum replicas (Mobius, apdusp, the Gann HiLo
+  approximation) do not reproduce it. The rule shipped: a close above SMA(high, slow length)
+  turns the study bullish, a close below SMA(low, fast length) turns it bearish, anything between
+  keeps the side; an arrow marks each turn. It reproduces all 11 SKHY arrows and is the only one of
+  2,400 rules built from the study's two lengths that does. One chart cannot prove it; a second
+  thinkorswim chart is the open check.
+- BuySignal sits at the bar's low and SellSignal at its high: thinkorswim's price-axis bubbles
+  read 182.68 and 191.84, the low and high of its last two arrow bars. The markers are the new
+  `arrowUp` / `arrowDown` shapes (shaft and head).
+
+Tests: `tests/persons-studies.test.mts` (in `test:indicators`), `tests/indicator-plot-styles.test.mts`,
+`tests/e2e/persons-studies.spec.ts`.
+
 ## Supertrend
 
 Pine v6 `ta.supertrend` bar for bar (`calculateSupertrendSeries`), with Pine's direction (`+1`
