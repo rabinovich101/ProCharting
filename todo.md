@@ -8362,3 +8362,55 @@ the watchlist and widget bar figures, so website output must not change. PR #676
   Intl round a percent axis tick; it converts when a native screen imports the chart helpers
   (noted in financials.md). The native watchlist's own `watchlist-selectors.ts` formats prices
   with Intl too, outside this formatter.
+
+# Proxmox NVMe hang: APST off, root fsck, off-host outage alert (2026-10-21)
+
+Context: at 01:35:54Z the host's only NVMe (Samsung PM961, `144d:a804`, FW `CXB73H1Q`) stopped
+answering writes, the reset failed (`CSTS=0x1`, FLR gave up after 65 s) and VMs 101/102/104 died.
+Both sites served Cloudflare 530 for about 8 h and nothing alerted. Evidence:
+`~/Documents/ooo/procharts-incident-2026-10-21/`.
+
+- [x] Read the saved kernel log for the failure sequence (docs/architecture/deploy-and-infra.md,
+  "Proxmox host NVMe").
+- [x] Research PM961 hangs: APST, ASPM, firmware. v6.17's APST table sent this drive to PS4 after
+  100 ms idle. `CXB73H1Q` is HP's latest build (SoftPaq SP87543), so there is no firmware fix.
+- [x] With the user's yes: APST off live through `pm_qos_latency_tolerance_us`, and
+  `nvme_core.default_ps_max_latency_us=0` in GRUB plus `update-grub` (no reboot). nvme-cli
+  installed for the check (`APSTE: Disabled`). apt also took util-linux 2.41-5 to 2.41.5-0+deb13u1
+  as a dependency.
+- [x] With the user's yes: `e2scrub /dev/pve/root`, a full `e2fsck -f` on an LVM snapshot. No
+  errors; "Last checked" moved from 2025-12-16 to 2026-10-21.
+- [x] Outage alert, as the user chose: the Cloudflare Worker `infra/outage-monitor/`, with
+  `scripts/tests/outage-monitor.test.mjs` (19 tests) run in CI's market-data job.
+- [ ] Owner: create the GitHub App, run `wrangler login`, and store the key (infra/outage-monitor/README.md).
+- [ ] Deploy, then run the alert drill: a 404 path opens an `[Outage drill]` issue, a healthy path
+  closes it, then delete the drill Worker.
+- [ ] If the drive hangs again with APST off: disable ASPM L1.2 on `0000:3b:00.0` only, and replace
+  the drive. SMART is clean today, so wear is not a reason to replace it now.
+- [ ] Optional: `periodic_e2scrub=1` in the host's `/etc/e2scrub.conf`, so the weekly e2scrub timer
+  actually checks the root fs. Today it exits without checking.
+
+## Review
+
+- **Mitigation.** One variable changed: APST off. The PCIe link stayed up during the hang, so ASPM
+  is the weaker suspect and is kept as the next step. Global `pcie_aspm=off` was rejected because
+  it would also cover the WiFi uplink and the passed-through GPU.
+- **Alerting.** Two options were rejected:
+  - A GitHub-hosted scheduled workflow: GitHub sheds scheduled runs, every hosted job bills at
+    least a minute, October had already used 1,653 minutes by the 21st, and hosted jobs are
+    refused once the allowance runs out.
+  - A Cloudflare Tunnel Health Alert: it has no per-tunnel filter, so VM 102's 08:00 reboot would
+    mail every morning.
+- **The Worker.**
+  - It probes `/api/ready` and `thefiscalwire.com/api/health` every minute.
+  - It opens or reopens one issue after a site has been down for 10 minutes, which outlasts the
+    roughly 2.5-minute daily reboot, and closes it after every site has been up for 2 minutes.
+  - State lives in a SQLite Durable Object, because KV's cross-location read lag would keep
+    restarting the 10-minute clock.
+  - It authenticates as a GitHub App, because GitHub sends no notification for an issue the owner
+    opens with their own token.
+- **Checks.**
+  - `node --test scripts/tests/outage-monitor.test.mjs`: 19 pass. A mutation of the outage threshold
+    (`>=` to `>`) fails 6 of them.
+  - `wrangler@4.148.0 deploy --dry-run` bundles 13 KiB and lists the DO binding and vars.
+  - The drill URL returns 404.
