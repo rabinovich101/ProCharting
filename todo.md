@@ -8576,3 +8576,39 @@ cancelled. Branch `claude/ci-cache-download-timeout`.
   bounds a stall. The other workflows that run setup-node do not enable its cache.
 - **Checks.** The workflow parses (js-yaml), with the variable in `env` and 11 jobs. The PR's own
   CI run exercises it; a stall cannot be reproduced on demand.
+
+# CI: mobile login specs raced the Email chooser button (2026-10-22)
+
+Main's CI for #681 (run 39657365910) failed in `CI required` because the `Mobile app` job failed
+one Playwright case: `watchlist-sync.spec.ts:133`. The same change was green on its PR run.
+Same day, the 05:18Z Scanner availability run failed and reopened #636. Branch
+`claude/github-fails-review-5179ab`.
+
+## Checklist
+
+- [x] Read the failed logs of run 39657365910 and Scanner availability run 39727286292.
+- [x] Prove the locator ambiguity with a throwaway spec (deleted).
+- [x] Email field locators use the textbox role in `watchlist-sync.spec.ts` and `account-menu.spec.ts`.
+- [x] Mobile typecheck, lint, node tests, Playwright suite x3.
+
+## Review
+
+- **Cause.** The Menu chooser's "Email" button has `aria-label="Email"`, and so does the email
+  `TextInput`. The specs click the button, then call `getByLabel('Email').fill()`. When the
+  locator resolves before React swaps the chooser for the form, it resolves to the button, and
+  `fill` throws "Element is not an <input>..." without retrying. A throwaway spec on the chooser
+  screen showed `getByLabel('Email')` resolving to `BUTTON` and `fill` throwing that exact error.
+  It also showed `getByRole('textbox', { name: 'Email' })` matching nothing until the form renders.
+- **Fix.** The five Email field locators use `getByRole('textbox', { name: 'Email', exact: true })`.
+  `account-menu.spec.ts`'s `expect(getByLabel('Email')).toBeVisible()` used to pass on the button
+  itself; it now checks the field. Password stays `getByLabel`: `<input type="password">` has no
+  textbox role, and "Show password" does not match `exact: true`.
+- **Checks.** `pnpm typecheck`, `pnpm lint`, `pnpm test` 145/145, and the Playwright suite with
+  `--repeat-each=3` 120/120.
+- **Scanner availability 05:18Z: no change.** The health API puts every container's start at about
+  05:02:45Z and the scanner's at 05:09:41Z. That is the daily 08:00 IDT root-cron reboot
+  (docs/architecture/deploy-and-infra.md, "VM 102 daily reboot"), and the user keeps it. The
+  10:18Z run passed and closed #636; three public probes returned 200 in 2-4 s. From 2026-10-25
+  (IST) the reboot and this failure window move to about 06:00Z.
+- **Earlier 10-21 emails.** "Maintain Daily Market Data" and "Report workflow health" failed in the
+  Proxmox NVMe outage. Both were green on their next runs (00:03Z, and 02:36Z onward).
