@@ -116,7 +116,7 @@ async function installMocks(page: Page): Promise<{
 async function logIn(page: Page): Promise<void> {
   await page.getByRole('tab', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: 'Email', exact: true }).click();
-  await page.getByLabel('Email', { exact: true }).fill(EMAIL);
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill(EMAIL);
   await page.getByLabel('Password', { exact: true }).fill('watchlist-test-password');
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();

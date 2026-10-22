@@ -114,7 +114,7 @@ async function openMenu(page: Page): Promise<void> {
 async function logIn(page: Page): Promise<void> {
   await openMenu(page);
   await page.getByRole('button', { name: 'Email', exact: true }).click();
-  await page.getByLabel('Email', { exact: true }).fill(EMAIL);
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill(EMAIL);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
@@ -170,7 +170,7 @@ test('native signup and password recovery use the website confirmation and reset
   await openMenu(page);
   await page.getByRole('button', { name: 'Sign up', exact: true }).click();
   await page.getByLabel('Name (optional)', { exact: true }).fill('Native account');
-  await page.getByLabel('Email', { exact: true }).fill(EMAIL);
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill(EMAIL);
   await page.getByLabel('Password', { exact: true }).fill('Cranes!Drift^Mossy26');
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
@@ -208,7 +208,7 @@ test('provider choices explain the browser-preview boundary without starting a b
   }
   expect(requests).toHaveLength(0);
   await page.getByRole('button', { name: 'Email', exact: true }).click();
-  await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -243,7 +243,7 @@ test('a failed bootstrap can retry and the email form fits a small phone', async
   unavailable = false;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await page.getByRole('button', { name: 'Email', exact: true }).click();
-  await page.getByLabel('Email', { exact: true }).fill(EMAIL);
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill(EMAIL);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await expect(page.getByRole('alert')).toBeVisible();
