@@ -8766,7 +8766,8 @@ from `24afc02c`.
   TradingView.
 - [x] `docs/architecture/financials.md`, the `ARCHITECTURE.md` row, the verify feature map, the
   Open items.
-- [ ] PR, merge.
+- [x] PR #684.
+- [ ] Merge once CI is green.
 
 ## Review
 
