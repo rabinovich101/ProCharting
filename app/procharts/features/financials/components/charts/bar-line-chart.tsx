@@ -25,7 +25,7 @@ import type {
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
-import { usePhoneBarSlotOptions } from '@/features/financials/hooks/use-phone-window';
+import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
   CARD_FRAME,
   LARGE_FRAME,
@@ -52,6 +52,7 @@ import {
   resolveAxisValueKind,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
+import { resolveBarSlotOptions } from '@/features/financials/lib/stacked-bars';
 
 /** Card line points: r 2.5 with a 1.5 stroke on the page tone (tv-04). */
 const CARD_POINT_RADIUS = 2.5;
@@ -150,11 +151,11 @@ export function BarLineChart({
 
   const barSeries = valueSeries.filter((entry) => entry.mark === 'bar');
   const lineSeries = visibleSeries.filter((entry) => entry.mark === 'line');
-  // At phone width the bars, large and card, take TradingView's phone gap and spacer floor (Charts,
+  // The bars, large and card, take TradingView's column gap and spacer floor for the area (Layout,
   // Phone). Category columns (Financial position) abut at every width, as TradingView's do.
-  const phoneBarSlotOptions = usePhoneBarSlotOptions();
+  const columnGap = useColumnGap(plotBoxRef, 'stock');
   const barSlots = layoutBarSlots(pitch, barSeries.length, {
-    ...phoneBarSlotOptions,
+    ...resolveBarSlotOptions(columnGap),
     isAbutting: hasCategoryColumns,
   });
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({

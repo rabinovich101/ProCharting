@@ -9,6 +9,8 @@ import {
   layoutStackedBar,
   layoutStackSegments,
   listPositiveStackTotals,
+  resolveBarSlotOptions,
+  resolveColumnGap,
   resolveStackedChartWindow,
   resolveStackedColumnGap,
   STACKED_COLUMN_GAP,
@@ -54,11 +56,60 @@ describe('resolveStackedColumnGap', () => {
   });
 });
 
+describe('resolveColumnGap', () => {
+  const desktop = (rule: 'stock' | 'fund', areaWidth: number) =>
+    resolveColumnGap({ rule, isPhoneWindow: false, windowWidth: areaWidth + 351, areaWidth });
+
+  test("the stock view on a desktop window: TradingView's in-chart steps by the analysis area", () => {
+    // Its Breakpoint list: 958 (Laptop and up), 702 (tabletLandscape), 300 (tabletVertical).
+    assert.equal(desktop('stock', 1566), 48);
+    assert.equal(desktop('stock', 958), 48);
+    assert.equal(desktop('stock', 957), 32);
+    assert.equal(desktop('stock', 750), 32);
+    assert.equal(desktop('stock', 702), 32);
+    assert.equal(desktop('stock', 701), 24);
+    assert.equal(desktop('stock', 450), 24);
+    assert.equal(desktop('stock', 300), 24);
+    assert.equal(desktop('stock', 299), 16);
+  });
+
+  test('the fund Profile on a desktop window: its container query at the media-query steps', () => {
+    assert.equal(desktop('fund', 1566), 48);
+    assert.equal(desktop('fund', 980), 48);
+    assert.equal(desktop('fund', 979), 32);
+    assert.equal(desktop('fund', 768), 32);
+    assert.equal(desktop('fund', 767), 24);
+    assert.equal(desktop('fund', 480), 24);
+    assert.equal(desktop('fund', 479), 16);
+    assert.equal(desktop('fund', 450), 16);
+  });
+
+  test('a phone window steps by the window for both views, whatever the area', () => {
+    for (const rule of ['stock', 'fund'] as const) {
+      const phone = (windowWidth: number) =>
+        resolveColumnGap({ rule, isPhoneWindow: true, windowWidth, areaWidth: windowWidth });
+      assert.equal(phone(767), 24, rule);
+      assert.equal(phone(702), 24, rule);
+      assert.equal(phone(480), 24, rule);
+      assert.equal(phone(479), 16, rule);
+      assert.equal(phone(390), 16, rule);
+      assert.equal(phone(300), 16, rule);
+    }
+  });
+
+  test("grouped bars take half the gap as padding and half TradingView's least bar gap as floor", () => {
+    assert.deepEqual(resolveBarSlotOptions(48), { columnPadding: 24, insetFloor: 2 });
+    assert.deepEqual(resolveBarSlotOptions(32), { columnPadding: 16, insetFloor: 2 });
+    assert.deepEqual(resolveBarSlotOptions(24), { columnPadding: 12, insetFloor: 1 });
+    assert.deepEqual(resolveBarSlotOptions(16), { columnPadding: 8, insetFloor: 0 });
+  });
+});
+
 describe('layoutStackedBar', () => {
   test('clamp(3, pitch − gap, 116), centred, with no inset', () => {
     // A 1566px area: 7 × 192.4 beside the 51.2 axis column.
     assert.deepEqual(layoutStackedBar(192.4, 48), { x: 38.2, width: 116 });
-    // A 750px area (an 1100px window keeps the 48 gap).
+    // An 81.54 pitch (a 750px area) on the 48 gap.
     const narrow = layoutStackedBar(81.54, 48);
     assert.equal(round(narrow.x), 24);
     assert.equal(round(narrow.width), 33.54);
@@ -66,7 +117,7 @@ describe('layoutStackedBar', () => {
     assert.deepEqual(layoutStackedBar(1421.1, 48), { x: 652.55, width: 116 });
     // The 3px floor, centred even when it overhangs the pitch.
     assert.deepEqual(layoutStackedBar(38.2, 48), { x: 17.6, width: 3 });
-    // A narrower window's gap.
+    // The 750px area's own gap, 32 (TradingView 59.64 at +16 in a 91.64 pitch).
     const stepped = layoutStackedBar(81.54, 32);
     assert.equal(round(stepped.width), 49.54);
     assert.equal(round(stepped.x), 16);

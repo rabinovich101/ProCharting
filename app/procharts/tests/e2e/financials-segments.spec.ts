@@ -526,11 +526,11 @@ test.describe('signed in', () => {
     expect(Math.round(gap * 10) / 10).toBe(5);
   });
 
-  test('a 750px analysis area: Segments in the overflow menu, 33.54px bars beside the pagers', async ({
+  test('a 750px analysis area: Segments in the overflow menu, 49.54px bars beside the pagers', async ({
     page,
   }) => {
-    // 1101px of window leaves a 750px analysis area beside the widget bar; above 979px the gap
-    // stays 48.
+    // 1101px of window leaves a 750px analysis area beside the widget bar, where TradingView's
+    // in-chart gap is 32 (702-957).
     await page.setViewportSize({ width: 1101, height: 1038 });
     await installFinancialsMocks(page);
     await installFinancialsFixtureClock(page);
@@ -554,14 +554,15 @@ test.describe('signed in', () => {
     );
     const stack = await readStack(source, '2025');
     expect(stack).not.toBeNull();
-    expect(Math.abs((stack?.clip[2] ?? 0) - 33.54)).toBeLessThanOrEqual(0.2);
+    expect(Math.abs((stack?.clip[2] ?? 0) - 49.54)).toBeLessThanOrEqual(0.2);
     // The frozen label column keeps its 370.
     const lead = source.locator('.fin-table-head th.lead');
     expect(Math.round((await lead.boundingBox())?.width ?? 0)).toBe(370);
   });
 
-  test('a 900px window: the column gap steps to 32', async ({ page }) => {
-    // TradingView steps the gap by the window, not the plot: 32 at ≤979px.
+  test('a 549px analysis area (a 900px window): the column gap steps to 24', async ({ page }) => {
+    // TradingView's in-chart view steps the gap by the analysis area, not the window: 24 at
+    // 300-701.
     await page.setViewportSize({ width: 900, height: 1038 });
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
@@ -574,7 +575,7 @@ test.describe('signed in', () => {
     const source = segmentBlock(page, 'By source');
     await expect(yearLabels(source)).toHaveCount(7);
     // The pitch between two year labels does not depend on the gap. The server renders the 48
-    // gap; the window's replaces it after hydration.
+    // gap; the area's replaces it after hydration.
     const readPitch = () =>
       chartOf(source).evaluate((svg) => {
         const labels = Array.from(svg.querySelectorAll('text[text-anchor="middle"]'));
@@ -585,11 +586,11 @@ test.describe('signed in', () => {
     await expect
       .poll(async () => {
         const stack = await readStack(source, '2025');
-        return Math.abs((stack?.clip[2] ?? 0) - ((await readPitch()) - 32));
+        return Math.abs((stack?.clip[2] ?? 0) - ((await readPitch()) - 24));
       })
       .toBeLessThanOrEqual(0.2);
     // The bar is not held at either clamp.
-    const width = (await readPitch()) - 32;
+    const width = (await readPitch()) - 24;
     expect(width).toBeGreaterThan(3);
     expect(width).toBeLessThan(116);
   });

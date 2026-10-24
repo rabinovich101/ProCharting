@@ -710,6 +710,79 @@ test.describe('signed in', () => {
     }
   });
 
+  // TradingView's in-chart bar spacing (DESIGN.md § Financials view, Layout): the column gap and
+  // the spacer floor follow the analysis area, 24 and 1 at 300-701, 32 and 2 at 702-957, 48 and 2
+  // from 958. Each card's bars are checked against the rule at its own pitch.
+  test("grouped bars take TradingView's in-chart gap for the analysis area", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const cards = [
+      { title: 'Performance', seriesCount: 2, isAbutting: false },
+      { title: 'Debt level and coverage', seriesCount: 3, isAbutting: false },
+      { title: 'Financial position analysis', seriesCount: 2, isAbutting: true },
+    ];
+    const areas = [
+      { windowWidth: 801, areaWidth: 450, gap: 24, floor: 1 },
+      { windowWidth: 1052, areaWidth: 701, gap: 24, floor: 1 },
+      { windowWidth: 1053, areaWidth: 702, gap: 32, floor: 2 },
+      { windowWidth: 1101, areaWidth: 750, gap: 32, floor: 2 },
+      { windowWidth: 1308, areaWidth: 957, gap: 32, floor: 2 },
+      { windowWidth: 1309, areaWidth: 958, gap: 48, floor: 2 },
+    ];
+    /** The plot's pitch, the leftmost bar's offset in its column, and every bar's width. */
+    const readBars = (title: string) =>
+      overviewCard(page, title)
+        .locator('svg.fin-chart')
+        .evaluate((svg) => {
+          const grid = svg.querySelector('line.fin-grid')!;
+          const plotLeft = Number(grid.getAttribute('x1'));
+          const columnCount = svg.querySelectorAll('text[text-anchor="middle"]').length;
+          const pitch = (Number(grid.getAttribute('x2')) - plotLeft) / columnCount;
+          const boxes = Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) =>
+            path.getBBox(),
+          );
+          return {
+            pitch,
+            offset: Math.min(...boxes.map((box) => box.x)) - plotLeft,
+            widths: boxes.map((box) => box.width),
+          };
+        });
+    for (const { windowWidth, areaWidth, gap, floor } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      for (const { title, seriesCount, isAbutting } of cards) {
+        await overviewCard(page, title).scrollIntoViewIfNeeded();
+        // How far the drawn bars stand from the rule: slot = (pitch − gap) / n, inset
+        // max(floor, slot / 24) a side (none when abutting), at least 3px; past 80, or wider than
+        // the column at 3px (Performance's two cards at 958), the group centres.
+        await expect
+          .poll(async () => {
+            const { pitch, offset, widths } = await readBars(title);
+            const slot = (pitch - gap) / seriesCount;
+            const inset = isAbutting ? 0 : Math.max(floor, slot / 24);
+            const isCapped = slot - 2 * inset > 80;
+            const width = isCapped ? 80 : Math.max(slot - 2 * inset, 3);
+            const expectedOffset = isCapped
+              ? (pitch - 80 * seriesCount) / 2
+              : (pitch - seriesCount * (width + 2 * inset)) / 2 + inset;
+            return Math.max(
+              Math.abs(offset - expectedOffset),
+              ...widths.map((drawn) => Math.abs(drawn - width)),
+            );
+          }, `${title} at a ${areaWidth}px area`)
+          .toBeLessThanOrEqual(0.02);
+      }
+    }
+    // At 450 the bars are TradingView's size, no longer the desktop rule's 1px (TradingView 14.61).
+    await page.setViewportSize({ width: 801, height: 1038 });
+    await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
+    await expect
+      .poll(async () => Math.min(...(await readBars('Performance')).widths))
+      .toBeGreaterThan(14);
+  });
+
   test('About: Show more expands the text, Show less 8px under it collapses it', async ({
     page,
   }) => {

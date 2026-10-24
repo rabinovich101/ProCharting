@@ -29,7 +29,10 @@ import {
   roundCoordinate,
 } from '../features/financials/lib/scale.ts';
 import { buildWaterfallSteps } from '../features/financials/lib/waterfall.ts';
-import { resolvePhoneBarSlotOptions } from '../features/financials/lib/stacked-bars.ts';
+import {
+  resolveBarSlotOptions,
+  resolveColumnGap,
+} from '../features/financials/lib/stacked-bars.ts';
 import { resolveForecastZone } from '../features/financials/lib/forecast-zone.ts';
 import { PERIODS_PER_PAGE, resolvePageWindow } from '../features/financials/lib/page-window.ts';
 import { loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
@@ -38,6 +41,11 @@ import { loadReadyFixture } from './fixtures/financials/financials-fixtures.mts'
 // and financials-overview.html. Values are the specimens' (AAOI, 2026-10-09 captures).
 
 const round = (value: number) => roundCoordinate(value);
+/** Grouped bar slot options at a phone window this wide. */
+const readPhoneBarSlotOptions = (windowWidth: number) =>
+  resolveBarSlotOptions(
+    resolveColumnGap({ rule: 'stock', isPhoneWindow: true, windowWidth, areaWidth: windowWidth }),
+  );
 
 test('scale ticks print figures, ratios and percents at one precision per axis', () => {
   assert.equal(formatScaleTick(600e6), '600.00\u202fM');
@@ -148,22 +156,22 @@ test("bar slots at phone width: TradingView's phone column gap and spacer floor"
   const rounded = (slots: { x: number; width: number }[]) =>
     slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
   // The steps: 8 a side and no floor at ≤479, 12 and a 1px floor at ≤767.
-  assert.deepEqual(resolvePhoneBarSlotOptions(390), { columnPadding: 8, insetFloor: 0 });
-  assert.deepEqual(resolvePhoneBarSlotOptions(479), { columnPadding: 8, insetFloor: 0 });
-  assert.deepEqual(resolvePhoneBarSlotOptions(480), { columnPadding: 12, insetFloor: 1 });
-  assert.deepEqual(resolvePhoneBarSlotOptions(767), { columnPadding: 12, insetFloor: 1 });
-  const narrow = resolvePhoneBarSlotOptions(390);
+  assert.deepEqual(readPhoneBarSlotOptions(390), { columnPadding: 8, insetFloor: 0 });
+  assert.deepEqual(readPhoneBarSlotOptions(479), { columnPadding: 8, insetFloor: 0 });
+  assert.deepEqual(readPhoneBarSlotOptions(480), { columnPadding: 12, insetFloor: 1 });
+  assert.deepEqual(readPhoneBarSlotOptions(767), { columnPadding: 12, insetFloor: 1 });
+  const narrow = readPhoneBarSlotOptions(390);
   // AAOI's Statements chart at 390: a 275.5 plot over seven columns. 4.28 bars in 4.67 slots
-  // (TradingView 4.2 in 4.6); the desktop rule's 2px floor would leave 1px.
+  // (TradingView 4.2 in 4.6); the desktop rule's padding of 24 would leave TradingView's least, 3px.
   const statements = rounded(layoutBarSlots(275.5 / 7, 5, narrow));
   assert.deepEqual(statements[0], { x: 8.19, width: 4.28 });
   assert.equal(statements[4].x, 26.88);
   assert.deepEqual(
     rounded(layoutBarSlots(275.5 / 7, 5)).map((slot) => slot.width),
-    [1, 1, 1, 1, 1],
+    [3, 3, 3, 3, 3],
   );
   // At 600 the 1px floor holds: 7.00 bars in a 68.98 pitch, TradingView's 7.
-  assert.deepEqual(rounded(layoutBarSlots(68.98, 5, resolvePhoneBarSlotOptions(600)))[0], {
+  assert.deepEqual(rounded(layoutBarSlots(68.98, 5, readPhoneBarSlotOptions(600)))[0], {
     x: 13,
     width: 7,
   });
@@ -182,12 +190,54 @@ test("bar slots at phone width: TradingView's phone column gap and spacer floor"
   );
 });
 
+test("bar slots at a narrow analysis area: TradingView's in-chart gap and floor", () => {
+  const rounded = (slots: { x: number; width: number }[]) =>
+    slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
+  const gap24 = resolveBarSlotOptions(24);
+  const gap32 = resolveBarSlotOptions(32);
+  // TradingView's own pitches at a 451 area: Performance 14.61 in 57.20, Statements 3px bars from
+  // +12.34 in 47.69 (TradingView's 3px least width, the group centred on its column).
+  assert.equal(round(layoutBarSlots(57.2, 2, gap24)[0].width), 14.6);
+  const tradingViewStatements = layoutBarSlots(47.69, 5, gap24);
+  assert.equal(tradingViewStatements[0].width, 3);
+  assert.ok(Math.abs(tradingViewStatements[0].x - 12.34) < 0.01);
+  // The gallery's AAOI cards at a 450 area (financials-overview.html, desktop window): Performance
+  // 15.15 in a 58.3 pitch from +13, where the desktop padding of 24 left 1px; Debt level and
+  // coverage 12.51 in 67.54; Financial position analysis 74.28 each, abutting, from +12.
+  assert.deepEqual(rounded(layoutBarSlots(58.3, 2, gap24)), [
+    { x: 13, width: 15.15 },
+    { x: 30.15, width: 15.15 },
+  ]);
+  assert.equal(round(layoutBarSlots(67.54, 3, gap24)[0].width), 12.51);
+  assert.deepEqual(rounded(layoutBarSlots(172.55, 2, { ...gap24, isAbutting: true })), [
+    { x: 12, width: 74.28 },
+    { x: 86.28, width: 74.28 },
+  ]);
+  // At a 750 area: Performance 39.15 in 118.3 from +18 (TradingView 38.61 in 117.20).
+  assert.deepEqual(rounded(layoutBarSlots(118.3, 2, gap32)), [
+    { x: 18, width: 39.15 },
+    { x: 61.15, width: 39.15 },
+  ]);
+  // Statements (financials-charts.html): at 450 five 3px bars 5 apart from +7.32 in a 37.64 pitch,
+  // at 750 5.7 bars from +18 in 80.5.
+  const statements450 = rounded(layoutBarSlots(263.5 / 7, 5, gap24));
+  assert.deepEqual(statements450[0], { x: 7.32, width: 3 });
+  assert.equal(statements450[4].x, 27.32);
+  assert.deepEqual(rounded(layoutBarSlots(80.5, 5, gap32))[0], { x: 18, width: 5.7 });
+  // The fund's amount per distribution: 33.60 from +9.53 at 450 (gap 16, TradingView 33.34 in
+  // 52.69), 65.55 from +14.98 at 750 (gap 24, TradingView 65.05 in 95.55).
+  assert.deepEqual(rounded(layoutBarSlots(368.6 / 7, 1, resolveBarSlotOptions(16))), [
+    { x: 9.53, width: 33.6 },
+  ]);
+  assert.deepEqual(rounded(layoutBarSlots(668.6 / 7, 1, gap24)), [{ x: 14.98, width: 65.55 }]);
+});
+
 test('bar slots: abutting bars fill their slots, and keep the cap', () => {
   const rounded = (slots: { x: number; width: number }[]) =>
     slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
   // Financial position analysis at 390: 63.28 each from +8 (TradingView 62.31, abutting).
   assert.deepEqual(
-    rounded(layoutBarSlots(142.55, 2, { ...resolvePhoneBarSlotOptions(390), isAbutting: true })),
+    rounded(layoutBarSlots(142.55, 2, { ...readPhoneBarSlotOptions(390), isAbutting: true })),
     [
       { x: 8, width: 63.28 },
       { x: 71.28, width: 63.28 },
