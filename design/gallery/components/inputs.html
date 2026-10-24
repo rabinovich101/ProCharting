@@ -23,16 +23,22 @@
     </div>
   </section>
 
+  <section class="spec-section" id="number-input">
+    <h2>number-input — no spinner arrows; clearing leaves it empty</h2>
+    <div class="spec-row">
+      <div class="spec-item"><input class="pc-input" type="number" value="200" aria-label="Length" /><span class="spec-tag">rest · applied value</span></div>
+      <div class="spec-item"><input class="pc-input is-focus" type="number" value="" aria-label="Length while editing" /><span class="spec-tag">editing · cleared, stays empty</span></div>
+      <div class="spec-item"><input class="pc-input is-disabled" type="number" value="2" aria-label="Disabled multiplier" disabled /><span class="spec-tag">disabled</span></div>
+    </div>
+    <p class="spec-note">One field for every number setting in the app (<code>components/ui/number-input.tsx</code>); it wears its context's skin (indicator row, drawing settings, alert condition). While focused it keeps exactly what is typed: an empty field or a lone minus stays as typed, and each number the field accepts applies at once. On blur or Enter a number the field rejects applies clamped to min/max when the bound is accepted; a field left empty shows the value still applied, or applies its empty meaning (0 = Auto on the trend-line lengths). Keyboard ArrowUp/ArrowDown still steps.</p>
+  </section>
+
   <section class="spec-section">
-    <h2>select / stepper — share the input skin</h2>
+    <h2>select — shares the input skin</h2>
     <div class="spec-row">
       <div class="spec-item">
         <select class="pc-select"><option>Close</option><option>Open</option><option>HL2</option><option>OHLC4</option></select>
         <span class="spec-tag">select</span>
-      </div>
-      <div class="spec-item">
-        <span class="pc-stepper"><button type="button">−</button><output>14</output><button type="button">+</button></span>
-        <span class="spec-tag">stepper (indicator length)</span>
       </div>
       <div class="spec-item">
         <button class="pc-swatch" type="button" style="background: var(--accent);" aria-label="Line color"></button>

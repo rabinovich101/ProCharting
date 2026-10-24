@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type Ref } from 'react';
 import { ArrowLeft, ChevronRight, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 
+import { NumberInput } from '@/components/ui/number-input';
 import {
   CHART_ALERT_MAX_CONDITIONS,
   CHART_ALERT_OPERATOR_OPTIONS,
@@ -486,19 +487,14 @@ function ComparatorEditor({
           ))}
       </select>
       {comparator.kind === 'value' ? (
-        <input
+        <NumberInput
           aria-label={`${label} value`}
           className="chart-alert-input chart-alert-number"
+          emptyValue={Number.NaN}
           inputMode="decimal"
           step="any"
-          type="number"
-          value={Number.isFinite(comparator.value) ? comparator.value : ''}
-          onChange={(event) =>
-            onChange({
-              kind: 'value',
-              value: event.target.value === '' ? Number.NaN : event.target.valueAsNumber,
-            })
-          }
+          value={comparator.value}
+          onValueChange={(value) => onChange({ kind: 'value', value })}
         />
       ) : null}
     </div>
@@ -586,20 +582,15 @@ function ConditionEditor({
         <label className="chart-alert-amount">
           <span>Movement</span>
           <span className="chart-alert-amount-control">
-            <input
+            <NumberInput
               aria-label={`${label} movement amount`}
               className="chart-alert-input chart-alert-number"
+              emptyValue={Number.NaN}
               inputMode="decimal"
               min="0"
               step="any"
-              type="number"
-              value={Number.isFinite(condition.amount) ? condition.amount : ''}
-              onChange={(event) =>
-                onChange({
-                  ...condition,
-                  amount: event.target.value === '' ? Number.NaN : event.target.valueAsNumber,
-                })
-              }
+              value={condition.amount}
+              onValueChange={(amount) => onChange({ ...condition, amount })}
             />
             {condition.operator.endsWith('-percent') ? (
               <span aria-hidden="true" className="chart-alert-unit">

@@ -566,6 +566,39 @@ test.describe('chart undo and redo', () => {
     await expect(restoredPeriod).toHaveValue(String(initialPeriod));
   });
 
+  test('a cleared indicator Length stays empty while editing and keeps the applied value', async ({
+    page,
+  }) => {
+    await getReadyPriceCanvas(page);
+    const dialog = await openSimpleMovingAverageSettings(page);
+    const period = dialog.getByRole('spinbutton', { name: 'Length', exact: true });
+    const legendTitle = page
+      .locator('.indicator-legend-row')
+      .filter({ has: page.getByRole('button', { name: 'Settings for Moving Average Simple' }) })
+      .locator('.indicator-legend-title');
+    const initialPeriod = await period.inputValue();
+    await expect(legendTitle).toContainText(new RegExp(`\\bSMA ${initialPeriod}\\b`));
+    // No native spinner arrows (DESIGN.md number-input).
+    await expect(period).toHaveCSS('appearance', 'textfield');
+
+    await period.selectText();
+    await page.keyboard.press('Delete');
+    await expect(period).toHaveValue('');
+    await expect(legendTitle).toContainText(new RegExp(`\\bSMA ${initialPeriod}\\b`));
+
+    await page.keyboard.type('50');
+    await expect(period).toHaveValue('50');
+    await expect(legendTitle).toContainText(/\bSMA 50\b/);
+
+    await period.selectText();
+    await page.keyboard.press('Backspace');
+    await expect(period).toHaveValue('');
+    await page.keyboard.press('Tab');
+    await expect(period).toHaveValue('50');
+    await expect(legendTitle).toContainText(/\bSMA 50\b/);
+    await expect(legendTitle).not.toContainText(/\bSMA 1\b/);
+  });
+
   test('signing out clears account-scoped history without removing free drawings', async ({
     page,
   }) => {

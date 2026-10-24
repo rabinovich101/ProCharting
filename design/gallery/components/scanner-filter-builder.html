@@ -192,7 +192,7 @@
     </section>
 
     <section class="spec-section">
-      <h2>The numeric value — unit inside the field, stepper beside it</h2>
+      <h2>The numeric value — unit inside the field</h2>
       <div class="pc-scanner-filter-panel" role="dialog" aria-label="Value field" style="position: static">
         <div class="pc-scanner-filter-panel-head">
           <strong>Average true range %</strong
@@ -201,26 +201,17 @@
         <label class="pc-scanner-filter-value">
           <input aria-label="Value" placeholder="Enter value" />
           <span aria-hidden="true">%</span>
-          <span class="pc-scanner-filter-stepper">
-            <button type="button" aria-label="Increase" class="is-hover"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
-            <button type="button" aria-label="Decrease"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
-          </span>
         </label>
         <label class="pc-scanner-filter-value">
           <input aria-label="Value" value="70" />
-          <span class="pc-scanner-filter-stepper">
-            <button type="button" aria-label="Increase"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
-            <button type="button" aria-label="Decrease"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
-          </span>
         </label>
       </div>
       <p class="spec-note">
-        The unit lives <b>inside</b> the well, right before the stepper, because it is part of the
+        The unit lives <b>inside</b> the well, at its right edge, because it is part of the
         number — parked outside as a sibling it reads as a caption and the field looks unfinished.
         A field only carries one when the value really has one: a percentage does, an oscillator's
-        reading does not, and "0–100" is a range rather than a unit. The stepper is two half-height
-        buttons in one 20px slot; at that size it is a convenience beside a typable field, never the
-        only way to reach a value.
+        reading does not, and "0–100" is a range rather than a unit. The well has no stepper: the
+        value is typed.
       </p>
     </section>
 
@@ -357,10 +348,6 @@
               <div class="pc-scanner-filter-value">
                 <input aria-label="Percentage" type="number" min="0" step="any" value="80" />
                 <span aria-hidden="true">%</span>
-                <span class="pc-scanner-filter-stepper">
-                  <button type="button" aria-label="Increase" class="is-hover"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
-                  <button type="button" aria-label="Decrease"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
-                </span>
               </div>
             </div>
             <p class="pc-scanner-extreme-hint">Percentages compare the last price with the period’s high, including the current daily candle. Price cannot be above that high.</p>
@@ -391,11 +378,11 @@
             <div class="pc-scanner-extreme-range">
               <div class="pc-scanner-extreme-field is-focus">
                 <span data-percentage-label>From</span>
-                <div class="pc-scanner-filter-value"><input aria-label="From" name="percentage" type="number" min="0" step="any" value="30" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase From percentage" data-step="1" data-input="percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease From percentage" data-step="-1" data-input="percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div>
+                <div class="pc-scanner-filter-value"><input aria-label="From" name="percentage" type="number" min="0" step="any" value="30" /><span aria-hidden="true">%</span></div>
               </div>
               <div class="pc-scanner-extreme-field" data-range-end>
                 <span data-percentage-to-label>To</span>
-                <div class="pc-scanner-filter-value"><input aria-label="To" name="percentageTo" type="number" min="0" step="any" value="35" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase To percentage" data-step="1" data-input="percentageTo"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease To percentage" data-step="-1" data-input="percentageTo"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div>
+                <div class="pc-scanner-filter-value"><input aria-label="To" name="percentageTo" type="number" min="0" step="any" value="35" /><span aria-hidden="true">%</span></div>
               </div>
             </div>
             <p class="pc-scanner-extreme-hint" data-custom-hint>Percentages compare the last price with the period’s low, including the current daily candle. Price cannot be below that low.</p>
@@ -432,8 +419,8 @@
           <label class="pc-scanner-extreme-field"><span>Direction</span><select aria-label="Direction"><option>Below high</option><option disabled>Above high</option><option selected>Across high</option></select></label>
           <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition"><option selected>Between</option></select></label>
           <div class="pc-scanner-extreme-range">
-            <div class="pc-scanner-extreme-field"><span>From (below)</span><div class="pc-scanner-filter-value"><input aria-label="From" value="20" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div></div>
-            <div class="pc-scanner-extreme-field"><span>To (above)</span><div class="pc-scanner-filter-value"><input aria-label="To" value="30" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div></div>
+            <div class="pc-scanner-extreme-field"><span>From (below)</span><div class="pc-scanner-filter-value"><input aria-label="From" value="20" /><span aria-hidden="true">%</span></div></div>
+            <div class="pc-scanner-extreme-field"><span>To (above)</span><div class="pc-scanner-filter-value"><input aria-label="To" value="30" /><span aria-hidden="true">%</span></div></div>
           </div>
           <p class="pc-scanner-extreme-hint">Percentages compare the last price with the period’s high, including the current daily candle. Price cannot be above that high.</p>
           <div class="pc-scanner-extreme-actions"><button type="button">Apply</button></div>
@@ -452,8 +439,8 @@
           <label class="pc-scanner-extreme-field"><span>Direction</span><select aria-label="Direction"><option>Above low</option></select></label>
           <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition"><option>Between</option></select></label>
           <div class="pc-scanner-extreme-range">
-            <div class="pc-scanner-extreme-field is-invalid"><span>From</span><div class="pc-scanner-filter-value"><input aria-label="From percentage" aria-invalid="true" aria-describedby="custom-range-error" value="35" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div></div>
-            <div class="pc-scanner-extreme-field is-invalid"><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To percentage" aria-invalid="true" aria-describedby="custom-range-error" value="30" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div></div>
+            <div class="pc-scanner-extreme-field is-invalid"><span>From</span><div class="pc-scanner-filter-value"><input aria-label="From percentage" aria-invalid="true" aria-describedby="custom-range-error" value="35" /><span aria-hidden="true">%</span></div></div>
+            <div class="pc-scanner-extreme-field is-invalid"><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To percentage" aria-invalid="true" aria-describedby="custom-range-error" value="30" /><span aria-hidden="true">%</span></div></div>
           </div>
           <p class="pc-scanner-extreme-error" id="custom-range-error" role="alert">From must be less than or equal to To.</p>
           <p class="pc-scanner-extreme-hint">All time uses the available stored daily history.</p>
@@ -560,13 +547,6 @@
       };
       customForm.addEventListener('input', updateCustomPreview);
       customForm.addEventListener('change', updateCustomPreview);
-      customForm.querySelectorAll('[data-step]').forEach((button) => {
-        button.addEventListener('click', () => {
-          const input = customControl(button.dataset.input);
-          input.value = Math.max(0, Number(input.value) + Number(button.dataset.step));
-          updateCustomPreview();
-        });
-      });
       customForm.addEventListener('submit', (event) => {
         event.preventDefault();
         if (!updateCustomPreview()) return;

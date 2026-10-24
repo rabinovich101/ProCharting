@@ -580,7 +580,6 @@ import type {
   WatchlistSortColumn,
 } from '@/features/chart/types/watchlist';
 import type {
-  AutomaticTrendLineInputField,
   IndicatorSettingsTab,
   IndicatorStyleDialogOptions,
   IndicatorVisibilityControls,
@@ -4080,9 +4079,6 @@ function ChartWorkspaceContent() {
   const [paneStackCommitToken, setPaneStackCommitToken] = useState(0);
   const [settingsTarget, setSettingsTarget] = useState<IndicatorLegendTarget | null>(null);
   const [indicatorSettingsTab, setIndicatorSettingsTab] = useState<IndicatorSettingsTab>('inputs');
-  const [automaticTrendLineInputDrafts, setAutomaticTrendLineInputDrafts] = useState<
-    Partial<Record<AutomaticTrendLineInputField, string>>
-  >({});
   const [indicatorVisibilityControls, setIndicatorVisibilityControls] =
     useState<IndicatorVisibilityControls>(createDefaultIndicatorVisibilityControls);
   const [indicatorStyleDialogOptions, setIndicatorStyleDialogOptions] =
@@ -5379,7 +5375,6 @@ function ChartWorkspaceContent() {
     drawingDragHistoryRef.current = null;
     drawingTextHistoryRef.current = null;
     indicatorSettingsSnapshotRef.current = null;
-    setAutomaticTrendLineInputDrafts({});
     setSettingsTarget(null);
     setMoreTarget(null);
     replaceChartHistory(chartHistoryRef.current!.clear());
@@ -6411,7 +6406,6 @@ function ChartWorkspaceContent() {
     activeIndicatorsRef.current = guestIndicators;
     setActiveIndicators(guestIndicators);
     indicatorSettingsSnapshotRef.current = null;
-    setAutomaticTrendLineInputDrafts({});
     setSettingsTarget(null);
     setMoreTarget(null);
     setOpenMenu(null);
@@ -7816,7 +7810,6 @@ function ChartWorkspaceContent() {
   const resetIndicatorSettings = (indicatorId: string) => {
     if (!hasAuthenticatedSession()) return;
 
-    setAutomaticTrendLineInputDrafts({});
     setAndPersistActiveIndicators(
       activeIndicators.map((indicator) =>
         indicator.id === indicatorId ? { ...indicator, settings: {} } : indicator
@@ -14887,7 +14880,6 @@ function ChartWorkspaceContent() {
     }
 
     indicatorSettingsSnapshotRef.current = null;
-    setAutomaticTrendLineInputDrafts({});
     setSettingsTarget(null);
     if (triggerIndicatorId) {
       window.requestAnimationFrame(() => indicatorSettingsTriggerRefs.current[triggerIndicatorId]?.focus());
@@ -14901,7 +14893,6 @@ function ChartWorkspaceContent() {
       indicatorId: indicator.id,
       settings: { ...indicator.settings },
     };
-    setAutomaticTrendLineInputDrafts({});
     setIndicatorSettingsTab('inputs');
     setIndicatorVisibilityControls(createDefaultIndicatorVisibilityControls());
     setIndicatorStyleDialogOptions({
@@ -15432,8 +15423,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     <IndicatorSettingsFields
       indicator={indicator}
       tab={tab}
-      automaticTrendLineInputDrafts={automaticTrendLineInputDrafts}
-      setAutomaticTrendLineInputDrafts={setAutomaticTrendLineInputDrafts}
       indicatorVisibilityControls={indicatorVisibilityControls}
       setIndicatorVisibilityControls={setIndicatorVisibilityControls}
       indicatorStyleDialogOptions={indicatorStyleDialogOptions}

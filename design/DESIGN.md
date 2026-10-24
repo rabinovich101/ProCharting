@@ -900,10 +900,6 @@ components:
   scanner-filter-value-compact:
     appliesTo: "fields carrying the K/M/B/T hint, and the universe picker's market cap Value, From and To"
     rewrite: "plain number >= 1000 to its exact K/M/B/T form on blur and on Apply; 1000000000 reads 1B"
-  scanner-filter-stepper:
-    size: "20px x 26px, two half-height buttons"
-    icon: "11px chevron, {colors.text-muted}"
-    hover: "{colors.surface-2} fill, {colors.text-strong} ink"
   scanner-filter-parameter-fixed:
     backgroundColor: "{colors.surface-0}"
     border: "1px solid transparent"
@@ -1025,6 +1021,14 @@ components:
   text-input-focused:
     border: "1px solid {colors.accent}"
     shadow: "0 0 0 3px {colors.accent-soft}"
+  number-input:
+    reference: "gallery/components/inputs.html#number-input"
+    component: "app/procharts/components/ui/number-input.tsx, the one field for every number setting"
+    skin: "the context's well (indicator-settings-inputs-row control, drawing settings, chart alert); no skin of its own"
+    spinner: "none; globals.css hides the native arrows of every input[type=number]; ArrowUp/ArrowDown still step"
+    editing: "keeps the typed text while focused; a cleared field stays empty and applies nothing"
+    endOfEdit: "blur or Enter (Enter does not blur); a rejected number applies clamped to min/max when accepted, otherwise the applied value shows again"
+    emptyValue: "per field: chart alert values apply NaN (no value yet); trend-line Minimum/Maximum line length apply 0 (Auto / any)"
   status-dot:
     size: 8px
     rounded: "{rounded.circle}"
@@ -3007,7 +3011,18 @@ the 1D chart plus drawing; everything else lands here.
   `:focus-visible` on non-text controls uses `{colors.focus-ring}` instead.
 - Search rows (symbol search, indicator picker): input stretches full row inside
   a `{colors.border-subtle}`-bottomed header band.
-- Selects/steppers share the input skin; chevron/± affordances in muted ink.
+- Selects share the input skin. Number fields carry no arrows: no native spinner, no
+  chevron or ± stepper.
+- **`number-input`** (`components/ui/number-input.tsx`) is the one field for every number
+  setting: indicator inputs, drawing settings, chart alert values, backtester Max bars. It
+  wears its context's well. While focused it keeps exactly what is typed, so deleting every
+  digit leaves the field empty instead of snapping to 1, and a lone minus stays. Each number
+  the field accepts applies as it is typed. Blur or Enter ends the edit: a rejected number
+  applies clamped to min/max when the bound is accepted, and a field left empty shows the value
+  still applied, unless empty means something there (a chart alert value applies "no value",
+  the trend-line lengths apply 0 = Auto). Keyboard ArrowUp/ArrowDown still steps. Scanner
+  value wells stay text fields because they read K/M/B/T, dates and words; they follow the same
+  two rules (empty stays empty, no arrows).
 
 ### Chips & Status
 
@@ -5007,7 +5022,7 @@ settings repeats the reason in full, because the scanner keeps no dividend or sp
 venue without earnings, Earnings moves into a disabled group labelled "Stocks only". Source is
 stated, not offered: "(H + L + C)/3" in a borderless `{colors.surface-0}` field at full ink, the
 rule of `scanner-filter-parameter-fixed` applied inside the grid. Bands Multiplier is a 22px mono
-number, min 0; the stepper moves by 0.5 and any typed value of 0 or more is valid, as in
+number, min 0; ArrowUp/ArrowDown step by 0.5 and any typed value of 0 or more is valid, as in
 TradingView. While Plot is VWAP, Bands Calculation Mode and Bands Multiplier drop to
 45%, keep their values, and are described by the visible note "Bands Calculation Mode and Bands
 Multiplier apply to the Upper Band and Lower Band plots." A caption that wraps to two lines (Bands
@@ -5069,14 +5084,13 @@ chips wrap on desktop and scroll inside their lane on compact screens; each carr
 button and a separate remove button. A removed condition disappears from the lane and can be added
 again through the catalog. Summary text ellipsizes before a chip can widen the page.
 
-The editor's numeric value is one well (`scanner-filter-value`) holding the input, the unit,
-and a stepper. **The unit belongs inside the field**, right before the stepper, because it is
-part of the number; parked outside as a sibling it reads as a caption and the field looks
-unfinished. A field carries one only when its value really has a unit — a percentage does, an
-oscillator's reading does not, and a bounded range like "0–100" is not a unit at all and must
-not be dressed as one. The `scanner-filter-stepper` is two half-height buttons in a single 20px
-slot; each is 13px tall, which is below a comfortable target on its own, so it is only ever a
-convenience beside a field that can still be typed into.
+The editor's numeric value is one well (`scanner-filter-value`) holding the input and the
+unit. **The unit belongs inside the field**, at its right edge, because it is part of the
+number; parked outside as a sibling it reads as a caption and the field looks unfinished. A
+field carries one only when its value really has a unit — a percentage does, an oscillator's
+reading does not, and a bounded range like "0–100" is not a unit at all and must not be
+dressed as one. The well has no arrows: the chevron stepper it once carried was removed with
+the app-wide `number-input` rule (no stepper on any number field).
 
 **A typed number must parse, or Apply stays off** (`scanner-filter-value-invalid`). The editor
 reads Value, From, To, From % and To % with the scan's own grammar: an optional sign, digits

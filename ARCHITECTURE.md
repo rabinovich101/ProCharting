@@ -122,6 +122,9 @@ The product chart does not use the `@procharting/core` library. It paints its ow
   [accounts-and-auth.md](docs/architecture/accounts-and-auth.md)
 - **UI starts in the design system.** `design/DESIGN.md` and `design/WORKFLOW.md` come before app
   code. [repository.md](docs/architecture/repository.md)
+- **Every number setting is `NumberInput`** (`components/ui/number-input.tsx`): a typed draft
+  while focused, no spinner arrows. Never bind `<input type="number">` straight to a number.
+  [repository.md](docs/architecture/repository.md)
 
 ## Topic files
 
