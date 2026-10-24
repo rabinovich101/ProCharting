@@ -8655,7 +8655,8 @@ pills clip in an analysis area narrower than about 470px on a desktop window. Br
 - [x] `docs/architecture/financials.md`, the `ARCHITECTURE.md` row, the verify feature map, the
   Open items.
 - [x] PR #683.
-- [ ] Merge, cleanup: waits for the user's call on the 1024–1279 reading (Review, first bullet).
+- [x] Merge: the user chose TradingView's in-chart rule over the 1024–1279 window rule
+  (2026-10-24, "Merge #683 as it is, with TradingView's in-chart rule, once CI is green").
 
 ## Review
 
