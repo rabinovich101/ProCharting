@@ -1,12 +1,6 @@
 'use client';
 
-import { useMemo, useSyncExternalStore } from 'react';
-
-import type { BarSlotOptions } from '@/features/financials/lib/scale';
-import {
-  NARROW_PHONE_WINDOW_MAX_WIDTH,
-  resolvePhoneBarSlotOptions,
-} from '@/features/financials/lib/stacked-bars';
+import { useSyncExternalStore } from 'react';
 
 /**
  * The phone breakpoint (design/DESIGN.md § Breakpoints, Mobile ≤ 767px). globals.css applies the
@@ -20,29 +14,8 @@ const subscribeToWindowResize = (onWindowResize: () => void) => {
 };
 
 const readIsPhoneWindow = () => window.innerWidth <= PHONE_WINDOW_MAX_WIDTH;
-/** The phone step the window is on, as the widest window of that step; `null` above 767. */
-const readPhoneWindowStep = () => {
-  if (!readIsPhoneWindow()) return null;
-  return window.innerWidth <= NARROW_PHONE_WINDOW_MAX_WIDTH
-    ? NARROW_PHONE_WINDOW_MAX_WIDTH
-    : PHONE_WINDOW_MAX_WIDTH;
-};
 const readServerIsPhoneWindow = () => false;
-const readServerPhoneWindowStep = () => null;
 
 /** Whether the window is phone width. A resize renders only when the answer flips. */
 export const usePhoneWindow = (): boolean =>
   useSyncExternalStore(subscribeToWindowResize, readIsPhoneWindow, readServerIsPhoneWindow);
-
-/**
- * Grouped bars' slot options at phone width (TradingView's phone column gap and spacer floor),
- * `undefined` above it (the desktop rule stands). A resize renders only when a step is crossed.
- */
-export const usePhoneBarSlotOptions = (): BarSlotOptions | undefined => {
-  const step = useSyncExternalStore(
-    subscribeToWindowResize,
-    readPhoneWindowStep,
-    readServerPhoneWindowStep,
-  );
-  return useMemo(() => (step === null ? undefined : resolvePhoneBarSlotOptions(step)), [step]);
-};

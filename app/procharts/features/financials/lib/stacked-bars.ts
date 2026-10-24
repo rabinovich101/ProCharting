@@ -1,6 +1,6 @@
 /**
  * The Segments tab's stacked bars (design/DESIGN.md § Financials view, Charts; financials-segments.html):
- * TradingView's bar width and window-width column gap, the page window (no pagers under seven
+ * TradingView's bar width and column gap (every bar chart's), the page window (no pagers under seven
  * columns), the positive column totals the axis spans, and one column's stack. Pure, so the
  * specimens' numbers are unit-tested.
  */
@@ -23,15 +23,26 @@ export const STACKED_BAR_MIN_WIDTH = 3;
 export const STACKED_BAR_MAX_WIDTH = 116;
 /** The stack outline's top corner radius (`border-radius: 2px 2px 0 0`). */
 export const STACKED_BAR_RADIUS = 2;
-/** TradingView's column gap above a 979px window (`--details-chart-columns-gap`). */
+/** TradingView's widest column gap (`--details-chart-columns-gap`). */
 export const STACKED_COLUMN_GAP = 48;
 
-/** The gap's media-query steps, narrowest first: the first `maxWidth` the window fits wins. */
+/** The gap's media-query steps, narrowest first: the first `maxWidth` the width fits wins. */
 const NARROW_COLUMN_GAPS: readonly { maxWidth: number; gap: number }[] = [
   { maxWidth: 479, gap: 16 },
   { maxWidth: 767, gap: 24 },
   { maxWidth: 979, gap: 32 },
 ];
+
+/**
+ * TradingView's in-chart steps on the analysis area, widest first: its `Breakpoint` list (958,
+ * 702, 300), the first `minWidth` the area reaches wins; under 300 the gap is 16.
+ */
+const AREA_COLUMN_GAPS: readonly { minWidth: number; gap: number }[] = [
+  { minWidth: 958, gap: 48 },
+  { minWidth: 702, gap: 32 },
+  { minWidth: 300, gap: 24 },
+];
+const NARROWEST_COLUMN_GAP = 16;
 
 /** The base stops this far above the zero rule, as every bar does. */
 const STACK_BASE_GAP = 0.5;
@@ -39,24 +50,53 @@ const STACK_BASE_GAP = 0.5;
 const OUTLINE_OVERHANG = 4;
 
 /**
- * The column gap for a window this wide: 48 above 979px, 32 at ≤979, 24 at ≤767, 16 at ≤479.
- * TradingView steps it by the window, not the plot.
+ * The column gap at TradingView's media-query steps: 48 above 979px, 32 at ≤979, 24 at ≤767, 16
+ * at ≤479. Its phone pages read them on the window; its in-chart fund Profile on the analysis
+ * area (a `content-container` query).
  */
-export const resolveStackedColumnGap = (windowWidth: number): number =>
-  NARROW_COLUMN_GAPS.find((step) => windowWidth <= step.maxWidth)?.gap ?? STACKED_COLUMN_GAP;
+export const resolveStackedColumnGap = (width: number): number =>
+  NARROW_COLUMN_GAPS.find((step) => width <= step.maxWidth)?.gap ?? STACKED_COLUMN_GAP;
 
-/** At or below this window the column gap is 16 and a bar's spacers have no floor. */
-export const NARROW_PHONE_WINDOW_MAX_WIDTH = 479;
+/** The stock Financials view's in-chart steps, or the fund Profile's container query. */
+export type ColumnGapRule = 'stock' | 'fund';
+
+interface ColumnGapInput {
+  rule: ColumnGapRule;
+  /** A window of 767px or less: the phone rules, which follow the window. */
+  isPhoneWindow: boolean;
+  windowWidth: number;
+  /** The Financials view's width (`.fin-view`), the analysis area. */
+  areaWidth: number;
+}
 
 /**
- * Grouped bars at a phone window (≤767), as TradingView's phone pages draw them: each bar stands
- * between two spacers that shrink with it, floored at 1px (none at ≤479; 2px above 767, the
- * desktop rule). So the column gap is the padding, 12 a side (8 at ≤479), and the inset
- * max(floor, slot / 24); TradingView's spacers make it slot / 22, a tenth of a px apart at 390.
+ * The column gap of every bar chart in the view, as TradingView's in-chart view sets it (measured
+ * 2026-10-24). A phone window steps by the window: 24, 16 at ≤479. On a desktop window the stock
+ * view steps by the analysis area: 48 from 958, 32 at 702–957, 24 at 300–701, 16 under 300. The
+ * fund Profile steps the area at the media-query widths: 32 at ≤979, 24 at ≤767, 16 at ≤479.
  */
-export const resolvePhoneBarSlotOptions = (windowWidth: number): BarSlotOptions => ({
-  columnPadding: resolveStackedColumnGap(windowWidth) / 2,
-  insetFloor: windowWidth <= NARROW_PHONE_WINDOW_MAX_WIDTH ? 0 : 1,
+export const resolveColumnGap = ({
+  rule,
+  isPhoneWindow,
+  windowWidth,
+  areaWidth,
+}: ColumnGapInput): number => {
+  if (isPhoneWindow) return resolveStackedColumnGap(windowWidth);
+  if (rule === 'fund') return resolveStackedColumnGap(areaWidth);
+  return (
+    AREA_COLUMN_GAPS.find((step) => areaWidth >= step.minWidth)?.gap ?? NARROWEST_COLUMN_GAP
+  );
+};
+
+/**
+ * Grouped bars at a column gap, as TradingView draws them: each bar stands between two spacers
+ * that shrink with it, floored at half its least gap between bars (4 at a gap of 32 or 48, 2 at
+ * 24, none at 16). So the padding is half the column gap and the inset max(floor, slot / 24);
+ * TradingView's spacers make it slot / 22, a tenth of a px apart at 390.
+ */
+export const resolveBarSlotOptions = (columnGap: number): BarSlotOptions => ({
+  columnPadding: columnGap / 2,
+  insetFloor: columnGap >= 32 ? 2 : columnGap >= 24 ? 1 : 0,
 });
 
 export interface StackedBarSlot {
@@ -67,7 +107,7 @@ export interface StackedBarSlot {
 
 /**
  * The column's one bar: clamp(3, pitch − gap, 116), centred, with no inset. A 192.4 pitch gives
- * 116 at +38.2; an 81.54 pitch (a 750px area) 33.54 at +24.
+ * 116 at +38.2; an 81.54 pitch (a 750px area, gap 32) 49.54 at +16.
  */
 export const layoutStackedBar = (pitch: number, gap: number): StackedBarSlot => {
   const width = Math.min(Math.max(pitch - gap, STACKED_BAR_MIN_WIDTH), STACKED_BAR_MAX_WIDTH);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useSyncExternalStore, type CSSProperties } from 'react';
+import { useId, useRef, type CSSProperties } from 'react';
 
 import {
   CategoryAxis,
@@ -17,6 +17,7 @@ import type { StackedBarChartProps } from '@/features/financials/components/char
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
+import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
   AXIS_GAP,
   LARGE_FRAME,
@@ -34,9 +35,7 @@ import {
   layoutStackSegments,
   listPositiveStackTotals,
   resolveStackedChartWindow,
-  resolveStackedColumnGap,
   STACKED_BAR_RADIUS,
-  STACKED_COLUMN_GAP,
 } from '@/features/financials/lib/stacked-bars';
 import { formatCompactFigure } from '@/lib/financial-number-format';
 
@@ -45,17 +44,11 @@ const RULE_ROWS = FRAME.ruleRows;
 /** The y labels centre on their rules (financials-segments.html), as on the Earnings tab. */
 const CENTRED_LABEL_FRAME: ChartFrame = { ...LARGE_FRAME, tickLabelOffset: 0 };
 
-const subscribeToWindowResize = (onWindowResize: () => void) => {
-  window.addEventListener('resize', onWindowResize);
-  return () => window.removeEventListener('resize', onWindowResize);
-};
-const readWindowColumnGap = () => resolveStackedColumnGap(window.innerWidth);
-const readDefaultColumnGap = () => STACKED_COLUMN_GAP;
-
 /**
  * The paged stacked bar chart of a Segments block (financials-segments.html, financials-charts.html
  * § stacked). Hand-built SVG at 1 unit per CSS px: one bar per fiscal year, clamp(3, pitch − gap,
- * 116) wide and centred, the gap stepping with the window as TradingView's does. Each bar stacks
+ * 116) wide and centred, the gap stepping with the analysis area as TradingView's in-chart view's
+ * does (with the window on a phone window). Each bar stacks
  * the year's values above zero bottom-up in series order, square, inside one outline clipped to a
  * 2px top radius. The axis spans the largest positive column total of every year held, so paging
  * never moves it. Under seven years there are no pagers and the years divide the plot.
@@ -72,12 +65,7 @@ export function StackedBarChart({
   const axisRef = useRef<SVGGElement>(null);
   const clipIdBase = `fin-stack-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const boxWidth = usePlotBoxWidth(plotBoxRef);
-  // Subscribes to the gap, not the width, so a resize re-renders only when a step is crossed.
-  const columnGap = useSyncExternalStore(
-    subscribeToWindowResize,
-    readWindowColumnGap,
-    readDefaultColumnGap,
-  );
+  const columnGap = useColumnGap(plotBoxRef, 'stock');
 
   const { pageWindow, slotCount, isPaged } = resolveStackedChartWindow(
     columns.length,

@@ -249,12 +249,15 @@ export interface BarSlot {
   width: number;
 }
 
+/** TradingView's least bar width (`min-width: 3px`). */
+const BAR_MIN_WIDTH = 3;
+
 export interface BarSlotOptions {
   /** Padding on each side of the bar group; default 24 (waterfalls: 3). */
   columnPadding?: number;
   /** Width past which bars abut and centre; default 80 (waterfalls: 40). */
   barCap?: number;
-  /** The least inset a side; default 2. At phone width 1, and none at ≤479. */
+  /** The least inset a side; default 2. 1 at a column gap of 24, none at 16. */
   insetFloor?: number;
   /** The bars touch, with no inset at all: TradingView's category bars (Financial position). */
   isAbutting?: boolean;
@@ -266,10 +269,12 @@ export interface BarSlotOptions {
  * the gallery to the hundredth: 5 series in a 190.99 pitch give 24.60 bars 4 apart from +26;
  * 3 series give 43.66 bars from +26; 2 series in a 192 pitch give 66 bars centred in 72 slots
  * (+27, +99). Past 80 the bars abut and the group centres in the column. A waterfall column
- * (padding 3, cap 40) centres its one 40px bar: +19.92 in a 79.84 pitch. At phone width every
- * grouped bar chart passes TradingView's phone column gap as the padding (12 a side, 8 at ≤479)
- * and its spacer floor (`resolvePhoneBarSlotOptions`): 5 series in a 39.36 pitch give 4.28 bars
- * from +8.19. Abutting bars fill their slots: 2 series in a 142.55 pitch give 63.28 from +8.
+ * (padding 3, cap 40) centres its one 40px bar: +19.92 in a 79.84 pitch. Every grouped bar chart
+ * passes TradingView's column gap as the padding and its spacer floor (`resolveBarSlotOptions`):
+ * at a 390 window 5 series in a 39.36 pitch give 4.28 bars from +8.19. A bar is at least 3px, and
+ * a group then wider than its column centres on it: 5 series in a 37.64 pitch on a padding of 12
+ * give 3px bars from +7.32. Abutting bars fill their slots: 2 series in a 142.55 pitch give 63.28
+ * from +8.
  */
 export const layoutBarSlots = (
   pitch: number,
@@ -293,9 +298,13 @@ export const layoutBarSlots = (
       width: barCap,
     }));
   }
+  const barWidth = Math.max(width, BAR_MIN_WIDTH);
+  // The group starts at the padding, unless 3px bars make it wider than the column's inner width.
+  const step = barWidth + 2 * inset;
+  const start = (pitch - step * seriesCount) / 2;
   return Array.from({ length: seriesCount }, (_, index) => ({
-    x: columnPadding + index * slot + inset,
-    width: Math.max(width, 1),
+    x: start + index * step + inset,
+    width: barWidth,
   }));
 };
 

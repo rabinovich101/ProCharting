@@ -20,7 +20,7 @@ import {
 } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
-import { usePhoneBarSlotOptions } from '@/features/financials/hooks/use-phone-window';
+import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
   AXIS_GAP,
   LARGE_FRAME,
@@ -41,6 +41,7 @@ import {
   layoutBarSlots,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
+import { resolveBarSlotOptions } from '@/features/financials/lib/stacked-bars';
 import type { ChartColumn, StatementChartSeries } from '@/features/financials/types';
 import { NO_VALUE, formatCompactFigure } from '@/lib/financial-number-format';
 
@@ -104,7 +105,7 @@ export function GroupedBarChart({
   const axisSampleRef = useRef<SVGTextElement>(null);
   const axisRef = useRef<SVGGElement>(null);
   const boxWidth = usePlotBoxWidth(plotBoxRef);
-  const phoneBarSlotOptions = usePhoneBarSlotOptions();
+  const columnGap = useColumnGap(plotBoxRef, 'stock');
   const tooltipUnit = unit === undefined ? currency : unit;
 
   const pageWindow = resolvePageWindow(columns.length, pageFromNewest);
@@ -126,8 +127,8 @@ export function GroupedBarChart({
   const pitch = plotWidth / PERIODS_PER_PAGE;
   const zeroY = RULE_ROWS[scale.zeroIndex];
   const pixelsPerUnit = FRAME.bandHeight / scale.step;
-  // At phone width the bars take TradingView's phone gap and spacer floor (Charts, Phone).
-  const barSlots = layoutBarSlots(pitch, series.length, phoneBarSlotOptions);
+  // The bars take TradingView's column gap and spacer floor for the area (Layout, Phone).
+  const barSlots = layoutBarSlots(pitch, series.length, resolveBarSlotOptions(columnGap));
   // An empty plot draws its rules alone (financials-charts.html, the empty specimen).
   const forecastZone =
     hasPlot && hasValues ? resolveForecastZone({ pageWindow, forecastFromIndex, pitch }) : null;

@@ -13,7 +13,7 @@ import { useChartHover } from '@/features/financials/components/charts/use-chart
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { DividendPayoutHistory } from '@/features/financials/components/dividend-payout-history';
 import { FundSection, FundUnavailableLine } from '@/features/financials/components/fund/fund-section';
-import { usePhoneBarSlotOptions } from '@/features/financials/hooks/use-phone-window';
+import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
   resolvePlotSpan,
   TOOLTIP_OFFSET,
@@ -34,6 +34,7 @@ import {
   layoutBarSlots,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
+import { resolveBarSlotOptions } from '@/features/financials/lib/stacked-bars';
 
 import type { TradingViewFundDocument } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -76,8 +77,10 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
   const axisWidth = useAxisWidth(axisRef, labels.join('|'), hasPlot);
   const plot = resolvePlotSpan(boxWidth, null, axisWidth);
   const pitch = columns.length > 0 ? plot.width / columns.length : 0;
-  // At phone width the bars take TradingView's phone gap and spacer floor (Charts, Phone).
-  const [slot] = layoutBarSlots(pitch, 1, usePhoneBarSlotOptions());
+  // The bars take the column gap and spacer floor of TradingView's fund Profile for the area
+  // (Layout, Phone).
+  const columnGap = useColumnGap(boxRef, 'fund');
+  const [slot] = layoutBarSlots(pitch, 1, resolveBarSlotOptions(columnGap));
   const zeroY = frame.gridRows[scale.zeroIndex];
   const columnCenter = (index: number) => plot.left + (index + 0.5) * pitch;
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({

@@ -148,6 +148,53 @@ test.describe('signed in', () => {
     await expect(flows.locator('.fin-series-tip .value')).toHaveText(/^−?\d+(\.\d{2})?\s[KMB]$/);
   });
 
+  // TradingView's fund Profile steps its bars with a container query on the analysis area
+  // (DESIGN.md § Financials view, Layout): column gap 16 and no floor at ≤479, 24 and 1 at ≤767,
+  // 32 and 2 at ≤979, 48 and 2 above. The amount per distribution's bar is checked against it.
+  test("SPY: the dividends bars take TradingView's fund gap for the analysis area", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const chart = financialsView(page).locator('.fin-fund-dividends svg.fin-chart');
+    /** The pitch, the first bar's offset in its column, and its width. */
+    const readBar = () =>
+      chart.evaluate((svg) => {
+        const grid = svg.querySelector('line.fin-grid')!;
+        const plotLeft = Number(grid.getAttribute('x1'));
+        const bars = Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) =>
+          path.getBBox(),
+        );
+        const pitch = (Number(grid.getAttribute('x2')) - plotLeft) / bars.length;
+        return { pitch, offset: bars[0].x - plotLeft, width: bars[0].width };
+      });
+    const areas = [
+      { windowWidth: 801, areaWidth: 450, gap: 16, floor: 0 },
+      { windowWidth: 830, areaWidth: 479, gap: 16, floor: 0 },
+      { windowWidth: 831, areaWidth: 480, gap: 24, floor: 1 },
+      { windowWidth: 1101, areaWidth: 750, gap: 24, floor: 1 },
+      { windowWidth: 1119, areaWidth: 768, gap: 32, floor: 2 },
+      { windowWidth: 1331, areaWidth: 980, gap: 48, floor: 2 },
+    ];
+    for (const { windowWidth, areaWidth, gap, floor } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      await chart.scrollIntoViewIfNeeded();
+      // One bar a column: slot = pitch − gap, inset max(floor, slot / 24) a side, cap 80.
+      await expect
+        .poll(async () => {
+          const { pitch, offset, width } = await readBar();
+          const slot = pitch - gap;
+          const inset = Math.max(floor, slot / 24);
+          const isCapped = slot - 2 * inset > 80;
+          const expectedWidth = isCapped ? 80 : slot - 2 * inset;
+          const expectedOffset = isCapped ? (pitch - 80) / 2 : gap / 2 + inset;
+          return Math.max(Math.abs(width - expectedWidth), Math.abs(offset - expectedOffset));
+        }, `a ${areaWidth}px area`)
+        .toBeLessThanOrEqual(0.02);
+    }
+  });
+
   test('SPY: the sunburst tooltip follows the member arcs only', async ({ page }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');
