@@ -8709,6 +8709,9 @@ pills clip in an analysis area narrower than about 470px on a desktop window. Br
     flow chosen, the Overview at 1149 and 450, both themes; each snapshot equals its live
     screenshot in Playwright, 0 pixels): 0.19–0.31% of pixels differ, antialiasing on rounded pill
     edges and text. The new gallery specimens: 0.03–0.05%.
+  - TradingView's in-chart view, visible labels counted: eight columns at 1101, 1200 and 1279
+    windows (areas 751, 850, 929), five at 1309 (959), as ours. Its widget bar is 350px and ours
+    351, so the two switch within 1px of window of each other.
   - TradingView's in-chart view at 1500 and 801 windows: five columns at both, the same axis and
     labels; its row at 801 shows Income statement, Balance sheet and `•••`, the segment under it at
     the left, as ours.
