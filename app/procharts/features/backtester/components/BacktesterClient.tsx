@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { ProChartingLogo } from '@/components/brand-logo';
+import { NumberInput } from '@/components/ui/number-input';
 import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
 import { BACKTESTER_MAX_BARS } from '@/lib/mcp/backtesterVocabulary';
 import { readProScriptDiagnostic, type ProScriptDiagnostic } from '@/lib/proscriptDiagnostics';
@@ -972,13 +973,12 @@ function BacktesterWorkspace() {
 
             <label className={styles.compactField}>
               <span>Max bars</span>
-              <input
+              <NumberInput
                 disabled={activeRun || runActionPending || runRestorePending}
                 max={BACKTESTER_MAX_BARS}
                 min={MIN_BARS}
-                onChange={(event) => handleBarsChange(Number(event.target.value))}
+                onValueChange={handleBarsChange}
                 step={100}
-                type="number"
                 value={bars}
               />
             </label>

@@ -406,6 +406,25 @@ and the stored sessions and worker by `services/market-data/tests/breadth-store-
   computed independently from the seed. A universe with no cached list and no stored list answers
   503 and the state panel reads `S4FI constituents are unavailable right now.`
 
+## Number inputs
+
+`chart-number-input`: every number setting (indicator Inputs and Visibility, drawing settings,
+chart alert values, backtester Max bars) is `components/ui/number-input.tsx`. Spec: DESIGN.md
+`number-input`, gallery `design/gallery/components/inputs.html#number-input`.
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/undo-redo.spec.ts -g "cleared indicator Length"`,
+  then the suites that type into these fields: `chart-vwap-settings.spec.ts`,
+  `auto-trend-lines.spec.ts`, `chart-alerts.spec.ts`, `backtester.spec.ts -g "Max bars|timeframe"`.
+- **Drive:** legend `Settings for Moving Average Simple` → the `Length` spinbutton. Select all,
+  Delete.
+- **States to require:** the field reads `''` while focused and the legend keeps the old
+  `SMA <n>`, never `SMA 1`; typing applies live; Tab with the field empty shows the applied value
+  again; computed `appearance` is `textfield` (no native arrows). Auto Trend Lines: a number past
+  the bounds clamps on Enter/Tab (`60000` → `50000`, `-1` → `0`), and a cleared line length
+  applies 0 (Auto). Chart alerts: a cleared value stays empty and Create reports it.
+- Scanner value wells are text inputs, not `NumberInput`: they keep typed text verbatim and have no
+  chevron stepper (`Increase value` / `Decrease value` no longer exist).
+
 ## Gotchas
 
 - Signed-out charts restrict account-only timeframes and indicators. Use the account fixture

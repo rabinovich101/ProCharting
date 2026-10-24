@@ -112,6 +112,16 @@ and the app's `../../../packages/...` imports all assume that depth.
   inputs use a `legacy` variant keeping their classes; default variants map onto the `globals.css`
   palette, so there is no second theme. Chart rails, overlays, scanner tables, backtester ledgers
   and native dialogs stay domain components because their markup is part of the product contract.
+- `components/ui/number-input.tsx` (`NumberInput`) is the one field for every number setting
+  (indicator, drawing, alert, backtester Max bars). It renders `type="number"` (role
+  `spinbutton`; CSS keys on `input[type="number"]`) and holds the typed text while focused, so a
+  cleared field stays empty instead of snapping to the sanitized value. A controlled
+  `type="number"` bound straight to a number snaps because React rewrites the node whenever
+  `node.value != value`, and the browser reports `''` for an empty or half-typed number.
+  `onValueChange` fires live for accepted numbers; blur or Enter clamps a rejected number to
+  `min`/`max`; `emptyValue` gives empty a meaning where it has one. `globals.css` hides the
+  native spinner on every number input. Scanner value wells stay string-valued text inputs
+  (K/M/B/T, dates, words), with no stepper. Spec: DESIGN.md `number-input`.
 - `components/GoogleAnalytics.tsx` never loads on `/auth/*` or while the URL carries Supabase
   callback keys.
 

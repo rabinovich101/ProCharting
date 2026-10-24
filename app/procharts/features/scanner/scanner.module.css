@@ -667,7 +667,7 @@
   height: 22px;
   width: 100%;
 }
-/* `scanner-filter-value`: one well holds the number, the unit it actually has, and the stepper.
+/* `scanner-filter-value`: one well holds the number and the unit it actually has.
    The unit sits inside because it is part of the number -- outside it reads as a caption. */
 .valueInput {
   align-items: center;
@@ -702,35 +702,6 @@
   flex: none;
   font-size: var(--type-body-dense-size);
   line-height: 22px;
-}
-/* `scanner-filter-stepper`: a convenience beside a field that can still be typed into, which is
-   why two 13px buttons in one slot is acceptable here and would not be as a sole control. */
-.valueStepper {
-  display: grid;
-  flex: none;
-  grid-template-rows: 1fr 1fr;
-  height: 26px;
-  width: 20px;
-}
-.valueStepper button {
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  color: var(--text-muted);
-  cursor: pointer;
-  display: flex;
-  justify-content: center;
-  line-height: 1;
-  padding: 0;
-}
-.valueStepper button:hover {
-  background: var(--surface-2);
-  color: var(--text-strong);
-}
-.valueStepper button:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
 }
 .valueFields {
   display: flex;

@@ -1,5 +1,6 @@
-import { useId, useState, type InputHTMLAttributes } from 'react';
+import { useId } from 'react';
 
+import { NumberInput } from '@/components/ui/number-input';
 import { SettingsInfoTip } from '@/features/chart/components/settings-info-tip';
 import { TIMEFRAME_OPTIONS } from '@/features/chart/data/timeframe-options';
 import {
@@ -94,39 +95,6 @@ const groupTimeframeChoices = (choices: TimeframeChoice[]) =>
     return groups;
   }, []);
 
-interface DraftNumberInputProps
-  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> {
-  value: number;
-  isAccepted: (value: number) => boolean;
-  onCommit: (value: number) => void;
-}
-
-/**
- * A number field that keeps what is being typed. Every accepted value applies at once; text that
- * is not a value yet (an empty field, a lone minus) or is not accepted stays in the field until
- * blur, which shows the applied value again. Local state holds only that text.
- */
-function DraftNumberInput({ value, isAccepted, onCommit, ...inputProps }: DraftNumberInputProps) {
-  const [draft, setDraft] = useState<string | null>(null);
-  return (
-    <input
-      {...inputProps}
-      type="number"
-      value={draft ?? String(value)}
-      onChange={(event) => {
-        const text = event.target.value;
-        setDraft(text);
-        const next = Number(text);
-        if (text.trim() !== '' && Number.isFinite(next) && isAccepted(next)) onCommit(next);
-      }}
-      onBlur={() => setDraft(null)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') event.currentTarget.blur();
-      }}
-    />
-  );
-}
-
 interface VwapSettingsInputsProps {
   indicator: ActiveIndicator;
   chartTimeframe?: string;
@@ -193,16 +161,16 @@ export function VwapSettingsInputs({
         </div>
         <div className="indicator-settings-row">
           <label htmlFor={fieldId('offset')}>Offset</label>
-          <DraftNumberInput
+          <NumberInput
             id={fieldId('offset')}
             min={-VWAP_MAX_PLOT_OFFSET}
             max={VWAP_MAX_PLOT_OFFSET}
             step={1}
             value={resolved.plotOffset}
-            isAccepted={(value) =>
+            isValueAccepted={(value) =>
               Number.isInteger(value) && Math.abs(value) <= VWAP_MAX_PLOT_OFFSET
             }
-            onCommit={(plotOffset) => update({ plotOffset })}
+            onValueChange={(plotOffset) => update({ plotOffset })}
           />
         </div>
       </div>
@@ -245,7 +213,7 @@ export function VwapSettingsInputs({
                 />
                 <span>{label}</span>
               </label>
-              <DraftNumberInput
+              <NumberInput
                 aria-label={`${label} value`}
                 aria-describedby={band.isEnabled ? undefined : noteId}
                 min={0}
@@ -253,8 +221,8 @@ export function VwapSettingsInputs({
                 value={band.multiplier}
                 disabled={!band.isEnabled}
                 // Any finite value from 0: 0.5 is only the stepper's increment.
-                isAccepted={(value) => value >= 0}
-                onCommit={(multiplier) => update({ [keys.multiplier]: multiplier })}
+                isValueAccepted={(value) => value >= 0}
+                onValueChange={(multiplier) => update({ [keys.multiplier]: multiplier })}
               />
               <span className="sr-only" id={noteId}>
                 Turn on {label} to edit this value.

@@ -1,4 +1,9 @@
-import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from 'react';
+import {
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react';
 import {
   Bell,
   Bookmark,
@@ -19,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 
+import { NumberInput } from '@/components/ui/number-input';
 import { clamp } from '@/features/chart/lib/math';
 import {
   getDrawingLineWidthOptions,
@@ -238,6 +244,7 @@ export function SelectedDrawingToolbar({
   toggleSelectedDrawingLock,
   updateSelectedDrawingAnchor,
 }: SelectedDrawingToolbarProps) {
+  const [visibilityRangeValues, setVisibilityRangeValues] = useState<Record<string, number>>({});
   const drawing = getSelectedDrawingForPane(paneIndex);
   const style = getSelectedDrawingToolbarStyle(paneIndex);
   if (!drawing || !style) return null;
@@ -410,22 +417,20 @@ export function SelectedDrawingToolbar({
             <>
               <label className="drawing-settings-row">
                 <span>Rows</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={TEXT_TABLE_MAX_ROWS}
                   value={tableRows}
-                  onChange={(event) => updateTableSize(Number(event.target.value), tableCols)}
+                  onValueChange={(rows) => updateTableSize(rows, tableCols)}
                 />
               </label>
               <label className="drawing-settings-row">
                 <span>Columns</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={TEXT_TABLE_MAX_COLS}
                   value={tableCols}
-                  onChange={(event) => updateTableSize(tableRows, Number(event.target.value))}
+                  onValueChange={(cols) => updateTableSize(tableRows, cols)}
                 />
               </label>
             </>
@@ -592,21 +597,17 @@ export function SelectedDrawingToolbar({
                             })
                           }
                         />
-                        <input
-                          type="number"
+                        <NumberInput
                           step="0.001"
                           aria-label={`Level ${index + 1} value`}
                           value={Number(formatFibLevelValue(level.value))}
-                          onChange={(event) => {
-                            const nextValue = Number(event.target.value);
-                            if (!Number.isFinite(nextValue)) return;
-
+                          onValueChange={(nextValue) =>
                             patchSelectedDrawing({
                               fibLevels: drawing.fibLevels.map((current, currentIndex) =>
                                 currentIndex === index ? { ...current, value: nextValue } : current
                               ),
-                            });
-                          }}
+                            })
+                          }
                         />
                         <label className="drawing-settings-color-picker" aria-label={`Level ${index + 1} color`}>
                           <input
@@ -871,21 +872,19 @@ export function SelectedDrawingToolbar({
               {/* A regression trend's prices come from its fit, so only its bars are editable. */}
               <span>#{index + 1} {drawing.kind === 'regression-trend' ? '(bar)' : '(price, bar)'}</span>
               {drawing.kind !== 'regression-trend' && (
-                <input
-                  type="number"
+                <NumberInput
                   aria-label={`Point ${index + 1} price`}
                   value={Number(point.price.toFixed(2))}
                   step="0.01"
-                  onChange={(event) => updateSelectedDrawingAnchor(index, { price: Number(event.target.value) })}
+                  onValueChange={(price) => updateSelectedDrawingAnchor(index, { price })}
                 />
               )}
-              <input
-                type="number"
+              <NumberInput
                 aria-label={`Point ${index + 1} bar`}
                 value={Number(point.logicalIndex.toFixed(2))}
                 step="0.25"
-                onChange={(event) =>
-                  updateSelectedDrawingAnchor(index, { logicalIndex: Number(event.target.value) })
+                onValueChange={(logicalIndex) =>
+                  updateSelectedDrawingAnchor(index, { logicalIndex })
                 }
               />
             </div>
@@ -908,23 +907,33 @@ export function SelectedDrawingToolbar({
             </label>
             {group.min !== undefined && group.max !== undefined && (
               <>
-                <input
-                  type="number"
+                <NumberInput
                   aria-label={`${group.label} minimum`}
                   min={group.min}
                   max={group.max}
-                  defaultValue={group.min}
+                  value={visibilityRangeValues[`${group.id}-min`] ?? group.min}
+                  onValueChange={(value) =>
+                    setVisibilityRangeValues((current) => ({
+                      ...current,
+                      [`${group.id}-min`]: value,
+                    }))
+                  }
                 />
                 <span className="drawing-settings-range-track" aria-hidden="true">
                   <span />
                   <span />
                 </span>
-                <input
-                  type="number"
+                <NumberInput
                   aria-label={`${group.label} maximum`}
                   min={group.min}
                   max={group.max}
-                  defaultValue={group.max}
+                  value={visibilityRangeValues[`${group.id}-max`] ?? group.max}
+                  onValueChange={(value) =>
+                    setVisibilityRangeValues((current) => ({
+                      ...current,
+                      [`${group.id}-max`]: value,
+                    }))
+                  }
                 />
               </>
             )}
@@ -1218,13 +1227,12 @@ export function SelectedDrawingToolbar({
             </label>
             <label>
               <span>Width</span>
-              <input
-                type="number"
+              <NumberInput
                 min="1"
                 max={maxLineWidth}
                 value={drawing.lineWidth}
-                onChange={(event) =>
-                  patchSelectedDrawing({ lineWidth: clamp(Number(event.target.value), 1, maxLineWidth) })
+                onValueChange={(lineWidth) =>
+                  patchSelectedDrawing({ lineWidth: clamp(lineWidth, 1, maxLineWidth) })
                 }
               />
             </label>
@@ -1345,42 +1353,34 @@ export function SelectedDrawingToolbar({
             {pointOne && (
               <div className="drawing-toolbar-coordinate-grid">
                 <span>Point 1</span>
-                <input
-                  type="number"
+                <NumberInput
                   aria-label="Point 1 bar"
                   value={Number(pointOne.logicalIndex.toFixed(2))}
                   step="0.25"
-                  onChange={(event) =>
-                    updateSelectedDrawingAnchor(0, { logicalIndex: Number(event.target.value) })
-                  }
+                  onValueChange={(logicalIndex) => updateSelectedDrawingAnchor(0, { logicalIndex })}
                 />
-                <input
-                  type="number"
+                <NumberInput
                   aria-label="Point 1 price"
                   value={Number(pointOne.price.toFixed(2))}
                   step="0.01"
-                  onChange={(event) => updateSelectedDrawingAnchor(0, { price: Number(event.target.value) })}
+                  onValueChange={(price) => updateSelectedDrawingAnchor(0, { price })}
                 />
               </div>
             )}
             {isTwoAnchorDrawingTool(drawing.kind) && pointTwo && (
               <div className="drawing-toolbar-coordinate-grid">
                 <span>Point 2</span>
-                <input
-                  type="number"
+                <NumberInput
                   aria-label="Point 2 bar"
                   value={Number(pointTwo.logicalIndex.toFixed(2))}
                   step="0.25"
-                  onChange={(event) =>
-                    updateSelectedDrawingAnchor(1, { logicalIndex: Number(event.target.value) })
-                  }
+                  onValueChange={(logicalIndex) => updateSelectedDrawingAnchor(1, { logicalIndex })}
                 />
-                <input
-                  type="number"
+                <NumberInput
                   aria-label="Point 2 price"
                   value={Number(pointTwo.price.toFixed(2))}
                   step="0.01"
-                  onChange={(event) => updateSelectedDrawingAnchor(1, { price: Number(event.target.value) })}
+                  onValueChange={(price) => updateSelectedDrawingAnchor(1, { price })}
                 />
               </div>
             )}

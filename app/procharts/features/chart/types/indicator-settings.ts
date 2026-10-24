@@ -1,6 +1,6 @@
 /**
  * The vocabulary of the indicator settings dialog — the three tabs, the automatic
- * trend-line draft fields, and the two option records the Style and Visibility tabs edit.
+ * trend-line number fields, and the two option records the Style and Visibility tabs edit.
  *
  * Split out of `chart-workspace.tsx` so `components/indicator-settings-fields.tsx` can name
  * them without importing the component module back (which would be a cycle). The state
@@ -10,7 +10,7 @@
 /** Which tab of the indicator settings dialog is showing. */
 export type IndicatorSettingsTab = 'inputs' | 'style' | 'visibility';
 
-/** Numeric inputs the automatic trend-line indicator keeps text drafts for. */
+/** The automatic trend-line indicator's number fields, normalized together on every edit. */
 export type AutomaticTrendLineInputField =
   | 'period'
   | 'period2'

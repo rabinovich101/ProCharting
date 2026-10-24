@@ -5,7 +5,6 @@ import {
   Bookmark,
   Check,
   ChevronDown,
-  ChevronUp,
   Plus,
   RotateCw,
   Save,
@@ -2032,11 +2031,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   const editingValueToInvalid = editingValueError?.bound === 'valueTo';
   const editingCompactsQuantity = editingField !== null && isCompactQuantityField(editingField);
 
-  /**
-   * One numeric value: the field it is typed into, the unit it carries, and the stepper. Only a
-   * plain number can be stepped -- a date has its own picker, and a compact quantity like `2.5B`
-   * has no meaningful increment -- so the arrows appear where they mean something.
-   */
+  /** One numeric value: the field it is typed into and the unit it carries. */
   const renderValueField = (
     label: string,
     value: string,
@@ -2044,21 +2039,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     invalid: boolean,
     autoFocus = false,
   ) => {
-    // Reads the field's own latest value rather than the one this render closed over, so two
-    // clicks in quick succession land on 2 rather than both landing on 1.
-    const step = (direction: 1 | -1) =>
-      setValue((current) => {
-        const parsed = parseScannerNumber(current.trim());
-        // An empty or unparsable field starts the count from zero rather than refusing to move.
-        return String(Math.round(((parsed ?? 0) + direction) * 1e6) / 1e6);
-      });
-    const steppable =
-      editingField !== null && filterInputType(editingField) !== 'date' && !editingInputHint;
     return (
       <div className={styles.valueInput}>
         <input
-          // Named explicitly: the stepper's buttons share this well, and a <label> wrapping more
-          // than one control no longer names the field the way the caption reads.
           aria-label={label}
           aria-invalid={invalid || undefined}
           aria-describedby={invalid ? VALUE_ERROR_ID : undefined}
@@ -2081,16 +2064,6 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
             aria-hidden="true"
           >
             {editingInputUnit}
-          </span>
-        )}
-        {steppable && (
-          <span className={styles.valueStepper}>
-            <button type="button" aria-label="Increase value" onClick={() => step(1)}>
-              <ChevronUp size={11} />
-            </button>
-            <button type="button" aria-label="Decrease value" onClick={() => step(-1)}>
-              <ChevronDown size={11} />
-            </button>
           </span>
         )}
       </div>
@@ -3204,8 +3177,6 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                               {editingNeedsValue && !isScannerPercentOperator(editingOperator) && (
                                 <>
                                   <div className={styles.valueFields}>
-                                    {/* A div, not a label: the well holds the stepper's buttons
-                                        too, and a label may only name one control. */}
                                     <div
                                       className={styles.editorField}
                                       data-invalid={editingValueInvalid || undefined}

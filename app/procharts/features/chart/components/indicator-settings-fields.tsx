@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { Minus } from 'lucide-react';
+import { NumberInput } from '@/components/ui/number-input';
 import { IndicatorPlotStyleMenu } from '@/features/chart/components/indicator-plot-style-menu';
 import { VwapSettingsInputs } from '@/features/chart/components/vwap-settings-inputs';
 
@@ -104,10 +105,6 @@ function PlotColorControl({
 interface IndicatorSettingsFieldsProps {
   indicator: ActiveIndicator;
   tab: IndicatorSettingsTab;
-  automaticTrendLineInputDrafts: Partial<Record<AutomaticTrendLineInputField, string>>;
-  setAutomaticTrendLineInputDrafts: Dispatch<
-    SetStateAction<Partial<Record<AutomaticTrendLineInputField, string>>>
-  >;
   indicatorVisibilityControls: IndicatorVisibilityControls;
   setIndicatorVisibilityControls: Dispatch<SetStateAction<IndicatorVisibilityControls>>;
   indicatorStyleDialogOptions: IndicatorStyleDialogOptions;
@@ -124,7 +121,7 @@ interface IndicatorSettingsFieldsProps {
  * Inputs, Style and Visibility tabs. A pure function of the indicator plus its definition
  * — edits live-apply through `updateIndicatorSettings`.
  *
- * It calls four setters but **owns no state of its own**, which is the invariant the
+ * It calls three setters but **owns no state of its own**, which is the invariant the
  * chart's dirty gate depends on: `chart-workspace.tsx` marks the chart dirty on every
  * render of *itself*, so a child that updated its own state would re-render alone and the
  * chart would silently not repaint. Every setter here belongs to the workspace and is
@@ -133,8 +130,6 @@ interface IndicatorSettingsFieldsProps {
 export function IndicatorSettingsFields({
   indicator,
   tab,
-  automaticTrendLineInputDrafts,
-  setAutomaticTrendLineInputDrafts,
   indicatorVisibilityControls,
   setIndicatorVisibilityControls,
   indicatorStyleDialogOptions,
@@ -194,23 +189,18 @@ export function IndicatorSettingsFields({
         automaticTrendLineMaxLength: AUTOMATIC_TREND_LINE_INPUT_LIMITS.maxLengthBars,
       }
     : null;
-  const updateAutomaticTrendLineInput = (
+  /**
+   * While typing, an automatic trend-line field applies only values inside its limits; the field
+   * clamps the rest when the edit ends. Undefined for other indicators, which apply every number.
+   */
+  const getAutomaticTrendLineRangeCheck = (field: AutomaticTrendLineInputField) => {
+    const limits = automaticTrendLineLimits?.[field];
+    return limits ? (value: number) => value >= limits.min && value <= limits.max : undefined;
+  };
+  const applyAutomaticTrendLineValue = (
     field: AutomaticTrendLineInputField,
-    rawValue: string,
-    commit: boolean,
+    numericValue: number,
   ) => {
-    if (!automaticTrendLineValues || !automaticTrendLineLimits) return;
-
-    setAutomaticTrendLineInputDrafts((current) => ({ ...current, [field]: rawValue }));
-    const numericValue = rawValue.trim() === '' ? Number.NaN : Number(rawValue);
-    const limits = automaticTrendLineLimits[field];
-    if (
-      !commit &&
-      (!Number.isFinite(numericValue) || numericValue < limits.min || numericValue > limits.max)
-    ) {
-      return;
-    }
-
     const nextOptions = normalizeAutomaticTrendLineOptions({
       pivotBars: field === 'period' ? numericValue : settings.period ?? defaults.period,
       lookbackBars: field === 'period2' ? numericValue : settings.period2 ?? defaults.period2,
@@ -238,18 +228,6 @@ export function IndicatorSettingsFields({
       automaticTrendLineMaxLength: nextOptions.maxLengthBars,
     };
     updateIndicatorSettings(indicator.id, nextSettings);
-
-    if (commit) {
-      setAutomaticTrendLineInputDrafts({
-        period: String(nextSettings.period),
-        period2: String(nextSettings.period2),
-        period3: String(nextSettings.period3),
-        period4: String(nextSettings.period4),
-        multiplier: String(nextSettings.multiplier),
-        automaticTrendLineMinLength: String(nextSettings.automaticTrendLineMinLength),
-        automaticTrendLineMaxLength: String(nextSettings.automaticTrendLineMaxLength),
-      });
-    }
   };
   const isFundamental = definition.formula === 'fundamental';
   const canEditPeriod = !isFundamental && (defaults.period !== undefined || settings.period !== undefined);
@@ -616,15 +594,14 @@ export function IndicatorSettingsFields({
                 />
                 <span>{rangeLabels[key]}</span>
               </label>
-              <input
+              <NumberInput
                 aria-label={`${rangeLabels[key]} minimum`}
-                type="number"
                 min="1"
                 max={range.max}
                 value={range.min}
                 disabled={!range.enabled}
-                onChange={(event) => {
-                  const nextMin = clamp(Number(event.target.value), 1, range.max);
+                onValueChange={(value) => {
+                  const nextMin = clamp(value, 1, range.max);
                   setIndicatorVisibilityControls((current) => ({
                     ...current,
                     timeframes: {
@@ -672,15 +649,14 @@ export function IndicatorSettingsFields({
                   }}
                 />
               </div>
-              <input
+              <NumberInput
                 aria-label={`${rangeLabels[key]} maximum`}
-                type="number"
                 min={range.min}
                 max={range.limit}
                 value={range.max}
                 disabled={!range.enabled}
-                onChange={(event) => {
-                  const nextMax = clamp(Number(event.target.value), range.min, range.limit);
+                onValueChange={(value) => {
+                  const nextMax = clamp(value, range.min, range.limit);
                   setIndicatorVisibilityControls((current) => ({
                     ...current,
                     timeframes: {
@@ -734,29 +710,21 @@ export function IndicatorSettingsFields({
       {canEditPeriod && (
         <label>
           <span>{settingLabel('period')}</span>
-          <input
-            type="number"
+          <NumberInput
             min={definition.formula === 'supertrend' ? 1 : periodLimits.min}
             max={definition.formula === 'supertrend' ? undefined : periodLimits.max}
             value={
               automaticTrendLineValues
-                ? automaticTrendLineInputDrafts.period ?? String(automaticTrendLineValues.period)
+                ? automaticTrendLineValues.period
                 : sanitizePeriod(settings.period, defaults.period ?? 20)
             }
-            onChange={(event) => {
+            isValueAccepted={getAutomaticTrendLineRangeCheck('period')}
+            onValueChange={(value) => {
               if (automaticTrendLineValues) {
-                updateAutomaticTrendLineInput('period', event.target.value, false);
+                applyAutomaticTrendLineValue('period', value);
               } else {
-                updateIndicatorSettings(indicator.id, { period: Number(event.target.value) });
+                updateIndicatorSettings(indicator.id, { period: value });
               }
-            }}
-            onBlur={(event) =>
-              automaticTrendLineValues
-                ? updateAutomaticTrendLineInput('period', event.target.value, true)
-                : undefined
-            }
-            onKeyDown={(event) => {
-              if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
             }}
           />
         </label>
@@ -764,29 +732,21 @@ export function IndicatorSettingsFields({
       {canEditPeriod2 && (
         <label>
           <span>{settingLabel('period2')}</span>
-          <input
-            type="number"
+          <NumberInput
             min={period2Limits.min}
             max={period2Limits.max}
             value={
               automaticTrendLineValues
-                ? automaticTrendLineInputDrafts.period2 ?? String(automaticTrendLineValues.period2)
+                ? automaticTrendLineValues.period2
                 : sanitizePeriod(settings.period2, defaults.period2 ?? 20)
             }
-            onChange={(event) => {
+            isValueAccepted={getAutomaticTrendLineRangeCheck('period2')}
+            onValueChange={(value) => {
               if (automaticTrendLineValues) {
-                updateAutomaticTrendLineInput('period2', event.target.value, false);
+                applyAutomaticTrendLineValue('period2', value);
               } else {
-                updateIndicatorSettings(indicator.id, { period2: Number(event.target.value) });
+                updateIndicatorSettings(indicator.id, { period2: value });
               }
-            }}
-            onBlur={(event) =>
-              automaticTrendLineValues
-                ? updateAutomaticTrendLineInput('period2', event.target.value, true)
-                : undefined
-            }
-            onKeyDown={(event) => {
-              if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
             }}
           />
         </label>
@@ -794,29 +754,21 @@ export function IndicatorSettingsFields({
       {canEditPeriod3 && (
         <label>
           <span>{settingLabel('period3')}</span>
-          <input
-            type="number"
+          <NumberInput
             min={period3Limits.min}
             max={period3Limits.max}
             value={
               automaticTrendLineValues
-                ? automaticTrendLineInputDrafts.period3 ?? String(automaticTrendLineValues.period3)
+                ? automaticTrendLineValues.period3
                 : sanitizePeriod(settings.period3, defaults.period3 ?? 20)
             }
-            onChange={(event) => {
+            isValueAccepted={getAutomaticTrendLineRangeCheck('period3')}
+            onValueChange={(value) => {
               if (automaticTrendLineValues) {
-                updateAutomaticTrendLineInput('period3', event.target.value, false);
+                applyAutomaticTrendLineValue('period3', value);
               } else {
-                updateIndicatorSettings(indicator.id, { period3: Number(event.target.value) });
+                updateIndicatorSettings(indicator.id, { period3: value });
               }
-            }}
-            onBlur={(event) =>
-              automaticTrendLineValues
-                ? updateAutomaticTrendLineInput('period3', event.target.value, true)
-                : undefined
-            }
-            onKeyDown={(event) => {
-              if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
             }}
           />
         </label>
@@ -824,29 +776,21 @@ export function IndicatorSettingsFields({
       {canEditPeriod4 && (
         <label>
           <span>{settingLabel('period4')}</span>
-          <input
-            type="number"
+          <NumberInput
             min={period4Limits.min}
             max={period4Limits.max}
             value={
               automaticTrendLineValues
-                ? automaticTrendLineInputDrafts.period4 ?? String(automaticTrendLineValues.period4)
+                ? automaticTrendLineValues.period4
                 : sanitizePeriod(settings.period4, defaults.period4 ?? 20)
             }
-            onChange={(event) => {
+            isValueAccepted={getAutomaticTrendLineRangeCheck('period4')}
+            onValueChange={(value) => {
               if (automaticTrendLineValues) {
-                updateAutomaticTrendLineInput('period4', event.target.value, false);
+                applyAutomaticTrendLineValue('period4', value);
               } else {
-                updateIndicatorSettings(indicator.id, { period4: Number(event.target.value) });
+                updateIndicatorSettings(indicator.id, { period4: value });
               }
-            }}
-            onBlur={(event) =>
-              automaticTrendLineValues
-                ? updateAutomaticTrendLineInput('period4', event.target.value, true)
-                : undefined
-            }
-            onKeyDown={(event) => {
-              if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
             }}
           />
         </label>
@@ -856,19 +800,17 @@ export function IndicatorSettingsFields({
           {(['automaticTrendLineMinLength', 'automaticTrendLineMaxLength'] as const).map((field) => (
             <label key={field}>
               <span>{settingLabel(field)} (bars)</span>
-              <input
+              <NumberInput
                 aria-label={settingLabel(field)}
                 aria-describedby={`automatic-trend-line-length-note-${indicator.id}`}
-                type="number"
                 min={automaticTrendLineLimits[field].min}
                 max={automaticTrendLineLimits[field].max}
                 step={automaticTrendLineLimits[field].step}
-                value={automaticTrendLineInputDrafts[field] ?? String(automaticTrendLineValues[field])}
-                onChange={(event) => updateAutomaticTrendLineInput(field, event.target.value, false)}
-                onBlur={(event) => updateAutomaticTrendLineInput(field, event.target.value, true)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
-                }}
+                value={automaticTrendLineValues[field] ?? 0}
+                // Empty means 0: Auto for the minimum, any length for the maximum.
+                emptyValue={0}
+                isValueAccepted={getAutomaticTrendLineRangeCheck(field)}
+                onValueChange={(value) => applyAutomaticTrendLineValue(field, value)}
               />
             </label>
           ))}
@@ -884,28 +826,22 @@ export function IndicatorSettingsFields({
       {canEditFast && !canEditMacd && (
         <label>
           <span>{settingLabel('fastPeriod')}</span>
-          <input
-            type="number"
+          <NumberInput
             min="1"
             max="500"
             value={sanitizePeriod(settings.fastPeriod, defaults.fastPeriod ?? 12)}
-            onChange={(event) =>
-              updateIndicatorSettings(indicator.id, { fastPeriod: Number(event.target.value) })
-            }
+            onValueChange={(value) => updateIndicatorSettings(indicator.id, { fastPeriod: value })}
           />
         </label>
       )}
       {canEditSlow && !canEditMacd && (
         <label>
           <span>{settingLabel('slowPeriod')}</span>
-          <input
-            type="number"
+          <NumberInput
             min="1"
             max="500"
             value={sanitizePeriod(settings.slowPeriod, defaults.slowPeriod ?? 26)}
-            onChange={(event) =>
-              updateIndicatorSettings(indicator.id, { slowPeriod: Number(event.target.value) })
-            }
+            onValueChange={(value) => updateIndicatorSettings(indicator.id, { slowPeriod: value })}
           />
         </label>
       )}
@@ -931,44 +867,34 @@ export function IndicatorSettingsFields({
       {canEditDeviation && (
         <label>
           <span>{settingLabel('stdDev')}</span>
-          <input
-            type="number"
+          <NumberInput
             min="0.1"
             max="10"
             step="0.1"
             value={settings.stdDev ?? defaults.stdDev ?? 2}
-            onChange={(event) => updateIndicatorSettings(indicator.id, { stdDev: Number(event.target.value) })}
+            onValueChange={(value) => updateIndicatorSettings(indicator.id, { stdDev: value })}
           />
         </label>
       )}
       {canEditMultiplier && (
         <label>
           <span>{settingLabel('multiplier')}</span>
-          <input
-            type="number"
+          <NumberInput
             min={definition.formula === 'supertrend' ? 0.01 : multiplierLimits.min}
             max={definition.formula === 'supertrend' ? undefined : multiplierLimits.max}
             step={definition.formula === 'supertrend' ? 0.01 : multiplierLimits.step}
             value={
               automaticTrendLineValues
-                ? automaticTrendLineInputDrafts.multiplier ??
-                  String(automaticTrendLineValues.multiplier)
+                ? automaticTrendLineValues.multiplier
                 : settings.multiplier ?? defaults.multiplier ?? 2
             }
-            onChange={(event) => {
+            isValueAccepted={getAutomaticTrendLineRangeCheck('multiplier')}
+            onValueChange={(value) => {
               if (automaticTrendLineValues) {
-                updateAutomaticTrendLineInput('multiplier', event.target.value, false);
+                applyAutomaticTrendLineValue('multiplier', value);
               } else {
-                updateIndicatorSettings(indicator.id, { multiplier: Number(event.target.value) });
+                updateIndicatorSettings(indicator.id, { multiplier: value });
               }
-            }}
-            onBlur={(event) =>
-              automaticTrendLineValues
-                ? updateAutomaticTrendLineInput('multiplier', event.target.value, true)
-                : undefined
-            }
-            onKeyDown={(event) => {
-              if (automaticTrendLineValues && event.key === 'Enter') event.currentTarget.blur();
             }}
           />
         </label>
@@ -976,39 +902,36 @@ export function IndicatorSettingsFields({
       {canEditPercent && (
         <label>
           <span>{settingLabel('percent')}</span>
-          <input
-            type="number"
+          <NumberInput
             min="0.01"
             max="100"
             step="0.1"
             value={settings.percent ?? defaults.percent ?? 10}
-            onChange={(event) => updateIndicatorSettings(indicator.id, { percent: Number(event.target.value) })}
+            onValueChange={(value) => updateIndicatorSettings(indicator.id, { percent: value })}
           />
         </label>
       )}
       {canEditOffset && (
         <label>
           <span>{settingLabel('offset')}</span>
-          <input
-            type="number"
+          <NumberInput
             min="-100"
             max="100"
             step="0.05"
             value={settings.offset ?? defaults.offset ?? 0}
-            onChange={(event) => updateIndicatorSettings(indicator.id, { offset: Number(event.target.value) })}
+            onValueChange={(value) => updateIndicatorSettings(indicator.id, { offset: value })}
           />
         </label>
       )}
       {canEditSigma && (
         <label>
           <span>{settingLabel('sigma')}</span>
-          <input
-            type="number"
+          <NumberInput
             min="0.1"
             max="100"
             step="0.5"
             value={settings.sigma ?? defaults.sigma ?? 6}
-            onChange={(event) => updateIndicatorSettings(indicator.id, { sigma: Number(event.target.value) })}
+            onValueChange={(value) => updateIndicatorSettings(indicator.id, { sigma: value })}
           />
         </label>
       )}
@@ -1016,41 +939,34 @@ export function IndicatorSettingsFields({
         <>
           <label>
             <span>{settingLabel('startValue')}</span>
-            <input
-              type="number"
+            <NumberInput
               min="0.001"
               max="1"
               step="0.01"
               value={settings.startValue ?? defaults.startValue ?? 0.02}
-              onChange={(event) =>
-                updateIndicatorSettings(indicator.id, { startValue: Number(event.target.value) })
+              onValueChange={(value) =>
+                updateIndicatorSettings(indicator.id, { startValue: value })
               }
             />
           </label>
           <label>
             <span>{settingLabel('increment')}</span>
-            <input
-              type="number"
+            <NumberInput
               min="0.001"
               max="1"
               step="0.01"
               value={settings.increment ?? defaults.increment ?? 0.02}
-              onChange={(event) =>
-                updateIndicatorSettings(indicator.id, { increment: Number(event.target.value) })
-              }
+              onValueChange={(value) => updateIndicatorSettings(indicator.id, { increment: value })}
             />
           </label>
           <label>
             <span>{settingLabel('maxValue')}</span>
-            <input
-              type="number"
+            <NumberInput
               min="0.01"
               max="1"
               step="0.01"
               value={settings.maxValue ?? defaults.maxValue ?? 0.2}
-              onChange={(event) =>
-                updateIndicatorSettings(indicator.id, { maxValue: Number(event.target.value) })
-              }
+              onValueChange={(value) => updateIndicatorSettings(indicator.id, { maxValue: value })}
             />
           </label>
         </>
@@ -1078,25 +994,23 @@ export function IndicatorSettingsFields({
         <>
           <label>
             <span>Fast length</span>
-            <input
-              type="number"
+            <NumberInput
               min="1"
               max="500"
               value={sanitizePeriod(settings.fastPeriod, defaults.fastPeriod ?? 12)}
-              onChange={(event) =>
-                updateIndicatorSettings(indicator.id, { fastPeriod: Number(event.target.value) })
+              onValueChange={(value) =>
+                updateIndicatorSettings(indicator.id, { fastPeriod: value })
               }
             />
           </label>
           <label>
             <span>Slow length</span>
-            <input
-              type="number"
+            <NumberInput
               min="1"
               max="500"
               value={sanitizePeriod(settings.slowPeriod, defaults.slowPeriod ?? 26)}
-              onChange={(event) =>
-                updateIndicatorSettings(indicator.id, { slowPeriod: Number(event.target.value) })
+              onValueChange={(value) =>
+                updateIndicatorSettings(indicator.id, { slowPeriod: value })
               }
             />
           </label>
@@ -1124,13 +1038,12 @@ export function IndicatorSettingsFields({
       {canEditSignal && (
         <label>
           <span>{canEditMacd ? 'Signal smoothing' : settingLabel('signalPeriod')}</span>
-          <input
-            type="number"
+          <NumberInput
             min="1"
             max={signalPeriodMax}
             value={sanitizePeriod(settings.signalPeriod, defaults.signalPeriod ?? 9, 1, signalPeriodMax)}
-            onChange={(event) =>
-              updateIndicatorSettings(indicator.id, { signalPeriod: Number(event.target.value) })
+            onValueChange={(value) =>
+              updateIndicatorSettings(indicator.id, { signalPeriod: value })
             }
           />
         </label>

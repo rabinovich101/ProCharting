@@ -1,13 +1,8 @@
 'use client';
 
-import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useState } from 'react';
 
-import {
-  parseScannerExtremePeriod,
-  parseScannerNumber,
-  type ScannerFieldFilter,
-} from '@/lib/scanner';
+import { parseScannerExtremePeriod, type ScannerFieldFilter } from '@/lib/scanner';
 import {
   EXTREME_CONDITIONS,
   EXTREME_UNITS,
@@ -30,8 +25,6 @@ type PercentageInputProps = {
 };
 
 function PercentageInput({ label, caption, value, onChange, invalid }: PercentageInputProps) {
-  const step = (delta: number) =>
-    onChange(String(Math.max(0, (parseScannerNumber(value) ?? 0) + delta)));
   return (
     <label className={styles.editorField} data-invalid={invalid || undefined}>
       <span>{caption}</span>
@@ -45,22 +38,6 @@ function PercentageInput({ label, caption, value, onChange, invalid }: Percentag
           onChange={(event) => onChange(event.target.value)}
         />
         <span className={styles.valueUnit}>%</span>
-        <div className={styles.valueStepper}>
-          <button
-            type="button"
-            aria-label={`Increase ${label.toLowerCase()}`}
-            onClick={() => step(1)}
-          >
-            <ChevronUp size={12} />
-          </button>
-          <button
-            type="button"
-            aria-label={`Decrease ${label.toLowerCase()}`}
-            onClick={() => step(-1)}
-          >
-            <ChevronDown size={12} />
-          </button>
-        </div>
       </div>
     </label>
   );
