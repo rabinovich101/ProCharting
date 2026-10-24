@@ -4,34 +4,19 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 
 import { FinancialsIcon } from '@/features/financials/components/financials-icons';
+import {
+  measureHiddenPillIds,
+  PillOverflowMenu,
+} from '@/features/financials/components/pill-overflow-menu';
 import { usePhoneWindow } from '@/features/financials/hooks/use-phone-window';
 import type {
   FinancialsTabDefinition,
   FinancialsTabId,
   MetricsEntry,
 } from '@/features/financials/types';
-import { useDismissLayer } from '@/lib/useDismissLayer';
-import { cn } from '@/lib/utils';
 
 /** Pills that move into the overflow menu at 750px of analysis area or less (a desktop window). */
 const OVERFLOW_TAB_IDS: ReadonlySet<FinancialsTabId> = new Set<FinancialsTabId>(['segments']);
-
-/**
- * The pills the tab bar cannot show: hidden by the 750px rule (`display: none`), or wrapped onto
- * the clipped second line of `.fin-pills` because they no longer fit. Ids in tab order.
- * A pill in the overflow menu takes no room in the row, so the overflow pill follows the last
- * visible pill; `is-measuring` puts it back for the read, so it leaves the menu once it fits.
- */
-const measureHiddenTabIds = (pillRow: HTMLElement): FinancialsTabId[] => {
-  pillRow.classList.add('is-measuring');
-  const pills = Array.from(pillRow.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-  const firstLineTop = pills.find((pill) => pill.offsetParent !== null)?.offsetTop ?? 0;
-  const hiddenTabIds = pills
-    .filter((pill) => pill.offsetParent === null || pill.offsetTop > firstLineTop)
-    .map((pill) => pill.dataset.tabId as FinancialsTabId);
-  pillRow.classList.remove('is-measuring');
-  return hiddenTabIds;
-};
 
 /**
  * At phone width a chosen pill not wholly in view is centred between the tab bar's content start
@@ -48,8 +33,6 @@ const revealPhonePill = (pillRow: HTMLElement, pill: HTMLElement) => {
     tabBar.getBoundingClientRect().left + parseFloat(getComputedStyle(tabBar).paddingLeft);
   pillRow.scrollLeft += (pillBox.left + pillBox.right) / 2 - (spanLeft + rowBox.right) / 2;
 };
-
-const MENU_KEYS: ReadonlySet<string> = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 
 const ROVING_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
@@ -98,7 +81,9 @@ export function FinancialsTabs({
     const nav = navRef.current;
     const pillRow = pillRowRef.current;
     if (isPhoneWindow || !nav || !pillRow) return undefined;
-    const observer = new ResizeObserver(() => setHiddenTabKey(measureHiddenTabIds(pillRow).join(' ')));
+    const observer = new ResizeObserver(() =>
+      setHiddenTabKey(measureHiddenPillIds(pillRow).join(' ')),
+    );
     observer.observe(nav);
     observer.observe(pillRow);
     return () => observer.disconnect();
@@ -184,7 +169,12 @@ export function FinancialsTabs({
         })}
       </div>
       {overflowTabs.length > 0 ? (
-        <TabOverflowMenu tabs={overflowTabs} activeTab={activeTab} onTabSelect={onTabSelect} />
+        <PillOverflowMenu
+          label="More sections"
+          items={overflowTabs}
+          activeId={activeTab}
+          onSelect={onTabSelect}
+        />
       ) : null}
       {isFinancials ? (
         <>
@@ -202,110 +192,5 @@ export function FinancialsTabs({
         </>
       ) : null}
     </nav>
-  );
-}
-
-interface TabOverflowMenuProps {
-  tabs: readonly FinancialsTabDefinition[];
-  activeTab: FinancialsTabId;
-  onTabSelect: (tab: FinancialsTabId) => void;
-}
-
-/**
- * The overflow pill and its menu: the product `menu` recipe (financials-view.html, narrow area),
- * the open tab committed. Rendered only while some pill is hidden (Segments at 750px of analysis
- * area or less, and any pill that no longer fits). It sits beside the tablist, not in it: a tablist
- * owns tabs only, and `.fin-pills` clips its overflow.
- */
-function TabOverflowMenu({ tabs, activeTab, onTabSelect }: TabOverflowMenuProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const anchorRef = useRef<HTMLSpanElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const holdsActiveTab = tabs.some((tab) => tab.id === activeTab);
-
-  useDismissLayer({
-    active: isOpen,
-    priority: 'popup',
-    onEscape: () => {
-      setIsOpen(false);
-      triggerRef.current?.focus();
-    },
-    onOutsidePointer: (event) => {
-      if (event.target instanceof Node && anchorRef.current?.contains(event.target)) return;
-      setIsOpen(false);
-    },
-  });
-
-  useEffect(() => {
-    if (isOpen) menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
-  }, [isOpen]);
-
-  const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Tab') {
-      setIsOpen(false);
-      return;
-    }
-    if (!MENU_KEYS.has(event.key)) return;
-    const rows = Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [],
-    );
-    if (rows.length === 0) return;
-    event.preventDefault();
-    const index = rows.findIndex((row) => row === document.activeElement);
-    const nextIndex =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? rows.length - 1
-          : (index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
-    rows[nextIndex]?.focus();
-  };
-
-  const handleMenuItemSelect = (tab: FinancialsTabId) => {
-    setIsOpen(false);
-    onTabSelect(tab);
-    // The chosen pill is hidden at this width, so focus returns to the overflow pill.
-    triggerRef.current?.focus();
-  };
-
-  return (
-    <span className="fin-overflow" ref={anchorRef}>
-      <button
-        ref={triggerRef}
-        // Committed while it holds the open tab: the hidden pill cannot show it.
-        className={cn('fin-pill is-overflow', holdsActiveTab && 'is-active')}
-        type="button"
-        aria-label="More sections"
-        aria-haspopup="menu"
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen((open) => !open)}
-      >
-        •••
-      </button>
-      {isOpen ? (
-        <div
-          ref={menuRef}
-          className="toolbar-menu fin-overflow-menu"
-          role="menu"
-          aria-label="More sections"
-          onKeyDown={handleMenuKeyDown}
-        >
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              className="toolbar-menu-item"
-              type="button"
-              role="menuitem"
-              data-active={tab.id === activeTab ? 'true' : undefined}
-              aria-current={tab.id === activeTab ? 'true' : undefined}
-              onClick={() => handleMenuItemSelect(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </span>
   );
 }

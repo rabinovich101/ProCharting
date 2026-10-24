@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 import { BarLineChart } from '@/features/financials/components/charts/bar-line-chart';
 import { FinancialsIcon } from '@/features/financials/components/financials-icons';
@@ -67,6 +67,8 @@ interface OverviewCardFrameProps {
   /** The card-unavailable line, 8 under the head in place of the body. */
   unavailableMessage?: string | null;
   children?: ReactNode;
+  /** The `.fin-card` element, for a card whose drawing follows the analysis area. */
+  ref?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -80,10 +82,11 @@ export function OverviewCardFrame({
   toggle,
   unavailableMessage = null,
   children,
+  ref,
 }: OverviewCardFrameProps) {
   const isUnavailable = unavailableMessage !== null;
   return (
-    <div className="fin-card">
+    <div ref={ref} className="fin-card">
       <div className="fin-card-head">
         <h3 className="fin-h3">
           {title}

@@ -666,6 +666,50 @@ test.describe('signed in', () => {
     expect(third!.y).toBeGreaterThan(first!.y);
   });
 
+  // TradingView's in-chart rule (DESIGN.md § Financials view, Layout), a container query on its
+  // analysis area: five columns under 548 and at 958-1213, eight at 548-957 and from 1214. The
+  // widget bar takes 351px of a desktop window.
+  test("Revenue to profit conversion folds where TradingView's in-chart view does", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const chart = overviewCard(page, 'Revenue to profit conversion').locator('svg.fin-chart');
+    const FIVE = ['Revenue', 'COGS', 'Gross profit', 'Expenses & adjustments', 'Net income'];
+    const EIGHT = [
+      'Revenue',
+      'COGS',
+      'Gross profit',
+      'Op expenses',
+      'Op income',
+      'Non-Op income/expenses',
+      'Taxes & Other',
+      'Net income',
+    ];
+    const areas = [
+      { windowWidth: 801, areaWidth: 450, steps: FIVE },
+      { windowWidth: 1101, areaWidth: 750, steps: EIGHT },
+      { windowWidth: 1308, areaWidth: 957, steps: EIGHT },
+      { windowWidth: 1309, areaWidth: 958, steps: FIVE },
+      { windowWidth: 1564, areaWidth: 1213, steps: FIVE },
+      { windowWidth: 1565, areaWidth: 1214, steps: EIGHT },
+    ];
+    for (const { windowWidth, areaWidth, steps } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      // One label per column, and the accessible name lists the steps in order with their figures.
+      await expect(chart.locator('text.is-category')).toHaveCount(steps.length);
+      await expect(chart).toHaveAttribute(
+        'aria-label',
+        new RegExp(
+          `^Revenue to profit conversion, 2025\\. ${steps.map((step) => `${step} [^,]+`).join(', ')}$`,
+        ),
+      );
+    }
+  });
+
   test('About: Show more expands the text, Show less 8px under it collapses it', async ({
     page,
   }) => {

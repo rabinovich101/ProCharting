@@ -1912,9 +1912,15 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       fits. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
       which pills wrapped, so a pill is shown whole or listed in the menu. This is a desktop
       window's rule; at phone width the row scrolls instead (Phone width below).
+    - The measuring and the pill with its menu live in `components/pill-overflow-menu.tsx`
+      (`measureHiddenPillIds`, `PillOverflowMenu`), shared with the statement row (Statements
+      below).
     - A listed pill is `display: none`, so the row ends at the last visible pill and the overflow
       pill follows it 8px later. While measuring, the row carries `is-measuring`, which wraps the
-      listed pills again, so a pill that fits leaves the menu when the area widens.
+      listed pills again, so a pill that fits leaves the menu when the area widens. The first read
+      also hides the overflow pill (its `.fin-overflow` sibling): when every pill fits without it,
+      the menu goes. Without that read a pill came back only once it fitted beside the overflow
+      pill, about 50px later, so the row depended on the widths it came from.
     - The menu (`.toolbar-menu.fin-overflow-menu`) opens 6px below the pill with right edges
       aligned. The pill sits near the bar's trailing end and `.fin-view` has `overflow: hidden`,
       so the left-aligned menu of `.toolbar-menu` ran past the area's right edge (88.63px at 750,
@@ -1954,10 +1960,11 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       centres a chosen pill that is not wholly in view between the bar's content start and the
       window's edge, where TradingView's row rests after the same choice; it runs after a tap, the
       arrow keys and a content link alike, and before `FinancialsView`'s focus effect.
-    - The statement pills (`.fin-subtabs > .fin-pills`, Statements only) are a sideways scroller
-      under the window's edges (padding 4px 20px against a −4px −20px margin, no scrollbar); the
-      period segment wraps to its own row, at the left. CSS only: a focused pill scrolls itself
-      into view, so the arrow keys still reach Cash flow.
+    - The statement pills (`.fin-subtabs-pills > .fin-pills`, Statements only) are a sideways
+      scroller under the window's edges (padding 4px 20px against a −4px −20px margin, no
+      scrollbar); the period segment wraps to its own row, at the left. `StatementsTab` skips its
+      measuring here, so no pill joins the overflow menu. A focused pill scrolls itself into view,
+      so the arrow keys still reach Cash flow.
     - Grouped bars take TradingView's phone column gap and spacer floor through
       `usePhoneBarSlotOptions()`: `resolvePhoneBarSlotOptions(window)` in `lib/stacked-bars.ts`
       gives `layoutBarSlots` the gap as its padding (12 a side, 8 at ≤479) and an `insetFloor` of 1
@@ -1966,12 +1973,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       or `null`), so a resize renders only when a step is crossed. Category columns
       (`BarLineChart`'s `hasCategoryColumns`, Financial position analysis) pass `isAbutting` at
       every width: no inset, as TradingView's category bars have none.
-    - Revenue to profit conversion: `RevenueConversionCard` reads `useWindowAtMost(567)`
-      (`FOLDED_REVENUE_CONVERSION_MAX_WINDOW_WIDTH`) and, at or under it, hands the chart
-      `foldRevenueConversionSteps(model.steps)`: Revenue, COGS, Gross profit, Expenses &
-      adjustments (Net income − Gross profit, a `delta` step) and Net income. The tooltip and the
-      accessible name read the same five steps. `wrapAxisLabel` breaks a word wider than its
-      column inside it (TradingView's `word-break: break-word`).
+    - Revenue to profit conversion folds to five columns at a window of 567 or less (Revenue to
+      profit conversion, below). `wrapAxisLabel` breaks a word wider than its column inside it
+      (TradingView's `word-break: break-word`).
     - Holdings and Returns scroll sideways under a sticky first cell (160px Symbol, 200px label);
       the name after a ticker is visually hidden, not removed. The payout history
       (`.fin-history`, the fund's and the Dividends tab's) keeps its grid at a minimum row of 774px
@@ -2054,6 +2058,18 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - **YoY** is (current − prior) / |prior|. The prior period is the same fiscal quarter, or the
     previous fiscal year. A negative prior with a positive current prints "—", and a value that
     rounds to 0.00% prints unsigned.
+  - **Statement row** (`.fin-subtabs`, TradingView's in-chart row, measured 2026-10-24). The
+    statement pills (`.fin-subtabs-pills`) and the period segment share a row, 40px apart at the
+    least; `flex-wrap` and `justify-content: space-between` put the segment on its own row, 16
+    under the pills and at the left, when they do not fit together. A TradingView-sourced table
+    has no pills, so `.fin-segment:only-child` keeps its segment at the right end.
+    - On a desktop window a pill that does not fit joins a `More statements` overflow pill, as on
+      the tab bar: `StatementsTab` observes the row and the pill row, `measureHiddenPillIds` lists
+      the wrapped pills, and `PillOverflowMenu` lists them. A listed pill is `display: none`
+      (`data-clipped`), the first visible pill keeps the tablist's tab stop while the open
+      statement is listed, and the arrow keys skip listed pills.
+    - TradingView swaps a pill chosen from the menu into the row; both of our rows keep the
+      committed `•••` (DESIGN.md, Deviations; an Open item in `todo.md`).
   - **Period names.** On an SEC table they link to the filing index on sec.gov; on a TradingView
     table they are plain text over the month-anchored period end (`listTradingViewPeriodEnds`, the
     dates Statistics shows). TTM, and a TradingView period without an anchor, has no date line.
@@ -2111,6 +2127,21 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   position analysis).
   - Cards with an Annual/Quarterly toggle default to Annual, except the two Earnings cards, which
     open on Quarterly as TradingView's do. A mode without data is disabled.
+  - **Revenue to profit conversion** draws eight steps, or TradingView's five where it does:
+    Revenue, COGS, Gross profit, Expenses & adjustments (Net income − Gross profit, a `delta`
+    step) and Net income, from `foldRevenueConversionSteps(model.steps)`. The tooltip and the
+    accessible name read the same steps.
+    - `RevenueConversionCard` reads `useRevenueConversionFold(cardRef)`: a ResizeObserver on the
+      card's `.fin-view` feeds `isRevenueConversionFolded` (`lib/overview/overview-sec.ts`) in a
+      layout effect, so the first paint already has the right columns, and a resize renders only
+      when the answer flips.
+    - A desktop window follows TradingView's in-chart rule, read from its stylesheet on
+      2026-10-24: a container query on its analysis area (`content-container`, the same box as
+      `.fin-view`), five under 548px and at 958–1213, eight at 548–957 and from 1214. A phone
+      window (≤767) keeps the phone page's window rule, five at 567 or less
+      (`FOLDED_REVENUE_CONVERSION_MAX_WINDOW_WIDTH`).
+    - TradingView renders both variants and hides one with CSS; ours builds one chart, so the
+      hover state, the label measuring and the accessible name exist once.
   - **Earnings cards.**
     - Quarterly: the scan document's four newest reported quarters and the next one. With the quote
       document every reported quarter has its report Date; without it only the latest reported and

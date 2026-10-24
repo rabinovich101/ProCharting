@@ -34,14 +34,6 @@ const readServerPhoneWindowStep = () => null;
 export const usePhoneWindow = (): boolean =>
   useSyncExternalStore(subscribeToWindowResize, readIsPhoneWindow, readServerIsPhoneWindow);
 
-/** Whether the window is at most `maxWidth` wide. A resize renders only when the answer flips. */
-export const useWindowAtMost = (maxWidth: number): boolean =>
-  useSyncExternalStore(
-    subscribeToWindowResize,
-    () => window.innerWidth <= maxWidth,
-    readServerIsPhoneWindow,
-  );
-
 /**
  * Grouped bars' slot options at phone width (TradingView's phone column gap and spacer floor),
  * `undefined` above it (the desktop rule stands). A resize renders only when a step is crossed.
