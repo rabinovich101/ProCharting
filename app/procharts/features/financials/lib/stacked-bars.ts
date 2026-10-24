@@ -83,9 +83,7 @@ export const resolveColumnGap = ({
 }: ColumnGapInput): number => {
   if (isPhoneWindow) return resolveStackedColumnGap(windowWidth);
   if (rule === 'fund') return resolveStackedColumnGap(areaWidth);
-  return (
-    AREA_COLUMN_GAPS.find((step) => areaWidth >= step.minWidth)?.gap ?? NARROWEST_COLUMN_GAP
-  );
+  return AREA_COLUMN_GAPS.find((step) => areaWidth >= step.minWidth)?.gap ?? NARROWEST_COLUMN_GAP;
 };
 
 /**

@@ -1965,14 +1965,11 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       scrollbar); the period segment wraps to its own row, at the left. `StatementsTab` skips its
       measuring here, so no pill joins the overflow menu. A focused pill scrolls itself into view,
       so the arrow keys still reach Cash flow.
-    - Grouped bars take TradingView's phone column gap and spacer floor through
-      `usePhoneBarSlotOptions()`: `resolvePhoneBarSlotOptions(window)` in `lib/stacked-bars.ts`
-      gives `layoutBarSlots` the gap as its padding (12 a side, 8 at ≤479) and an `insetFloor` of 1
-      (0 at ≤479). Every grouped bar chart reads it: `GroupedBarChart`, `BarLineChart` (large and
-      card) and the fund's `FundDividendsChart`. The hook's snapshot is the phone step (767, 479
-      or `null`), so a resize renders only when a step is crossed. Category columns
-      (`BarLineChart`'s `hasCategoryColumns`, Financial position analysis) pass `isAbutting` at
-      every width: no inset, as TradingView's category bars have none.
+    - Bar charts take TradingView's phone column gap by the window, 24 (16 at ≤479), through
+      `useColumnGap` (Charts, Bar spacing, below). Grouped bars get it as their padding (12 a
+      side, 8 at ≤479) and an `insetFloor` of 1 (0 at ≤479). Category columns (`BarLineChart`'s
+      `hasCategoryColumns`, Financial position analysis) pass `isAbutting` at every width: no
+      inset, as TradingView's category bars have none.
     - Revenue to profit conversion folds to five columns at a window of 567 or less (Revenue to
       profit conversion, below). `wrapAxisLabel` breaks a word wider than its column inside it
       (TradingView's `word-break: break-word`).
@@ -2312,9 +2309,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - **Chart.** One stacked bar per fiscal year, seven a page from the newest, each block paging on
     its own with "Earlier periods" and "Later periods" pagers (`aria-disabled` at either end).
     - Bar width is TradingView's: clamp(3, pitch − gap, 116), centred, with no inset. The column
-      gap follows the window width, as TradingView's media queries do: 48 above 979px, 32 at
-      ≤979, 24 at ≤767, 16 at ≤479 (`resolveStackedColumnGap`, read through a resize
-      subscription).
+      gap is `useColumnGap(plotBoxRef, 'stock')` (Charts, Bar spacing): by the analysis area on a
+      desktop window, as TradingView's in-chart Revenue tab steps it, by the window on a phone
+      window.
     - Segments stack bottom-up in series order from 0.5px above the zero rule, square, with one
       clip outline whose 2px radius rounds only the stack's top corners.
     - Fewer than 7 columns: no pagers, and the columns divide the whole plot (one year is one
@@ -2384,6 +2381,25 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     from the newest, the oldest page filled from the oldest period), `lib/forecast-zone.ts`,
     `lib/waterfall.ts`, `lib/stacked-bars.ts` and `lib/donut.ts`. Pattern and clip ids come from
     `useId()`.
+  - **Bar spacing.** Every bar chart reads its column gap from `useColumnGap(chartRef, rule)`
+    (`hooks/use-column-gap.ts`). A ResizeObserver on the chart's `.fin-view` feeds
+    `resolveColumnGap` (`lib/stacked-bars.ts`) in a layout effect, as `useRevenueConversionFold`
+    does. The first paint already has the gap, and a resize renders only when it steps.
+    - The rules, TradingView's in-chart view measured 2026-10-24 (DESIGN.md § Financials view,
+      Layout):
+      - A phone window (≤767) steps by the window: 24, 16 at ≤479.
+      - On a desktop window, `'stock'` follows the analysis area by TradingView's `Breakpoint`
+        list: 48 from 958, 32 at 702–957, 24 at 300–701, 16 under 300. `GroupedBarChart`,
+        `BarLineChart` and `StackedBarChart` use it.
+      - `'fund'` follows the area at TradingView's fund Profile container query (its
+        symbol-page widths): 48 above 979, 32 at ≤979, 24 at ≤767, 16 at ≤479.
+        `FundDividendsChart` uses it.
+    - `resolveBarSlotOptions(gap)` turns the gap into `layoutBarSlots`' padding (half the gap) and
+      `insetFloor`: 2 at 32 or 48, 1 at 24, 0 at 16. These are half TradingView's least gap
+      between bars.
+    - `layoutBarSlots` keeps a bar at least 3px, TradingView's `min-width`. A group then wider
+      than its column centres on it, as TradingView's flex row does.
+    - The stacked bar takes the whole gap (`layoutStackedBar`).
 - **Number format.** `app/procharts/lib/financial-number-format.ts`, shared with the widget bar.
   - It prints "189.90 M" with U+202F, U+2212 for minus, "0.00" under 1,000 and "+45.58%".
   - Phase 3 adds multiples ("16.77x"), percents ("94.85%") and calendar dates ("Aug 13, 2026").

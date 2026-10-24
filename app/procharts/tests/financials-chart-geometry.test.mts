@@ -29,7 +29,10 @@ import {
   roundCoordinate,
 } from '../features/financials/lib/scale.ts';
 import { buildWaterfallSteps } from '../features/financials/lib/waterfall.ts';
-import { resolveBarSlotOptions, resolveColumnGap } from '../features/financials/lib/stacked-bars.ts';
+import {
+  resolveBarSlotOptions,
+  resolveColumnGap,
+} from '../features/financials/lib/stacked-bars.ts';
 import { resolveForecastZone } from '../features/financials/lib/forecast-zone.ts';
 import { PERIODS_PER_PAGE, resolvePageWindow } from '../features/financials/lib/page-window.ts';
 import { loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';

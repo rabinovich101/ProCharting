@@ -458,11 +458,27 @@ needs production access or a live session to confirm.
   Ours keeps the chosen pill in the menu and commits the `•••` pill (DESIGN.md § Financials view,
   Layout and Deviations). Changing the approved tab bar grammar is the user's decision. Source:
   Financials on a desktop window: the folded waterfall and the statement row (2026-10-24), Review.
-- [ ] Financials: at a narrow analysis area on a desktop window (450px, an 801 window) the Overview
+- [x] Financials: at a narrow analysis area on a desktop window (450px, an 801 window) the Overview
   cards' grouped bars are 1px (Performance, Debt level); TradingView's in-chart cards draw them
   about 14px there (its bar spacers follow the analysis area, as the waterfall does). Our phone
   bar rule (`usePhoneBarSlotOptions`) reads the window only. Source: Financials on a desktop
-  window: the folded waterfall and the statement row (2026-10-24), Review.
+  window: the folded waterfall and the statement row (2026-10-24), Review. Closed by: Financials
+  bar spacing by analysis area (2026-10-24), `useColumnGap`: Performance 15.15 at 450
+  (TradingView 14.61).
+- [ ] Financials: a grouped bar's inset is slot / 24 a side, where TradingView's spacers (4 against
+  an 80px bar) make it slot / 22. Once the floor no longer holds, our bars are up to about 0.6px
+  wider: Performance at a 950 area is 57.38 against 56.92, and Statistics at 1566 is 75.3 against
+  74.67 (DESIGN.md § Financials view, Deviations). Switching to slot / 22 moves every geometry test
+  and gallery number. Source: Financials bar spacing by analysis area (2026-10-24), Review.
+- [ ] Financials: at a 450 analysis area our Statements plot keeps its side pagers. They take 72px,
+  so the pitch is 37.64 against TradingView's in-chart 47.69, whose plot spans the content width.
+  TradingView's in-chart Earnings tab also draws 10 columns at every area, where ours pages 7.
+  Measure where TradingView puts its pagers at narrow areas before changing anything. Source:
+  Financials bar spacing by analysis area (2026-10-24), Review.
+- [ ] Financials: TradingView's AAOI Debt level and coverage draws Debt about three times ours
+  (2025 about 250 M against about 80 M, read from a side-by-side at 801 on 2026-10-24); the axis
+  agrees (±400 M). Check which debt rows TradingView sums against our SEC-derived series. Source:
+  Financials bar spacing by analysis area (2026-10-24), Review.
 - [ ] Financials over MCP: run `get_financials` live over stdio against production with a fresh
   `PROCHARTING_ACCESS_TOKEN` (AAPL statements, BRK.B statistics, TSM `source-not-offered`); the
   command is in `.agents/skills/verify-procharting/features/financials.md`, "MCP". Only mocked
@@ -8721,3 +8737,101 @@ pills clip in an analysis area narrower than about 470px on a desktop window. Br
   Open item. The probes were throwaway specs, deleted; their output stayed in the session
   scratchpad.
 
+
+# Financials bar spacing by analysis area (2026-10-24)
+
+Close the Open item from "Financials on a desktop window: the folded waterfall and the statement
+row (2026-10-24)": at a 450px analysis area on a desktop window the Overview cards' grouped bars
+are 1px, where TradingView's in-chart cards draw about 14px. Branch `claude/angry-greider-535f6d`
+from `24afc02c`.
+
+## Checklist
+
+- [x] Measure TradingView's in-chart view (logged out, AAOI and SPY) at areas 451, 551, 751, 951
+  and 1566: the bar rules in its stylesheet, its breakpoint classes and their JS thresholds, the
+  bar rects of the Overview cards, Statements, Statistics, Earnings, the Revenue tab and the fund's
+  dividends.
+- [x] Gallery: `financials-overview.html` (the cards at 450 and 750; the fold frame's Performance),
+  `financials-charts.html` (Statements and the fund's dividends at 450 and 750),
+  `financials-segments.html` (the 750 specimen at gap 32). DESIGN.md: frontmatter
+  `financials-bar-spacing`, Layout, Phone, Charts, Deviations.
+- [x] App: `resolveColumnGap` and `resolveBarSlotOptions` (`lib/stacked-bars.ts`), `useColumnGap`
+  (`hooks/use-column-gap.ts`), `layoutBarSlots`' 3px least width; `GroupedBarChart`,
+  `BarLineChart`, `StackedBarChart`, `FundDividendsChart`. `usePhoneBarSlotOptions` and
+  `resolvePhoneBarSlotOptions` are gone.
+- [x] Tests: unit (both rules at every boundary, the phone window, the slot options, the gallery's
+  and TradingView's numbers); e2e (the Overview cards at six areas, SPY's dividends at six, the two
+  Segments tests moved to the area rule). All four fail on main's sources.
+- [x] App against gallery (Playwright, both themes), Selenium against Playwright, app against
+  TradingView.
+- [x] `docs/architecture/financials.md`, the `ARCHITECTURE.md` row, the verify feature map, the
+  Open items.
+- [ ] PR, merge.
+
+## Review
+
+- **TradingView's in-chart rule.** TradingView's in-chart view sets `--details-chart-columns-gap`
+  and `--details-chart-column-bars-min-gap` from classes on its content element
+  (`detailsChartBreakpoint-_r45XB1s`), not from media queries.
+  - Its `usePageResizer` takes the largest of [2494, 1854, 1374, 1214, 958, 702, 548, 300, 0] that
+    the area reaches. Below 958 it adds `tabletLandscape` (gap 32), below 702 `tabletVertical`
+    (24, least bar gap 2), below 300 `phoneVertical` (16, none).
+  - A 1px sweep confirmed 701/702 and 957/958. Those are the same steps as the statement row's
+    701 and the waterfall's 958.
+  - Every bar chart inherits the gap: the Overview cards, Statements, Statistics, Earnings and the
+    Revenue tab's stacked bars.
+  - The fund Profile is a different view. A `content-container` query on the same area uses the
+    symbol-page widths (≤979 / ≤767 / ≤479), checked 1px either side of each step.
+- **App.**
+  - `resolveColumnGap({ rule, isPhoneWindow, windowWidth, areaWidth })` implements both rules. A
+    phone window keeps its window steps.
+  - `resolveBarSlotOptions(gap)` gives `layoutBarSlots` half the gap as its padding and half the
+    least gap as its floor.
+  - `useColumnGap(chartRef, rule)` observes `.fin-view`, as `useRevenueConversionFold` does. All
+    four bar charts read it: the stacked chart's window store and `usePhoneBarSlotOptions` are
+    gone.
+  - `layoutBarSlots` now keeps TradingView's 3px least bar width and centres a group that
+    overflows its column. Before, it floored at 1px, and on main a 450 area stacked all five
+    Statements bars on one 1px slot.
+- **Scope beyond the three named charts.**
+  - Segments' stacked bars had the same window rule, so a 750 area drew pitch − 48 where
+    TradingView draws pitch − 32. Its gallery specimen, DESIGN.md text and two e2e tests moved to
+    the area rule.
+  - The 3px minimum is part of TradingView's bar rule and only shows at the narrow slots this
+    fix creates. Statements at 451 draws 3px bars from +12.34 there; ours draws them from +12.35 at
+    its pitch.
+- **Kept as a deviation.** Ours insets slot / 24; TradingView's spacers give slot / 22. The
+  difference is up to about 0.6px wider at any area once the floor stops holding, and it is
+  documented in DESIGN.md. Changing it moves every geometry number, so it is a new Open item.
+- **Proof.**
+  - `test:financials-view` passes 475 of 475; `tsc --noEmit` is clean.
+  - Every `financials*.spec.ts` passes, 126 of 126. On main's sources the four new or moved e2e
+    tests fail: Performance's bar is 14px off at 450, SPY's 32.6px off at 450, and Segments is
+    off by 16 at 750 and 8 at 549.
+  - App against gallery (a Playwright probe of every bar's box and fill):
+    - 12 specimens at 450 and 750: the cards, Statements, the fund's dividends, Segments and the
+      fold frame;
+    - 0 of 1,860 values differ, in both themes;
+    - the theme was switched through the saved layouts.
+  - Selenium (headless Chrome) on self-contained snapshots of the live app:
+    - the Overview at 450 and 750, Statements at 450 and the fund at 450, in both themes;
+    - each snapshot equals its live screenshot within 0.002%;
+    - Selenium and Playwright differ on 0.47–0.66% of pixels: antialiasing on sub-pixel bar edges,
+      SVG icon strokes and dashed connectors, with no bar moved.
+  - App against TradingView, padding and inset read from the drawn bars at each area (ours /
+    TradingView):
+    - padding 12/12/16/16/24 against 12/12/16/16/24 at 450/550/750/950/1566;
+    - inset 1/1/2/2/2 where the floor holds;
+    - Performance 15.15 / 14.61 at 450 and 39.15 / 38.61 at 750;
+    - Debt level and coverage 12.51 / 12.33 at 450 and 27.85 / 27.66 at 750;
+    - the remaining difference is pitch (our card plots are about 1.1px wider a column) and slot /
+      22 at 550 and 950;
+    - side by side at 801 and 1101 the bars sit alike.
+- **Found, not changed (new Open items).**
+  - Our Statements plot keeps its side pagers at narrow areas, so the pitch is 10px under
+    TradingView's at every area.
+  - TradingView's in-chart Earnings tab draws 10 columns.
+  - TradingView's AAOI Debt bars (Debt level and coverage) are about three times ours (2025:
+    about 250 M against about 80 M); the cause was not checked.
+  - The throwaway specs were deleted; their output and the TradingView probe scripts stayed in the
+    session scratchpad, and the measurements are in the session notes folder.

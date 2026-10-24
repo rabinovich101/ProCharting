@@ -73,7 +73,7 @@ describe('resolveColumnGap', () => {
     assert.equal(desktop('stock', 299), 16);
   });
 
-  test("the fund Profile on a desktop window: its container query at the media-query steps", () => {
+  test('the fund Profile on a desktop window: its container query at the media-query steps', () => {
     assert.equal(desktop('fund', 1566), 48);
     assert.equal(desktop('fund', 980), 48);
     assert.equal(desktop('fund', 979), 32);

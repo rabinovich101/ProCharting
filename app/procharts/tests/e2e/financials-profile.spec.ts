@@ -151,7 +151,9 @@ test.describe('signed in', () => {
   // TradingView's fund Profile steps its bars with a container query on the analysis area
   // (DESIGN.md § Financials view, Layout): column gap 16 and no floor at ≤479, 24 and 1 at ≤767,
   // 32 and 2 at ≤979, 48 and 2 above. The amount per distribution's bar is checked against it.
-  test("SPY: the dividends bars take TradingView's fund gap for the analysis area", async ({ page }) => {
+  test("SPY: the dividends bars take TradingView's fund gap for the analysis area", async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');
     const chart = financialsView(page).locator('.fin-fund-dividends svg.fin-chart');

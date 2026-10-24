@@ -82,6 +82,10 @@ must leave the chart exactly as it was on Back.
   - Revenue to profit conversion on a desktop window follows TradingView's in-chart rule on the
     analysis area: five columns (Revenue, COGS, Gross profit, Expenses & adjustments, Net income)
     under 548px and at 958–1213, eight at 548–957 and from 1214. A phone window: `financials-phone`.
+  - Grouped bars on a desktop window take TradingView's in-chart bar spacing by analysis area:
+    column gap 24 and inset floor 1 at 300–701, 32 and 2 at 702–957, 48 and 2 from 958. At 450
+    (an 801 window) Performance draws 15.15 bars in a 58.3 pitch, not the desktop rule's 1px
+    (TradingView 14.61 in 57.20).
 - `financials-statistics`: six groups, Annual (43 rows) and Quarterly (40) with the quote document
   ready, 37 and 34 without it (the six forward rows are absent, never skeletons), the Current column
   over its price date (spoken "Price as of"), the six forward rows after Enterprise value to EBITDA
@@ -143,8 +147,8 @@ must leave the chart exactly as it was on Back.
     table of every fiscal year the document holds (AAOI 2010–2025), opened at the newest columns.
     Each block pages on its own ("Earlier periods" / "Later periods", `aria-disabled` at either
     end), and the axis never moves (AAOI 0–480 M by 120 M).
-  - Bars: one per year, clamp(3, pitch − gap, 116) wide and centred (116 at a 1916 window, 33.54
-    at 750px of analysis area), segments bottom-up in series order, only the stack's top corners
+  - Bars: one per year, clamp(3, pitch − gap, 116) wide and centred (116 at a 1916 window, 49.54
+    at 750px of analysis area: the gap follows the area, 32 at 702–957), segments bottom-up in series order, only the stack's top corners
     rounded (2px).
   - The tooltip lists the hovered year's segments that have a value, in series order with the
     currency, centred on the column 4px above the top rule; no Period, total or "—" row.
@@ -361,6 +365,23 @@ The support helpers:
 - **Revenue to profit conversion by analysis area** (`financials-overview.spec.ts`): windows 801,
   1101, 1308, 1309, 1564 and 1565 (areas 450, 750, 957, 958, 1213 and 1214) draw 5, 8, 8, 5, 5
   and 8 columns, and the chart's accessible name lists the same steps.
+- **Bar spacing by analysis area** (`financials-overview.spec.ts`, `financials-profile.spec.ts`,
+  `financials-segments.spec.ts`):
+  - Windows 801, 1052, 1053, 1101, 1308 and 1309 give areas 450, 701, 702, 750, 957 and 958.
+    There Performance, Debt level and coverage and Financial position analysis match the rule at
+    their own pitch: gap 24, 24, 32, 32, 32, 48; floor 1, 1, 2, 2, 2, 2.
+  - SPY's amount per distribution follows the fund rule. Windows 801, 830, 831, 1101, 1119 and 1331
+    give gap 16, 16, 24, 24, 32, 48.
+  - Segments draws 49.54 at 750 and pitch − 24 at a 900 window (a 549 area).
+  - Read the widths from `path.fin-mark` `getBBox()` against the plot's pitch.
+  - To compare against TradingView:
+    - Open `https://www.tradingview.com/chart/?symbol=NASDAQ%3AAAOI` at 1916×1038, click the
+      details header's grid button at (window − 150, 566), then Financials at (window − 93, 631),
+      then resize. TradingView's area is the window − 350.
+    - Read the `detailsChartBreakpoint` element's `tabletLandscape` / `tabletVertical` classes,
+      and the `column-` / `emptySpace-` / `bar-` rects.
+    - The cards render lazily: scroll each into view first.
+    - For the fund rule, use `AMEX%3ASPY` and its Profile.
 - **Earnings** (`financials-earnings.spec.ts`, AAOI):
   - Select the `Earnings` tab. Both blocks open on Annual.
   - The key facts read "≈ Nov 5, 2026" (the "≈" `aria-hidden`).
@@ -431,7 +452,7 @@ The support helpers:
     each followed by the ready fixture.
   - The lines: one mock answering per chart key, AAOI at revision 1, AAPL with `quote: null` and
     `sections.quote: 'unavailable'`, KO with both breakdowns missing, JPM without By country.
-  - 750px: a 1101×1038 window; the `More sections` menu holds Segments and the bars are 33.54px.
+  - 750px: a 1101×1038 window; the `More sections` menu holds Segments and the bars are 49.54px.
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as
   TradingView does.
   - Statements → Balance sheet: click `Show Total assets breakdown`, then `Show Total current

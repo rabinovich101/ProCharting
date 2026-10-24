@@ -14,10 +14,7 @@ import {
  * `.fin-view`) on a desktop one. Read before the first paint; a resize renders only when the gap
  * steps.
  */
-export const useColumnGap = (
-  chartRef: RefObject<Element | null>,
-  rule: ColumnGapRule,
-): number => {
+export const useColumnGap = (chartRef: RefObject<Element | null>, rule: ColumnGapRule): number => {
   const [columnGap, setColumnGap] = useState(STACKED_COLUMN_GAP);
 
   useLayoutEffect(() => {
