@@ -8654,7 +8654,8 @@ pills clip in an analysis area narrower than about 470px on a desktop window. Br
 - [x] Adversarial review (read-only workflow, four lenses, a skeptic per finding).
 - [x] `docs/architecture/financials.md`, the `ARCHITECTURE.md` row, the verify feature map, the
   Open items.
-- [ ] PR, merge, cleanup.
+- [x] PR #683.
+- [ ] Merge, cleanup: waits for the user's call on the 1024–1279 reading (Review, first bullet).
 
 ## Review
 
