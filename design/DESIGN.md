@@ -2248,6 +2248,13 @@ components-admin:
     overflow: "a desktop window: a pill that does not fit joins the ••• pill whole (the tab bar's ••• grammar); a phone window scrolls the row (financials-phone.statementPills)"
   financials-waterfall:
     columns: "Revenue to profit conversion: five (Revenue, COGS, Gross profit, Expenses & adjustments, Net income) at an analysis area under 548px or of 958–1213px, eight at 548–957px and from 1214px (TradingView's in-chart container query); a phone window: financials-phone.waterfall"
+  # Bar spacing on a desktop window (§ Financials view, Layout). TradingView's in-chart view
+  # measured 2026-10-24 at analysis areas of 451, 551, 751, 951 and 1566.
+  financials-bar-spacing:
+    columnGap: "by analysis area (TradingView's in-chart Breakpoint list): 48px from 958, 32 at 702–957, 24 at 300–701, 16 under 300; every grouped and stacked bar chart"
+    fundColumnGap: "the fund Profile's Dividends, by analysis area (TradingView's content-container query): 48px above 979, 32 at ≤979, 24 at ≤767, 16 at ≤479"
+    groupedBars: "padding gap / 2 a side; inset max(floor, slot / 24), floor 2px at a gap of 32 or 48, 1 at 24, none at 16; cap 80; bars at least 3px, a group wider than its column centred on it"
+    phone: "a ≤767px window: financials-phone.groupedBars, by the window"
   financials-chart:
     axisTypography: "{typography.label-dense} at weight 400 (card); {typography.control-light} at weight 400 (large)"
     grid: "1px {colors-financials.fin-rule}, 5 bands, rows 7/40/72/105/137 on a 130px plot"
@@ -2329,7 +2336,7 @@ components-admin:
   financials-pager-hover:
     backgroundColor: "{colors-financials.fin-fill}"
   financials-stacked-bar:
-    width: "clamp(3px, pitch − gap, 116px), centred, no inset; gap 48px above a 979px window, 32 / 24 / 16 at ≤979 / ≤767 / ≤479"
+    width: "clamp(3px, pitch − gap, 116px), centred, no inset; gap financials-bar-spacing.columnGap on a desktop window, 24 / 16 at a ≤767 / ≤479 window"
     segments: "square marks in series order, series 1 at the bottom; values above zero only"
     outline: "clipPath rect from the stack top to 4px under the base, rx 2: only the top corners round"
     base: "0.5px above the zero rule"
@@ -4134,6 +4141,23 @@ fill: track < hover < thumb.
   (cards 427 to 534.5 wide) folds, as do one-column cards under 548. A phone window keeps the phone
   page's window rule (Phone). TradingView's symbol page applies the same rule to its window at
   568, 1024 and 1280.
+- Bar spacing follows TradingView's in-chart view, which keys it to the analysis area. The values
+  come from its `Breakpoint` list and its stylesheet, read 2026-10-24, with bars measured at areas
+  of 451, 551, 751, 951 and 1566.
+  - The column gap is 48 from a 958px area, 32 at 702–957, 24 at 300–701 and 16 under 300.
+  - The least gap between two bars is 4 at a gap of 48 or 32, 2 at 24 and none at 16.
+  - Grouped bars take half the column gap as their padding and half the least gap as their
+    inset floor (Charts). The same applies to every grouped bar chart: the Overview cards,
+    Statements, Statistics, Earnings and the Dividends tab.
+  - Segments' stacked bar takes the whole gap.
+  - The fund Profile's Dividends chart follows TradingView's fund page instead: a container query
+    on the same area at its symbol-page steps, 48 above 979, 32 at ≤979, 24 at ≤767 and 16 at
+    ≤479.
+  - Examples (AAOI): at 450 (an 801 window) Performance draws 15.15 bars in a 58.3 pitch
+    (TradingView 14.61 in 57.20) and Debt level and coverage 12.51 in 67.54 (12.33 in 66.97).
+    The desktop rule's padding of 24 left 1px bars. At 750 Performance draws 39.15 in 118.3
+    (38.61 in 117.20).
+  - A phone window keeps the phone rule (Phone).
 - Statement row (Statements tab; TradingView's in-chart row measured 2026-10-24, each width loaded
   fresh):
   - The statement pills (Income statement, Balance sheet, Cash flow) and the Annual | Quarterly
@@ -4153,7 +4177,8 @@ TradingView's phone pages measured 2026-10-19 at 390 with an iPhone 13 user agen
 and 767 where a rule steps).
 
 - The rules follow the window, as TradingView's phone pages do, not the analysis area: a 750px area
-  on a desktop window keeps the desktop ones. At phone width the ≤1150, ≤950 and ≤450 area rules
+  on a desktop window keeps the desktop ones, whose bar spacing and Revenue to profit conversion
+  follow the area (Layout). At phone width the ≤1150, ≤950 and ≤450 area rules
   also apply. The ≤750 `•••` pill does not: the tab pills scroll sideways instead.
 - The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
   a row closes the drawer and the view fills the window under the 56px header.
@@ -4200,8 +4225,8 @@ and 767 where a rule steps).
   44 tall, the pagers' height.
 - Grouped bars, the large charts' (Statements, Statistics, Earnings, the Dividends tab) and the
   Overview cards' alike, follow TradingView's phone bars, read from its CSS: each bar stands
-  between two flex spacers that shrink with it, floored at 1px at ≤767 and at none at ≤479 (2px
-  above). So the column gap, 24 (16 at ≤479), is the padding, and the inset is max(floor,
+  between two flex spacers that shrink with it, floored at 1px at ≤767 and at none at ≤479 (a
+  desktop window: Layout). So the column gap, 24 (16 at ≤479), is the padding, and the inset is max(floor,
   slot / 24) a side. AAOI at 390: Statements 4.28 bars in 4.67 slots at a 39.36 pitch
   (TradingView 4.2 in 4.6), Performance 13.89 in 46.3 (13.19 in 45), Debt level and coverage
   12.08 in 55.54 (11.72 in 54.77), where the desktop rule left 1px. TradingView's inset is
@@ -4245,12 +4270,17 @@ and 767 where a rule steps).
 - Large charts (Statements, Statistics, Earnings, Segments, Dividends): every rule in the grid
   tone and a regular `0.00`, with ‹ › pagers ("Earlier periods", "Later periods") centred on the
   plot. Seven periods a page; the newest page is the default and its › is `aria-disabled`.
-- Grouped bars: slot = (pitch − 48) / n, inset max(2, slot / 24) a side, cap 80; one rule for
-  every paged chart and card (Phone above for a ≤767 window). Financial position analysis' bars
-  abut with no inset, as TradingView's do, and keep the cap.
+- Grouped bars: slot = (pitch − gap) / n, inset max(floor, slot / 24) a side, cap 80; one rule for
+  every paged chart and card. The gap and the floor follow the analysis area (Layout): 48 and 2
+  on a 1566 area. Phone, above, covers a ≤767 window. A bar is at least 3px, as TradingView's
+  (`min-width: 3px`). A group then wider than its column centres on it, as TradingView's flex row
+  does: AAOI's Statements at a 450 area draw five 3px bars 5 apart from +7.32 in a 37.64 pitch.
+  Financial position analysis' bars abut with no inset, as TradingView's do, and keep the cap.
 - Stacked bars (Segments, TradingView's stack measured 2026-10-12): one bar per column,
-  clamp(3, pitch − gap, 116) wide and centred, with no slot inset. The gap follows the window
-  width, as TradingView's media queries do: 48 above 979px, 32 at ≤979, 24 at ≤767, 16 at ≤479.
+  clamp(3, pitch − gap, 116) wide and centred, with no slot inset. The gap follows the analysis
+  area on a desktop window, as TradingView's in-chart Revenue tab does (Layout): 48 from 958, 32
+  at 702–957, 24 at 300–701, 16 under 300. A phone window steps by the window: 24 at ≤767, 16 at
+  ≤479.
   Segments are square and stack bottom-up in series order (series 1 at the bottom) from the base,
   0.5 above the zero rule like every bar; only values above zero draw. The stack is clipped to
   one outline whose rect runs from its top to 4px under the base with a 2px radius, so only the
@@ -4716,6 +4746,11 @@ revision 2: websocket fields plus the symbol-description About).
   - the segment thumb is `rounded.md` − 3 (concentric);
   - the 34px pills are `rounded.pill`.
 - Dark is the brand ladder, not TradingView's black.
+- A grouped bar's inset is slot / 24 a side. TradingView's spacers (4 against an 80 bar,
+  shrinking together) make it slot / 22, so once the floor no longer holds its bars are narrower
+  than ours (measured 2026-10-24):
+  - Performance at a 950 area: 56.92 there, 57.38 here;
+  - Statistics at 1566: 74.67 there, 75.3 here.
 - The Summary donut's net income uses `viz-miss` (TradingView `#f23645`). The Market Cap dot
   uses `viz-estimate-mark` (TradingView `#9c9c9c`).
 - Values replace TradingView's logged-out lock cells, because this product has no tier lock on
