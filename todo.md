@@ -8836,3 +8836,65 @@ from `24afc02c`.
     about 250 M against about 80 M); the cause was not checked.
   - The throwaway specs were deleted; their output and the TradingView probe scripts stayed in the
     session scratchpad, and the measurements are in the session notes folder.
+
+# One number input for every number setting (2026-10-24)
+
+Request (screen recording, SMA settings): deleting every digit of Length made the field show 1, and
+the field had spinner arrows. Remove the arrows, keep a cleared field empty, and do it for every
+input in the project through one shared input.
+
+- [x] Find every numeric input (inventory of 54 fields in 9 files, plus a whole-repo sweep; the
+  native app has none)
+- [x] Root cause: a controlled `type="number"` bound to a number is rewritten by React whenever
+  `node.value != value`; the browser reports `''` for an empty field, `Number('')` is 0, and
+  `sanitizePeriod` clamps it to 1. Float fields snapped to 0 the same way; drawing prices and
+  bars jumped to 0, table rows to 1
+- [x] `components/ui/number-input.tsx` (`NumberInput`): typed draft while focused, live
+  `onValueChange` for accepted numbers, end of edit on blur or Enter (clamp a rejected number to
+  min/max, otherwise show the applied value), `emptyValue` where empty means something
+- [x] Migrate indicator Inputs and Visibility, VWAP (its `DraftNumberInput` removed), Auto Trend
+  Lines (the lifted `automaticTrendLineInputDrafts` state removed from `chart-workspace.tsx`),
+  drawing settings, chart alert values, backtester Max bars
+- [x] `globals.css` hides the native spinner on every `input[type="number"]`
+- [x] Remove the scanner chevron stepper (`Increase value` / `Decrease value`, extreme editor
+  Percentage) and its CSS
+- [x] Design system: DESIGN.md `number-input` (frontmatter + prose), `scanner-filter-stepper`
+  removed, gallery `inputs.html#number-input`, `.pc-stepper` / `.pc-scanner-filter-stepper`
+  recipes removed
+- [x] e2e regression in `undo-redo.spec.ts`; docs/architecture/repository.md, ARCHITECTURE.md,
+  verify-procharting feature map
+
+## Review
+
+- **Behavior now.** Selecting all in SMA Length and pressing Delete leaves the field empty; the
+  legend keeps `SMA 20`. Typing `200` applies `SMA 200` per keystroke. Tab with the field empty
+  shows the applied value again. ArrowUp still steps (200 to 201). No field shows spinner arrows.
+- **Per-field rules kept.** Generic float fields still apply out-of-range numbers live (StdDev
+  100 against max 10), as before. Auto Trend Lines apply only in-range numbers while typing and
+  clamp on Enter or Tab (`60000` to `50000`, `-1` to `0`); a cleared line length applies 0
+  (Auto). Chart alert values apply NaN whenever the field holds no number, so Create still
+  reports "Enter a valid numeric value." (a review finding: the first version kept the old
+  price for a lone `-`).
+- **Changed on purpose.** Auto Trend Lines fields other than the two lengths no longer reset to
+  the shipped default when left empty; they show the applied value, like every other field.
+  VWAP Offset and Multiplier end an edit on Enter without blurring. Clearing backtester Max bars
+  no longer writes 0 or clears the shown run.
+- **Not moved onto `NumberInput`.** Scanner value wells, the universe market-cap fields and the
+  scanner VWAP Bands Multiplier hold text (K/M/B/T, dates, words, invalid text kept and flagged);
+  they already stayed empty when cleared and now have no stepper. Replay Date/Time are formatted
+  text. The alert `type="time"` From/Until fields still snap to 00:00 when cleared (time input,
+  outside this change).
+- **Proof.**
+  - `tsc --noEmit` clean; eslint: no new findings.
+  - Unit suites: chart-alerts, chart-auto-trend-line-settings, vwap, design-token-parity,
+    indicators, scanner, workspace-ui-state, chart-workspace-store: all pass.
+  - e2e on the branch: undo-redo, chart-vwap-settings, auto-trend-lines, chart-alerts,
+    backtester, drawing-thickness, signed-out-auth, scanner: 194 passed, 16 failed. The same 16
+    fail on main `4f3c9307` in a detached worktree (telemetry 503 console errors, stale auto
+    trend-line limits, signed-out gating). Second batch: the other scanner specs, snr,
+    chart-context-menu, drawing persistence/anchors/parity, bar replay: 83 of 83.
+  - Playwright (1904x996, dark): the SMA dialog aligned against the recording frame differs only
+    in the Length well (the removed spinner and the text cursor); text edges differ by video
+    compression. Selenium (headless Chrome, live dev server, seeded session): the same dialog
+    matches Playwright (mean pixel difference 0.07); `20-` stayed as typed with the legend at
+    `SMA 20`, a WebDriver clear left the field empty, typing `50` gave `SMA 50`.
