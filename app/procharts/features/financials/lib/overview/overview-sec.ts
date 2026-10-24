@@ -307,8 +307,40 @@ export const buildRevenueConversionCard = (
       );
 };
 
-/** At a window this wide or narrower TradingView draws Revenue to profit conversion in five columns. */
+/**
+ * At a phone window this wide or narrower TradingView's phone page draws Revenue to profit
+ * conversion in five columns.
+ */
 export const FOLDED_REVENUE_CONVERSION_MAX_WINDOW_WIDTH = 567;
+/**
+ * The analysis-area widths, `[from, before)`, at which TradingView's in-chart view draws it in five
+ * columns: its container query on that area, read from its stylesheet (2026-10-24).
+ */
+const FOLDED_REVENUE_CONVERSION_AREA_WIDTHS: readonly (readonly [number, number])[] = [
+  [0, 548],
+  [958, 1214],
+];
+
+interface RevenueConversionFoldInput {
+  /** A window of 767px or less: the phone rules, which follow the window. */
+  isPhoneWindow: boolean;
+  windowWidth: number;
+  /** The Financials view's width (`.fin-view`), the analysis area. */
+  areaWidth: number;
+}
+
+/** Whether Revenue to profit conversion draws TradingView's five columns at this size. */
+export const isRevenueConversionFolded = ({
+  isPhoneWindow,
+  windowWidth,
+  areaWidth,
+}: RevenueConversionFoldInput): boolean =>
+  isPhoneWindow
+    ? windowWidth <= FOLDED_REVENUE_CONVERSION_MAX_WINDOW_WIDTH
+    : FOLDED_REVENUE_CONVERSION_AREA_WIDTHS.some(
+        ([from, before]) => areaWidth >= from && areaWidth < before,
+      );
+
 const FOLDED_KEPT_STEP_IDS: ReadonlySet<string> = new Set([
   'revenue',
   'cost-of-goods-sold',

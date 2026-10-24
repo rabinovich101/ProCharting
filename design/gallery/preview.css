@@ -7020,11 +7020,16 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-tab-head > .pc-fin-h3 { margin-bottom: 3px; }
 .pc-fin-tab-head > .pc-fin-segment { margin-left: auto; }
 .pc-fin-scroll > .pc-fin-tab-head:first-child { margin-top: 24px; }
-/* Statement pills with the table segment on the right: 32px under the legend, the table 8px under it. */
-/* A narrow area keeps 16px between the pills and the segment, then wraps the segment (the app's
-   rule; at phone width the segment sits on its own row, right-aligned). */
-.pc-fin-subtabs { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 32px; padding: 4px 20px; }
-.pc-fin-subtabs .pc-fin-segment { margin-left: auto; }
+/* Statement pills with the table segment at the row's right end: 32px under the legend, the table
+   8px under it. The pills keep at least 40 before the segment (TradingView's in-chart row, its two
+   20px column paddings); when the two do not fit together the segment takes its own row 16 under
+   the pills, at the left. A TradingView-sourced table has no pills, and its segment keeps the
+   right end. */
+.pc-fin-subtabs { align-items: center; display: flex; flex-wrap: wrap; gap: 16px 40px; justify-content: space-between; margin-top: 32px; padding: 4px 20px; }
+.pc-fin-subtabs > .pc-fin-segment:only-child { margin-left: auto; }
+/* The pills and the ••• pill, 8 after the last visible pill (a desktop window: a pill that does not
+   fit the row joins the ••• menu whole, as on the tab bar). */
+.pc-fin-subtabs-pills { display: flex; gap: 8px; min-width: 0; }
 .pc-fin-subtabs + .pc-fin-table-wrap { margin-top: 8px; }
 /* Segments block: title · paged stacked chart · table. Title and chart are padded 20 like a
    section; the table runs flush in the scroller so its frozen label column starts at x20.
@@ -7619,7 +7624,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* Statement pills: a row that scrolls sideways under the window's edges, as TradingView's phone
    row does (padding 4px 20px against a −4px −20px margin, no scrollbar), so "Cash flow" is a swipe
    away rather than clipped. The period segment takes its own row 16 under it, at the left. */
-.pc-fin-frame.is-phone .pc-fin-subtabs { row-gap: 16px; }
+.pc-fin-frame.is-phone .pc-fin-subtabs-pills { flex: 0 0 100%; }
 .pc-fin-frame.is-phone .pc-fin-subtabs .pc-fin-pills {
   flex: 0 0 calc(100% + 40px);
   margin: -4px -20px;

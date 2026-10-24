@@ -442,12 +442,27 @@ needs production access or a live session to confirm.
   - the chart pagers are 28px, under the 44px target.
   Source: Financials at phone width: the 390px defects (2026-10-19), Review. Closed by: Financials
   at phone width: the remaining 390px defects (2026-10-19), `financials-phone.spec.ts`.
-- [ ] Financials: TradingView draws Revenue to profit conversion in five columns in its two-card
+- [x] Financials: TradingView draws Revenue to profit conversion in five columns in its two-card
   layout too (a window of 1024–1279), not only at ≤567; ours keeps eight there. Desktop, measured
   2026-10-19. Source: Financials at phone width: the remaining 390px defects (2026-10-19), Review.
-- [ ] Financials: the statement pills still clip (`overflow: hidden`) in an analysis area narrower
+  Closed by: Financials on a desktop window: the folded waterfall and the statement row
+  (2026-10-24). The 1024–1279 range was TradingView's symbol page; its in-chart view folds by
+  analysis area (under 548, and 958–1213).
+- [x] Financials: the statement pills still clip (`overflow: hidden`) in an analysis area narrower
   than about 470px on a desktop window (above 767): the phone row's sideways scroll follows the
   window only. Source: Financials at phone width: the remaining 390px defects (2026-10-19), Review.
+  Closed by: Financials on a desktop window: the folded waterfall and the statement row
+  (2026-10-24). TradingView's in-chart row moves the pill into a `•••` menu, not a scroller.
+- [ ] Financials: TradingView swaps a pill chosen from a `•••` menu into the row and moves the last
+  visible pill into the menu, in both its tab bar and its statement row (measured 2026-10-24).
+  Ours keeps the chosen pill in the menu and commits the `•••` pill (DESIGN.md § Financials view,
+  Layout and Deviations). Changing the approved tab bar grammar is the user's decision. Source:
+  Financials on a desktop window: the folded waterfall and the statement row (2026-10-24), Review.
+- [ ] Financials: at a narrow analysis area on a desktop window (450px, an 801 window) the Overview
+  cards' grouped bars are 1px (Performance, Debt level); TradingView's in-chart cards draw them
+  about 14px there (its bar spacers follow the analysis area, as the waterfall does). Our phone
+  bar rule (`usePhoneBarSlotOptions`) reads the window only. Source: Financials on a desktop
+  window: the folded waterfall and the statement row (2026-10-24), Review.
 - [ ] Financials over MCP: run `get_financials` live over stdio against production with a fresh
   `PROCHARTING_ACCESS_TOKEN` (AAPL statements, BRK.B statistics, TSM `source-not-offered`); the
   command is in `.agents/skills/verify-procharting/features/financials.md`, "MCP". Only mocked
@@ -8612,3 +8627,92 @@ Same day, the 05:18Z Scanner availability run failed and reopened #636. Branch
   (IST) the reboot and this failure window move to about 06:00Z.
 - **Earlier 10-21 emails.** "Maintain Daily Market Data" and "Report workflow health" failed in the
   Proxmox NVMe outage. Both were green on their next runs (00:03Z, and 02:36Z onward).
+
+# Financials on a desktop window: the folded waterfall and the statement row (2026-10-24)
+
+Close two Open items from "Financials at phone width: the remaining 390px defects (2026-10-19)":
+Revenue to profit conversion keeps eight columns where TradingView draws five, and the statement
+pills clip in an analysis area narrower than about 470px on a desktop window. Branch
+`claude/finnish-financial-page-phases-0ee299` from `e8d443b4`.
+
+## Checklist
+
+- [x] Measure TradingView's in-chart view (logged out, chart page → details Metrics → Financials):
+  the waterfall's rule from its stylesheet, its analysis area, the statement row at fresh loads
+  from 451 to 1916, its `•••` menu, and what a menu choice does in both rows.
+- [x] DESIGN.md § Financials view (Layout, Phone, Deviations, frontmatter
+  `financials-statement-row`, `financials-waterfall`).
+- [x] App: `isRevenueConversionFolded` and `useRevenueConversionFold`; `pill-overflow-menu.tsx`
+  shared by the tab bar and the statement row, with a two-pass measure; the statement row's CSS.
+- [x] Tests: unit (the fold rule at every boundary), e2e (the statement row at 450, 470 and 750;
+  the waterfall at areas 450, 750, 957, 958, 1213 and 1214; TSM's lone segment). Both new e2e
+  tests fail on main's code.
+- [x] Gallery: `financials-statements.html` (the narrow-area row: rest, menu open, Cash flow chosen,
+  650, 750), `financials-overview.html` (the folded waterfall at 1149 and 450), `preview.css`.
+- [x] App against gallery (Playwright, both themes), Selenium against Playwright (app snapshots and
+  gallery), app against TradingView's in-chart view.
+- [x] Adversarial review (read-only workflow, four lenses, a skeptic per finding).
+- [x] `docs/architecture/financials.md`, the `ARCHITECTURE.md` row, the verify feature map, the
+  Open items.
+- [ ] PR, merge, cleanup.
+
+## Review
+
+- **TradingView's in-chart view is the reference, not its symbol page.** The Open item's
+  1024–1279 came from the symbol page, whose rule reads the window. The in-chart view renders both
+  waterfalls and hides one with a container query on `content-container`, its analysis area (1566
+  at a 1916 window, 1150 at 1500, 550 at 900): five under 548 and at 958–1213, eight at 548–957 and
+  from 1214. That box is our `.fin-view`, so the rule maps one to one: TradingView's card at a
+  1150 area is 523 wide and ours is 523.
+- **Waterfall.** `RevenueConversionCard` reads `useRevenueConversionFold(cardRef)`: a
+  ResizeObserver on the card's `.fin-view` feeds `isRevenueConversionFolded` in a layout effect, so
+  the first paint is right and a resize renders only on a flip. A phone window keeps the phone
+  page's ≤567 rule. `useWindowAtMost` had no other caller and is gone. `OverviewCardFrame` takes a
+  `ref` (React 19).
+- **Statement row.** TradingView's in-chart row does not scroll: a pill that does not fit goes into
+  a `•••` menu (Cash flow under a 456px area), so the Open item's proposed fix (the phone
+  scroller) was not TradingView's. Fresh loads at each width also show the segment wrapping onto
+  its own row 16 under the pills, at the left, once pills and segment do not fit together (under a
+  701px area), with 40 between them at the least (its two 20px column paddings). TradingView's row
+  depends on its resize history (approaching 651 from 450 keeps Cash flow in the menu beside the
+  segment); the fresh-load layout is the reference.
+  - `.fin-subtabs` is now `flex-wrap` with `space-between`, gaps 16 × 40; `.fin-subtabs-pills`
+    holds the tablist and the `More statements` pill. `.fin-segment:only-child` keeps a
+    TradingView-sourced table's lone segment at the right end (left at phone width, as before).
+  - `StatementsTab` measures as the tab bar does, on a desktop window only; the first visible pill
+    keeps the tab stop while the open statement is in the menu, and the arrow keys skip listed pills.
+  - The overflow code moved from `financials-tabs.tsx` to `components/pill-overflow-menu.tsx`
+    (`measureHiddenPillIds`, `PillOverflowMenu`, the label a prop). The measure is now two-pass:
+    the first read hides the `•••` pill, so a pill comes back as soon as every pill fits. The old
+    one-pass read kept Cash flow in the menu from 467 to about 517 after a narrower width. The tab
+    bar shares it; every tab bar test passes unchanged.
+  - Our thresholds: the segment wraps under a 692px area, Cash flow joins the menu under 467:
+    Rubik's pills are 168.6, 137.7 and 104.4 wide against TradingView's 162.6, 134 and 103.1.
+- **Deviations kept, in DESIGN.md.** TradingView swaps a pill chosen from a `•••` menu into the row,
+  in both rows; ours keeps the tab bar's approved grammar (the `•••` pill committed). New Open item.
+  TradingView anchors the statement row's menu at the pill's left; ours uses the tab bar's
+  right-aligned placement.
+- **Proof.**
+  - `test:financials-view` 470/470 (the fold rule at 0, 450, 547.9, 548, 750, 957.9, 958, 1149,
+    1213.9, 1214, 1566, and the phone window at 390 to 767); `tsc --noEmit` clean.
+  - Every `financials*.spec.ts`: 124 passed. On main's sources the two new tests fail (eight columns
+    at a 450 area; Cash flow clipped, not listed); the TSM guard passes on both. Mutations: without
+    `.fin-segment:only-child` TSM's segment moves to the left (its right edge at 205, not 909); a
+    one-pass measure keeps Cash flow in the menu at 470 and fails the statement-row test.
+  - `eslint` on the changed files clean; Prettier: files clean at HEAD stay clean, and only this
+    change's lines are formatted in the two that were not.
+  - App against gallery, a Playwright probe of rects and computed colours relative to the row
+    (rest, menu open and Cash flow chosen at 450, 650, 750): 0 of 248 values differ in dark and 0 in
+    light. The theme was switched through the saved layouts and checked on `.chart-terminal`.
+  - Selenium (headless Chrome) on self-contained snapshots of the live app (statements at 450, Cash
+    flow chosen, the Overview at 1149 and 450, both themes; each snapshot equals its live
+    screenshot in Playwright, 0 pixels): 0.19–0.31% of pixels differ, antialiasing on rounded pill
+    edges and text. The new gallery specimens: 0.03–0.05%.
+  - TradingView's in-chart view at 1500 and 801 windows: five columns at both, the same axis and
+    labels; its row at 801 shows Income statement, Balance sheet and `•••`, the segment under it at
+    the left, as ours.
+- **Found, not changed.** At a 450 area on a desktop window the Overview cards' grouped bars are
+  1px where TradingView's in-chart cards draw about 14px: the phone bar rule reads the window. New
+  Open item. The probes were throwaway specs, deleted; their output stayed in the session
+  scratchpad.
+

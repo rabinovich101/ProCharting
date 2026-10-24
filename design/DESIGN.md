@@ -2242,6 +2242,12 @@ components-admin:
     backgroundColor: "{colors-financials.fin-segment-thumb}"
     shadow: "{colors-financials.fin-segment-shadow}"
     textColor: "{colors-financials.fin-ink}"
+  financials-statement-row:
+    layout: "statement pills, then the period segment at the row's right end, at least 40px apart"
+    wrap: "when they do not fit together, the segment takes its own row 16px under the pills, at the left; the table 12px under it"
+    overflow: "a desktop window: a pill that does not fit joins the ••• pill whole (the tab bar's ••• grammar); a phone window scrolls the row (financials-phone.statementPills)"
+  financials-waterfall:
+    columns: "Revenue to profit conversion: five (Revenue, COGS, Gross profit, Expenses & adjustments, Net income) at an analysis area under 548px or of 958–1213px, eight at 548–957px and from 1214px (TradingView's in-chart container query); a phone window: financials-phone.waterfall"
   financials-chart:
     axisTypography: "{typography.label-dense} at weight 400 (card); {typography.control-light} at weight 400 (large)"
     grid: "1px {colors-financials.fin-rule}, 5 bands, rows 7/40/72/105/137 on a 130px plot"
@@ -4121,6 +4127,25 @@ fill: track < hover < thumb.
   - ≤450: one fact per row, and a donut card wraps its legend under the donut at full width.
   - Below about 1000px of window: Back to chart becomes icon-only.
   - A window of 767px or less: the phone rules below.
+- Revenue to profit conversion follows TradingView's in-chart rule, a container query on its
+  analysis area read from its stylesheet on 2026-10-24: five columns under 548px and at
+  958–1213, eight at 548–957 and from 1214. The five are Revenue, COGS, Gross profit, Expenses &
+  adjustments and Net income (Phone, below). So the two-card layout of an area from 958 to 1213
+  (cards 427 to 534.5 wide) folds, as do one-column cards under 548. A phone window keeps the phone
+  page's window rule (Phone). TradingView's symbol page applies the same rule to its window at
+  568, 1024 and 1280.
+- Statement row (Statements tab; TradingView's in-chart row measured 2026-10-24, each width loaded
+  fresh):
+  - The statement pills (Income statement, Balance sheet, Cash flow) and the Annual | Quarterly
+    segment share one row, the segment at its right end, at least 40px past the last pill
+    (TradingView's two 20px column paddings).
+  - When they do not fit together, the segment takes its own row 16 under the pills, at the left,
+    and the table follows 12 under it. TradingView wraps it below a 701px area.
+  - A pill that does not fit the row joins a `•••` pill whole, in the tab bar's grammar: 8px after
+    the last visible pill, a `menu` 6px below it with right edges aligned, the open statement
+    committed, and the `•••` pill committed while it holds the open statement. A pill is never
+    clipped. TradingView moves Cash flow into its `•••` below a 456px area.
+  - A desktop window only: a phone window scrolls the pills sideways (Phone, statement pills).
 
 **Phone** (a window of 767px or less; drawn on the 390px frames of `financials-view.html`,
 `financials-statements.html`, `financials-overview.html` and `financials-profile.html`;
@@ -4187,8 +4212,8 @@ and 767 where a rule steps).
   from the Gross profit level to the Net income level (AAOI 2025: −175.14 M); its tooltip and the
   card's accessible name read it so. At 568 and wider it is all eight. AAOI at 390: a 55.54 pitch,
   the axis −160 M to 480 M by 160 M as TradingView's, the labels wrapped to "Expenses" / "&" /
-  "adjustme" / "nts" as TradingView breaks them. TradingView also draws five in its two-card
-  layout at 1024–1279; our cards keep eight there.
+  "adjustme" / "nts" as TradingView breaks them. A desktop window follows TradingView's in-chart
+  rule on the analysis area instead (Layout).
 - Holdings: the table scrolls sideways under a frozen 160px Symbol column with the `fin-seam` shade,
   then three 140px figure columns (580 in all). Symbol shows the logo and the ticker; the name is
   visually hidden after a ticker and stays for screen readers, and a row without a ticker shows its
@@ -4695,6 +4720,10 @@ revision 2: websocket fields plus the symbol-description About).
   uses `viz-estimate-mark` (TradingView `#9c9c9c`).
 - Values replace TradingView's logged-out lock cells, because this product has no tier lock on
   this data.
+- `•••` overflow pills (tab bar and statement row): a pill chosen from the menu stays in it, and
+  the `•••` pill shows it committed. TradingView swaps the chosen pill into the row and moves the
+  last visible one into the menu (both rows, measured 2026-10-24). The statement row's menu opens
+  right-aligned under its pill, as the tab bar's does; TradingView opens it left-aligned there.
 - Additions TradingView does not draw (tv-03, tv-15): the price date under Current, the Key facts
   "Price as of" meta, the Statistics guard notes and the split card copies. Every price-dependent
   number here rests on one settled close, and a guard's blanks or quarter need saying.

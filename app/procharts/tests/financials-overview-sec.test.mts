@@ -17,6 +17,7 @@ import {
   buildRevenueConversionCard,
   buildValuationRatiosCard,
   foldRevenueConversionSteps,
+  isRevenueConversionFolded,
   type StatementCardContext,
 } from '../features/financials/lib/overview/overview-sec.ts';
 import { buildOverviewModel } from '../features/financials/lib/overview-view-model.ts';
@@ -185,6 +186,32 @@ test("Revenue to profit conversion folded: TradingView's five columns at a ≤56
   );
   assert.equal(foldRevenueConversionSteps(noNetIncome)[3].value, null);
   assert.equal(FOLDED_REVENUE_CONVERSION_MAX_WINDOW_WIDTH, 567);
+});
+
+test("Revenue to profit conversion folds where TradingView's in-chart view does: by the analysis area", () => {
+  // A desktop window: TradingView's container query on its analysis area (2026-10-24), five
+  // columns under 548 and at 958-1213, eight at 548-957 and from 1214. The window does not count.
+  const foldsAtArea = (areaWidth: number) =>
+    isRevenueConversionFolded({ isPhoneWindow: false, windowWidth: areaWidth + 351, areaWidth });
+  assert.deepEqual(
+    [0, 450, 547.9, 548, 750, 957.9, 958, 1149, 1213.9, 1214, 1566].map(foldsAtArea),
+    [true, true, true, false, false, false, true, true, true, false, false],
+  );
+  assert.equal(
+    isRevenueConversionFolded({ isPhoneWindow: false, windowWidth: 1100, areaWidth: 1100 }),
+    true,
+  );
+  // A phone window: the phone page's window rule (≤567); the area is the window there.
+  const foldsAtPhoneWindow = (windowWidth: number) =>
+    isRevenueConversionFolded({ isPhoneWindow: true, windowWidth, areaWidth: windowWidth });
+  assert.deepEqual([390, 547, 548, 567, 568, 767].map(foldsAtPhoneWindow), [
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+  ]);
 });
 
 test('JPM (a bank): no COGS, no current split, no debt or FCF: card lines and one section line', () => {

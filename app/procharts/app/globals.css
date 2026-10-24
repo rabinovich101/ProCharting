@@ -14722,32 +14722,51 @@ button.watchlist-advanced-row:hover {
   width: 8px;
 }
 
-/* Statement pills with the table's period segment on the right: 32px under the legend. */
+/* Statement pills with the table's period segment at the row's right end, 32px under the legend,
+   as TradingView's in-chart row. When they do not fit together the segment takes its own row 16
+   under the pills, at the left; the pills keep at least 40 before it (TradingView's two 20px column
+   paddings). */
 .fin-subtabs {
   align-items: center;
   display: flex;
-  /* A narrow analysis area keeps 16px between the pills and the segment, then wraps it. */
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 16px 40px;
+  justify-content: space-between;
   margin-top: 32px;
   padding: 4px 20px;
 }
 
-.fin-subtabs .fin-segment {
+/* A TradingView-sourced table has no statement pills: its segment keeps the right end. */
+.fin-subtabs > .fin-segment:only-child {
   margin-left: auto;
+}
+
+/* The pills and the ••• pill. A pill that does not fit wraps onto the clipped second line and joins
+   the ••• menu, as on the tab bar (statements-tab.tsx measures it); the ••• pill sits 8 after the
+   last visible pill. */
+.fin-subtabs-pills {
+  display: flex;
+  min-width: 0;
+}
+
+.fin-subtabs-pills > .fin-pills {
+  flex-wrap: wrap;
+  height: 38px;
 }
 
 /* Phone (≤767): the statement pills are one row that scrolls sideways under the window's edges, as
    TradingView's phone row does (padding 4px 20px against a −4px −20px margin, no scrollbar), and
    the segment takes its own row 16 under it, at the left. A pill the arrow keys reach scrolls in
-   whole, 20 inside the edge (statements-tab.tsx). */
+   whole, 20 inside the edge (statements-tab.tsx). Nothing joins a ••• pill here. */
 @media (max-width: 767px) {
-  .fin-subtabs {
-    row-gap: 16px;
+  .fin-subtabs-pills {
+    flex: 0 0 100%;
   }
 
-  .fin-subtabs > .fin-pills {
+  .fin-subtabs-pills > .fin-pills {
     flex: 0 0 calc(100% + 40px);
+    flex-wrap: nowrap;
+    height: auto;
     margin: -4px -20px;
     overflow: auto hidden;
     padding: 4px 20px;
@@ -14755,11 +14774,11 @@ button.watchlist-advanced-row:hover {
     scrollbar-width: none;
   }
 
-  .fin-subtabs > .fin-pills::-webkit-scrollbar {
+  .fin-subtabs-pills > .fin-pills::-webkit-scrollbar {
     display: none;
   }
 
-  .fin-subtabs .fin-segment {
+  .fin-subtabs > .fin-segment:only-child {
     margin-left: 0;
   }
 }

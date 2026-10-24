@@ -40,6 +40,13 @@ must leave the chart exactly as it was on Back.
   - SEC period names link to the filing index; TradingView periods are plain text over the
     month-anchored period end (TSM: "2025" / "Dec 2025"). TTM has no date line.
   - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
+  - Statement row (a desktop window, TradingView's in-chart row): the pills and Annual | Quarterly
+    share one row, the segment at its right end, 40 or more past Cash flow; when they do not fit
+    together (under a 692px area for AAOI) the segment takes its own row 16 under the pills, at
+    the left. A pill that does not fit the row joins the `More statements` pill whole, 8px after
+    the last visible pill (Cash flow under a 467px area); the menu opens it, the `•••` pill is
+    then committed and the first pill keeps the tab stop. TSM (no pills) keeps its segment at the
+    right end.
 - `financials-overview` (the tab the view opens on): Key facts with "Price as of {date}" in its
   head (absent on a TradingView capture close), and Employees (FY) printed as TradingView prints it
   ("166 K", not "166.00 K"); Ownership and Summary donuts; Capital structure and Revenue to profit
@@ -72,6 +79,9 @@ must leave the chart exactly as it was on Back.
     dated; it is disabled without the quote document (an older scanner) or in another currency.
   - "Dividend yield (indicated)" opens Dividends; the Earnings and Dividends section titles carry
     a chevron to their tabs, and Segment revenue to Segments while either card has data.
+  - Revenue to profit conversion on a desktop window follows TradingView's in-chart rule on the
+    analysis area: five columns (Revenue, COGS, Gross profit, Expenses & adjustments, Net income)
+    under 548px and at 958–1213, eight at 548–957 and from 1214. A phone window: `financials-phone`.
 - `financials-statistics`: six groups, Annual (43 rows) and Quarterly (40) with the quote document
   ready, 37 and 34 without it (the six forward rows are absent, never skeletons), the Current column
   over its price date (spoken "Price as of"), the six forward rows after Enterprise value to EBITDA
@@ -341,6 +351,16 @@ The support helpers:
   the `More sections` pill starts 8px after Statements. At 1101×1038 (750px) Statistics, Dividends
   and Earnings are back, with the pill 8px after Earnings. Go to 450 first: a pill the menu took
   must come back at 750.
+- **Narrow statement row** (`financials.spec.ts`): select Statements at 801×1038 (450px). Income
+  statement and Balance sheet show, `More statements` 8px after Balance sheet, no pill past the
+  row's right edge, Annual | Quarterly at x 20 and 16 under the pills. Choose Cash flow from the
+  menu: its table shows, the `•••` pill has `is-active` and focus, Income statement has
+  `tabindex="0"`; ArrowRight from Income statement reaches Balance sheet, then wraps. At 821×1038
+  (470px), coming from 450, all three pills show and the menu is gone: the row does not depend on
+  the widths it came from. At 1101×1038 (750px) the segment shares the pills' top and ends at 730.
+- **Revenue to profit conversion by analysis area** (`financials-overview.spec.ts`): windows 801,
+  1101, 1308, 1309, 1564 and 1565 (areas 450, 750, 957, 958, 1213 and 1214) draw 5, 8, 8, 5, 5
+  and 8 columns, and the chart's accessible name lists the same steps.
 - **Earnings** (`financials-earnings.spec.ts`, AAOI):
   - Select the `Earnings` tab. Both blocks open on Annual.
   - The key facts read "≈ Nov 5, 2026" (the "≈" `aria-hidden`).

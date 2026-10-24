@@ -332,6 +332,12 @@ test.describe('signed in', () => {
     await expect(
       statementTable(page).getByRole('columnheader', { name: 'TTM' }).locator('.date'),
     ).toHaveCount(0);
+    // Without statement pills the Annual | Quarterly segment keeps the row's right end.
+    const rowBox = await financialsView(page).locator('.fin-subtabs').boundingBox();
+    const segmentBox = await financialsView(page)
+      .getByRole('group', { name: 'Period' })
+      .boundingBox();
+    expect(segmentBox!.x + segmentBox!.width).toBeCloseTo(rowBox!.x + rowBox!.width - 20, 0);
   });
 
   test('a symbol the worker is preparing polls until its statements arrive', async ({ page }) => {
@@ -543,6 +549,111 @@ test.describe('signed in', () => {
       await expect(visibleTabs).toHaveText(tabs);
       await expect.poll(readGapAfterLastTab).toBeCloseTo(8, 0);
     }
+  });
+
+  // TradingView's in-chart statement row (DESIGN.md § Financials view, Layout): a statement pill
+  // that does not fit joins a ••• pill whole, never clipped, and the period segment takes its own
+  // row 16 under the pills, at the left, when the two do not fit together.
+  test('a narrow analysis area moves the statement pills that do not fit into a ••• menu', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 801, height: 1038 });
+    await openStatements(page, 'STOCK:AAOI');
+    await expect
+      .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+      .toBe(450);
+    const statementTabs = financialsView(page)
+      .getByRole('tablist', { name: 'Statement' })
+      .getByRole('tab');
+    const visibleStatementTabs = statementTabs.filter({ visible: true });
+    const overflowPill = financialsView(page).getByRole('button', { name: 'More statements' });
+    const segment = financialsView(page).getByRole('group', { name: 'Period' });
+    const readRow = () =>
+      financialsView(page).evaluate((view) => {
+        const viewBox = view.getBoundingClientRect();
+        const box = (element: Element | null) => {
+          const rect = element!.getBoundingClientRect();
+          return {
+            left: rect.left - viewBox.left,
+            right: rect.right - viewBox.left,
+            top: rect.top,
+            bottom: rect.bottom,
+          };
+        };
+        const row = view.querySelector('.fin-subtabs [role="tablist"]')!;
+        const pills = [...row.querySelectorAll('[role="tab"]')].filter(
+          (pill) => pill.getClientRects().length > 0,
+        );
+        return {
+          rowRight: box(row).right,
+          pills: pills.map(box),
+          overflow:
+            view.querySelector('.fin-subtabs .is-overflow') &&
+            box(view.querySelector('.fin-subtabs .is-overflow')),
+          segment: box(view.querySelector('.fin-subtabs .fin-segment')),
+        };
+      });
+
+    // 450: Cash flow is in the menu; the ••• pill follows Balance sheet by 8 and nothing is cut.
+    await expect(visibleStatementTabs).toHaveText(['Income statement', 'Balance sheet']);
+    await expect(overflowPill).toBeVisible();
+    let row = await readRow();
+    expect(row.overflow!.left - row.pills[1].right).toBeCloseTo(8, 0);
+    for (const pill of row.pills) expect(pill.right).toBeLessThanOrEqual(row.rowRight);
+    // The segment on its own row 16 under the pills, at the left.
+    expect(row.segment.left).toBe(20);
+    expect(row.segment.top - row.pills[0].bottom).toBeCloseTo(16, 0);
+
+    // The menu opens Cash flow; the ••• pill is committed and the first pill keeps the tab stop.
+    await overflowPill.click();
+    const menu = page.getByRole('menu', { name: 'More statements' });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Cash flow']);
+    await menu.getByRole('menuitem', { name: 'Cash flow' }).click();
+    await expect(financialsView(page).getByRole('table', { name: 'Cash flow' })).toBeVisible();
+    await expect(overflowPill).toBeFocused();
+    await expect(overflowPill).toHaveClass(/\bis-active\b/);
+    await expect(statementTabs.filter({ hasText: 'Income statement' })).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
+    await overflowPill.click();
+    await expect(menu.getByRole('menuitem', { name: 'Cash flow' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+
+    // The arrow keys move between the visible pills only, selection following focus.
+    await statementTabs.filter({ hasText: 'Income statement' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(statementTabs.filter({ hasText: 'Balance sheet' })).toBeFocused();
+    await expect(financialsView(page).getByRole('table', { name: 'Balance sheet' })).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(statementTabs.filter({ hasText: 'Income statement' })).toBeFocused();
+    await expect(overflowPill).not.toHaveClass(/\bis-active\b/);
+
+    // 470: every pill fits again, coming from 450: the menu goes, whatever width came before.
+    await page.setViewportSize({ width: 821, height: 1038 });
+    await expect(visibleStatementTabs).toHaveText([
+      'Income statement',
+      'Balance sheet',
+      'Cash flow',
+    ]);
+    await expect(overflowPill).toHaveCount(0);
+    row = await readRow();
+    expect(row.segment.left).toBe(20);
+
+    // 750: pills and segment share one row, the segment at its right end.
+    await page.setViewportSize({ width: 1101, height: 1038 });
+    await expect
+      .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+      .toBe(750);
+    row = await readRow();
+    expect(row.segment.top).toBe(row.pills[0].top);
+    expect(row.segment.right).toBe(750 - 20);
+    expect(row.segment.left - row.pills[2].right).toBeGreaterThanOrEqual(40);
+    await expect(segment).toBeVisible();
   });
 
   test('a fund offers Profile, which loads the fund answer', async ({ page }) => {
