@@ -1,4 +1,3 @@
-import { PixelRatio } from 'react-native';
 import { Rect } from 'react-native-svg';
 
 import type { ChartFrame } from '../../../../../procharts/features/financials/lib/chart-frame.ts';
@@ -6,10 +5,11 @@ import { roundCoordinate } from '../../lib/financials-view-models';
 import { CHART_COLORS } from './chart-style';
 
 /**
- * The top of the 1px rule drawn for a frame row: the pixel row the web's crisp `<line>` at `row`
- * inks, snapped to the device's pixel grid (react-native-svg has no `shapeRendering`).
+ * The top of the 1px rule drawn for a frame row: the point row the web's crisp `<line>` at `row`
+ * inks (7, 40, 72, 105, 137 on the large frame), rounded in points so the rules stay evenly spaced
+ * whole device pixels at every scale (react-native-svg has no `shapeRendering`).
  */
-export const readRuleTop = (row: number): number => PixelRatio.roundToNearestPixel(row - 0.5);
+export const readRuleTop = (row: number): number => Math.round(row - 0.5);
 
 /**
  * The frame's grid row `index` (0 is the top rule): where a card's bars stand, a pixel under the

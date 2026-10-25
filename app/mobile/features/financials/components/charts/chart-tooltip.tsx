@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -12,6 +12,7 @@ import {
   TOOLTIP_LIST_LINE_HEIGHT,
   TOOLTIP_UNIT_TRACKING,
 } from './chart-style';
+import { useMeasureViewportTop } from './chart-viewport';
 
 /**
  * Which half of a series row to draw: the tooltip lays its rows out as two stacks, the labels and
@@ -32,8 +33,10 @@ export interface ChartTooltipAnchor {
  * `--fin-tooltip-bg` box, radius 4, padding 6 8, 13/18 rows, its 12 × 4 notch pointing at
  * `anchor`. Centred on `anchor.x` and clamped inside the chart box (`boxWidth`), the notch kept on
  * the column 6 inside the box's edge (`placeTooltip`); the box ends 4 above `anchor.y` and may
- * cover what lies above the chart. Absolute inside the chart's container, over everything, and
- * never takes a touch. Hidden until its first layout has measured it.
+ * cover what lies above the chart. Inside a page that scrolls (`ChartViewportProvider`) the box
+ * never rises above the scroller's top edge, as the web keeps it inside `.fin-scroll`: pushed
+ * down, it drops its notch. Absolute inside the chart's container, over everything, and never
+ * takes a touch. Hidden until it is measured.
  *
  * `rows`: each child is a `TooltipSeriesRow`, drawn twice (its label in the left stack, its value
  * in the right). `list`: one column of 17px lines, the Earnings list (`TooltipEarningsList`).
@@ -52,6 +55,22 @@ export function ChartTooltip({
   testID?: string;
 }): React.JSX.Element | null {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  // The highest top the box may take, in chart coordinates, measured for one anchor.
+  const [floor, setFloor] = useState<{ anchorKey: string; top: number } | null>(null);
+  const originRef = useRef<View>(null);
+  const measureViewportTop = useMeasureViewportTop();
+  const anchorKey = anchor === null ? '' : `${anchor.x}|${anchor.y}`;
+
+  // A selection is dismissed when the page starts to scroll, so one measure per anchor holds.
+  useLayoutEffect(() => {
+    if (anchorKey === '' || measureViewportTop === null) return;
+    measureViewportTop((viewportTop) => {
+      originRef.current?.measureInWindow((_x, chartTop) =>
+        setFloor({ anchorKey, top: viewportTop - chartTop }),
+      );
+    });
+  }, [anchorKey, measureViewportTop]);
+
   if (anchor === null) return null;
 
   const handleLayout = (event: LayoutChangeEvent): void => {
@@ -60,45 +79,53 @@ export function ChartTooltip({
   };
 
   const placement = size === null ? null : placeTooltip(anchor.x, size.width, boxWidth);
-  const boxBottom = anchor.y - TOOLTIP.notchHeight;
+  const preferredTop = anchor.y - TOOLTIP.notchHeight - (size?.height ?? 0);
+  const isFloorKnown = measureViewportTop === null || floor?.anchorKey === anchorKey;
+  const top =
+    measureViewportTop === null || floor === null || floor.anchorKey !== anchorKey
+      ? preferredTop
+      : Math.max(preferredTop, floor.top);
+  const isPushedDown = top > preferredTop;
   return (
-    <View
-      testID={testID}
-      pointerEvents="none"
-      onLayout={handleLayout}
-      style={[
-        styles.box,
-        {
-          top: boxBottom,
-          opacity: placement === null ? 0 : 1,
-          transform: [
-            { translateX: placement?.left ?? 0 },
-            { translateY: -(size?.height ?? 0) },
-          ],
-        },
-      ]}
-    >
-      {variant === 'rows' ? (
-        <View style={styles.columns}>
-          <TooltipColumnContext.Provider value="label">
-            <View>{children}</View>
-          </TooltipColumnContext.Provider>
-          <TooltipColumnContext.Provider value="value">
-            <View style={styles.values}>{children}</View>
-          </TooltipColumnContext.Provider>
-        </View>
-      ) : (
-        <View>{children}</View>
-      )}
-      <View style={[styles.notch, { left: placement?.notchLeft ?? 0 }]}>
-        <Svg width={TOOLTIP.notchWidth} height={TOOLTIP.notchHeight} aria-hidden={true}>
-          <Path
-            d={`M0 0H${TOOLTIP.notchWidth}L${TOOLTIP.notchWidth / 2} ${TOOLTIP.notchHeight}Z`}
-            fill={CHART_COLORS.tooltipBg}
-          />
-        </Svg>
+    <>
+      <View ref={originRef} pointerEvents="none" style={styles.origin} />
+      <View
+        testID={testID}
+        pointerEvents="none"
+        onLayout={handleLayout}
+        style={[
+          styles.box,
+          {
+            top,
+            opacity: placement === null || !isFloorKnown ? 0 : 1,
+            transform: [{ translateX: placement?.left ?? 0 }],
+          },
+        ]}
+      >
+        {variant === 'rows' ? (
+          <View style={styles.columns}>
+            <TooltipColumnContext.Provider value="label">
+              <View>{children}</View>
+            </TooltipColumnContext.Provider>
+            <TooltipColumnContext.Provider value="value">
+              <View style={styles.values}>{children}</View>
+            </TooltipColumnContext.Provider>
+          </View>
+        ) : (
+          <View>{children}</View>
+        )}
+        {isPushedDown ? null : (
+          <View style={[styles.notch, { left: placement?.notchLeft ?? 0 }]}>
+            <Svg width={TOOLTIP.notchWidth} height={TOOLTIP.notchHeight} aria-hidden={true}>
+              <Path
+                d={`M0 0H${TOOLTIP.notchWidth}L${TOOLTIP.notchWidth / 2} ${TOOLTIP.notchHeight}Z`}
+                fill={CHART_COLORS.tooltipBg}
+              />
+            </Svg>
+          </View>
+        )}
       </View>
-    </View>
+    </>
   );
 }
 
@@ -145,7 +172,7 @@ export function TooltipSeriesRow({
         {colorVar === null ? null : (
           <View style={[styles.dot, { backgroundColor: resolveFinancialsColor(colorVar) }]} />
         )}
-        <Text style={[styles.text, { color }]} numberOfLines={1}>
+        <Text allowFontScaling={false} style={[styles.text, { color }]} numberOfLines={1}>
           {label}
         </Text>
       </View>
@@ -153,12 +180,12 @@ export function TooltipSeriesRow({
   }
   return (
     <View style={styles.valueRow}>
-      <Text style={[styles.text, styles.figure, { color }]} numberOfLines={1}>
+      <Text allowFontScaling={false} style={[styles.text, styles.figure, { color }]} numberOfLines={1}>
         {text}
       </Text>
-      {unit === null ? null : <Text style={[styles.unit, { color }]}>{unit}</Text>}
+      {unit === null ? null : <Text allowFontScaling={false} style={[styles.unit, { color }]}>{unit}</Text>}
       {shareText === null ? null : (
-        <Text style={[styles.text, styles.figure, { color }]}>
+        <Text allowFontScaling={false} style={[styles.text, styles.figure, { color }]}>
           {' '}
           <Text style={styles.paren}>(</Text>
           {shareText}
@@ -186,24 +213,24 @@ export function TooltipEarningsList({
   return (
     <>
       {tooltip.dateText === null ? null : (
-        <Text style={styles.listLine}>
+        <Text allowFontScaling={false} style={styles.listLine}>
           Date <Text style={styles.figure}>{tooltip.dateText}</Text>
         </Text>
       )}
       {tooltip.actualText === null ? null : (
-        <Text style={styles.listLine}>
+        <Text allowFontScaling={false} style={styles.listLine}>
           Actual <Text style={styles.figure}>{tooltip.actualText}</Text>
           {unitMark}
         </Text>
       )}
       {tooltip.estimateText === null ? null : (
-        <Text style={styles.listLine}>
+        <Text allowFontScaling={false} style={styles.listLine}>
           Estimate <Text style={styles.figure}>{tooltip.estimateText}</Text>
           {unitMark}
         </Text>
       )}
       {tooltip.surpriseText === null ? null : (
-        <Text style={[styles.listLine, { color: readToneColor(surpriseTone) }]}>
+        <Text allowFontScaling={false} style={[styles.listLine, { color: readToneColor(surpriseTone) }]}>
           Surprise <Text style={styles.figure}>{tooltip.surpriseText}</Text>
           {unitMark}
           {tooltip.surprisePercentText === null ? null : (
@@ -271,4 +298,5 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   notch: { position: 'absolute', bottom: -TOOLTIP.notchHeight },
+  origin: { position: 'absolute', left: 0, top: 0, width: 0, height: 0 },
 });

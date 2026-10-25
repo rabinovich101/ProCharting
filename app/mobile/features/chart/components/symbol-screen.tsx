@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,6 +10,10 @@ import { BottomNavigation } from '../../../components/bottom-navigation';
 import { Icon } from '../../../components/icon';
 import { colors, layout, typography } from '../../../theme/tokens';
 import { dismissChartSelection } from '../../financials/components/charts/chart-selection';
+import {
+  ChartViewportProvider,
+  type MeasureViewportTop,
+} from '../../financials/components/charts/chart-viewport';
 import { FinancialsPage } from '../../financials/components/financials-page';
 import { SymbolPageTabs } from '../../financials/components/symbol-page-tabs';
 import { FIN_COLORS } from '../../financials/lib/financials-colors';
@@ -111,6 +115,12 @@ export function SymbolScreen({
   useEffect(() => {
     pageScrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [activeTab]);
+  // The scroller's top edge in the window, which keeps a chart tooltip inside the page.
+  const pageViewportRef = useRef<View>(null);
+  const measurePageTop = useCallback<MeasureViewportTop>(
+    (onTop) => pageViewportRef.current?.measureInWindow((_x, top) => onTop(top)),
+    [],
+  );
 
   const handleTabSelect = (tab: SymbolPageTabId): void => {
     setSelectedTab(tab);
@@ -208,28 +218,32 @@ export function SymbolScreen({
           <RangeBar selected={rangeId} onRangeSelect={setRangeId} onExpand={onOpenChart} />
         </>
       ) : (
-        <ScrollView
-          ref={pageScrollRef}
-          testID="symbol-page-scroll"
-          onScrollBeginDrag={dismissChartSelection}
-          style={styles.page}
-          contentContainerStyle={styles.pageContent}
-        >
-          <SymbolHeader asset={asset} rangeReturn={null} />
-          {tabRow}
-          <FinancialsPage
-            tab={activeTab}
-            state={financials}
-            displaySymbol={symbol}
-            isDepositaryReceipt={isDepositaryReceipt(instrument)}
-            pill={pill}
-            onPillSelect={setPill}
-            onLinkSelect={handleLinkSelect}
-            onHoldingsOpen={() => handleTabSelect('holdings')}
-            onRetry={retry}
-            onSignIn={onMenuPress}
-          />
-        </ScrollView>
+        <View ref={pageViewportRef} style={styles.page}>
+          <ScrollView
+            ref={pageScrollRef}
+            testID="symbol-page-scroll"
+            onScrollBeginDrag={dismissChartSelection}
+            style={styles.page}
+            contentContainerStyle={styles.pageContent}
+          >
+            <SymbolHeader asset={asset} rangeReturn={null} />
+            {tabRow}
+            <ChartViewportProvider value={measurePageTop}>
+              <FinancialsPage
+                tab={activeTab}
+                state={financials}
+                displaySymbol={symbol}
+                isDepositaryReceipt={isDepositaryReceipt(instrument)}
+                pill={pill}
+                onPillSelect={setPill}
+                onLinkSelect={handleLinkSelect}
+                onHoldingsOpen={() => handleTabSelect('holdings')}
+                onRetry={retry}
+                onSignIn={onMenuPress}
+              />
+            </ChartViewportProvider>
+          </ScrollView>
+        </View>
       )}
 
       <BottomNavigation

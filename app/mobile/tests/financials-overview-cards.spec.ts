@@ -500,6 +500,16 @@ test('a tap selects a donut arc or the track, a waterfall column or a dot-plot p
   await donutLayer.tap({ position: { x: 80, y: 80 } });
   await expect(page.getByTestId('chart-tooltip')).toHaveCount(0);
 
+  // A tap that hits nothing on another chart drops the selection too: the Summary's hole.
+  await donutLayer.tap({ position: { x: 80, y: 12 } });
+  await expect(ownership.getByTestId('chart-tooltip')).toBeVisible();
+  await page
+    .getByTestId('overview-card-valuation-summary')
+    .getByRole('img', { name: AAOI_NAMES.summary, exact: true })
+    .getByTestId('chart-press-layer')
+    .tap({ position: { x: 80, y: 80 } });
+  await expect(page.getByTestId('chart-tooltip')).toHaveCount(0);
+
   // The Summary's track under no arc: Market Cap.
   const summary = page.getByTestId('overview-card-valuation-summary');
   await summary

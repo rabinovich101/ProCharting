@@ -1627,8 +1627,9 @@ with daylight saving time.
 
 ### Native app (Phase 7, wave 4)
 
-`app/mobile/features/financials` ([mobile.md](mobile.md#financials-data-layer-featuresfinancials-phase-7-wave-4)),
-data layer only. It calls the app route as the view does, with these differences:
+`app/mobile/features/financials` ([mobile.md](mobile.md#financials-data-layer-featuresfinancials-phase-7-wave-4));
+its screens (waves 5 and 6) are in mobile.md's "Financials screens". It calls the app route as the
+view does, with these differences:
 
 - **Key and kind.** `STOCK:<SYM>`, never a bare symbol. The kind comes from `/api/asset-details`
   (`venue=stocks`, the directory spelling as `symbol` and `base`) through `getStockMetricsEntry`
@@ -1657,11 +1658,21 @@ data layer only. It calls the app route as the view does, with these differences
   `financial-number-format.ts` rounds half up on the shortest decimal that prints the figure
   (`roundHalfUp`: 2.675 → 2.68, though the double sits below the tie) and leaves Intl only the
   thousands separators, so both engines print the same digits. A shared file that prints a
-  fraction goes through this formatter. `scale.ts`'s percent ticks still let Intl round; convert
-  them when a native screen imports the chart helpers.
-- The chart-only modules (`fund-series-chart.ts`, `scale.ts`, `stacked-bars.ts`, `page-window.ts`,
-  `chart-frame.ts`) and the other tabs' models still use `@/` and are not strict-index clean;
-  waves 5 and 6 convert what their screens need.
+  fraction goes through this formatter; `scale.ts`'s percent ticks use its exported
+  `formatFixed` (wave 6), pinned against the old Intl output in `financials-chart-geometry`.
+- **Chart geometry (wave 6).** The chart libraries (`scale.ts`, `chart-frame.ts`,
+  `page-window.ts`, `forecast-zone.ts`, `stacked-bars.ts`, `waterfall.ts`, `donut.ts`,
+  `chart-figure-text.ts` now in `lib/`, `fund/fund-series-chart.ts`, `fund/fund-exposure.ts`) and
+  the Statistics, Earnings, Dividends and Segments models are shared the same way. Logic that the
+  web kept inside components moved into `lib` and is imported back with no change in output:
+  `chart-marks.ts` (point, dot and slot constants, `CENTRED_LABEL_FRAME`),
+  `overview/overview-chart-inputs.ts` (the Overview cards' arcs, steps and legend rows), the fund
+  series constants and range helpers, the sunburst's arc-label path and hit test,
+  `PHONE_WINDOW_MAX_WIDTH` (in `stacked-bars.ts`), `STATISTICS_BADGE_TITLES`,
+  `listStatementChartColumns`. Chart frame rows are five-tuples read through `readRuleRow`, which
+  throws outside them; `wrapAxisLabel` splits after slashes without a regex lookbehind. Two
+  native-only rules live here as pure helpers the web does not call yet: `wrapPeriodLabel` and
+  `isFundTickUnderBadge`.
 
 ### Version skew
 

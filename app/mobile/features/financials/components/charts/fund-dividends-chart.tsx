@@ -59,21 +59,21 @@ function FundDividendTooltipContent({
 }): React.JSX.Element {
   return (
     <>
-      <Text style={styles.tooltipText} numberOfLines={1}>
+      <Text allowFontScaling={false} style={styles.tooltipText} numberOfLines={1}>
         {`Ex-date ${column.exDateText}`}
       </Text>
       <View style={styles.tooltipRow}>
         <View style={styles.tooltipLabel}>
           <View style={styles.tooltipDot} />
-          <Text style={styles.tooltipText} numberOfLines={1}>
+          <Text allowFontScaling={false} style={styles.tooltipText} numberOfLines={1}>
             {SERIES_LABEL}
           </Text>
         </View>
         <View style={styles.tooltipValue}>
-          <Text style={[styles.tooltipText, styles.tooltipFigure]} numberOfLines={1}>
+          <Text allowFontScaling={false} style={[styles.tooltipText, styles.tooltipFigure]} numberOfLines={1}>
             {column.amountText}
           </Text>
-          {currency === null ? null : <Text style={styles.tooltipUnit}>{currency}</Text>}
+          {currency === null ? null : <Text allowFontScaling={false} style={styles.tooltipUnit}>{currency}</Text>}
         </View>
       </View>
     </>
