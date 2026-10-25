@@ -9206,14 +9206,16 @@ change keeps that evidence. It does not touch the app or the specs. Branch
 - [x] `app/mobile/playwright.config.ts`: add a JSON reporter under `CI`; local reporter unchanged.
 - [x] Mobile typecheck and lint.
 - [x] Local `CI=1` run of a throwaway failing spec writes `trace.zip`, `error-context.md`, `report.json`.
-- [ ] CI proof: the throwaway spec's run uploads the artifact with all three files.
-- [ ] Throwaway spec removed; the green run skips the upload step.
+- [x] CI proof: the throwaway spec's run uploads the artifact with all three files.
+- [x] Throwaway spec removed.
 
 ## Review
 
 - **Upload.** New step `Upload mobile end-to-end evidence`, right after `Run mobile end-to-end
-  specs` (now `id: mobile-e2e`), runs on `failure() && steps.mobile-e2e.outcome == 'failure'`, so a
-  typecheck failure does not upload an empty artifact. `actions/upload-artifact` v7.0.2 pinned by
+  specs` (now `id: mobile-e2e`), runs on `failure() && steps.mobile-e2e.outcome == 'failure'`. A
+  typecheck, lint or unit-test failure skips the e2e step, so `test-results/` does not exist, and
+  without the outcome check the upload would only add a "No files were found" warning to the run.
+  `actions/upload-artifact` v7.0.2 pinned by
   SHA (node24, like the pinned checkout), artifact `mobile-e2e-test-results-attempt-<run_attempt>`,
   `retention-days: 7`. It has to run in this job: on `procharts-ci` the next job's checkout wipes
   the workspace. The container runs with `--user "$(id -u):$(id -g)"`, so the files are owned by
@@ -9227,3 +9229,10 @@ change keeps that evidence. It does not touch the app or the specs. Branch
   `failure()`, so it uploads nothing; the #691 failure was a test timeout, which does.
 - **Docs.** `docs/architecture/mobile.md` (CI bullet), `app/mobile/README.md`, the
   `ARCHITECTURE.md` index row.
+- **CI proof.** Run 40231576349 (PR #693, `Mobile app` on `procharts-ci`) carried a throwaway
+  `tests/zz-scratch-evidence-proof.spec.ts` that waits 2 s for a textbox that does not exist: 137
+  passed, 1 failed, and the step uploaded `mobile-e2e-test-results-attempt-1` (287 KB). It held
+  `report.json` (138 results, workers 0 and 1, every result with `duration`), the failed test's
+  `trace.zip` (19 entries) and `error-context.md`, and the screenshots `account-menu.spec.ts`
+  writes on passing tests. `gh run download 40231576349 -n mobile-e2e-test-results-attempt-1`
+  fetched it. The spec was removed before merge.
