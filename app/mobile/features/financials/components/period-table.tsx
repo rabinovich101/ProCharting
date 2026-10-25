@@ -166,6 +166,20 @@ function PeriodTableComponent({
         ? FIN_COLORS.bg
         : FIN_COLORS.rule;
 
+  // The seam's runs: the head and every row but a group title, which draws none (`P`
+  // `tr.is-group > * { box-shadow: none }`).
+  const seamRuns: { top: number; height: number }[] = [{ top: 0, height: headHeight }];
+  let seamBottom = headHeight;
+  for (const row of rows) {
+    const height = rowHeight(row);
+    const lastRun = seamRuns[seamRuns.length - 1];
+    if (row.kind !== 'group') {
+      if (lastRun && lastRun.top + lastRun.height === seamBottom) lastRun.height += height;
+      else seamRuns.push({ top: seamBottom, height });
+    }
+    seamBottom += height;
+  }
+
   return (
     <View testID={testID} style={styles.table} accessibilityLabel={name}>
       <View style={{ width: labelWidth }}>
@@ -285,7 +299,7 @@ function PeriodTableComponent({
       </ScrollView>
       {isScrolled || isReturns ? (
         <View pointerEvents="none" style={[styles.seam, { left: labelWidth }]}>
-          <Svg width={SEAM_WIDTH} height="100%" aria-hidden={true}>
+          <Svg width={SEAM_WIDTH} height={seamBottom} aria-hidden={true}>
             <Defs>
               <LinearGradient id="period-table-seam" x1="0" x2="1" y1="0" y2="0">
                 {/* The falloff of `box-shadow: 6px 0 6px -6px` as measured in the gallery. */}
@@ -294,7 +308,15 @@ function PeriodTableComponent({
                 <Stop offset="1" stopColor={FIN_COLORS.seam} stopOpacity={0} />
               </LinearGradient>
             </Defs>
-            <Rect width={SEAM_WIDTH} height="100%" fill="url(#period-table-seam)" />
+            {seamRuns.map((run) => (
+              <Rect
+                key={run.top}
+                y={run.top}
+                width={SEAM_WIDTH}
+                height={run.height}
+                fill="url(#period-table-seam)"
+              />
+            ))}
           </Svg>
         </View>
       ) : null}

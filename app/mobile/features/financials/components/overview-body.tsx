@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type {
   CompanyProfileModel,
@@ -8,26 +8,42 @@ import type {
 } from '../../../../procharts/features/financials/types.ts';
 import type { FinancialsReady } from '../../../../procharts/types/financials.ts';
 import { FIN_COLORS } from '../lib/financials-colors';
-import { finType } from '../lib/financials-layout';
+import { finLayout, finType } from '../lib/financials-layout';
 import {
   buildOverviewModel,
   hasPendingSection,
+  listDividendCards,
   listKeyFactSlots,
+  listOverviewSectionLinks,
   NO_VALUE,
   resolveSectionView,
 } from '../lib/financials-view-models';
 import { openExternalLink } from '../lib/open-external-link';
 import { FINANCIALS_PILLS } from '../lib/symbol-page-tabs';
 import { CompanyAbout } from './company-about';
-import { FinBody, FinSection, type SectionMeta } from './fin-section';
+import { DividendQuietCard } from './dividend-quiet-card';
+import { FinBody, FinCards, type SectionMeta } from './fin-section';
 import { FinancialsGlyph } from './financials-glyph';
 import { FinancialsSpinner, FinancialsState, UnavailableLine } from './financials-state';
 import { KeyFactList, type KeyFactItem } from './key-fact-list';
+import {
+  DividendSummaryCard,
+  OwnershipCard,
+  SegmentRevenueCards,
+  ValuationSummaryCard,
+} from './overview-donut-cards';
+import { EarningsCards } from './overview-earnings-cards';
+import { DividendHistoryCard, FinancialPositionCard, PeriodChartCard } from './overview-period-cards';
+import { OverviewSection } from './overview-section';
+import { CapitalStructureCard, RevenueConversionCard } from './overview-waterfall-cards';
 
 /**
- * The Overview pill. Phase 7 wave 5 draws Key facts: the facts, "Price as of" and About. The chart
- * sections (Ownership and Capital structure among them, whose rows key to their charts) come in
- * wave 6. A label whose tab is built opens it.
+ * The Overview pill, the web's `OverviewTab` in its order: Key facts (the facts, "Price as of",
+ * About, then Ownership and Capital structure 24 under About), Valuation, Growth and Profitability,
+ * Segment revenue, Earnings, Dividends and Financial health, each with the web's sub and its cards
+ * 32 apart. A section whose cards load keeps its head over the spinner while the others draw; one
+ * whose cards all say the same thing is that one line. A title or fact label whose tab is built
+ * opens it.
  */
 export function OverviewBody({
   response,
@@ -63,6 +79,8 @@ export function OverviewBody({
     model.ownership,
     model.capitalStructure,
   ]);
+  const links = listOverviewSectionLinks(response, model);
+  const { dividends } = model;
 
   const factItems: KeyFactItem[] =
     model.keyFacts.status === 'ready'
@@ -99,28 +117,121 @@ export function OverviewBody({
           actions={[{ label: 'Retry', onPress: onRetry }]}
         />
       ) : null}
-      {keyFactsView.kind === 'loading' ? (
-        <FinancialsState spinner copy="Loading financials" />
-      ) : (
-        <FinSection
-          testID="financials-key-facts"
-          title="Key facts"
-          meta={
-            keyFactsView.kind === 'cards' && model.keyFacts.status === 'ready'
-              ? priceMeta(model.keyFacts.model.priceDateLabel)
-              : null
-          }
-        >
-          {keyFactsView.kind === 'line' ? (
-            <UnavailableLine text={keyFactsView.message} />
-          ) : (
-            <>
-              <KeyFactList items={factItems} />
-              <ProfileAbout key={response.symbol} profile={model.profile} />
-            </>
-          )}
-        </FinSection>
-      )}
+      <OverviewSection
+        testID="financials-key-facts"
+        title="Key facts"
+        linkTab={null}
+        onTabSelect={onTabSelect}
+        view={keyFactsView}
+        meta={
+          model.keyFacts.status === 'ready' ? priceMeta(model.keyFacts.model.priceDateLabel) : null
+        }
+      >
+        <View>
+          <KeyFactList items={factItems} />
+          <ProfileAbout key={response.symbol} profile={model.profile} />
+          <View style={styles.cardsAfterAbout}>
+            <FinCards>
+              <OwnershipCard card={model.ownership} />
+              <CapitalStructureCard card={model.capitalStructure} />
+            </FinCards>
+          </View>
+        </View>
+      </OverviewSection>
+      <OverviewSection
+        testID="overview-section-valuation"
+        title="Valuation"
+        sub="Fundamental metrics to determine fair value of the stock"
+        linkTab={links.statistics}
+        onTabSelect={onTabSelect}
+        view={resolveSectionView('valuation', [model.valuationSummary, model.valuationRatios])}
+      >
+        <ValuationSummaryCard card={model.valuationSummary} />
+        <PeriodChartCard
+          testID="overview-card-valuation-ratios"
+          title="Valuation ratios"
+          card={model.valuationRatios}
+        />
+      </OverviewSection>
+      <OverviewSection
+        testID="overview-section-growth"
+        title="Growth and Profitability"
+        sub="Company's recent performance and margins"
+        linkTab={links.statements}
+        onTabSelect={onTabSelect}
+        view={resolveSectionView('growth-and-profitability', [
+          model.performance,
+          model.revenueConversion,
+        ])}
+      >
+        <PeriodChartCard
+          testID="overview-card-performance"
+          title="Performance"
+          card={model.performance}
+        />
+        <RevenueConversionCard card={model.revenueConversion} />
+      </OverviewSection>
+      <OverviewSection
+        testID="overview-section-segments"
+        title="Segment revenue"
+        sub="Revenue streams and regions a business earns money from"
+        linkTab={links.segments}
+        onTabSelect={onTabSelect}
+        view={resolveSectionView('segment-revenue', [
+          model.segmentsBySource,
+          model.segmentsByCountry,
+        ])}
+      >
+        <SegmentRevenueCards bySource={model.segmentsBySource} byCountry={model.segmentsByCountry} />
+      </OverviewSection>
+      <OverviewSection
+        testID="overview-section-earnings"
+        title="Earnings"
+        sub="Revenue and Earnings forecasts and estimates accuracy"
+        linkTab={links.earnings}
+        onTabSelect={onTabSelect}
+        view={resolveSectionView('earnings', [model.earningsRevenue, model.earningsEps])}
+      >
+        <EarningsCards revenue={model.earningsRevenue} eps={model.earningsEps} />
+      </OverviewSection>
+      <OverviewSection
+        testID="overview-section-dividends"
+        title="Dividends"
+        sub="Dividend yield, history and sustainability"
+        linkTab={links.dividends}
+        onTabSelect={onTabSelect}
+        view={resolveSectionView('dividends', listDividendCards(dividends))}
+      >
+        {dividends.status !== 'ready' ? null : dividends.model.kind === 'non-payer' ? (
+          <DividendQuietCard message={dividends.model.message} />
+        ) : (
+          <>
+            <DividendSummaryCard card={dividends.model.summary} />
+            <DividendHistoryCard
+              testID="overview-card-dividend-history"
+              card={dividends.model.history}
+            />
+          </>
+        )}
+      </OverviewSection>
+      <OverviewSection
+        testID="overview-section-health"
+        title="Financial health"
+        sub="Financial position and solvency of the company"
+        linkTab={links.statements}
+        onTabSelect={onTabSelect}
+        view={resolveSectionView('financial-health', [model.debtCoverage, model.financialPosition])}
+      >
+        <PeriodChartCard
+          testID="overview-card-debt-coverage"
+          title="Debt level and coverage"
+          card={model.debtCoverage}
+        />
+        <FinancialPositionCard
+          testID="overview-card-financial-position"
+          card={model.financialPosition}
+        />
+      </OverviewSection>
     </FinBody>
   );
 }
@@ -176,4 +287,5 @@ const styles = StyleSheet.create({
   website: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   websiteText: { color: FIN_COLORS.ink, ...finType.factValue },
   aboutTitle: { marginTop: 8, color: FIN_COLORS.ink, fontWeight: '600', ...finType.about },
+  cardsAfterAbout: { marginTop: finLayout.cardsAfterAbout },
 });

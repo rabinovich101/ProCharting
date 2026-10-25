@@ -6264,7 +6264,8 @@ reference is `gallery/components/native-financials.html`: `?view=` one of `finan
   (`financials-tooltip`: `--fin-tooltip-bg`, `--fin-tooltip-ink`, radius 4, padding 6 8,
   13/18 rows, a 12 × 4 notch) in the web's grammar for that chart. It is centred on the column
   with its notch 4 above the top rule, clamped inside the chart box, the notch held on the column
-  6 inside the box's edge; it may cover the card head above. A second tap on the same mark, a tap
+  6 inside the box's edge; it may cover whatever sits above the chart (the card head, a toggle, a
+  key fact): it is transient, and taps pass through it. A second tap on the same mark, a tap
   on another chart, a pill or tab change, or the page starting to scroll dismisses it, and there
   is one selection at a time. Taps only, never a drag, so the page keeps its vertical scroll. The
   chart's accessible name carries every figure, so a screen reader needs no tooltip. Drawn on the
