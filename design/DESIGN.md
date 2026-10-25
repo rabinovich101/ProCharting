@@ -609,6 +609,90 @@ components:
   native-symbol-result:
     anatomy: "Watchlist row anatomy: 36px badge, 18/500 symbol over 15 muted name, right-aligned 15 exchange over 12 muted kind, 60px minimum, hairline divider"
     messages: "15px muted centred with 40px vertical padding: Type a symbol or company name. / Searching… / No symbols found. / Search unavailable. Check your connection and try again."
+  native-financials:
+    scope: "React Native symbol page tabs and their bodies: Financials for a stock, Profile and Holdings for a fund; light; TradingView's phone web pages, 2026-10-25"
+    anatomy: "Page tab row under the quote · Financials: 24/600/32 'Fundamentals and stats' (32 above, 24 below), six 34px pills, the chosen pill's sections · Profile and Holdings: TradingView's ETF sections · Overview keeps the plot and range row"
+    palette: "Content in the light colors-financials-light and colors-viz values (app/mobile/features/financials/lib/financials-colors.ts); chrome in mobile-colors-light"
+    inset: "{mobile-layout.content-inset}"
+    sections: "Title 20/600/24 (20px chevron when it opens a tab), description 14/400/18 8 under, 13px muted meta on the title line, 16 to the content, 32 under the pills, 48 between sections; fund titles 24/600/32 with a 16/24 description, 24 to the content"
+    card: "16/600/24 title with its help glyph on the last word, meta and control on the first line, 8 to the content, 32 between cards; Earnings 24 under the key facts, 16 segment to chart, 16 legend to table, 40 between cards; Segments 5 title to chart, 32 legend to table"
+    keyFacts: "One column, 62px pitch: label 14/600/18, value 18/400/28 tabular, unit 11/400 uppercase; fund pairs 16/400 over 16/600 on a 70 pitch"
+    table: "Frozen 200px label column (16 inset, 14/400/18, ellipsis), values right-aligned 14/400/18 tabular, 80 wide on a 96 stride, the last 112; 48px head (period over its 12px end date); rows 40, or 56 with a 13px YoY line in fin-up / fin-down; charted row fin-row-highlight with a 4px series accent; opens on its newest columns, edge to edge"
+    charts: "The web's phone geometry from the shared libs; a period label on a column under 50px wraps into two 17px lines and the chart grows 17; a price-axis label under the 16px last-value badge is not drawn"
+    states: "No skeleton figures: 28px spinner over 16px muted copy; 44px actions on the chip radius at 15/600, the primary icon-filled"
+    reference: "gallery/components/native-financials.html (?view=…, ?states=1, ?full=1)"
+  native-financials-tab:
+    ink: "{colors-financials-light.fin-ink}"
+    typography: "16px/600/24px"
+    minHeight: 44px
+    padding: 12px 0 8px
+    gap: 24px
+    track: "4px {colors-financials-light.fin-rule}, radius 2, across the inset"
+  native-financials-tab-hover:
+    bar: "4px {colors-financials-light.fin-rule-strong}"
+  native-financials-tab-active:
+    bar: "4px {colors-financials-light.fin-ink}, radius 2, the label's width"
+  native-financials-tab-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-financials-pill:
+    fill: "{colors-financials-light.fin-fill}"
+    ink: "{colors-financials-light.fin-ink}"
+    rounded: 17px
+    typography: "16px/400/24px"
+    height: 34px
+    hitSlop: "5px above and below: a 44px touch height"
+    padding: 0 15px
+    gap: 8px
+  native-financials-pill-hover:
+    fill: "{colors-financials-light.fin-fill-hover}"
+  native-financials-pill-active:
+    fill: "{colors-financials-light.fin-pill-active-bg}"
+    ink: "{colors-financials-light.fin-pill-active-ink}"
+  native-financials-pill-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-financials-toggle:
+    fill: "transparent"
+    ink: "{colors-financials-light.fin-ink}"
+    rounded: 6px
+    typography: "14px/400/18px"
+    height: 28px
+    hitSlop: "8px above and below: a 44px touch height"
+    padding: 0 8px
+    gap: 4px
+  native-financials-toggle-hover:
+    fill: "{colors-financials-light.fin-fill-hover}"
+  native-financials-toggle-active:
+    fill: "{colors-financials-light.fin-fill}"
+    typography: "14px/600/18px"
+  native-financials-toggle-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-financials-toggle-disabled:
+    opacity: 0.45
+  native-financials-segment:
+    fill: "{colors-financials-light.fin-fill}"
+    ink: "{colors-financials-light.fin-ink-soft}"
+    rounded: 8px
+    typography: "14px/500/18px"
+    size: "185 × 34 track, padding 3, gap 3; 88 × 28 buttons, radius 5"
+    hitSlop: "8px above and below: a 44px touch height"
+  native-financials-segment-hover:
+    ink: "{colors-financials-light.fin-ink}"
+  native-financials-segment-active:
+    fill: "{colors-financials-light.fin-segment-thumb}"
+    ink: "{colors-financials-light.fin-ink}"
+    shadow: "{colors-financials-light.fin-segment-shadow}"
+  native-financials-segment-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-financials-pager:
+    ring: "28px circle, 1px {colors-financials-light.fin-rule-strong}"
+    size: 44px
+    icon: 18px
+  native-financials-pager-hover:
+    fill: "{colors-financials-light.fin-fill-hover}"
+  native-financials-pager-focused:
+    ring: "2px {mobile-colors-light.focus} inside the ring"
+  native-financials-pager-disabled:
+    opacity: 0.45
   button-toolbar:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 18%, transparent)"
     textColor: "color-mix(in srgb, {colors.text-muted} 84%, {colors.text-strong})"
@@ -6018,8 +6102,9 @@ The 2026-09-15 recording of TradingView's iOS app supplies the layout; the conte
 is only what the native app already has. A watchlist row opens the **symbol page**;
 its expand control and the bottom bar's **Chart** cell open the **Chart tab**; the
 Chart tab's toolbar opens three sheets. Trade, news, drawings, indicators, alerts,
-compare, replay, layouts, templates, financials, ticks and seconds are not drawn
-because nothing behind them exists in the app. The gallery reference is
+compare, replay, layouts, templates, ticks and seconds are not drawn because nothing
+behind them exists in the app. The page tabs under the quote, and the Financials,
+Profile and Holdings tabs, are § Native app financials and fund Profile. The gallery reference is
 `gallery/components/native-symbol-page.html` (`?view=overview|chart|fullscreen|interval|search|more`,
 `?range=`, `?style=candles|line|area`, `?scrub=1`, `?states=1`, `?theme=dark`); its
 `drawChart` is the reference geometry for both plots.
@@ -6107,6 +6192,110 @@ range pill and toolbar target. Reviewed with Playwright at 402×874 against the
 recording's frames, light and dark: no document overflow in any view, 48/52/52 bar
 heights, 44px targets, five grid lines and nine axis labels on the symbol page, one
 last-price tag on the Chart tab.
+
+## Native app financials and fund Profile
+
+TradingView's phone web pages supply the layout: captured logged out on 2026-10-25 at
+402 × 874 with an iPhone user agent (`design/qa/2026-10-25-native-financials/`). They
+replace the iOS recording as the reference (decision 12 of Phase 7, revised 2026-10-25).
+The content is the web Financials view's (§ Financials view): the same `/api/financials`
+document, the same view models from `features/financials/lib`, the same copy. The gallery
+reference is `gallery/components/native-financials.html`: `?view=` one of `financials`,
+`financials-aapl`, `statements`, `statements-quarterly`, `statements-balance`,
+`statements-cashflow`, `statistics`, `statistics-quarterly`, `dividends`, `dividends-aapl`,
+`earnings`, `segments`, `profile`, `profile-vxx`, `holdings`, `holdings-vxx` and the six
+`state-*` views; `?states=1` for every control's states; `?full=1` for full-height review.
+
+- **Page tabs.** Under the quote block a stock gets **Overview | Financials** and a fund
+  (ETF, ETN) **Overview | Profile | Holdings**; crypto and indices get no row. Labels are
+  16/600 in 44px rows (12 above the label, 8 below), 24 apart. A 4px `--fin-rule` track
+  (radius 2) runs across the inset and the open tab's 4px `--fin-ink` bar spans its label.
+  Overview is the symbol page as before (plot, range row), the plot 16 under the track.
+  Financials, Profile and Holdings replace the plot and range row with one vertical
+  scroller whose first rows are the identity, quote and tab row, so those scroll away as
+  on TradingView. `/api/financials` is fetched the first time one of these tabs opens and
+  kept for the symbol after that.
+- **Financials header.** "Fundamentals and stats" at 24/600/32, 32 above and 24 below,
+  then six pills: Overview, Statements, Statistics, Dividends, Earnings, Segments. Pills
+  are 34px, radius 17, padding 0 15, 16/400, 8 apart, and scroll sideways under the
+  screen's edges. At rest `--fin-fill`, pressed `--fin-fill-hover`, chosen
+  `--fin-pill-active-bg` with `--fin-pill-active-ink`. A chosen pill outside the view
+  scrolls to the centre between the inset and the right edge.
+- **Sections.** Title 20/600/24, with a 20px chevron when it opens a tab; description
+  14/400/18, 8 under it; a 13px muted meta on the title's line ("Price as of Oct 8,
+  2026"); 16 to the content. 32 under the pills, 48 between sections.
+- **Cards.** Title 16/600/24 with its help glyph on the last word (a title that wraps ends
+  in the glyph); the meta and the control on the title's first line; 8 to the content, 32
+  between cards. TradingView spaces two report pills differently, and so do we: Earnings
+  puts 24 under the last key fact, 16 from the segment to the chart, 16 from the legend to
+  the table and 40 between its cards; Segments puts 5 from a card's title to its chart and
+  32 from the legend to the table.
+- **Controls.** The card toggle, Annual | Quarterly: 28px buttons, radius 6, padding 0 8,
+  14/18, 4 apart; chosen `--fin-fill` at 600, pressed `--fin-fill-hover`. The table
+  segment: a 185 × 34 `--fin-fill` track, radius 8, padding 3, holding 88 × 28 buttons at
+  14/500 in `--fin-ink-soft`; the chosen one is the raised `--fin-segment-thumb` with
+  `--fin-segment-shadow`. A chart pager is a 28px `--fin-rule-strong` ring in a 44 × 44
+  target. Every pill, toggle button and segment button gets a 44px-tall touch area centred
+  on it: `hitSlop` 5 above and below on a pill, 8 on a 28px button.
+- **Key facts.** One column on a 62px pitch: label 14/600/18 (a chevron when it opens a
+  tab), value 18/400/28 tabular, unit 11/400 uppercase. A fund's pairs are TradingView's
+  ETF ones: label 16/400 over value 16/600 on a 70 pitch. An external value (Website)
+  carries a muted 18px glyph. About clamps to three lines with Show more in `--fin-link`.
+- **Period tables** (Statements, Statistics, Dividends, Earnings, Segments). A frozen 200px
+  label column: 16 inset, 14/400/18, ellipsis. Values right-aligned, 14/400/18 tabular, 80
+  wide on a 96 stride, the last column 112 so its values end 16 inside the screen. A 48px
+  head: the period over its end date at 12, muted. Rows 40, or 56 with a 13px YoY line in
+  `--fin-up` / `--fin-down`. A charted row takes `--fin-row-highlight` and a 4px accent in
+  its series colour. A table opens on its newest columns, runs to the screen's edges and
+  shows the `--fin-seam` shadow once scrolled. Statistics groups have 16/700 titles, 48
+  above every group after the first. Payout history scrolls as one with no frozen column,
+  40px rows.
+- **Charts** use the web's phone geometry from the shared libs: the plot takes the content
+  width, the pagers and legend share one row under the x labels, the forecast hatch and
+  chip are the web's. Two of TradingView's phone rules apply to every native chart:
+  - A period label (`Q4 '24`, `Mar '25`) on a column under 50px wraps at its space into
+    two 17px lines, period over year, and the chart grows by one line (179 instead of 162
+    on a large chart). Annual labels stay on one line.
+  - On a fund's AUM and Fund Flows charts, a price-axis label that the 16px last-value
+    badge would cover is not drawn.
+- **Fund Profile and Holdings** are the web fund builders' sections under TradingView's
+  ETF titles (24/600/32, a 16/24 description, 24 to the content): Key stats, Fund info,
+  Classification, Returns (a frozen 200 column and six of 144), What's in the fund (the
+  200px sunburst over its list), Dividends, Assets under management (AUM) and Fund Flows.
+  Holdings is "Fund composition" with its as-of date, then the holdings table. An ETN
+  shows the web's settled "No holdings" fact.
+- **States.** No skeleton figures: the native rule for prices extends to reported
+  figures. Loading, preparing and still preparing are a 28px spinner over 16px muted copy,
+  still preparing with Retry. Failed is "Financials unavailable" with a primary Retry;
+  signed out is "Sign in to see financial data." with Sign in; a symbol without
+  financials is "No financials for this symbol". A section with nothing says so in one
+  line of the web's copy. A settled empty fact (No dividends, No holdings) leads with the
+  web's drawing. Actions are 44px on the chip radius at 15/600; the primary one is
+  `icon`-filled with background ink.
+- **Palette.** The content uses the light `--fin-*` and `--viz-*` values as a scoped data
+  palette, as the web chart canvas does. TradingView's phone financials draw exactly these
+  (`#089981`, `#f23645`, the series cycle), which differ from the native quote colours
+  (`positive` `#008577`, `negative` `#c62435`): a green YoY and a green candle are
+  different surfaces. The chrome (top bar, bottom bar, focus, disabled) stays on
+  `mobile-colors-light`. `app/mobile` mirrors the values in
+  `features/financials/lib/financials-colors.ts`, pinned to `tokens.css` by
+  `tests/financials-colors.test.mts`. No new tokens.
+- Hover, selection, focus and disabled follow the native grammar: pressed takes the hover
+  fill, focus is a 2px `focus` inset outline on keyboard-capable previews (inside a
+  pager's ring), disabled is 45% opacity.
+
+Deviations from TradingView's pages: six pills (their seventh, Estimates, has no data
+here); no round search button before the pills, no floating quote card and no sticky
+symbol header; the native 16px inset (theirs 20); no lock boxes, since every period is a
+value; no page intro paragraph, which the web has no copy for; "Price as of" on the Key
+facts title, as on the web; Capital structure keeps the web's chart beside its rows; the
+Earnings card reads "EPS (adjusted)" with the web's FORECAST chip; the chart pagers sit in
+a row under the plot (TradingView's sit beside it at 402).
+
+Reviewed with Playwright at 402 × 874 against the captures: 22 views and the state sheet,
+no console errors, no document overflow, every pill, toggle and segment button a 44px
+touch area. Selenium (the page in a 402 × 874 frame, since headless Chrome's narrowest
+window is 500) renders the same pixels as Playwright.
 
 ## Native account menu
 

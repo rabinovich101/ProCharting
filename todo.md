@@ -487,6 +487,16 @@ needs production access or a live session to confirm.
   command is in `.agents/skills/verify-procharting/features/financials.md`, "MCP". Only mocked
   and loopback-stub runs exist. Source: Financials Phase 7 wave 1: MCP `get_financials`
   (2026-10-19), Review.
+- [ ] Financials at phone width (web): a period label (`Q4 '24`, `Mar '25`) on a column under
+  50px stays on one line, so neighbours touch (Statements quarterly at a 410 window: 42.2px
+  columns). TradingView wraps it at its space into two 17px lines and grows the chart 17 (162 to
+  179). The native gallery and DESIGN.md § Native app financials and fund Profile draw
+  TradingView's rule; the web's chart code (shared with native in wave 6) does not. Source:
+  Financials Phase 7 wave 3: native design (2026-10-25), Review.
+- [ ] Financials, fund AUM and Fund Flows (web): the last-value badge covers the price-axis label
+  under it (SPY 1M: "820 B" behind "818.71 B"). TradingView's lightweight chart drops that label.
+  Same split as the item above: native rule drawn, web chart unchanged. Source: Financials Phase 7
+  wave 3: native design (2026-10-25), Review.
 
 ### Market data: lake and data-quality reliability
 
@@ -7018,7 +7028,8 @@ built until the decisions below are answered.
 - [x] Wave 1: MCP `get_financials`, SEC-sourced sections. Done in "Financials Phase 7 wave 1:
   MCP `get_financials` (2026-10-19)".
 - [ ] Wave 2: MCP, TradingView-relayed sections (if decision 3 allows).
-- [ ] Wave 3: native design: gallery, DESIGN.md (needs prerequisite 1 or decision 12).
+- [ ] Wave 3: native design: gallery, DESIGN.md (decision 12 revised 2026-10-25: the phone web
+  pages). Entry: "Financials Phase 7 wave 3: native design (2026-10-25)".
 - [x] Wave 4: native data layer. Done in "Financials Phase 7 wave 4: native data layer
   (2026-10-20)".
 - [ ] Wave 5: native Overview, Statements and the fund Profile.
@@ -7364,6 +7375,12 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
 
    **User's answer (2026-10-20):** match the user's TradingView iOS recording, which the user will
    send. The release notes point to section tabs. The design wave waits for it.
+   **Revised with decision 12 (2026-10-25):** TradingView's phone page tabs, under the quote, as
+   a tab inside the symbol page that swaps its body (no new route): a stock gets Overview |
+   Financials, a fund Overview | Profile | Holdings (TradingView's phone ETF tabs, which replace the
+   web's Profile-with-pills model on native); crypto and indices get no tab row. The document is
+   fetched only once the Financials or Profile tab opens; `/api/asset-details` on open only names
+   the tab (decision 9).
 9. **Native kind:** `/api/asset-details` when the symbol page opens (recommended); a neutral entry
    that becomes Financials or Profile after the answer; or the seed's `category` only (searched
    ETFs would open as Financials).
@@ -7391,6 +7408,9 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
     or design from the phone web captures only.
     **User's answer (2026-10-20):** the recording first, for the design wave. The data layer (wave
     4) does not depend on it and starts in a separate session.
+    **Revised by the user (2026-10-25):** "Don't wait for the iOS recording. Revise decision 12 and
+    start Phase 7 wave 3 (native design) from TradingView's phone web pages, then waves 5 and 6."
+    The reference is `design/qa/2026-10-25-native-financials/` (TradingView's phone web pages).
 
 ## User-owned prerequisites
 
@@ -7399,6 +7419,7 @@ Stdio scope; hidden on hosted `/api/mcp` unless decision 2 says otherwise.
    ETF's Overview, Profile and Holdings. The Simulator can't install TradingView, and tap input
    into the Simulator is blocked here.
    **Pending (2026-10-20):** the user said they will send it.
+   **Superseded (2026-10-25):** decision 12 revised; the phone web pages are the reference.
 2. For a live MCP check: a fresh `PROCHARTING_ACCESS_TOKEN` at test time, or the user runs the
    stdio check.
 
@@ -8964,3 +8985,92 @@ close the Open item.
   - Playwright at 801 × 1038 (mocked `/api/financials` from the rebuilt fixtures): the card's
     `img` name and the balance-sheet rows above, no console errors. TradingView's logged-out
     financials-overview page screenshotted at 1280 for the bar comparison.
+
+# Financials Phase 7 wave 3: native design (2026-10-25)
+
+Waves 3, 5 and 6 of "Financials Phase 7: mobile and MCP, research and plan (2026-10-19)", designed
+from TradingView's phone web pages (decision 12 revised by the user on 2026-10-25; decision 8
+follows: page tabs under the quote). Branch `claude/financials-phase7-native` from `2a60262b`. One
+PR per wave; the merge follows CLAUDE.md.
+
+## Decisions (2026-10-25)
+
+- **Entry:** TradingView's phone page tabs under the quote, inside `SymbolScreen` (no new route):
+  a stock Overview | Financials, a fund Overview | Profile | Holdings; no tab row for crypto and
+  indices. Overview is today's symbol page body; Financials and Profile scroll with the identity,
+  quote and tab row.
+- **Fetching:** `/api/financials` only once the Financials, Profile or Holdings tab opens;
+  `/api/asset-details` on open only names the tabs (decision 9). A poll per symbol-page open would
+  spend the 30-pending-per-10-minutes admission.
+- **Pills:** six (Overview, Statements, Statistics, Dividends, Earnings, Segments). TradingView's
+  seventh, Estimates, has no data here. No round search button, no floating quote card.
+- **Palette:** the light `--fin-*` / `--viz-*` values TradingView's phone financials draw, as a
+  scoped data palette; native chrome keeps the `--mobile-*` roles. `app/mobile` mirrors the values
+  in one TS table pinned to `design/tokens.css` by a parity test.
+- **Inset:** the native 16px (TradingView's phone web page uses 20).
+- **States:** no skeleton figures; a spinner and the web's copy.
+
+## Checklist — wave 3 (design)
+
+- [x] Capture TradingView's phone pages at 402 × 874 (`design/qa/2026-10-25-native-financials/`).
+- [x] Proposal `design/proposals/native-financials.md`.
+- [x] Base recipes `.pc-native-fin-*` in `preview.css`; the tab row on `native-symbol-page.html`.
+- [x] `native-financials.html`: every view (Financials tabs for AAOI and AAPL, the fund Profile
+  and Holdings for SPY and VXX, the states), figures and charts from the web builders' own output.
+- [x] Review against the captures (Playwright, Selenium); gallery index card.
+- [x] Promote to DESIGN.md (frontmatter `native-financials*`, prose; lift the "left out" line);
+  delete the proposal.
+- [x] The palette DESIGN.md names: `app/mobile/features/financials/lib/financials-colors.ts` and
+  its parity test against `design/tokens.css`; the `Mobile app` CI job now also runs on a
+  `design/tokens.css` change.
+- [ ] PR, merge.
+
+## Checklist — wave 5 (native Overview, Statements, fund Profile and Holdings; no charts)
+
+- [ ] Shared libs: pure logic out of web components into `features/financials/lib` (section views,
+  card periods, key-fact slots, dividend cards, statement fallbacks), the web importing it back;
+  re-exports in `financials-view-models.ts`.
+- [ ] `app/mobile`: primitives (tab row, pills, section,
+  card, toggle, segment, key facts, period table, states); the Financials and Profile bodies;
+  the tabs above.
+- [ ] Expo-web specs stub `/api/asset-details` and `/api/financials`; new specs per tab.
+- [ ] Simulator Release screenshots; docs; PR, merge.
+
+## Checklist — wave 6 (Statistics, Earnings, Dividends, Segments, the charts)
+
+- [ ] Shared libs: earnings, segments, statistics definitions, chart geometry converted to
+  relative imports; `PageWindow` into `types.ts`; `formatPercentTick` half-up.
+- [ ] `react-native-svg` charts on the shared geometry; text measured with an `onLayout` pass.
+- [ ] Specs, Simulator, docs; PR, merge.
+
+## Review — wave 3 (design)
+
+- **Reference.** TradingView's phone pages, logged out, 402 × 874, iPhone user agent: 15 pages in
+  `design/qa/2026-10-25-native-financials/` (Estimates dropped: no data here; the two symbol
+  pages cropped to their top 1400px; every JSON kept whole).
+- **Gallery.** `native-financials.html`: 22 views (AAOI and AAPL Financials pills, SPY and VXX
+  Profile and Holdings, six states) plus `?states=1`, every control at rest, hover, selected,
+  focus and disabled. Figures and charts are the web builders' own output at a 410 window
+  (content 370 = native 402 at the 16 inset), serialized into `.pc-fin-*` SVG. Recipes:
+  `.pc-native-fin-*` in `preview.css` (base block plus per-tab blocks between
+  `@native-fin-<tab>` markers). The symbol page draws the tab row; the gallery index has a card.
+- **Review fixes against the captures.** Earnings: 24 under the key facts, 16 segment to chart,
+  16 legend to table, 40 between cards (were 32, 8, 24, 32). Segments: 5 title to chart, 32
+  legend to table (were 8, 24). Every pill, toggle and segment button takes a 44px touch area.
+  Quarterly and monthly labels on a column under 50px wrap into two lines and grow the chart 17
+  (Statements quarterly is now 179 tall, TradingView 179). The AUM badge no longer covers an
+  axis label (TradingView drops the label).
+- **Promotion.** DESIGN.md frontmatter `native-financials*` (22 entries) and § Native app
+  financials and fund Profile; the symbol page's "left out" line no longer lists financials. The
+  proposal file is deleted. `docs/architecture/mobile.md` points at the design.
+- **Verification.** Playwright at 402 × 874: 22 views, 0 console errors, document scroll width
+  402 in each, pill and control touch areas hit at 4–7px outside their boxes, the chosen pill in
+  view. Selenium, the page in a 402 × 874 iframe (headless Chrome clamps the window to 500
+  wide), against Playwright at 402 × 874: Earnings, Statements quarterly, Financials and Profile
+  differ by 27–57 antialiased pixels; the state sheet at 500 by 50.
+- **Palette.** `financials-colors.ts` mirrors the light `--fin-*` (24) and `--viz-*` (31) values;
+  `tests/financials-colors.test.mts` pins each to `design/tokens.css` and fails when a `--viz-*`
+  token is added without it (mobile tests 149/149, typecheck and lint clean).
+- **Left for later.** The web's chart code still draws the two rules the native design fixes
+  (one-line period labels on narrow columns, the badge over an axis label): two Open items. The
+  native charts take them in wave 6, where the geometry is shared.

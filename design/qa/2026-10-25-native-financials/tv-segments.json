@@ -1,0 +1,5095 @@
+{
+ "url": "https://www.tradingview.com/symbols/NASDAQ-AAOI/financials-segments/",
+ "title": "Applied Optoelectronics, Inc. Revenue Breakdown – NASDAQ:AAOI – TradingView",
+ "measuredAt": "2026-10-25T11:55:15.605Z",
+ "viewport": {
+  "w": 402,
+  "h": 874,
+  "dpr": 3,
+  "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Mobile/15E148 Safari/604.1"
+ },
+ "doc": {
+  "scrollHeight": 3525,
+  "scrollWidth": 402,
+  "bodyBg": "rgb(255, 255, 255)",
+  "bodyFont": {
+   "size": "14px",
+   "weight": "400",
+   "lh": "normal",
+   "color": "rgb(0, 0, 0)",
+   "family": "-apple-system"
+  },
+  "footerTopY": 1789
+ },
+ "header": {
+  "rect": {
+   "x": 0,
+   "y": 4,
+   "w": 402,
+   "h": 64
+  },
+  "box": {
+   "position": "sticky"
+  },
+  "items": [
+   {
+    "cls": "tv-header__hamburger-menu js-header-main-menu-mobile-button",
+    "label": "Open menu",
+    "rect": {
+     "x": 9,
+     "y": 16,
+     "w": 40,
+     "h": 40
+    },
+    "box": {
+     "radius": "32px",
+     "padding": "11px 9px",
+     "margin": "0px 8px 0px -11px",
+     "position": "relative"
+    },
+    "font": {
+     "size": "14px",
+     "weight": "400",
+     "lh": "normal",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "center"
+    }
+   },
+   {
+    "cls": "tv-header__link tv-header__link--logo js-header-context-menu",
+    "label": "TradingView main page",
+    "rect": {
+     "x": 57,
+     "y": 22,
+     "w": 36,
+     "h": 28
+    },
+    "box": {
+     "position": "relative"
+    },
+    "font": {
+     "size": "0px",
+     "weight": "400",
+     "lh": "64px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system"
+    }
+   },
+   {
+    "cls": "tv-header-search-container__button tv-header-search-container__button--simple js-header-search-button",
+    "label": "Search",
+    "rect": {
+     "x": 199.6,
+     "y": 16,
+     "w": 40,
+     "h": 40
+    },
+    "box": {
+     "radius": "36px",
+     "position": "relative"
+    },
+    "font": {
+     "size": "14px",
+     "weight": "400",
+     "lh": "normal",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "center"
+    }
+   },
+   {
+    "cls": "tv-header__offer-button slashButtonColor-UrcjOrs7 black-UrcjOrs7",
+    "text": "Get started",
+    "rect": {
+     "x": 259.6,
+     "y": 16,
+     "w": 122.4,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "font": {
+     "size": "16px",
+     "weight": "500",
+     "lh": "24px",
+     "color": "rgb(255, 255, 255)",
+     "family": "-apple-system"
+    }
+   }
+  ]
+ },
+ "symbolHeader": {
+  "band": [
+   64,
+   424
+  ],
+  "leaves": [
+   {
+    "t": "div",
+    "c": "title-FtwwRr7u",
+    "x": 31,
+    "y": 130,
+    "w": 0,
+    "h": 18,
+    "text": "Skip to main content",
+    "f": "14px/400/18px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 20,
+    "y": 80,
+    "w": 51.8,
+    "h": 17,
+    "text": "Markets",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 83.8,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "svg",
+    "x": 99.9,
+    "y": 80,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 129.9,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 146,
+    "y": 80,
+    "w": 105.3,
+    "h": 17,
+    "text": "Semiconductors",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 263.3,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 279.4,
+    "y": 80,
+    "w": 32.3,
+    "h": 17,
+    "text": "AAOI",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 323.8,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 339.9,
+    "y": 80,
+    "w": 63.9,
+    "h": 17,
+    "text": "Financials",
+    "f": "14px/400/18px rgb(184, 184, 184)"
+   },
+   {
+    "t": "img",
+    "c": "logo-VCNKubWq",
+    "x": 20,
+    "y": 126,
+    "w": 56,
+    "h": 56
+   },
+   {
+    "t": "h2",
+    "c": "apply-overflow-tooltip",
+    "x": 88,
+    "y": 118,
+    "w": 294,
+    "h": 72,
+    "text": "Applied Optoelectronics, Inc.",
+    "f": "28px/600/36px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "c": "item-k2_0X9GE",
+    "x": 32,
+    "y": 211,
+    "w": 36.4,
+    "h": 24,
+    "text": "AAOI",
+    "f": "16px/400/24px rgb(0, 0, 0)"
+   },
+   {
+    "t": "img",
+    "c": "logo-VCNKubWq",
+    "x": 92.1,
+    "y": 214,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "span",
+    "c": "provider-k2_0X9GE",
+    "x": 114.1,
+    "y": 211,
+    "w": 155.7,
+    "h": 24,
+    "text": "Nasdaq Stock Market",
+    "f": "16px/400/24px rgb(0, 0, 0)"
+   },
+   {
+    "t": "svg",
+    "x": 273.8,
+    "y": 214,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "svg",
+    "x": 295.8,
+    "y": 214,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "svg",
+    "x": 28,
+    "y": 256,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "span",
+    "c": "text-Lm7jMMfj",
+    "x": 27,
+    "y": 264.5,
+    "w": 5,
+    "h": 1,
+    "text": "Market closed",
+    "f": "14px/400/18px rgb(70, 70, 70)"
+   },
+   {
+    "t": "span",
+    "x": 20,
+    "y": 303,
+    "w": 92.5,
+    "h": 38,
+    "text": "67.51",
+    "f": "32px/700/40px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "c": "js-symbol-currency",
+    "x": 116.5,
+    "y": 316,
+    "w": 32.7,
+    "h": 24,
+    "text": "USD",
+    "f": "16px/400/24px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "x": 20,
+    "y": 344,
+    "w": 56.1,
+    "h": 24,
+    "text": "−0.56",
+    "f": "20px/600/24px rgb(204, 47, 60)"
+   },
+   {
+    "t": "span",
+    "c": "js-symbol-change-pt",
+    "x": 84.1,
+    "y": 344,
+    "w": 75,
+    "h": 24,
+    "text": "−0.82%",
+    "f": "20px/600/24px rgb(204, 47, 60)"
+   },
+   {
+    "t": "span",
+    "c": "js-symbol-lp-time",
+    "x": 20,
+    "y": 375,
+    "w": 242,
+    "h": 18,
+    "text": "At close on Oct 23, 19:59 GMT-4",
+    "f": "16px/400/24px rgb(140, 140, 140)"
+   }
+  ]
+ },
+ "tablists": [
+  {
+   "id": "symbol-page-tabs",
+   "cls": "underline-tabs-pej7qj3O",
+   "rect": {
+    "x": 20,
+    "y": 424,
+    "w": 942.7,
+    "h": 32
+   },
+   "box": {
+    "position": "relative"
+   },
+   "neighbors": [],
+   "scroller": {
+    "rect": {
+     "x": 10,
+     "y": 422,
+     "w": 382,
+     "h": 34
+    },
+    "cls": "scroll-wrap-pej7qj3O size-small-pej7qj3O enable-scroll-pej7qj3O",
+    "scrollLeft": 0,
+    "scrollWidth": 963,
+    "clientWidth": 382,
+    "maxScrollLeft": 581,
+    "atEnd": false,
+    "box": {
+     "padding": "2px 10px 0px",
+     "margin": "-2px -10px 0px",
+     "position": "relative",
+     "overflowX": "auto"
+    },
+    "pseudos": {
+     "before": {
+      "content": "\"\"",
+      "display": "block",
+      "position": "absolute",
+      "w": "362px",
+      "h": "4px",
+      "top": "30px",
+      "right": "10px",
+      "bottom": "0px",
+      "left": "10px",
+      "bg": "rgb(242, 242, 242)",
+      "radius": "2px"
+     }
+    }
+   },
+   "wrapper": {
+    "rect": {
+     "x": 10,
+     "y": 422,
+     "w": 382,
+     "h": 34
+    },
+    "cls": "scroll-wrap-pej7qj3O size-small-pej7qj3O enable-scroll-pej7qj3O",
+    "box": {
+     "padding": "2px 10px 0px",
+     "margin": "-2px -10px 0px",
+     "position": "relative",
+     "overflowX": "auto"
+    },
+    "pseudos": {
+     "before": {
+      "content": "\"\"",
+      "display": "block",
+      "position": "absolute",
+      "w": "362px",
+      "h": "4px",
+      "top": "30px",
+      "right": "10px",
+      "bottom": "0px",
+      "left": "10px",
+      "bg": "rgb(242, 242, 242)",
+      "radius": "2px"
+     }
+    },
+    "dataName": "underline-anchor-buttons"
+   },
+   "siblings": [
+    {
+     "tag": "nav",
+     "cls": "breadcrumbsContainer-nhIKRd5K breadcrumbsContainerScroll-nhIKRd5K",
+     "label": "Breadcrumbs",
+     "text": "Markets//Semiconductors/AAOI/Financials",
+     "rect": {
+      "x": 4,
+      "y": 56,
+      "w": 394,
+      "h": 50
+     },
+     "box": {
+      "padding": "8px 4px",
+      "margin": "-8px -16px",
+      "overflowX": "scroll"
+     }
+    },
+    {
+     "tag": "div",
+     "cls": "symbolRow-DietinJ2",
+     "label": "Primary listing",
+     "text": "Applied Optoelectronics, Inc.AAOINasdaq ",
+     "rect": {
+      "x": 20,
+      "y": 118,
+      "w": 362,
+      "h": 286
+     },
+     "box": {
+      "margin": "20px 0px"
+     }
+    }
+   ],
+   "gaps": [
+    24,
+    24.1,
+    23.9,
+    24,
+    24.1,
+    23.9,
+    24.1,
+    24,
+    24,
+    24
+   ],
+   "items": [
+    {
+     "text": "Overview",
+     "id": "/symbols/NASDAQ-AAOI/",
+     "href": "/symbols/NASDAQ-AAOI/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 20,
+      "y": 424,
+      "w": 71,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 20,
+      "y": 424,
+      "w": 71,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px 0px 0px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Financials",
+     "id": "/symbols/NASDAQ-AAOI/financials-overview/",
+     "href": "/symbols/NASDAQ-AAOI/financials-overview/",
+     "ariaSelected": "true",
+     "selected": true,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll selected-GAhOQ4ll",
+     "rect": {
+      "x": 115,
+      "y": 424,
+      "w": 75.7,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 115,
+      "y": 424,
+      "w": 75.7,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Filings",
+     "id": "/symbols/NASDAQ-AAOI/documents/",
+     "href": "/symbols/NASDAQ-AAOI/documents/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 214.8,
+      "y": 424,
+      "w": 49.3,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 214.8,
+      "y": 424,
+      "w": 49.3,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "News",
+     "id": "/symbols/NASDAQ-AAOI/news/",
+     "href": "/symbols/NASDAQ-AAOI/news/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 288,
+      "y": 424,
+      "w": 42,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 288,
+      "y": 424,
+      "w": 42,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Community",
+     "id": "/symbols/NASDAQ-AAOI/ideas/",
+     "href": "/symbols/NASDAQ-AAOI/ideas/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 354,
+      "y": 424,
+      "w": 87.4,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 354,
+      "y": 424,
+      "w": 87.4,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Technicals",
+     "id": "/symbols/NASDAQ-AAOI/technicals/",
+     "href": "/symbols/NASDAQ-AAOI/technicals/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 465.5,
+      "y": 424,
+      "w": 80.4,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 465.5,
+      "y": 424,
+      "w": 80.4,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Forecasts",
+     "id": "/symbols/NASDAQ-AAOI/forecast-price-target/",
+     "href": "/symbols/NASDAQ-AAOI/forecast-price-target/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 569.8,
+      "y": 424,
+      "w": 74.6,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 569.8,
+      "y": 424,
+      "w": 74.6,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Seasonals",
+     "id": "/symbols/NASDAQ-AAOI/seasonals/",
+     "href": "/symbols/NASDAQ-AAOI/seasonals/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 668.5,
+      "y": 424,
+      "w": 77.4,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 668.5,
+      "y": 424,
+      "w": 77.4,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Options",
+     "id": "/symbols/NASDAQ-AAOI/options-chain/",
+     "href": "/symbols/NASDAQ-AAOI/options-chain/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 769.9,
+      "y": 424,
+      "w": 59.6,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 769.9,
+      "y": 424,
+      "w": 59.6,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "ETFs",
+     "id": "/symbols/NASDAQ-AAOI/etfs/",
+     "href": "/symbols/NASDAQ-AAOI/etfs/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 853.5,
+      "y": 424,
+      "w": 37.3,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 853.5,
+      "y": 424,
+      "w": 37.3,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Bonds",
+     "id": "/symbols/NASDAQ-AAOI/bonds/",
+     "href": "/symbols/NASDAQ-AAOI/bonds/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 914.8,
+      "y": 424,
+      "w": 48,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 914.8,
+      "y": 424,
+      "w": 48,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 0px 0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "financials-tabs",
+   "cls": "roundTabs-hrQV_BZs start-hrQV_BZs",
+   "rect": {
+    "x": -386,
+    "y": 544,
+    "w": 768.1,
+    "h": 34
+   },
+   "box": {},
+   "neighbors": [
+    {
+     "tag": "button",
+     "cls": "button-gs3oVrZg roundButton-LEXhwY2Z roundButtonColor-bRjlnCjX",
+     "label": null,
+     "rect": {
+      "x": 20,
+      "y": 544,
+      "w": 34,
+      "h": 34
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderTop": "1px solid rgb(235, 235, 235)",
+      "borderRight": "1px solid rgb(235, 235, 235)",
+      "borderBottom": "1px solid rgb(235, 235, 235)",
+      "borderLeft": "1px solid rgb(235, 235, 235)",
+      "radius": "17px",
+      "padding": "1px 6px",
+      "position": "relative"
+     },
+     "icon": {
+      "x": 23,
+      "y": 547,
+      "w": 28,
+      "h": 28
+     },
+     "side": "before"
+    }
+   ],
+   "scroller": {
+    "rect": {
+     "x": 55,
+     "y": 540,
+     "w": 347,
+     "h": 42
+    },
+    "cls": "scrollWrap-hrQV_BZs overflowScroll-hrQV_BZs",
+    "scrollLeft": 461,
+    "scrollWidth": 808,
+    "clientWidth": 347,
+    "maxScrollLeft": 461,
+    "atEnd": true,
+    "box": {
+     "padding": "4px 20px",
+     "margin": "-4px -20px",
+     "position": "relative",
+     "overflowX": "auto"
+    }
+   },
+   "wrapper": {
+    "rect": {
+     "x": 55,
+     "y": 540,
+     "w": 347,
+     "h": 42
+    },
+    "cls": "scrollWrap-hrQV_BZs overflowScroll-hrQV_BZs",
+    "box": {
+     "padding": "4px 20px",
+     "margin": "-4px -20px",
+     "position": "relative",
+     "overflowX": "auto"
+    },
+    "dataName": "round-tabs-anchors"
+   },
+   "siblings": [],
+   "gaps": [
+    8,
+    8,
+    7.9,
+    8,
+    8,
+    7.9
+   ],
+   "items": [
+    {
+     "text": "Overview",
+     "id": "overview",
+     "href": "/symbols/NASDAQ-AAOI/financials-overview/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": -386,
+      "y": 544,
+      "w": 99.7,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": -370,
+      "y": 549,
+      "w": 67.7,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Statements",
+     "id": "statements",
+     "href": "/symbols/NASDAQ-AAOI/financials-income-statement/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": -278.3,
+      "y": 544,
+      "w": 115,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": -262.3,
+      "y": 549,
+      "w": 83,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Statistics",
+     "id": "statistics",
+     "href": "/symbols/NASDAQ-AAOI/financials-statistics-and-ratios/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": -155.3,
+      "y": 544,
+      "w": 98.9,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": -139.3,
+      "y": 549,
+      "w": 66.9,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Estimates",
+     "id": "estimates",
+     "href": "/symbols/NASDAQ-AAOI/financials-estimates/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": -48.5,
+      "y": 544,
+      "w": 102.8,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": -32.5,
+      "y": 549,
+      "w": 70.8,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Dividends",
+     "id": "dividends",
+     "href": "/symbols/NASDAQ-AAOI/financials-dividends/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 62.3,
+      "y": 544,
+      "w": 103.9,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 78.3,
+      "y": 549,
+      "w": 71.9,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Earnings",
+     "id": "earnings",
+     "href": "/symbols/NASDAQ-AAOI/financials-earnings/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 174.2,
+      "y": 544,
+      "w": 94.9,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 190.2,
+      "y": 549,
+      "w": 62.9,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Segments",
+     "id": "revenue",
+     "href": "/symbols/NASDAQ-AAOI/financials-segments/",
+     "ariaSelected": "true",
+     "selected": true,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 277,
+      "y": 544,
+      "w": 105,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 293,
+      "y": 549,
+      "w": 73,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(26, 26, 26)",
+      "borderTop": "1px solid rgb(26, 26, 26)",
+      "borderRight": "1px solid rgb(26, 26, 26)",
+      "borderBottom": "1px solid rgb(26, 26, 26)",
+      "borderLeft": "1px solid rgb(26, 26, 26)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "radiogroups": [],
+ "headings": [
+  {
+   "text": "Fundamentals and stats",
+   "tag": "h2",
+   "cls": "title-gVCLAhG7",
+   "rect": {
+    "x": 0,
+    "y": 456,
+    "w": 402,
+    "h": 88
+   },
+   "font": {
+    "size": "24px",
+    "weight": "600",
+    "lh": "32px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {
+    "padding": "32px 20px 24px"
+   }
+  },
+  {
+   "text": "Top segments and regional performance",
+   "tag": "h1",
+   "cls": "title-k05CoLjP",
+   "rect": {
+    "x": 20,
+    "y": 610,
+    "w": 362,
+    "h": 24
+   },
+   "font": {
+    "size": "16px",
+    "weight": "600",
+    "lh": "24px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {}
+  },
+  {
+   "text": "Show more",
+   "tag": "div",
+   "cls": "btnLabel-k05CoLjP",
+   "rect": {
+    "x": 297.2,
+    "y": 682,
+    "w": 84.8,
+    "h": 24
+   },
+   "font": {
+    "size": "16px",
+    "weight": "600",
+    "lh": "24px",
+    "color": "rgb(41, 98, 255)",
+    "family": "-apple-system"
+   },
+   "box": {
+    "bg": "rgb(255, 255, 255)"
+   }
+  },
+  {
+   "text": "By source",
+   "tag": "div",
+   "cls": "title-FNwylcdD",
+   "rect": {
+    "x": 0,
+    "y": 738,
+    "w": 402,
+    "h": 24
+   },
+   "font": {
+    "size": "16px",
+    "weight": "600",
+    "lh": "24px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {
+    "padding": "0px 20px"
+   }
+  },
+  {
+   "text": "By country",
+   "tag": "div",
+   "cls": "title-FNwylcdD",
+   "rect": {
+    "x": 0,
+    "y": 1283,
+    "w": 402,
+    "h": 24
+   },
+   "font": {
+    "size": "16px",
+    "weight": "600",
+    "lh": "24px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {
+    "padding": "0px 20px"
+   }
+  }
+ ],
+ "descriptions": [
+  {
+   "text": "Last year, the company generated 455.71 M USD, the most of which — 245.12 M USD — came from its top-performing segment, Cable Television, compared to 87.71 M USD the previous year. The greatest contri",
+   "cls": "description-k05CoLjP collapsed-k05CoLjP",
+   "rect": {
+    "x": 20,
+    "y": 634,
+    "w": 362,
+    "h": 72
+   },
+   "font": {
+    "size": "16px",
+    "weight": "400",
+    "lh": "24px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {
+    "position": "relative",
+    "overflowX": "hidden"
+   },
+   "showMore": {
+    "text": "Show more",
+    "rect": {
+     "x": 297.2,
+     "y": 682,
+     "w": 84.8,
+     "h": 24
+    },
+    "font": {
+     "size": "16px",
+     "weight": "600",
+     "lh": "24px",
+     "color": "rgb(41, 98, 255)",
+     "family": "-apple-system"
+    }
+   }
+  }
+ ],
+ "keyFacts": {
+  "count": 0,
+  "labelColumnsX": [],
+  "rowPitch": [],
+  "items": []
+ },
+ "statRows": [],
+ "charts": [],
+ "svgCharts": [],
+ "domCharts": [
+  {
+   "nearestHeadingAbove": "By source",
+   "rect": {
+    "x": 20,
+    "y": 767,
+    "w": 362,
+    "h": 202
+   },
+   "chartArea": {
+    "x": 20,
+    "y": 775,
+    "w": 292.5,
+    "h": 129
+   },
+   "scroller": {
+    "rect": {
+     "x": 20,
+     "y": 767,
+     "w": 292.5,
+     "h": 162
+    },
+    "cls": "items-X_1LHwYx",
+    "scrollLeft": 0,
+    "scrollWidth": 292,
+    "clientWidth": 292,
+    "maxScrollLeft": 0,
+    "atEnd": true,
+    "box": {
+     "overflowX": "scroll"
+    }
+   },
+   "gridLines": [
+    {
+     "y": 774,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 806.5,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 839,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 871.5,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 904,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    }
+   ],
+   "columns": {
+    "count": 7,
+    "width": 41.8,
+    "stride": 41.8,
+    "visible": 7,
+    "barsPerColumn": 0
+   },
+   "seriesColors": [],
+   "hScale": {
+    "count": 7,
+    "font": {
+     "size": "12px",
+     "weight": "400",
+     "lh": "17px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "center"
+    },
+    "items": [
+     {
+      "text": "",
+      "rect": {
+       "x": 20,
+       "y": 912,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "",
+      "rect": {
+       "x": 61.8,
+       "y": 912,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2021",
+      "rect": {
+       "x": 103.6,
+       "y": 912,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2022",
+      "rect": {
+       "x": 145.3,
+       "y": 912,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2023",
+      "rect": {
+       "x": 187.1,
+       "y": 912,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2024",
+      "rect": {
+       "x": 228.9,
+       "y": 912,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2025",
+      "rect": {
+       "x": 270.7,
+       "y": 912,
+       "w": 41.8,
+       "h": 17
+      }
+     }
+    ]
+   },
+   "vScale": {
+    "count": 5,
+    "font": {
+     "size": "12px",
+     "weight": "400",
+     "lh": "17px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system"
+    },
+    "items": [
+     {
+      "text": "0.00",
+      "rect": {
+       "x": 328.5,
+       "y": 896,
+       "w": 53.5,
+       "h": 17
+      }
+     },
+     {
+      "text": "120.00 M",
+      "rect": {
+       "x": 328.5,
+       "y": 863.8,
+       "w": 53.5,
+       "h": 17
+      }
+     },
+     {
+      "text": "240.00 M",
+      "rect": {
+       "x": 328.5,
+       "y": 831.5,
+       "w": 53.5,
+       "h": 17
+      }
+     },
+     {
+      "text": "360.00 M",
+      "rect": {
+       "x": 328.5,
+       "y": 799.3,
+       "w": 53.5,
+       "h": 17
+      }
+     },
+     {
+      "text": "480.00 M",
+      "rect": {
+       "x": 328.5,
+       "y": 767,
+       "w": 53.5,
+       "h": 17
+      }
+     }
+    ]
+   },
+   "legend": [
+    {
+     "text": "Cable Television",
+     "rect": {
+      "x": 75.5,
+      "y": 937,
+      "w": 91.7,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 63.5,
+       "y": 941,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(68, 138, 255)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(68, 138, 255)"
+     }
+    },
+    {
+     "text": "Data Center",
+     "rect": {
+      "x": 195.2,
+      "y": 937,
+      "w": 67.8,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 183.2,
+       "y": 941,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(77, 208, 225)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(77, 208, 225)"
+     }
+    },
+    {
+     "text": "Telecom",
+     "rect": {
+      "x": 291.1,
+      "y": 937,
+      "w": 47.4,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 279.1,
+       "y": 941,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(245, 127, 23)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(245, 127, 23)"
+     }
+    },
+    {
+     "text": "Fiber-to-the-Home and Other",
+     "rect": {
+      "x": 93.2,
+      "y": 953,
+      "w": 167.5,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 81.2,
+       "y": 957,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(179, 136, 255)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(179, 136, 255)"
+     }
+    },
+    {
+     "text": "Other",
+     "rect": {
+      "x": 288.7,
+      "y": 953,
+      "w": 32.1,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 276.7,
+       "y": 957,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(251, 192, 45)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(251, 192, 45)"
+     }
+    }
+   ],
+   "stacks": {
+    "count": 7,
+    "items": [
+     {
+      "rect": {
+       "x": 28,
+       "y": 904,
+       "w": 25.8,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 69.8,
+       "y": 904,
+       "w": 25.8,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 111.6,
+       "y": 847.2,
+       "w": 25.8,
+       "h": 56.8
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 111.6,
+         "y": 878.7,
+         "w": 25.8,
+         "h": 25.3
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 111.6,
+         "y": 852.5,
+         "w": 25.8,
+         "h": 26.2
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 111.6,
+         "y": 848.1,
+         "w": 25.8,
+         "h": 4.4
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 111.6,
+         "y": 847.9,
+         "w": 25.8,
+         "h": 0.3
+        },
+        "bg": "rgb(179, 136, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 111.6,
+         "y": 847.2,
+         "w": 25.8,
+         "h": 0.7
+        },
+        "bg": "rgb(251, 192, 45)",
+        "radius": "0px"
+       }
+      ]
+     },
+     {
+      "rect": {
+       "x": 153.3,
+       "y": 844.1,
+       "w": 25.8,
+       "h": 59.9
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 153.3,
+         "y": 872.2,
+         "w": 25.8,
+         "h": 31.8
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 153.3,
+         "y": 851.5,
+         "w": 25.8,
+         "h": 20.7
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 153.3,
+         "y": 844.9,
+         "w": 25.8,
+         "h": 6.6
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 153.3,
+         "y": 844.8,
+         "w": 25.8,
+         "h": 0
+        },
+        "bg": "rgb(179, 136, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 153.3,
+         "y": 844.1,
+         "w": 25.8,
+         "h": 0.7
+        },
+        "bg": "rgb(251, 192, 45)",
+        "radius": "0px"
+       }
+      ]
+     },
+     {
+      "rect": {
+       "x": 195.1,
+       "y": 845.5,
+       "w": 25.8,
+       "h": 58.5
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 195.1,
+         "y": 887.9,
+         "w": 25.8,
+         "h": 16.1
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 195.1,
+         "y": 850,
+         "w": 25.8,
+         "h": 37.9
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 195.1,
+         "y": 846.2,
+         "w": 25.8,
+         "h": 3.7
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 195.1,
+         "y": 846.2,
+         "w": 25.8,
+         "h": 0
+        },
+        "bg": "rgb(179, 136, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 195.1,
+         "y": 845.5,
+         "w": 25.8,
+         "h": 0.7
+        },
+        "bg": "rgb(251, 192, 45)",
+        "radius": "0px"
+       }
+      ]
+     },
+     {
+      "rect": {
+       "x": 236.9,
+       "y": 837,
+       "w": 25.8,
+       "h": 67
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 236.9,
+         "y": 880.4,
+         "w": 25.8,
+         "h": 23.6
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 236.9,
+         "y": 840.5,
+         "w": 25.8,
+         "h": 39.9
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 236.9,
+         "y": 837.6,
+         "w": 25.8,
+         "h": 3
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 236.9,
+         "y": 837.6,
+         "w": 25.8,
+         "h": 0
+        },
+        "bg": "rgb(179, 136, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 236.9,
+         "y": 837,
+         "w": 25.8,
+         "h": 0.6
+        },
+        "bg": "rgb(251, 192, 45)",
+        "radius": "0px"
+       }
+      ]
+     },
+     {
+      "rect": {
+       "x": 278.7,
+       "y": 781.5,
+       "w": 25.8,
+       "h": 122.5
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 278.7,
+         "y": 838.1,
+         "w": 25.8,
+         "h": 65.9
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 278.7,
+         "y": 785.5,
+         "w": 25.8,
+         "h": 52.6
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 278.7,
+         "y": 781.9,
+         "w": 25.8,
+         "h": 3.7
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 278.7,
+         "y": 781.5,
+         "w": 25.8,
+         "h": 0.3
+        },
+        "bg": "rgb(179, 136, 255)",
+        "radius": "0px"
+       }
+      ]
+     }
+    ]
+   },
+   "hatched": [],
+   "pager": [],
+   "lock": {
+    "rect": {
+     "x": 20,
+     "y": 775,
+     "w": 83.6,
+     "h": 129
+    },
+    "text": "Locked",
+    "box": {
+     "borderTop": "1px solid rgba(0, 0, 0, 0)",
+     "borderRight": "1px solid rgba(0, 0, 0, 0)",
+     "borderBottom": "1px solid rgba(0, 0, 0, 0)",
+     "borderLeft": "1px solid rgba(0, 0, 0, 0)",
+     "radius": "8px",
+     "padding": "0px 15px 0px 11px",
+     "position": "absolute"
+    },
+    "label": {
+     "text": "2010 – 2020",
+     "rect": {
+      "x": 20,
+      "y": 912,
+      "w": 83.6,
+      "h": 16
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "center"
+     }
+    }
+   }
+  },
+  {
+   "nearestHeadingAbove": "By country",
+   "rect": {
+    "x": 20,
+    "y": 1312,
+    "w": 362,
+    "h": 186
+   },
+   "chartArea": {
+    "x": 20,
+    "y": 1320,
+    "w": 292.5,
+    "h": 129
+   },
+   "scroller": {
+    "rect": {
+     "x": 20,
+     "y": 1312,
+     "w": 292.5,
+     "h": 162
+    },
+    "cls": "items-X_1LHwYx",
+    "scrollLeft": 0,
+    "scrollWidth": 292,
+    "clientWidth": 292,
+    "maxScrollLeft": 0,
+    "atEnd": true,
+    "box": {
+     "overflowX": "scroll"
+    }
+   },
+   "gridLines": [
+    {
+     "y": 1319,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 1351.5,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 1384,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 1416.5,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 1449,
+     "w": 292.5,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    }
+   ],
+   "columns": {
+    "count": 7,
+    "width": 41.8,
+    "stride": 41.8,
+    "visible": 7,
+    "barsPerColumn": 0
+   },
+   "seriesColors": [],
+   "hScale": {
+    "count": 7,
+    "font": {
+     "size": "12px",
+     "weight": "400",
+     "lh": "17px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "center"
+    },
+    "items": [
+     {
+      "text": "",
+      "rect": {
+       "x": 20,
+       "y": 1457,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "",
+      "rect": {
+       "x": 61.8,
+       "y": 1457,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2021",
+      "rect": {
+       "x": 103.6,
+       "y": 1457,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2022",
+      "rect": {
+       "x": 145.3,
+       "y": 1457,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2023",
+      "rect": {
+       "x": 187.1,
+       "y": 1457,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2024",
+      "rect": {
+       "x": 228.9,
+       "y": 1457,
+       "w": 41.8,
+       "h": 17
+      }
+     },
+     {
+      "text": "2025",
+      "rect": {
+       "x": 270.7,
+       "y": 1457,
+       "w": 41.8,
+       "h": 17
+      }
+     }
+    ]
+   },
+   "vScale": {
+    "count": 5,
+    "font": {
+     "size": "12px",
+     "weight": "400",
+     "lh": "17px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system"
+    },
+    "items": [
+     {
+      "text": "0.00",
+      "rect": {
+       "x": 328.5,
+       "y": 1441,
+       "w": 53.5,
+       "h": 17
+      }
+     },
+     {
+      "text": "120.00 M",
+      "rect": {
+       "x": 328.5,
+       "y": 1408.8,
+       "w": 53.5,
+       "h": 17
+      }
+     },
+     {
+      "text": "240.00 M",
+      "rect": {
+       "x": 328.5,
+       "y": 1376.5,
+       "w": 53.5,
+       "h": 17
+      }
+     },
+     {
+      "text": "360.00 M",
+      "rect": {
+       "x": 328.5,
+       "y": 1344.3,
+       "w": 53.5,
+       "h": 17
+      }
+     },
+     {
+      "text": "480.00 M",
+      "rect": {
+       "x": 328.5,
+       "y": 1312,
+       "w": 53.5,
+       "h": 17
+      }
+     }
+    ]
+   },
+   "legend": [
+    {
+     "text": "China",
+     "rect": {
+      "x": 105.2,
+      "y": 1482,
+      "w": 32.3,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 93.2,
+       "y": 1486,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(68, 138, 255)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(68, 138, 255)"
+     }
+    },
+    {
+     "text": "Taiwan",
+     "rect": {
+      "x": 165.4,
+      "y": 1482,
+      "w": 38.7,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 153.4,
+       "y": 1486,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(77, 208, 225)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(77, 208, 225)"
+     }
+    },
+    {
+     "text": "United States",
+     "rect": {
+      "x": 232.1,
+      "y": 1482,
+      "w": 76.7,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 220.1,
+       "y": 1486,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(245, 127, 23)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(245, 127, 23)"
+     }
+    }
+   ],
+   "stacks": {
+    "count": 7,
+    "items": [
+     {
+      "rect": {
+       "x": 28,
+       "y": 1449,
+       "w": 25.8,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 69.8,
+       "y": 1449,
+       "w": 25.8,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 111.6,
+       "y": 1392.2,
+       "w": 25.8,
+       "h": 56.8
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 111.6,
+         "y": 1422.8,
+         "w": 25.8,
+         "h": 26.3
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 111.6,
+         "y": 1396.1,
+         "w": 25.8,
+         "h": 26.7
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 111.6,
+         "y": 1392.2,
+         "w": 25.8,
+         "h": 3.9
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       }
+      ]
+     },
+     {
+      "rect": {
+       "x": 153.3,
+       "y": 1389.1,
+       "w": 25.8,
+       "h": 59.9
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 153.3,
+         "y": 1435.2,
+         "w": 25.8,
+         "h": 13.8
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 153.3,
+         "y": 1391.1,
+         "w": 25.8,
+         "h": 44.1
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 153.3,
+         "y": 1389.1,
+         "w": 25.8,
+         "h": 2
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       }
+      ]
+     },
+     {
+      "rect": {
+       "x": 195.1,
+       "y": 1390.5,
+       "w": 25.8,
+       "h": 58.5
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 195.1,
+         "y": 1437.4,
+         "w": 25.8,
+         "h": 11.6
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 195.1,
+         "y": 1398.8,
+         "w": 25.8,
+         "h": 38.6
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 195.1,
+         "y": 1390.5,
+         "w": 25.8,
+         "h": 8.3
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       }
+      ]
+     },
+     {
+      "rect": {
+       "x": 236.9,
+       "y": 1382,
+       "w": 25.8,
+       "h": 67
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 236.9,
+         "y": 1419,
+         "w": 25.8,
+         "h": 30
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 236.9,
+         "y": 1384.9,
+         "w": 25.8,
+         "h": 34
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 236.9,
+         "y": 1382,
+         "w": 25.8,
+         "h": 2.9
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       }
+      ]
+     },
+     {
+      "rect": {
+       "x": 278.7,
+       "y": 1326.5,
+       "w": 25.8,
+       "h": 122.5
+      },
+      "box": {
+       "radius": "2px 2px 0px 0px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": [
+       {
+        "rect": {
+         "x": 278.7,
+         "y": 1378.5,
+         "w": 25.8,
+         "h": 70.5
+        },
+        "bg": "rgb(68, 138, 255)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 278.7,
+         "y": 1331.7,
+         "w": 25.8,
+         "h": 46.8
+        },
+        "bg": "rgb(77, 208, 225)",
+        "radius": "0px"
+       },
+       {
+        "rect": {
+         "x": 278.7,
+         "y": 1326.5,
+         "w": 25.8,
+         "h": 5.2
+        },
+        "bg": "rgb(245, 127, 23)",
+        "radius": "0px"
+       }
+      ]
+     }
+    ]
+   },
+   "hatched": [],
+   "pager": [],
+   "lock": {
+    "rect": {
+     "x": 20,
+     "y": 1320,
+     "w": 83.6,
+     "h": 129
+    },
+    "text": "Locked",
+    "box": {
+     "borderTop": "1px solid rgba(0, 0, 0, 0)",
+     "borderRight": "1px solid rgba(0, 0, 0, 0)",
+     "borderBottom": "1px solid rgba(0, 0, 0, 0)",
+     "borderLeft": "1px solid rgba(0, 0, 0, 0)",
+     "radius": "8px",
+     "padding": "0px 15px 0px 11px",
+     "position": "absolute"
+    },
+    "label": {
+     "text": "2010 – 2020",
+     "rect": {
+      "x": 20,
+      "y": 1457,
+      "w": 83.6,
+      "h": 16
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "center"
+     }
+    }
+   }
+  }
+ ],
+ "tables": [
+  {
+   "scroller": {
+    "rect": {
+     "x": 0,
+     "y": 1001,
+     "w": 402,
+     "h": 250
+    },
+    "cls": "wrapper-lsWhLUbQ",
+    "scrollLeft": 1354,
+    "scrollWidth": 1756,
+    "clientWidth": 402,
+    "maxScrollLeft": 1354,
+    "atEnd": true,
+    "box": {
+     "overflowX": "auto"
+    }
+   },
+   "stickyColumnRight": 200,
+   "header": {
+    "rect": {
+     "x": -1154,
+     "y": 1002,
+     "w": 1556,
+     "h": 48
+    },
+    "box": {
+     "bg": "rgb(255, 255, 255)",
+     "padding": "0px 20px 0px 0px",
+     "position": "relative"
+    },
+    "left": [],
+    "cells": [
+     {
+      "text": "2010",
+      "rect": {
+       "x": -1092.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2011",
+      "rect": {
+       "x": -996.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2012",
+      "rect": {
+       "x": -900.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2013",
+      "rect": {
+       "x": -804.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2014",
+      "rect": {
+       "x": -708.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2015",
+      "rect": {
+       "x": -612.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2016",
+      "rect": {
+       "x": -516.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2017",
+      "rect": {
+       "x": -420.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2018",
+      "rect": {
+       "x": -324.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2019",
+      "rect": {
+       "x": -228.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2020",
+      "rect": {
+       "x": -132.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2021",
+      "rect": {
+       "x": -36.7,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2022",
+      "rect": {
+       "x": 59.3,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2023",
+      "rect": {
+       "x": 155.3,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2024",
+      "rect": {
+       "x": 251.3,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": true
+     },
+     {
+      "text": "2025",
+      "rect": {
+       "x": 347.3,
+       "y": 1011,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": true
+     }
+    ]
+   },
+   "rowCount": 5,
+   "rowHeights": {
+    "40": 5
+   },
+   "rows": [
+    {
+     "name": "Cable Television",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 beforeSelected-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1354,
+      "y": 1051,
+      "w": 1756,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1050.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(68, 138, 255) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "39px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Cable Television",
+      "rect": {
+       "x": 20,
+       "y": 1059.5,
+       "w": 104.6,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1030.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 16,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "87.71 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 233.4,
+        "y": 1059.5,
+        "w": 52.6,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "245.12 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1059.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Data Center",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 beforeSelected-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1354,
+      "y": 1091,
+      "w": 1756,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1090.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(77, 208, 225) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "39px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Data Center",
+      "rect": {
+       "x": 20,
+       "y": 1099.5,
+       "w": 77.5,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1070.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 16,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "148.53 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1099.5,
+        "w": 61.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "195.65 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1099.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Telecom",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 beforeSelected-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1354,
+      "y": 1131,
+      "w": 1756,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1130.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(245, 127, 23) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "39px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Telecom",
+      "rect": {
+       "x": 20,
+       "y": 1139.5,
+       "w": 54.3,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1110.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 16,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "10.98 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 233.4,
+        "y": 1139.5,
+        "w": 52.6,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "13.73 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 329.4,
+        "y": 1139.5,
+        "w": 52.6,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Fiber-to-the-Home and Other",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 beforeSelected-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1354,
+      "y": 1171,
+      "w": 1756,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1170.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(179, 136, 255) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "39px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Fiber-to-the-Home and Other",
+      "rect": {
+       "x": 20,
+       "y": 1179.5,
+       "w": 168,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1150.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 16,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "3.00 K",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 245.1,
+        "y": 1179.5,
+        "w": 40.9,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "1.21 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 338.1,
+        "y": 1179.5,
+        "w": 43.9,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Other",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 lastRowBorder-Pdw5SDK1",
+     "flags": [
+      "selected"
+     ],
+     "rect": {
+      "x": -1354,
+      "y": 1211,
+      "w": 1756,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1210.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(251, 192, 45) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "39px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Other",
+      "rect": {
+       "x": 20,
+       "y": 1219.5,
+       "w": 36.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1190.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 16,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "2.14 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 242.1,
+        "y": 1219.5,
+        "w": 43.9,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "—",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 369.9,
+        "y": 1219.5,
+        "w": 12.1,
+        "h": 18
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "scroller": {
+    "rect": {
+     "x": 0,
+     "y": 1530,
+     "w": 402,
+     "h": 170
+    },
+    "cls": "wrapper-lsWhLUbQ",
+    "scrollLeft": 1354,
+    "scrollWidth": 1756,
+    "clientWidth": 402,
+    "maxScrollLeft": 1354,
+    "atEnd": true,
+    "box": {
+     "overflowX": "auto"
+    }
+   },
+   "stickyColumnRight": 200,
+   "header": {
+    "rect": {
+     "x": -1154,
+     "y": 1531,
+     "w": 1556,
+     "h": 48
+    },
+    "box": {
+     "bg": "rgb(255, 255, 255)",
+     "padding": "0px 20px 0px 0px",
+     "position": "relative"
+    },
+    "left": [],
+    "cells": [
+     {
+      "text": "2010",
+      "rect": {
+       "x": -1092.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2011",
+      "rect": {
+       "x": -996.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2012",
+      "rect": {
+       "x": -900.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2013",
+      "rect": {
+       "x": -804.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2014",
+      "rect": {
+       "x": -708.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2015",
+      "rect": {
+       "x": -612.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2016",
+      "rect": {
+       "x": -516.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2017",
+      "rect": {
+       "x": -420.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2018",
+      "rect": {
+       "x": -324.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2019",
+      "rect": {
+       "x": -228.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2020",
+      "rect": {
+       "x": -132.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2021",
+      "rect": {
+       "x": -36.7,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2022",
+      "rect": {
+       "x": 59.3,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2023",
+      "rect": {
+       "x": 155.3,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2024",
+      "rect": {
+       "x": 251.3,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": true
+     },
+     {
+      "text": "2025",
+      "rect": {
+       "x": 347.3,
+       "y": 1540,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": true
+     }
+    ]
+   },
+   "rowCount": 3,
+   "rowHeights": {
+    "40": 3
+   },
+   "rows": [
+    {
+     "name": "China",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 beforeSelected-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1354,
+      "y": 1580,
+      "w": 1756,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1579.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(68, 138, 255) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "39px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "China",
+      "rect": {
+       "x": 20,
+       "y": 1588.5,
+       "w": 36.9,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1559.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 16,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "111.81 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1588.5,
+        "w": 61.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "262.14 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1588.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Taiwan",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 beforeSelected-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1354,
+      "y": 1620,
+      "w": 1756,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1619.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(77, 208, 225) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "39px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Taiwan",
+      "rect": {
+       "x": 20,
+       "y": 1628.5,
+       "w": 44.3,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1599.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 16,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "126.64 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1628.5,
+        "w": 61.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "174.20 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1628.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "United States",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 lastRowBorder-Pdw5SDK1",
+     "flags": [
+      "selected"
+     ],
+     "rect": {
+      "x": -1354,
+      "y": 1660,
+      "w": 1756,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1659.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(245, 127, 23) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "39px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "United States",
+      "rect": {
+       "x": 20,
+       "y": 1668.5,
+       "w": 87.6,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1639.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 16,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "10.92 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 233.4,
+        "y": 1668.5,
+        "w": 52.6,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "19.38 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 329.4,
+        "y": 1668.5,
+        "w": 52.6,
+        "h": 18
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "emptyStates": [],
+ "locks": {
+  "lockButtons": 90,
+  "chartLockLabels": [
+   "2010 – 2020"
+  ],
+  "tooltip": "Upgrade to get full access to financial data"
+ },
+ "upsells": [],
+ "outline": [
+  "a.underline-tab-GAhOQ4ll @20,424 71x32 16px/600/24px rgb(0, 0, 0) \"Overview\"",
+  "a.underline-tab-GAhOQ4ll @115,424 75.7x32 16px/600/24px rgb(0, 0, 0) \"Financials\"",
+  "a.underline-tab-GAhOQ4ll @214.8,424 49.3x32 16px/600/24px rgb(0, 0, 0) \"Filings\"",
+  "a.underline-tab-GAhOQ4ll @288,424 42x32 16px/600/24px rgb(0, 0, 0) \"News\"",
+  "a.underline-tab-GAhOQ4ll @354,424 87.4x32 16px/600/24px rgb(0, 0, 0) \"Community\"",
+  "a.underline-tab-GAhOQ4ll @465.5,424 80.4x32 16px/600/24px rgb(0, 0, 0) \"Technicals\"",
+  "a.underline-tab-GAhOQ4ll @569.8,424 74.6x32 16px/600/24px rgb(0, 0, 0) \"Forecasts\"",
+  "a.underline-tab-GAhOQ4ll @668.5,424 77.4x32 16px/600/24px rgb(0, 0, 0) \"Seasonals\"",
+  "a.underline-tab-GAhOQ4ll @769.9,424 59.6x32 16px/600/24px rgb(0, 0, 0) \"Options\"",
+  "h2.title-gVCLAhG7 @0,456 402x88 24px/600/32px rgb(0, 0, 0) \"Fundamentals and stats\"",
+  "svg @23,547 28x28",
+  "span.content-Wa6TmGN3 @-32.5,549 70.8x24 16px/400/24px rgb(0, 0, 0) \"Estimates\"",
+  "span.content-Wa6TmGN3 @78.3,549 71.9x24 16px/400/24px rgb(0, 0, 0) \"Dividends\"",
+  "span.content-Wa6TmGN3 @190.2,549 62.9x24 16px/400/24px rgb(0, 0, 0) \"Earnings\"",
+  "span.content-Wa6TmGN3 @293,549 73x24 16px/400/24px rgb(255, 255, 255) \"Segments\"",
+  "h1.title-k05CoLjP @20,610 362x24 16px/600/24px rgb(0, 0, 0) \"Top segments and regional performance\"",
+  "p.description-k05CoLjP @20,634 362x72 16px/400/24px rgb(0, 0, 0) \"Last year, the company generated 455.71 M USD, the most of which — 245.12 M USD — came fro\"",
+  "div.btnLabel-k05CoLjP @297.2,682 84.8x24 16px/600/24px rgb(41, 98, 255) bg rgb(255, 255, 255) \"Show more\"",
+  "div.title-FNwylcdD @0,738 402x24 16px/600/24px rgb(0, 0, 0) \"By source\"",
+  "svg @32,830.5 18x18",
+  "div.title-ZAByLYPM @54,831.5 33.6x16 12px/400/16px rgb(112, 112, 112) \"Locked\"",
+  "div.label-ZAByLYPM @20,912 83.6x16 12px/400/16px rgb(0, 0, 0) \"2010 – 2020\"",
+  "div.scaleValue-fl7Wjgde @103.6,912 41.8x17 12px/400/17px rgb(0, 0, 0) \"2021\"",
+  "div.scaleValue-fl7Wjgde @145.3,912 41.8x17 12px/400/17px rgb(0, 0, 0) \"2022\"",
+  "div.scaleValue-fl7Wjgde @187.1,912 41.8x17 12px/400/17px rgb(0, 0, 0) \"2023\"",
+  "div.scaleValue-fl7Wjgde @228.9,912 41.8x17 12px/400/17px rgb(0, 0, 0) \"2024\"",
+  "div.scaleValue-fl7Wjgde @270.7,912 41.8x17 12px/400/17px rgb(0, 0, 0) \"2025\"",
+  "div.scaleValue-fl7Wjgde @328.5,896 53.5x17 12px/400/17px rgb(0, 0, 0) \"0.00\"",
+  "div.scaleValue-fl7Wjgde @328.5,863.8 53.5x17 12px/400/17px rgb(0, 0, 0) \"120.00 M\"",
+  "div.scaleValue-fl7Wjgde @328.5,831.5 53.5x17 12px/400/17px rgb(0, 0, 0) \"240.00 M\"",
+  "div.scaleValue-fl7Wjgde @328.5,799.3 53.5x17 12px/400/17px rgb(0, 0, 0) \"360.00 M\"",
+  "div.scaleValue-fl7Wjgde @328.5,767 53.5x17 12px/400/17px rgb(0, 0, 0) \"480.00 M\"",
+  "span.labelText-NRnI_sfG @75.5,937 91.7x15 12px/400/16px rgb(112, 112, 112) \"Cable Television\"",
+  "span.labelText-NRnI_sfG @195.2,937 67.8x15 12px/400/16px rgb(112, 112, 112) \"Data Center\"",
+  "span.labelText-NRnI_sfG @291.1,937 47.4x15 12px/400/16px rgb(112, 112, 112) \"Telecom\"",
+  "span.labelText-NRnI_sfG @93.2,953 167.5x15 12px/400/16px rgb(112, 112, 112) \"Fiber-to-the-Home and Other\"",
+  "span.labelText-NRnI_sfG @288.7,953 32.1x15 12px/400/16px rgb(112, 112, 112) \"Other\"",
+  "span @20,1009 96x17 14px/400/normal rgb(112, 112, 112) \"Metrics\"",
+  "span.description-wz4LzAQz @20,1026 96x17 14px/400/normal rgb(0, 0, 0) \"Currency: USD\"",
+  "div.value-AI_AK3m3 @-36.7,1011 34.7x18 14px/400/18px rgb(112, 112, 112) \"2021\"",
+  "div.value-AI_AK3m3 @59.3,1011 34.7x18 14px/400/18px rgb(112, 112, 112) \"2022\"",
+  "div.value-AI_AK3m3 @155.3,1011 34.7x18 14px/400/18px rgb(112, 112, 112) \"2023\"",
+  "div.value-AI_AK3m3 @251.3,1011 34.7x18 14px/400/18px rgb(112, 112, 112) \"2024\"",
+  "div.value-AI_AK3m3 @347.3,1011 34.7x18 14px/400/18px rgb(112, 112, 112) \"2025\"",
+  "span.highlightText-Pdw5SDK1 @20,1059.5 104.6x17 14px/400/18px rgb(0, 0, 0) \"Cable Television\"",
+  "div.value-AI_AK3m3 @32.8,1059.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"118.17 M\"",
+  "div.value-AI_AK3m3 @137.4,1059.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"59.94 M\"",
+  "div.value-AI_AK3m3 @233.4,1059.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"87.71 M\"",
+  "div.value-AI_AK3m3 @320.8,1059.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"245.12 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1099.5 77.5x17 14px/400/18px rgb(0, 0, 0) \"Data Center\"",
+  "div.value-AI_AK3m3 @41.4,1099.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"77.09 M\"",
+  "div.value-AI_AK3m3 @128.8,1099.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"141.21 M\"",
+  "div.value-AI_AK3m3 @224.8,1099.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"148.53 M\"",
+  "div.value-AI_AK3m3 @320.8,1099.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"195.65 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1139.5 54.3x17 14px/400/18px rgb(0, 0, 0) \"Telecom\"",
+  "div.value-AI_AK3m3 @41.4,1139.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"24.73 M\"",
+  "div.value-AI_AK3m3 @137.4,1139.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"13.83 M\"",
+  "div.value-AI_AK3m3 @233.4,1139.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"10.98 M\"",
+  "div.value-AI_AK3m3 @329.4,1139.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"13.73 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1179.5 191.3x17 14px/400/18px rgb(0, 0, 0) \"Fiber-to-the-Home and Other\"",
+  "div.value-AI_AK3m3 @35.8,1179.5 58.3x18 14px/400/18px rgb(0, 0, 0) \"129.00 K\"",
+  "div.value-AI_AK3m3 @140.4,1179.5 49.6x18 14px/400/18px rgb(0, 0, 0) \"56.00 K\"",
+  "div.value-AI_AK3m3 @245.1,1179.5 40.9x18 14px/400/18px rgb(0, 0, 0) \"3.00 K\"",
+  "div.value-AI_AK3m3 @338.1,1179.5 43.9x18 14px/400/18px rgb(0, 0, 0) \"1.21 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1219.5 36.7x17 14px/400/18px rgb(0, 0, 0) \"Other\"",
+  "div.value-AI_AK3m3 @50.1,1219.5 43.9x18 14px/400/18px rgb(0, 0, 0) \"2.70 M\"",
+  "div.value-AI_AK3m3 @146.1,1219.5 43.9x18 14px/400/18px rgb(0, 0, 0) \"2.60 M\"",
+  "div.value-AI_AK3m3 @242.1,1219.5 43.9x18 14px/400/18px rgb(0, 0, 0) \"2.14 M\"",
+  "div.value-AI_AK3m3 @369.9,1219.5 12.1x18 14px/400/18px rgb(0, 0, 0) \"—\"",
+  "div.title-FNwylcdD @0,1283 402x24 16px/600/24px rgb(0, 0, 0) \"By country\"",
+  "svg @32,1375.5 18x18",
+  "div.title-ZAByLYPM @54,1376.5 33.6x16 12px/400/16px rgb(112, 112, 112) \"Locked\"",
+  "div.label-ZAByLYPM @20,1457 83.6x16 12px/400/16px rgb(0, 0, 0) \"2010 – 2020\"",
+  "div.scaleValue-fl7Wjgde @103.6,1457 41.8x17 12px/400/17px rgb(0, 0, 0) \"2021\"",
+  "div.scaleValue-fl7Wjgde @145.3,1457 41.8x17 12px/400/17px rgb(0, 0, 0) \"2022\"",
+  "div.scaleValue-fl7Wjgde @187.1,1457 41.8x17 12px/400/17px rgb(0, 0, 0) \"2023\"",
+  "div.scaleValue-fl7Wjgde @228.9,1457 41.8x17 12px/400/17px rgb(0, 0, 0) \"2024\"",
+  "div.scaleValue-fl7Wjgde @270.7,1457 41.8x17 12px/400/17px rgb(0, 0, 0) \"2025\"",
+  "div.scaleValue-fl7Wjgde @328.5,1441 53.5x17 12px/400/17px rgb(0, 0, 0) \"0.00\"",
+  "div.scaleValue-fl7Wjgde @328.5,1408.8 53.5x17 12px/400/17px rgb(0, 0, 0) \"120.00 M\"",
+  "div.scaleValue-fl7Wjgde @328.5,1376.5 53.5x17 12px/400/17px rgb(0, 0, 0) \"240.00 M\"",
+  "div.scaleValue-fl7Wjgde @328.5,1344.3 53.5x17 12px/400/17px rgb(0, 0, 0) \"360.00 M\"",
+  "div.scaleValue-fl7Wjgde @328.5,1312 53.5x17 12px/400/17px rgb(0, 0, 0) \"480.00 M\"",
+  "span.labelText-NRnI_sfG @105.2,1482 32.3x15 12px/400/16px rgb(112, 112, 112) \"China\"",
+  "span.labelText-NRnI_sfG @165.4,1482 38.7x15 12px/400/16px rgb(112, 112, 112) \"Taiwan\"",
+  "span.labelText-NRnI_sfG @232.1,1482 76.7x15 12px/400/16px rgb(112, 112, 112) \"United States\"",
+  "span @20,1538 96x17 14px/400/normal rgb(112, 112, 112) \"Metrics\"",
+  "span.description-wz4LzAQz @20,1555 96x17 14px/400/normal rgb(0, 0, 0) \"Currency: USD\"",
+  "div.value-AI_AK3m3 @-36.7,1540 34.7x18 14px/400/18px rgb(112, 112, 112) \"2021\"",
+  "div.value-AI_AK3m3 @59.3,1540 34.7x18 14px/400/18px rgb(112, 112, 112) \"2022\"",
+  "div.value-AI_AK3m3 @155.3,1540 34.7x18 14px/400/18px rgb(112, 112, 112) \"2023\"",
+  "div.value-AI_AK3m3 @251.3,1540 34.7x18 14px/400/18px rgb(112, 112, 112) \"2024\"",
+  "div.value-AI_AK3m3 @347.3,1540 34.7x18 14px/400/18px rgb(112, 112, 112) \"2025\"",
+  "span.highlightText-Pdw5SDK1 @20,1588.5 36.9x17 14px/400/18px rgb(0, 0, 0) \"China\"",
+  "div.value-AI_AK3m3 @41.4,1588.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"51.25 M\"",
+  "div.value-AI_AK3m3 @137.4,1588.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"43.32 M\"",
+  "div.value-AI_AK3m3 @224.8,1588.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"111.81 M\"",
+  "div.value-AI_AK3m3 @320.8,1588.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"262.14 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1628.5 44.3x17 14px/400/18px rgb(0, 0, 0) \"Taiwan\"",
+  "div.value-AI_AK3m3 @32.8,1628.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"164.14 M\"",
+  "div.value-AI_AK3m3 @128.8,1628.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"143.53 M\"",
+  "div.value-AI_AK3m3 @224.8,1628.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"126.64 M\"",
+  "div.value-AI_AK3m3 @320.8,1628.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"174.20 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1668.5 87.6x17 14px/400/18px rgb(0, 0, 0) \"United States\"",
+  "div.value-AI_AK3m3 @50.1,1668.5 43.9x18 14px/400/18px rgb(0, 0, 0) \"7.42 M\"",
+  "div.value-AI_AK3m3 @137.4,1668.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"30.80 M\"",
+  "div.value-AI_AK3m3 @233.4,1668.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"10.92 M\"",
+  "div.value-AI_AK3m3 @329.4,1668.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"19.38 M\""
+ ],
+ "capture": {
+  "name": "segments",
+  "note": "Segments (revenue by source/country); the pill href is financials-segments/",
+  "date": "2026-10-25",
+  "device": "Playwright devices['iPhone 13'] at 402x874 (iPhone 17 Pro size; DPR 3, iPhone UA, isMobile, hasTouch), locale en-US, logged out",
+  "settle": {
+   "loadersGone": true,
+   "gatePassed": true
+  },
+  "consentButtons": [],
+  "httpStatus": 200,
+  "finalUrl": "https://www.tradingview.com/symbols/NASDAQ-AAOI/financials-segments/",
+  "screenshot": "tv-segments.png (fullPage, scale css: 1 image px = 1 CSS px)"
+ },
+ "compactQuoteBar": {
+  "hostCls": "js-sticky-symbol-header-container tv-sticky-symbol-header",
+  "hostPosition": "sticky",
+  "atScroll900": {
+   "clientRect": {
+    "x": 0,
+    "y": 72,
+    "w": 402,
+    "h": 48
+   },
+   "bg": "rgba(0, 0, 0, 0)",
+   "shadow": "none",
+   "borderBottom": "0px rgb(0, 0, 0)",
+   "headerClientRect": {
+    "y": 0,
+    "h": 64
+   },
+   "painted": [
+    {
+     "cls": "container-EK_M1WK2",
+     "clientRect": {
+      "x": 20,
+      "y": 72,
+      "w": 362,
+      "h": 48
+     },
+     "bg": "rgba(255, 255, 255, 0.6)",
+     "border": "1px solid rgb(235, 235, 235)",
+     "radius": "36px",
+     "shadow": "none",
+     "padding": "0px 11px 0px 0px",
+     "backdrop": "blur(6px)"
+    }
+   ],
+   "actions": [
+    {
+     "label": "See on Supercharts",
+     "clientRect": {
+      "x": 342,
+      "y": 82,
+      "w": 28,
+      "h": 28
+     },
+     "bg": "rgb(26, 26, 26)",
+     "radius": "14px"
+    }
+   ],
+   "leaves": [
+    {
+     "text": "AAOI",
+     "clientRect": {
+      "x": 32,
+      "y": 78,
+      "w": 34,
+      "h": 18
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)"
+     }
+    },
+    {
+     "text": "67.51",
+     "clientRect": {
+      "x": 32,
+      "y": 96,
+      "w": 41,
+      "h": 17
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)"
+     }
+    },
+    {
+     "text": "USD",
+     "clientRect": {
+      "x": 75,
+      "y": 98,
+      "w": 25,
+      "h": 16
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)"
+     }
+    },
+    {
+     "text": "−0.56",
+     "clientRect": {
+      "x": 108,
+      "y": 96,
+      "w": 41,
+      "h": 18
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(204, 47, 60)"
+     }
+    },
+    {
+     "text": "−0.82%",
+     "clientRect": {
+      "x": 157,
+      "y": 96,
+      "w": 55,
+      "h": 18
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(204, 47, 60)"
+     }
+    }
+   ],
+   "icons": [
+    {
+     "tag": "a",
+     "cls": "roundButton-LEXhwY2Z",
+     "clientRect": {
+      "x": 342,
+      "y": 82,
+      "w": 28,
+      "h": 28
+     },
+     "bg": "rgb(26, 26, 26)"
+    },
+    {
+     "tag": "svg",
+     "cls": "",
+     "clientRect": {
+      "x": 347,
+      "y": 87,
+      "w": 18,
+      "h": 18
+     },
+     "bg": "rgba(0, 0, 0, 0)"
+    }
+   ]
+  },
+  "transitions": [
+   "0: opacity 0.00 ty -72 top 0",
+   "25: opacity 0.00 ty -72 top 0",
+   "50: opacity 0.00 ty -72 top 0",
+   "75: opacity 0.00 ty -72 top 0",
+   "100: opacity 0.00 ty -72 top 0",
+   "125: opacity 0.00 ty -72 top 0",
+   "150: opacity 0.00 ty -72 top 0",
+   "175: opacity 0.00 ty -72 top 0",
+   "200: opacity 0.00 ty -72 top 0",
+   "225: opacity 0.00 ty -72 top 0",
+   "250: opacity 0.13 ty -63 top 9",
+   "275: opacity 0.62 ty -28 top 44",
+   "300: opacity 0.96 ty -3 top 69",
+   "325: opacity 1.00 ty 0 top 72",
+   "350: opacity 1.00 ty 0 top 72",
+   "375: opacity 1.00 ty 0 top 72",
+   "400: opacity 1.00 ty 0 top 72",
+   "425: opacity 1.00 ty 0 top 72",
+   "450: opacity 1.00 ty 0 top 72",
+   "475: opacity 1.00 ty 0 top 72",
+   "500: opacity 1.00 ty 0 top 72",
+   "525: opacity 1.00 ty 0 top 72",
+   "550: opacity 1.00 ty 0 top 72",
+   "575: opacity 1.00 ty 0 top 72",
+   "600: opacity 1.00 ty 0 top 72",
+   "625: opacity 1.00 ty 0 top 72",
+   "650: opacity 1.00 ty 0 top 72",
+   "675: opacity 1.00 ty 0 top 72",
+   "700: opacity 1.00 ty 0 top 72",
+   "725: opacity 1.00 ty 0 top 72",
+   "750: opacity 1.00 ty 0 top 72",
+   "775: opacity 1.00 ty 0 top 72",
+   "800: opacity 1.00 ty 0 top 72",
+   "825: opacity 1.00 ty 0 top 72",
+   "850: opacity 1.00 ty 0 top 72",
+   "875: opacity 1.00 ty 0 top 72",
+   "900: opacity 1.00 ty 0 top 72",
+   "925: opacity 1.00 ty 0 top 72",
+   "950: opacity 1.00 ty 0 top 72",
+   "975: opacity 1.00 ty 0 top 72",
+   "1000: opacity 1.00 ty 0 top 72"
+  ]
+ },
+ "scrollStatesBeforeScreenshot": [
+  {
+   "cls": "breadcrumbsContainer-nhIKRd5K",
+   "y": 56,
+   "scrollLeft": 0,
+   "max": 18
+  },
+  {
+   "cls": "scroll-wrap-pej7qj3O",
+   "y": 422,
+   "scrollLeft": 0,
+   "max": 581
+  },
+  {
+   "cls": "scrollWrap-hrQV_BZs",
+   "y": 540,
+   "scrollLeft": 461,
+   "max": 461
+  },
+  {
+   "cls": "wrapper-lsWhLUbQ",
+   "y": 1001,
+   "scrollLeft": 1354,
+   "max": 1354
+  },
+  {
+   "cls": "wrapper-lsWhLUbQ",
+   "y": 1530,
+   "scrollLeft": 1354,
+   "max": 1354
+  }
+ ],
+ "scrollStatesAfterScreenshot": [
+  {
+   "cls": "scroll-wrap-pej7qj3O",
+   "y": 422,
+   "scrollLeft": 0,
+   "max": 581
+  },
+  {
+   "cls": "scrollWrap-hrQV_BZs",
+   "y": 540,
+   "scrollLeft": 461,
+   "max": 461
+  },
+  {
+   "cls": "wrapper-lsWhLUbQ",
+   "y": 1001,
+   "scrollLeft": 1354,
+   "max": 1354
+  },
+  {
+   "cls": "wrapper-lsWhLUbQ",
+   "y": 1530,
+   "scrollLeft": 1354,
+   "max": 1354
+  }
+ ]
+}
