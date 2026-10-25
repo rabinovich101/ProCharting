@@ -7783,3 +7783,368 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   height: 38px;
   padding: 0 8px;
 }
+
+/* ── Native app · Financials and fund Profile (Phase 7 wave 3) ───────────────────────────
+ * TradingView's phone pages, 2026-10-25 (design/qa/2026-10-25-native-financials/). The symbol
+ * page's frame, top bar, identity, quote and bottom bar are the .pc-native-symbol recipes; the
+ * financials content is the light --fin-* / --viz-* data palette in the system font, on the
+ * native 16px inset. Chart SVGs reuse the .pc-fin-chart recipes (serialized from the shared
+ * chart code). This block sits after every .pc-fin-* rule so its recipes win over the web
+ * gallery's at equal specificity. Recipes specific to one tab sit between the
+ * @native-fin-<tab> markers at its end. */
+.pc-native-fin { background: var(--fin-bg); }
+.pc-native-fin-scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+.pc-native-fin-scroll > .pc-native-symbol-identity { padding-top: 0; }
+.pc-native-fin-title, .pc-native-fin-body { color: var(--fin-ink); }
+/* Page tabs under the quote: 16/600 labels 24 apart over a 4px track; the open tab's 4px ink bar
+ * spans its label. 44px rows: 12 above the label, 8 below (4 gap, then the bar). */
+.pc-native-fin-tabs { display: flex; flex-shrink: 0; gap: 24px; margin-top: 8px; overflow-x: auto; padding: 0 var(--mobile-content-inset); position: relative; scrollbar-width: none; }
+.pc-native-fin-tabs::-webkit-scrollbar { display: none; }
+.pc-native-fin-tabs::before { background: var(--fin-rule); border-radius: 2px; bottom: 0; content: ""; height: 4px; left: var(--mobile-content-inset); position: absolute; right: var(--mobile-content-inset); }
+.pc-native-fin-tab { background: transparent; color: var(--fin-ink); flex: 0 0 auto; font-size: 16px; font-weight: 600; line-height: 24px; min-height: var(--mobile-touch-size); padding: 12px 0 8px; position: relative; }
+.pc-native-fin-tab::after { border-radius: 2px; bottom: 0; content: ""; height: 4px; left: 0; position: absolute; right: 0; z-index: 1; }
+.pc-native-fin-tab.is-active::after { background: var(--fin-ink); }
+.pc-native-fin-tab:hover::after, .pc-native-fin-tab.is-hover::after { background: var(--fin-rule-strong); }
+.pc-native-fin-tab.is-active:hover::after, .pc-native-fin-tab.is-active.is-hover::after { background: var(--fin-ink); }
+/* Overview: the plot starts 16 under the track, so its top price label clears it. */
+.pc-native-fin-tabs + .pc-native-symbol-plot { margin-top: 16px; }
+/* "Fundamentals and stats", then the six pills scrolling sideways under the screen's edges. The
+ * chosen pill opens wholly in view (the page script centres it between the inset and the edge). */
+.pc-native-fin-title { font-size: 24px; font-weight: 600; line-height: 32px; margin: 0; padding: 32px var(--mobile-content-inset) 24px; }
+/* Every pill, toggle and segment button takes a 44px-tall touch area centred on it (hitSlop in
+ * React Native). The pill row's 5px block padding, given back by its margin, keeps the 34px
+ * pills' areas inside the row that scrolls them. */
+.pc-native-fin-pills { display: flex; gap: 8px; margin: -5px 0; overflow-x: auto; padding: 5px var(--mobile-content-inset); scrollbar-width: none; }
+.pc-native-fin-pills::-webkit-scrollbar { display: none; }
+.pc-native-fin-pill { background: var(--fin-fill); border-radius: 17px; color: var(--fin-ink); flex: 0 0 auto; font-size: 16px; font-weight: 400; height: 34px; line-height: 24px; padding: 0 15px; position: relative; white-space: nowrap; }
+.pc-native-fin-pill::before, .pc-native-fin-toggle-btn::before, .pc-native-fin-segment-btn::before { content: ""; height: var(--mobile-touch-size); left: 0; position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.pc-native-fin-pill:hover, .pc-native-fin-pill.is-hover { background: var(--fin-fill-hover); }
+.pc-native-fin-pill.is-active, .pc-native-fin-pill[aria-selected="true"] { background: var(--fin-pill-active-bg); color: var(--fin-pill-active-ink); }
+/* Sections: a 20/600 title (a chevron when it opens a tab), the 14px description 8 under it, a
+ * right-hand meta on the title's line ("Price as of"), 16 to the content; 48 between sections, 32
+ * under the pills. The fund variant is TradingView's ETF page: 24/600/32, the description 16/24,
+ * 24 to the content. */
+.pc-native-fin-body { padding-bottom: 32px; }
+.pc-native-fin-section { padding: 0 var(--mobile-content-inset); }
+.pc-native-fin-section:first-child { margin-top: 32px; }
+.pc-native-fin-section + .pc-native-fin-section { margin-top: 48px; }
+.pc-native-fin-section-head { margin-bottom: 16px; }
+.pc-native-fin-section-head.has-meta { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
+.pc-native-fin-section-head.has-meta > .pc-native-fin-meta { margin: 0 0 0 auto; }
+.pc-native-fin-section-head.has-meta > .pc-native-fin-sub { flex-basis: 100%; }
+.pc-native-fin-h2 { align-items: center; display: flex; font-size: 20px; font-weight: 600; gap: 2px; line-height: 24px; margin: 0; }
+.pc-native-fin-h2 svg { height: 20px; width: 20px; }
+.pc-native-fin-sub { color: var(--fin-ink); font-size: 14px; line-height: 18px; margin: 8px 0 0; }
+.pc-native-fin-meta { color: var(--fin-ink-muted); font-size: 13px; line-height: 18px; white-space: nowrap; }
+.pc-native-fin-meta b { color: var(--fin-ink); font-variant-numeric: tabular-nums; font-weight: 400; }
+.pc-native-fin-section.is-fund > .pc-native-fin-section-head { margin-bottom: 24px; }
+.pc-native-fin-section.is-fund .pc-native-fin-h2 { font-size: 24px; line-height: 32px; }
+.pc-native-fin-section.is-fund .pc-native-fin-sub { font-size: 16px; line-height: 24px; margin-bottom: -2px; }
+/* Blocks that run to the screen's edges from an inset parent (period tables, payout history). */
+.pc-native-fin-bleed { margin-left: calc(-1 * var(--mobile-content-inset)); margin-right: calc(-1 * var(--mobile-content-inset)); }
+/* Key facts: one column on a 62px pitch, the label 14/600 over the value 18/400 and its unit. An
+ * external value (Website) is ink with a muted glyph, a 44 target over its 28 line. The fund
+ * variant (TradingView's ETF pairs): label 16/400 over value 16/600 on a 70 pitch. */
+.pc-native-fin-facts { display: grid; margin: 0; }
+.pc-native-fin-fact { padding-bottom: 16px; }
+.pc-native-fin-fact dt { align-items: center; display: flex; font-size: 14px; font-weight: 600; gap: 2px; line-height: 18px; }
+.pc-native-fin-fact dt svg { height: 18px; width: 18px; }
+.pc-native-fin-fact dd { align-items: baseline; display: flex; font-size: 18px; font-variant-numeric: tabular-nums; gap: 4px; line-height: 28px; margin: 0; }
+.pc-native-fin-fact dd.is-text { font-variant-numeric: normal; }
+.pc-native-fin-unit { font-size: 11px; line-height: 16px; text-transform: uppercase; }
+.pc-native-fin-link { align-items: center; color: inherit; display: inline-flex; gap: 4px; margin: -8px 0; min-height: var(--mobile-touch-size); text-decoration: none; }
+.pc-native-fin-link:hover, .pc-native-fin-link.is-hover { text-decoration: underline; text-underline-offset: 3px; }
+.pc-native-fin-fact dd svg { color: var(--fin-ink-muted); height: 18px; width: 18px; }
+.pc-native-fin-facts.is-fund .pc-native-fin-fact { padding-bottom: 20px; }
+.pc-native-fin-facts.is-fund .pc-native-fin-fact:last-child { padding-bottom: 0; }
+.pc-native-fin-facts.is-fund .pc-native-fin-fact dt { font-size: 16px; font-weight: 400; line-height: 24px; }
+.pc-native-fin-facts.is-fund .pc-native-fin-fact dd { font-size: 16px; font-weight: 600; gap: 3px; line-height: 24px; margin-top: 2px; }
+.pc-native-fin-facts.is-fund .pc-native-fin-fact dd.is-row { align-items: center; gap: 8px; }
+.pc-native-fin-facts.is-fund .pc-native-fin-link { margin: -10px 0; }
+/* About: 16/24 text clamped to three lines; Show more sits over the end of the third on a
+ * page-colour fade, its line centred in the 44px target. The fund variant is 18/28. */
+.pc-native-fin-about { position: relative; }
+.pc-native-fin-about h3 { font-size: 16px; font-weight: 600; line-height: 24px; margin: 8px 0 0; }
+.pc-native-fin-about p { -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; font-size: 16px; line-height: 24px; margin: 0; overflow: hidden; }
+.pc-native-fin-about.is-expanded p { -webkit-line-clamp: unset; }
+.pc-native-fin-more { background: transparent; color: var(--fin-link); font-size: 16px; font-weight: 600; line-height: 24px; min-height: var(--mobile-touch-size); padding: 0; }
+.pc-native-fin-about > .pc-native-fin-more { background: linear-gradient(90deg, transparent, var(--fin-bg) 24px); bottom: -10px; padding-left: 32px; position: absolute; right: 0; }
+.pc-native-fin-about + .pc-native-fin-card { margin-top: 24px; }
+.pc-native-fin-about.is-fund { margin-top: 24px; }
+.pc-native-fin-about.is-fund p { font-size: 18px; line-height: 28px; }
+.pc-native-fin-about.is-fund > .pc-native-fin-more { bottom: -8px; font-size: 18px; line-height: 28px; padding-bottom: 8px; padding-top: 8px; }
+/* Cards: the 16/600 title, its help glyph riding on the title's last word (a title that wraps
+ * ends in the glyph); a meta and the control on the title's first line; 8 to the content, 32
+ * between cards. Beside the 28px toggle the first line drops 2 (the meta 5), beside the 34px
+ * segment 5, centring it on the control. */
+.pc-native-fin-card + .pc-native-fin-card { margin-top: 32px; }
+.pc-native-fin-facts + .pc-native-fin-card { margin-top: 16px; }
+.pc-native-fin-card-head { align-items: flex-start; display: flex; gap: 8px; margin-bottom: 8px; min-height: 24px; }
+.pc-native-fin-card-head > .pc-native-fin-meta { margin: 3px 0 0; }
+.pc-native-fin-card-head:has(> .pc-native-fin-toggle) { min-height: 28px; }
+.pc-native-fin-card-head:has(> .pc-native-fin-toggle) > .pc-native-fin-h3 { margin-top: 2px; }
+.pc-native-fin-card-head:has(> .pc-native-fin-toggle) > .pc-native-fin-meta { margin-top: 5px; }
+.pc-native-fin-card-head:has(> .pc-native-fin-segment) > .pc-native-fin-h3 { margin-top: 5px; }
+.pc-native-fin-h3 { flex: 1 1 auto; font-size: 16px; font-weight: 600; line-height: 24px; margin: 0; min-width: 0; }
+.pc-native-fin-h3-tail { white-space: nowrap; }
+.pc-native-fin-h3 svg { color: var(--fin-ink-faint); display: inline-block; height: 18px; margin-left: 4px; vertical-align: -3px; width: 18px; }
+.pc-native-fin-toggle { display: flex; flex: none; gap: 4px; }
+.pc-native-fin-toggle-btn { background: transparent; border-radius: 6px; color: var(--fin-ink); font-size: 14px; font-weight: 400; height: 28px; line-height: 18px; padding: 0 8px; position: relative; }
+.pc-native-fin-toggle-btn:hover, .pc-native-fin-toggle-btn.is-hover { background: var(--fin-fill-hover); }
+.pc-native-fin-toggle-btn.is-active, .pc-native-fin-toggle-btn[aria-pressed="true"] { background: var(--fin-fill); font-weight: 600; }
+/* The table-level Annual | Quarterly: a 185 × 34 track with a raised 88 × 28 thumb. */
+.pc-native-fin-segment { background: var(--fin-fill); border-radius: 8px; display: inline-grid; flex: none; gap: 3px; grid-auto-columns: 88px; grid-auto-flow: column; padding: 3px; }
+.pc-native-fin-segment-btn { background: transparent; border-radius: 5px; color: var(--fin-ink-soft); font-size: 14px; font-weight: 500; height: 28px; line-height: 18px; position: relative; }
+.pc-native-fin-segment-btn:hover, .pc-native-fin-segment-btn.is-hover { color: var(--fin-ink); }
+.pc-native-fin-segment-btn.is-active, .pc-native-fin-segment-btn[aria-pressed="true"] { background: var(--fin-segment-thumb); box-shadow: var(--fin-segment-shadow); color: var(--fin-ink); }
+/* Paged charts (Statements, Statistics, Dividends, Earnings, Segments): the plot (forecast hatch
+ * and chip over it) takes the content width; one row under its x labels holds the ‹ pager at the
+ * left edge, the legend centred and the › pager at the right edge, each pager a 28px ring in a
+ * 44 × 44 target whose overhang (8 above and below the ring) the row does not reserve. The legend
+ * sits 8 under the labels (TradingView) and the block ends 8 under it, however many lines it
+ * wraps to; the rings centre on it. When neither pager can page there is no pager row: the
+ * legend alone. 8 under a card head, 24 under key facts; a table follows 24 under the legend. */
+.pc-native-fin-paged > .pc-fin-legend { padding-bottom: 8px; }
+.pc-native-fin-paged.has-pagers { align-items: center; display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; }
+.pc-native-fin-paged.has-pagers > .pc-fin-paged-plot { grid-column: 1 / -1; }
+.pc-native-fin-paged.has-pagers > .pc-fin-legend { margin-top: 0; padding-top: 8px; }
+.pc-native-fin-pager { align-items: center; background: transparent; color: var(--fin-ink); display: inline-flex; height: var(--mobile-touch-size); justify-content: center; margin: -8px 0; padding: 0; position: relative; width: var(--mobile-touch-size); }
+.pc-native-fin-pager:first-of-type { margin-left: -8px; }
+.pc-native-fin-pager:last-of-type { margin-right: -8px; }
+.pc-native-fin-pager::before { border: 1px solid var(--fin-rule-strong); border-radius: var(--radius-circle); content: ""; height: 28px; left: 8px; position: absolute; top: 8px; width: 28px; }
+.pc-native-fin-pager svg { display: block; height: 18px; position: relative; width: 18px; }
+.pc-native-fin-pager:hover::before, .pc-native-fin-pager.is-hover::before { background: var(--fin-fill-hover); }
+.pc-native-fin-pager[aria-disabled="true"] { cursor: default; opacity: var(--mobile-disabled-opacity); }
+.pc-native-fin-pager[aria-disabled="true"]:hover::before, .pc-native-fin-pager[aria-disabled="true"].is-hover::before { background: transparent; }
+:is(.pc-native-fin-paged, .pc-native-fin-specimen) .pc-native-fin-pager:is(:focus-visible, .is-focus) { outline: 0; }
+.pc-native-fin-pager:focus-visible::before, .pc-native-fin-pager.is-focus::before { box-shadow: inset 0 0 0 2px var(--mobile-focus); }
+.pc-native-fin-card > .pc-native-fin-card-head + .pc-native-fin-paged { margin-top: 8px; }
+.pc-native-fin-facts + .pc-native-fin-paged { margin-top: 24px; }
+.pc-native-fin-paged + .pc-native-fin-table-scroll { margin-top: 16px; }
+/* Statement pills and the segment, under a paged chart: the pills 28 under its legend (20 under
+ * the block's 8px foot), spanning the screen and scrolling under its edges; the segment 16 under
+ * them; the table 14 under the segment (TradingView's 28, 16 and 14). */
+.pc-native-fin-controls { display: grid; gap: 16px; justify-items: start; margin-top: 20px; padding: 0 0 14px; }
+.pc-native-fin-controls > .pc-native-fin-pills { justify-self: stretch; }
+.pc-native-fin-controls > .pc-native-fin-segment { margin-left: var(--mobile-content-inset); }
+/* Period tables: a frozen 200px label column (16 inset, ellipsis), 80px value columns on a 96
+ * stride, the last 112 wide so its values end 16 inside the screen; right-aligned and tabular.
+ * A 48px head: the period name 7 under its top (a filing glyph before it) over its end date.
+ * Rows of 40, or 56 with a YoY line, read from the top: label, value and chevron 9 under the
+ * row's top (TradingView). A charted row takes the highlight fill and a 4px accent; its rules and
+ * the row above it are page-coloured; the last row of a table or group has no rule. Statistics
+ * groups: one <tbody> each, a 40px 16/700 title, 48 above every group after the first. The
+ * scroller is positioned so the cells' screen-reader prefixes stay inside it. */
+.pc-native-fin-table-scroll { overflow-x: auto; position: relative; scrollbar-width: none; }
+.pc-native-fin-table-scroll::-webkit-scrollbar { display: none; }
+.pc-native-fin-table { border-collapse: separate; border-spacing: 0; font-size: 14px; line-height: 18px; table-layout: fixed; }
+.pc-native-fin-table th, .pc-native-fin-table td { padding: 0; }
+.pc-native-fin-table .lead { background: var(--fin-bg); left: 0; max-width: 200px; min-width: 200px; overflow: hidden; padding: 0 16px; position: sticky; text-align: left; text-overflow: ellipsis; white-space: nowrap; width: 200px; z-index: 1; }
+.pc-native-fin-table-scroll.is-scrolled .lead { box-shadow: 6px 0 6px -6px var(--fin-seam); }
+.pc-native-fin-table thead th { border-bottom: 1px solid var(--fin-rule); border-top: 1px solid var(--fin-rule); font-weight: 400; height: 48px; vertical-align: middle; }
+.pc-native-fin-table thead .lead span { display: block; }
+.pc-native-fin-table thead .lead span:first-child { color: var(--fin-ink-muted); }
+.pc-native-fin-table .num { min-width: 96px; padding-left: 16px; text-align: right; width: 96px; }
+.pc-native-fin-table .num:last-child { min-width: 112px; padding-right: var(--mobile-content-inset); width: 112px; }
+.pc-native-fin-table thead .num { padding-top: 6px; vertical-align: top; }
+.pc-native-fin-table thead .num .name { align-items: center; color: var(--fin-ink-muted); display: flex; gap: 4px; justify-content: flex-end; }
+.pc-native-fin-table thead .num .date { color: var(--fin-ink-muted); display: block; font-size: 12px; line-height: 16px; }
+.pc-native-fin-doc { color: var(--fin-ink-muted); flex: none; height: 18px; width: 18px; }
+.pc-native-fin-table tbody td, .pc-native-fin-table tbody th { border-bottom: 1px solid var(--fin-rule); font-weight: 400; height: 40px; }
+.pc-native-fin-table tbody .lead, .pc-native-fin-table tbody .num { padding-top: 9px; vertical-align: top; }
+.pc-native-fin-table tbody tr.has-change > * { height: 56px; }
+.pc-native-fin-table tbody .num { font-variant-numeric: tabular-nums; }
+.pc-native-fin-table tbody .num .change { display: block; font-size: 13px; line-height: 18px; }
+.pc-native-fin-table .is-up { color: var(--fin-up); }
+.pc-native-fin-table .is-down { color: var(--fin-down); }
+.pc-native-fin-table tbody tr.is-charted > * { background: var(--fin-row-highlight); border-bottom-color: var(--fin-bg); }
+.pc-native-fin-table tbody tr.is-charted > .lead { box-shadow: inset 4px 0 0 var(--s); }
+.pc-native-fin-table-scroll.is-scrolled tbody tr.is-charted > .lead { box-shadow: inset 4px 0 0 var(--s), 6px 0 6px -6px var(--fin-seam); }
+.pc-native-fin-table tbody tr.is-before-charted > * { border-bottom-color: var(--fin-bg); }
+.pc-native-fin-table tbody > tr:last-child > * { border-bottom-color: transparent; }
+.pc-native-fin-table tbody .lead .yoy-label { color: var(--fin-ink); display: block; font-size: 13px; font-style: italic; line-height: 18px; }
+.pc-native-fin-table tbody .lead.has-chevron { padding-left: 36px; position: sticky; }
+.pc-native-fin-table tbody .lead .chevron { color: var(--fin-ink); height: 22px; left: 12px; position: absolute; top: 7px; width: 22px; }
+.pc-native-fin-table tbody .lead.is-group { font-size: 16px; font-weight: 700; line-height: 22px; }
+.pc-native-fin-table tbody tr.is-group > *, .pc-native-fin-table-scroll.is-scrolled tbody tr.is-group > * { border-bottom: 0; box-shadow: none; }
+.pc-native-fin-table tbody + tbody > tr.is-group > * { height: 88px; padding-top: 57px; }
+.pc-native-fin-table tbody tr.is-expanded > .lead { font-weight: 700; }
+.pc-native-fin-table tbody .lead.depth-1 { padding-left: 38px; }
+.pc-native-fin-table tbody .lead.depth-2 { padding-left: 60px; }
+.pc-native-fin-table tbody tr.is-note > .lead { color: var(--fin-ink-muted); font-size: 13px; line-height: 18px; white-space: normal; }
+/* Dividend payout history (a stock's Dividends, a fund's Profile): the 16/600 title 9 over the
+ * grid; the grid scrolls sideways as one, no frozen column (TradingView's phone tracks of 116.8 on
+ * the 16 inset: Record date at 132.8, Amount ending at 426.3, Frequency at 499.2), a 50px head on
+ * one line, 40px rows. Opens at its start; newest first. */
+.pc-native-fin-history-title { font-size: 16px; font-weight: 600; line-height: 24px; margin: 0; padding: 9px 0; }
+.pc-native-fin-history { font-size: 14px; line-height: 18px; overflow-x: auto; scrollbar-width: none; }
+.pc-native-fin-history::-webkit-scrollbar { display: none; }
+.pc-native-fin-history-row { align-items: center; border-bottom: 1px solid var(--fin-rule); display: grid; grid-template-columns: 116.8px 116.8px 116.8px 75.9px 40.9px 116.8px; height: 40px; min-width: 600px; padding-right: var(--mobile-content-inset); }
+.pc-native-fin-history-row > * { min-width: 0; overflow: hidden; padding-left: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.pc-native-fin-history-row > .num { grid-column: 4; text-align: right; }
+.pc-native-fin-history-row > :last-child { grid-column: 6; padding-left: 32px; }
+.pc-native-fin-history-row:not(.is-head) > :not(:last-child) { font-variant-numeric: tabular-nums; }
+.pc-native-fin-history-row.is-head { align-items: start; border-top: 1px solid var(--fin-rule); color: var(--fin-ink-muted); height: 50px; padding-top: 9px; }
+.pc-native-fin-history-row.is-head > :first-child { overflow: visible; }
+.pc-native-fin-history-row:last-child { border-bottom-color: transparent; }
+.pc-native-fin-history-row:not(.is-head):hover, .pc-native-fin-history-row.is-hover { background: var(--fin-row-hover); }
+/* States: no skeleton figures. A spinner over 16px muted copy; a 44px Retry or Sign in. A settled
+ * empty fact (no dividends, no holdings) leads with the web's drawing at TradingView's
+ * illustration size (the drawing 96 wide), its box's empty foot overlapping the gap so the title
+ * sits 30 under it. */
+.pc-native-fin-state { align-items: center; display: flex; flex-direction: column; gap: 12px; padding: 48px var(--mobile-content-inset); text-align: center; }
+.pc-native-fin-state h3 { font-size: 18px; font-weight: 600; line-height: 24px; margin: 0; }
+.pc-native-fin-state p { color: var(--fin-ink-muted); font-size: 16px; line-height: 24px; margin: 0; max-width: 320px; }
+.pc-native-fin-state-icon { color: var(--fin-ink); height: 160px; margin-bottom: -14px; width: 160px; }
+.pc-native-fin-spinner { animation: pc-native-fin-spin 0.9s linear infinite; border: 3px solid var(--fin-fill); border-radius: 50%; border-top-color: var(--fin-ink-muted); height: 28px; width: 28px; }
+.pc-native-fin-state.is-frozen .pc-native-fin-spinner { animation: none; }
+@keyframes pc-native-fin-spin { to { transform: rotate(360deg); } }
+.pc-native-fin-action { background: var(--fin-fill); border-radius: var(--mobile-chip-radius); color: var(--fin-ink); font-size: var(--mobile-detail-size); font-weight: 600; min-height: var(--mobile-touch-size); padding: 0 20px; }
+.pc-native-fin-action:hover, .pc-native-fin-action.is-hover { background: var(--fin-fill-hover); }
+.pc-native-fin-action.is-primary { background: var(--mobile-icon); color: var(--mobile-background); }
+.pc-native-fin-unavailable { color: var(--fin-ink-muted); font-size: 14px; line-height: 18px; margin: 0; }
+/* Charts: the serialized .pc-fin-chart and .pc-fin-donut SVGs, chips and badges in the system
+ * font; arc labels keep the web's 1px tracking. */
+.pc-native-fin .pc-fin-chart text, .pc-native-fin .pc-fin-donut text { font-family: var(--mobile-font-family); letter-spacing: 0; }
+.pc-native-fin .pc-fin-chart text.is-arc { letter-spacing: 1px; }
+.pc-native-fin .pc-fin-legend { margin-top: 8px; }
+.pc-native-fin .pc-fin-chip { font-family: var(--mobile-font-family); }
+/* The forced-state sheet (?states=1): every control at rest, hover, selected, focus, disabled. */
+.pc-native-fin-states { background: var(--fin-bg); color: var(--fin-ink); font-family: var(--mobile-font-family); padding: 16px; }
+.pc-native-fin-states .pc-native-fin-tabs, .pc-native-fin-states .pc-native-fin-pills { padding-left: 0; padding-right: 0; }
+.pc-native-fin-states .pc-native-fin-tabs::before { left: 0; right: 0; }
+.pc-native-fin-specimen { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; }
+/* @native-fin-overview */
+/* Financials › Overview (a stock), TradingView's phone page on the native 16px inset. */
+/* Donut cards (Ownership, Summary, Segment revenue, Dividend summary): the donut centred 8 under the
+ * head, its chip legend 8 under it, its rows at the full card width 12 under that. A Segment
+ * revenue donut sits 26 under its head row, as TradingView's. */
+.pc-native-fin-ov-donut { display: flex; justify-content: center; }
+.pc-native-fin-ov-donut.is-stack { margin-top: 26px; }
+.pc-native-fin-ov-rows { margin-top: 12px; }
+/* Capital structure: the web's phone split (its .fin-chart-split), the 175px waterfall and its rows
+ * in two equal columns 20 apart. TradingView's phone page stacks a full-width waterfall over the
+ * rows; the web builder draws 175 at this width, so the split stays until the web stacks it. */
+.pc-native-fin-ov-split { align-items: center; display: flex; gap: 20px; }
+.pc-native-fin-ov-split > * { flex: 1 1 0; min-width: 0; }
+/* No dividends: TradingView's phone card, the 44px illustration over the title and the copy. */
+.pc-native-fin-ov-quiet { background: var(--fin-card-quiet); border-radius: var(--mobile-chip-radius); display: grid; justify-items: start; padding: 12px 12px 16px; }
+.pc-native-fin-ov-quiet svg { color: var(--fin-ink); height: 44px; width: 44px; }
+.pc-native-fin-ov-quiet strong { font-size: 14px; font-weight: 600; line-height: 18px; margin-top: 8px; }
+.pc-native-fin-ov-quiet p { color: var(--fin-ink-muted); font-size: 14px; line-height: 18px; margin: 4px 0 0; }
+/* @native-fin-overview-end */
+/* @native-fin-statements */
+/* Statements and Statistics (TradingView's phone pages, tv-statements-*, tv-statistics-*). The
+ * paged chart, the statement pills and segment and the period table are base recipes. */
+/* Statistics: the 16/600 title with the segment on its right, the plot's box 40 under it
+ * (TradingView 41). */
+.pc-native-fin-tab-head { margin-bottom: 40px; }
+/* A label with a source badge: the label takes the ellipsis. */
+.pc-native-fin-term { align-items: center; display: inline-flex; max-width: 100%; vertical-align: top; }
+.pc-native-fin-term-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pc-native-fin-term > .pc-fin-source { flex: none; }
+/* @native-fin-statements-end */
+/* @native-fin-reports */
+/* Reports: the Dividends, Earnings and Segments pills (TradingView's phone pages, 2026-10-25).
+ * Every recipe they use is a base recipe: key facts, cards, the paged chart, the period table
+ * (bleed, value tones), the payout history and the empty state. */
+/* TradingView spaces each report pill's cards its own way. Earnings: 24 under the last key fact,
+ * 16 from the Annual | Quarterly segment to the chart, 16 from the legend to the table, 40 from a
+ * table to the next card. Segments: 5 from a card's title to its chart, 32 from the legend to the
+ * table. */
+.pc-native-fin-section.is-earnings .pc-native-fin-facts + .pc-native-fin-card { margin-top: 8px; }
+.pc-native-fin-section.is-earnings .pc-native-fin-card + .pc-native-fin-card { margin-top: 40px; }
+.pc-native-fin-section.is-earnings .pc-native-fin-card > .pc-native-fin-card-head + .pc-native-fin-paged { margin-top: 16px; }
+.pc-native-fin-section.is-earnings .pc-native-fin-paged + .pc-native-fin-table-scroll { margin-top: 8px; }
+.pc-native-fin-section.is-segments .pc-native-fin-card-head { margin-bottom: 5px; }
+.pc-native-fin-section.is-segments .pc-native-fin-card > .pc-native-fin-card-head + .pc-native-fin-paged { margin-top: 5px; }
+.pc-native-fin-section.is-segments .pc-native-fin-paged + .pc-native-fin-table-scroll { margin-top: 24px; }
+/* @native-fin-reports-end */
+/* @native-fin-fund */
+/* Fund Profile and Holdings tabs (an ETF or ETN), TradingView's phone ETF pages (tv-spy-profile,
+ * tv-spy-holdings, 2026-10-25). The section and key-fact fund variants, About, the payout
+ * history, the empty state and the edge-to-edge bleed are base recipes; these are the fund's own. */
+/* Fund pair parts: copy, "+2 more" are 44 tall, their overhang taken back by negative margins. */
+.pc-native-fin-fund-dotted { text-decoration: underline dotted var(--fin-ink-muted); text-underline-offset: 3px; }
+.pc-native-fin-fact .pc-native-fin-fund-copy { align-items: center; background: transparent; color: var(--fin-ink-soft); display: inline-flex; flex: none; height: var(--mobile-touch-size); justify-content: center; margin: -10px -13px; padding: 0; width: var(--mobile-touch-size); }
+.pc-native-fin-fact .pc-native-fin-fund-tag { align-items: center; background: transparent; display: inline-flex; height: var(--mobile-touch-size); margin: -10px 0; padding: 0; }
+.pc-native-fin-fund-tag > span { background: var(--fin-fill); border-radius: 4px; color: var(--fin-ink); font-size: 12px; font-weight: 400; line-height: 16px; padding: 0 4px; white-space: nowrap; }
+.pc-native-fin-fund-logo { align-items: center; background: var(--fin-fill); border-radius: 50%; color: var(--fin-ink-muted); display: inline-flex; flex: none; font-size: 10px; font-weight: 600; height: 24px; justify-content: center; width: 24px; }
+.pc-native-fin-fund-logo.is-sm { font-size: 9px; height: 18px; width: 18px; }
+/* Returns: the period table's frozen 200 column and six 144 periods, open at the first; 41 rows,
+ * text centred in them. */
+.pc-native-fin-table.is-returns thead th { border-top: 0; height: 41px; }
+.pc-native-fin-table.is-returns tbody th, .pc-native-fin-table.is-returns tbody td { height: 41px; }
+.pc-native-fin-table.is-returns .num { min-width: 144px; padding: 0 20px 0 0; width: 144px; }
+.pc-native-fin-table.is-returns thead .num, .pc-native-fin-table.is-returns tbody .lead, .pc-native-fin-table.is-returns tbody .num { padding-top: 0; vertical-align: middle; }
+.pc-native-fin-table.is-returns .lead { box-shadow: 6px 0 6px -6px var(--fin-seam); }
+/* What's in the fund: the 320 × 344 sunburst box at 200 × 215 (labels 10px, the centre 12px in
+ * box units), its hanging labels 15 into the 32 above the list. */
+.pc-native-fin-fund-sunburst { display: flex; justify-content: center; }
+.pc-native-fin-fund-sunburst > svg { height: 215px; margin-bottom: -15px; width: 200px; }
+.pc-native-fin-fund-sunburst .pc-fin-chart text.is-label { font-size: 16px; }
+.pc-native-fin-fund-sunburst .pc-fin-donut-center.is-strong { font-size: 19.2px !important; }
+.pc-native-fin-fund-sunburst + .pc-native-fin-fund-list { margin-top: 32px; }
+.pc-native-fin-fund-list { display: grid; }
+.pc-native-fin-fund-list + .pc-native-fin-fund-list { margin-top: 24px; }
+.pc-native-fin-fund-list-row { align-items: center; border-bottom: 1px solid var(--fin-rule); column-gap: 8px; display: grid; font-size: 14px; grid-template-columns: minmax(0, 1fr) auto; height: 40px; line-height: 18px; padding-left: 16px; }
+.pc-native-fin-fund-list-row:last-child { border-bottom-color: transparent; }
+.pc-native-fin-fund-list-row.has-dot { grid-template-columns: 8px minmax(0, 1fr) auto; padding-left: 0; }
+.pc-native-fin-fund-list-row.has-dot > .pc-fin-dot { margin: 0; }
+.pc-native-fin-fund-list-row.is-group { font-weight: 600; }
+.pc-native-fin-fund-list-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-native-fin-fund-list-row > .value { font-variant-numeric: tabular-nums; text-align: right; }
+.pc-native-fin-fund-subhead { margin: 32px 0 12px; }
+/* Top 10: one table, 49 rows ruled 8 past the content; logo, name, ticker chip; the weight bar. */
+.pc-native-fin-fund-top10 { display: grid; margin: 0 -8px; }
+.pc-native-fin-fund-top10-row { align-items: center; border-bottom: 1px solid var(--fin-rule); column-gap: 8px; display: grid; font-size: 14px; grid-template-columns: minmax(0, 1fr) auto; height: 49px; line-height: 18px; padding: 0 8px; }
+.pc-native-fin-fund-top10-row.is-head { color: var(--fin-ink-muted); height: 40px; }
+.pc-native-fin-fund-top10-row > .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pc-native-fin-fund-symbol { align-items: center; display: flex; gap: 8px; min-width: 0; }
+.pc-native-fin-fund-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-native-fin-fund-ticker { background: var(--fin-fill); border-radius: 6px; flex: none; font-size: 12px; font-weight: 600; line-height: 16px; padding: 4px 8px; white-space: nowrap; }
+.pc-native-fin-fund-meter { background: var(--fin-fill); border-radius: 8px; height: 16px; margin-top: 16px; overflow: hidden; }
+.pc-native-fin-fund-meter > i { background: var(--s); display: block; height: 100%; width: var(--v); }
+.pc-native-fin-fund-meter-caption, .pc-native-fin-fund-meter-total { font-size: 14px; font-weight: 500; line-height: 18px; margin: 8px 0 0; }
+.pc-native-fin-fund-meter-caption .value { color: var(--s); font-variant-numeric: tabular-nums; }
+.pc-native-fin-fund-see-all { align-items: center; background: transparent; color: var(--fin-link); display: inline-flex; font-size: 16px; font-weight: 600; line-height: 24px; margin: 17px 0 -10px; min-height: var(--mobile-touch-size); padding: 0; }
+.pc-native-fin-fund-see-all svg { height: 18px; margin-left: 2px; width: 18px; }
+/* Dividends: the chart, its legend, then the base payout history, its title 32 under the legend
+ * (TradingView); Show more under it. */
+.pc-fin-legend + .pc-native-fin-history-title { margin-top: 23px; }
+.pc-native-fin-section .pc-native-fin-fund-more-btn { background: var(--fin-bg); border: 1px solid var(--fin-rule-strong); border-radius: 8px; color: var(--fin-ink); display: block; font-size: 16px; font-weight: 500; height: var(--mobile-touch-size); line-height: 24px; margin-top: 18px; width: 100%; }
+/* AUM and Fund Flows: the web's series charts and last-value badge; the range row 18 under. */
+.pc-native-fin-fund-series { position: relative; }
+.pc-native-fin-fund-series > .pc-fin-value-badge { color: var(--mobile-badge-ink); }
+.pc-native-fin-fund-range { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.pc-native-fin-fund-range > .pc-native-fin-fund-range-btn { background: transparent; background-clip: padding-box; border: solid transparent; border-radius: 8px; border-width: 2px 0; color: var(--fin-ink); font-size: 16px; font-weight: 400; height: var(--mobile-touch-size); line-height: 24px; padding: 0 17px; }
+.pc-native-fin-fund-range > .pc-native-fin-fund-range-btn[aria-pressed="true"] { background-color: var(--fin-fill); }
+/* Holdings: a frozen 160 Symbol column with the seam shade and three 140 columns (580); header
+ * 50 between strong rules, rows 41. The name is kept for screen readers after a ticker. */
+.pc-native-fin-fund-holdings { font-size: 14px; line-height: 18px; overflow-x: auto; scrollbar-width: none; }
+.pc-native-fin-fund-holdings::-webkit-scrollbar { display: none; }
+.pc-native-fin-fund-holdings-row { align-items: center; border-bottom: 1px solid var(--fin-rule); display: grid; grid-template-columns: 160px repeat(3, 140px); height: 41px; width: 580px; }
+.pc-native-fin-fund-holdings-row.is-head { border-color: var(--fin-rule-strong); border-top: 1px solid var(--fin-rule-strong); color: var(--fin-ink-muted); height: 50px; }
+.pc-native-fin-fund-holdings-row > * { min-width: 0; padding-right: 12px; }
+.pc-native-fin-fund-holdings-row > :first-child { align-items: center; align-self: stretch; background: var(--fin-bg); box-shadow: 6px 0 6px -6px var(--fin-seam); display: flex; gap: 8px; left: 0; padding-left: 16px; position: sticky; z-index: 1; }
+.pc-native-fin-fund-holdings-row > :last-child { padding-right: 16px; }
+.pc-native-fin-fund-holdings-row > .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pc-native-fin-fund-holdings-row.is-head > .num { display: flex; justify-content: flex-end; }
+.pc-native-fin-fund-holdings .pc-native-fin-fund-ticker + .pc-native-fin-fund-name { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
+.pc-native-fin-fund-unit { font-size: 10px; margin-left: 3px; text-transform: uppercase; }
+.pc-native-fin-fund-sort { align-items: center; background: transparent; color: inherit; display: inline-flex; font-size: 14px; gap: 4px; line-height: 18px; min-height: var(--mobile-touch-size); padding: 0; }
+.pc-native-fin-fund-sort.is-active { color: var(--fin-ink); font-weight: 500; }
+.pc-native-fin-fund-sort svg { flex: none; height: 18px; width: 18px; }
+/* Pressed (hover in the gallery), as the base controls: quiet fills take --fin-fill, filled ones
+ * --fin-fill-hover; tappable rows (the frozen cell too) take --fin-row-hover. */
+.pc-native-fin-fund-range > .pc-native-fin-fund-range-btn:not(:disabled):hover, .pc-native-fin-fund-range > .pc-native-fin-fund-range-btn.is-hover { background-color: var(--fin-fill); }
+.pc-native-fin-fund-range > .pc-native-fin-fund-range-btn[aria-pressed="true"]:hover, .pc-native-fin-fund-range > .pc-native-fin-fund-range-btn[aria-pressed="true"].is-hover { background-color: var(--fin-fill-hover); }
+.pc-native-fin-section .pc-native-fin-fund-more-btn:hover, .pc-native-fin-section .pc-native-fin-fund-more-btn.is-hover { background: var(--fin-fill); }
+.pc-native-fin-fund-sort:hover, .pc-native-fin-fund-sort.is-hover { color: var(--fin-ink); }
+.pc-native-fin-fact .pc-native-fin-fund-copy:hover, .pc-native-fin-fact .pc-native-fin-fund-copy.is-hover { color: var(--fin-ink); }
+.pc-native-fin-fund-tag:hover > span, .pc-native-fin-fund-tag.is-hover > span { background: var(--fin-fill-hover); }
+.pc-native-fin-fund-see-all:hover, .pc-native-fin-fund-see-all.is-hover { text-decoration: underline; text-underline-offset: 3px; }
+.pc-native-fin-fund-top10-row:not(.is-head):hover, .pc-native-fin-fund-top10-row.is-hover,
+.pc-native-fin-fund-holdings-row:not(.is-head):hover, .pc-native-fin-fund-holdings-row.is-hover,
+.pc-native-fin-fund-holdings-row:not(.is-head):hover > :first-child, .pc-native-fin-fund-holdings-row.is-hover > :first-child { background: var(--fin-row-hover); }
+/* @native-fin-fund-end */

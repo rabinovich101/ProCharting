@@ -1,0 +1,4255 @@
+{
+ "url": "https://www.tradingview.com/symbols/AMEX-SPY/holdings/",
+ "title": "SPY ETF Holdings List — AMEX:SPY — TradingView",
+ "measuredAt": "2026-10-25T11:57:35.513Z",
+ "viewport": {
+  "w": 402,
+  "h": 874,
+  "dpr": 3,
+  "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Mobile/15E148 Safari/604.1"
+ },
+ "doc": {
+  "scrollHeight": 3185,
+  "scrollWidth": 402,
+  "bodyBg": "rgb(255, 255, 255)",
+  "bodyFont": {
+   "size": "14px",
+   "weight": "400",
+   "lh": "normal",
+   "color": "rgb(0, 0, 0)",
+   "family": "-apple-system"
+  },
+  "footerTopY": 1449
+ },
+ "header": {
+  "rect": {
+   "x": 0,
+   "y": 4,
+   "w": 402,
+   "h": 64
+  },
+  "box": {
+   "position": "sticky"
+  },
+  "items": [
+   {
+    "cls": "tv-header__hamburger-menu js-header-main-menu-mobile-button",
+    "label": "Open menu",
+    "rect": {
+     "x": 9,
+     "y": 16,
+     "w": 40,
+     "h": 40
+    },
+    "box": {
+     "radius": "32px",
+     "padding": "11px 9px",
+     "margin": "0px 8px 0px -11px",
+     "position": "relative"
+    },
+    "font": {
+     "size": "14px",
+     "weight": "400",
+     "lh": "normal",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "center"
+    }
+   },
+   {
+    "cls": "tv-header__link tv-header__link--logo js-header-context-menu",
+    "label": "TradingView main page",
+    "rect": {
+     "x": 57,
+     "y": 22,
+     "w": 36,
+     "h": 28
+    },
+    "box": {
+     "position": "relative"
+    },
+    "font": {
+     "size": "0px",
+     "weight": "400",
+     "lh": "64px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system"
+    }
+   },
+   {
+    "cls": "tv-header-search-container__button tv-header-search-container__button--simple js-header-search-button",
+    "label": "Search",
+    "rect": {
+     "x": 199.6,
+     "y": 16,
+     "w": 40,
+     "h": 40
+    },
+    "box": {
+     "radius": "36px",
+     "position": "relative"
+    },
+    "font": {
+     "size": "14px",
+     "weight": "400",
+     "lh": "normal",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "center"
+    }
+   },
+   {
+    "cls": "tv-header__offer-button slashButtonColor-UrcjOrs7 black-UrcjOrs7",
+    "text": "Get started",
+    "rect": {
+     "x": 259.6,
+     "y": 16,
+     "w": 122.4,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "font": {
+     "size": "16px",
+     "weight": "500",
+     "lh": "24px",
+     "color": "rgb(255, 255, 255)",
+     "family": "-apple-system"
+    }
+   }
+  ]
+ },
+ "symbolHeader": {
+  "band": [
+   64,
+   382
+  ],
+  "leaves": [
+   {
+    "t": "div",
+    "c": "title-FtwwRr7u",
+    "x": 31,
+    "y": 130,
+    "w": 0,
+    "h": 18,
+    "text": "Skip to main content",
+    "f": "14px/400/18px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 20,
+    "y": 80,
+    "w": 51.8,
+    "h": 17,
+    "text": "Markets",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 83.8,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 99.9,
+    "y": 80,
+    "w": 28.2,
+    "h": 17,
+    "text": "USA",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 140.1,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 156.3,
+    "y": 80,
+    "w": 73.3,
+    "h": 17,
+    "text": "ETF market",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 241.5,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 257.6,
+    "y": 80,
+    "w": 26.3,
+    "h": 17,
+    "text": "SPY",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 295.9,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 312,
+    "y": 80,
+    "w": 57.1,
+    "h": 17,
+    "text": "Holdings",
+    "f": "14px/400/18px rgb(184, 184, 184)"
+   },
+   {
+    "t": "img",
+    "c": "logo-VCNKubWq",
+    "x": 20,
+    "y": 126,
+    "w": 56,
+    "h": 56
+   },
+   {
+    "t": "h2",
+    "c": "apply-overflow-tooltip",
+    "x": 88,
+    "y": 118,
+    "w": 294,
+    "h": 72,
+    "text": "SPDR S&P 500 ETF TRUST",
+    "f": "28px/600/36px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "c": "item-k2_0X9GE",
+    "x": 32,
+    "y": 211,
+    "w": 29.6,
+    "h": 24,
+    "text": "SPY",
+    "f": "16px/400/24px rgb(0, 0, 0)"
+   },
+   {
+    "t": "img",
+    "c": "logo-VCNKubWq",
+    "x": 85.3,
+    "y": 214,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "span",
+    "c": "provider-k2_0X9GE",
+    "x": 107.3,
+    "y": 211,
+    "w": 113.4,
+    "h": 24,
+    "text": "NYSE American",
+    "f": "16px/400/24px rgb(0, 0, 0)"
+   },
+   {
+    "t": "svg",
+    "x": 248.7,
+    "y": 214,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "span",
+    "c": "text-Lm7jMMfj",
+    "x": 247.7,
+    "y": 222.5,
+    "w": 5,
+    "h": 1,
+    "text": "Market closed",
+    "f": "14px/400/18px rgb(70, 70, 70)"
+   },
+   {
+    "t": "span",
+    "x": 20,
+    "y": 261,
+    "w": 113.7,
+    "h": 38,
+    "text": "759.97",
+    "f": "32px/700/40px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "c": "js-symbol-currency",
+    "x": 137.7,
+    "y": 274,
+    "w": 32.7,
+    "h": 24,
+    "text": "USD",
+    "f": "16px/400/24px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "x": 20,
+    "y": 302,
+    "w": 56.1,
+    "h": 24,
+    "text": "−3.99",
+    "f": "20px/600/24px rgb(204, 47, 60)"
+   },
+   {
+    "t": "span",
+    "c": "js-symbol-change-pt",
+    "x": 84.1,
+    "y": 302,
+    "w": 75,
+    "h": 24,
+    "text": "−0.52%",
+    "f": "20px/600/24px rgb(204, 47, 60)"
+   },
+   {
+    "t": "span",
+    "c": "js-symbol-lp-time",
+    "x": 20,
+    "y": 333,
+    "w": 242,
+    "h": 18,
+    "text": "At close on Oct 23, 19:59 GMT-4",
+    "f": "16px/400/24px rgb(140, 140, 140)"
+   }
+  ]
+ },
+ "tablists": [
+  {
+   "id": "symbol-page-tabs",
+   "cls": "underline-tabs-pej7qj3O",
+   "rect": {
+    "x": 20,
+    "y": 382,
+    "w": 702.6,
+    "h": 32
+   },
+   "box": {
+    "position": "relative"
+   },
+   "neighbors": [],
+   "scroller": {
+    "rect": {
+     "x": 10,
+     "y": 380,
+     "w": 382,
+     "h": 34
+    },
+    "cls": "scroll-wrap-pej7qj3O size-small-pej7qj3O enable-scroll-pej7qj3O",
+    "scrollLeft": 0,
+    "scrollWidth": 723,
+    "clientWidth": 382,
+    "maxScrollLeft": 341,
+    "atEnd": false,
+    "box": {
+     "padding": "2px 10px 0px",
+     "margin": "-2px -10px 0px",
+     "position": "relative",
+     "overflowX": "auto"
+    },
+    "pseudos": {
+     "before": {
+      "content": "\"\"",
+      "display": "block",
+      "position": "absolute",
+      "w": "362px",
+      "h": "4px",
+      "top": "30px",
+      "right": "10px",
+      "bottom": "0px",
+      "left": "10px",
+      "bg": "rgb(242, 242, 242)",
+      "radius": "2px"
+     }
+    }
+   },
+   "wrapper": {
+    "rect": {
+     "x": 10,
+     "y": 380,
+     "w": 382,
+     "h": 34
+    },
+    "cls": "scroll-wrap-pej7qj3O size-small-pej7qj3O enable-scroll-pej7qj3O",
+    "box": {
+     "padding": "2px 10px 0px",
+     "margin": "-2px -10px 0px",
+     "position": "relative",
+     "overflowX": "auto"
+    },
+    "pseudos": {
+     "before": {
+      "content": "\"\"",
+      "display": "block",
+      "position": "absolute",
+      "w": "362px",
+      "h": "4px",
+      "top": "30px",
+      "right": "10px",
+      "bottom": "0px",
+      "left": "10px",
+      "bg": "rgb(242, 242, 242)",
+      "radius": "2px"
+     }
+    },
+    "dataName": "underline-anchor-buttons"
+   },
+   "siblings": [
+    {
+     "tag": "nav",
+     "cls": "breadcrumbsContainer-nhIKRd5K breadcrumbsContainerScroll-nhIKRd5K",
+     "label": "Breadcrumbs",
+     "text": "Markets/USA/ETF market/SPY/Holdings",
+     "rect": {
+      "x": 4,
+      "y": 56,
+      "w": 394,
+      "h": 50
+     },
+     "box": {
+      "padding": "8px 4px",
+      "margin": "-8px -16px",
+      "overflowX": "scroll"
+     }
+    },
+    {
+     "tag": "div",
+     "cls": "symbolRow-DietinJ2",
+     "label": "Market closed",
+     "text": "SPDR S&P 500 ETF TRUSTSPYNYSE AmericanSP",
+     "rect": {
+      "x": 20,
+      "y": 118,
+      "w": 362,
+      "h": 244
+     },
+     "box": {
+      "margin": "20px 0px"
+     }
+    }
+   ],
+   "gaps": [
+    24,
+    24.1,
+    23.9,
+    24,
+    24.1,
+    23.9,
+    24.1
+   ],
+   "items": [
+    {
+     "text": "Overview",
+     "id": "/symbols/AMEX-SPY/",
+     "href": "/symbols/AMEX-SPY/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 20,
+      "y": 382,
+      "w": 71,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 20,
+      "y": 382,
+      "w": 71,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px 0px 0px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Profile",
+     "id": "/symbols/AMEX-SPY/profile/",
+     "href": "/symbols/AMEX-SPY/profile/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 115,
+      "y": 382,
+      "w": 49.2,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 115,
+      "y": 382,
+      "w": 49.2,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Holdings",
+     "id": "/symbols/AMEX-SPY/holdings/",
+     "href": "/symbols/AMEX-SPY/holdings/",
+     "ariaSelected": "true",
+     "selected": true,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll selected-GAhOQ4ll",
+     "rect": {
+      "x": 188.3,
+      "y": 382,
+      "w": 67.5,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 188.3,
+      "y": 382,
+      "w": 67.5,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "News",
+     "id": "/symbols/AMEX-SPY/news/",
+     "href": "/symbols/AMEX-SPY/news/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 279.7,
+      "y": 382,
+      "w": 42,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 279.7,
+      "y": 382,
+      "w": 42,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Community",
+     "id": "/symbols/AMEX-SPY/ideas/",
+     "href": "/symbols/AMEX-SPY/ideas/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 345.7,
+      "y": 382,
+      "w": 87.4,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 345.7,
+      "y": 382,
+      "w": 87.4,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Technicals",
+     "id": "/symbols/AMEX-SPY/technicals/",
+     "href": "/symbols/AMEX-SPY/technicals/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 457.2,
+      "y": 382,
+      "w": 80.4,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 457.2,
+      "y": 382,
+      "w": 80.4,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Seasonals",
+     "id": "/symbols/AMEX-SPY/seasonals/",
+     "href": "/symbols/AMEX-SPY/seasonals/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 561.5,
+      "y": 382,
+      "w": 77.4,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 561.5,
+      "y": 382,
+      "w": 77.4,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Options",
+     "id": "/symbols/AMEX-SPY/options-chain/",
+     "href": "/symbols/AMEX-SPY/options-chain/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 663,
+      "y": 382,
+      "w": 59.6,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 663,
+      "y": 382,
+      "w": 59.6,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 0px 0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "radiogroups": [],
+ "headings": [
+  {
+   "text": "Fund composition",
+   "tag": "h1",
+   "cls": "title-QjjAoTcT title-m-QjjAoTcT",
+   "rect": {
+    "x": 20,
+    "y": 448,
+    "w": 195,
+    "h": 28
+   },
+   "font": {
+    "size": "24px",
+    "weight": "600",
+    "lh": "32px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {}
+  },
+  {
+   "text": "Get deeper insights with ETF data",
+   "tag": "strong",
+   "cls": "title-D6_nhOMF title_large-D6_nhOMF",
+   "rect": {
+    "x": 20,
+    "y": 1176,
+    "w": 362,
+    "h": 56
+   },
+   "font": {
+    "size": "24px",
+    "weight": "700",
+    "lh": "28px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system",
+    "align": "center"
+   },
+   "box": {
+    "margin": "0px 0px 12px"
+   }
+  }
+ ],
+ "descriptions": [
+  {
+   "text": "As of October 21, 2026",
+   "cls": "subtitle-HwbrR9AA subtitle-m-HwbrR9AA",
+   "rect": {
+    "x": 20,
+    "y": 486,
+    "w": 362,
+    "h": 24
+   },
+   "font": {
+    "size": "16px",
+    "weight": "400",
+    "lh": "24px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {}
+  }
+ ],
+ "keyFacts": {
+  "count": 0,
+  "labelColumnsX": [],
+  "rowPitch": [],
+  "items": []
+ },
+ "statRows": [],
+ "charts": [],
+ "svgCharts": [],
+ "domCharts": [],
+ "tables": [],
+ "holdings": {
+  "count": 10,
+  "scroller": {
+   "rect": {
+    "x": 0,
+    "y": 534,
+    "w": 402,
+    "h": 459
+   },
+   "cls": "wrapper-lsWhLUbQ",
+   "scrollLeft": 0,
+   "scrollWidth": 580,
+   "clientWidth": 402,
+   "maxScrollLeft": 178,
+   "atEnd": false,
+   "box": {
+    "overflowX": "auto"
+   }
+  },
+  "header": [
+   {
+    "text": "Symbol",
+    "rect": {
+     "x": 20,
+     "y": 550,
+     "w": 63.2,
+     "h": 18
+    },
+    "font": {
+     "size": "14px",
+     "weight": "400",
+     "lh": "18px",
+     "color": "rgb(112, 112, 112)",
+     "family": "-apple-system"
+    },
+    "cellRect": {
+     "x": 20,
+     "y": 550,
+     "w": 70.2,
+     "h": 18
+    },
+    "cellBox": {},
+    "sortIcon": {
+     "x": 72.2,
+     "y": 550,
+     "w": 18,
+     "h": 18
+    }
+   },
+   {
+    "text": "Weight %",
+    "rect": {
+     "x": 224.6,
+     "y": 550,
+     "w": 78.4,
+     "h": 18
+    },
+    "font": {
+     "size": "14px",
+     "weight": "500",
+     "lh": "18px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "end"
+    },
+    "cellRect": {
+     "x": 202.6,
+     "y": 550,
+     "w": 85.4,
+     "h": 18
+    },
+    "cellBox": {},
+    "sortIcon": {
+     "x": 202.6,
+     "y": 550,
+     "w": 18,
+     "h": 18
+    }
+   },
+   {
+    "text": "Shares",
+    "rect": {
+     "x": 383.6,
+     "y": 550,
+     "w": 59.4,
+     "h": 18
+    },
+    "font": {
+     "size": "14px",
+     "weight": "400",
+     "lh": "18px",
+     "color": "rgb(112, 112, 112)",
+     "family": "-apple-system",
+     "align": "end"
+    },
+    "cellRect": {
+     "x": 361.6,
+     "y": 550,
+     "w": 66.4,
+     "h": 18
+    },
+    "cellBox": {},
+    "sortIcon": {
+     "x": 361.6,
+     "y": 550,
+     "w": 18,
+     "h": 18
+    }
+   },
+   {
+    "text": "Market value",
+    "rect": {
+     "x": 477.5,
+     "y": 550,
+     "w": 97.5,
+     "h": 18
+    },
+    "font": {
+     "size": "14px",
+     "weight": "400",
+     "lh": "18px",
+     "color": "rgb(112, 112, 112)",
+     "family": "-apple-system",
+     "align": "end"
+    },
+    "cellRect": {
+     "x": 455.5,
+     "y": 550,
+     "w": 104.5,
+     "h": 18
+    },
+    "cellBox": {},
+    "sortIcon": {
+     "x": 455.5,
+     "y": 550,
+     "w": 18,
+     "h": 18
+    }
+   }
+  ],
+  "rowPitch": [
+   41,
+   41,
+   41,
+   41,
+   41,
+   41,
+   41,
+   41,
+   41
+  ],
+  "rows": [
+   {
+    "rect": {
+     "x": 0,
+     "y": 584,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 592,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "NVDA",
+     "rect": {
+      "x": 52,
+      "y": 592,
+      "w": 50.6,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "NVIDIA Corporation",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "7.76%",
+      "rect": {
+       "x": 245.2,
+       "y": 595.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "297.01 M",
+      "rect": {
+       "x": 366.8,
+       "y": 595.5,
+       "w": 61.3,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "63.03 B",
+      "rect": {
+       "x": 484.9,
+       "y": 595.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 599.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   },
+   {
+    "rect": {
+     "x": 0,
+     "y": 625,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 633,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "AAPL",
+     "rect": {
+      "x": 52,
+      "y": 633,
+      "w": 48.1,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "Apple Inc.",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "7.68%",
+      "rect": {
+       "x": 245.2,
+       "y": 636.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "179.12 M",
+      "rect": {
+       "x": 366.8,
+       "y": 636.5,
+       "w": 61.3,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "62.37 B",
+      "rect": {
+       "x": 484.9,
+       "y": 636.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 640.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   },
+   {
+    "rect": {
+     "x": 0,
+     "y": 666,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 674,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "MSFT",
+     "rect": {
+      "x": 52,
+      "y": 674,
+      "w": 49.6,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "Microsoft Corporation",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "5.85%",
+      "rect": {
+       "x": 245.2,
+       "y": 677.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "91.13 M",
+      "rect": {
+       "x": 375.4,
+       "y": 677.5,
+       "w": 52.6,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "47.48 B",
+      "rect": {
+       "x": 484.9,
+       "y": 677.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 681.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   },
+   {
+    "rect": {
+     "x": 0,
+     "y": 707,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 715,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "AMZN",
+     "rect": {
+      "x": 52,
+      "y": 715,
+      "w": 52.5,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "Amazon.com, Inc.",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "3.71%",
+      "rect": {
+       "x": 245.2,
+       "y": 718.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "120.46 M",
+      "rect": {
+       "x": 366.8,
+       "y": 718.5,
+       "w": 61.3,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "30.16 B",
+      "rect": {
+       "x": 484.9,
+       "y": 718.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 722.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   },
+   {
+    "rect": {
+     "x": 0,
+     "y": 748,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 756,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "GOOGL",
+     "rect": {
+      "x": 52,
+      "y": 756,
+      "w": 59.9,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "Alphabet Inc. Class A",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "2.87%",
+      "rect": {
+       "x": 245.2,
+       "y": 759.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "72.02 M",
+      "rect": {
+       "x": 375.4,
+       "y": 759.5,
+       "w": 52.6,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "23.35 B",
+      "rect": {
+       "x": 484.9,
+       "y": 759.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 763.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   },
+   {
+    "rect": {
+     "x": 0,
+     "y": 789,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 797,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "AVGO",
+     "rect": {
+      "x": 52,
+      "y": 797,
+      "w": 50.4,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "Broadcom Inc.",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "2.32%",
+      "rect": {
+       "x": 245.2,
+       "y": 800.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "58.39 M",
+      "rect": {
+       "x": 375.4,
+       "y": 800.5,
+       "w": 52.6,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "18.87 B",
+      "rect": {
+       "x": 484.9,
+       "y": 800.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 804.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   },
+   {
+    "rect": {
+     "x": 0,
+     "y": 830,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 838,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "GOOG",
+     "rect": {
+      "x": 52,
+      "y": 838,
+      "w": 52.9,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "Alphabet Inc. Class C",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "2.30%",
+      "rect": {
+       "x": 245.2,
+       "y": 841.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "58.34 M",
+      "rect": {
+       "x": 375.4,
+       "y": 841.5,
+       "w": 52.6,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "18.71 B",
+      "rect": {
+       "x": 484.9,
+       "y": 841.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 845.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   },
+   {
+    "rect": {
+     "x": 0,
+     "y": 871,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 879,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "META",
+     "rect": {
+      "x": 52,
+      "y": 879,
+      "w": 49.5,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "Meta Platforms Inc Class A",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "2.16%",
+      "rect": {
+       "x": 245.2,
+       "y": 882.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "27.06 M",
+      "rect": {
+       "x": 375.4,
+       "y": 882.5,
+       "w": 52.6,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "17.56 B",
+      "rect": {
+       "x": 484.9,
+       "y": 882.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 886.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   },
+   {
+    "rect": {
+     "x": 0,
+     "y": 912,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 920,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "TSLA",
+     "rect": {
+      "x": 52,
+      "y": 920,
+      "w": 47.4,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "Tesla, Inc.",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "1.60%",
+      "rect": {
+       "x": 245.2,
+       "y": 923.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "34.59 M",
+      "rect": {
+       "x": 375.4,
+       "y": 923.5,
+       "w": 52.6,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "12.96 B",
+      "rect": {
+       "x": 484.9,
+       "y": 923.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 927.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   },
+   {
+    "rect": {
+     "x": 0,
+     "y": 953,
+     "w": 580,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "tag": "div",
+    "logo": {
+     "rect": {
+      "x": 20,
+      "y": 961,
+      "w": 24,
+      "h": 24
+     },
+     "box": {
+      "margin": "0px 8px 0px 0px",
+      "position": "relative"
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "text": "",
+     "isImg": false
+    },
+    "ticker": {
+     "text": "LLY",
+     "rect": {
+      "x": 52,
+      "y": 961,
+      "w": 37.2,
+      "h": 24
+     },
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "6px",
+      "padding": "4px 8px",
+      "overflowX": "hidden"
+     }
+    },
+    "description": {
+     "text": "Eli Lilly and Company",
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     },
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     }
+    },
+    "cells": [
+     {
+      "text": "1.58%",
+      "rect": {
+       "x": 245.2,
+       "y": 964.5,
+       "w": 42.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "9.82 M",
+      "rect": {
+       "x": 384.1,
+       "y": 964.5,
+       "w": 43.9,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     },
+     {
+      "text": "12.83 B",
+      "rect": {
+       "x": 484.9,
+       "y": 964.5,
+       "w": 49.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "align": "end"
+      }
+     }
+    ],
+    "units": [
+     {
+      "text": "USD",
+      "rect": {
+       "x": 537.4,
+       "y": 968.5,
+       "w": 22.6,
+       "h": 12
+      },
+      "font": {
+       "size": "10px",
+       "weight": "400",
+       "lh": "normal",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system",
+       "ls": "0.4px",
+       "tt": "uppercase",
+       "align": "end"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "emptyStates": [],
+ "locks": {
+  "lockButtons": 0,
+  "chartLockLabels": []
+ },
+ "upsells": [
+  {
+   "title": "Get deeper insights with ETF data",
+   "titleFont": {
+    "size": "24px",
+    "weight": "700",
+    "lh": "28px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system",
+    "align": "center"
+   },
+   "rect": {
+    "x": 20,
+    "y": 446,
+    "w": 362,
+    "h": 914
+   },
+   "box": {},
+   "texts": [
+    {
+     "text": "Fund composition",
+     "font": {
+      "size": "24px",
+      "weight": "600",
+      "lh": "32px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 448,
+      "w": 195,
+      "h": 28
+     }
+    },
+    {
+     "text": "As of October 21, 2026",
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 486,
+      "w": 362,
+      "h": 24
+     }
+    },
+    {
+     "text": "Symbol",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 550,
+      "w": 63.2,
+      "h": 18
+     }
+    },
+    {
+     "text": "Weight %",
+     "font": {
+      "size": "14px",
+      "weight": "500",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 224.6,
+      "y": 550,
+      "w": 78.4,
+      "h": 18
+     }
+    },
+    {
+     "text": "Shares",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 383.6,
+      "y": 550,
+      "w": 59.4,
+      "h": 18
+     }
+    },
+    {
+     "text": "Market value",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 477.5,
+      "y": 550,
+      "w": 97.5,
+      "h": 18
+     }
+    },
+    {
+     "text": "N",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 592,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "NVDA",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 592,
+      "w": 50.6,
+      "h": 24
+     }
+    },
+    {
+     "text": "NVIDIA Corporation",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "7.76%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 595.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "297.01 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 366.8,
+      "y": 595.5,
+      "w": 61.3,
+      "h": 17
+     }
+    },
+    {
+     "text": "63.03 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 595.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 599.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "A",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 633,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "AAPL",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 633,
+      "w": 48.1,
+      "h": 24
+     }
+    },
+    {
+     "text": "Apple Inc.",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "7.68%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 636.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "179.12 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 366.8,
+      "y": 636.5,
+      "w": 61.3,
+      "h": 17
+     }
+    },
+    {
+     "text": "62.37 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 636.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 640.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "M",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 674,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "MSFT",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 674,
+      "w": 49.6,
+      "h": 24
+     }
+    },
+    {
+     "text": "Microsoft Corporation",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "5.85%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 677.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "91.13 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 375.4,
+      "y": 677.5,
+      "w": 52.6,
+      "h": 17
+     }
+    },
+    {
+     "text": "47.48 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 677.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 681.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "A",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 715,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "AMZN",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 715,
+      "w": 52.5,
+      "h": 24
+     }
+    },
+    {
+     "text": "Amazon.com, Inc.",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "3.71%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 718.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "120.46 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 366.8,
+      "y": 718.5,
+      "w": 61.3,
+      "h": 17
+     }
+    },
+    {
+     "text": "30.16 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 718.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 722.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "G",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 756,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "GOOGL",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 756,
+      "w": 59.9,
+      "h": 24
+     }
+    },
+    {
+     "text": "Alphabet Inc. Class A",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "2.87%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 759.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "72.02 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 375.4,
+      "y": 759.5,
+      "w": 52.6,
+      "h": 17
+     }
+    },
+    {
+     "text": "23.35 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 759.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 763.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "A",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 797,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "AVGO",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 797,
+      "w": 50.4,
+      "h": 24
+     }
+    },
+    {
+     "text": "Broadcom Inc.",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "2.32%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 800.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "58.39 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 375.4,
+      "y": 800.5,
+      "w": 52.6,
+      "h": 17
+     }
+    },
+    {
+     "text": "18.87 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 800.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 804.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "G",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 838,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "GOOG",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 838,
+      "w": 52.9,
+      "h": 24
+     }
+    },
+    {
+     "text": "Alphabet Inc. Class C",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "2.30%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 841.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "58.34 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 375.4,
+      "y": 841.5,
+      "w": 52.6,
+      "h": 17
+     }
+    },
+    {
+     "text": "18.71 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 841.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 845.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "M",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 879,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "META",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 879,
+      "w": 49.5,
+      "h": 24
+     }
+    },
+    {
+     "text": "Meta Platforms Inc Class A",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "2.16%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 882.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "27.06 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 375.4,
+      "y": 882.5,
+      "w": 52.6,
+      "h": 17
+     }
+    },
+    {
+     "text": "17.56 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 882.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 886.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "T",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 920,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "TSLA",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 920,
+      "w": 47.4,
+      "h": 24
+     }
+    },
+    {
+     "text": "Tesla, Inc.",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "1.60%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 923.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "34.59 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 375.4,
+      "y": 923.5,
+      "w": 52.6,
+      "h": 17
+     }
+    },
+    {
+     "text": "12.96 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 923.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 927.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "L",
+     "font": {
+      "size": "11px",
+      "weight": "700",
+      "lh": "16px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 20,
+      "y": 961,
+      "w": 24,
+      "h": 24
+     }
+    },
+    {
+     "text": "LLY",
+     "font": {
+      "size": "12px",
+      "weight": "600",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 52,
+      "y": 961,
+      "w": 37.2,
+      "h": 24
+     }
+    },
+    {
+     "text": "Eli Lilly and Company",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+     }
+    },
+    {
+     "text": "1.58%",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 245.2,
+      "y": 964.5,
+      "w": 42.8,
+      "h": 17
+     }
+    },
+    {
+     "text": "9.82 M",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 384.1,
+      "y": 964.5,
+      "w": 43.9,
+      "h": 17
+     }
+    },
+    {
+     "text": "12.83 B",
+     "font": {
+      "size": "14px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "end"
+     },
+     "rect": {
+      "x": 484.9,
+      "y": 964.5,
+      "w": 49.5,
+      "h": 17
+     }
+    },
+    {
+     "text": "USD",
+     "font": {
+      "size": "10px",
+      "weight": "400",
+      "lh": "normal",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "end"
+     },
+     "rect": {
+      "x": 537.4,
+      "y": 968.5,
+      "w": 22.6,
+      "h": 12
+     }
+    },
+    {
+     "text": "Get deeper insights with ETF data",
+     "font": {
+      "size": "24px",
+      "weight": "700",
+      "lh": "28px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "rect": {
+      "x": 20,
+      "y": 1176,
+      "w": 362,
+      "h": 56
+     }
+    },
+    {
+     "text": "Explore detailed ETF holdings data, including weight, shares, and market value.",
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "rect": {
+      "x": 20,
+      "y": 1244,
+      "w": 362,
+      "h": 48
+     }
+    },
+    {
+     "text": "Unlock more data",
+     "font": {
+      "size": "16px",
+      "weight": "500",
+      "lh": "24px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "rect": {
+      "x": 135.6,
+      "y": 1324,
+      "w": 130.7,
+      "h": 24
+     }
+    }
+   ],
+   "button": {
+    "text": "NVDA",
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 0,
+     "h": 0
+    },
+    "box": {},
+    "font": {
+     "size": "12px",
+     "weight": "600",
+     "lh": "16px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system"
+    }
+   }
+  }
+ ],
+ "outline": [
+  "a.underline-tab-GAhOQ4ll @20,382 71x32 16px/600/24px rgb(0, 0, 0) \"Overview\"",
+  "a.underline-tab-GAhOQ4ll @115,382 49.2x32 16px/600/24px rgb(0, 0, 0) \"Profile\"",
+  "a.underline-tab-GAhOQ4ll @188.3,382 67.5x32 16px/600/24px rgb(0, 0, 0) \"Holdings\"",
+  "a.underline-tab-GAhOQ4ll @279.7,382 42x32 16px/600/24px rgb(0, 0, 0) \"News\"",
+  "a.underline-tab-GAhOQ4ll @345.7,382 87.4x32 16px/600/24px rgb(0, 0, 0) \"Community\"",
+  "a.underline-tab-GAhOQ4ll @457.2,382 80.4x32 16px/600/24px rgb(0, 0, 0) \"Technicals\"",
+  "a.underline-tab-GAhOQ4ll @561.5,382 77.4x32 16px/600/24px rgb(0, 0, 0) \"Seasonals\"",
+  "a.underline-tab-GAhOQ4ll @663,382 59.6x32 16px/600/24px rgb(0, 0, 0) \"Options\"",
+  "h1.title-QjjAoTcT @20,448 195x28 24px/600/32px rgb(0, 0, 0) \"Fund composition\"",
+  "span.subtitle-HwbrR9AA @20,486 362x24 16px/400/24px rgb(0, 0, 0) \"As of October 21, 2026\"",
+  "span.title-VEzwZ3uO @20,550 63.2x18 14px/400/18px rgb(112, 112, 112) \"Symbol\"",
+  "svg @202.6,550 18x18",
+  "span.title-VEzwZ3uO @224.6,550 78.4x18 14px/500/18px rgb(0, 0, 0) \"Weight %\"",
+  "span.title-VEzwZ3uO @383.6,550 59.4x18 14px/400/18px rgb(112, 112, 112) \"Shares\"",
+  "span.title-VEzwZ3uO @477.5,550 97.5x18 14px/400/18px rgb(112, 112, 112) \"Market value\"",
+  "img @20,592 24x24",
+  "span.logo-VCNKubWq @20,592 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"N\"",
+  "span.symbol-dR7fcNpj @52,592 50.6x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"NVDA\"",
+  "span.value-aZkC9zit @245.2,595.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"7.76%\"",
+  "span.value-aZkC9zit @366.8,595.5 61.3x17 14px/400/normal rgb(0, 0, 0) \"297.01 M\"",
+  "span.value-aZkC9zit @484.9,595.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"63.03 B\"",
+  "span.currency-aZkC9zit @537.4,599.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "img @20,633 24x24",
+  "span.logo-VCNKubWq @20,633 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"A\"",
+  "span.symbol-dR7fcNpj @52,633 48.1x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"AAPL\"",
+  "span.value-aZkC9zit @245.2,636.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"7.68%\"",
+  "span.value-aZkC9zit @366.8,636.5 61.3x17 14px/400/normal rgb(0, 0, 0) \"179.12 M\"",
+  "span.value-aZkC9zit @484.9,636.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"62.37 B\"",
+  "span.currency-aZkC9zit @537.4,640.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "img @20,674 24x24",
+  "span.logo-VCNKubWq @20,674 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"M\"",
+  "span.symbol-dR7fcNpj @52,674 49.6x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"MSFT\"",
+  "span.value-aZkC9zit @245.2,677.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"5.85%\"",
+  "span.value-aZkC9zit @375.4,677.5 52.6x17 14px/400/normal rgb(0, 0, 0) \"91.13 M\"",
+  "span.value-aZkC9zit @484.9,677.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"47.48 B\"",
+  "span.currency-aZkC9zit @537.4,681.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "img @20,715 24x24",
+  "span.logo-VCNKubWq @20,715 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"A\"",
+  "span.symbol-dR7fcNpj @52,715 52.5x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"AMZN\"",
+  "span.value-aZkC9zit @245.2,718.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"3.71%\"",
+  "span.value-aZkC9zit @366.8,718.5 61.3x17 14px/400/normal rgb(0, 0, 0) \"120.46 M\"",
+  "span.value-aZkC9zit @484.9,718.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"30.16 B\"",
+  "span.currency-aZkC9zit @537.4,722.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "img @20,756 24x24",
+  "span.logo-VCNKubWq @20,756 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"G\"",
+  "span.symbol-dR7fcNpj @52,756 59.9x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"GOOGL\"",
+  "span.value-aZkC9zit @245.2,759.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"2.87%\"",
+  "span.value-aZkC9zit @375.4,759.5 52.6x17 14px/400/normal rgb(0, 0, 0) \"72.02 M\"",
+  "span.value-aZkC9zit @484.9,759.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"23.35 B\"",
+  "span.currency-aZkC9zit @537.4,763.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "img @20,797 24x24",
+  "span.logo-VCNKubWq @20,797 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"A\"",
+  "span.symbol-dR7fcNpj @52,797 50.4x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"AVGO\"",
+  "span.value-aZkC9zit @245.2,800.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"2.32%\"",
+  "span.value-aZkC9zit @375.4,800.5 52.6x17 14px/400/normal rgb(0, 0, 0) \"58.39 M\"",
+  "span.value-aZkC9zit @484.9,800.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"18.87 B\"",
+  "span.currency-aZkC9zit @537.4,804.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "img @20,838 24x24",
+  "span.logo-VCNKubWq @20,838 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"G\"",
+  "span.symbol-dR7fcNpj @52,838 52.9x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"GOOG\"",
+  "span.value-aZkC9zit @245.2,841.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"2.30%\"",
+  "span.value-aZkC9zit @375.4,841.5 52.6x17 14px/400/normal rgb(0, 0, 0) \"58.34 M\"",
+  "span.value-aZkC9zit @484.9,841.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"18.71 B\"",
+  "span.currency-aZkC9zit @537.4,845.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "img @20,879 24x24",
+  "span.logo-VCNKubWq @20,879 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"M\"",
+  "span.symbol-dR7fcNpj @52,879 49.5x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"META\"",
+  "span.value-aZkC9zit @245.2,882.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"2.16%\"",
+  "span.value-aZkC9zit @375.4,882.5 52.6x17 14px/400/normal rgb(0, 0, 0) \"27.06 M\"",
+  "span.value-aZkC9zit @484.9,882.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"17.56 B\"",
+  "span.currency-aZkC9zit @537.4,886.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "img @20,920 24x24",
+  "span.logo-VCNKubWq @20,920 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"T\"",
+  "span.symbol-dR7fcNpj @52,920 47.4x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"TSLA\"",
+  "span.value-aZkC9zit @245.2,923.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"1.60%\"",
+  "span.value-aZkC9zit @375.4,923.5 52.6x17 14px/400/normal rgb(0, 0, 0) \"34.59 M\"",
+  "span.value-aZkC9zit @484.9,923.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"12.96 B\"",
+  "span.currency-aZkC9zit @537.4,927.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "img @20,961 24x24",
+  "span.logo-VCNKubWq @20,961 24x24 11px/700/16px rgb(255, 255, 255) bg rgb(235, 235, 235) \"L\"",
+  "span.symbol-dR7fcNpj @52,961 37.2x24 12px/600/16px rgb(0, 0, 0) bg rgb(242, 242, 242) \"LLY\"",
+  "span.value-aZkC9zit @245.2,964.5 42.8x17 14px/400/normal rgb(0, 0, 0) \"1.58%\"",
+  "span.value-aZkC9zit @384.1,964.5 43.9x17 14px/400/normal rgb(0, 0, 0) \"9.82 M\"",
+  "span.value-aZkC9zit @484.9,964.5 49.5x17 14px/400/normal rgb(0, 0, 0) \"12.83 B\"",
+  "span.currency-aZkC9zit @537.4,968.5 22.6x12 10px/400/normal rgb(0, 0, 0) \"USD\"",
+  "strong.title-D6_nhOMF @20,1176 362x56 24px/700/28px rgb(0, 0, 0) \"Get deeper insights with ETF data\"",
+  "div.text-D6_nhOMF @20,1244 362x48 16px/400/24px rgb(0, 0, 0) \"Explore detailed ETF holdings data, including weight, shares, and market value.\"",
+  "span.content-mLEhCrVw @135.6,1324 130.7x24 16px/500/24px rgb(255, 255, 255) \"Unlock more data\""
+ ],
+ "capture": {
+  "name": "spy-holdings",
+  "note": "ETF Holdings tab",
+  "date": "2026-10-25",
+  "device": "Playwright devices['iPhone 13'] at 402x874 (iPhone 17 Pro size; DPR 3, iPhone UA, isMobile, hasTouch), locale en-US, logged out",
+  "settle": {
+   "loadersGone": true,
+   "gatePassed": true
+  },
+  "consentButtons": [],
+  "httpStatus": 200,
+  "finalUrl": "https://www.tradingview.com/symbols/AMEX-SPY/holdings/",
+  "screenshot": "tv-spy-holdings.png (fullPage, scale css: 1 image px = 1 CSS px)"
+ },
+ "compactQuoteBar": {
+  "hostCls": "js-sticky-symbol-header-container tv-sticky-symbol-header",
+  "hostPosition": "sticky",
+  "atScroll900": {
+   "clientRect": {
+    "x": 0,
+    "y": 72,
+    "w": 402,
+    "h": 48
+   },
+   "bg": "rgba(0, 0, 0, 0)",
+   "shadow": "none",
+   "borderBottom": "0px rgb(0, 0, 0)",
+   "headerClientRect": {
+    "y": 0,
+    "h": 64
+   },
+   "painted": [
+    {
+     "cls": "container-EK_M1WK2",
+     "clientRect": {
+      "x": 20,
+      "y": 72,
+      "w": 362,
+      "h": 48
+     },
+     "bg": "rgba(255, 255, 255, 0.6)",
+     "border": "1px solid rgb(235, 235, 235)",
+     "radius": "36px",
+     "shadow": "none",
+     "padding": "0px 11px 0px 0px",
+     "backdrop": "blur(6px)"
+    }
+   ],
+   "actions": [
+    {
+     "label": "See on Supercharts",
+     "clientRect": {
+      "x": 342,
+      "y": 82,
+      "w": 28,
+      "h": 28
+     },
+     "bg": "rgb(26, 26, 26)",
+     "radius": "14px"
+    }
+   ],
+   "leaves": [
+    {
+     "text": "SPY",
+     "clientRect": {
+      "x": 32,
+      "y": 78,
+      "w": 27,
+      "h": 18
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)"
+     }
+    },
+    {
+     "text": "759.97",
+     "clientRect": {
+      "x": 32,
+      "y": 96,
+      "w": 50,
+      "h": 17
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)"
+     }
+    },
+    {
+     "text": "USD",
+     "clientRect": {
+      "x": 84,
+      "y": 98,
+      "w": 25,
+      "h": 16
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)"
+     }
+    },
+    {
+     "text": "−3.99",
+     "clientRect": {
+      "x": 117,
+      "y": 96,
+      "w": 41,
+      "h": 18
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(204, 47, 60)"
+     }
+    },
+    {
+     "text": "−0.52%",
+     "clientRect": {
+      "x": 166,
+      "y": 96,
+      "w": 55,
+      "h": 18
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(204, 47, 60)"
+     }
+    }
+   ],
+   "icons": [
+    {
+     "tag": "a",
+     "cls": "roundButton-LEXhwY2Z",
+     "clientRect": {
+      "x": 342,
+      "y": 82,
+      "w": 28,
+      "h": 28
+     },
+     "bg": "rgb(26, 26, 26)"
+    },
+    {
+     "tag": "svg",
+     "cls": "",
+     "clientRect": {
+      "x": 347,
+      "y": 87,
+      "w": 18,
+      "h": 18
+     },
+     "bg": "rgba(0, 0, 0, 0)"
+    }
+   ]
+  },
+  "transitions": [
+   "0: opacity 0.00 ty -72 top 0",
+   "25: opacity 0.00 ty -72 top 0",
+   "50: opacity 0.00 ty -72 top 0",
+   "75: opacity 0.00 ty -72 top 0",
+   "100: opacity 0.00 ty -72 top 0",
+   "125: opacity 0.00 ty -72 top 0",
+   "150: opacity 0.00 ty -72 top 0",
+   "175: opacity 0.00 ty -72 top 0",
+   "200: opacity 0.00 ty -72 top 0",
+   "225: opacity 0.15 ty -61 top 11",
+   "250: opacity 0.64 ty -26 top 46",
+   "275: opacity 0.96 ty -3 top 69",
+   "300: opacity 1.00 ty 0 top 72",
+   "325: opacity 1.00 ty 0 top 72",
+   "350: opacity 1.00 ty 0 top 72",
+   "375: opacity 1.00 ty 0 top 72",
+   "400: opacity 1.00 ty 0 top 72",
+   "425: opacity 1.00 ty 0 top 72",
+   "450: opacity 1.00 ty 0 top 72",
+   "475: opacity 1.00 ty 0 top 72",
+   "500: opacity 1.00 ty 0 top 72",
+   "525: opacity 1.00 ty 0 top 72",
+   "550: opacity 1.00 ty 0 top 72",
+   "575: opacity 1.00 ty 0 top 72",
+   "600: opacity 1.00 ty 0 top 72",
+   "625: opacity 1.00 ty 0 top 72",
+   "650: opacity 1.00 ty 0 top 72",
+   "675: opacity 1.00 ty 0 top 72",
+   "700: opacity 1.00 ty 0 top 72",
+   "725: opacity 1.00 ty 0 top 72",
+   "750: opacity 1.00 ty 0 top 72",
+   "775: opacity 1.00 ty 0 top 72",
+   "800: opacity 1.00 ty 0 top 72",
+   "825: opacity 1.00 ty 0 top 72",
+   "850: opacity 1.00 ty 0 top 72",
+   "875: opacity 1.00 ty 0 top 72",
+   "900: opacity 1.00 ty 0 top 72",
+   "925: opacity 1.00 ty 0 top 72",
+   "950: opacity 1.00 ty 0 top 72",
+   "975: opacity 1.00 ty 0 top 72",
+   "1000: opacity 1.00 ty 0 top 72"
+  ]
+ },
+ "scrollStatesBeforeScreenshot": [
+  {
+   "cls": "scroll-wrap-pej7qj3O",
+   "y": 380,
+   "scrollLeft": 0,
+   "max": 341
+  },
+  {
+   "cls": "wrapper-lsWhLUbQ",
+   "y": 534,
+   "scrollLeft": 0,
+   "max": 178
+  }
+ ],
+ "scrollStatesAfterScreenshot": [
+  {
+   "cls": "scroll-wrap-pej7qj3O",
+   "y": 380,
+   "scrollLeft": 0,
+   "max": 341
+  },
+  {
+   "cls": "wrapper-lsWhLUbQ",
+   "y": 534,
+   "scrollLeft": 0,
+   "max": 178
+  }
+ ]
+}

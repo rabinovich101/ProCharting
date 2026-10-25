@@ -1,0 +1,6926 @@
+{
+ "url": "https://www.tradingview.com/symbols/NASDAQ-AAOI/financials-income-statement/",
+ "title": "Applied Optoelectronics, Inc. Income Statement – NASDAQ:AAOI – TradingView",
+ "measuredAt": "2026-10-25T11:51:16.091Z",
+ "viewport": {
+  "w": 402,
+  "h": 874,
+  "dpr": 3,
+  "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Mobile/15E148 Safari/604.1"
+ },
+ "doc": {
+  "scrollHeight": 4067,
+  "scrollWidth": 402,
+  "bodyBg": "rgb(255, 255, 255)",
+  "bodyFont": {
+   "size": "14px",
+   "weight": "400",
+   "lh": "normal",
+   "color": "rgb(0, 0, 0)",
+   "family": "-apple-system"
+  },
+  "footerTopY": 2331
+ },
+ "header": {
+  "rect": {
+   "x": 0,
+   "y": 6,
+   "w": 402,
+   "h": 64
+  },
+  "box": {
+   "position": "sticky"
+  },
+  "items": [
+   {
+    "cls": "tv-header__hamburger-menu js-header-main-menu-mobile-button",
+    "label": "Open menu",
+    "rect": {
+     "x": 9,
+     "y": 18,
+     "w": 40,
+     "h": 40
+    },
+    "box": {
+     "radius": "32px",
+     "padding": "11px 9px",
+     "margin": "0px 8px 0px -11px",
+     "position": "relative"
+    },
+    "font": {
+     "size": "14px",
+     "weight": "400",
+     "lh": "normal",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "center"
+    }
+   },
+   {
+    "cls": "tv-header__link tv-header__link--logo js-header-context-menu",
+    "label": "TradingView main page",
+    "rect": {
+     "x": 57,
+     "y": 24,
+     "w": 36,
+     "h": 28
+    },
+    "box": {
+     "position": "relative"
+    },
+    "font": {
+     "size": "0px",
+     "weight": "400",
+     "lh": "64px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system"
+    }
+   },
+   {
+    "cls": "tv-header-search-container__button tv-header-search-container__button--simple js-header-search-button",
+    "label": "Search",
+    "rect": {
+     "x": 199.6,
+     "y": 18,
+     "w": 40,
+     "h": 40
+    },
+    "box": {
+     "radius": "36px",
+     "position": "relative"
+    },
+    "font": {
+     "size": "14px",
+     "weight": "400",
+     "lh": "normal",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "center"
+    }
+   },
+   {
+    "cls": "tv-header__offer-button slashButtonColor-UrcjOrs7 black-UrcjOrs7",
+    "text": "Get started",
+    "rect": {
+     "x": 259.6,
+     "y": 18,
+     "w": 122.4,
+     "h": 40
+    },
+    "box": {
+     "position": "relative"
+    },
+    "font": {
+     "size": "16px",
+     "weight": "500",
+     "lh": "24px",
+     "color": "rgb(255, 255, 255)",
+     "family": "-apple-system"
+    }
+   }
+  ]
+ },
+ "symbolHeader": {
+  "band": [
+   64,
+   424
+  ],
+  "leaves": [
+   {
+    "t": "div",
+    "c": "title-FtwwRr7u",
+    "x": 31,
+    "y": 130,
+    "w": 0,
+    "h": 18,
+    "text": "Skip to main content",
+    "f": "14px/400/18px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 20,
+    "y": 80,
+    "w": 51.8,
+    "h": 17,
+    "text": "Markets",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 83.8,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "svg",
+    "x": 99.9,
+    "y": 80,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 129.9,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 146,
+    "y": 80,
+    "w": 105.3,
+    "h": 17,
+    "text": "Semiconductors",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 263.3,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 279.4,
+    "y": 80,
+    "w": 32.3,
+    "h": 17,
+    "text": "AAOI",
+    "f": "14px/400/18px rgb(112, 112, 112)"
+   },
+   {
+    "t": "span",
+    "c": "divider-Zbu2hlfp",
+    "x": 323.8,
+    "y": 80,
+    "w": 4.1,
+    "h": 18,
+    "text": "/",
+    "f": "14px/400/18px rgb(235, 235, 235)"
+   },
+   {
+    "t": "span",
+    "c": "breadcrumbContent-Zbu2hlfp",
+    "x": 339.9,
+    "y": 80,
+    "w": 63.9,
+    "h": 17,
+    "text": "Financials",
+    "f": "14px/400/18px rgb(184, 184, 184)"
+   },
+   {
+    "t": "img",
+    "c": "logo-VCNKubWq",
+    "x": 20,
+    "y": 126,
+    "w": 56,
+    "h": 56
+   },
+   {
+    "t": "h2",
+    "c": "apply-overflow-tooltip",
+    "x": 88,
+    "y": 118,
+    "w": 294,
+    "h": 72,
+    "text": "Applied Optoelectronics, Inc.",
+    "f": "28px/600/36px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "c": "item-k2_0X9GE",
+    "x": 32,
+    "y": 211,
+    "w": 36.4,
+    "h": 24,
+    "text": "AAOI",
+    "f": "16px/400/24px rgb(0, 0, 0)"
+   },
+   {
+    "t": "img",
+    "c": "logo-VCNKubWq",
+    "x": 92.1,
+    "y": 214,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "span",
+    "c": "provider-k2_0X9GE",
+    "x": 114.1,
+    "y": 211,
+    "w": 155.7,
+    "h": 24,
+    "text": "Nasdaq Stock Market",
+    "f": "16px/400/24px rgb(0, 0, 0)"
+   },
+   {
+    "t": "svg",
+    "x": 273.8,
+    "y": 214,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "svg",
+    "x": 295.8,
+    "y": 214,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "svg",
+    "x": 28,
+    "y": 256,
+    "w": 18,
+    "h": 18
+   },
+   {
+    "t": "span",
+    "c": "text-Lm7jMMfj",
+    "x": 27,
+    "y": 264.5,
+    "w": 5,
+    "h": 1,
+    "text": "Market closed",
+    "f": "14px/400/18px rgb(70, 70, 70)"
+   },
+   {
+    "t": "span",
+    "x": 20,
+    "y": 303,
+    "w": 92.5,
+    "h": 38,
+    "text": "67.51",
+    "f": "32px/700/40px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "c": "js-symbol-currency",
+    "x": 116.5,
+    "y": 316,
+    "w": 32.7,
+    "h": 24,
+    "text": "USD",
+    "f": "16px/400/24px rgb(0, 0, 0)"
+   },
+   {
+    "t": "span",
+    "x": 20,
+    "y": 344,
+    "w": 56.1,
+    "h": 24,
+    "text": "−0.56",
+    "f": "20px/600/24px rgb(204, 47, 60)"
+   },
+   {
+    "t": "span",
+    "c": "js-symbol-change-pt",
+    "x": 84.1,
+    "y": 344,
+    "w": 75,
+    "h": 24,
+    "text": "−0.82%",
+    "f": "20px/600/24px rgb(204, 47, 60)"
+   },
+   {
+    "t": "span",
+    "c": "js-symbol-lp-time",
+    "x": 20,
+    "y": 375,
+    "w": 242,
+    "h": 18,
+    "text": "At close on Oct 23, 19:59 GMT-4",
+    "f": "16px/400/24px rgb(140, 140, 140)"
+   }
+  ]
+ },
+ "tablists": [
+  {
+   "id": "symbol-page-tabs",
+   "cls": "underline-tabs-pej7qj3O",
+   "rect": {
+    "x": 20,
+    "y": 424,
+    "w": 942.7,
+    "h": 32
+   },
+   "box": {
+    "position": "relative"
+   },
+   "neighbors": [],
+   "scroller": {
+    "rect": {
+     "x": 10,
+     "y": 422,
+     "w": 382,
+     "h": 34
+    },
+    "cls": "scroll-wrap-pej7qj3O size-small-pej7qj3O enable-scroll-pej7qj3O",
+    "scrollLeft": 0,
+    "scrollWidth": 963,
+    "clientWidth": 382,
+    "maxScrollLeft": 581,
+    "atEnd": false,
+    "box": {
+     "padding": "2px 10px 0px",
+     "margin": "-2px -10px 0px",
+     "position": "relative",
+     "overflowX": "auto"
+    },
+    "pseudos": {
+     "before": {
+      "content": "\"\"",
+      "display": "block",
+      "position": "absolute",
+      "w": "362px",
+      "h": "4px",
+      "top": "30px",
+      "right": "10px",
+      "bottom": "0px",
+      "left": "10px",
+      "bg": "rgb(242, 242, 242)",
+      "radius": "2px"
+     }
+    }
+   },
+   "wrapper": {
+    "rect": {
+     "x": 10,
+     "y": 422,
+     "w": 382,
+     "h": 34
+    },
+    "cls": "scroll-wrap-pej7qj3O size-small-pej7qj3O enable-scroll-pej7qj3O",
+    "box": {
+     "padding": "2px 10px 0px",
+     "margin": "-2px -10px 0px",
+     "position": "relative",
+     "overflowX": "auto"
+    },
+    "pseudos": {
+     "before": {
+      "content": "\"\"",
+      "display": "block",
+      "position": "absolute",
+      "w": "362px",
+      "h": "4px",
+      "top": "30px",
+      "right": "10px",
+      "bottom": "0px",
+      "left": "10px",
+      "bg": "rgb(242, 242, 242)",
+      "radius": "2px"
+     }
+    },
+    "dataName": "underline-anchor-buttons"
+   },
+   "siblings": [
+    {
+     "tag": "nav",
+     "cls": "breadcrumbsContainer-nhIKRd5K breadcrumbsContainerScroll-nhIKRd5K",
+     "label": "Breadcrumbs",
+     "text": "Markets//Semiconductors/AAOI/Financials",
+     "rect": {
+      "x": 4,
+      "y": 56,
+      "w": 394,
+      "h": 50
+     },
+     "box": {
+      "padding": "8px 4px",
+      "margin": "-8px -16px",
+      "overflowX": "scroll"
+     }
+    },
+    {
+     "tag": "div",
+     "cls": "symbolRow-DietinJ2",
+     "label": "Primary listing",
+     "text": "Applied Optoelectronics, Inc.AAOINasdaq ",
+     "rect": {
+      "x": 20,
+      "y": 118,
+      "w": 362,
+      "h": 286
+     },
+     "box": {
+      "margin": "20px 0px"
+     }
+    }
+   ],
+   "gaps": [
+    24,
+    24.1,
+    23.9,
+    24,
+    24.1,
+    23.9,
+    24.1,
+    24,
+    24,
+    24
+   ],
+   "items": [
+    {
+     "text": "Overview",
+     "id": "/symbols/NASDAQ-AAOI/",
+     "href": "/symbols/NASDAQ-AAOI/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 20,
+      "y": 424,
+      "w": 71,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 20,
+      "y": 424,
+      "w": 71,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px 0px 0px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Financials",
+     "id": "/symbols/NASDAQ-AAOI/financials-overview/",
+     "href": "/symbols/NASDAQ-AAOI/financials-overview/",
+     "ariaSelected": "true",
+     "selected": true,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll selected-GAhOQ4ll",
+     "rect": {
+      "x": 115,
+      "y": 424,
+      "w": 75.7,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 115,
+      "y": 424,
+      "w": 75.7,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Filings",
+     "id": "/symbols/NASDAQ-AAOI/documents/",
+     "href": "/symbols/NASDAQ-AAOI/documents/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 214.8,
+      "y": 424,
+      "w": 49.3,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 214.8,
+      "y": 424,
+      "w": 49.3,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "News",
+     "id": "/symbols/NASDAQ-AAOI/news/",
+     "href": "/symbols/NASDAQ-AAOI/news/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 288,
+      "y": 424,
+      "w": 42,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 288,
+      "y": 424,
+      "w": 42,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Community",
+     "id": "/symbols/NASDAQ-AAOI/ideas/",
+     "href": "/symbols/NASDAQ-AAOI/ideas/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 354,
+      "y": 424,
+      "w": 87.4,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 354,
+      "y": 424,
+      "w": 87.4,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Technicals",
+     "id": "/symbols/NASDAQ-AAOI/technicals/",
+     "href": "/symbols/NASDAQ-AAOI/technicals/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 465.5,
+      "y": 424,
+      "w": 80.4,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 465.5,
+      "y": 424,
+      "w": 80.4,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Forecasts",
+     "id": "/symbols/NASDAQ-AAOI/forecast-price-target/",
+     "href": "/symbols/NASDAQ-AAOI/forecast-price-target/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 569.8,
+      "y": 424,
+      "w": 74.6,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 569.8,
+      "y": 424,
+      "w": 74.6,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Seasonals",
+     "id": "/symbols/NASDAQ-AAOI/seasonals/",
+     "href": "/symbols/NASDAQ-AAOI/seasonals/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 668.5,
+      "y": 424,
+      "w": 77.4,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 668.5,
+      "y": 424,
+      "w": 77.4,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Options",
+     "id": "/symbols/NASDAQ-AAOI/options-chain/",
+     "href": "/symbols/NASDAQ-AAOI/options-chain/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 769.9,
+      "y": 424,
+      "w": 59.6,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 769.9,
+      "y": 424,
+      "w": 59.6,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "ETFs",
+     "id": "/symbols/NASDAQ-AAOI/etfs/",
+     "href": "/symbols/NASDAQ-AAOI/etfs/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 853.5,
+      "y": 424,
+      "w": 37.3,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 853.5,
+      "y": 424,
+      "w": 37.3,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    },
+    {
+     "text": "Bonds",
+     "id": "/symbols/NASDAQ-AAOI/bonds/",
+     "href": "/symbols/NASDAQ-AAOI/bonds/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "underline-tab-GAhOQ4ll size-small-GAhOQ4ll disable-active-state-styles-GAhOQ4ll",
+     "rect": {
+      "x": 914.8,
+      "y": 424,
+      "w": 48,
+      "h": 32
+     },
+     "font": {
+      "size": "16px",
+      "weight": "600",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 914.8,
+      "y": 424,
+      "w": 48,
+      "h": 32
+     },
+     "box": {
+      "radius": "4px",
+      "padding": "0px 0px 8px",
+      "margin": "0px 0px 0px 12px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 20px)",
+       "h": "calc(100% + 2px)",
+       "top": "-2px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-10px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "8px"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "financials-tabs",
+   "cls": "roundTabs-hrQV_BZs start-hrQV_BZs",
+   "rect": {
+    "x": 75,
+    "y": 544,
+    "w": 768.1,
+    "h": 34
+   },
+   "box": {},
+   "neighbors": [
+    {
+     "tag": "button",
+     "cls": "button-gs3oVrZg roundButton-LEXhwY2Z roundButtonColor-bRjlnCjX",
+     "label": null,
+     "rect": {
+      "x": 20,
+      "y": 544,
+      "w": 34,
+      "h": 34
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderTop": "1px solid rgb(235, 235, 235)",
+      "borderRight": "1px solid rgb(235, 235, 235)",
+      "borderBottom": "1px solid rgb(235, 235, 235)",
+      "borderLeft": "1px solid rgb(235, 235, 235)",
+      "radius": "17px",
+      "padding": "1px 6px",
+      "position": "relative"
+     },
+     "icon": {
+      "x": 23,
+      "y": 547,
+      "w": 28,
+      "h": 28
+     },
+     "side": "before"
+    }
+   ],
+   "scroller": {
+    "rect": {
+     "x": 55,
+     "y": 540,
+     "w": 347,
+     "h": 42
+    },
+    "cls": "scrollWrap-hrQV_BZs overflowScroll-hrQV_BZs",
+    "scrollLeft": 0,
+    "scrollWidth": 808,
+    "clientWidth": 347,
+    "maxScrollLeft": 461,
+    "atEnd": false,
+    "box": {
+     "padding": "4px 20px",
+     "margin": "-4px -20px",
+     "position": "relative",
+     "overflowX": "auto"
+    }
+   },
+   "wrapper": {
+    "rect": {
+     "x": 55,
+     "y": 540,
+     "w": 347,
+     "h": 42
+    },
+    "cls": "scrollWrap-hrQV_BZs overflowScroll-hrQV_BZs",
+    "box": {
+     "padding": "4px 20px",
+     "margin": "-4px -20px",
+     "position": "relative",
+     "overflowX": "auto"
+    },
+    "dataName": "round-tabs-anchors"
+   },
+   "siblings": [],
+   "gaps": [
+    8,
+    8,
+    7.9,
+    8,
+    8,
+    7.9
+   ],
+   "items": [
+    {
+     "text": "Overview",
+     "id": "overview",
+     "href": "/symbols/NASDAQ-AAOI/financials-overview/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 75,
+      "y": 544,
+      "w": 99.7,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 91,
+      "y": 549,
+      "w": 67.7,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Statements",
+     "id": "statements",
+     "href": "/symbols/NASDAQ-AAOI/financials-income-statement/",
+     "ariaSelected": "true",
+     "selected": true,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 182.7,
+      "y": 544,
+      "w": 115,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 198.7,
+      "y": 549,
+      "w": 83,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(26, 26, 26)",
+      "borderTop": "1px solid rgb(26, 26, 26)",
+      "borderRight": "1px solid rgb(26, 26, 26)",
+      "borderBottom": "1px solid rgb(26, 26, 26)",
+      "borderLeft": "1px solid rgb(26, 26, 26)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Statistics",
+     "id": "statistics",
+     "href": "/symbols/NASDAQ-AAOI/financials-statistics-and-ratios/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 305.7,
+      "y": 544,
+      "w": 98.9,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 321.7,
+      "y": 549,
+      "w": 66.9,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Estimates",
+     "id": "estimates",
+     "href": "/symbols/NASDAQ-AAOI/financials-estimates/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 412.5,
+      "y": 544,
+      "w": 102.8,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 428.5,
+      "y": 549,
+      "w": 70.8,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Dividends",
+     "id": "dividends",
+     "href": "/symbols/NASDAQ-AAOI/financials-dividends/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 523.3,
+      "y": 544,
+      "w": 103.9,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 539.3,
+      "y": 549,
+      "w": 71.9,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Earnings",
+     "id": "earnings",
+     "href": "/symbols/NASDAQ-AAOI/financials-earnings/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 635.2,
+      "y": 544,
+      "w": 94.9,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 651.2,
+      "y": 549,
+      "w": 62.9,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Segments",
+     "id": "revenue",
+     "href": "/symbols/NASDAQ-AAOI/financials-segments/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 738,
+      "y": 544,
+      "w": 105,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 754,
+      "y": 549,
+      "w": 73,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "financials-page-statements-tabs",
+   "cls": "roundTabs-hrQV_BZs start-hrQV_BZs",
+   "rect": {
+    "x": 20,
+    "y": 992,
+    "w": 415.7,
+    "h": 34
+   },
+   "box": {},
+   "neighbors": [],
+   "scroller": {
+    "rect": {
+     "x": 0,
+     "y": 988,
+     "w": 402,
+     "h": 42
+    },
+    "cls": "scrollWrap-hrQV_BZs overflowScroll-hrQV_BZs",
+    "scrollLeft": 0,
+    "scrollWidth": 456,
+    "clientWidth": 402,
+    "maxScrollLeft": 54,
+    "atEnd": false,
+    "box": {
+     "padding": "4px 20px",
+     "margin": "-4px -20px",
+     "position": "relative",
+     "overflowX": "auto"
+    }
+   },
+   "wrapper": {
+    "rect": {
+     "x": 0,
+     "y": 988,
+     "w": 402,
+     "h": 42
+    },
+    "cls": "scrollWrap-hrQV_BZs overflowScroll-hrQV_BZs",
+    "box": {
+     "padding": "4px 20px",
+     "margin": "-4px -20px",
+     "position": "relative",
+     "overflowX": "auto"
+    },
+    "dataName": "round-tabs-anchors"
+   },
+   "siblings": [],
+   "gaps": [
+    8,
+    7.9
+   ],
+   "items": [
+    {
+     "text": "Income statement",
+     "id": "income statements",
+     "href": "/symbols/NASDAQ-AAOI/financials-income-statement/",
+     "ariaSelected": "true",
+     "selected": true,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 20,
+      "y": 992,
+      "w": 162.6,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(255, 255, 255)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 36,
+      "y": 997,
+      "w": 130.6,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(26, 26, 26)",
+      "borderTop": "1px solid rgb(26, 26, 26)",
+      "borderRight": "1px solid rgb(26, 26, 26)",
+      "borderBottom": "1px solid rgb(26, 26, 26)",
+      "borderLeft": "1px solid rgb(26, 26, 26)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Balance sheet",
+     "id": "balance sheet",
+     "href": "/symbols/NASDAQ-AAOI/financials-balance-sheet/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 190.6,
+      "y": 992,
+      "w": 134,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 206.6,
+      "y": 997,
+      "w": 102,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    },
+    {
+     "text": "Cash flow",
+     "id": "cash flow",
+     "href": "/symbols/NASDAQ-AAOI/financials-cash-flow/",
+     "ariaSelected": "false",
+     "selected": false,
+     "cls": "roundTabButton-Wa6TmGN3 small-Wa6TmGN3 primary-Wa6TmGN3",
+     "rect": {
+      "x": 332.5,
+      "y": 992,
+      "w": 103.1,
+      "h": 34
+     },
+     "font": {
+      "size": "16px",
+      "weight": "400",
+      "lh": "24px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system"
+     },
+     "textRect": {
+      "x": 348.5,
+      "y": 997,
+      "w": 71.1,
+      "h": 24
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "borderTop": "1px solid rgb(242, 242, 242)",
+      "borderRight": "1px solid rgb(242, 242, 242)",
+      "borderBottom": "1px solid rgb(242, 242, 242)",
+      "borderLeft": "1px solid rgb(242, 242, 242)",
+      "radius": "17px",
+      "padding": "0px 15px",
+      "margin": "0px 0px 0px 8px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 10px)",
+       "h": "calc(100% + 10px)",
+       "top": "-5px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-5px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "21px"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "radiogroups": [
+  {
+   "cls": "segmentedControls-O9cSv1MO xsmall-O9cSv1MO",
+   "rect": {
+    "x": 20,
+    "y": 1042,
+    "w": 185,
+    "h": 34
+   },
+   "box": {
+    "bg": "rgb(242, 242, 242)",
+    "radius": "8px",
+    "padding": "3px",
+    "gap": "3px"
+   },
+   "items": [
+    {
+     "text": "Annual",
+     "checked": "true",
+     "cls": "segmentedControlBase-Wsyc2cnT xsmall-Wsyc2cnT checked-Wsyc2cnT",
+     "rect": {
+      "x": 23,
+      "y": 1045,
+      "w": 88,
+      "h": 28
+     },
+     "font": {
+      "size": "14px",
+      "weight": "500",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "radius": "5px",
+      "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 8px)",
+       "h": "calc(100% + 8px)",
+       "top": "-4px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-4px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "9px"
+      }
+     }
+    },
+    {
+     "text": "Quarterly",
+     "checked": "false",
+     "cls": "segmentedControlBase-Wsyc2cnT xsmall-Wsyc2cnT",
+     "rect": {
+      "x": 114,
+      "y": 1045,
+      "w": 88,
+      "h": 28
+     },
+     "font": {
+      "size": "14px",
+      "weight": "500",
+      "lh": "18px",
+      "color": "rgb(70, 70, 70)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "box": {
+      "bg": "rgb(242, 242, 242)",
+      "radius": "5px",
+      "position": "relative"
+     },
+     "pseudos": {
+      "after": {
+       "content": "\"\"",
+       "display": "none",
+       "position": "absolute",
+       "w": "calc(100% + 8px)",
+       "h": "calc(100% + 8px)",
+       "top": "-4px",
+       "right": "auto",
+       "bottom": "auto",
+       "left": "-4px",
+       "borderTop": "2px solid rgb(41, 98, 255)",
+       "borderRight": "2px solid rgb(41, 98, 255)",
+       "borderBottom": "2px solid rgb(41, 98, 255)",
+       "borderLeft": "2px solid rgb(41, 98, 255)",
+       "radius": "9px"
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "headings": [
+  {
+   "text": "Fundamentals and stats",
+   "tag": "h2",
+   "cls": "title-gVCLAhG7",
+   "rect": {
+    "x": 0,
+    "y": 456,
+    "w": 402,
+    "h": 88
+   },
+   "font": {
+    "size": "24px",
+    "weight": "600",
+    "lh": "32px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {
+    "padding": "32px 20px 24px"
+   }
+  },
+  {
+   "text": "Financial statements, including revenue, expenses, and profit",
+   "tag": "h1",
+   "cls": "title-k05CoLjP",
+   "rect": {
+    "x": 20,
+    "y": 610,
+    "w": 362,
+    "h": 48
+   },
+   "font": {
+    "size": "16px",
+    "weight": "600",
+    "lh": "24px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {}
+  },
+  {
+   "text": "Show more",
+   "tag": "div",
+   "cls": "btnLabel-k05CoLjP",
+   "rect": {
+    "x": 297.2,
+    "y": 706,
+    "w": 84.8,
+    "h": 24
+   },
+   "font": {
+    "size": "16px",
+    "weight": "600",
+    "lh": "24px",
+    "color": "rgb(41, 98, 255)",
+    "family": "-apple-system"
+   },
+   "box": {
+    "bg": "rgb(255, 255, 255)"
+   }
+  }
+ ],
+ "descriptions": [
+  {
+   "text": "The total revenue for the last quarter is 191.92 M USD, and it's 26.98% higher compared to the previous quarter. The net income of Q2 26 is −22.78 M USD.",
+   "cls": "description-k05CoLjP collapsed-k05CoLjP",
+   "rect": {
+    "x": 20,
+    "y": 658,
+    "w": 362,
+    "h": 72
+   },
+   "font": {
+    "size": "16px",
+    "weight": "400",
+    "lh": "24px",
+    "color": "rgb(0, 0, 0)",
+    "family": "-apple-system"
+   },
+   "box": {
+    "position": "relative",
+    "overflowX": "hidden"
+   },
+   "showMore": {
+    "text": "Show more",
+    "rect": {
+     "x": 297.2,
+     "y": 706,
+     "w": 84.8,
+     "h": 24
+    },
+    "font": {
+     "size": "16px",
+     "weight": "600",
+     "lh": "24px",
+     "color": "rgb(41, 98, 255)",
+     "family": "-apple-system"
+    }
+   }
+  }
+ ],
+ "keyFacts": {
+  "count": 0,
+  "labelColumnsX": [],
+  "rowPitch": [],
+  "items": []
+ },
+ "statRows": [],
+ "charts": [],
+ "svgCharts": [],
+ "domCharts": [
+  {
+   "nearestHeadingAbove": "Show more",
+   "rect": {
+    "x": 20,
+    "y": 762,
+    "w": 362,
+    "h": 202
+   },
+   "chartArea": {
+    "x": 20,
+    "y": 770,
+    "w": 284.9,
+    "h": 129
+   },
+   "scroller": {
+    "rect": {
+     "x": 20,
+     "y": 762,
+     "w": 284.9,
+     "h": 162
+    },
+    "cls": "items-X_1LHwYx",
+    "scrollLeft": 0,
+    "scrollWidth": 285,
+    "clientWidth": 285,
+    "maxScrollLeft": 0,
+    "atEnd": true,
+    "box": {
+     "overflowX": "scroll"
+    }
+   },
+   "gridLines": [
+    {
+     "y": 769,
+     "w": 284.9,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 801.5,
+     "w": 284.9,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 834,
+     "w": 284.9,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 866.5,
+     "w": 284.9,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    },
+    {
+     "y": 899,
+     "w": 284.9,
+     "box": {
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     }
+    }
+   ],
+   "columns": {
+    "count": 7,
+    "width": 40.7,
+    "stride": 40.7,
+    "visible": 7,
+    "barsPerColumn": 5
+   },
+   "barSample": {
+    "x": 109.6,
+    "w": 4.5,
+    "h": 34.1,
+    "y": 832.6,
+    "bg": "rgb(68, 138, 255)",
+    "radius": "2px 2px 0px 0px"
+   },
+   "firstVisibleColumnBars": [
+    {
+     "x": 109.6,
+     "w": 4.5,
+     "h": 34.1,
+     "y": 832.6,
+     "bg": "rgb(68, 138, 255)",
+     "radius": "2px 2px 0px 0px"
+    },
+    {
+     "x": 114.6,
+     "w": 4.5,
+     "h": 6,
+     "y": 860.8,
+     "bg": "rgb(77, 208, 225)",
+     "radius": "2px 2px 0px 0px"
+    },
+    {
+     "x": 119.5,
+     "w": 4.5,
+     "h": 9.1,
+     "y": 866.8,
+     "bg": "rgb(245, 127, 23)",
+     "negative": true,
+     "radius": "0px 0px 2px 2px"
+    },
+    {
+     "x": 124.4,
+     "w": 4.5,
+     "h": 8.7,
+     "y": 866.8,
+     "bg": "rgb(179, 136, 255)",
+     "negative": true,
+     "radius": "0px 0px 2px 2px"
+    },
+    {
+     "x": 129.4,
+     "w": 4.5,
+     "h": 8.7,
+     "y": 866.8,
+     "bg": "rgb(251, 192, 45)",
+     "negative": true,
+     "radius": "0px 0px 2px 2px"
+    }
+   ],
+   "seriesColors": [
+    "rgba(0, 0, 0, 0)",
+    "rgb(68, 138, 255)",
+    "rgb(77, 208, 225)",
+    "rgb(245, 127, 23)",
+    "rgb(179, 136, 255)",
+    "rgb(251, 192, 45)"
+   ],
+   "hScale": {
+    "count": 7,
+    "font": {
+     "size": "12px",
+     "weight": "400",
+     "lh": "17px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system",
+     "align": "center"
+    },
+    "items": [
+     {
+      "text": "",
+      "rect": {
+       "x": 20,
+       "y": 907,
+       "w": 40.7,
+       "h": 17
+      }
+     },
+     {
+      "text": "",
+      "rect": {
+       "x": 60.7,
+       "y": 907,
+       "w": 40.7,
+       "h": 17
+      }
+     },
+     {
+      "text": "2021",
+      "rect": {
+       "x": 101.4,
+       "y": 907,
+       "w": 40.7,
+       "h": 17
+      }
+     },
+     {
+      "text": "2022",
+      "rect": {
+       "x": 142.1,
+       "y": 907,
+       "w": 40.7,
+       "h": 17
+      }
+     },
+     {
+      "text": "2023",
+      "rect": {
+       "x": 182.8,
+       "y": 907,
+       "w": 40.7,
+       "h": 17
+      }
+     },
+     {
+      "text": "2024",
+      "rect": {
+       "x": 223.5,
+       "y": 907,
+       "w": 40.7,
+       "h": 17
+      }
+     },
+     {
+      "text": "2025",
+      "rect": {
+       "x": 264.2,
+       "y": 907,
+       "w": 40.7,
+       "h": 17
+      }
+     }
+    ]
+   },
+   "vScale": {
+    "count": 5,
+    "font": {
+     "size": "12px",
+     "weight": "400",
+     "lh": "17px",
+     "color": "rgb(0, 0, 0)",
+     "family": "-apple-system"
+    },
+    "items": [
+     {
+      "text": "−200.00 M",
+      "rect": {
+       "x": 320.9,
+       "y": 891,
+       "w": 61.1,
+       "h": 17
+      }
+     },
+     {
+      "text": "0.00",
+      "rect": {
+       "x": 320.9,
+       "y": 858.8,
+       "w": 61.1,
+       "h": 17
+      }
+     },
+     {
+      "text": "200.00 M",
+      "rect": {
+       "x": 320.9,
+       "y": 826.5,
+       "w": 61.1,
+       "h": 17
+      }
+     },
+     {
+      "text": "400.00 M",
+      "rect": {
+       "x": 320.9,
+       "y": 794.3,
+       "w": 61.1,
+       "h": 17
+      }
+     },
+     {
+      "text": "600.00 M",
+      "rect": {
+       "x": 320.9,
+       "y": 762,
+       "w": 61.1,
+       "h": 17
+      }
+     }
+    ]
+   },
+   "legend": [
+    {
+     "text": "Total revenue",
+     "rect": {
+      "x": 57.3,
+      "y": 932,
+      "w": 76,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 45.3,
+       "y": 936,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(68, 138, 255)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(68, 138, 255)"
+     }
+    },
+    {
+     "text": "Gross profit",
+     "rect": {
+      "x": 161.3,
+      "y": 932,
+      "w": 66.8,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 149.3,
+       "y": 936,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(77, 208, 225)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(77, 208, 225)"
+     }
+    },
+    {
+     "text": "Operating income",
+     "rect": {
+      "x": 256,
+      "y": 932,
+      "w": 100.7,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 244,
+       "y": 936,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(245, 127, 23)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(245, 127, 23)"
+     }
+    },
+    {
+     "text": "Pretax income",
+     "rect": {
+      "x": 120.4,
+      "y": 948,
+      "w": 80.6,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 108.4,
+       "y": 952,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(179, 136, 255)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(179, 136, 255)"
+     }
+    },
+    {
+     "text": "Net income",
+     "rect": {
+      "x": 229,
+      "y": 948,
+      "w": 64.6,
+      "h": 15
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(112, 112, 112)",
+      "family": "-apple-system",
+      "align": "center"
+     },
+     "marker": {
+      "rect": {
+       "x": 217,
+       "y": 952,
+       "w": 8,
+       "h": 8
+      },
+      "box": {
+       "bg": "rgb(251, 192, 45)",
+       "radius": "4px",
+       "margin": "0px 4px 0px 0px"
+      },
+      "tag": "span",
+      "color": "rgb(251, 192, 45)"
+     }
+    }
+   ],
+   "stacks": {
+    "count": 7,
+    "items": [
+     {
+      "rect": {
+       "x": 28,
+       "y": 866.8,
+       "w": 24.7,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 68.7,
+       "y": 866.8,
+       "w": 24.7,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 109.4,
+       "y": 866.8,
+       "w": 24.7,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 150.1,
+       "y": 866.8,
+       "w": 24.7,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 190.8,
+       "y": 866.8,
+       "w": 24.7,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 231.5,
+       "y": 866.8,
+       "w": 24.7,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     },
+     {
+      "rect": {
+       "x": 272.2,
+       "y": 866.8,
+       "w": 24.7,
+       "h": 0
+      },
+      "box": {
+       "radius": "0px 0px 2px 2px",
+       "position": "relative",
+       "overflowX": "hidden"
+      },
+      "segments": []
+     }
+    ]
+   },
+   "hatched": [
+    {
+     "cls": "bar-V_En3Xtx",
+     "rect": {
+      "x": 28.2,
+      "y": 899,
+      "w": 4.5,
+      "h": 0
+     },
+     "bgImage": "repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0) 11px, rgba(0, 0, 0, 0) 11px, rgba(0, 0, 0, 0) 12px)"
+    },
+    {
+     "cls": "bar-V_En3Xtx",
+     "rect": {
+      "x": 33.2,
+      "y": 899,
+      "w": 4.5,
+      "h": 0
+     },
+     "bgImage": "repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0) 11px, rgba(0, 0, 0, 0) 11px, rgba(0, 0, 0, 0) 12px)"
+    },
+    {
+     "cls": "bar-V_En3Xtx",
+     "rect": {
+      "x": 38.1,
+      "y": 899,
+      "w": 4.5,
+      "h": 0
+     },
+     "bgImage": "repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0) 11px, rgba(0, 0, 0, 0) 11px, rgba(0, 0, 0, 0) 12px)"
+    }
+   ],
+   "pager": [],
+   "lock": {
+    "rect": {
+     "x": 20,
+     "y": 770,
+     "w": 81.4,
+     "h": 129
+    },
+    "text": "Locked",
+    "box": {
+     "borderTop": "1px solid rgba(0, 0, 0, 0)",
+     "borderRight": "1px solid rgba(0, 0, 0, 0)",
+     "borderBottom": "1px solid rgba(0, 0, 0, 0)",
+     "borderLeft": "1px solid rgba(0, 0, 0, 0)",
+     "radius": "8px",
+     "padding": "0px 15px 0px 11px",
+     "position": "absolute"
+    },
+    "label": {
+     "text": "2010 – 2020",
+     "rect": {
+      "x": 20,
+      "y": 907,
+      "w": 81.4,
+      "h": 16
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)",
+      "family": "-apple-system",
+      "ls": "0.4px",
+      "tt": "uppercase",
+      "align": "center"
+     }
+    }
+   }
+  }
+ ],
+ "tables": [
+  {
+   "scroller": {
+    "rect": {
+     "x": 0,
+     "y": 1138,
+     "w": 402,
+     "h": 1104
+    },
+    "cls": "wrapper-lsWhLUbQ",
+    "scrollLeft": 1450,
+    "scrollWidth": 1852,
+    "clientWidth": 402,
+    "maxScrollLeft": 1450,
+    "atEnd": true,
+    "box": {
+     "overflowX": "auto"
+    }
+   },
+   "stickyColumnRight": 200,
+   "header": {
+    "rect": {
+     "x": -1250,
+     "y": 1263,
+     "w": 1652,
+     "h": 48
+    },
+    "box": {
+     "bg": "rgb(255, 255, 255)",
+     "padding": "0px 20px 0px 0px",
+     "position": "relative"
+    },
+    "left": [
+     {
+      "text": "2014",
+      "rect": {
+       "x": -804.7,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2015",
+      "rect": {
+       "x": -708.7,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2016",
+      "rect": {
+       "x": -612.7,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2017",
+      "rect": {
+       "x": -516.7,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2018",
+      "rect": {
+       "x": -420.7,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2019",
+      "rect": {
+       "x": -324.7,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2020",
+      "rect": {
+       "x": -228.7,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2021",
+      "rect": {
+       "x": -132.7,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2022",
+      "rect": {
+       "x": -36.7,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2023",
+      "rect": {
+       "x": 59.3,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2024",
+      "rect": {
+       "x": 155.3,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     },
+     {
+      "text": "2025",
+      "rect": {
+       "x": 251.3,
+       "y": 1271,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system",
+       "align": "center"
+      }
+     }
+    ],
+    "searchButton": {
+     "rect": {
+      "x": -826.7,
+      "y": 1272,
+      "w": 56.7,
+      "h": 16
+     },
+     "label": "Earnings materials",
+     "box": {
+      "radius": "4px",
+      "position": "relative"
+     }
+    },
+    "cells": [
+     {
+      "text": "2010",
+      "sub": "Dec 2010",
+      "rect": {
+       "x": -1188.7,
+       "y": 1272,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "subFont": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2010",
+      "rect": {
+       "x": -1209.9,
+       "y": 1290,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2011",
+      "sub": "Dec 2011",
+      "rect": {
+       "x": -1092.7,
+       "y": 1272,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "subFont": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2011",
+      "rect": {
+       "x": -1113.9,
+       "y": 1290,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2012",
+      "sub": "Dec 2012",
+      "rect": {
+       "x": -996.7,
+       "y": 1272,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "subFont": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2012",
+      "rect": {
+       "x": -1017.9,
+       "y": 1290,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "2013",
+      "sub": "Dec 2013",
+      "rect": {
+       "x": -900.7,
+       "y": 1272,
+       "w": 34.7,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "subFont": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2013",
+      "rect": {
+       "x": -921.9,
+       "y": 1290,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2014",
+      "rect": {
+       "x": -825.9,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2015",
+      "rect": {
+       "x": -729.9,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2016",
+      "rect": {
+       "x": -633.9,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2017",
+      "rect": {
+       "x": -537.9,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2018",
+      "rect": {
+       "x": -441.9,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2019",
+      "rect": {
+       "x": -345.9,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2020",
+      "rect": {
+       "x": -249.9,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2021",
+      "rect": {
+       "x": -153.9,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2022",
+      "rect": {
+       "x": -57.9,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2023",
+      "rect": {
+       "x": 38.1,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2024",
+      "rect": {
+       "x": 134.1,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": false
+     },
+     {
+      "text": "Dec 2025",
+      "rect": {
+       "x": 230.1,
+       "y": 1288,
+       "w": 55.9,
+       "h": 16
+      },
+      "font": {
+       "size": "12px",
+       "weight": "400",
+       "lh": "16px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": true
+     },
+     {
+      "text": "TTM",
+      "rect": {
+       "x": 352.5,
+       "y": 1272,
+       "w": 29.5,
+       "h": 18
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(112, 112, 112)",
+       "family": "-apple-system"
+      },
+      "visible": true
+     }
+    ]
+   },
+   "rowCount": 24,
+   "rowHeights": {
+    "40": 15,
+    "56": 9
+   },
+   "rows": [
+    {
+     "name": "Total revenue",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 withChange-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "withChange"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1138,
+      "w": 1852,
+      "h": 56
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1137.5,
+       "w": 200,
+       "h": 56
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(68, 138, 255) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "55px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "55px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Total revenue",
+      "rect": {
+       "x": 20,
+       "y": 1146.5,
+       "w": 86.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1109.5,
+       "w": 5,
+       "h": 112
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "455.71 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1146.5,
+        "w": 61.3,
+        "h": 18
+       },
+       "change": "+82.75%",
+       "changeFont": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(8, 153, 129)",
+        "family": "-apple-system"
+       },
+       "changeRect": {
+        "x": 229.7,
+        "y": 1164.5,
+        "w": 56.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "595.97 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1146.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Cost of goods sold",
+     "cls": "container-Pdw5SDK1 beforeSelected-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1194,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1193.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Cost of goods sold",
+      "rect": {
+       "x": 36,
+       "y": 1202.5,
+       "w": 121.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "chevron": {
+      "rect": {
+       "x": 12,
+       "y": 1202,
+       "w": 22,
+       "h": 22
+      },
+      "box": {
+       "margin": "0px 2px 0px -8px",
+       "position": "relative"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1173.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−319.20 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 216.1,
+        "y": 1202.5,
+        "w": 69.9,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−424.04 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 312.1,
+        "y": 1202.5,
+        "w": 69.9,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Gross profit",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 withChange-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "withChange"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1234,
+      "w": 1852,
+      "h": 56
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1233.5,
+       "w": 200,
+       "h": 56
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(77, 208, 225) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "55px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "55px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Gross profit",
+      "rect": {
+       "x": 20,
+       "y": 1242.5,
+       "w": 76.1,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1205.5,
+       "w": 5,
+       "h": 112
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "136.51 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1242.5,
+        "w": 61.3,
+        "h": 18
+       },
+       "change": "+122.33%",
+       "changeFont": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(8, 153, 129)",
+        "family": "-apple-system"
+       },
+       "changeRect": {
+        "x": 221.6,
+        "y": 1260.5,
+        "w": 64.4,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "171.93 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1242.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Operating expenses (excl. COGS)",
+     "cls": "container-Pdw5SDK1 beforeSelected-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1290,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1289.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Operating expenses (excl. COGS)",
+      "rect": {
+       "x": 36,
+       "y": 1298.5,
+       "w": 216.2,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "chevron": {
+      "rect": {
+       "x": 12,
+       "y": 1298,
+       "w": 22,
+       "h": 22
+      },
+      "box": {
+       "margin": "0px 2px 0px -8px",
+       "position": "relative"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1269.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−191.12 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 216.1,
+        "y": 1298.5,
+        "w": 69.9,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−239.34 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 312.1,
+        "y": 1298.5,
+        "w": 69.9,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Operating income",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 withChange-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "withChange"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1330,
+      "w": 1852,
+      "h": 56
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1329.5,
+       "w": 200,
+       "h": 56
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(245, 127, 23) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "55px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "55px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Operating income",
+      "rect": {
+       "x": 20,
+       "y": 1338.5,
+       "w": 115.1,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1301.5,
+       "w": 5,
+       "h": 112
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−54.60 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1338.5,
+        "w": 61.3,
+        "h": 18
+       },
+       "change": "+23.00%",
+       "changeFont": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(8, 153, 129)",
+        "family": "-apple-system"
+       },
+       "changeRect": {
+        "x": 229.7,
+        "y": 1356.5,
+        "w": 56.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−67.41 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1338.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Non-operating income (total)",
+     "cls": "container-Pdw5SDK1 beforeSelected-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1386,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1385.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Non-operating income (total)",
+      "rect": {
+       "x": 36,
+       "y": 1394.5,
+       "w": 188.4,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "chevron": {
+      "rect": {
+       "x": 12,
+       "y": 1394,
+       "w": 22,
+       "h": 22
+      },
+      "box": {
+       "margin": "0px 2px 0px -8px",
+       "position": "relative"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1365.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "7.90 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 242.1,
+        "y": 1394.5,
+        "w": 43.9,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "4.29 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 338.1,
+        "y": 1394.5,
+        "w": 43.9,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Pretax income",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 withChange-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "withChange"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1426,
+      "w": 1852,
+      "h": 56
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1425.5,
+       "w": 200,
+       "h": 56
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(179, 136, 255) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "55px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "55px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Pretax income",
+      "rect": {
+       "x": 20,
+       "y": 1434.5,
+       "w": 92.1,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1397.5,
+       "w": 5,
+       "h": 112
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−46.70 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1434.5,
+        "w": 61.3,
+        "h": 18
+       },
+       "change": "+74.99%",
+       "changeFont": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(8, 153, 129)",
+        "family": "-apple-system"
+       },
+       "changeRect": {
+        "x": 229.7,
+        "y": 1452.5,
+        "w": 56.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−63.16 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1434.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Equity in earnings",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 1482,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1481.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Equity in earnings",
+      "rect": {
+       "x": 20,
+       "y": 1490.5,
+       "w": 114.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1461.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 256,
+        "y": 1490.5,
+        "w": 30,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 352,
+        "y": 1490.5,
+        "w": 30,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Taxes",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 1522,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1521.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Taxes",
+      "rect": {
+       "x": 36,
+       "y": 1530.5,
+       "w": 36.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "chevron": {
+      "rect": {
+       "x": 12,
+       "y": 1530,
+       "w": 22,
+       "h": 22
+      },
+      "box": {
+       "margin": "0px 2px 0px -8px",
+       "position": "relative"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1501.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "8.48 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 242.1,
+        "y": 1530.5,
+        "w": 43.9,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "6.14 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 338.1,
+        "y": 1530.5,
+        "w": 43.9,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Non-controlling/minority interest",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 1562,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1561.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Non-controlling/minority interest",
+      "rect": {
+       "x": 20,
+       "y": 1570.5,
+       "w": 210.3,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1541.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 256,
+        "y": 1570.5,
+        "w": 30,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 352,
+        "y": 1570.5,
+        "w": 30,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "After tax other income/expense",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 1602,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1601.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "After tax other income/expense",
+      "rect": {
+       "x": 20,
+       "y": 1610.5,
+       "w": 202.3,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1581.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 256,
+        "y": 1610.5,
+        "w": 30,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 352,
+        "y": 1610.5,
+        "w": 30,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Net income before discontinued operations",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 1642,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1641.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Net income before discontinued operations",
+      "rect": {
+       "x": 20,
+       "y": 1650.5,
+       "w": 279.1,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1621.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−38.23 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1650.5,
+        "w": 61.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−57.02 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1650.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Discontinued operations",
+     "cls": "container-Pdw5SDK1 beforeSelected-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [
+      "beforeSelected"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1682,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1681.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Discontinued operations",
+      "rect": {
+       "x": 20,
+       "y": 1690.5,
+       "w": 157.4,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1661.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 256,
+        "y": 1690.5,
+        "w": 30,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 352,
+        "y": 1690.5,
+        "w": 30,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Net income",
+     "cls": "container-Pdw5SDK1 selected-Pdw5SDK1 withChange-Pdw5SDK1",
+     "flags": [
+      "selected",
+      "withChange"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1722,
+      "w": 1852,
+      "h": 56
+     },
+     "box": {
+      "bg": "rgb(227, 239, 253)",
+      "borderBottom": "1px solid rgb(255, 255, 255)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1721.5,
+       "w": 200,
+       "h": 56
+      },
+      "box": {
+       "bg": "rgb(227, 239, 253)",
+       "borderBottom": "1px solid rgb(255, 255, 255)",
+       "shadow": "rgb(251, 192, 45) 4px 0px 0px 0px inset",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "16px",
+        "h": "55px",
+        "top": "0px",
+        "right": "-4px",
+        "bottom": "0px",
+        "left": "4px",
+        "bg": "rgb(227, 239, 253)",
+        "margin": "0px 4px 0px 0px"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "55px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(227, 239, 253)"
+       }
+      }
+     },
+     "title": {
+      "text": "Net income",
+      "rect": {
+       "x": 20,
+       "y": 1730.5,
+       "w": 73.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1693.5,
+       "w": 5,
+       "h": 112
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−38.23 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1730.5,
+        "w": 61.3,
+        "h": 18
+       },
+       "change": "+79.53%",
+       "changeFont": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(8, 153, 129)",
+        "family": "-apple-system"
+       },
+       "changeRect": {
+        "x": 229.7,
+        "y": 1748.5,
+        "w": 56.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−57.02 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1730.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Dilution adjustment",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 1778,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1777.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Dilution adjustment",
+      "rect": {
+       "x": 20,
+       "y": 1786.5,
+       "w": 125.1,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1757.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 256,
+        "y": 1786.5,
+        "w": 30,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 352,
+        "y": 1786.5,
+        "w": 30,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Preferred dividends",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 1818,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1817.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Preferred dividends",
+      "rect": {
+       "x": 20,
+       "y": 1826.5,
+       "w": 126.9,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1797.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 256,
+        "y": 1826.5,
+        "w": 30,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "0.00",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 352,
+        "y": 1826.5,
+        "w": 30,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Diluted net income available to common stockholders",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 1858,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1857.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Diluted net income available to common stockholders",
+      "rect": {
+       "x": 20,
+       "y": 1866.5,
+       "w": 344.7,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1837.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−38.23 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 1866.5,
+        "w": 61.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−57.02 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 1866.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Basic earnings per share (basic EPS)",
+     "cls": "container-Pdw5SDK1 withChange-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [
+      "withChange"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1898,
+      "w": 1852,
+      "h": 56
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1897.5,
+       "w": 200,
+       "h": 56
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "55px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "55px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Basic earnings per share (basic EPS)",
+      "rect": {
+       "x": 20,
+       "y": 1906.5,
+       "w": 236.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1869.5,
+       "w": 5,
+       "h": 112
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−0.64",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 247.3,
+        "y": 1906.5,
+        "w": 38.7,
+        "h": 18
+       },
+       "change": "+85.87%",
+       "changeFont": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(8, 153, 129)",
+        "family": "-apple-system"
+       },
+       "changeRect": {
+        "x": 229.7,
+        "y": 1924.5,
+        "w": 56.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−0.78",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 343.3,
+        "y": 1906.5,
+        "w": 38.7,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Diluted earnings per share (diluted EPS)",
+     "cls": "container-Pdw5SDK1 withChange-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [
+      "withChange"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 1954,
+      "w": 1852,
+      "h": 56
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 1953.5,
+       "w": 200,
+       "h": 56
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "55px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "55px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Diluted earnings per share (diluted EPS)",
+      "rect": {
+       "x": 20,
+       "y": 1962.5,
+       "w": 257.8,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1925.5,
+       "w": 5,
+       "h": 112
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−0.64",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 247.3,
+        "y": 1962.5,
+        "w": 38.7,
+        "h": 18
+       },
+       "change": "+85.87%",
+       "changeFont": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(8, 153, 129)",
+        "family": "-apple-system"
+       },
+       "changeRect": {
+        "x": 229.7,
+        "y": 1980.5,
+        "w": 56.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−0.78",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 343.3,
+        "y": 1962.5,
+        "w": 38.7,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Average basic shares outstanding",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 2010,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 2009.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Average basic shares outstanding",
+      "rect": {
+       "x": 20,
+       "y": 2018.5,
+       "w": 217.5,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 1989.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "60.18 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 233.4,
+        "y": 2018.5,
+        "w": 52.6,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "—",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 369.9,
+        "y": 2018.5,
+        "w": 12.1,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Diluted shares outstanding",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 2050,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 2049.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Diluted shares outstanding",
+      "rect": {
+       "x": 20,
+       "y": 2058.5,
+       "w": 173,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 2029.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "60.18 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 233.4,
+        "y": 2058.5,
+        "w": 52.6,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "—",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 369.9,
+        "y": 2058.5,
+        "w": 12.1,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "EBITDA",
+     "cls": "container-Pdw5SDK1 withChange-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [
+      "withChange"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 2090,
+      "w": 1852,
+      "h": 56
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 2089.5,
+       "w": 200,
+       "h": 56
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "55px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "55px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "EBITDA",
+      "rect": {
+       "x": 20,
+       "y": 2098.5,
+       "w": 48.4,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 2061.5,
+       "w": 5,
+       "h": 112
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−26.91 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 2098.5,
+        "w": 61.3,
+        "h": 18
+       },
+       "change": "+46.47%",
+       "changeFont": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(8, 153, 129)",
+        "family": "-apple-system"
+       },
+       "changeRect": {
+        "x": 229.7,
+        "y": 2116.5,
+        "w": 56.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−32.07 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 2098.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "EBIT",
+     "cls": "container-Pdw5SDK1 withChange-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [
+      "withChange"
+     ],
+     "rect": {
+      "x": -1450,
+      "y": 2146,
+      "w": 1852,
+      "h": 56
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgb(242, 242, 242)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 2145.5,
+       "w": 200,
+       "h": 56
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgb(242, 242, 242)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "55px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "55px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "EBIT",
+      "rect": {
+       "x": 20,
+       "y": 2154.5,
+       "w": 29.6,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 2117.5,
+       "w": 5,
+       "h": 112
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−54.60 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 224.8,
+        "y": 2154.5,
+        "w": 61.3,
+        "h": 18
+       },
+       "change": "+23.00%",
+       "changeFont": {
+        "size": "13px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(8, 153, 129)",
+        "family": "-apple-system"
+       },
+       "changeRect": {
+        "x": 229.7,
+        "y": 2172.5,
+        "w": 56.3,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−67.41 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 320.8,
+        "y": 2154.5,
+        "w": 61.3,
+        "h": 18
+       }
+      }
+     ]
+    },
+    {
+     "name": "Total operating expenses",
+     "cls": "container-Pdw5SDK1 legacy-mode-Pdw5SDK1",
+     "flags": [],
+     "rect": {
+      "x": -1450,
+      "y": 2202,
+      "w": 1852,
+      "h": 40
+     },
+     "box": {
+      "bg": "rgb(255, 255, 255)",
+      "borderBottom": "1px solid rgba(0, 0, 0, 0)"
+     },
+     "titleWrap": {
+      "rect": {
+       "x": 0,
+       "y": 2201.5,
+       "w": 200,
+       "h": 40
+      },
+      "box": {
+       "bg": "rgb(255, 255, 255)",
+       "borderBottom": "1px solid rgba(0, 0, 0, 0)",
+       "position": "sticky"
+      },
+      "pseudos": {
+       "before": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "static",
+        "w": "20px",
+        "h": "39px",
+        "top": "0px",
+        "right": "auto",
+        "bottom": "auto",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       },
+       "after": {
+        "content": "\"\"",
+        "display": "flex",
+        "position": "relative",
+        "w": "12px",
+        "h": "39px",
+        "top": "0px",
+        "right": "0px",
+        "bottom": "0px",
+        "left": "0px",
+        "bg": "rgb(255, 255, 255)"
+       }
+      }
+     },
+     "title": {
+      "text": "Total operating expenses",
+      "rect": {
+       "x": 20,
+       "y": 2210.5,
+       "w": 162,
+       "h": 17
+      },
+      "font": {
+       "size": "14px",
+       "weight": "400",
+       "lh": "18px",
+       "color": "rgb(0, 0, 0)",
+       "family": "-apple-system"
+      }
+     },
+     "stickyShadow": {
+      "rect": {
+       "x": 195,
+       "y": 2181.5,
+       "w": 5,
+       "h": 80
+      },
+      "box": {
+       "shadow": "rgb(235, 235, 235) 0px 0px 6px 0px",
+       "position": "absolute"
+      }
+     },
+     "cellCount": 17,
+     "lockedCellCount": 11,
+     "cellStride": 96,
+     "visibleCells": [
+      {
+       "x": 206,
+       "w": 80,
+       "cls": "container-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−510.32 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 216.1,
+        "y": 2210.5,
+        "w": 69.9,
+        "h": 18
+       }
+      },
+      {
+       "x": 302,
+       "w": 80,
+       "cls": "container-AI_AK3m3 additional-AI_AK3m3 legacy-mode-AI_AK3m3",
+       "value": "−663.38 M",
+       "valueFont": {
+        "size": "14px",
+        "weight": "400",
+        "lh": "18px",
+        "color": "rgb(0, 0, 0)",
+        "family": "-apple-system"
+       },
+       "valueRect": {
+        "x": 312.1,
+        "y": 2210.5,
+        "w": 69.9,
+        "h": 18
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "emptyStates": [],
+ "locks": {
+  "lockButtons": 265,
+  "chartLockLabels": [
+   "2010 – 2020"
+  ],
+  "tooltip": "Upgrade to get full access to financial data"
+ },
+ "upsells": [],
+ "outline": [
+  "a.underline-tab-GAhOQ4ll @20,424 71x32 16px/600/24px rgb(0, 0, 0) \"Overview\"",
+  "a.underline-tab-GAhOQ4ll @115,424 75.7x32 16px/600/24px rgb(0, 0, 0) \"Financials\"",
+  "a.underline-tab-GAhOQ4ll @214.8,424 49.3x32 16px/600/24px rgb(0, 0, 0) \"Filings\"",
+  "a.underline-tab-GAhOQ4ll @288,424 42x32 16px/600/24px rgb(0, 0, 0) \"News\"",
+  "a.underline-tab-GAhOQ4ll @354,424 87.4x32 16px/600/24px rgb(0, 0, 0) \"Community\"",
+  "a.underline-tab-GAhOQ4ll @465.5,424 80.4x32 16px/600/24px rgb(0, 0, 0) \"Technicals\"",
+  "a.underline-tab-GAhOQ4ll @569.8,424 74.6x32 16px/600/24px rgb(0, 0, 0) \"Forecasts\"",
+  "a.underline-tab-GAhOQ4ll @668.5,424 77.4x32 16px/600/24px rgb(0, 0, 0) \"Seasonals\"",
+  "a.underline-tab-GAhOQ4ll @769.9,424 59.6x32 16px/600/24px rgb(0, 0, 0) \"Options\"",
+  "h2.title-gVCLAhG7 @0,456 402x88 24px/600/32px rgb(0, 0, 0) \"Fundamentals and stats\"",
+  "svg @23,547 28x28",
+  "span.content-Wa6TmGN3 @91,549 67.7x24 16px/400/24px rgb(0, 0, 0) \"Overview\"",
+  "span.content-Wa6TmGN3 @198.7,549 83x24 16px/400/24px rgb(255, 255, 255) \"Statements\"",
+  "span.content-Wa6TmGN3 @321.7,549 66.9x24 16px/400/24px rgb(0, 0, 0) \"Statistics\"",
+  "span.content-Wa6TmGN3 @428.5,549 70.8x24 16px/400/24px rgb(0, 0, 0) \"Estimates\"",
+  "span.content-Wa6TmGN3 @539.3,549 71.9x24 16px/400/24px rgb(0, 0, 0) \"Dividends\"",
+  "span.content-Wa6TmGN3 @651.2,549 62.9x24 16px/400/24px rgb(0, 0, 0) \"Earnings\"",
+  "span.content-Wa6TmGN3 @754,549 73x24 16px/400/24px rgb(0, 0, 0) \"Segments\"",
+  "h1.title-k05CoLjP @20,610 362x48 16px/600/24px rgb(0, 0, 0) \"Financial statements, including revenue, expenses, and profit\"",
+  "p.description-k05CoLjP @20,658 362x72 16px/400/24px rgb(0, 0, 0) \"The total revenue for the last quarter is 191.92 M USD, and it's 26.98% higher compared to\"",
+  "div.btnLabel-k05CoLjP @297.2,706 84.8x24 16px/600/24px rgb(41, 98, 255) bg rgb(255, 255, 255) \"Show more\"",
+  "svg @32,825.5 18x18",
+  "div.title-ZAByLYPM @54,826.5 31.4x16 12px/400/16px rgb(112, 112, 112) \"Locked\"",
+  "div.label-ZAByLYPM @20,907 81.4x16 12px/400/16px rgb(0, 0, 0) \"2010 – 2020\"",
+  "div.scaleValue-fl7Wjgde @101.4,907 40.7x17 12px/400/17px rgb(0, 0, 0) \"2021\"",
+  "div.scaleValue-fl7Wjgde @142.1,907 40.7x17 12px/400/17px rgb(0, 0, 0) \"2022\"",
+  "div.scaleValue-fl7Wjgde @182.8,907 40.7x17 12px/400/17px rgb(0, 0, 0) \"2023\"",
+  "div.scaleValue-fl7Wjgde @223.5,907 40.7x17 12px/400/17px rgb(0, 0, 0) \"2024\"",
+  "div.scaleValue-fl7Wjgde @264.2,907 40.7x17 12px/400/17px rgb(0, 0, 0) \"2025\"",
+  "div.scaleValue-fl7Wjgde @320.9,891 61.1x17 12px/400/17px rgb(0, 0, 0) \"−200.00 M\"",
+  "div.scaleValue-fl7Wjgde @320.9,858.8 61.1x17 12px/400/17px rgb(0, 0, 0) \"0.00\"",
+  "div.scaleValue-fl7Wjgde @320.9,826.5 61.1x17 12px/400/17px rgb(0, 0, 0) \"200.00 M\"",
+  "div.scaleValue-fl7Wjgde @320.9,794.3 61.1x17 12px/400/17px rgb(0, 0, 0) \"400.00 M\"",
+  "div.scaleValue-fl7Wjgde @320.9,762 61.1x17 12px/400/17px rgb(0, 0, 0) \"600.00 M\"",
+  "span.labelText-NRnI_sfG @57.3,932 76x15 12px/400/16px rgb(112, 112, 112) \"Total revenue\"",
+  "span.labelText-NRnI_sfG @161.3,932 66.8x15 12px/400/16px rgb(112, 112, 112) \"Gross profit\"",
+  "span.labelText-NRnI_sfG @256,932 100.7x15 12px/400/16px rgb(112, 112, 112) \"Operating income\"",
+  "span.labelText-NRnI_sfG @120.4,948 80.6x15 12px/400/16px rgb(112, 112, 112) \"Pretax income\"",
+  "span.labelText-NRnI_sfG @229,948 64.6x15 12px/400/16px rgb(112, 112, 112) \"Net income\"",
+  "span.content-Wa6TmGN3 @36,997 130.6x24 16px/400/24px rgb(255, 255, 255) \"Income statement\"",
+  "span.content-Wa6TmGN3 @206.6,997 102x24 16px/400/24px rgb(0, 0, 0) \"Balance sheet\"",
+  "span.content-Wa6TmGN3 @348.5,997 71.1x24 16px/400/24px rgb(0, 0, 0) \"Cash flow\"",
+  "span.content-_X6UjuEd @44.2,1050 45.6x18 14px/500/18px rgb(0, 0, 0) \"Annual\"",
+  "span.content-_X6UjuEd @127,1050 62.1x18 14px/500/18px rgb(70, 70, 70) \"Quarterly\"",
+  "svg @23,1099 28x28",
+  "span @66,1096 96x17 14px/400/normal rgb(112, 112, 112) \"Metrics\"",
+  "span.description-wz4LzAQz @66,1113 96x17 14px/400/normal rgb(0, 0, 0) \"Currency: USD\"",
+  "span.content-_C3FMGUx @-36.7,1097 34.7x18 14px/400/18px rgb(112, 112, 112) \"2022\"",
+  "svg @37.3,1097 18x18",
+  "span.content-_C3FMGUx @59.3,1097 34.7x18 14px/400/18px rgb(112, 112, 112) \"2023\"",
+  "div.subvalue-AI_AK3m3 @38.1,1114 55.9x16 12px/400/16px rgb(112, 112, 112) \"Dec 2023\"",
+  "svg @133.3,1097 18x18",
+  "span.content-_C3FMGUx @155.3,1097 34.7x18 14px/400/18px rgb(112, 112, 112) \"2024\"",
+  "div.subvalue-AI_AK3m3 @134.1,1114 55.9x16 12px/400/16px rgb(112, 112, 112) \"Dec 2024\"",
+  "svg @229.3,1097 18x18",
+  "span.content-_C3FMGUx @251.3,1097 34.7x18 14px/400/18px rgb(112, 112, 112) \"2025\"",
+  "div.subvalue-AI_AK3m3 @230.1,1114 55.9x16 12px/400/16px rgb(112, 112, 112) \"Dec 2025\"",
+  "div.value-AI_AK3m3 @352.5,1098 29.5x18 14px/400/18px rgb(112, 112, 112) \"TTM\"",
+  "span.highlightText-Pdw5SDK1 @20,1146.5 86.8x17 14px/400/18px rgb(0, 0, 0) \"Total revenue\"",
+  "div.value-AI_AK3m3 @32.8,1146.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"217.65 M\"",
+  "div.change-AI_AK3m3 @45.8,1164.5 48.2x18 13px/400/18px rgb(242, 54, 69) \"−2.32%\"",
+  "div.value-AI_AK3m3 @128.8,1146.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"249.37 M\"",
+  "div.change-AI_AK3m3 @133.7,1164.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+14.57%\"",
+  "div.value-AI_AK3m3 @224.8,1146.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"455.71 M\"",
+  "div.change-AI_AK3m3 @229.7,1164.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+82.75%\"",
+  "div.value-AI_AK3m3 @320.8,1146.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"595.97 M\"",
+  "svg @14,1204 18x18",
+  "span.highlightText-Pdw5SDK1 @36,1202.5 121.8x17 14px/400/18px rgb(0, 0, 0) \"Cost of goods sold\"",
+  "div.value-AI_AK3m3 @24.1,1202.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−159.43 M\"",
+  "div.value-AI_AK3m3 @120.1,1202.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−187.97 M\"",
+  "div.value-AI_AK3m3 @216.1,1202.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−319.20 M\"",
+  "div.value-AI_AK3m3 @312.1,1202.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−424.04 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1242.5 76.1x17 14px/400/18px rgb(0, 0, 0) \"Gross profit\"",
+  "div.value-AI_AK3m3 @41.4,1242.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"58.22 M\"",
+  "div.change-AI_AK3m3 @37.7,1260.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+76.28%\"",
+  "div.value-AI_AK3m3 @137.4,1242.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"61.40 M\"",
+  "div.change-AI_AK3m3 @141.8,1260.5 48.2x18 13px/400/18px rgb(8, 153, 129) \"+5.46%\"",
+  "div.value-AI_AK3m3 @224.8,1242.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"136.51 M\"",
+  "div.change-AI_AK3m3 @221.6,1260.5 64.4x18 13px/400/18px rgb(8, 153, 129) \"+122.33%\"",
+  "div.value-AI_AK3m3 @320.8,1242.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"171.93 M\"",
+  "svg @14,1300 18x18",
+  "span.highlightText-Pdw5SDK1 @36,1298.5 216.2x17 14px/400/18px rgb(0, 0, 0) \"Operating expenses (excl. COGS)\"",
+  "div.value-AI_AK3m3 @32.8,1298.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−99.57 M\"",
+  "div.value-AI_AK3m3 @120.1,1298.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−132.31 M\"",
+  "div.value-AI_AK3m3 @216.1,1298.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−191.12 M\"",
+  "div.value-AI_AK3m3 @312.1,1298.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−239.34 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1338.5 115.1x17 14px/400/18px rgb(0, 0, 0) \"Operating income\"",
+  "div.value-AI_AK3m3 @32.8,1338.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−41.35 M\"",
+  "div.change-AI_AK3m3 @37.7,1356.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+29.91%\"",
+  "div.value-AI_AK3m3 @128.8,1338.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−70.91 M\"",
+  "div.change-AI_AK3m3 @133.7,1356.5 56.3x18 13px/400/18px rgb(242, 54, 69) \"−71.49%\"",
+  "div.value-AI_AK3m3 @224.8,1338.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−54.60 M\"",
+  "div.change-AI_AK3m3 @229.7,1356.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+23.00%\"",
+  "div.value-AI_AK3m3 @320.8,1338.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−67.41 M\"",
+  "svg @14,1396 18x18",
+  "span.highlightText-Pdw5SDK1 @36,1394.5 188.4x17 14px/400/18px rgb(0, 0, 0) \"Non-operating income (total)\"",
+  "div.value-AI_AK3m3 @32.8,1394.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−14.69 M\"",
+  "div.value-AI_AK3m3 @120.1,1394.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−115.82 M\"",
+  "div.value-AI_AK3m3 @242.1,1394.5 43.9x18 14px/400/18px rgb(0, 0, 0) \"7.90 M\"",
+  "div.value-AI_AK3m3 @338.1,1394.5 43.9x18 14px/400/18px rgb(0, 0, 0) \"4.29 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1434.5 92.1x17 14px/400/18px rgb(0, 0, 0) \"Pretax income\"",
+  "div.value-AI_AK3m3 @32.8,1434.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−56.04 M\"",
+  "div.change-AI_AK3m3 @37.7,1452.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+15.60%\"",
+  "div.value-AI_AK3m3 @120.1,1434.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−186.73 M\"",
+  "div.change-AI_AK3m3 @125.6,1452.5 64.4x18 13px/400/18px rgb(242, 54, 69) \"−233.22%\"",
+  "div.value-AI_AK3m3 @224.8,1434.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−46.70 M\"",
+  "div.change-AI_AK3m3 @229.7,1452.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+74.99%\"",
+  "div.value-AI_AK3m3 @320.8,1434.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−63.16 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1490.5 114.8x17 14px/400/18px rgb(0, 0, 0) \"Equity in earnings\"",
+  "div.value-AI_AK3m3 @-32,1490.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @64,1490.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @160,1490.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @256,1490.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @352,1490.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "svg @14,1532 18x18",
+  "span.highlightText-Pdw5SDK1 @36,1530.5 36.8x17 14px/400/18px rgb(0, 0, 0) \"Taxes\"",
+  "div.value-AI_AK3m3 @44.4,1530.5 49.6x18 14px/400/18px rgb(0, 0, 0) \"−9.00 K\"",
+  "div.value-AI_AK3m3 @140.4,1530.5 49.6x18 14px/400/18px rgb(0, 0, 0) \"−2.00 K\"",
+  "div.value-AI_AK3m3 @242.1,1530.5 43.9x18 14px/400/18px rgb(0, 0, 0) \"8.48 M\"",
+  "div.value-AI_AK3m3 @338.1,1530.5 43.9x18 14px/400/18px rgb(0, 0, 0) \"6.14 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1570.5 210.3x17 14px/400/18px rgb(0, 0, 0) \"Non-controlling/minority interest\"",
+  "div.value-AI_AK3m3 @-32,1570.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @64,1570.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @160,1570.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @256,1570.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @352,1570.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "span.highlightText-Pdw5SDK1 @20,1610.5 202.3x17 14px/400/18px rgb(0, 0, 0) \"After tax other income/expense\"",
+  "div.value-AI_AK3m3 @-32,1610.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @64,1610.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @160,1610.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @256,1610.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @352,1610.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "span.highlightText-Pdw5SDK1 @20,1650.5 279.1x17 14px/400/18px rgb(0, 0, 0) \"Net income before discontinued operations\"",
+  "div.value-AI_AK3m3 @32.8,1650.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−56.05 M\"",
+  "div.value-AI_AK3m3 @120.1,1650.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−186.73 M\"",
+  "div.value-AI_AK3m3 @224.8,1650.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−38.23 M\"",
+  "div.value-AI_AK3m3 @320.8,1650.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−57.02 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1690.5 157.4x17 14px/400/18px rgb(0, 0, 0) \"Discontinued operations\"",
+  "div.value-AI_AK3m3 @-32,1690.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @64,1690.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @160,1690.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @256,1690.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @352,1690.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "span.highlightText-Pdw5SDK1 @20,1730.5 73.8x17 14px/400/18px rgb(0, 0, 0) \"Net income\"",
+  "div.value-AI_AK3m3 @32.8,1730.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−56.05 M\"",
+  "div.change-AI_AK3m3 @37.7,1748.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+15.59%\"",
+  "div.value-AI_AK3m3 @120.1,1730.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−186.73 M\"",
+  "div.change-AI_AK3m3 @125.6,1748.5 64.4x18 13px/400/18px rgb(242, 54, 69) \"−233.17%\"",
+  "div.value-AI_AK3m3 @224.8,1730.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−38.23 M\"",
+  "div.change-AI_AK3m3 @229.7,1748.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+79.53%\"",
+  "div.value-AI_AK3m3 @320.8,1730.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−57.02 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1786.5 125.1x17 14px/400/18px rgb(0, 0, 0) \"Dilution adjustment\"",
+  "div.value-AI_AK3m3 @-32,1786.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @64,1786.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @160,1786.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @256,1786.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @352,1786.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "span.highlightText-Pdw5SDK1 @20,1826.5 126.9x17 14px/400/18px rgb(0, 0, 0) \"Preferred dividends\"",
+  "div.value-AI_AK3m3 @-32,1826.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @64,1826.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @160,1826.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @256,1826.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "div.value-AI_AK3m3 @352,1826.5 30x18 14px/400/18px rgb(0, 0, 0) \"0.00\"",
+  "span.highlightText-Pdw5SDK1 @20,1866.5 344.7x17 14px/400/18px rgb(0, 0, 0) \"Diluted net income available to common stockholders\"",
+  "div.value-AI_AK3m3 @32.8,1866.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−56.05 M\"",
+  "div.value-AI_AK3m3 @120.1,1866.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−186.73 M\"",
+  "div.value-AI_AK3m3 @224.8,1866.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−38.23 M\"",
+  "div.value-AI_AK3m3 @320.8,1866.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−57.02 M\"",
+  "span.highlightText-Pdw5SDK1 @20,1906.5 236.8x17 14px/400/18px rgb(0, 0, 0) \"Basic earnings per share (basic EPS)\"",
+  "div.value-AI_AK3m3 @55.3,1906.5 38.7x18 14px/400/18px rgb(0, 0, 0) \"−1.75\"",
+  "div.change-AI_AK3m3 @37.7,1924.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+26.41%\"",
+  "div.value-AI_AK3m3 @151.3,1906.5 38.7x18 14px/400/18px rgb(0, 0, 0) \"−4.50\"",
+  "div.change-AI_AK3m3 @125.6,1924.5 64.4x18 13px/400/18px rgb(242, 54, 69) \"−156.21%\"",
+  "div.value-AI_AK3m3 @247.3,1906.5 38.7x18 14px/400/18px rgb(0, 0, 0) \"−0.64\"",
+  "div.change-AI_AK3m3 @229.7,1924.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+85.87%\"",
+  "div.value-AI_AK3m3 @343.3,1906.5 38.7x18 14px/400/18px rgb(0, 0, 0) \"−0.78\"",
+  "span.highlightText-Pdw5SDK1 @20,1962.5 257.8x17 14px/400/18px rgb(0, 0, 0) \"Diluted earnings per share (diluted EPS)\"",
+  "div.value-AI_AK3m3 @55.3,1962.5 38.7x18 14px/400/18px rgb(0, 0, 0) \"−1.75\"",
+  "div.change-AI_AK3m3 @37.7,1980.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+26.41%\"",
+  "div.value-AI_AK3m3 @151.3,1962.5 38.7x18 14px/400/18px rgb(0, 0, 0) \"−4.50\"",
+  "div.change-AI_AK3m3 @125.6,1980.5 64.4x18 13px/400/18px rgb(242, 54, 69) \"−156.21%\"",
+  "div.value-AI_AK3m3 @247.3,1962.5 38.7x18 14px/400/18px rgb(0, 0, 0) \"−0.64\"",
+  "div.change-AI_AK3m3 @229.7,1980.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+85.87%\"",
+  "div.value-AI_AK3m3 @343.3,1962.5 38.7x18 14px/400/18px rgb(0, 0, 0) \"−0.78\"",
+  "span.highlightText-Pdw5SDK1 @20,2018.5 217.5x17 14px/400/18px rgb(0, 0, 0) \"Average basic shares outstanding\"",
+  "div.value-AI_AK3m3 @41.4,2018.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"31.94 M\"",
+  "div.value-AI_AK3m3 @137.4,2018.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"41.54 M\"",
+  "div.value-AI_AK3m3 @233.4,2018.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"60.18 M\"",
+  "div.value-AI_AK3m3 @369.9,2018.5 12.1x18 14px/400/18px rgb(0, 0, 0) \"—\"",
+  "span.highlightText-Pdw5SDK1 @20,2058.5 173x17 14px/400/18px rgb(0, 0, 0) \"Diluted shares outstanding\"",
+  "div.value-AI_AK3m3 @41.4,2058.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"31.94 M\"",
+  "div.value-AI_AK3m3 @137.4,2058.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"41.54 M\"",
+  "div.value-AI_AK3m3 @233.4,2058.5 52.6x18 14px/400/18px rgb(0, 0, 0) \"60.18 M\"",
+  "div.value-AI_AK3m3 @369.9,2058.5 12.1x18 14px/400/18px rgb(0, 0, 0) \"—\"",
+  "span.highlightText-Pdw5SDK1 @20,2098.5 48.4x17 14px/400/18px rgb(0, 0, 0) \"EBITDA\"",
+  "div.value-AI_AK3m3 @32.8,2098.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−20.92 M\"",
+  "div.change-AI_AK3m3 @37.7,2116.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+41.55%\"",
+  "div.value-AI_AK3m3 @128.8,2098.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−50.26 M\"",
+  "div.change-AI_AK3m3 @125.6,2116.5 64.4x18 13px/400/18px rgb(242, 54, 69) \"−140.22%\"",
+  "div.value-AI_AK3m3 @224.8,2098.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−26.91 M\"",
+  "div.change-AI_AK3m3 @229.7,2116.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+46.47%\"",
+  "div.value-AI_AK3m3 @320.8,2098.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−32.07 M\"",
+  "span.highlightText-Pdw5SDK1 @20,2154.5 29.6x17 14px/400/18px rgb(0, 0, 0) \"EBIT\"",
+  "div.value-AI_AK3m3 @32.8,2154.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−41.35 M\"",
+  "div.change-AI_AK3m3 @37.7,2172.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+29.91%\"",
+  "div.value-AI_AK3m3 @128.8,2154.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−70.91 M\"",
+  "div.change-AI_AK3m3 @133.7,2172.5 56.3x18 13px/400/18px rgb(242, 54, 69) \"−71.49%\"",
+  "div.value-AI_AK3m3 @224.8,2154.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−54.60 M\"",
+  "div.change-AI_AK3m3 @229.7,2172.5 56.3x18 13px/400/18px rgb(8, 153, 129) \"+23.00%\"",
+  "div.value-AI_AK3m3 @320.8,2154.5 61.3x18 14px/400/18px rgb(0, 0, 0) \"−67.41 M\"",
+  "span.highlightText-Pdw5SDK1 @20,2210.5 162x17 14px/400/18px rgb(0, 0, 0) \"Total operating expenses\"",
+  "div.value-AI_AK3m3 @24.1,2210.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−259.00 M\"",
+  "div.value-AI_AK3m3 @120.1,2210.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−320.27 M\"",
+  "div.value-AI_AK3m3 @216.1,2210.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−510.32 M\"",
+  "div.value-AI_AK3m3 @312.1,2210.5 69.9x18 14px/400/18px rgb(0, 0, 0) \"−663.38 M\""
+ ],
+ "capture": {
+  "name": "statements-income-annual",
+  "note": "Statements, Income statement, Annual",
+  "date": "2026-10-25",
+  "device": "Playwright devices['iPhone 13'] at 402x874 (iPhone 17 Pro size; DPR 3, iPhone UA, isMobile, hasTouch), locale en-US, logged out",
+  "settle": {
+   "loadersGone": true,
+   "gatePassed": true
+  },
+  "consentButtons": [],
+  "httpStatus": 200,
+  "finalUrl": "https://www.tradingview.com/symbols/NASDAQ-AAOI/financials-income-statement/",
+  "screenshot": "tv-statements-income-annual.png (fullPage, scale css: 1 image px = 1 CSS px)",
+  "viewportScreenshot": "tv-statements-income-annual-viewport-table.png (viewport 402x874 at scrollY 928)"
+ },
+ "compactQuoteBar": {
+  "hostCls": "js-sticky-symbol-header-container tv-sticky-symbol-header",
+  "hostPosition": "sticky",
+  "atScroll900": {
+   "clientRect": {
+    "x": 0,
+    "y": 72,
+    "w": 402,
+    "h": 48
+   },
+   "bg": "rgba(0, 0, 0, 0)",
+   "shadow": "none",
+   "borderBottom": "0px rgb(0, 0, 0)",
+   "headerClientRect": {
+    "y": 0,
+    "h": 64
+   },
+   "painted": [
+    {
+     "cls": "container-EK_M1WK2",
+     "clientRect": {
+      "x": 20,
+      "y": 72,
+      "w": 362,
+      "h": 48
+     },
+     "bg": "rgba(255, 255, 255, 0.6)",
+     "border": "1px solid rgb(235, 235, 235)",
+     "radius": "36px",
+     "shadow": "none",
+     "padding": "0px 11px 0px 0px",
+     "backdrop": "blur(6px)"
+    }
+   ],
+   "actions": [
+    {
+     "label": "See on Supercharts",
+     "clientRect": {
+      "x": 342,
+      "y": 82,
+      "w": 28,
+      "h": 28
+     },
+     "bg": "rgb(26, 26, 26)",
+     "radius": "14px"
+    }
+   ],
+   "leaves": [
+    {
+     "text": "AAOI",
+     "clientRect": {
+      "x": 32,
+      "y": 78,
+      "w": 34,
+      "h": 18
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)"
+     }
+    },
+    {
+     "text": "67.51",
+     "clientRect": {
+      "x": 32,
+      "y": 96,
+      "w": 41,
+      "h": 17
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(0, 0, 0)"
+     }
+    },
+    {
+     "text": "USD",
+     "clientRect": {
+      "x": 75,
+      "y": 98,
+      "w": 25,
+      "h": 16
+     },
+     "font": {
+      "size": "12px",
+      "weight": "400",
+      "lh": "16px",
+      "color": "rgb(0, 0, 0)"
+     }
+    },
+    {
+     "text": "−0.56",
+     "clientRect": {
+      "x": 108,
+      "y": 96,
+      "w": 41,
+      "h": 18
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(204, 47, 60)"
+     }
+    },
+    {
+     "text": "−0.82%",
+     "clientRect": {
+      "x": 157,
+      "y": 96,
+      "w": 55,
+      "h": 18
+     },
+     "font": {
+      "size": "14px",
+      "weight": "600",
+      "lh": "18px",
+      "color": "rgb(204, 47, 60)"
+     }
+    }
+   ],
+   "icons": [
+    {
+     "tag": "a",
+     "cls": "roundButton-LEXhwY2Z",
+     "clientRect": {
+      "x": 342,
+      "y": 82,
+      "w": 28,
+      "h": 28
+     },
+     "bg": "rgb(26, 26, 26)"
+    },
+    {
+     "tag": "svg",
+     "cls": "",
+     "clientRect": {
+      "x": 347,
+      "y": 87,
+      "w": 18,
+      "h": 18
+     },
+     "bg": "rgba(0, 0, 0, 0)"
+    }
+   ]
+  },
+  "transitions": [
+   "0: opacity 0.01 ty -71 top 1",
+   "25: opacity 0.00 ty -72 top 0",
+   "50: opacity 0.00 ty -72 top 0",
+   "75: opacity 0.00 ty -72 top 0",
+   "100: opacity 0.00 ty -72 top 0",
+   "125: opacity 0.00 ty -72 top 0",
+   "150: opacity 0.00 ty -72 top 0",
+   "175: opacity 0.00 ty -72 top 0",
+   "200: opacity 0.00 ty -72 top 0",
+   "225: opacity 0.00 ty -72 top 0",
+   "250: opacity 0.15 ty -61 top 11",
+   "275: opacity 0.64 ty -26 top 46",
+   "300: opacity 0.97 ty -2 top 70",
+   "325: opacity 1.00 ty 0 top 72",
+   "350: opacity 1.00 ty 0 top 72",
+   "375: opacity 1.00 ty 0 top 72",
+   "400: opacity 1.00 ty 0 top 72",
+   "425: opacity 1.00 ty 0 top 72",
+   "450: opacity 1.00 ty 0 top 72",
+   "475: opacity 1.00 ty 0 top 72",
+   "500: opacity 1.00 ty 0 top 72",
+   "525: opacity 1.00 ty 0 top 72",
+   "550: opacity 1.00 ty 0 top 72",
+   "575: opacity 1.00 ty 0 top 72",
+   "600: opacity 1.00 ty 0 top 72",
+   "625: opacity 1.00 ty 0 top 72",
+   "650: opacity 1.00 ty 0 top 72",
+   "675: opacity 1.00 ty 0 top 72",
+   "700: opacity 1.00 ty 0 top 72",
+   "725: opacity 1.00 ty 0 top 72",
+   "750: opacity 1.00 ty 0 top 72",
+   "775: opacity 1.00 ty 0 top 72",
+   "800: opacity 1.00 ty 0 top 72",
+   "825: opacity 1.00 ty 0 top 72",
+   "850: opacity 1.00 ty 0 top 72",
+   "875: opacity 1.00 ty 0 top 72",
+   "900: opacity 1.00 ty 0 top 72",
+   "925: opacity 1.00 ty 0 top 72",
+   "950: opacity 1.00 ty 0 top 72",
+   "975: opacity 1.00 ty 0 top 65",
+   "1000: opacity 1.00 ty 0 top 64"
+  ]
+ },
+ "scrollStatesBeforeScreenshot": [
+  {
+   "cls": "breadcrumbsContainer-nhIKRd5K",
+   "y": 56,
+   "scrollLeft": 0,
+   "max": 18
+  },
+  {
+   "cls": "scroll-wrap-pej7qj3O",
+   "y": 422,
+   "scrollLeft": 0,
+   "max": 581
+  },
+  {
+   "cls": "scrollWrap-hrQV_BZs",
+   "y": 540,
+   "scrollLeft": 0,
+   "max": 461
+  },
+  {
+   "cls": "scrollWrap-hrQV_BZs",
+   "y": 988,
+   "scrollLeft": 0,
+   "max": 54
+  },
+  {
+   "cls": "wrapper-lsWhLUbQ",
+   "y": 1138,
+   "scrollLeft": 1450,
+   "max": 1450
+  }
+ ],
+ "scrollStatesAfterScreenshot": [
+  {
+   "cls": "scroll-wrap-pej7qj3O",
+   "y": 422,
+   "scrollLeft": 0,
+   "max": 581
+  },
+  {
+   "cls": "scrollWrap-hrQV_BZs",
+   "y": 540,
+   "scrollLeft": 0,
+   "max": 461
+  },
+  {
+   "cls": "scrollWrap-hrQV_BZs",
+   "y": 988,
+   "scrollLeft": 0,
+   "max": 54
+  },
+  {
+   "cls": "wrapper-lsWhLUbQ",
+   "y": 1138,
+   "scrollLeft": 1450,
+   "max": 1450
+  }
+ ]
+}

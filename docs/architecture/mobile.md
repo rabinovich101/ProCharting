@@ -71,8 +71,11 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
 
 ## Financials data layer (`features/financials/`, Phase 7 wave 4)
 
-No screen yet: the entry and the design wait on a TradingView iOS recording (Phase 7 decisions 8
-and 12). [financials.md](financials.md#native-app-phase-7-wave-4) has the route contract.
+No screen yet (Phase 7 waves 5 and 6). The design is [DESIGN.md](../../design/DESIGN.md) "Native
+app financials and fund Profile", from TradingView's phone web pages (decision 12, revised
+2026-10-25): page tabs under the symbol page's quote, `/api/financials` fetched when a Financials,
+Profile or Holdings tab first opens; gallery `design/gallery/components/native-financials.html`.
+[financials.md](financials.md#native-app-phase-7-wave-4) has the route contract.
 
 - **Key.** `lib/financials-chart-key.ts`: `STOCK:<SYM>` for a stock or ETF row only (a bare symbol
   reads as Binance). `^GSPC` and account `INDEX:`/`FOREX:`/`COMMODITY:`/`BOND:` rows also quote from
