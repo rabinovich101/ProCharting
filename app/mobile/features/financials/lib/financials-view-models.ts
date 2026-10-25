@@ -13,12 +13,23 @@ export {
 } from '../../../../procharts/features/financials/lib/statement-view-model.ts';
 export { buildOverviewModel } from '../../../../procharts/features/financials/lib/overview-view-model.ts';
 export {
+  listKeyFactSlots,
+  resolveSectionView,
+} from '../../../../procharts/features/financials/lib/overview/overview-layout.ts';
+export {
+  hasPendingSection,
+  isFundScanMissing,
+} from '../../../../procharts/features/financials/lib/financials-poll.ts';
+export { NO_VALUE } from '../../../../procharts/lib/financial-number-format.ts';
+export {
   readFundDocumentState,
   readFundScanState,
+  readFundSeriesState,
 } from '../../../../procharts/features/financials/lib/fund/fund-document.ts';
 export {
   buildFundKeyStats,
   buildFundReturnsRows,
+  FUND_RETURN_COLUMNS,
 } from '../../../../procharts/features/financials/lib/fund/fund-key-stats.ts';
 export { buildFundInfoRows } from '../../../../procharts/features/financials/lib/fund/fund-info.ts';
 export { buildFundClassificationRows } from '../../../../procharts/features/financials/lib/fund/fund-classification.ts';
@@ -27,9 +38,13 @@ export { buildFundExposure } from '../../../../procharts/features/financials/lib
 export { buildFundPayoutRows } from '../../../../procharts/features/financials/lib/fund/fund-payouts.ts';
 export {
   buildFundHoldingRows,
+  DEFAULT_FUND_HOLDINGS_SORT,
   describeFundHoldingsAsOf,
   describeFundHoldingsCut,
   describeFundHoldingsTotal,
   nextFundHoldingsSort,
   sortFundHoldingRows,
 } from '../../../../procharts/features/financials/lib/fund/fund-holdings.ts';
+export { isExchangeTradedNote } from '../../../../../packages/scanner-core/src/financials/document.ts';
+export { FUND_PAYOUTS_SHOWN } from '../../../../procharts/features/financials/lib/fund/fund-payouts.ts';
+export { formatPercentFigure } from '../../../../procharts/lib/financial-number-format.ts';

@@ -71,10 +71,9 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
 
 ## Financials data layer (`features/financials/`, Phase 7 wave 4)
 
-No screen yet (Phase 7 waves 5 and 6). The design is [DESIGN.md](../../design/DESIGN.md) "Native
-app financials and fund Profile", from TradingView's phone web pages (decision 12, revised
-2026-10-25): page tabs under the symbol page's quote, `/api/financials` fetched when a Financials,
-Profile or Holdings tab first opens; gallery `design/gallery/components/native-financials.html`.
+The screens are the next section. The design is [DESIGN.md](../../design/DESIGN.md) "Native app
+financials and fund Profile", from TradingView's phone web pages (decision 12, revised
+2026-10-25); gallery `design/gallery/components/native-financials.html`.
 [financials.md](financials.md#native-app-phase-7-wave-4) has the route contract.
 
 - **Key.** `lib/financials-chart-key.ts`: `STOCK:<SYM>` for a stock or ETF row only (a bare symbol
@@ -108,6 +107,39 @@ Profile or Holdings tab first opens; gallery `design/gallery/components/native-f
     (`resolvedOptions()` has none). `lib/financial-number-format.ts` rounds half up on the
     shortest decimal before Intl formats, so both engines print the website's digits.
     `toFixed` already matches V8.
+
+## Financials screens (`features/financials/components/`, Phase 7 wave 5)
+
+- **Entry.** `SymbolScreen` draws `SymbolPageTabs` under the quote from `lib/symbol-page-tabs.ts`:
+  a stock Overview | Financials, a fund Overview | Profile | Holdings, no row while the kind loads
+  or for crypto and indices. A ready answer that flips the kind keeps the open page as the other
+  kind (Financials ↔ Profile). Overview is the plot and range row as before, 16 under the track;
+  the other tabs are one `ScrollView` holding the identity and quote (`symbol-header.tsx`), the tab
+  row and `FinancialsPage`.
+- **Fetching.** Every data hook sits above the tab branch: `useCandles`, `useStockInstrument`
+  (asked on open, it names the tabs) and `useFinancialsDocument`, whose key stays `null` until a
+  Financials, Profile or Holdings tab first opens and is kept for the symbol after that (the
+  admission budget). `tests/financials.spec.ts` counts zero `/api/financials` requests until then.
+- **Router.** `financials-page.tsx` maps the document state as the website's `FinancialsView`
+  does: a spinner and the web's copy while loading or preparing (Retry once still preparing),
+  "No financials for this symbol", Sign in (it opens the account menu), and the failed card's
+  Retry; a ready answer without its fund scan is still preparing. No skeleton figures.
+- **Pills.** `FINANCIALS_PILLS` carries a `built` flag: wave 5 draws Overview (Key facts: the
+  facts, Price as of, About) and Statements (statement pills, the Annual | Quarterly segment, the
+  table); the others say "<pill> is not available yet." until wave 6 adds them with the charts.
+- **Primitives.** `lib/financials-layout.ts` holds the DESIGN measures and type sizes;
+  `lib/financials-colors.ts` the colours. `PeriodTable` is a frozen label column beside a
+  horizontal `ScrollView` (React Native has no sticky cells), every row height from the model so
+  the halves cannot drift; it opens on its newest columns (or its first) and again when its
+  `resetKey` changes, and shows a seam once scrolled. Pills, toggles and segment buttons take
+  `hitSlop` to a 44px touch height, the pill row reserving the 5px it overhangs.
+- **Shared code.** Screens reach the website's models only through
+  `lib/financials-view-models.ts` re-exports. `isExchangeTradedNote` moved to
+  `packages/scanner-core/src/financials/document.ts` (re-exported from the normalizer) because its
+  old module pulls in normalizers this app's `noUncheckedIndexedAccess` rejects.
+- **Specs.** `tests/financials-route.ts` signs in against stubbed account services, lists AAOI, SPY
+  and VXX, and answers `/api/asset-details` and `/api/financials` from the website's fixtures by
+  path (this project has no Node types).
 
 ## Native accounts and OAuth
 

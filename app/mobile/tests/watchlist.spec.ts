@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
 
+import { routeAssetDetails } from './asset-details-route';
+
 test.beforeEach(async ({ page }) => {
+  // Two tests open AAPL's symbol page, which names its tabs from /api/asset-details.
+  await routeAssetDetails(page);
   await page.route('**/api/auth/config', (route) =>
     route.fulfill({
       json: {
