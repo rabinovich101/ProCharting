@@ -15,25 +15,6 @@
  *
  * Pure: the clock is injected (`nowMs`).
  */
-import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
-import { TRADINGVIEW_UNAVAILABLE_COPY } from '@/features/financials/lib/overview/overview-copy';
-import {
-  readAnnualEarnings,
-  readQuoteDocument,
-  readReportDates,
-} from '@/features/financials/lib/quote-document';
-import { formatQuarterLabel } from '@/features/financials/lib/statement-view-model';
-import { toNewYorkDate } from '@/features/financials/lib/statistics/price-closes';
-import { parseQuarterLabel } from '@/features/financials/lib/yoy';
-import type {
-  ChartColumn,
-  FinancialsPeriodMode,
-  FinancialsSourceReadiness,
-  PeriodMetricsCell,
-  PeriodMetricsTableModel,
-  StatementChartSeries,
-  TabFact,
-} from '@/features/financials/types';
 import {
   NO_VALUE,
   formatCompactFigure,
@@ -42,12 +23,27 @@ import {
   formatPercentFigure,
   formatPerShareFigure,
   formatSignedPercent,
-} from '@/lib/financial-number-format';
+} from '../../../lib/financial-number-format.ts';
 import type {
   FinancialsReady,
   TradingViewHistoryDocument,
   TradingViewQuoteDocument,
-} from '@/types/financials';
+} from '../../../types/financials.ts';
+import type {
+  ChartColumn,
+  FinancialsPeriodMode,
+  FinancialsSourceReadiness,
+  PeriodMetricsCell,
+  PeriodMetricsTableModel,
+  StatementChartSeries,
+  TabFact,
+} from '../types.ts';
+import { readSourceReadiness } from './financials-poll.ts';
+import { TRADINGVIEW_UNAVAILABLE_COPY } from './overview/overview-copy.ts';
+import { readAnnualEarnings, readQuoteDocument, readReportDates } from './quote-document.ts';
+import { formatQuarterLabel } from './statement-view-model.ts';
+import { toNewYorkDate } from './statistics/price-closes.ts';
+import { parseQuarterLabel } from './yoy.ts';
 
 import type { TradingViewEstimatePoint } from '../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -271,8 +267,8 @@ export const buildEarningsMetricModel = ({
   const tooltips = points.map((point, index): EarningsColumnTooltip => {
     const dateMs =
       index === forecastFromIndex ? nextReportDate : (reportDates.get(point.period) ?? null);
-    const reportedValue = reported[index];
-    const surprise = surprises[index];
+    const reportedValue = reported[index] ?? null;
+    const surprise = surprises[index] ?? null;
     return {
       dateText: dateMs === null ? null : formatEpochDate(dateMs),
       reportedText: reportedValue === null ? null : formatMetricFigure(metric, reportedValue),

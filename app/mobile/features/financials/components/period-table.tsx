@@ -20,6 +20,8 @@ export interface PeriodTableColumn {
   label: string;
   /** The period's end date under its name ("Dec 2025"). */
   dateLabel?: string | null;
+  /** What a screen reader hears for the date line ("Price as of Oct 9, 2026" under Current). */
+  dateAccessibilityLabel?: string;
   /** The filing document glyph before the name. */
   hasDocument?: boolean;
 }
@@ -35,8 +37,12 @@ export interface PeriodTableCell {
 export interface PeriodTableRow {
   id: string;
   label: string;
-  /** 40, 56 with a change line, 88 for a group title after the first: from the model, never measured. */
+  /**
+   * 40, 56 with a change line, 88 for a group title after the first: from the model. A note row's
+   * text wraps, never ellipsed, and the row grows to fit it.
+   */
   height: number;
+  /** A group title row: the row before it draws no rule (each group ends without one). */
   kind?: 'row' | 'group' | 'note';
   /** Breakdown depth: the label 38 or 60 in. */
   depth?: number;
@@ -44,6 +50,8 @@ export interface PeriodTableRow {
   expansion?: { isExpanded: boolean; onToggle: () => void } | null;
   /** The TradingView source badge after the label. */
   hasSourceBadge?: boolean;
+  /** The badge's accessible name; "Source: TradingView" when absent. */
+  sourceBadgeLabel?: string;
   /** The charted series' colour: the row takes the highlight fill and a 4px accent in it. */
   accentColor?: string | null;
   /** The row above a charted one: its rule is page-coloured. */
@@ -55,6 +63,8 @@ export interface PeriodTableRow {
 
 const TONE_COLORS = { up: FIN_COLORS.up, down: FIN_COLORS.down, flat: FIN_COLORS.ink } as const;
 const SEAM_WIDTH = 6;
+/** A note row keeps 13 under its last line: 40 = 9 above + one 18px line + 13. */
+const NOTE_ROW_FOOT = finLayout.row - finLayout.rowTextTop - finType.change.lineHeight;
 
 /**
  * A period table (DESIGN.md "Native app financials and fund Profile", Period tables): a frozen
@@ -62,9 +72,10 @@ const SEAM_WIDTH = 6;
  * Native has no sticky cells, so the two halves are separate columns whose rows take their height
  * from the model. A short history ends at the right edge; the table opens on its newest columns
  * (or its first, `opensAt: 'start'`), and again whenever `resetKey` changes. Once scrolled, a seam
- * shadow marks the frozen edge. `returns` is a fund's Returns (`.pc-native-fin-table.is-returns`):
- * a 41px head with no top rule, the text centred in its row, every value ending 20 inside its
- * column, and the seam always shown.
+ * shadow marks the frozen edge. A note row (a unit or guard note) wraps in the label column and
+ * grows to its text, both halves taking the measured height. `returns` is a fund's Returns
+ * (`.pc-native-fin-table.is-returns`): a 41px head with no top rule, the text centred in its row,
+ * every value ending 20 inside its column, and the seam always shown.
  */
 function PeriodTableComponent({
   name,
@@ -98,6 +109,10 @@ function PeriodTableComponent({
   const contentWidthRef = useRef(0);
   const [isScrolled, setIsScrolled] = useState(false);
   const isScrolledRef = useRef(false);
+  // A note row's measured text height, by row id: both halves of the table read it.
+  const [noteTextHeights, setNoteTextHeights] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  );
 
   const columnWidthAt = (index: number): number =>
     index === columns.length - 1 ? lastColumnWidth : columnWidth;
@@ -128,10 +143,24 @@ function PeriodTableComponent({
     }
   };
 
+  const handleNoteLayout = (rowId: string, textHeight: number): void => {
+    setNoteTextHeights((heights) =>
+      heights.get(rowId) === textHeight ? heights : new Map(heights).set(rowId, textHeight),
+    );
+  };
+
+  const rowHeight = (row: PeriodTableRow): number => {
+    const textHeight = row.kind === 'note' ? noteTextHeights.get(row.id) : undefined;
+    return textHeight === undefined
+      ? row.height
+      : Math.max(row.height, finLayout.rowTextTop + textHeight + NOTE_ROW_FOOT);
+  };
   const rowFill = (row: PeriodTableRow): object | null =>
     row.accentColor ? styles.charted : null;
+  // The last row of the table, a group title and the last row of a group (the row before the next
+  // group's title) draw no rule (`P` `tbody > tr:last-child`).
   const ruleColor = (row: PeriodTableRow, index: number): string =>
-    index === rows.length - 1 || row.kind === 'group'
+    index === rows.length - 1 || row.kind === 'group' || rows[index + 1]?.kind === 'group'
       ? 'transparent'
       : row.accentColor || row.isBeforeCharted
         ? FIN_COLORS.bg
@@ -161,9 +190,11 @@ function PeriodTableComponent({
           <LeadCell
             key={row.id}
             row={row}
+            height={rowHeight(row)}
             fill={rowFill(row)}
             ruleColor={ruleColor(row, index)}
             isCentred={isReturns}
+            onNoteLayout={handleNoteLayout}
           />
         ))}
       </View>
@@ -202,7 +233,11 @@ function PeriodTableComponent({
                   ) : null}
                   <Text style={styles.headMuted}>{column.label}</Text>
                 </View>
-                {column.dateLabel ? <Text style={styles.date}>{column.dateLabel}</Text> : null}
+                {column.dateLabel ? (
+                  <Text style={styles.date} accessibilityLabel={column.dateAccessibilityLabel}>
+                    {column.dateLabel}
+                  </Text>
+                ) : null}
               </View>
             ))}
           </View>
@@ -211,7 +246,7 @@ function PeriodTableComponent({
               key={row.id}
               style={[
                 styles.valueRow,
-                { height: row.height, borderBottomColor: ruleColor(row, index) },
+                { height: rowHeight(row), borderBottomColor: ruleColor(row, index) },
                 rowFill(row),
               ]}
             >
@@ -269,15 +304,21 @@ function PeriodTableComponent({
 
 function LeadCell({
   row,
+  height,
   fill,
   ruleColor,
   isCentred,
+  onNoteLayout,
 }: {
   row: PeriodTableRow;
+  /** The row's height: the model's, or a note row's grown to its text. */
+  height: number;
   fill: object | null;
   ruleColor: string;
   /** The label centred in its row (a fund's Returns), not 9 under its top. */
   isCentred: boolean;
+  /** A note row reports its wrapped text's height. */
+  onNoteLayout: (rowId: string, textHeight: number) => void;
 }): React.JSX.Element {
   const indent = (row.depth ?? 0) * finLayout.depthIndent;
   const depthLeft = (row.expansion ? finLayout.chevronLabelLeft : layout.inset) + indent;
@@ -288,7 +329,7 @@ function LeadCell({
       style={[
         styles.leadCell,
         {
-          height: row.height,
+          height,
           paddingLeft: depthLeft,
           borderBottomColor: ruleColor,
           paddingTop: isGroup ? row.height - 40 + finLayout.rowTextTop : finLayout.rowTextTop,
@@ -323,12 +364,20 @@ function LeadCell({
             isNote && styles.noteLead,
             row.expansion?.isExpanded && styles.expandedLead,
           ]}
-          numberOfLines={isNote ? 3 : 1}
+          numberOfLines={isNote ? undefined : 1}
+          onLayout={
+            isNote
+              ? (event): void => onNoteLayout(row.id, event.nativeEvent.layout.height)
+              : undefined
+          }
         >
           {row.label}
         </Text>
         {row.hasSourceBadge ? (
-          <Text style={styles.source} accessibilityLabel="Source: TradingView">
+          <Text
+            style={styles.source}
+            accessibilityLabel={row.sourceBadgeLabel ?? 'Source: TradingView'}
+          >
             TV
           </Text>
         ) : null}

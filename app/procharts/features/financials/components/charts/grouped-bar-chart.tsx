@@ -21,12 +21,8 @@ import {
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
-import {
-  AXIS_GAP,
-  LARGE_FRAME,
-  TOOLTIP_OFFSET,
-  type ChartFrame,
-} from '@/features/financials/lib/chart-frame';
+import { AXIS_GAP, LARGE_FRAME, TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
+import { CENTRED_LABEL_FRAME } from '@/features/financials/lib/chart-marks';
 import { resolveForecastZone } from '@/features/financials/lib/forecast-zone';
 import {
   describePeriodRange,
@@ -49,11 +45,6 @@ import { NO_VALUE, formatCompactFigure } from '@/lib/financial-number-format';
 // 32.5 apart, x labels centred 16 under the bottom rule, the y labels right-aligned 16 off the plot.
 const FRAME = LARGE_FRAME;
 const RULE_ROWS = FRAME.ruleRows;
-/**
- * The Earnings tab follows financials-charts.html's large chart: the y labels centre on their rule.
- * Statements and Statistics keep the Statements specimen's 1px offset.
- */
-const CENTRED_LABEL_FRAME: ChartFrame = { ...LARGE_FRAME, tickLabelOffset: 0 };
 
 export type { ChartColumn };
 

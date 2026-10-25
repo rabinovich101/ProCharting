@@ -58,13 +58,14 @@ export interface FinancialsPill {
 
 /**
  * The Financials tab's six pills in TradingView's order (its seventh, Estimates, has no data here).
- * Phase 7 wave 5 draws Overview (Key facts) and Statements; wave 6 the rest and the charts.
+ * Phase 7 wave 5 drew Overview (Key facts) and Statements; wave 6 draws Statistics, Dividends,
+ * Earnings and Segments and the charts, so every pill is built.
  */
 export const FINANCIALS_PILLS: readonly FinancialsPill[] = [
   { id: 'overview', label: 'Overview', built: true },
   { id: 'statements', label: 'Statements', built: true },
-  { id: 'statistics', label: 'Statistics', built: false },
-  { id: 'dividends', label: 'Dividends', built: false },
-  { id: 'earnings', label: 'Earnings', built: false },
-  { id: 'segments', label: 'Segments', built: false },
+  { id: 'statistics', label: 'Statistics', built: true },
+  { id: 'dividends', label: 'Dividends', built: true },
+  { id: 'earnings', label: 'Earnings', built: true },
+  { id: 'segments', label: 'Segments', built: true },
 ];

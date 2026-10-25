@@ -2,11 +2,9 @@
 
 import { useSyncExternalStore } from 'react';
 
-/**
- * The phone breakpoint (design/DESIGN.md § Breakpoints, Mobile ≤ 767px). globals.css applies the
- * Financials phone rules under `@media (max-width: 767px)`, which reads the same window width.
- */
-export const PHONE_WINDOW_MAX_WIDTH = 767;
+import { PHONE_WINDOW_MAX_WIDTH } from '@/features/financials/lib/stacked-bars';
+
+export { PHONE_WINDOW_MAX_WIDTH };
 
 const subscribeToWindowResize = (onWindowResize: () => void) => {
   window.addEventListener('resize', onWindowResize);

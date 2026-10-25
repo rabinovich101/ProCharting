@@ -20,63 +20,36 @@ import {
   buildFundValueScale,
   buildFundValueTicks,
   DEFAULT_FUND_SERIES_RANGE,
+  describeFundSeriesChart,
   findFundPointIndex,
-  findRangeStartDay,
   formatFundSeriesDate,
   formatFundSeriesValue,
   FUND_AUM_RANGES,
   FUND_FLOWS_RANGES,
+  FUND_SERIES_AXIS_PADDING,
+  FUND_SERIES_BADGE_HALF_HEIGHT,
+  FUND_SERIES_DOT_RADIUS,
+  FUND_SERIES_PLOT_HEIGHT,
+  FUND_SERIES_TIME_ROW_HEIGHT,
+  FUND_SERIES_TIP_GAP,
   fundValueToY,
+  isFundRangeAvailable,
   isFundRangeRising,
   resolveFundBarSpan,
   resolveFundPointX,
   resolveFundSlotWidth,
-  selectRangePoints,
+  selectFundRangeWindow,
+  toFundSeriesPoints,
+  type FundSeriesKind,
   type FundSeriesPoint,
   type FundSeriesRange,
 } from '@/features/financials/lib/fund/fund-series-chart';
 import { roundCoordinate } from '@/features/financials/lib/scale';
 
-import type {
-  TradingViewFundDailySeries,
-  TradingViewFundSeriesDocument,
-} from '../../../../../../packages/scanner-core/src/financials/document.ts';
+import type { TradingViewFundSeriesDocument } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
-/** The plot over its 28px time row (financials-profile.html § AUM, Fund Flows). */
-const PLOT_HEIGHT = 240;
-const TIME_ROW_HEIGHT = 28;
-const CHART_HEIGHT = PLOT_HEIGHT + TIME_ROW_HEIGHT;
-const TIME_LABEL_Y = PLOT_HEIGHT + TIME_ROW_HEIGHT / 2;
-/** The value axis column: its widest label (the last value included on AUM) plus 10 a side. */
-const AXIS_PADDING = 10;
-const BADGE_HALF_HEIGHT = 8;
-const DOT_RADIUS = 4.5;
-/** The tooltip sits this far from the pointer, on its right unless that crosses the chart edge. */
-const TIP_GAP = 12;
-
-const RANGE_PHRASES: Readonly<Record<FundSeriesRange, string>> = {
-  '1M': 'last month',
-  '3M': 'last 3 months',
-  '6M': 'last 6 months',
-  YTD: 'year to date',
-  '1Y': 'last year',
-  '5Y': 'last 5 years',
-  ALL: 'all history',
-};
-
-type FundSeriesKind = 'aum' | 'flows';
-
-const toPoints = (series: TradingViewFundDailySeries): FundSeriesPoint[] =>
-  series.days.map((day, index) => ({ day, value: series.values[index] }));
-
-/** A range whose first day precedes the series has no history for its span; ALL always has. */
-const isRangeAvailable = (points: readonly FundSeriesPoint[], range: FundSeriesRange): boolean => {
-  const first = points[0];
-  const last = points.at(-1);
-  if (!first || !last) return false;
-  const start = findRangeStartDay(range, last.day);
-  return start === null || start >= first.day;
-};
+const CHART_HEIGHT = FUND_SERIES_PLOT_HEIGHT + FUND_SERIES_TIME_ROW_HEIGHT;
+const TIME_LABEL_Y = FUND_SERIES_PLOT_HEIGHT + FUND_SERIES_TIME_ROW_HEIGHT / 2;
 
 interface HoverPoint {
   index: number;
@@ -109,18 +82,16 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
   const boxWidth = usePlotBoxWidth(boxRef);
   const hasPlot = boxWidth > 0;
 
-  const points = selectRangePoints(allPoints, range);
-  const firstIndex = allPoints.length - points.length;
-  const previousDay = firstIndex > 0 ? allPoints[firstIndex - 1].day : null;
+  const { points, previousDay } = selectFundRangeWindow(allPoints, range);
   const values = points.map((point) => point.value);
   const isAum = kind === 'aum';
-  const scale = buildFundValueScale(values, PLOT_HEIGHT, { includeZero: !isAum });
+  const scale = buildFundValueScale(values, FUND_SERIES_PLOT_HEIGHT, { includeZero: !isAum });
   const ticks = scale ? buildFundValueTicks(scale) : [];
   const last = points.at(-1) ?? null;
   const badgeText = isAum && last ? formatFundSeriesValue(last.value) : null;
   const axisLabelsKey = [...ticks.map((tick) => tick.label), badgeText ?? ''].join('|');
   const widestLabel = useAxisWidth(axisRef, axisLabelsKey, hasPlot);
-  const axisWidth = widestLabel + 2 * AXIS_PADDING;
+  const axisWidth = widestLabel + 2 * FUND_SERIES_AXIS_PADDING;
   const plotWidth = Math.max(boxWidth - axisWidth, 0);
   const slot = resolveFundSlotWidth(plotWidth, points.length);
   const timeTicks = buildFundTimeTicks(
@@ -147,8 +118,8 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
       return;
     }
     const { width, height } = tip.getBoundingClientRect();
-    const right = hover.x + TIP_GAP;
-    const left = right + width > boxWidth ? hover.x - TIP_GAP - width : right;
+    const right = hover.x + FUND_SERIES_TIP_GAP;
+    const left = right + width > boxWidth ? hover.x - FUND_SERIES_TIP_GAP - width : right;
     setTipOffset({
       left: roundCoordinate(Math.min(Math.max(left, 0), Math.max(boxWidth - width, 0))),
       top: roundCoordinate(Math.min(Math.max(hover.y - height / 2, 0), CHART_HEIGHT - height)),
@@ -198,12 +169,7 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
     focusPoint(next);
   };
 
-  const ariaLabel =
-    points.length === 0
-      ? title
-      : isAum
-        ? `${title}, ${RANGE_PHRASES[range]}, ${formatFundSeriesValue(Math.min(...values))} to ${formatFundSeriesValue(Math.max(...values))}`
-        : `Daily fund flows, ${RANGE_PHRASES[range]}, inflows up and outflows down`;
+  const ariaLabel = describeFundSeriesChart({ kind, title, range, points });
 
   return (
     <div
@@ -242,7 +208,7 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
                     x1="0"
                     x2="0"
                     y1="0"
-                    y2={PLOT_HEIGHT}
+                    y2={FUND_SERIES_PLOT_HEIGHT}
                   >
                     <stop className="fin-area-stop" offset="0" stopOpacity="0.3" />
                     <stop className="fin-area-stop" offset="1" stopOpacity="0" />
@@ -250,15 +216,15 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
                 </defs>
                 <path
                   className="fin-area"
-                  d={`${linePath} L${lastX} ${PLOT_HEIGHT} L${firstX} ${PLOT_HEIGHT} Z`}
+                  d={`${linePath} L${lastX} ${FUND_SERIES_PLOT_HEIGHT} L${firstX} ${FUND_SERIES_PLOT_HEIGHT} Z`}
                   style={{ fill: `url(#${gradientId})` }}
                 />
                 {crosshairX === null ? null : (
-                  <line className="fin-series-crosshair" x1={crosshairX} x2={crosshairX} y1={0} y2={PLOT_HEIGHT} />
+                  <line className="fin-series-crosshair" x1={crosshairX} x2={crosshairX} y1={0} y2={FUND_SERIES_PLOT_HEIGHT} />
                 )}
                 <path className="fin-series-line" d={linePath} />
                 {hover === null || !hovered ? null : (
-                  <circle className="fin-series-dot" cx={crosshairX ?? 0} cy={readY(hovered.value)} r={DOT_RADIUS} />
+                  <circle className="fin-series-dot" cx={crosshairX ?? 0} cy={readY(hovered.value)} r={FUND_SERIES_DOT_RADIUS} />
                 )}
               </>
             ) : (
@@ -279,7 +245,7 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
                   );
                 })}
                 {crosshairX === null ? null : (
-                  <line className="fin-series-crosshair" x1={crosshairX} x2={crosshairX} y1={0} y2={PLOT_HEIGHT} />
+                  <line className="fin-series-crosshair" x1={crosshairX} x2={crosshairX} y1={0} y2={FUND_SERIES_PLOT_HEIGHT} />
                 )}
               </>
             )}
@@ -287,7 +253,7 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
               {ticks.map((tick) => (
                 <text
                   key={tick.value}
-                  x={roundCoordinate(plotWidth + AXIS_PADDING)}
+                  x={roundCoordinate(plotWidth + FUND_SERIES_AXIS_PADDING)}
                   y={roundCoordinate(tick.y)}
                   dominantBaseline="central"
                 >
@@ -295,7 +261,7 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
                 </text>
               ))}
               {badgeText === null ? null : (
-                <text x={roundCoordinate(plotWidth + AXIS_PADDING)} y={0} visibility="hidden">
+                <text x={roundCoordinate(plotWidth + FUND_SERIES_AXIS_PADDING)} y={0} visibility="hidden">
                   {badgeText}
                 </text>
               )}
@@ -322,7 +288,7 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
             {
               '--s': `var(${colorVar})`,
               left: roundCoordinate(plotWidth),
-              top: roundCoordinate(readY(last.value) - BADGE_HALF_HEIGHT),
+              top: roundCoordinate(readY(last.value) - FUND_SERIES_BADGE_HALF_HEIGHT),
             } as CSSProperties
           }
         >
@@ -363,7 +329,9 @@ interface FundSeriesBlockProps {
 function FundSeriesBlock({ kind, title, ranges, series }: FundSeriesBlockProps) {
   const [range, setRange] = useState<FundSeriesRange>(DEFAULT_FUND_SERIES_RANGE);
   const points =
-    series.status === 'ready' ? toPoints(kind === 'aum' ? series.document.aum : series.document.flows) : [];
+    series.status === 'ready'
+      ? toFundSeriesPoints(kind === 'aum' ? series.document.aum : series.document.flows)
+      : [];
   if (series.status === 'unavailable' || (series.status === 'ready' && points.length === 0)) {
     return (
       <FundSection title={title}>
@@ -374,7 +342,7 @@ function FundSeriesBlock({ kind, title, ranges, series }: FundSeriesBlockProps) 
   return (
     <FundSection title={title}>
       {series.status === 'loading' ? (
-        <Skeleton className="fin-series-skeleton" width="100%" height={PLOT_HEIGHT} />
+        <Skeleton className="fin-series-skeleton" width="100%" height={FUND_SERIES_PLOT_HEIGHT} />
       ) : (
         <FundSeriesChart kind={kind} title={title} points={points} range={range} />
       )}
@@ -385,7 +353,7 @@ function FundSeriesBlock({ kind, title, ranges, series }: FundSeriesBlockProps) 
             type="button"
             className="fin-range-btn"
             aria-pressed={option === range}
-            disabled={series.status === 'ready' && !isRangeAvailable(points, option)}
+            disabled={series.status === 'ready' && !isFundRangeAvailable(points, option)}
             onClick={() => setRange(option)}
           >
             {option}

@@ -4,19 +4,17 @@
  * columns), the positive column totals the axis spans, and one column's stack. Pure, so the
  * specimens' numbers are unit-tested.
  */
-import type { PageWindow } from '@/features/financials/components/charts/chart-types';
-import { LARGE_FRAME, valueToY, type ChartFrame } from '@/features/financials/lib/chart-frame';
-import {
-  describePeriodRange,
-  PERIODS_PER_PAGE,
-  resolvePageWindow,
-} from '@/features/financials/lib/page-window';
-import {
-  roundCoordinate,
-  type BarSlotOptions,
-  type ValueScale,
-} from '@/features/financials/lib/scale';
-import type { ChartColumn } from '@/features/financials/types';
+import type { ChartColumn, PageWindow } from '../types.ts';
+import { LARGE_FRAME, readRuleRow, valueToY, type ChartFrame } from './chart-frame.ts';
+import { describePeriodRange, PERIODS_PER_PAGE, resolvePageWindow } from './page-window.ts';
+import { roundCoordinate, type BarSlotOptions, type ValueScale } from './scale.ts';
+
+/**
+ * The phone breakpoint (design/DESIGN.md § Breakpoints, Mobile ≤ 767px). globals.css applies the
+ * Financials phone rules under `@media (max-width: 767px)`, which reads the same window width; the
+ * column gap and the Revenue to profit fold read their phone rules on it too.
+ */
+export const PHONE_WINDOW_MAX_WIDTH = 767;
 
 /** TradingView's `.stackWrap` bounds: `min-width: 3px; max-width: 116px`. */
 export const STACKED_BAR_MIN_WIDTH = 3;
@@ -143,8 +141,10 @@ export const resolveStackedChartWindow = (
 };
 
 /** "2019 to 2025"; one year reads as the year alone ("2025"), not "2025 to 2025". */
-export const describeStackedPeriodRange = (columns: readonly ChartColumn[]): string | null =>
-  columns.length === 1 ? columns[0].label : describePeriodRange(columns);
+export const describeStackedPeriodRange = (columns: readonly ChartColumn[]): string | null => {
+  const [only] = columns;
+  return columns.length === 1 && only ? only.label : describePeriodRange(columns);
+};
 
 /**
  * Each column's sum of its values above zero, aligned to the columns. The axis spans the largest
@@ -190,7 +190,7 @@ export const layoutStackSegments = (
   scale: ValueScale,
   frame: ChartFrame = LARGE_FRAME,
 ): StackLayout => {
-  const base = roundCoordinate(frame.ruleRows[scale.zeroIndex] - STACK_BASE_GAP);
+  const base = roundCoordinate(readRuleRow(frame, scale.zeroIndex) - STACK_BASE_GAP);
   const segments: StackSegment[] = [];
   let total = 0;
   let bottom = base;

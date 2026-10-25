@@ -11,7 +11,7 @@ import {
   describeWaterfallFigures,
   labelChartWithFigures,
   readWaterfallStepFigure,
-} from '@/features/financials/components/charts/chart-figure-text';
+} from '@/features/financials/lib/chart-figure-text';
 import {
   ChartTooltip,
   SeriesTooltipRow,
@@ -30,6 +30,7 @@ import {
   resolvePlotSpan,
   valueToY,
 } from '@/features/financials/lib/chart-frame';
+import { WATERFALL_HATCH_PERIOD, WATERFALL_SLOT } from '@/features/financials/lib/chart-marks';
 import {
   buildBarPath,
   buildBoundedValueScale,
@@ -38,11 +39,6 @@ import {
   roundCoordinate,
 } from '@/features/financials/lib/scale';
 import { WATERFALL_ROLE_COLORS, buildWaterfallSteps } from '@/features/financials/lib/waterfall';
-
-/** Waterfall columns: 3px padding, one square 40px bar centred. */
-const WATERFALL_SLOT = { columnPadding: 3, barCap: 40 };
-/** The hatch's 12px period, rotated 45°. */
-const HATCH_PERIOD = 12;
 
 /**
  * The waterfall (financials-charts.html § waterfall). `card`: Revenue to profit conversion, a
@@ -123,8 +119,8 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
                 <pattern
                   id={hatchId}
                   patternUnits="userSpaceOnUse"
-                  width={HATCH_PERIOD}
-                  height={HATCH_PERIOD}
+                  width={WATERFALL_HATCH_PERIOD}
+                  height={WATERFALL_HATCH_PERIOD}
                   patternTransform="rotate(45)"
                 >
                   <line
@@ -133,7 +129,7 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
                     x1={0.5}
                     y1={0}
                     x2={0.5}
-                    y2={HATCH_PERIOD}
+                    y2={WATERFALL_HATCH_PERIOD}
                   />
                 </pattern>
               </defs>

@@ -4,11 +4,15 @@ import { test } from 'node:test';
 import {
   CARD_FRAME,
   LARGE_FRAME,
+  PERIOD_LABEL_WRAP_PITCH,
   SPLIT_FRAME,
+  readRuleRow,
   resolvePlotSpan,
   spanValueToY,
+  splitAfterSlashes,
   valueToY,
   wrapAxisLabel,
+  wrapPeriodLabel,
 } from '../features/financials/lib/chart-frame.ts';
 import {
   findDonutHit,
@@ -22,6 +26,7 @@ import {
   buildBoundedValueScale,
   buildLinePath,
   formatChartValue,
+  formatPercentTicks,
   formatScaleTick,
   hasChartValueUnit,
   layoutBarSlots,
@@ -35,6 +40,7 @@ import {
 } from '../features/financials/lib/stacked-bars.ts';
 import { resolveForecastZone } from '../features/financials/lib/forecast-zone.ts';
 import { PERIODS_PER_PAGE, resolvePageWindow } from '../features/financials/lib/page-window.ts';
+import { MINUS_SIGN, formatFixed } from '../lib/financial-number-format.ts';
 import { loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
 
 // Geometry of the Phase 3 chart primitives against design/gallery/components/financials-charts.html
@@ -61,6 +67,52 @@ test('scale ticks print figures, ratios and percents at one precision per axis',
   assert.equal(formatScaleTick(0.63, 'percent', 0.07), '0.63%');
   assert.equal(formatScaleTick(1, 'percent', 0.5), '1.00%');
   assert.equal(formatScaleTick(-0.001, 'percent', 0.07), '0.00%');
+});
+
+/** The percent rule as it printed before it rounded through `formatFixed` (V8's Intl rounding). */
+const formatPercentTickWithIntl = (value: number, fractionDigits: number) => {
+  const digits = Math.abs(value).toLocaleString('en-US', {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+  const isZero = Number(Math.abs(value).toFixed(fractionDigits)) === 0;
+  return `${value < 0 && !isZero ? MINUS_SIGN : ''}${digits}%`;
+};
+
+const PERCENT_TICK_PINS = [1234.5, -0.125, 0.125, 0, 99.995, -12.3456];
+
+test("percent rules print V8's digits: grouping, U+2212 and ties rounded up", () => {
+  for (const value of PERCENT_TICK_PINS) {
+    for (const fractionDigits of [0, 1, 2]) {
+      const magnitude = Math.abs(value);
+      assert.equal(
+        formatFixed(magnitude, fractionDigits),
+        magnitude.toLocaleString('en-US', {
+          minimumFractionDigits: fractionDigits,
+          maximumFractionDigits: fractionDigits,
+        }),
+        `${value} at ${fractionDigits}`,
+      );
+    }
+    assert.equal(formatScaleTick(value, 'percent', 17), formatPercentTickWithIntl(value, 0));
+    assert.equal(formatScaleTick(value, 'percent', 0.07), formatPercentTickWithIntl(value, 2));
+  }
+  assert.equal(formatScaleTick(1234.5, 'percent', 17), '1,235%');
+  assert.equal(formatScaleTick(-0.125, 'percent', 0.07), '−0.13%');
+  assert.equal(formatScaleTick(99.995, 'percent', 0.07), '100.00%');
+  assert.equal(formatScaleTick(-12.3456, 'percent', 17), '−12%');
+  // One decimal: the Dividends tab's 2.4 … 0.0 by 0.6.
+  const oneDecimal = [2.4, 1.8, 1.2, 0.6, 0];
+  assert.deepEqual(formatPercentTicks(oneDecimal), ['2.4%', '1.8%', '1.2%', '0.6%', '0.0%']);
+  assert.deepEqual(
+    formatPercentTicks(oneDecimal),
+    oneDecimal.map((tick) => formatPercentTickWithIntl(tick, 1)),
+  );
+  const twoDecimals = [0.75, 0.65, 0.55, 0.45, 0.35];
+  assert.deepEqual(
+    formatPercentTicks(twoDecimals),
+    twoDecimals.map((tick) => formatPercentTickWithIntl(tick, 2)),
+  );
 });
 
 test('tooltip figures: money, per-share, ratio with x, percent without a plus sign', () => {
@@ -313,6 +365,37 @@ test('category labels wrap between words and after a slash', () => {
   ]);
   // However narrow the column, every line keeps at least one character.
   assert.deepEqual(wrapAxisLabel('COGS', 4, measure), ['C', 'O', 'G', 'S']);
+});
+
+test('a word splits after each slash as the lookbehind split did', () => {
+  for (const word of ['a/b/c', 'a/', '/a', '//', 'income/expenses', 'Non-Op income/expenses', 'COGS']) {
+    assert.deepEqual(splitAfterSlashes(word), word.split(/(?<=\/)/), word);
+  }
+  assert.deepEqual(splitAfterSlashes('a/b/c'), ['a/', 'b/', 'c']);
+  assert.deepEqual(splitAfterSlashes('a/'), ['a/']);
+  assert.deepEqual(splitAfterSlashes('/a'), ['/', 'a']);
+});
+
+test('rule rows: 0 to 4 read the frame, any other index throws', () => {
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].map((index) => readRuleRow(LARGE_FRAME, index)),
+    [7.5, 40, 72.5, 105, 137.5],
+  );
+  assert.throws(() => readRuleRow(LARGE_FRAME, 5), RangeError);
+  assert.throws(() => readRuleRow(LARGE_FRAME, -1), RangeError);
+  assert.throws(() => valueToY(CARD_FRAME, { step: 1, ticks: [], zeroIndex: 5 }, 0), RangeError);
+  assert.throws(() => spanValueToY(CARD_FRAME, { step: 1, ticks: [] }, 0), RangeError);
+});
+
+test("period labels wrap at their space on a column under 50px (TradingView's phone rule)", () => {
+  assert.equal(PERIOD_LABEL_WRAP_PITCH, 50);
+  assert.deepEqual(wrapPeriodLabel("Q4 '24", 42.21), ['Q4', "'24"]);
+  assert.deepEqual(wrapPeriodLabel("Q4 '24", 49.99), ['Q4', "'24"]);
+  assert.deepEqual(wrapPeriodLabel("Q4 '24", 50), ["Q4 '24"]);
+  assert.deepEqual(wrapPeriodLabel("Q4 '24", 50.3), ["Q4 '24"]);
+  assert.deepEqual(wrapPeriodLabel('2025', 30), ['2025']);
+  // The helper wraps a category label too; the charts call it on period columns only.
+  assert.deepEqual(wrapPeriodLabel('Short term', 40), ['Short', 'term']);
 });
 
 const roundBars = (bars: ReturnType<typeof buildWaterfallSteps>['bars']) =>

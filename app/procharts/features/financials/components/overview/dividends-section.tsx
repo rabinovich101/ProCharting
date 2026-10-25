@@ -8,6 +8,12 @@ import {
   OverviewCardFrame,
   readCardMessage,
 } from '@/features/financials/components/overview/overview-card';
+import {
+  buildDividendSummaryArcs,
+  buildDividendSummaryRows,
+  DIVIDEND_SUMMARY_COLOR_VARS,
+  DIVIDEND_SUMMARY_LEGEND,
+} from '@/features/financials/lib/overview/overview-chart-inputs';
 import type {
   CardChartModel,
   DividendsSectionModel,
@@ -15,14 +21,8 @@ import type {
   OverviewCard,
 } from '@/features/financials/types';
 
-const PAYOUT_COLOR_VAR = '--viz-beat';
-/** The retained arc fills the rest of the ring; its legend dot and tooltip swatch is the mark grey. */
-const RETAINED_COLOR_VAR = '--viz-estimate';
-const RETAINED_MARK_COLOR_VAR = '--viz-estimate-mark';
-
 function DividendSummaryCard({ card }: { card: OverviewCard<DividendSummaryModel> }) {
   const model = card.status === 'ready' ? card.model : null;
-  const retainedShare = model?.payoutShare == null ? null : Math.max(0, 100 - model.payoutShare);
   return (
     <OverviewCardFrame title="Dividend summary" unavailableMessage={readCardMessage(card)}>
       {model ? (
@@ -32,45 +32,13 @@ function DividendSummaryCard({ card }: { card: OverviewCard<DividendSummaryModel
               title={`Payout ratio (TTM) ${model.payoutText}`}
               layout="segments"
               size={120}
-              arcs={[
-                {
-                  id: 'payout',
-                  label: 'Payout ratio (TTM)',
-                  colorVar: PAYOUT_COLOR_VAR,
-                  share: model.payoutShare,
-                  valueText: model.payoutText,
-                },
-                {
-                  id: 'retained',
-                  label: 'Earnings retained',
-                  colorVar: RETAINED_COLOR_VAR,
-                  share: retainedShare,
-                  valueText: model.retainedText,
-                  swatchColorVar: RETAINED_MARK_COLOR_VAR,
-                },
-              ]}
+              arcs={buildDividendSummaryArcs(model)}
               centerText={model.payoutText}
-              centerColorVar={PAYOUT_COLOR_VAR}
+              centerColorVar={DIVIDEND_SUMMARY_COLOR_VARS.payout}
             />
-            <ChartLegend
-              items={[
-                { id: 'retained', label: 'Earnings retained', colorVar: RETAINED_MARK_COLOR_VAR },
-                { id: 'payout', label: 'Payout ratio (TTM)', colorVar: PAYOUT_COLOR_VAR },
-              ]}
-            />
+            <ChartLegend items={DIVIDEND_SUMMARY_LEGEND} />
           </div>
-          <SideLegend
-            rows={[
-              { id: 'yield', label: 'Dividend yield TTM', valueText: model.yieldTtmText },
-              { id: 'last-payment', label: 'Last payment', valueText: model.lastPaymentText },
-              { id: 'ex-date', label: 'Last ex-dividend date', valueText: model.lastExDateText },
-              {
-                id: 'payment-date',
-                label: 'Last payment date',
-                valueText: model.lastPaymentDateText,
-              },
-            ]}
-          />
+          <SideLegend rows={buildDividendSummaryRows(model)} />
         </div>
       ) : null}
     </OverviewCardFrame>

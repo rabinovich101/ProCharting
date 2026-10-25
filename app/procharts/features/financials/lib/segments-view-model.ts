@@ -10,25 +10,19 @@
  * with no value ≥ 0 has no row, the stored series order is TradingView's legend order, and series n
  * takes TradingView's colour n. Pure.
  */
-import { readSourceReadiness } from '@/features/financials/lib/financials-poll';
-import {
-  SEGMENT_REVENUE_COPY,
-  TRADINGVIEW_UNAVAILABLE_COPY,
-} from '@/features/financials/lib/overview/overview-copy';
-import { readQuoteSegmentsState } from '@/features/financials/lib/quote-document';
-import {
-  readChartedSegments,
-  resolveSeriesColorVar,
-} from '@/features/financials/lib/segment-series';
+import { formatCompactFigure } from '../../../lib/financial-number-format.ts';
+import type { FinancialsReady } from '../../../types/financials.ts';
 import type {
   SegmentBlockId,
   SegmentBlockModel,
   SegmentBlockTitle,
   SegmentsTabModel,
   StatementChartSeries,
-} from '@/features/financials/types';
-import { formatCompactFigure } from '@/lib/financial-number-format';
-import type { FinancialsReady } from '@/types/financials';
+} from '../types.ts';
+import { readSourceReadiness } from './financials-poll.ts';
+import { SEGMENT_REVENUE_COPY, TRADINGVIEW_UNAVAILABLE_COPY } from './overview/overview-copy.ts';
+import { readQuoteSegmentsState } from './quote-document.ts';
+import { readChartedSegments, resolveSeriesColorVar } from './segment-series.ts';
 
 import type {
   TradingViewQuoteSegments,
@@ -140,11 +134,12 @@ export const buildSegmentsTabModel = ({
     };
   }
   const { currency, segments } = state.block;
-  const blocks = SEGMENT_BLOCK_IDS.map((id) =>
-    buildSegmentBlock(id, segments[SEGMENT_BLOCKS[id].breakdown], currency),
-  );
+  const buildBlock = (id: SegmentBlockId) =>
+    buildSegmentBlock(id, segments[SEGMENT_BLOCKS[id].breakdown], currency);
+  const [firstId, secondId] = SEGMENT_BLOCK_IDS;
+  const blocks = [buildBlock(firstId), buildBlock(secondId)] as const;
   if (blocks.every((block) => block.status === 'unavailable')) {
     return { kind: 'unavailable', message: SEGMENT_REVENUE_COPY.notReported };
   }
-  return { kind: 'ready', blocks: [blocks[0], blocks[1]] };
+  return { kind: 'ready', blocks };
 };

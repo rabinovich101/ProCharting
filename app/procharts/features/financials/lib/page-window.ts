@@ -3,8 +3,7 @@
  * periods a page from the newest, the oldest page filled from the oldest period, and the period
  * range their accessible names end with. Pure.
  */
-import type { PageWindow } from '@/features/financials/components/charts/chart-types';
-import type { ChartColumn } from '@/features/financials/types';
+import type { ChartColumn, PageWindow } from '../types.ts';
 
 export type { PageWindow };
 
@@ -31,7 +30,7 @@ const QUARTER_ID = /^(\d{4})-(Q[1-4])$/;
 /** "2025" for `FY2025`, "Q3 2025" for `2025-Q3`, otherwise the column's label. */
 const describePeriod = (column: ChartColumn): string => {
   const fiscalYear = column.id.match(FISCAL_YEAR_ID);
-  if (fiscalYear) return fiscalYear[1];
+  if (fiscalYear) return fiscalYear[1] ?? column.label;
   const quarter = column.id.match(QUARTER_ID);
   return quarter ? `${quarter[2]} ${quarter[1]}` : column.label;
 };

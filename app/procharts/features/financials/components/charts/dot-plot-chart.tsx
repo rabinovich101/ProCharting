@@ -10,16 +10,13 @@ import {
 import {
   describeDotPlotFigures,
   labelChartWithFigures,
-} from '@/features/financials/components/charts/chart-figure-text';
+} from '@/features/financials/lib/chart-figure-text';
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import {
   ChartTooltip,
   EarningsTooltipList,
 } from '@/features/financials/components/charts/chart-tooltip';
-import type {
-  ChartLegendItem,
-  DotPlotChartProps,
-} from '@/features/financials/components/charts/chart-types';
+import type { DotPlotChartProps } from '@/features/financials/components/charts/chart-types';
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
@@ -30,21 +27,17 @@ import {
   valueToY,
 } from '@/features/financials/lib/chart-frame';
 import {
+  DOT_PLOT_DOT_RADIUS,
+  DOT_PLOT_LEGEND_ITEMS,
+  DOT_PLOT_RING_RADIUS,
+} from '@/features/financials/lib/chart-marks';
+import {
   buildBoundedValueScale,
   formatScaleTick,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
 
 const FRAME = CARD_FRAME;
-/** The estimate ring: 16 outer, a 1px stroke with nothing inside, so the rules show through. */
-const RING_RADIUS = 7.5;
-/** The actual dot: 16 across, covering the ring. */
-const DOT_RADIUS = 8;
-
-const LEGEND_ITEMS: readonly ChartLegendItem[] = [
-  { id: 'actual', label: 'Actual', colorVar: '--viz-beat' },
-  { id: 'estimate', label: 'Estimate', colorVar: null },
-];
 
 /**
  * The earnings dot plot (financials-charts.html § dot plot): per quarter a hollow estimate ring
@@ -128,7 +121,7 @@ export function DotPlotChart({ title, points, unit }: DotPlotChartProps) {
                     className="fin-ring"
                     cx={roundCoordinate(columnCenter(index))}
                     cy={toY(point.estimate)}
-                    r={RING_RADIUS}
+                    r={DOT_PLOT_RING_RADIUS}
                   />
                 ),
               )}
@@ -145,7 +138,7 @@ export function DotPlotChart({ title, points, unit }: DotPlotChartProps) {
                     }
                     cx={roundCoordinate(columnCenter(index))}
                     cy={toY(actual)}
-                    r={DOT_RADIUS}
+                    r={DOT_PLOT_DOT_RADIUS}
                   />
                 );
               })}
@@ -184,7 +177,7 @@ export function DotPlotChart({ title, points, unit }: DotPlotChartProps) {
           ) : null}
         </ChartTooltip>
       </div>
-      <ChartLegend items={LEGEND_ITEMS} />
+      <ChartLegend items={DOT_PLOT_LEGEND_ITEMS} />
     </>
   );
 }

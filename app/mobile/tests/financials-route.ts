@@ -5,9 +5,9 @@ import { routeTelemetry } from './telemetry-route';
 
 /**
  * The native Financials specs' world: a signed-in account (stubbed account services) whose
- * watchlist holds AAOI, SPY and VXX, `/api/asset-details` naming each listing's kind, and
- * `/api/financials` answered from the website's committed fixtures. Every request to either
- * route is logged.
+ * watchlist holds AAOI, SPY, VXX, AAPL, JPM, TSM, BND and BRK.B, `/api/asset-details` naming each
+ * listing's kind, and `/api/financials` answered from the website's committed fixtures. Every
+ * request to either route is logged.
  */
 const WEBSITE = 'https://procharts.thefiscalwire.com';
 const EMAIL = 'financials-native@example.invalid';
@@ -29,14 +29,33 @@ const INSTRUMENTS: Record<string, InstrumentStub> = {
   SPY: { type: 'fund', typespecs: ['etf'] },
   // An ETN as TradingView types it (`structured`, `etn`), which getStockMetricsEntry reads as a fund.
   VXX: { type: 'structured', typespecs: ['etn'] },
+  AAPL: { type: 'stock', typespecs: ['common'] },
+  JPM: { type: 'stock', typespecs: ['common'] },
+  // A depositary receipt: TradingView types an ADR `dr` with no typespecs.
+  TSM: { type: 'dr', typespecs: [] },
+  BND: { type: 'fund', typespecs: ['etf'] },
+  'BRK.B': { type: 'stock', typespecs: ['common'] },
 };
 
+/** The watchlist's rows, in order. */
+const WATCHLIST_SYMBOLS = [
+  'STOCK:AAOI',
+  'STOCK:SPY',
+  'STOCK:VXX',
+  'STOCK:AAPL',
+  'STOCK:JPM',
+  'STOCK:TSM',
+  'STOCK:BND',
+  'STOCK:BRK.B',
+];
+
 /**
- * A committed ready fixture, by path from this app's directory (Playwright's working directory,
- * here and in CI): this project has no Node types, so the spec does not read files itself.
+ * The committed ready fixture of a symbol, by path from this app's directory (Playwright's
+ * working directory, here and in CI): this project has no Node types, so the spec does not read
+ * files itself. The fixtures name a class share with a dash (`BRK.B` serves `brk-b-ready.json`).
  */
-const fixturePath = (name: string): string =>
-  `../procharts/tests/fixtures/financials/${name}-ready.json`;
+const fixturePath = (symbol: string): string =>
+  `../procharts/tests/fixtures/financials/${symbol.toLowerCase().replace(/\./g, '-')}-ready.json`;
 
 function session(): Record<string, unknown> {
   const issued = Math.floor(Date.now() / 1000);
@@ -92,7 +111,7 @@ export async function installMocks(
                 id: 'holdings',
                 name: 'Holdings',
                 collapsed: false,
-                symbols: ['STOCK:AAOI', 'STOCK:SPY', 'STOCK:VXX'],
+                symbols: WATCHLIST_SYMBOLS,
               },
             ],
           },
@@ -135,7 +154,7 @@ export async function installMocks(
       return route.fulfill({ status: answer.status, json: answer.json });
     }
     return route.fulfill({
-      path: fixturePath(chartKey.replace(/^STOCK:/, '').toLowerCase()),
+      path: fixturePath(chartKey.replace(/^STOCK:/, '')),
       contentType: 'application/json',
       headers: { 'cache-control': 'private, no-store' },
     });

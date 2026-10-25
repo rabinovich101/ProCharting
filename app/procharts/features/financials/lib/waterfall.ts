@@ -3,7 +3,7 @@
  * total each bar spans, its colour role, the column it stands in, the hatched negative subtotals
  * and the dashed connectors between columns. Pure, so the specimens are unit-tested.
  */
-import type { WaterfallStepKind } from '@/features/financials/types';
+import type { WaterfallStepKind } from '../types.ts';
 
 /** `start`: a level or an increase; `add`: an increase stacked on the step before (Capital structure's debt). */
 export type WaterfallRole = 'start' | 'add' | 'subtract' | 'total';

@@ -3,17 +3,17 @@
  * name, so keyboard and screen-reader users read what the pointer reads: "Dividend history,
  * annual. 2021: Dividends per share (FY) 0.85 USD, Dividend yield (FY) 0.58%; 2022: …".
  */
+import { NO_VALUE, formatCompactFigure } from '../../../lib/financial-number-format.ts';
 import type {
   CardChartSeries,
   ChartColumn,
   DonutArcInput,
-  DonutChartProps,
+  DonutTrackInput,
   DotPlotPointInput,
-  WaterfallChartProps,
   WaterfallChartStep,
-} from '@/features/financials/components/charts/chart-types';
-import { formatChartValue, hasChartValueUnit } from '@/features/financials/lib/scale';
-import { NO_VALUE, formatCompactFigure } from '@/lib/financial-number-format';
+  WaterfallVariant,
+} from '../types.ts';
+import { formatChartValue, hasChartValueUnit } from './scale.ts';
 
 /** A printed figure and the unit after it; `null` prints none. */
 export interface ChartFigureText {
@@ -47,7 +47,7 @@ export const readSeriesFigure = (
  */
 export const readWaterfallStepFigure = (
   step: WaterfallChartStep,
-  variant: WaterfallChartProps['variant'],
+  variant: WaterfallVariant,
   currency: string | null,
 ): ChartFigureText => {
   const { value } = step;
@@ -105,7 +105,7 @@ export const describeDotPlotFigures = (
 /** "Revenue 455.71 M USD, COGS −318.80 M USD, …": every step as its tooltip prints it. */
 export const describeWaterfallFigures = (
   steps: readonly WaterfallChartStep[],
-  variant: WaterfallChartProps['variant'],
+  variant: WaterfallVariant,
   currency: string | null,
 ): string =>
   steps
@@ -127,5 +127,5 @@ const describeDonutFigure = ({
 /** "Market Cap 8.99 B USD, Revenue (TTM) 455.71 M USD, …": the track, then every arc. */
 export const describeDonutFigures = (
   arcs: readonly DonutArcInput[],
-  track?: DonutChartProps['track'],
+  track?: DonutTrackInput,
 ): string => [...(track ? [track] : []), ...arcs].map(describeDonutFigure).join(', ');

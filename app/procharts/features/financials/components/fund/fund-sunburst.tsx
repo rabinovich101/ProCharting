@@ -9,46 +9,20 @@ import {
 import { useDismissibleHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePhoneWindow } from '@/features/financials/hooks/use-phone-window';
 import {
+  buildFundArcLabelPath,
+  describeFundExposure,
   FUND_SUNBURST,
+  FUND_SUNBURST_ARC_LABEL_MIN_LENGTH,
+  FUND_SUNBURST_BOX_HEIGHT,
   FUND_SUNBURST_LABEL_LEADING,
   FUND_SUNBURST_PHONE_LABEL_LEADING,
   layoutFundSunburstLabels,
   type FundExposureModel,
-  type FundSunburstArc,
 } from '@/features/financials/lib/fund/fund-exposure';
 import { TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
 import { cn } from '@/lib/utils';
 
-/** The box holds the labels that hang 24px under the ring. */
-const BOX_HEIGHT = 344;
 const CENTER = FUND_SUNBURST.size / 2;
-/** A group's name runs along its inner arc when the arc spans at least a quarter of the circle. */
-const ARC_LABEL_MIN_LENGTH = 25;
-/** The arc label's baseline: inside the inner ring, under the glyphs on the lower half. */
-const ARC_LABEL_RADIUS_LOWER = 120.5;
-const ARC_LABEL_RADIUS_UPPER = 110.5;
-
-/** A point on a circle, `share` in hundredths clockwise from 12 o'clock. */
-const pointAt = (radius: number, share: number) => {
-  const angle = (share / 100) * 2 * Math.PI;
-  return {
-    x: Math.round((CENTER + Math.sin(angle) * radius) * 10) / 10,
-    y: Math.round((CENTER - Math.cos(angle) * radius) * 10) / 10,
-  };
-};
-
-/**
- * A half-circle path centred on the arc's middle, drawn so its text stays upright: through the
- * bottom from left to right on the lower half (SPY's "Stocks"), through the top on the upper.
- */
-const buildArcLabelPath = (arc: FundSunburstArc): string => {
-  const middle = arc.start + arc.length / 2;
-  const isLower = middle > 25 && middle < 75;
-  const radius = isLower ? ARC_LABEL_RADIUS_LOWER : ARC_LABEL_RADIUS_UPPER;
-  const from = pointAt(radius, isLower ? middle + 25 : middle - 25);
-  const to = pointAt(radius, isLower ? middle - 25 : middle + 25);
-  return `M ${from.x} ${from.y} A ${radius} ${radius} 0 0 ${isLower ? 0 : 1} ${to.x} ${to.y}`;
-};
 
 interface FundSunburstProps {
   model: FundExposureModel;
@@ -74,9 +48,7 @@ export function FundSunburst({ model }: FundSunburstProps) {
     ? FUND_SUNBURST_PHONE_LABEL_LEADING
     : FUND_SUNBURST_LABEL_LEADING;
   const labels = layoutFundSunburstLabels(model, leading);
-  const ariaLabel = `Exposure type: ${model.groups
-    .map((group) => `${group.label.toLowerCase()} ${group.text}`)
-    .join(', ')}`;
+  const ariaLabel = describeFundExposure(model);
 
   const handlePointerMove = (id: string) => (event: PointerEvent<SVGCircleElement>) => {
     const box = boxRef.current?.getBoundingClientRect();
@@ -89,8 +61,8 @@ export function FundSunburst({ model }: FundSunburstProps) {
       <svg
         className="fin-chart"
         width={FUND_SUNBURST.size}
-        height={BOX_HEIGHT}
-        viewBox={`0 0 ${FUND_SUNBURST.size} ${BOX_HEIGHT}`}
+        height={FUND_SUNBURST_BOX_HEIGHT}
+        viewBox={`0 0 ${FUND_SUNBURST.size} ${FUND_SUNBURST_BOX_HEIGHT}`}
         role="img"
         aria-label={ariaLabel}
       >
@@ -120,13 +92,15 @@ export function FundSunburst({ model }: FundSunburstProps) {
           );
         })}
         {model.arcs
-          .filter((arc) => arc.ring === 'inner' && arc.length >= ARC_LABEL_MIN_LENGTH)
+          .filter(
+            (arc) => arc.ring === 'inner' && arc.length >= FUND_SUNBURST_ARC_LABEL_MIN_LENGTH,
+          )
           .map((arc) => {
             const pathId = `${idBase}-${arc.id}`;
             return (
               <g key={arc.id}>
                 <defs>
-                  <path id={pathId} d={buildArcLabelPath(arc)} />
+                  <path id={pathId} d={buildFundArcLabelPath(arc)} />
                 </defs>
                 <text className="is-arc" textAnchor="middle">
                   <textPath href={`#${pathId}`} startOffset="50%">

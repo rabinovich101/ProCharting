@@ -15,11 +15,20 @@ export interface KeyFactItem {
   onLabelPress?: () => void;
   /** A word value (CEO), set in the text figures rather than tabular ones. */
   isText?: boolean;
+  /** `down`: the value (and its unit) in the negative ink, a Next report date days away. */
+  tone?: 'down' | null;
+  /** Drawn before a text value: "≈ " before a projected date. */
+  prefix?: string;
+  /** A node 4 after the value, its foot 3 under the baseline: the report session glyph. */
+  trailing?: ReactNode;
+  /** What a screen reader hears for a text value ("approximately Nov 5, 2026"). */
+  valueAccessibilityLabel?: string;
 }
 
 /**
  * Key facts: one column on a 62px pitch, the 14/600 label over the 18/400 value and its 11px
- * unit. `fund` is TradingView's ETF pairs: 16/400 over 16/600, 20 under each.
+ * unit. `fund` is TradingView's ETF pairs: 16/400 over 16/600, 20 under each. A text value may
+ * carry a prefix, a tone and a trailing glyph (Earnings' Next report date).
  */
 export function KeyFactList({
   items,
@@ -69,14 +78,22 @@ export function KeyFactList({
                     styles.value,
                     isFund && styles.fundValue,
                     !item.isText && styles.tabular,
+                    item.tone === 'down' && styles.down,
                   ]}
+                  accessibilityLabel={item.valueAccessibilityLabel}
                 >
+                  {item.prefix}
                   {item.value}
                 </Text>
               ) : (
                 item.value
               )}
-              {item.unit ? <Text style={styles.unit}>{item.unit.toUpperCase()}</Text> : null}
+              {item.trailing ? <View style={styles.trailing}>{item.trailing}</View> : null}
+              {item.unit ? (
+                <Text style={[styles.unit, item.tone === 'down' && styles.down]}>
+                  {item.unit.toUpperCase()}
+                </Text>
+              ) : null}
             </View>
           </View>
         );
@@ -94,5 +111,7 @@ const styles = StyleSheet.create({
   value: { color: FIN_COLORS.ink, ...finType.factValue },
   fundValue: { fontWeight: '600', ...finType.fundFact },
   tabular: { fontVariant: ['tabular-nums'] },
+  down: { color: FIN_COLORS.down },
+  trailing: { top: finLayout.inlineGlyphDrop },
   unit: { color: FIN_COLORS.ink, ...finType.unit },
 });

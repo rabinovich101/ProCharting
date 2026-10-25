@@ -18,12 +18,8 @@ import { useAxisWidth } from '@/features/financials/components/charts/use-axis-w
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
-import {
-  AXIS_GAP,
-  LARGE_FRAME,
-  TOOLTIP_OFFSET,
-  type ChartFrame,
-} from '@/features/financials/lib/chart-frame';
+import { AXIS_GAP, LARGE_FRAME, TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
+import { CENTRED_LABEL_FRAME } from '@/features/financials/lib/chart-marks';
 import {
   buildBoundedValueScale,
   formatScaleTick,
@@ -41,8 +37,6 @@ import { formatCompactFigure } from '@/lib/financial-number-format';
 
 const FRAME = LARGE_FRAME;
 const RULE_ROWS = FRAME.ruleRows;
-/** The y labels centre on their rules (financials-segments.html), as on the Earnings tab. */
-const CENTRED_LABEL_FRAME: ChartFrame = { ...LARGE_FRAME, tickLabelOffset: 0 };
 
 /**
  * The paged stacked bar chart of a Segments block (financials-segments.html, financials-charts.html

@@ -3,7 +3,7 @@
  * the −45° hatch from the first unreported period to the plot's right edge, and the FORECAST chip
  * centred on it. Pure, in px from the plot's left edge.
  */
-import { resolveFirstSlot, type PageWindow } from '@/features/financials/lib/page-window';
+import { resolveFirstSlot, type PageWindow } from './page-window.ts';
 
 export interface ForecastZone {
   left: number;
