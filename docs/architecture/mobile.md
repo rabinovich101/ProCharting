@@ -108,7 +108,7 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
     shortest decimal before Intl formats, so both engines print the website's digits.
     `toFixed` already matches V8.
 
-## Financials screens (`features/financials/components/`, Phase 7 wave 5)
+## Financials screens (`features/financials/components/`, Phase 7 waves 5 and 6)
 
 - **Entry.** `SymbolScreen` draws `SymbolPageTabs` under the quote from `lib/symbol-page-tabs.ts`:
   a stock Overview | Financials, a fund Overview | Profile | Holdings, no row while the kind loads
@@ -124,11 +124,33 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   does: a spinner and the web's copy while loading or preparing (Retry once still preparing),
   "No financials for this symbol", Sign in (it opens the account menu), and the failed card's
   Retry; a ready answer without its fund scan is still preparing. No skeleton figures.
-- **Pills.** `FINANCIALS_PILLS` carries a `built` flag: wave 5 draws Overview (Key facts: the
-  facts, Price as of, About) and Statements (statement pills, the Annual | Quarterly segment, the
-  table); the others say "<pill> is not available yet." until wave 6 adds them with the charts. A
+- **Pills.** All six are drawn (`FINANCIALS_PILLS` keeps a `built` flag for a future pill, whose
+  body would say "<pill> is not available yet."). Overview: Key facts (Price as of, About,
+  Ownership, Capital structure), then Valuation, Growth and Profitability, Segment revenue,
+  Earnings, Dividends and Financial health with their links and per-section states. Statements:
+  the paged chart over the statement pills, segment and table. Statistics, Earnings, Dividends and
+  Segments as the website's tabs, each body routed before the Statements-only `pending` check. A
   key fact's chevron opens only a built pill. A tab, or a pill opened from the content, starts the
   page at its top; a kind a ready answer gave holds for the symbol through a retry.
+- **Charts** (`components/charts/`, wave 6). The website's geometry (scales, frames, page windows,
+  forecast zone, slots, waterfall steps, donut layout, fund series and sunburst) comes through the
+  door; each native chart ports its web component's remaining math. Marks are react-native-svg
+  (`Path`, `Rect`, `Line`, `Circle`, `ClipPath`, gradients); every label, tooltip, chip and badge
+  is React Native `Text` over the SVG, because react-native-svg draws no tabular figures on iOS;
+  only the fund sunburst keeps SVG `Text`/`TextPath` for its arc labels. Arcs are paths
+  (`lib/chart-arcs.ts`; no `pathLength` on iOS), hatches are clipped stripe lines
+  (`lib/chart-hatch.ts`), 1px rules are snapped to the pixel grid. Text widths come from one hidden
+  measuring pass per font, cached for the app's life (`use-text-widths.tsx`); the chart reserves
+  its height until then. A period label on a column under 50px wraps into two lines and grows the
+  chart 17; an AUM tick under the last-value badge is not drawn.
+- **Selection** (`chart-selection.ts`, `chart-tooltip.tsx`). A tap selects a column, arc, member
+  or point: the band and the web's tooltip, clamped inside the chart with its notch on the column.
+  One selection app-wide: a second tap, another chart, a pill or tab change, or the page scroll
+  starting (`onScrollBeginDrag`) dismisses it. Taps only, so the page keeps its vertical scroll.
+- **Parity.** Heights, rule and label rows, radii, gaps, pagers, legends and tooltips match the
+  gallery exactly. Widths that hang on an axis label's width differ by up to about 3px: the
+  gallery's charts were serialized with Rubik metrics, the app measures the system font (soft
+  targets, D1 of the wave 6 plan).
 - **Fund tabs.** `fund-profile-*.tsx`: Key stats, Fund info (copy buttons through `expo-clipboard`,
   CUSIP and FIGI under "+2 more"), Classification, Returns (`PeriodTable` `variant: 'returns'`),
   What's in the fund (lists, region, Top 10, See all holdings) and the payout history
@@ -146,9 +168,11 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   `lib/financials-view-models.ts` re-exports. `isExchangeTradedNote` moved to
   `packages/scanner-core/src/financials/document.ts` (re-exported from the normalizer) because its
   old module pulls in normalizers this app's `noUncheckedIndexedAccess` rejects.
-- **Specs.** `tests/financials-route.ts` signs in against stubbed account services, lists AAOI, SPY
-  and VXX, and answers `/api/asset-details` and `/api/financials` from the website's fixtures by
-  path (this project has no Node types).
+- **Specs.** `tests/financials-route.ts` signs in against stubbed account services, lists AAOI,
+  SPY, VXX, AAPL, JPM, TSM, BND and BRK.B (served as `brk-b-ready.json`), and answers
+  `/api/asset-details` and `/api/financials` from the website's fixtures by path (this project has
+  no Node types). One spec per pill and chart family (`financials-*.spec.ts`); Node pins of the
+  shared chart numbers in `financials-shared-charts.test.mts` and `financials-chart-kit.test.mts`.
 
 ## Native accounts and OAuth
 

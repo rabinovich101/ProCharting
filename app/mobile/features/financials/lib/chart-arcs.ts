@@ -38,11 +38,15 @@ export const buildArcPath = (
   if (!(lengthShare > 0) || !(radius > 0)) return '';
   const start = readArcPoint(cx, cy, radius, startShare);
   const r = roundCoordinate(radius);
-  if (lengthShare >= FULL_CIRCLE_SHARE) {
+  const end = readArcPoint(cx, cy, radius, startShare + lengthShare);
+  // A turn so near whole that its rounded ends meet draws as a circle: an arc with equal ends
+  // draws nothing.
+  const isWholeTurn =
+    lengthShare >= FULL_CIRCLE_SHARE || (lengthShare > 50 && end.x === start.x && end.y === start.y);
+  if (isWholeTurn) {
     const half = readArcPoint(cx, cy, radius, startShare + 50);
     return `M${start.x} ${start.y}A${r} ${r} 0 0 1 ${half.x} ${half.y}A${r} ${r} 0 0 1 ${start.x} ${start.y}`;
   }
-  const end = readArcPoint(cx, cy, radius, startShare + lengthShare);
   const largeArc = lengthShare > 50 ? 1 : 0;
   return `M${start.x} ${start.y}A${r} ${r} 0 ${largeArc} 1 ${end.x} ${end.y}`;
 };

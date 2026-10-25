@@ -62,6 +62,7 @@ export function ChartValueLabels({
         const centreY = readRuleRow(frame, index) + frame.tickLabelOffset;
         return (
           <Text
+            allowFontScaling={false}
             key={index}
             numberOfLines={1}
             style={[
@@ -114,6 +115,7 @@ export function ChartCategoryLabels({
       {columns.flatMap((column) =>
         column.lines.map((line, index) => (
           <Text
+            allowFontScaling={false}
             key={`${column.id}:${index}`}
             numberOfLines={1}
             style={[

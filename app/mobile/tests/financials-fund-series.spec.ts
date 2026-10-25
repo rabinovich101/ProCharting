@@ -339,3 +339,20 @@ test('a series still loading keeps each title over the spinner, with every range
   await section.getByRole('button', { name: '5Y', exact: true }).click();
   await expect(section.getByRole('button', { name: '5Y', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('a range switch drops the selection; going back draws none', async ({ page }) => {
+  await openProfile(page, 'SPY');
+  const section = page.getByTestId('fund-aum');
+  const chart = await openChart(section, SPY_AUM_NAME, '810 B');
+  const button = (label: string): Locator => section.getByRole('button', { name: label, exact: true });
+  const tip = page.getByTestId('fund-series-tip');
+
+  await chart.getByTestId('chart-press-layer').tap({ position: { x: 150, y: 100 } });
+  await expect(tip).toBeVisible();
+  await button('3M').click();
+  await expect(tip).toHaveCount(0);
+  await button('1M').click();
+  await expect(button('1M')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tip).toHaveCount(0);
+  await expect(section.locator('svg rect[width="1"]')).toHaveCount(0);
+});
