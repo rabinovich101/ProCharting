@@ -13,10 +13,13 @@ import {
   buildFundClassificationRows,
   buildFundKeyStats,
   buildFundReturnsRows,
+  FUND_AUM_RANGES,
+  FUND_FLOWS_RANGES,
   FUND_RETURN_COLUMNS,
   isExchangeTradedNote,
   readFundDocumentState,
   readFundScanState,
+  readFundSeriesState,
 } from '../lib/financials-view-models';
 import { FinBody, FinSection } from './fin-section';
 import { UnavailableLine } from './financials-state';
@@ -24,6 +27,7 @@ import { FundDividendsSection } from './fund-profile-dividends';
 import { FundExposureSection } from './fund-profile-exposure';
 import { FundInfoSection } from './fund-profile-info';
 import { FUND_DATA_UNAVAILABLE, FundSectionSpinner } from './fund-profile-states';
+import { FundSeriesSection } from './fund-series-section';
 import { KeyFactList } from './key-fact-list';
 import { PeriodTable, type PeriodTableColumn, type PeriodTableRow } from './period-table';
 
@@ -137,10 +141,11 @@ function ReturnsSection({
 
 /**
  * The fund Profile tab: TradingView's ETF page (gallery `?view=profile`, `?view=profile-vxx`) in the
- * website's order: Key stats, Fund info, Classification, Returns, What's in the fund, Dividends.
- * Key stats and Returns read the scan document; the rest read the fund document, each section with
- * its own spinner or the website's line. An exchange-traded note draws no Classification, What's in
- * the fund or Dividends.
+ * website's order: Key stats, Fund info, Classification, Returns, What's in the fund, Dividends,
+ * Assets under management (AUM), Fund Flows. Key stats and Returns read the scan document, AUM and
+ * Fund Flows the series document, the rest the fund document, each section with its own spinner or
+ * the website's line. An exchange-traded note draws no Classification, What's in the fund or
+ * Dividends; it keeps AUM and Fund Flows.
  */
 export function FundProfileBody({
   response,
@@ -154,17 +159,41 @@ export function FundProfileBody({
   // The documents are validated once per answer, not on every render.
   const scan = useMemo(() => readFundScanState(response, isPolling), [response, isPolling]);
   const fund = useMemo(() => readFundDocumentState(response, isPolling), [response, isPolling]);
+  const series = useMemo(() => readFundSeriesState(response, isPolling), [response, isPolling]);
   const isNote = fund.status === 'ready' && isExchangeTradedNote(fund.document);
-  // Wave 6 adds the sunburst, the dividends chart, and the AUM and Fund Flows sections.
+  // Sections with state are keyed on the symbol (each key its own), so a new symbol opens them
+  // afresh: the series on 1M, Dividends cut to seven rows.
   return (
     <View testID="fund-profile">
       <FinBody>
         <KeyStatsSection scan={scan} />
-        <FundInfoSection key={response.ticker} fund={fund} />
+        <FundInfoSection key={`info:${response.ticker}`} fund={fund} />
         {isNote ? null : <ClassificationSection fund={fund} />}
         <ReturnsSection scan={scan} />
         {isNote ? null : <FundExposureSection fund={fund} onHoldingsOpen={onHoldingsOpen} />}
-        {isNote ? null : <FundDividendsSection key={response.ticker} fund={fund} />}
+        {isNote ? null : (
+          <FundDividendsSection
+            key={`dividends:${response.ticker}`}
+            fund={fund}
+            currency={scan.status === 'ready' ? scan.document.currency : null}
+          />
+        )}
+        <FundSeriesSection
+          key={`aum:${response.ticker}`}
+          testID="fund-aum"
+          kind="aum"
+          title="Assets under management (AUM)"
+          ranges={FUND_AUM_RANGES}
+          series={series}
+        />
+        <FundSeriesSection
+          key={`flows:${response.ticker}`}
+          testID="fund-flows"
+          kind="flows"
+          title="Fund Flows"
+          ranges={FUND_FLOWS_RANGES}
+          series={series}
+        />
       </FinBody>
     </View>
   );

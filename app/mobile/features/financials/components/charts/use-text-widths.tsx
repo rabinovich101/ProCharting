@@ -66,9 +66,10 @@ function useMeasuredWidths(
       >
         <View style={styles.sheet}>
           {missing.map((text) => (
+            // No numberOfLines: react-native-web makes it `white-space: nowrap`, which collapses
+            // a glyph sample's run of spaces; the 4096-wide sheet keeps every sample on one line.
             <Text
               key={text}
-              numberOfLines={1}
               style={fontStyle}
               onLayout={(event) => handleLayout(text, event)}
             >
