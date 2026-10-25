@@ -289,8 +289,9 @@ assets, total debt and free cash flow, five years each):
   Those rows are under-counted or `null`.
 - **Long-term notes beside a narrower total.** Long-term debt takes the larger of the two, never
   their sum:
-  - AAOI's 10-Q for 2026-06-30 tags its 1.66 M of non-current bank notes only in
-    `LongTermDebtNoncurrent`, so the convertible notes win and the bank notes are left out;
+  - AAOI's 10-Qs for 2019-03-31 and 2026-06-30 tag their non-current bank notes (17.54 M and
+    1.66 M) only in `LongTermDebtNoncurrent`, so the convertible notes win and the bank notes are
+    left out. Revision 3 left the convertible notes out instead;
   - AAOI's 0.29 M of current convertible notes at 2023-12-31 (`ConvertibleDebtCurrent`) are not in
     short-term debt.
 

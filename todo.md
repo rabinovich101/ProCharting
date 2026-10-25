@@ -8946,9 +8946,13 @@ close the Open item.
   0.34 before. Statements: Long term debt 2025 177.22 M, TradingView's `long_term_debt_fy` exactly;
   Other non-current liabilities 0.00, where the convertible notes used to land.
 - **Left as is (documented).** AAOI's bank acceptances (33.36 M at 2025-12-31) are an `aaoi:`
-  concept companyfacts does not carry. The larger-of rule drops AAOI's 1.66 M of non-current bank
-  notes at 2026-06-30 (tagged only in `LongTermDebtNoncurrent` there) and its 0.29 M of current
-  convertible notes at 2023-12-31. OPK FY2024 and TYGO FY2023–24 are over-counted (notes due
+  concept companyfacts does not carry; for 2024 TradingView's 190.86 M matches AAOI's second,
+  rounded tag of them (19,260,000 beside 19,259,000). The larger-of rule drops AAOI's non-current
+  bank notes at 2019-03-31 (17.54 M) and 2026-06-30 (1.66 M), tagged only in
+  `LongTermDebtNoncurrent` there, and its 0.29 M of current convertible notes at 2023-12-31.
+- **Review workflow.** Four read-only reviewers (normalizer, map semantics and app readers,
+  revision 4 convergence, tests and docs) and a skeptic per finding: no defect survived. The two
+  refuted notes (2019-Q1 bank notes, the rounded 2024 tag) are recorded above. OPK FY2024 and TYGO FY2023–24 are over-counted (notes due
   within a year under long-term concepts; a figure before issuance costs).
 - **Proof.**
   - Scanner: 804 of 823 pass with 19 skipped; the two financials Postgres suites pass against a
