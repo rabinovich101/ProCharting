@@ -145,12 +145,20 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   chart 17; an AUM tick under the last-value badge is not drawn.
 - **Selection** (`chart-selection.ts`, `chart-tooltip.tsx`). A tap selects a column, arc, member
   or point: the band and the web's tooltip, clamped inside the chart with its notch on the column.
-  One selection app-wide: a second tap, another chart, a pill or tab change, or the page scroll
-  starting (`onScrollBeginDrag`) dismisses it. Taps only, so the page keeps its vertical scroll.
+  One selection app-wide: a second tap, a miss on any chart, another chart, a pill, tab or fund
+  range change, or the page scroll starting (`onScrollBeginDrag`) dismisses it. Taps only, so the
+  page keeps its vertical scroll. Inside the symbol page's scroller (`ChartViewportProvider` in
+  `symbol-screen.tsx`, `chart-viewport.tsx`) the tooltip never rises above the scroller's top and
+  drops its notch when pushed down. Positioned chart text sets `allowFontScaling={false}`, so
+  Dynamic Type cannot break the geometry; legends scale.
 - **Parity.** Heights, rule and label rows, radii, gaps, pagers, legends and tooltips match the
   gallery exactly. Widths that hang on an axis label's width differ by up to about 3px: the
   gallery's charts were serialized with Rubik metrics, the app measures the system font (soft
-  targets, D1 of the wave 6 plan).
+  targets, D1 of the wave 6 plan). Label wraps follow the same metrics: a word wider than its
+  column breaks inside it, "adjustment / s" on iOS, "adjustme / nts" in the gallery. Expo web does
+  not prove text layout on iOS: a long `Text` in a column aligned `flex-start` keeps its one-line
+  width and iOS clips it (the quiet Dividends card, fixed in wave 6), while react-native-web wraps
+  it; specs assert such a Text's width.
 - **Fund tabs.** `fund-profile-*.tsx`: Key stats, Fund info (copy buttons through `expo-clipboard`,
   CUSIP and FIGI under "+2 more"), Classification, Returns (`PeriodTable` `variant: 'returns'`),
   What's in the fund (lists, region, Top 10, See all holdings) and the payout history

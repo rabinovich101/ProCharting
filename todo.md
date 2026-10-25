@@ -497,6 +497,16 @@ needs production access or a live session to confirm.
   under it (SPY 1M: "820 B" behind "818.71 B"). TradingView's lightweight chart drops that label.
   Same split as the item above: native rule drawn, web chart unchanged. Source: Financials Phase 7
   wave 3: native design (2026-10-25), Review.
+- [ ] Native financials gallery (`design/gallery/components/native-financials.html`): its charts
+  were serialized with Rubik widths, the app draws the system font. Axis widths and label wraps
+  differ (the waterfall's "Expenses & adjustments": four lines in the gallery, three on Expo web,
+  "adjustment / s" on iOS). Re-serialize the charts with system-font metrics. Source: Financials
+  Phase 7 wave 6, Review.
+- [ ] Native symbol page: the header sits 6px higher than the gallery's (price row 38 against 44).
+  Decide which is right. Source: Financials Phase 7 wave 5, Review.
+- [ ] Native financials charts under a large Dynamic Type size: positioned chart text should keep
+  its size and legends scale; the Simulator check ran at the default size only. Source: Financials
+  Phase 7 wave 6, Review.
 
 ### Market data: lake and data-quality reliability
 
@@ -7028,14 +7038,15 @@ built until the decisions below are answered.
 - [x] Wave 1: MCP `get_financials`, SEC-sourced sections. Done in "Financials Phase 7 wave 1:
   MCP `get_financials` (2026-10-19)".
 - [ ] Wave 2: MCP, TradingView-relayed sections (if decision 3 allows).
-- [ ] Wave 3: native design: gallery, DESIGN.md (decision 12 revised 2026-10-25: the phone web
-  pages). Entry: "Financials Phase 7 wave 3: native design (2026-10-25)".
+- [x] Wave 3: native design: gallery, DESIGN.md (decision 12 revised 2026-10-25: the phone web
+  pages). Done in #687; entry "Review — wave 3 (design)".
 - [x] Wave 4: native data layer. Done in "Financials Phase 7 wave 4: native data layer
   (2026-10-20)".
-- [ ] Wave 5: native Overview, Statements and the fund Profile.
-- [ ] Wave 6: native Statistics, Earnings, Dividends, Segments and the charts.
-- [ ] Docs, the verify map, adversarial review, verify-procharting, the iOS Simulator.
-- [ ] PR for each wave group (the merge is the user's).
+- [x] Wave 5: native Overview, Statements and the fund Profile. Done in #688 and #689.
+- [x] Wave 6: native Statistics, Earnings, Dividends, Segments and the charts. Done in #690 and
+  its follow-up (review fixes, the iOS check).
+- [x] Docs, the verify map, adversarial review, verify-procharting, the iOS Simulator.
+- [x] PR for each wave group: #687, #689, #690 and the wave 6 follow-up.
 
 ## Findings
 
@@ -9023,7 +9034,7 @@ PR per wave; the merge follows CLAUDE.md.
 - [x] The palette DESIGN.md names: `app/mobile/features/financials/lib/financials-colors.ts` and
   its parity test against `design/tokens.css`; the `Mobile app` CI job now also runs on a
   `design/tokens.css` change.
-- [ ] PR, merge.
+- [x] PR, merge (#687).
 
 ## Checklist — wave 5 (native Overview, Statements, fund Profile and Holdings; no charts)
 
@@ -9034,14 +9045,14 @@ PR per wave; the merge follows CLAUDE.md.
 - [x] `app/mobile`: primitives (tab row, pills, section, card, toggle, segment, key facts, period
   table, states); the Financials (Key facts, Statements), Profile and Holdings bodies; the tabs.
 - [x] Expo-web specs stub `/api/asset-details` and `/api/financials`; new specs per tab.
-- [ ] Simulator Release screenshots; docs; PR, merge.
+- [x] Simulator Release screenshots; docs; PR, merge (#688, #689).
 
 ## Checklist — wave 6 (Statistics, Earnings, Dividends, Segments, the charts)
 
-- [ ] Shared libs: earnings, segments, statistics definitions, chart geometry converted to
+- [x] Shared libs: earnings, segments, statistics definitions, chart geometry converted to
   relative imports; `PageWindow` into `types.ts`; `formatPercentTick` half-up.
-- [ ] `react-native-svg` charts on the shared geometry; text measured with an `onLayout` pass.
-- [ ] Specs, Simulator, docs; PR, merge.
+- [x] `react-native-svg` charts on the shared geometry; text measured with an `onLayout` pass.
+- [x] Specs, Simulator, docs; PR, merge (#690 and its follow-up).
 
 ## Review — wave 3 (design)
 
@@ -9117,3 +9128,66 @@ PR per wave; the merge follows CLAUDE.md.
   - Wave 6: the charts, the Statistics, Dividends, Earnings and Segments pills, the Overview's chart
     sections, the Statements chart, and the fund sunburst, dividends chart, AUM and Fund Flows.
 
+## Review — wave 6 (Statistics, Earnings, Dividends, Segments, the charts)
+
+- **Shipped:** #690 (merged from the branch at stage 4) and its follow-up (the review fixes and
+  the iOS check).
+  - Shared code: the chart geometry, period-label wrapping, tick formats and the fund series and
+    sunburst helpers live in `app/procharts/features/financials/lib` with relative imports; the
+    web imports them back. `formatPercentTick` rounds half-up.
+  - The native chart kit on `react-native-svg`: grouped bar, bar-line, stacked bar, waterfall,
+    donut, dot plot, the fund sunburst, dividends, AUM and Fund Flows charts. Chart text is React
+    Native `Text` over the SVG (tabular figures), its widths from a hidden measuring pass.
+  - The Statistics, Earnings, Dividends and Segments pills, the Statements chart, the Overview's
+    chart sections and the fund Profile's charts.
+  - Selection: a tap selects, one selection app-wide. A second tap, a miss, another chart, a pill,
+    tab or range change, or the page scroll dismisses it. The tooltip stays inside its chart box
+    and never rises above the page scroller.
+- **Review fixes:** the tooltip clamped under the scroller's top (its notch dropped when pushed
+  down); positioned chart text keeps its size under Dynamic Type; a miss on any chart dismisses; a
+  fund range switch drops the selection. Each has a spec; the clamp was mutation-tested.
+- **iOS check** (Release build, iPhone 17 Pro Simulator, a temporary probe entry with the real
+  `FinancialsPage` from the committed fixtures, driven by taps and swipes):
+  - Statements: tabular axis, crisp rules; the tooltip covers the pills, is clamped under the
+    scroller's top with its notch hidden, and a scroll dismisses it.
+  - Statistics: no bars for AAOI on either page (every P/E and P/CF is "—", as the spec
+    expects); the quarterly labels wrap into two lines.
+  - Earnings: the hatch, the FORECAST chip, the tooltip clamped to the right edge; the Overview's
+    dot plots and the list tooltip.
+  - Dividends: AAPL's bar-line chart with both axes and its tooltip; AAOI's empty state.
+  - Segments: stacked bars with rounded tops, the tooltip.
+  - Overview: the Ownership and Summary donuts (arc tooltip), both waterfalls, Debt level and
+    Financial position analysis. Its help glyph wraps with "analysis"; the lone glyph seen on Expo
+    web does not happen on iOS.
+  - SPY Profile: the sunburst's curved "Stocks", the AUM gradient and badge, the Fund Flows
+    crosshair and tooltip; a range switch drops the selection.
+  - **Bug found and fixed:** the Overview's quiet Dividends card aligned its children to the
+    start, which left the message at its one-line width; iOS drew it on one clipped line
+    ("…2025 ar"), while Expo web wraps it anyway. The texts now span the card; the spec pins their
+    width (346; the title measured 88 with the old style).
+  - Font metrics, not a defect: a word wider than its column breaks inside itself, as TradingView
+    does. iOS's system font breaks "adjustments" as "adjustment / s", the gallery's Rubik as
+    "adjustme / nts".
+- **Selenium** (headless Chrome; the real page from the fixtures in a 402 × 874 iframe through a
+  temporary URL-driven probe, deleted): AAOI Overview, Statements, Statistics, Earnings and
+  Segments, AAPL Overview and Dividends, SPY Profile.
+  - Against Playwright (Chromium) at the same window: the same layout; the differences are
+    antialiasing on arc and line edges (at most 23 pixels past 48 levels in one row).
+  - Against the gallery (both in Selenium): six views hold one vertical offset (236, the gallery's
+    header and tab row) along their whole length. AAPL Overview: the waterfall label wraps into
+    three lines against the gallery's four (Rubik widths), 16px. The payout history's body text
+    sits 1px lower on Expo web: 10.5px of centring that Yoga snaps to whole pixels at 1×, under
+    0.2pt at 3×. Glyph widths differ (system font against Rubik).
+- **Verification:** `app/mobile` typecheck, lint, 172 unit tests, 137 e2e tests (Expo web);
+  `app/procharts` tsc and `test:financials-view` 483/483.
+- **Not verified:**
+  - Dynamic Type on iOS (chart text keeps its size, legends scale): the Simulator ran at the
+    default size.
+  - Statistics Quarterly's mount time was not measured.
+- **Open:**
+  - Re-serialize the gallery's charts with system-font metrics (the soft targets: axis widths and
+    label wraps).
+  - The app's header sits 6px higher than the gallery's (from wave 5).
+  - The two web items (one-line period labels on narrow columns, the AUM badge over an axis
+    label) stay in Open items: the shared code gives the rules to native, the web chart is
+    unchanged.
