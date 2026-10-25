@@ -42,6 +42,11 @@ import { useTextWidths } from './use-text-widths';
 
 /** The 240 plot over its 28 time row (`.pc-fin-series-chart`, 268 tall). */
 const CHART_HEIGHT = FUND_SERIES_PLOT_HEIGHT + FUND_SERIES_TIME_ROW_HEIGHT;
+/**
+ * Room above the plot for the selected point's 4.5 dot and its 1.5 ring: the range's highest point
+ * sits 2.4 under the top, and react-native-svg draws nothing outside its view on iOS.
+ */
+const DOT_HEADROOM = 6;
 /** The time labels centre on the time row's middle, 254. */
 const TIME_LABEL_Y = FUND_SERIES_PLOT_HEIGHT + FUND_SERIES_TIME_ROW_HEIGHT / 2;
 
@@ -143,10 +148,10 @@ function FundSeriesTip({
         { left: placement?.left ?? 0, top: placement?.top ?? 0, opacity: placement === null ? 0 : 1 },
       ]}
     >
-      <Text numberOfLines={1} style={styles.tipValue}>
+      <Text allowFontScaling={false} numberOfLines={1} style={styles.tipValue}>
         {value}
       </Text>
-      <Text numberOfLines={1} style={styles.tipDate}>
+      <Text allowFontScaling={false} numberOfLines={1} style={styles.tipDate}>
         {date}
       </Text>
     </View>
@@ -308,6 +313,7 @@ export function FundSeriesChart({
         {ticks.map((tick) =>
           badgeY !== null && isFundTickUnderBadge(tick.y, badgeY) ? null : (
             <Text
+              allowFontScaling={false}
               key={tick.value}
               numberOfLines={1}
               style={[
@@ -326,6 +332,7 @@ export function FundSeriesChart({
         )}
         {timeTicks.map((tick) => (
           <Text
+            allowFontScaling={false}
             key={tick.index}
             numberOfLines={1}
             style={[
@@ -354,7 +361,7 @@ export function FundSeriesChart({
               },
             ]}
           >
-            <Text numberOfLines={1} style={styles.badgeText}>
+            <Text allowFontScaling={false} numberOfLines={1} style={styles.badgeText}>
               {badgeText}
             </Text>
           </View>
@@ -387,7 +394,12 @@ export function FundSeriesChart({
       accessibilityLabel={describeFundSeriesChart({ kind, title, range, points })}
       style={{ width: boxWidth, height: CHART_HEIGHT }}
     >
-      <Svg width={boxWidth} height={CHART_HEIGHT}>
+      <Svg
+        width={boxWidth}
+        height={CHART_HEIGHT + DOT_HEADROOM}
+        viewBox={`0 ${-DOT_HEADROOM} ${boxWidth} ${CHART_HEIGHT + DOT_HEADROOM}`}
+        style={styles.svg}
+      >
         {marks?.under}
         {crosshairX === null ? null : (
           <Rect
@@ -430,6 +442,7 @@ export function FundSeriesChart({
 }
 
 const styles = StyleSheet.create({
+  svg: { position: 'absolute', left: 0, top: -DOT_HEADROOM },
   label: { position: 'absolute', color: FIN_COLORS.ink },
   badge: {
     position: 'absolute',

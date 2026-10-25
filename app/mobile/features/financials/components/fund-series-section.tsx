@@ -115,7 +115,9 @@ export function FundSeriesSection({
       {series.status === 'loading' ? (
         <FundSectionSpinner label={title} />
       ) : (
+        // Keyed on the range: a range switch remounts the chart, which drops its selection.
         <FundSeriesChart
+          key={range}
           testID={testID ? `${testID}-chart` : undefined}
           kind={kind}
           title={title}

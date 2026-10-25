@@ -25,7 +25,6 @@ export function DividendQuietCard({ message }: { message: string }): React.JSX.E
 
 const styles = StyleSheet.create({
   card: {
-    alignItems: 'flex-start',
     paddingTop: finLayout.quietCardPadding.top,
     paddingHorizontal: finLayout.quietCardPadding.x,
     paddingBottom: finLayout.quietCardPadding.bottom,

@@ -35,8 +35,9 @@ export function dismissChartSelection(): void {
 /**
  * This chart's selection and its setter. `chartId` names the chart (`useId()`): the value is
  * `null` while another chart, or none, holds the selection. Setting a value takes the selection
- * from any other chart; setting `null` drops it only if this chart holds it. A chart that unmounts
- * (a pill or tab change) drops its own.
+ * from any other chart; setting `null` (a tap that hits nothing, a second tap, a pager) drops it
+ * wherever it is, so a tap on another chart always dismisses. A chart that unmounts (a pill or tab
+ * change) drops its own.
  */
 export function useChartSelection<T>(
   chartId: string,
@@ -50,7 +51,7 @@ export function useChartSelection<T>(
   const select = useCallback(
     (next: T | null): void => {
       if (next !== null) writeSelection({ chartId, value: next });
-      else if (selection.chartId === chartId) writeSelection(EMPTY_SELECTION);
+      else dismissChartSelection();
     },
     [chartId],
   );

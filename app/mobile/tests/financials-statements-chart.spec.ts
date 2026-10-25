@@ -282,3 +282,27 @@ test('paging, a statement switch and a pill change drop the selection', async ({
   await expect(page.getByRole('img', { name: ANNUAL, exact: true })).toBeVisible();
   await expect(tooltip).toHaveCount(0);
 });
+
+test('a chart near the scroller top keeps its tooltip inside the page, without its notch', async ({
+  page,
+}) => {
+  const chart = await openStatements(page);
+  const pitch = await readPitch(chart);
+  const scroller = page.getByTestId('symbol-page-scroll');
+  // Scroll the page until the chart's top is 40 under the scroller's top: the 102 box would rise
+  // 62 above the page's edge.
+  const [scrollerBox, chartBox] = await Promise.all([scroller.boundingBox(), chart.boundingBox()]);
+  if (!scrollerBox || !chartBox) throw new Error('no box');
+  await scroller.evaluate((element, distance) => element.scrollBy(0, distance), chartBox.y - scrollerBox.y - 40);
+  await expect
+    .poll(async () => Math.round(((await chart.boundingBox())?.y ?? 0) - scrollerBox.y))
+    .toBe(40);
+
+  await chart.getByTestId('chart-press-layer').tap({ position: { x: 6.5 * pitch, y: 80 } });
+  const tooltip = chart.getByTestId('chart-tooltip');
+  await expect(tooltip).toBeVisible();
+  await expect
+    .poll(async () => Math.round(((await tooltip.boundingBox())?.y ?? -1) - scrollerBox.y))
+    .toBe(0);
+  await expect(tooltip.locator('svg')).toHaveCount(0);
+});

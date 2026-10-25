@@ -299,7 +299,7 @@ export function GroupedBarChart({
             style={[styles.chipBox, { left: roundCoordinate(forecastZone.chipLeft - CHIP_CENTRING_BOX / 2) }]}
           >
             <View style={styles.chip}>
-              <Text style={styles.chipLabel}>Forecast</Text>
+              <Text allowFontScaling={false} style={styles.chipLabel}>Forecast</Text>
             </View>
           </View>
         )}

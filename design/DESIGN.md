@@ -6265,10 +6265,15 @@ reference is `gallery/components/native-financials.html`: `?view=` one of `finan
   13/18 rows, a 12 × 4 notch) in the web's grammar for that chart. It is centred on the column
   with its notch 4 above the top rule, clamped inside the chart box, the notch held on the column
   6 inside the box's edge; it may cover whatever sits above the chart (the card head, a toggle, a
-  key fact): it is transient, and taps pass through it. A second tap on the same mark, a tap
+  key fact): it is transient, and taps pass through it. It never rises above the page scroller's
+  top edge, as the web keeps it inside `.fin-scroll`: pushed down over the chart, it drops its
+  notch. A second tap on the same mark, a tap
   on another chart, a pill or tab change, or the page starting to scroll dismisses it, and there
-  is one selection at a time. Taps only, never a drag, so the page keeps its vertical scroll. The
-  chart's accessible name carries every figure, so a screen reader needs no tooltip. Drawn on the
+  is one selection at a time; a tap that hits nothing dismisses it too. Taps only, never a drag,
+  so the page keeps its vertical scroll. The chart's accessible name carries every figure, so a
+  screen reader needs no tooltip. Chart text that the chart's fixed geometry places (axis, x
+  labels, tooltips, the FORECAST chip, badges, a donut's centre) keeps its size under iOS Dynamic
+  Type, as the web's SVG text does; legends wrap and scale. Drawn on the
   `?states=1` sheet (a selected 2025 column on Statements).
 - **Fund identifiers and section loading.** "+2 more" opens CUSIP and FIGI under ISIN, each its
   own row 20 under the one before with a copy button (the web opens a popover). A copied value's

@@ -162,6 +162,7 @@ export function DonutChart({
         {centerText === undefined ? null : (
           <View pointerEvents="none" style={styles.centre}>
             <Text
+              allowFontScaling={false}
               numberOfLines={1}
               style={[
                 toChartTextStyle(CENTRE_FONT),
