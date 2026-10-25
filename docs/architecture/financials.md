@@ -198,6 +198,20 @@ order, no clock), so the worker can compare hashes.
     (META has no current debt but has current leases).
   - Total debt needs long-term debt. When long-term debt is untagged, total and net debt are
     `null`, not the short-term part.
+  - Long-term debt is the larger of the total the filer tags and the sum of the long-term notes it
+    tags, each with the non-current leases. The notes are the parts of `LongTermNotesPayable` in
+    the us-gaap 2025 classified balance sheet; the convertible part is
+    `ConvertibleLongTermNotesPayable`, else `ConvertibleDebtNoncurrent` (CYRX tags both for the same
+    notes). `largest` takes row ids for this, read in the row's own sign.
+    - AAOI's `LongTermDebtNoncurrent` (0 at 2025-12-31) covers its bank notes only. Its balance
+      sheet shows 129.83 M of convertible notes beside them, so long-term debt is 177.22 M, as
+      TradingView's `long_term_debt_fy`.
+    - A total that holds its parts is kept, and parts with no total leave the row `null` (JPM).
+    - Checked on 159 filers (2026-10-25): 112 that tag convertible notes plus 47 that tag other
+      long-term notes, against TradingView's `total_debt_fy_h` from 2019. 66 cells moved closer to
+      TradingView and 13 farther; 11 became exact and 2 stopped being exact. The farther cells are
+      in [Known limits](#known-limits). Adding the convertible notes to every total instead counted
+      them twice for most filers: 84 exact cells lost.
   - Dividends paid also reads `PaymentsOfOrdinaryDividends` (GE, and DUK from FY2023).
   - Total assets falls back to `LiabilitiesAndStockholdersEquity` (LEN's latest 10-Q tags only
     that).
@@ -244,13 +258,16 @@ order, no clock), so the worker can compare hashes.
   and `supplementaryRows`. Revision 3 lists its expected diffs: the fixtures that tag
   `EquitySecuritiesFvNi` beside `DebtSecuritiesCurrent` (Alset, NVDA, Xencor) differ in cash and
   short-term investments, other current assets and net debt. Without that concept they give the
-  revision 2 hash.
-- **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (3) is stamped on each document. It marks
+  revision 2 hash. Revision 4 lists the AAOI fixtures, which carry AAOI's real long-term notes
+  facts: they differ in long-term debt, other non-current liabilities, total debt and net debt, and
+  without the notes concepts they give the revision 3 hash.
+- **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (4) is stamped on each document. It marks
   optional fields: an older document stays valid, and the worker downloads companyfacts once more at
   the next refresh of a ready document below it ([One pass](#worker)). A schema bump would have made
   every document read as missing and rotated the app cache.
   - 2 added `supplementaryRows`.
   - 3 adds no field. It rebuilds the stored documents for the short-term-investments change above.
+  - 4 adds no field. It rebuilds the stored documents for the long-term debt change above.
 
 ### Known limits
 
@@ -264,11 +281,24 @@ assets, total debt and free cash flow, five years each):
 - **Company-extension concepts.** Figures a filer tags only in its own namespace are not in
   companyfacts. Debt is where it shows:
   - BRK's and JPM's long-term debt, so their total and net debt are `null`;
-  - AAOI's bank loans and convertible notes;
+  - AAOI's bank acceptances, which TradingView counts as short-term debt (33.36 M at 2025-12-31,
+    19.26 M a year earlier). AAOI's 2025 total debt is 214.72 M against TradingView's 248.08 M;
   - Realty Income's (O) term loans and credit facility;
   - LEN's senior notes until FY2024.
 
   Those rows are under-counted or `null`.
+- **Long-term notes beside a narrower total.** Long-term debt takes the larger of the two, never
+  their sum:
+  - AAOI's 10-Q for 2026-06-30 tags its 1.66 M of non-current bank notes only in
+    `LongTermDebtNoncurrent`, so the convertible notes win and the bank notes are left out;
+  - AAOI's 0.29 M of current convertible notes at 2023-12-31 (`ConvertibleDebtCurrent`) are not in
+    short-term debt.
+
+  Filers that tag the notes with the wrong scope are over-counted:
+  - OPK FY2024 tags notes due within a year with the long-term concepts: 923.6 M against
+    TradingView's 504.4 M;
+  - TYGO tags its convertible notes at 50.0 M, before 9.49 M of unamortized issuance costs, beside
+    their 40.51 M carrying amount: 51.6 M against TradingView's 42.1 M for FY2024.
 - **Equity securities without a debt line.** `EquitySecuritiesFvNi` is read only beside
   `DebtSecuritiesCurrent`. In SEC frames at 2026-06-30, 157 filers tag it with no short-term
   investment concept the map reads. They are not audited against TradingView, so their equity
@@ -1818,7 +1848,7 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
 - Q4 shares are day-weighted; quarter-mean filers (AAPL FY2023, JPM FY2024) differ by up to 0.07%,
   and TradingView reads company-reported Q4 counts where they exist. P/E residuals sit in the fourth
   decimal.
-- SEC inputs differ from TradingView's for some filers (AAOI's extension-namespace debt,
+- SEC inputs differ from TradingView's for some filers (AAOI's bank acceptances, an extension,
   TradingView's capex, cash and gross profit; bank revenue). EV, debt, cash, FCF, capex, ROIC, the
   long-term debt rows and gross margin are not TradingView oracles there.
 - NVDA's FY2026 10-K tagged its marketable securities line in its own namespace. From that 10-K

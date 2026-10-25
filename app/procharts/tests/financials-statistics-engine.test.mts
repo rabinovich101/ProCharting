@@ -240,11 +240,12 @@ test('AAOI table figures against the gallery (TradingView 2026-10-09), FY2025 an
   // (tv-formulas §9.3), so Current is our definition: the FY formula at the latest quarter.
   assertFigure(values.annual['net-current-asset-value-per-share'][fy2025], 3.22, 'AAOI 2025 NCAV');
   assertFigure(values.current['net-current-asset-value-per-share'], 6.6, 'AAOI Current NCAV');
+  // ROIC matches since content revision 4 counts AAOI's convertible notes as long-term debt.
+  assertFigure(values.annual['return-on-invested-capital'][fy2025], -5.94, 'AAOI 2025 ROIC');
   // Known source gaps (final-architecture §14.2): SEC's gross profit, capex, debt and cash differ
-  // from TradingView's for AAOI. Pinned at our values: gross margin 30.04 (TV 29.96), ROIC −7.47
-  // (TV −5.94), free cash flow per share −5.87 (TV −6.39).
+  // from TradingView's for AAOI. Pinned at our values: gross margin 30.04 (TV 29.96), free cash flow
+  // per share −5.87 (TV −6.39).
   assertFigure(values.annual['gross-margin'][fy2025], 30.04, 'AAOI 2025 gross margin');
-  assertFigure(values.annual['return-on-invested-capital'][fy2025], -7.47, 'AAOI 2025 ROIC');
   assertFigure(values.annual['free-cash-flow-per-share'][fy2025], -5.87, 'AAOI 2025 FCF/share');
   // TradingView's Current cells, rows 2–4; their history is —.
   assert.equal(values.current['free-float'], aaoi.tradingview?.scalars.float_shares_outstanding);

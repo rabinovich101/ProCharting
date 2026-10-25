@@ -463,6 +463,17 @@ The support helpers:
     for 2026.
   - Quarterly book-value rows stay "—" outside Q4: NVDA's 10-Qs have no share count in
     companyfacts.
+- **Debt (SEC content revision 4):** AAOI's fixture counts its convertible notes as long-term
+  debt, as TradingView does.
+  - Overview (an 801 × 1038 window): the Debt level and coverage chart's `img` name lists "2025:
+    Debt 214.72 M USD" on the ±400 M axis TradingView draws, and Quarterly "Q2 '26: Debt 264.54 M
+    USD". TradingView shows 248.08 M for 2025; the rest is AAOI's bank acceptances, a figure
+    companyfacts do not hold.
+  - Statements → Balance sheet: click `Show Total liabilities breakdown`, then `Show Total
+    non-current liabilities breakdown`. "Long term debt" reads 147.85 M for 2024 and 177.22 M for
+    2025, and "Other non-current liabilities" 0.00.
+  - Statistics: return on invested capital reads −5.94 for 2025, as TradingView
+    (`financials-statistics-engine`).
 - **Phone** (`financials-phone.spec.ts`): the drawer path above for AAOI and SPY. At 390 every
   section is a pill in the sideways row; tap or click it (Playwright scrolls a pill in before it
   presses it). To prove a

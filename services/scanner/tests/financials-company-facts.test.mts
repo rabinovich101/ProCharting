@@ -715,6 +715,69 @@ test('JPM: with long-term debt untagged, total debt is unknown, not the short-te
   assert.equal(readAnnual(document, 'net-debt', 'FY2025'), null);
 });
 
+test('AAOI: long-term debt holds the convertible notes its debt total leaves out', () => {
+  // 10-K for 2025 (0001437749-26-005875): `LongTermDebtNoncurrent` is the bank notes only (0 and
+  // 4,313,000), and the balance sheet shows `ConvertibleLongTermNotesPayable` (129,829,000 and
+  // 134,497,000) beside `NotesPayableToBankNoncurrent`. TradingView, captured 2026-10-25:
+  // `long_term_debt_fy` 177,222,000, `total_debt_fy_h` 248,082,000 and 190,860,000. The rest of its
+  // total is AAOI's bank acceptances (33,363,000 and 19,259,000), an `aaoi:` extension.
+  const aaoi = normalizeFixture('aaoi-2014-2026');
+  // 129,829,000 + 47,393,000 operating leases: the whole of total non-current liabilities.
+  assert.equal(readAnnual(aaoi, 'long-term-debt', 'FY2025'), 177_222_000);
+  assert.equal(readAnnual(aaoi, 'other-non-current-liabilities', 'FY2025'), 0);
+  assert.equal(readAnnual(aaoi, 'total-debt', 'FY2025'), 214_719_000);
+  // 4,313,000 + 134,497,000 + 9,041,000 operating leases.
+  assert.equal(readAnnual(aaoi, 'long-term-debt', 'FY2024'), 147_851_000);
+  assert.equal(readAnnual(aaoi, 'total-debt', 'FY2024'), 171_600_000);
+  assert.deepEqual(findRow(aaoi, 'long-term-debt').concepts, [
+    'us-gaap:OperatingLeaseLiabilityNoncurrent',
+    'us-gaap:LongTermDebtNoncurrent',
+    'us-gaap:FinanceLeaseLiabilityNoncurrent',
+    'us-gaap:FinanceLeaseLiability',
+    'us-gaap:FinanceLeaseLiabilityCurrent',
+    'us-gaap:LongTermDebt',
+    'us-gaap:ConvertibleLongTermNotesPayable',
+    'us-gaap:NotesPayableToBankNoncurrent',
+  ]);
+});
+
+test('long-term notes within the debt total, or without one, leave long-term debt as tagged', () => {
+  // Parts the total already holds: AAPL's term debt read again as senior notes of half its size.
+  const aapl = loadFixture('aapl');
+  const before = normalizeCompanyFacts(aapl, { cik: String(aapl.cik) });
+  const termDebt = aapl.facts['us-gaap'].LongTermDebtNoncurrent;
+  aapl.facts['us-gaap'].SeniorLongTermNotes = {
+    label: 'Senior Notes, Noncurrent',
+    units: { USD: termDebt.units.USD.map((fact) => ({ ...fact, val: fact.val / 2 })) },
+  };
+  assert.deepEqual(
+    normalizeCompanyFacts(aapl, { cik: String(aapl.cik) })?.statements,
+    before?.statements,
+  );
+  // Parts and no total: JPM's long-term debt stays unknown, not the parts alone.
+  const jpm = loadFixture('jpm');
+  jpm.facts['us-gaap'].ConvertibleLongTermNotesPayable = {
+    label: 'Convertible Notes Payable, Noncurrent',
+    units: { USD: jpm.facts['us-gaap'].ShortTermBorrowings.units.USD },
+  };
+  const document = normalizeCompanyFacts(jpm, { cik: String(jpm.cik) });
+  assert.ok(document);
+  assert.equal(readAnnual(document, 'long-term-debt', 'FY2025'), null);
+  assert.equal(readAnnual(document, 'total-debt', 'FY2025'), null);
+});
+
+test('convertible notes tagged under both non-current concepts are counted once', () => {
+  const body = loadFixture('aaoi-2014-2026');
+  const before = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  body.facts['us-gaap'].ConvertibleDebtNoncurrent = {
+    label: 'Convertible Debt, Noncurrent',
+    units: { USD: body.facts['us-gaap'].ConvertibleLongTermNotesPayable.units.USD },
+  };
+  const both = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(both);
+  assert.deepEqual(both.statements, before?.statements);
+});
+
 test('BF: short-term borrowings that include commercial paper are counted once', () => {
   // At 2026-04-30 BF tags `ShortTermBorrowings` 68M and `CommercialPaper` 68M for the same paper.
   // 351M current long-term debt + 68M + 31M current operating leases; TradingView: 2,611M total.
@@ -832,7 +895,7 @@ test('cover shares sum the classes of one filing and take the latest filing per 
 });
 
 // ---------------------------------------------------------------------------------------------
-// Content revisions 2 and 3: supplementary rows and the golden statements
+// Content revisions 2 to 4: supplementary rows and the golden statements
 // ---------------------------------------------------------------------------------------------
 
 interface StatementsGolden {
@@ -841,6 +904,11 @@ interface StatementsGolden {
   revision3: {
     /** The concept revision 3 reads that revision 2 did not. */
     reads: string;
+    expectedDiffs: Record<string, { hash: string; rows: string[] }>;
+  };
+  revision4: {
+    /** The concepts revision 4 reads that revision 3 did not. */
+    reads: string[];
     expectedDiffs: Record<string, { hash: string; rows: string[] }>;
   };
 }
@@ -873,9 +941,12 @@ const listChangedRows = (after: SecStatementsDocument, before: SecStatementsDocu
  * that tags it beside `DebtSecuritiesCurrent` (Alset, NVDA, Xencor) differs in the listed rows only,
  * and without the concept it gives revision 2's statements byte for byte. The other fixtures tag no
  * `DebtSecuritiesCurrent`, and SEC frames at 2022-12-31, 2024-12-31 and 2026-06-30 list none of
- * those filers among its taggers. Supplementary rows do not change.
+ * those filers among its taggers. Revision 4 reads the long-term notes (`long-term-notes`): the AAOI
+ * fixtures, which gained AAOI's real notes facts with it, differ in the listed rows only, and
+ * without those concepts they give revision 3's statements. No other fixture tags them.
+ * Supplementary rows do not change.
  */
-test('golden: revision 3 changes only the listed rows of the listed fixtures', () => {
+test('golden: revisions 3 and 4 change only the listed rows of the listed fixtures', () => {
   const golden = JSON.parse(
     readFileSync(
       new URL('./fixtures/financials/sec-statements-golden.json', import.meta.url),
@@ -895,17 +966,29 @@ test('golden: revision 3 changes only the listed rows of the listed fixtures', (
       golden.supplementaryHashes[key],
       `${key} supplementary rows`,
     );
+    let revision3 = document;
+    const notesDiff = golden.revision4.expectedDiffs[key];
+    if (notesDiff) {
+      assert.equal(hashStatements(document), notesDiff.hash, key);
+      for (const reference of golden.revision4.reads) {
+        const [notesNamespace, notesConcept] = reference.split(':');
+        delete body.facts[notesNamespace][notesConcept];
+      }
+      revision3 = normalizeCompanyFacts(body, options);
+      assert.ok(document && revision3);
+      assert.deepEqual(listChangedRows(document, revision3), notesDiff.rows, key);
+    }
     const diff = golden.revision3.expectedDiffs[key];
     if (!diff) {
-      assert.equal(hashStatements(document), expected, key);
+      assert.equal(hashStatements(revision3), expected, notesDiff ? `${key} revision 3` : key);
       continue;
     }
-    assert.equal(hashStatements(document), diff.hash, key);
+    assert.equal(hashStatements(revision3), diff.hash, key);
     delete body.facts[namespace][concept];
     const revision2 = normalizeCompanyFacts(body, options);
     assert.equal(hashStatements(revision2), expected, `${key} without ${golden.revision3.reads}`);
-    assert.ok(document && revision2);
-    assert.deepEqual(listChangedRows(document, revision2), diff.rows, key);
+    assert.ok(revision3 && revision2);
+    assert.deepEqual(listChangedRows(revision3, revision2), diff.rows, key);
   }
 });
 
@@ -967,7 +1050,7 @@ test('AAOI 2014-2026: balance-sheet common shares at each period end, Q4 the yea
   // Recaptured 2026-10-10 from companyfacts, trimmed to the map's concepts from 2014 on.
   const aaoi = normalizeFixture('aaoi-2014-2026');
   assert.equal(aaoi.contentRevision, SEC_STATEMENTS_CONTENT_REVISION);
-  assert.equal(aaoi.contentRevision, 3);
+  assert.equal(aaoi.contentRevision, 4);
   // 10-K for 2025 (0001437749-26-005875) and the 10-Q for 2026-06-30.
   assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', 'FY2025'), 74_998_000);
   assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', '2025-Q4'), 74_998_000);
@@ -1176,7 +1259,7 @@ test("a multi-class issuer's supplementary rows are all empty", () => {
   const body = loadFixture('aapl-2020-2026');
   const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer: true });
   assert.ok(document);
-  assert.equal(document.contentRevision, 3);
+  assert.equal(document.contentRevision, 4);
   for (const id of ['common-shares-outstanding', 'dividends-per-share-declared'] as const) {
     assert.ok(isAllNull(findSupplementaryRow(document, id)), `${id} is empty`);
     assert.deepEqual(findSupplementaryRow(document, id).concepts, []);

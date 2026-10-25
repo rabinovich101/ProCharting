@@ -281,6 +281,20 @@ test('NVDA Cash & equivalents bars include its marketable equity securities (rev
   );
 });
 
+test('AAOI Debt bars count its convertible notes (revision 4)', () => {
+  // TradingView's `total_debt_fy_h` for 2023–2025 is 121,073,000, 190,860,000 and 248,082,000
+  // (captured 2026-10-25). Ours lacks AAOI's bank acceptances (15,482,000, 19,259,000 and
+  // 33,363,000, an `aaoi:` extension) and 2023's 286,000 of current convertible notes.
+  const card = readyModel(buildDebtCoverageCard(aaoi, contextFor(aaoi)));
+  assert.deepEqual(
+    seriesValues(card.annual, 'debt').slice(-3),
+    [105_305_000, 171_600_000, 214_719_000],
+  );
+  // TradingView 2026-Q2: 300,140,000, with 33,940,000 of bank acceptances and 1,657,000 of
+  // non-current bank notes that AAOI tags only as `LongTermDebtNoncurrent` beside its notes.
+  assert.equal(seriesValues(card.quarterly, 'debt').at(-1), 264_543_000);
+});
+
 test('AAPL Dividend history FY2025: 1.02 over the 2025-09-26 close 255.46 = 0.3993%', () => {
   const aapl = loadReadyFixture('aapl');
   const card = readyModel(buildDividendHistoryCard(aapl, contextFor(aapl)));

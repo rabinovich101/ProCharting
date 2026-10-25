@@ -4,7 +4,8 @@
  *
  * Each row lists its sources in priority order. For every period the first source with a value
  * wins: a source is a concept (`us-gaap:Revenues`), a formula over other rows and concepts, or the
- * largest of several concepts. Rows nobody tags stay empty (`after-tax-other-income` always is).
+ * largest of several rows and concepts. Rows nobody tags stay empty (`after-tax-other-income` always
+ * is).
  * The orders below were checked against real companyfacts bodies (AAOI, AAPL, MSFT, JPM, BRK, WMT,
  * XOM, O, DUK, PGR, CRM, KO, GE, GOOGL, HEI) and TradingView's figures for them:
  * - `Revenues` comes first: BRK and WMT tag `RevenueFromContractWithCustomer…` for contract
@@ -42,13 +43,14 @@ export interface RowFormula {
  * The largest of several concepts in each period. For depreciation, where filers tag the
  * cash-flow add-back and narrower footnote figures with overlapping names (CRM FY2026:
  * `DepreciationAndAmortization` 3,631M on the cash-flow statement, `DepreciationDepletion…`
- * 1,200M for property only).
+ * 1,200M for property only). An entry without `:` is a row id, as in a formula: long-term debt
+ * takes the larger of the filer's total and the sum of its notes.
  */
 export interface RowLargest {
   largest: readonly string[];
 }
 
-/** A concept name (`us-gaap:Revenues`), a formula, or the largest of several concepts. */
+/** A concept name (`us-gaap:Revenues`), a formula, or the largest of several rows and concepts. */
 export type RowSource = string | RowFormula | RowLargest;
 
 export interface StatementRowDefinition {
@@ -498,51 +500,17 @@ const BALANCE_ROWS: readonly StatementRowDefinition[] = [
       { formula: ['+total-liabilities', '-total-current-liabilities'] },
     ],
   ),
-  defineBalanceRow('long-term-debt', 'Long term debt', 'total-non-current-liabilities', [
-    {
-      formula: ['+us-gaap:LongTermDebtAndCapitalLeaseObligations', '+operating-lease-non-current?'],
-    },
-    {
-      formula: [
-        '+us-gaap:LongTermDebtNoncurrent',
-        '+operating-lease-non-current?',
-        '+finance-lease-non-current?',
-      ],
-    },
-    // A combined total (PGR) or a total including the current part: take the current part out.
-    {
-      formula: [
-        '+us-gaap:DebtLongtermAndShorttermCombinedAmount',
-        '-us-gaap:LongTermDebtCurrent?',
-        '+operating-lease-non-current?',
-        '+finance-lease-non-current?',
-      ],
-    },
-    {
-      formula: [
-        '+us-gaap:LongTermDebt',
-        '-us-gaap:LongTermDebtCurrent?',
-        '+operating-lease-non-current?',
-        '+finance-lease-non-current?',
-      ],
-    },
-    {
-      formula: [
-        '+us-gaap:LongTermNotesPayable',
-        '+operating-lease-non-current?',
-        '+finance-lease-non-current?',
-      ],
-    },
-    {
-      formula: [
-        '+us-gaap:NotesPayable',
-        '+operating-lease-non-current?',
-        '+finance-lease-non-current?',
-      ],
-    },
-    // No leases-only fallback: BRK and JPM tag their debt outside us-gaap, and their lease
-    // liabilities alone would show as a small debt instead of an unknown one.
-  ]),
+  // A total is at least its parts. AAOI's `LongTermDebtNoncurrent` (0 at 2025-12-31) covers its bank
+  // notes only, and its balance sheet shows 129,829,000 of convertible notes beside them; TradingView's
+  // long-term debt is 177,222,000, the notes plus 47,393,000 of operating leases. Most filers' total
+  // already holds the parts they tag, so it is kept. A filer with parts and no total stays unknown.
+  defineBalanceRow(
+    'long-term-debt',
+    'Long term debt',
+    'total-non-current-liabilities',
+    [{ largest: ['reported-long-term-debt', 'long-term-notes-and-leases'] }],
+    { requires: ['reported-long-term-debt'] },
+  ),
   defineBalanceRow(
     'other-non-current-liabilities',
     'Other non-current liabilities',
@@ -870,6 +838,104 @@ const HELPER_ROWS: readonly StatementRowDefinition[] = [
       'us-gaap:RedeemableNoncontrollingInterestEquityCarryingAmount',
       'us-gaap:TemporaryEquityCarryingAmountAttributableToParent',
     ],
+    { hidden: true },
+  ),
+  // The long-term debt total the filer tags, for `long-term-debt`.
+  defineBalanceRow(
+    'reported-long-term-debt',
+    'Reported long term debt',
+    null,
+    [
+      {
+        formula: [
+          '+us-gaap:LongTermDebtAndCapitalLeaseObligations',
+          '+operating-lease-non-current?',
+        ],
+      },
+      {
+        formula: [
+          '+us-gaap:LongTermDebtNoncurrent',
+          '+operating-lease-non-current?',
+          '+finance-lease-non-current?',
+        ],
+      },
+      // A combined total (PGR) or a total including the current part: take the current part out.
+      {
+        formula: [
+          '+us-gaap:DebtLongtermAndShorttermCombinedAmount',
+          '-us-gaap:LongTermDebtCurrent?',
+          '+operating-lease-non-current?',
+          '+finance-lease-non-current?',
+        ],
+      },
+      {
+        formula: [
+          '+us-gaap:LongTermDebt',
+          '-us-gaap:LongTermDebtCurrent?',
+          '+operating-lease-non-current?',
+          '+finance-lease-non-current?',
+        ],
+      },
+      {
+        formula: [
+          '+us-gaap:LongTermNotesPayable',
+          '+operating-lease-non-current?',
+          '+finance-lease-non-current?',
+        ],
+      },
+      {
+        formula: [
+          '+us-gaap:NotesPayable',
+          '+operating-lease-non-current?',
+          '+finance-lease-non-current?',
+        ],
+      },
+      // No leases-only fallback: BRK and JPM tag their debt outside us-gaap, and their lease
+      // liabilities alone would show as a small debt instead of an unknown one.
+    ],
+    { hidden: true },
+  ),
+  defineBalanceRow(
+    'long-term-notes-and-leases',
+    'Long-term notes and lease liabilities',
+    null,
+    [
+      {
+        formula: [
+          '+long-term-notes',
+          '+operating-lease-non-current?',
+          '+finance-lease-non-current?',
+        ],
+      },
+    ],
+    { hidden: true },
+  ),
+  // The parts of `LongTermNotesPayable` in the us-gaap 2025 classified balance sheet.
+  defineBalanceRow(
+    'long-term-notes',
+    'Long-term notes payable',
+    null,
+    [
+      {
+        formula: [
+          '+convertible-notes-non-current?',
+          '+us-gaap:NotesPayableToBankNoncurrent?',
+          '+us-gaap:SeniorLongTermNotes?',
+          '+us-gaap:MediumtermNotesNoncurrent?',
+          '+us-gaap:JuniorSubordinatedLongTermNotes?',
+          '+us-gaap:OtherLongTermNotesPayable?',
+        ],
+      },
+    ],
+    { hidden: true },
+  ),
+  // `ConvertibleDebtNoncurrent` names the same notes outside `LongTermNotesPayable`: CYRX tags
+  // 406,708,000 under both at 2022-12-31 (10-K filed 2024-03-13), so the first one tagged counts.
+  defineBalanceRow(
+    'convertible-notes-non-current',
+    'Convertible notes, non-current',
+    null,
+    ['us-gaap:ConvertibleLongTermNotesPayable', 'us-gaap:ConvertibleDebtNoncurrent'],
     { hidden: true },
   ),
   // `ShortTermBorrowings` is the total of the others when tagged: BF's 68M at 2026-04-30 is its
