@@ -526,6 +526,11 @@ export interface TradingViewFundDocument {
   profile: TradingViewFundProfile;
 }
 
+/** `legal_structure` names an exchange-traded note: no holdings, exposure or classification. */
+export const isExchangeTradedNote = (
+  document: Pick<TradingViewFundDocument, 'legalStructure'>,
+): boolean => document.legalStructure === 'exchange-traded-note';
+
 /**
  * One daily fund series from the chart websocket, compact: parallel arrays, oldest first. A day is
  * the UTC day number (days since 1970-01-01) of the session; a value is whole dollars.

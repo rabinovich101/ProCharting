@@ -20,6 +20,7 @@
     "@expo/dom-webview": "~57.0.1",
     "@supabase/supabase-js": "2.114.0",
     "expo": "~57.0.20",
+    "expo-clipboard": "~57.0.2",
     "expo-constants": "~57.0.17",
     "expo-crypto": "~57.0.2",
     "expo-dev-client": "~57.0.18",

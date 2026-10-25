@@ -270,6 +270,18 @@ must leave the chart exactly as it was on Back.
   - The website's statement, overview and fund Profile models, imported by relative path.
   - Proof: [Native data layer](#native-data-layer).
 
+- `financials-native-screens` (Phase 7 wave 5): the symbol page's tabs, a stock Overview |
+  Financials and a fund Overview | Profile | Holdings (`app/mobile/features/financials/components`).
+  - `/api/asset-details` on open names the tabs; `/api/financials` only once a Financials,
+    Profile or Holdings tab opens, kept after that.
+  - Financials: "Fundamentals and stats", six pills; Overview (Key facts, About) and Statements
+    are drawn, the other four say "<pill> is not available yet." until wave 6.
+  - Profile: Key stats, Fund info, Classification, Returns, What's in the fund (lists, region,
+    Top 10), the Dividends payout history; Holdings: Fund composition and the holdings table. An
+    ETN has none of Classification, What's in the fund, Dividends or holdings.
+  - States: spinner and copy, Sign in, Retry; no skeleton figures.
+  - Proof: [Native screens](#native-screens).
+
 ## How to get to it (user POV)
 
 - Sign in, open `/?symbol=STOCK:AAPL` (or pick a stock), then click the grid button in the
@@ -623,8 +635,24 @@ Playwright's.
   `pod install` with `LANG=en_US.UTF-8`), build Release for the Simulator with `xcodebuild`,
   screenshot with `xcrun simctl io <udid> screenshot`, and delete the probe. A bogus token must end
   `signed-out` after token reads `[false, true]`; SPY's instrument is `fund`/`etf`.
-- The Expo web suite (`app/mobile` `playwright test`) has no financials spec yet. It proves Metro
-  still bundles with the extra `watchFolders`.
+- The Expo web suite (`app/mobile` `playwright test`) proves Metro still bundles with the extra
+  `watchFolders`, and runs the screens below.
+
+## Native screens
+
+- `cd app/mobile && npx playwright test tests/financials.spec.ts tests/financials-profile.spec.ts
+  tests/financials-holdings.spec.ts` (Expo web at 402 × 874). `tests/financials-route.ts` signs in
+  against stubbed account services (the UI login), lists AAOI, SPY and VXX, and answers
+  `/api/asset-details` and `/api/financials` from `app/procharts/tests/fixtures/financials` by
+  path.
+- Parity with the gallery: RN-web renders to DOM, so read the same boxes in Expo web and in
+  `design/gallery/components/native-financials.html?view=<view>` (section titles, pills, table
+  head and rows). The app's header sits 6px higher than the gallery's (the gallery's price row is
+  44 tall, the app's 38); compare below the tab row.
+- "Price as of" depends on the clock: the Overview drops a close too old to price the page, so a
+  fixture captured weeks ago shows no meta.
+- On iOS, taps cannot reach the Simulator here: prove the native rendering with a Release build
+  and an `index.ts` probe (see [Native data layer](#native-data-layer)).
 
 ## Gotchas
 

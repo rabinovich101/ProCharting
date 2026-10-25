@@ -102,8 +102,10 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    details header's Metrics menu) reads it over the analysis area and computes Statistics and the
    Overview in the browser. All six company tabs are built (Overview, Statements, Statistics,
    Dividends, Earnings, Segments), and a fund's Profile (Overview, Holdings); the view follows the
-   answer's view kind. The native app has the data layer (no screens yet) and reuses the view
-   models by relative path. [financials.md](docs/architecture/financials.md)
+   answer's view kind. The native app draws them as TradingView's phone page tabs under the symbol
+   page's quote (Key facts, Statements, the fund Profile and Holdings so far; the charts and the
+   other pills are Phase 7 wave 6), reusing the view models by relative path.
+   [financials.md](docs/architecture/financials.md), [mobile.md](docs/architecture/mobile.md)
 
 ## Cross-cutting contracts
 
@@ -149,7 +151,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [chart-canvas.md](docs/architecture/chart-canvas.md) | ChartWorkspace modules, render loop (and its Financials paint gate) and dismiss contracts, drawings and their persistence |
 | [chart-widget-bar.md](docs/architecture/chart-widget-bar.md) | Widget bar, watchlist and its menu (recently used lists), Metrics menu, asset details, performance block, live browser title |
 | [chart-controls.md](docs/architecture/chart-controls.md) | Command bar, dialogs, legends, painters, bar replay, price scale, time axis, ratio expressions, alerts |
-| [mobile.md](docs/architecture/mobile.md) | Expo app, saved watchlists, native candle freshness, chart-state limits and runtime telemetry, the Financials data layer and what Hermes lacks, mobile web chart shell, finger drawing, touch navigation bar and reset gesture |
+| [mobile.md](docs/architecture/mobile.md) | Expo app, saved watchlists, native candle freshness, chart-state limits and runtime telemetry, the Financials data layer and what Hermes lacks, the Financials screens (page tabs, fetch on first open, the period table), mobile web chart shell, finger drawing, touch navigation bar and reset gesture |
 
 Related: [docs/mobile-architecture.md](docs/mobile-architecture.md) (native app plan),
 [docs/runbooks/](docs/runbooks/), [docs/guidelines.md](docs/guidelines.md) (coding rules).

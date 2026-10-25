@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 
+import { routeAssetDetails } from './asset-details-route';
+import { installMocks, openSymbol as openAccountSymbol } from './financials-route';
+
 const HISTORY = /\/api\/(stocks|binance)\?/;
 
 function dailyCandles(count: number, start = 200): number[][] {
@@ -58,12 +61,18 @@ async function stubQuotes(page: Page): Promise<void> {
       },
     }),
   );
+  await routeAssetDetails(page);
 }
 
+/**
+ * The plot settles under the tab row only once `/api/asset-details` has named the tabs (the row's
+ * 8 + 44 and the 16 under it move the plot down); waiting for the row keeps every box read after.
+ */
 async function openSymbol(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: /^AAPL,/ }).click();
   await expect(page.getByTestId('symbol-screen')).toBeVisible();
+  await expect(page.getByTestId('symbol-tab-overview')).toBeVisible();
 }
 
 async function openChart(page: Page): Promise<void> {
@@ -128,6 +137,35 @@ test('a tapped ticker opens its symbol page: quote, range return, previous close
   await expect(chart.locator('svg line')).toHaveCount(66 + 5 + 1);
   await expect(chart.locator('svg text')).toHaveCount(9);
   await expect(page.getByRole('radio', { name: '3M' })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('a stock opens on Overview under its Overview | Financials row and asks no financials until Financials opens', async ({
+  page,
+}) => {
+  // Signed in: signed out, the page never asks /api/financials, so a zero there proves nothing.
+  const log = await installMocks(page);
+  await openAccountSymbol(page, 'AAOI');
+  const overview = page.getByTestId('symbol-tab-overview');
+  const financials = page.getByTestId('symbol-tab-financials');
+  await expect(overview).toHaveText('Overview');
+  await expect(financials).toHaveText('Financials');
+  await expect(page.getByTestId('symbol-tab-profile')).toHaveCount(0);
+  await expect(page.getByTestId('symbol-tab-holdings')).toHaveCount(0);
+  // Overview is open: the plot, not the scrolling page the other tabs share.
+  const chart = page.getByTestId('symbol-chart');
+  await expect(chart.locator('svg rect')).toHaveCount(22);
+  await expect(page.getByTestId('symbol-page-scroll')).toHaveCount(0);
+  expect(log.assetDetails).toContain('AAOI');
+  // The plot starts 16 under the tab row's track.
+  const tab = await settledBox(overview);
+  const plot = await settledBox(chart);
+  expect(Math.round(plot.y - (tab.y + tab.height))).toBe(16);
+  expect(log.financials).toEqual([]);
+
+  // The count sees the tab's request: opening Financials asks once.
+  await financials.click();
+  await expect(page.getByTestId('symbol-page-scroll')).toBeVisible();
+  await expect.poll(() => log.financials).toEqual(['STOCK:AAOI']);
 });
 
 test('every range asks for its own interval and bar count', async ({ page }) => {

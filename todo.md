@@ -9027,13 +9027,13 @@ PR per wave; the merge follows CLAUDE.md.
 
 ## Checklist — wave 5 (native Overview, Statements, fund Profile and Holdings; no charts)
 
-- [ ] Shared libs: pure logic out of web components into `features/financials/lib` (section views,
-  card periods, key-fact slots, dividend cards, statement fallbacks), the web importing it back;
-  re-exports in `financials-view-models.ts`.
-- [ ] `app/mobile`: primitives (tab row, pills, section,
-  card, toggle, segment, key facts, period table, states); the Financials and Profile bodies;
-  the tabs above.
-- [ ] Expo-web specs stub `/api/asset-details` and `/api/financials`; new specs per tab.
+- [x] Shared libs: the Overview layout logic (section views, card periods, key-fact slots,
+  dividend cards, section links) in `lib/overview/overview-layout.ts`, the web importing it back
+  (PR #688); `isExchangeTradedNote` beside the fund document type; re-exports in
+  `financials-view-models.ts`.
+- [x] `app/mobile`: primitives (tab row, pills, section, card, toggle, segment, key facts, period
+  table, states); the Financials (Key facts, Statements), Profile and Holdings bodies; the tabs.
+- [x] Expo-web specs stub `/api/asset-details` and `/api/financials`; new specs per tab.
 - [ ] Simulator Release screenshots; docs; PR, merge.
 
 ## Checklist — wave 6 (Statistics, Earnings, Dividends, Segments, the charts)
@@ -9074,3 +9074,46 @@ PR per wave; the merge follows CLAUDE.md.
 - **Left for later.** The web's chart code still draws the two rules the native design fixes
   (one-line period labels on narrow columns, the badge over an axis label): two Open items. The
   native charts take them in wave 6, where the geometry is shared.
+
+## Review — wave 5 (native Overview, Statements, fund Profile and Holdings; no charts)
+
+- **Shipped on the branch:** the symbol page's tabs (a stock Overview | Financials, a fund
+  Overview | Profile | Holdings), fetch on first open, the state router (loading, preparing,
+  still preparing with Retry, signed out, failed, not available, a fund answer without its scan),
+  Financials with "Fundamentals and stats" and six pills (Overview's Key facts and About,
+  Statements' pills, segment and table; four pills "not available yet"), the fund Profile without
+  its charts, and Holdings. Primitives: `financials-layout.ts`, `PeriodTable`, `FinSection`,
+  `FinCard`, `KeyFactList`, `CardToggle`, `PeriodSegment`, `FinancialsPills`, `SymbolPageTabs`,
+  `FinancialsState`, `CompanyAbout`, `PayoutHistory`.
+- **Shared code:** the Overview layout logic moved into `lib/overview/overview-layout.ts` (merged as
+  PR #688 from the pushed branch); `isExchangeTradedNote` moved beside the fund document type
+  (re-exported from its normalizer) because its old module fails the app's
+  `noUncheckedIndexedAccess`.
+- **Review fixes** (one review agent, every item verified):
+  - The page starts at its top on a new tab or a content link (See all holdings, a key fact).
+  - `PeriodTable` reopens its edge only when its content width changes; expanding a row keeps the
+    reader's column (spec with a mutation check).
+  - A ready answer's kind holds through a retry; the tab row keeps its 52px while the kind loads.
+  - The row accent is an overlay, so a charted row's chevron stays at 12.
+  - `aria-selected`, `aria-checked` and `aria-expanded` beside `accessibilityState` (the web build
+    drops the latter).
+  - About measures its unclamped height (onTextLayout does not exist on the web).
+  - `openExternalLink` catches a URL no app opens; "Price as of" draws its date in ink.
+  - FinSection's fund description gives back the gallery's 2px (two workarounds removed).
+  - `expo-clipboard` replaces React Native's deprecated `Clipboard` (pods updated).
+  - Holdings stages its rows (first 40 with the tab).
+- **Verification:**
+  - `app/mobile`: typecheck, lint, 153 unit tests, 62 e2e tests (Expo web) pass.
+  - `app/procharts` `test:financials-view` 476/476; the scanner's fund test 11/11.
+  - Parity in Expo web against the gallery: the tab row, pills, Key facts and the Statements
+    controls and table match below the header. The fund Profile and Holdings agents measured
+    every box within 1px (0px for Holdings).
+  - iOS Release in the Simulator, through a temporary probe entry: Statements, the fund Profile,
+    Key facts and Holdings render correctly on Hermes.
+- **Open:**
+  - The app's header sits 6px higher than the gallery's: the gallery's price row is 44px tall
+    (baseline-aligned unit), the app's 38px. The symbol page predates this wave; decide which is
+    right.
+  - Wave 6: the charts, the Statistics, Dividends, Earnings and Segments pills, the Overview's chart
+    sections, the Statements chart, and the fund sunburst, dividends chart, AUM and Fund Flows.
+

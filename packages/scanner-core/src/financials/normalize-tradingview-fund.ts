@@ -284,6 +284,5 @@ export const normalizeTradingViewFund = (
 export const readTradingViewFundAsOf = (document: TradingViewFundDocument): string | null =>
   document.holdings.asOf;
 
-/** `legal_structure` names an exchange-traded note: no holdings, exposure or classification. */
-export const isExchangeTradedNote = (document: Pick<TradingViewFundDocument, 'legalStructure'>) =>
-  document.legalStructure === 'exchange-traded-note';
+// The website and the native app read the predicate without this module's normalizers.
+export { isExchangeTradedNote } from './document.ts';
