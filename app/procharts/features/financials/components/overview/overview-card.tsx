@@ -5,6 +5,7 @@ import type { ReactNode, Ref } from 'react';
 import { BarLineChart } from '@/features/financials/components/charts/bar-line-chart';
 import { FinancialsIcon } from '@/features/financials/components/financials-icons';
 import { CardToggle, useCardPeriod } from '@/features/financials/components/overview/card-toggle';
+import { readCardMessage } from '@/features/financials/lib/overview/overview-layout';
 import type {
   CardChartModel,
   FinancialsTabId,
@@ -12,9 +13,8 @@ import type {
   PeriodModels,
 } from '@/features/financials/types';
 
-/** The line an unavailable card shows under its head, or `null` while it renders. */
-export const readCardMessage = (card: OverviewCard<unknown>): string | null =>
-  card.status === 'unavailable' ? card.message : null;
+export { readCardMessage };
+
 
 interface OverviewSectionHeadProps {
   title: string;

@@ -6,41 +6,18 @@ import { CompanyAbout } from '@/features/financials/components/overview/company-
 import type {
   CompanyProfileModel,
   FinancialsTabId,
-  KeyFact,
   KeyFactsModel,
   OverviewCard,
 } from '@/features/financials/types';
+import {
+  listKeyFactSlots,
+  type ProfileFactId,
+} from '@/features/financials/lib/overview/overview-layout';
 import { NO_VALUE } from '@/lib/financial-number-format';
 import { cn } from '@/lib/utils';
 
-export type ProfileFactId = 'founded' | 'ceo' | 'website';
-
-/** One slot of the facts grid: a TradingView scan fact, or a profile fact of the quote document. */
-export type KeyFactSlot =
-  | { kind: 'fact'; fact: KeyFact }
-  | { kind: 'profile'; id: ProfileFactId; label: string };
-
-/** The profile facts at their places in TradingView's grid: slots 5, 7 and 8. */
-const PROFILE_FACTS: ReadonlyArray<{ id: ProfileFactId; label: string; index: number }> = [
-  { id: 'founded', label: 'Founded', index: 4 },
-  { id: 'ceo', label: 'CEO', index: 6 },
-  { id: 'website', label: 'Website', index: 7 },
-];
-
 /** About while the profile loads: three 16px lines. */
 const ABOUT_SKELETON_WIDTHS = [664, 640, 420] as const;
-
-/**
- * TradingView's order: Market capitalization, Dividend yield (indicated), Price to earnings Ratio
- * (TTM), Basic EPS (TTM), Founded, Employees (FY), CEO, Website.
- */
-export const listKeyFactSlots = (facts: readonly KeyFact[]): KeyFactSlot[] => {
-  const slots: KeyFactSlot[] = facts.map((fact) => ({ kind: 'fact', fact }));
-  for (const { id, label, index } of PROFILE_FACTS) {
-    slots.splice(Math.min(index, slots.length), 0, { kind: 'profile', id, label });
-  }
-  return slots;
-};
 
 /** "Price as of Oct 9, 2026": the settled close every price-dependent Overview figure uses. */
 export function KeyFactsPriceMeta({ dateLabel }: { dateLabel: string }) {

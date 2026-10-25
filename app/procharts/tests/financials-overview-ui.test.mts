@@ -8,6 +8,13 @@ import {
   FINANCIAL_HEALTH_NOT_REPORTED_COPY,
   TRADINGVIEW_UNAVAILABLE_COPY,
 } from '../features/financials/lib/overview/overview-copy.ts';
+import {
+  listCardPeriods,
+  listDividendCards,
+  listKeyFactSlots,
+  resolveCardPeriod,
+  resolveSectionView,
+} from '../features/financials/lib/overview/overview-layout.ts';
 import { buildOverviewModel } from '../features/financials/lib/overview-view-model.ts';
 import type {
   KeyFact,
@@ -25,13 +32,6 @@ import {
 // The helpers live beside their components, whose modules build JSX when they load (the icon
 // map). tsx compiles JSX to `React.createElement`, so React is global before they are imported.
 Object.assign(globalThis, { React });
-const { resolveSectionView } = await import('../features/financials/components/overview-tab.tsx');
-const { listCardPeriods, resolveCardPeriod } = await import(
-  '../features/financials/components/overview/card-toggle.tsx'
-);
-const { listDividendCards } = await import(
-  '../features/financials/components/overview/dividends-section.tsx'
-);
 const { EarningsCards, splitMetaText, toDotPoint } = await import(
   '../features/financials/components/overview/earnings-cards.tsx'
 );
@@ -47,9 +47,6 @@ const { WaterfallChart } = await import(
 const { SideLegend } = await import('../features/financials/components/charts/chart-legend.tsx');
 const { EarningsTooltipList, SeriesTooltipRow } = await import(
   '../features/financials/components/charts/chart-tooltip.tsx'
-);
-const { listKeyFactSlots } = await import(
-  '../features/financials/components/overview/key-facts.tsx'
 );
 const { ValuationSummaryCard } = await import(
   '../features/financials/components/overview/valuation-summary-card.tsx'
