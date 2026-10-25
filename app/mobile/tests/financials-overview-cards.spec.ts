@@ -377,15 +377,19 @@ test('No dividends: the quiet card with the drawing, the title and the message',
 }) => {
   await openOverview(page);
   const quiet = page.getByTestId('overview-dividends-quiet');
-  await expect(quiet.getByRole('heading', { name: 'No dividends', exact: true })).toBeVisible();
-  await expect(
-    quiet.getByText(
-      'AAOI paid no dividends in fiscal years 2013 to 2025 and has not announced one.',
-      {
-        exact: true,
-      },
-    ),
-  ).toBeVisible();
+  const title = quiet.getByRole('heading', { name: 'No dividends', exact: true });
+  const message = quiet.getByText(
+    'AAOI paid no dividends in fiscal years 2013 to 2025 and has not announced one.',
+    {
+      exact: true,
+    },
+  );
+  await expect(title).toBeVisible();
+  await expect(message).toBeVisible();
+  // The title and the message span the card inside its 12 padding: iOS draws a message left at its
+  // one-line width on one clipped line.
+  expect((await readBox(title)).width).toBe(CONTENT_WIDTH - 24);
+  expect((await readBox(message)).width).toBe(CONTENT_WIDTH - 24);
   const { box, drawing } = await readBoxes(page, {
     box: byTestID('overview-dividends-quiet'),
     drawing: byTestID('overview-dividends-quiet', ' svg'),
