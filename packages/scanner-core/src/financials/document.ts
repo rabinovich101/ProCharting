@@ -16,9 +16,10 @@ export const FINANCIALS_SCHEMA_VERSION = 1;
  * stays valid, and the worker downloads companyfacts again at its next refresh of a ready document
  * below this revision. Absent means 1. TradingView documents need none: every claim refetches them.
  * 2 added `supplementaryRows`; 3 changed no shape, it rebuilds the documents for a concept-map
- * change (short-term investments add current equity securities filed beside the debt ones).
+ * change (short-term investments add current equity securities filed beside the debt ones); 4 does
+ * the same for long-term debt (at least the sum of the long-term notes the filer tags).
  */
-export const SEC_STATEMENTS_CONTENT_REVISION = 3;
+export const SEC_STATEMENTS_CONTENT_REVISION = 4;
 
 export const readContentRevision = (document: { contentRevision?: number }): number =>
   document.contentRevision ?? 1;

@@ -475,7 +475,10 @@ needs production access or a live session to confirm.
   TradingView's in-chart Earnings tab also draws 10 columns at every area, where ours pages 7.
   Measure where TradingView puts its pagers at narrow areas before changing anything. Source:
   Financials bar spacing by analysis area (2026-10-24), Review.
-- [ ] Financials: TradingView's AAOI Debt level and coverage draws Debt about three times ours
+- [x] (Done 2026-10-25: long-term debt counts the long-term notes a narrower total leaves out, SEC
+  content revision 4. AAOI 2025 is 214.72 M against TradingView's 248.08 M; the rest is its bank
+  acceptances, an extension. See "Financials: AAOI Debt against TradingView" below.)
+  Financials: TradingView's AAOI Debt level and coverage draws Debt about three times ours
   (2025 about 250 M against about 80 M, read from a side-by-side at 801 on 2026-10-24); the axis
   agrees (±400 M). Check which debt rows TradingView sums against our SEC-derived series. Source:
   Financials bar spacing by analysis area (2026-10-24), Review.
@@ -8898,3 +8901,66 @@ input in the project through one shared input.
     compression. Selenium (headless Chrome, live dev server, seeded session): the same dialog
     matches Playwright (mean pixel difference 0.07); `20-` stayed as typed with the legend at
     `SMA 20`, a WebDriver clear left the field empty, typing `50` gave `SMA 50`.
+
+# Financials: AAOI Debt against TradingView (2026-10-25)
+
+Request (from the PR #684 session): TradingView's in-chart AAOI "Debt level and coverage" draws
+Debt about three times ours (2025 about 250 M against about 80 M). Find the root cause, fix it at
+the source with a unit test that fails on main, record a deliberate difference in DESIGN.md, and
+close the Open item.
+
+- [x] Read the Debt series: `buildDebtCoverageCard` reads `total-debt`, short-term plus long-term
+  debt from `concept-map.ts`
+- [x] Reconcile with TradingView: AAOI 2025 `total_debt_fy` 248,082,000 is exactly current notes
+  33,975,000 + bank acceptances 33,363,000 + current leases 3,522,000 + convertible notes
+  129,829,000 + non-current leases 47,393,000. 2024 (190,860,000), 2023 (121,073,000, with
+  286,000 of current convertible notes) and 2026-Q2 (300,140,000) reconcile the same way, from
+  the 10-K and 10-Q XBRL instances
+- [x] Root cause: AAOI's `LongTermDebtNoncurrent` (0, and 4,313,000 for 2024) covers its bank
+  notes only, and the map read it as the whole of long-term debt. The convertible notes are
+  `us-gaap:ConvertibleLongTermNotesPayable` in companyfacts, a part of `LongTermNotesPayable` in
+  the us-gaap 2025 classified balance sheet. The bank acceptances are `aaoi:`, not in companyfacts
+- [x] Rule chosen on 159 filers (112 that tag convertible notes, 47 that tag other long-term
+  notes; TradingView `total_debt_fy_h` from 2019): long-term debt is the larger of the tagged
+  total and the sum of the tagged notes. 66 cells closer, 13 farther, 11 newly exact, 2 no longer
+  exact. Rejected: adding the convertible notes to every total (84 exact cells lost), and adding
+  them only when larger than the total (30 closer against 28 farther head to head, and a new
+  conditional source kind)
+- [x] `largest` takes row ids (read in the row's own sign); `long-term-debt` is the larger of
+  `reported-long-term-debt` (the old chain) and `long-term-notes-and-leases`, and still needs a
+  tagged total
+- [x] SEC content revision 4; golden test lists the AAOI fixtures' diffs; AAOI fixtures carry the
+  real `ConvertibleLongTermNotesPayable` and `NotesPayableToBankNoncurrent` facts; app fixtures
+  rebuilt
+- [x] Unit tests: AAOI long-term debt 177,222,000 and total 214,719,000 (fails on main: 47,393,000
+  and 84,890,000), parts within a total or without one, both convertible concepts counted once;
+  app: the Debt bars, and ROIC −5.94 now matches TradingView
+- [x] Docs: financials.md concept map, content revision, golden test and Known limits; DESIGN.md
+  Deviations; verify-procharting feature map
+
+## Review
+
+- **Behavior now.** AAOI's Debt bars read 141.70, 143.19, 105.31, 171.60 and 214.72 M for
+  2021–2025 (TradingView 149.90, 155.53, 121.07, 190.86, 248.08), on the same ±400 M axis.
+  Measured off both screenshots at 32 px per 200 M: our 2025 bar is 0.87 of TradingView's, against
+  0.34 before. Statements: Long term debt 2025 177.22 M, TradingView's `long_term_debt_fy` exactly;
+  Other non-current liabilities 0.00, where the convertible notes used to land.
+- **Left as is (documented).** AAOI's bank acceptances (33.36 M at 2025-12-31) are an `aaoi:`
+  concept companyfacts does not carry; for 2024 TradingView's 190.86 M matches AAOI's second,
+  rounded tag of them (19,260,000 beside 19,259,000). The larger-of rule drops AAOI's non-current
+  bank notes at 2019-03-31 (17.54 M) and 2026-06-30 (1.66 M), tagged only in
+  `LongTermDebtNoncurrent` there, and its 0.29 M of current convertible notes at 2023-12-31.
+- **Review workflow.** Four read-only reviewers (normalizer, map semantics and app readers,
+  revision 4 convergence, tests and docs) and a skeptic per finding: no defect survived. The two
+  refuted notes (2019-Q1 bank notes, the rounded 2024 tag) are recorded above. OPK FY2024 and TYGO FY2023–24 are over-counted (notes due
+  within a year under long-term concepts; a figure before issuance costs).
+- **Proof.**
+  - Scanner: 804 of 823 pass with 19 skipped; the two financials Postgres suites pass against a
+    disposable postgres:15-alpine (93 of 93). `tsc` clean for the scanner and the app.
+  - App: `test:financials-view` 476 of 476, `test:financials-route` 39 of 39,
+    `test:mcp-financials` 22 of 22.
+  - e2e `financials`, `financials-overview`, `financials-statistics` and `financials-phone`: 80 of
+    80 on the rebuilt fixtures.
+  - Playwright at 801 × 1038 (mocked `/api/financials` from the rebuilt fixtures): the card's
+    `img` name and the balance-sheet rows above, no console errors. TradingView's logged-out
+    financials-overview page screenshotted at 1280 for the bar comparison.

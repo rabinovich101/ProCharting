@@ -121,7 +121,7 @@ const ROW_BY_ID = new Map(STATEMENT_ROW_DEFINITIONS.map((row) => [row.id, row]))
 
 const listSourceConcepts = (source: RowSource): string[] => {
   if (typeof source === 'string') return [source];
-  if ('largest' in source) return [...source.largest];
+  if ('largest' in source) return source.largest.filter((entry) => isConceptSource(entry));
   return source.formula
     .map((term) => parseFormulaTerm(term).source)
     .filter((term) => isConceptSource(term));
@@ -852,7 +852,12 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
         run.push(source);
       } else if ('largest' in source) {
         closeRun();
-        const series = source.largest.map((concept) => reader.readConcept(concept, row.statement));
+        // A row entry is already signed: unsign it so every entry compares as an XBRL value.
+        const series = source.largest.map((entry) =>
+          isConceptSource(entry)
+            ? reader.readConcept(entry, row.statement)
+            : scaleSeries(resolveRow(entry), row.sign),
+        );
         candidates.push(scaleSeries(pickLargest(series), row.sign));
       } else {
         closeRun();
@@ -1053,7 +1058,11 @@ const listRowConcepts = (rowId: string, visited = new Set<string>()): string[] =
   visited.add(rowId);
   return row.sources.flatMap((source) => {
     if (typeof source === 'string') return [source];
-    if ('largest' in source) return [...source.largest];
+    if ('largest' in source) {
+      return source.largest.flatMap((entry) =>
+        isConceptSource(entry) ? [entry] : listRowConcepts(entry, visited),
+      );
+    }
     return source.formula.flatMap((term) => {
       const reference = parseFormulaTerm(term).source;
       return isConceptSource(reference) ? [reference] : listRowConcepts(reference, visited);

@@ -1339,12 +1339,12 @@ await test(
                 [APPLE_CIK],
               )
             ).rows[0] as { revision: string | null; has_rows: boolean };
-          assert.deepEqual(await readRevision(), { revision: '3', has_rows: true });
-          // A document written by the revision 2 release, with the filer's accession current: the
-          // state of every ready document on the revision 3 deploy.
+          assert.deepEqual(await readRevision(), { revision: '4', has_rows: true });
+          // A document written by the revision 3 release, with the filer's accession current: the
+          // state of every ready document on the revision 4 deploy.
           await db.query(
             `update public.financials_documents
-                set document = jsonb_set(document, '{contentRevision}', '2'),
+                set document = jsonb_set(document, '{contentRevision}', '3'),
                     content_hash = repeat('0', 64)
               where source = 'sec-statements' and entity_key = $1`,
             [APPLE_CIK],
@@ -1353,7 +1353,7 @@ await test(
           sec.requests.length = 0;
           await runPass();
           assert.deepEqual(sec.requests, [submissions, companyFacts]);
-          assert.deepEqual(await readRevision(), { revision: '3', has_rows: true });
+          assert.deepEqual(await readRevision(), { revision: '4', has_rows: true });
 
           // A document written before revision 2 (its own text, so its own hash).
           const downgrade = `update public.financials_documents
@@ -1365,7 +1365,7 @@ await test(
           sec.requests.length = 0;
           await runPass();
           assert.deepEqual(sec.requests, [submissions, companyFacts]);
-          assert.deepEqual(await readRevision(), { revision: '3', has_rows: true });
+          assert.deepEqual(await readRevision(), { revision: '4', has_rows: true });
 
           await requestRefresh('AAPL', 'NASDAQ');
           sec.requests.length = 0;
@@ -1385,7 +1385,7 @@ await test(
           // Restore the current document for the tests after this one.
           await requestRefresh('AAPL', 'NASDAQ');
           await runPass();
-          assert.deepEqual(await readRevision(), { revision: '3', has_rows: true });
+          assert.deepEqual(await readRevision(), { revision: '4', has_rows: true });
         },
       );
 

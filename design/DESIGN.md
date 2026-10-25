@@ -4770,6 +4770,10 @@ revision 2: websocket fields plus the symbol-description About).
   uses `viz-estimate-mark` (TradingView `#9c9c9c`).
 - Values replace TradingView's logged-out lock cells, because this product has no tier lock on
   this data.
+- Debt (Overview Debt level and coverage, Statements, Statistics) is read from SEC companyfacts,
+  which hold no filer-namespace figures. AAOI's bank acceptances are one: its 2025 Debt bar is
+  214.72 M against TradingView's 248.08 M (2024: 171.60 M against 190.86 M), and the card draws
+  the same ±400 M axis. docs/architecture/financials.md, Known limits.
 - `•••` overflow pills (tab bar and statement row): a pill chosen from the menu stays in it, and
   the `•••` pill shows it committed. TradingView swaps the chosen pill into the row and moves the
   last visible one into the menu (both rows, measured 2026-10-24). The statement row's menu opens

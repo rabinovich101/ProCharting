@@ -149,5 +149,54 @@
         ]
       }
     }
+  },
+  "revision4": {
+    "reads": [
+      "us-gaap:ConvertibleLongTermNotesPayable",
+      "us-gaap:ConvertibleDebtNoncurrent",
+      "us-gaap:NotesPayableToBankNoncurrent",
+      "us-gaap:SeniorLongTermNotes",
+      "us-gaap:MediumtermNotesNoncurrent",
+      "us-gaap:JuniorSubordinatedLongTermNotes",
+      "us-gaap:OtherLongTermNotesPayable"
+    ],
+    "expectedDiffs": {
+      "aaoi": {
+        "hash": "0c818276afb42557c7fb6d589da921bd412ea4455b1bfce10935439e15bddd2b",
+        "rows": [
+          "long-term-debt",
+          "other-non-current-liabilities",
+          "total-debt",
+          "net-debt"
+        ]
+      },
+      "aaoi+multi": {
+        "hash": "db4f0038cb6b32d8575d848d7a95f34d50f288c211064bc87a347b9c942c9320",
+        "rows": [
+          "long-term-debt",
+          "other-non-current-liabilities",
+          "total-debt",
+          "net-debt"
+        ]
+      },
+      "aaoi-2014-2026": {
+        "hash": "3cf2b5a3de73384c82ffb0f4d3c58793e75428ed110d5a4c9116e071af643915",
+        "rows": [
+          "long-term-debt",
+          "other-non-current-liabilities",
+          "total-debt",
+          "net-debt"
+        ]
+      },
+      "aaoi-2014-2026+multi": {
+        "hash": "048b3df9abf7a97af9dd3980c8f7a8709d862631412461cb743f19e2fc27cc74",
+        "rows": [
+          "long-term-debt",
+          "other-non-current-liabilities",
+          "total-debt",
+          "net-debt"
+        ]
+      }
+    }
   }
 }
