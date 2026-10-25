@@ -9191,3 +9191,48 @@ PR per wave; the merge follows CLAUDE.md.
   - The two web items (one-line period labels on narrow columns, the AUM badge over an axis
     label) stay in Open items: the shared code gives the rules to native, the web chart is
     unchanged.
+
+# CI: keep the mobile e2e evidence when the specs fail (2026-10-25)
+
+PR #691's CI failed once in `financials-overview-cards.spec.ts:275` (the shared `logIn` helper timed
+out waiting for the Email textbox). 136 of 137 specs passed, 700+ local runs never reproduced it, and
+the trace and `error-context.md` stayed on the runner, so the cause could not be settled. This
+change keeps that evidence. It does not touch the app or the specs. Branch
+`claude/mobile-e2e-failure-evidence` from `86ef60a7`.
+
+## Checklist
+
+- [x] `ci.yml` `Mobile app`: upload `app/mobile/test-results/` when the e2e step fails.
+- [x] `app/mobile/playwright.config.ts`: add a JSON reporter under `CI`; local reporter unchanged.
+- [x] Mobile typecheck and lint.
+- [x] Local `CI=1` run of a throwaway failing spec writes `trace.zip`, `error-context.md`, `report.json`.
+- [x] CI proof: the throwaway spec's run uploads the artifact with all three files.
+- [x] Throwaway spec removed.
+
+## Review
+
+- **Upload.** New step `Upload mobile end-to-end evidence`, right after `Run mobile end-to-end
+  specs` (now `id: mobile-e2e`), runs on `failure() && steps.mobile-e2e.outcome == 'failure'`. A
+  typecheck, lint or unit-test failure skips the e2e step, so `test-results/` does not exist, and
+  without the outcome check the upload would only add a "No files were found" warning to the run.
+  `actions/upload-artifact` v7.0.2 pinned by
+  SHA (node24, like the pinned checkout), artifact `mobile-e2e-test-results-attempt-<run_attempt>`,
+  `retention-days: 7`. It has to run in this job: on `procharts-ci` the next job's checkout wipes
+  the workspace. The container runs with `--user "$(id -u):$(id -g)"`, so the files are owned by
+  the runner account and readable by the upload. Hidden files (`.last-run.json`) are left out by
+  the action's default.
+- **Reporter.** Under `CI` the config uses `[['dot'], ['json', { outputFile:
+  'test-results/report.json' }]]`. `dot` is what CI printed before (Playwright's default when `CI`
+  is set), so the log is unchanged. Locally `reporter` stays unset. The JSON report carries each
+  result's `duration`, `workerIndex`, `parallelIndex` and `startTime`.
+- **No retries, no timeout changes.** A cancelled job (the 20-minute job timeout) does not count as
+  `failure()`, so it uploads nothing; the #691 failure was a test timeout, which does.
+- **Docs.** `docs/architecture/mobile.md` (CI bullet), `app/mobile/README.md`, the
+  `ARCHITECTURE.md` index row.
+- **CI proof.** Run 40231576349 (PR #693, `Mobile app` on `procharts-ci`) carried a throwaway
+  `tests/zz-scratch-evidence-proof.spec.ts` that waits 2 s for a textbox that does not exist: 137
+  passed, 1 failed, and the step uploaded `mobile-e2e-test-results-attempt-1` (287 KB). It held
+  `report.json` (138 results, workers 0 and 1, every result with `duration`), the failed test's
+  `trace.zip` (19 entries) and `error-context.md`, and the screenshots `account-menu.spec.ts`
+  writes on passing tests. `gh run download 40231576349 -n mobile-e2e-test-results-attempt-1`
+  fetched it. The spec was removed before merge.

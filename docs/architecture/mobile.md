@@ -274,7 +274,12 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   reveal and fade (also on a hover-capable touch screen) and the two-finger double-tap reset.
 - `app/mobile`: `pnpm test` runs `tests/*.test.mts`; Playwright specs (`chart`, `watchlist`,
   `watchlist-sync`, `account-menu`) run on `expo start --web`. The ci.yml `Mobile app` job
-  (typecheck, lint, tests, e2e) also typechecks the shared `app/procharts` modules. A spec that
+  (typecheck, lint, tests, e2e) also typechecks the shared `app/procharts` modules. When the e2e
+  step fails, the job uploads `app/mobile/test-results/` as artifact
+  `mobile-e2e-test-results-attempt-<n>` (7 days): each failed test's `trace.zip` and
+  `error-context.md`, plus `report.json`, the JSON reporter `playwright.config.ts` adds under `CI`
+  with per-test durations and worker indexes. It has to be this job: on `procharts-ci` the next
+  job's checkout wipes the workspace. A spec that
   signs in must call `routeTelemetry` (`tests/telemetry-route.ts`) from its mocks: the mocked
   auth config points `websiteOrigin` at production, and an unrouted heartbeat logs a CORS console
   error about 200 ms later, which races the specs' `errors` checks.

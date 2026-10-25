@@ -15,6 +15,12 @@ export default defineConfig({
   // The core count comes from `navigator`, not `node:os`: this project has no
   // @types/node, and `pnpm typecheck` covers this file.
   workers: Math.min(4, Math.max(1, Math.floor(navigator.hardwareConcurrency / 2))),
+  // CI keeps its default `dot` output and adds a JSON report inside test-results/, which the
+  // workflow uploads when the specs fail: per-test durations and workers survive the runner.
+  // Local runs keep Playwright's default reporter.
+  reporter: process.env.CI
+    ? [['dot'], ['json', { outputFile: 'test-results/report.json' }]]
+    : undefined,
   use: {
     baseURL: `http://localhost:${port}`,
     viewport: { width: 402, height: 874 },
