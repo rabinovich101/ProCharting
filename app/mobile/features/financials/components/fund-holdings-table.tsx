@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { layout } from '../../../theme/tokens';
@@ -31,6 +31,13 @@ const COLUMNS: readonly { key: FundHoldingsSortKey; label: string }[] = [
 ];
 const [SYMBOL_COLUMN, ...VALUE_COLUMNS] = COLUMNS;
 
+/**
+ * Rows drawn with the tab: more than a phone shows. The rest (a fund has up to 1,000) mount the
+ * next frame, so opening Holdings paints at once (SPY's 505 rows take about 440 ms to mount in an
+ * iOS Release build).
+ */
+const FIRST_PAINT_ROWS = 40;
+
 /** `box-shadow: 6px 0 6px -6px var(--fin-seam)` on every frozen cell. */
 const SEAM_SHADOW = [
   { offsetX: 6, offsetY: 0, blurRadius: 6, spreadDistance: -6, color: FIN_COLORS.seam },
@@ -46,6 +53,13 @@ function FundHoldingsTableComponent({ holdings }: { holdings: FundHoldings }): R
   const [sort, setSort] = useState<FundHoldingsSort>(DEFAULT_FUND_HOLDINGS_SORT);
   const rows = useMemo(() => buildFundHoldingRows(holdings), [holdings]);
   const sortedRows = useMemo(() => sortFundHoldingRows(rows, sort), [rows, sort]);
+  const [isComplete, setIsComplete] = useState(rows.length <= FIRST_PAINT_ROWS);
+  useEffect(() => {
+    if (isComplete) return undefined;
+    const frame = requestAnimationFrame(() => setIsComplete(true));
+    return (): void => cancelAnimationFrame(frame);
+  }, [isComplete]);
+  const shownRows = isComplete ? sortedRows : sortedRows.slice(0, FIRST_PAINT_ROWS);
   const cut = describeFundHoldingsCut(holdings);
   const unit = holdings.currency;
   const handleSortPress = (key: FundHoldingsSortKey): void =>
@@ -66,7 +80,7 @@ function FundHoldingsTableComponent({ holdings }: { holdings: FundHoldings }): R
               ) : null}
             </View>
           </View>
-          {sortedRows.map((row) => (
+          {shownRows.map((row) => (
             <View key={row.index} style={styles.row}>
               <SymbolCell row={row} />
             </View>
@@ -89,7 +103,7 @@ function FundHoldingsTableComponent({ holdings }: { holdings: FundHoldings }): R
                 </View>
               ))}
             </View>
-            {sortedRows.map((row) => (
+            {shownRows.map((row) => (
               <View key={row.index} style={[styles.row, styles.valueRow]}>
                 <View style={styles.valueCell}>
                   <Text style={styles.value} numberOfLines={1}>

@@ -126,7 +126,16 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   Retry; a ready answer without its fund scan is still preparing. No skeleton figures.
 - **Pills.** `FINANCIALS_PILLS` carries a `built` flag: wave 5 draws Overview (Key facts: the
   facts, Price as of, About) and Statements (statement pills, the Annual | Quarterly segment, the
-  table); the others say "<pill> is not available yet." until wave 6 adds them with the charts.
+  table); the others say "<pill> is not available yet." until wave 6 adds them with the charts. A
+  key fact's chevron opens only a built pill. A tab, or a pill opened from the content, starts the
+  page at its top; a kind a ready answer gave holds for the symbol through a retry.
+- **Fund tabs.** `fund-profile-*.tsx`: Key stats, Fund info (copy buttons through `expo-clipboard`,
+  CUSIP and FIGI under "+2 more"), Classification, Returns (`PeriodTable` `variant: 'returns'`),
+  What's in the fund (lists, region, Top 10, See all holdings) and the payout history
+  (`payout-history.tsx`, the stock Dividends pill's too); an ETN draws none of Classification,
+  What's in the fund or Dividends. Holdings (`fund-holdings-*.tsx`) mounts its first 40 rows with
+  the tab and the rest the next frame: SPY's 505 rows took 591 ms at once, 211 ms staged, in an iOS
+  Release build.
 - **Primitives.** `lib/financials-layout.ts` holds the DESIGN measures and type sizes;
   `lib/financials-colors.ts` the colours. `PeriodTable` is a frozen label column beside a
   horizontal `ScrollView` (React Native has no sticky cells), every row height from the model so
