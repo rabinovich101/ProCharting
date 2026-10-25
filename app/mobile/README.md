@@ -112,7 +112,9 @@ CI runs `typecheck`, `lint`, `test` and the Playwright specs in the `Mobile app`
 job of `.github/workflows/ci.yml`, on any change under `app/mobile/` or under the
 `app/procharts` auth-lib and types directories this app imports from. `expo
 install --check` and `pnpm export` are not in CI yet; run them locally before a
-release.
+release. When the Playwright specs fail in CI, the job uploads `test-results/`
+(traces, `error-context.md` and a JSON report) as a 7-day artifact:
+`gh run download <run-id> -n mobile-e2e-test-results-attempt-<n>`.
 
 ## Accounts
 

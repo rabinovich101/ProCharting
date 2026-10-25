@@ -805,6 +805,7 @@ jobs:
     # makes an OOM kill `expo start` or Chromium rather than this step's `docker` client;
     # the admin-security job's stale-chip step explains why.
     - name: Run mobile end-to-end specs
+      id: mobile-e2e
       run: |
         docker run --rm \
           --user "$(id -u):$(id -g)" \
@@ -816,6 +817,19 @@ jobs:
           --workdir /workspace/app/mobile \
           mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad900bb5e0f4dee75839e957a89ae89c2b7ab1e76050e559790e946b948 \
           node_modules/.bin/playwright test
+
+    # A failed spec's trace.zip and error-context.md, plus report.json (per-test durations and
+    # workers), are what settle a one-off failure; on procharts-ci the next job's checkout wipes
+    # the workspace seconds later, so they are uploaded from this job or lost. The container's
+    # `--user` leaves them owned by the runner account, so the upload can read them. The attempt
+    # number keeps a re-run's upload from colliding with the failed attempt's.
+    - name: Upload mobile end-to-end evidence
+      if: failure() && steps.mobile-e2e.outcome == 'failure'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: mobile-e2e-test-results-attempt-${{ github.run_attempt }}
+        path: app/mobile/test-results/
+        retention-days: 7
 
   # Single required status check. Path-filtered jobs report `skipped`, which never
   # satisfies a required check on its own -- this job always runs and collapses the
