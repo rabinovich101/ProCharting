@@ -2,25 +2,12 @@
 
 import { useState } from 'react';
 
+import {
+  CARD_PERIOD_OPTIONS,
+  listCardPeriods,
+  resolveCardPeriod,
+} from '@/features/financials/lib/overview/overview-layout';
 import type { FinancialsPeriodMode, PeriodModels } from '@/features/financials/types';
-
-const PERIOD_OPTIONS: ReadonlyArray<{ value: FinancialsPeriodMode; label: string }> = [
-  { value: 'annual', label: 'Annual' },
-  { value: 'quarterly', label: 'Quarterly' },
-];
-
-/** The modes a card has a model for, Annual first. */
-export const listCardPeriods = (models: PeriodModels<unknown> | null): FinancialsPeriodMode[] =>
-  models === null
-    ? []
-    : PERIOD_OPTIONS.flatMap(({ value }) => (models[value] !== null ? [value] : []));
-
-/** The selected mode while the card has it, else its first mode (a quarterly-only card). */
-export const resolveCardPeriod = (
-  selected: FinancialsPeriodMode,
-  availablePeriods: readonly FinancialsPeriodMode[],
-): FinancialsPeriodMode =>
-  availablePeriods.includes(selected) ? selected : (availablePeriods[0] ?? selected);
 
 /** One card's period, kept per card: Annual by default, Quarterly for the Earnings cards (tv-08). */
 export function useCardPeriod<Model>(
@@ -49,7 +36,7 @@ interface CardToggleProps {
 export function CardToggle({ value, availablePeriods, onPeriodChange }: CardToggleProps) {
   return (
     <div className="fin-toggle" role="group" aria-label="Period">
-      {PERIOD_OPTIONS.map((option) => (
+      {CARD_PERIOD_OPTIONS.map((option) => (
         <button
           key={option.value}
           type="button"

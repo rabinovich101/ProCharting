@@ -4,10 +4,7 @@ import { useMemo, type ReactNode } from 'react';
 
 import { PreparingLine } from '@/features/financials/components/financials-states';
 import { CapitalStructureCard } from '@/features/financials/components/overview/capital-structure-card';
-import {
-  DividendsSection,
-  listDividendCards,
-} from '@/features/financials/components/overview/dividends-section';
+import { DividendsSection } from '@/features/financials/components/overview/dividends-section';
 import { EarningsCards } from '@/features/financials/components/overview/earnings-cards';
 import { FinancialPositionCard } from '@/features/financials/components/overview/financial-position-card';
 import { KeyFacts, KeyFactsPriceMeta } from '@/features/financials/components/overview/key-facts';
@@ -26,30 +23,13 @@ import { ValuationSummaryCard } from '@/features/financials/components/overview/
 import { OverviewSkeleton } from '@/features/financials/components/overview-skeleton';
 import { hasPendingSection } from '@/features/financials/lib/financials-poll';
 import {
-  buildSectionUnavailableMessage,
-  type OverviewSectionId,
-} from '@/features/financials/lib/overview/overview-copy';
+  listDividendCards,
+  listOverviewSectionLinks,
+  resolveSectionView,
+  type OverviewSectionView,
+} from '@/features/financials/lib/overview/overview-layout';
 import { buildOverviewModel } from '@/features/financials/lib/overview-view-model';
-import type { FinancialsTabId, OverviewCard, OverviewTabProps } from '@/features/financials/types';
-
-/** How a section renders: its skeleton, one line in place of its cards, or its cards. */
-export type OverviewSectionView =
-  | { kind: 'loading' }
-  | { kind: 'line'; message: string }
-  | { kind: 'cards' };
-
-/**
- * A section is the drawn Partial skeleton while any of its cards is loading, and one line when
- * every card says the same thing (DESIGN § States).
- */
-export const resolveSectionView = (
-  section: OverviewSectionId,
-  cards: readonly OverviewCard<unknown>[],
-): OverviewSectionView => {
-  if (cards.some((card) => card.status === 'loading')) return { kind: 'loading' };
-  const message = buildSectionUnavailableMessage(section, cards);
-  return message === null ? { kind: 'cards' } : { kind: 'line', message };
-};
+import type { FinancialsTabId, OverviewTabProps } from '@/features/financials/types';
 
 interface OverviewSectionProps {
   title: string;
@@ -121,22 +101,8 @@ export function OverviewTab({
     [response, isPolling, isDepositaryReceipt, displaySymbol],
   );
 
-  // A chevron opens a built tab, and goes when that tab is empty too.
-  const statementsLink: FinancialsTabId | null =
-    response.statementSource === null ? null : 'statements';
-  const hasStatistics = !(
-    model.valuationRatios.status === 'unavailable' &&
-    model.valuationRatios.reason === 'no-statements'
-  );
+  const links = listOverviewSectionLinks(response, model);
   const { dividends } = model;
-  // The Earnings and Dividends tabs need TradingView's document, as these two sections do.
-  const earningsLink: FinancialsTabId | null =
-    model.earningsRevenue.status === 'ready' ? 'earnings' : null;
-  const dividendsLink: FinancialsTabId | null = dividends.status === 'ready' ? 'dividends' : null;
-  const segmentsLink: FinancialsTabId | null =
-    model.segmentsBySource.status === 'ready' || model.segmentsByCountry.status === 'ready'
-      ? 'segments'
-      : null;
   const isStillPreparing = stillPreparing && isPolling && hasPendingSection(response);
 
   const keyFactsView = resolveSectionView('key-facts', [
@@ -182,7 +148,7 @@ export function OverviewTab({
       <OverviewSection
         title="Valuation"
         sub="Fundamental metrics to determine fair value of the stock"
-        linkTab={hasStatistics ? 'statistics' : null}
+        linkTab={links.statistics}
         view={resolveSectionView('valuation', [model.valuationSummary, model.valuationRatios])}
         onTabSelect={onTabSelect}
       >
@@ -194,7 +160,7 @@ export function OverviewTab({
       <OverviewSection
         title="Growth and Profitability"
         sub="Company's recent performance and margins"
-        linkTab={statementsLink}
+        linkTab={links.statements}
         view={resolveSectionView('growth-and-profitability', [
           model.performance,
           model.revenueConversion,
@@ -209,7 +175,7 @@ export function OverviewTab({
       <OverviewSection
         title="Segment revenue"
         sub="Revenue streams and regions a business earns money from"
-        linkTab={segmentsLink}
+        linkTab={links.segments}
         view={resolveSectionView('segment-revenue', [
           model.segmentsBySource,
           model.segmentsByCountry,
@@ -225,7 +191,7 @@ export function OverviewTab({
       <OverviewSection
         title="Earnings"
         sub="Revenue and Earnings forecasts and estimates accuracy"
-        linkTab={earningsLink}
+        linkTab={links.earnings}
         view={resolveSectionView('earnings', [model.earningsRevenue, model.earningsEps])}
         onTabSelect={onTabSelect}
       >
@@ -234,7 +200,7 @@ export function OverviewTab({
       <OverviewSection
         title="Dividends"
         sub="Dividend yield, history and sustainability"
-        linkTab={dividendsLink}
+        linkTab={links.dividends}
         view={resolveSectionView('dividends', listDividendCards(dividends))}
         onTabSelect={onTabSelect}
       >
@@ -243,7 +209,7 @@ export function OverviewTab({
       <OverviewSection
         title="Financial health"
         sub="Financial position and solvency of the company"
-        linkTab={statementsLink}
+        linkTab={links.statements}
         view={resolveSectionView('financial-health', [model.debtCoverage, model.financialPosition])}
         onTabSelect={onTabSelect}
       >

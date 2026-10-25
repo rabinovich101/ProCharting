@@ -20,18 +20,6 @@ const PAYOUT_COLOR_VAR = '--viz-beat';
 const RETAINED_COLOR_VAR = '--viz-estimate';
 const RETAINED_MARK_COLOR_VAR = '--viz-estimate-mark';
 
-/**
- * The cards a Dividends section shows: a payer's summary and history, or the section card itself
- * (loading, unavailable, or the non-payer's quiet card), for the section's loading and one-line
- * rules.
- */
-export const listDividendCards = (
-  card: OverviewCard<DividendsSectionModel>,
-): OverviewCard<unknown>[] =>
-  card.status === 'ready' && card.model.kind === 'payer'
-    ? [card.model.summary, card.model.history]
-    : [card];
-
 function DividendSummaryCard({ card }: { card: OverviewCard<DividendSummaryModel> }) {
   const model = card.status === 'ready' ? card.model : null;
   const retainedShare = model?.payoutShare == null ? null : Math.max(0, 100 - model.payoutShare);

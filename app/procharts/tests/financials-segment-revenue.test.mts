@@ -12,6 +12,7 @@ import {
   buildSegmentRevenueCard,
   formatSegmentPercent,
 } from '../features/financials/lib/overview/overview-segments.ts';
+import { resolveSectionView } from '../features/financials/lib/overview/overview-layout.ts';
 import { buildOverviewModel } from '../features/financials/lib/overview-view-model.ts';
 import type {
   QuoteBlockState,
@@ -27,7 +28,6 @@ import { FIXTURE_NOW_MS, loadReadyFixture } from './fixtures/financials/financia
 
 // The components build JSX through `React.createElement` (tsx), so React is global before they load.
 Object.assign(globalThis, { React });
-const { resolveSectionView } = await import('../features/financials/components/overview-tab.tsx');
 const { SegmentRevenueSection } = await import(
   '../features/financials/components/overview/segment-revenue-section.tsx'
 );
