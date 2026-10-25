@@ -12,14 +12,19 @@ export type FinancialsGlyphName =
   | 'sort-up'
   | 'copy'
   | 'check'
-  | 'see-all-chev';
+  | 'see-all-chev'
+  | 'before-open'
+  | 'after-close'
+  | 'no-data';
 
 /**
  * The Financials glyphs of design/gallery/components/native-financials.html: the chevron of a
  * link and of a collapsed row, its down form for an expanded row, the card help mark, the
  * external-link mark, the filing document and the sorted column's arrow (Holdings). The fund
  * Profile adds the copy mark, its check once copied (the website's), and the 18-unit chevron after
- * "See all holdings".
+ * "See all holdings". Earnings adds the report sessions after a Next report date (a sun before the
+ * open, a crescent moon after the close), and the settled empty facts (No holdings, No dividends)
+ * the web's 120-unit no-data drawing, a struck-out statement and coin (financials-icons.tsx).
  */
 export function FinancialsGlyph({
   name,
@@ -83,6 +88,54 @@ export function FinancialsGlyph({
           fill="none"
           stroke={color}
         />
+      </Svg>
+    );
+  }
+  if (name === 'before-open') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 18 18" aria-hidden={true}>
+        <Circle cx={9} cy={9} r={3} fill="none" stroke={color} strokeWidth={1.4} />
+        <Path
+          d="M9 2.5V4M9 14v1.5M2.5 9H4M14 9h1.5M4.4 4.4l1.06 1.06M12.54 12.54l1.06 1.06M4.4 13.6l1.06-1.06M12.54 5.46l1.06-1.06"
+          fill="none"
+          stroke={color}
+          strokeWidth={1.4}
+          strokeLinecap="round"
+        />
+      </Svg>
+    );
+  }
+  if (name === 'after-close') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 18 18" aria-hidden={true}>
+        <Path
+          d="M14.5 11.4A6 6 0 0 1 6.6 3.5a6 6 0 1 0 7.9 7.9Z"
+          fill="none"
+          stroke={color}
+          strokeWidth={1.4}
+          strokeLinejoin="round"
+        />
+      </Svg>
+    );
+  }
+  if (name === 'no-data') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 120 120" aria-hidden={true}>
+        <Circle cx={70} cy={66} r={22} fill="none" stroke={color} strokeWidth={2} />
+        <Path
+          d="M70 54v24M76 59c-1-2-3.2-3-6-3-3.6 0-6 1.8-6 4.5 0 6 12 3 12 9 0 2.8-2.6 4.5-6 4.5-3 0-5.4-1.2-6.4-3.4"
+          fill="none"
+          stroke={color}
+          strokeLinecap="round"
+          strokeWidth={2}
+        />
+        <Path
+          d="M30 38h40v8M30 38v44h18M38 48h18M38 58h12M38 68h10"
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+        />
+        <Path d="M24 96 96 24" stroke={color} strokeLinecap="round" strokeWidth={2} />
       </Svg>
     );
   }

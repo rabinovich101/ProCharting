@@ -13,6 +13,7 @@ import {
   describeFundHoldingsTotal,
   formatPercentFigure,
 } from '../lib/financials-view-models';
+import { FundSunburst } from './charts/fund-sunburst';
 import { FinSection } from './fin-section';
 import { FinancialsGlyph } from './financials-glyph';
 import { UnavailableLine } from './financials-state';
@@ -146,10 +147,10 @@ function TopHoldings({
 }
 
 /**
- * What's in the fund (`.pc-native-fin-fund-*`): under the holdings date, the exposure lists, then
- * Breakdown by region and Top 10 holdings. A block the socket did not publish is left out; with
- * none of the three the section goes. Loading keeps the title over a spinner; an unavailable fund
- * document keeps it over the website's line. The sunburst over the lists comes in wave 6.
+ * What's in the fund (`.pc-native-fin-fund-*`): under the holdings date, the exposure sunburst and
+ * its lists (the first 32 under the drawing's ring), then Breakdown by region and Top 10 holdings.
+ * A block the socket did not publish is left out; with none of the three the section goes. Loading
+ * keeps the title over a spinner; an unavailable fund document keeps it over the website's line.
  */
 export function FundExposureSection({
   fund,
@@ -178,10 +179,11 @@ export function FundExposureSection({
   return (
     <FinSection testID="fund-exposure" title={TITLE} sub={asOf ?? undefined} variant="fund">
       <>
+        {exposure === null ? null : <FundSunburst model={exposure} />}
         {exposure?.groups.map((group, index) => (
           <View
             key={group.id}
-            style={index > 0 && styles.nextList}
+            style={index > 0 ? styles.nextList : styles.firstList}
             accessibilityRole="list"
             accessibilityLabel={group.label}
           >
@@ -229,6 +231,7 @@ export function FundExposureSection({
 }
 
 const styles = StyleSheet.create({
+  firstList: { marginTop: finLayout.sunburstListTop },
   nextList: { marginTop: finLayout.fundListGap },
   listRow: {
     height: finLayout.fundListRow,

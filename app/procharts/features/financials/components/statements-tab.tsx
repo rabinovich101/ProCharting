@@ -21,6 +21,7 @@ import { usePhoneWindow } from '@/features/financials/hooks/use-phone-window';
 import {
   buildStatementTableModel,
   listPeriodModes,
+  listStatementChartColumns,
   listStatementKinds,
   STATEMENT_LABELS,
 } from '@/features/financials/lib/statement-view-model';
@@ -75,10 +76,7 @@ export function StatementsTab({ response, isDepositaryReceipt }: StatementsTabPr
     () => buildStatementTableModel({ response, statement, period, isDepositaryReceipt }),
     [response, statement, period, isDepositaryReceipt],
   );
-  const chartColumns = useMemo(() => {
-    const labelById = new Map(model.columns.map((column) => [column.id, column.label]));
-    return model.chartColumns.map((id) => ({ id, label: labelById.get(id) ?? id }));
-  }, [model]);
+  const chartColumns = useMemo(() => listStatementChartColumns(model), [model]);
 
   // Which pills do not fit. The pill row wraps and clips its second line, so a pill is either
   // shown whole or moved into the overflow menu, never cut; showing the overflow pill or moving the

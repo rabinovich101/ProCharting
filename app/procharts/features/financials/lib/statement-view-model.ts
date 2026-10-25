@@ -10,6 +10,7 @@
  *   row of dashes says nothing the reader can use.
  */
 import type {
+  ChartColumn,
   FinancialsPeriodMode,
   FinancialsRowSource,
   StatementCell,
@@ -565,6 +566,15 @@ export const buildStatementTableModel = ({
   return response.statements
     ? buildSecModel(response, response.statements, statement, period)
     : buildEmptyModel('sec');
+};
+
+/**
+ * The chart's x axis: each charted column id with its table column's label ("2025", "Q3 '25"); an
+ * id with no table column prints itself.
+ */
+export const listStatementChartColumns = (model: StatementTableModel): ChartColumn[] => {
+  const labelById = new Map(model.columns.map((column) => [column.id, column.label]));
+  return model.chartColumns.map((id) => ({ id, label: labelById.get(id) ?? id }));
 };
 
 // ---------------------------------------------------------------------------------------------

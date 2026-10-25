@@ -10,7 +10,6 @@ import { installMocks, openSymbol } from './financials-route';
 
 const UP = 'rgb(8, 153, 129)';
 const DOWN = 'rgb(242, 54, 69)';
-const INK = 'rgb(15, 15, 15)';
 
 const UNAVAILABLE = 'TradingView data isn’t available for this fund right now.';
 
@@ -84,10 +83,8 @@ test('SPY Profile draws each section with its values, and Returns opens on its f
 test('See all holdings opens the Holdings tab', async ({ page }) => {
   await openProfile(page, 'SPY');
   await page.getByTestId('fund-see-all-holdings').click();
-  // The open tab carries the ink bar (the tab row sets no aria-selected on the web build).
-  const tabBar = (id: string) => page.getByTestId(`symbol-tab-${id}`).locator(':scope > div').last();
-  await expect(tabBar('holdings')).toHaveCSS('background-color', INK);
-  await expect(tabBar('profile')).not.toHaveCSS('background-color', INK);
+  await expect(page.getByTestId('symbol-tab-holdings')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('symbol-tab-profile')).toHaveAttribute('aria-selected', 'false');
   await expect(page.getByTestId('financials-page-holdings')).toBeAttached();
   await expect(page.getByTestId('fund-profile')).toHaveCount(0);
 });

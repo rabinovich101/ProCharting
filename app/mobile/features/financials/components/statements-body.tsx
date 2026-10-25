@@ -14,9 +14,11 @@ import {
   buildStatementTableModel,
   listDisplayedRows,
   listPeriodModes,
+  listStatementChartColumns,
   listStatementKinds,
   STATEMENT_LABELS,
 } from '../lib/financials-view-models';
+import { GroupedBarChart } from './charts/grouped-bar-chart';
 import { FinancialsPills } from './financials-pills';
 import { PeriodSegment } from './period-controls';
 import { PeriodTable, type PeriodTableRow } from './period-table';
@@ -24,10 +26,11 @@ import { PeriodTable, type PeriodTableRow } from './period-table';
 const EMPTY_ROW_IDS: ReadonlySet<string> = new Set();
 
 /**
- * The Statements pill: the statement pills (one table from a TradingView source: no pills), the
+ * The Statements pill: the paged grouped bar chart of the charted rows (none charted: no chart),
+ * then the statement pills 20 under its block (one table from a TradingView source: no pills), the
  * Annual | Quarterly segment 16 under them, then the statement table 14 under it, run to the
- * screen's edges. Expanded rows belong to a statement and survive a period switch, as on the web.
- * The paged chart above the pills comes in Phase 7 wave 6.
+ * screen's edges. A statement or period switch opens the chart on its newest page with nothing
+ * selected; expanded rows belong to a statement and survive a period switch, as on the web.
  */
 export function StatementsBody({
   response,
@@ -39,6 +42,7 @@ export function StatementsBody({
   const [selectedStatement, setSelectedStatement] = useState<StatementKind>('income');
   const [selectedPeriod, setSelectedPeriod] = useState<FinancialsPeriodMode>('annual');
   const [expandedRowIds, setExpandedRowIds] = useState<ReadonlySet<string>>(EMPTY_ROW_IDS);
+  const [chartPage, setChartPage] = useState(0);
 
   const statements = listStatementKinds(response);
   const statement = statements.includes(selectedStatement) ? selectedStatement : statements[0];
@@ -52,6 +56,7 @@ export function StatementsBody({
         : buildStatementTableModel({ response, statement, period, isDepositaryReceipt }),
     [response, statement, period, isDepositaryReceipt],
   );
+  const chartColumns = useMemo(() => (model === null ? [] : listStatementChartColumns(model)), [model]);
 
   const handleRowToggle = useCallback((rowId: string) => {
     setExpandedRowIds((current) => {
@@ -66,6 +71,13 @@ export function StatementsBody({
     if (next === statement) return;
     setSelectedStatement(next);
     setExpandedRowIds(EMPTY_ROW_IDS);
+    setChartPage(0);
+  };
+
+  const handlePeriodChange = (next: FinancialsPeriodMode): void => {
+    if (next === period) return;
+    setSelectedPeriod(next);
+    setChartPage(0);
   };
 
   const leadHead = useMemo(
@@ -94,9 +106,24 @@ export function StatementsBody({
 
   if (model === null || statement === undefined || period === undefined) return <View />;
 
+  const hasChart = model.chartSeries.length > 0;
   return (
     <View testID="financials-statements" style={styles.body}>
-      <View style={styles.controls}>
+      {hasChart ? (
+        <View style={styles.chart}>
+          <GroupedBarChart
+            key={`${statement}|${period}`}
+            testID="statement-chart"
+            title={`${STATEMENT_LABELS[statement]}, ${period}`}
+            columns={chartColumns}
+            series={model.chartSeries}
+            currency={model.currency}
+            pageFromNewest={chartPage}
+            onPageChange={setChartPage}
+          />
+        </View>
+      ) : null}
+      <View style={[styles.controls, hasChart && styles.controlsUnderChart]}>
         {statements.length > 1 ? (
           <FinancialsPills
             items={statements.map((kind) => ({ id: kind, label: STATEMENT_LABELS[kind] }))}
@@ -111,7 +138,7 @@ export function StatementsBody({
             testID="statement-period"
             value={period}
             availablePeriods={periods}
-            onPeriodChange={setSelectedPeriod}
+            onPeriodChange={handlePeriodChange}
           />
         </View>
       </View>
@@ -162,6 +189,8 @@ const listTableRows = (
 
 const styles = StyleSheet.create({
   body: { paddingTop: finLayout.firstSectionTop, paddingBottom: finLayout.bodyBottom },
+  chart: { paddingHorizontal: layout.inset },
   controls: { gap: 16, paddingBottom: 14 },
+  controlsUnderChart: { marginTop: finLayout.statementControlsTop },
   segment: { paddingHorizontal: layout.inset },
 });

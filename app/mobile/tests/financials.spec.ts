@@ -4,7 +4,8 @@ import spyReady from '../../procharts/tests/fixtures/financials/spy-ready.json';
 import { installMocks, openSymbol } from './financials-route';
 
 // The native Financials, Profile and Holdings tabs (DESIGN.md "Native app financials and fund
-// Profile"). Phase 7 wave 5: the tab row, Key facts, Statements, the fund tabs and the states.
+// Profile"). Phase 7 wave 5: the tab row, Key facts, Statements, the fund tabs and the states;
+// wave 6 routes the Statistics, Dividends, Earnings and Segments pills to their bodies.
 
 test('a stock names Overview | Financials and asks for financials only once Financials opens', async ({
   page,
@@ -52,14 +53,20 @@ test('Statements draws the statement table on its newest columns and switches st
   await expect(table).toContainText(/Q[1-4] '\d\d/);
 });
 
-test('a pill the app does not draw yet says so', async ({ page }) => {
+test('each report pill opens its body', async ({ page }) => {
   await installMocks(page);
   await openSymbol(page, 'AAOI');
   await page.getByTestId('symbol-tab-financials').click();
-  await page.getByTestId('financials-pill-statistics').click();
-  await expect(page.getByTestId('financials-pill-unbuilt')).toHaveText(
-    'Statistics is not available yet.',
-  );
+  for (const pill of ['statistics', 'dividends', 'earnings', 'segments']) {
+    await page.getByTestId(`financials-pill-${pill}`).click();
+    await expect(page.getByTestId(`financials-pill-${pill}`)).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    // Attached rather than visible: until its wave 6 package draws it, a body is an empty box.
+    await expect(page.getByTestId(`financials-${pill}`)).toBeAttached();
+  }
+  await expect(page.getByTestId('financials-pill-unbuilt')).toHaveCount(0);
 });
 
 test('a fund names Overview | Profile | Holdings', async ({ page }) => {

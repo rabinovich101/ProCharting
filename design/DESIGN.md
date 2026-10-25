@@ -6258,6 +6258,22 @@ reference is `gallery/components/native-financials.html`: `?view=` one of `finan
     on a large chart). Annual labels stay on one line.
   - On a fund's AUM and Fund Flows charts, a price-axis label that the 16px last-value
     badge would cover is not drawn.
+- **Selection and tooltips.** A tap selects what is under the finger, where the web hovers: a
+  chart column (the `--fin-hover-band` band over the whole plot), a donut arc, a sunburst
+  member, or a point of AUM or Fund Flows (the crosshair). The tooltip is the web's
+  (`financials-tooltip`: `--fin-tooltip-bg`, `--fin-tooltip-ink`, radius 4, padding 6 8,
+  13/18 rows, a 12 × 4 notch) in the web's grammar for that chart. It is centred on the column
+  with its notch 4 above the top rule, clamped inside the chart box, the notch held on the column
+  6 inside the box's edge; it may cover whatever sits above the chart (the card head, a toggle, a
+  key fact): it is transient, and taps pass through it. A second tap on the same mark, a tap
+  on another chart, a pill or tab change, or the page starting to scroll dismisses it, and there
+  is one selection at a time. Taps only, never a drag, so the page keeps its vertical scroll. The
+  chart's accessible name carries every figure, so a screen reader needs no tooltip. Drawn on the
+  `?states=1` sheet (a selected 2025 column on Statements).
+- **Fund identifiers and section loading.** "+2 more" opens CUSIP and FIGI under ISIN, each its
+  own row 20 under the one before with a copy button (the web opens a popover). A copied value's
+  glyph is a check in `--fin-up` for 1.5 s. A fund section whose document loads keeps its title
+  over the 28px spinner. Both drawn on the `?states=1` sheet.
 - **Fund Profile and Holdings** are the web fund builders' sections under TradingView's
   ETF titles (24/600/32, a 16/24 description, 24 to the content): Key stats, Fund info,
   Classification, Returns (a frozen 200 column and six of 144), What's in the fund (the

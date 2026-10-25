@@ -8005,7 +8005,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-native-fin-unavailable { color: var(--fin-ink-muted); font-size: 14px; line-height: 18px; margin: 0; }
 /* Charts: the serialized .pc-fin-chart and .pc-fin-donut SVGs, chips and badges in the system
  * font; arc labels keep the web's 1px tracking. */
-.pc-native-fin .pc-fin-chart text, .pc-native-fin .pc-fin-donut text { font-family: var(--mobile-font-family); letter-spacing: 0; }
+.pc-native-fin .pc-fin-chart text, .pc-native-fin .pc-fin-donut text, .pc-native-fin-states .pc-fin-chart text { font-family: var(--mobile-font-family); letter-spacing: 0; }
 .pc-native-fin .pc-fin-chart text.is-arc { letter-spacing: 1px; }
 .pc-native-fin .pc-fin-legend { margin-top: 8px; }
 .pc-native-fin .pc-fin-chip { font-family: var(--mobile-font-family); }
@@ -8014,6 +8014,22 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-native-fin-states .pc-native-fin-tabs, .pc-native-fin-states .pc-native-fin-pills { padding-left: 0; padding-right: 0; }
 .pc-native-fin-states .pc-native-fin-tabs::before { left: 0; right: 0; }
 .pc-native-fin-specimen { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; }
+/* Chart selection (a tap): the web's column band over the plot and its series tooltip. The box's
+ * bottom sits on the chart's top, its notch 4 above the top rule; the box is clamped inside the
+ * chart and the notch stays on the column (the page script places both). */
+.pc-native-fin-selection { padding-top: 112px; }
+.pc-native-fin-selection-plot { position: relative; }
+.pc-native-fin-selection-plot > .pc-fin-tooltip { bottom: 100%; position: absolute; }
+.pc-native-fin-selection-plot > .pc-fin-tooltip.has-arrow::after { left: var(--notch-x, 50%); }
+/* Fund identifiers opened: CUSIP and FIGI under ISIN, 20 apart; a copied value's glyph is the
+ * check in the up tone for 1.5 s. */
+.pc-native-fin-fact dd.is-stack { display: block; }
+.pc-native-fin-fund-id-row { align-items: center; display: flex; gap: 8px; }
+.pc-native-fin-fund-id-row.is-more { margin-top: 20px; }
+.pc-native-fin-fact .pc-native-fin-fund-copy.is-copied { color: var(--fin-up); }
+/* A fund section whose document loads: its title over the 28px spinner, no skeleton figures. */
+.pc-native-fin-section-spinner { display: flex; }
+.pc-native-fin-states .pc-native-fin-section.is-specimen { padding: 0; }
 /* @native-fin-overview */
 /* Financials › Overview (a stock), TradingView's phone page on the native 16px inset. */
 /* Donut cards (Ownership, Summary, Segment revenue, Dividend summary): the donut centred 8 under the

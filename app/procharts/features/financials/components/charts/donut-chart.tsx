@@ -9,6 +9,7 @@ import {
 import type { DonutChartProps } from '@/features/financials/components/charts/chart-types';
 import { useDismissibleHover } from '@/features/financials/components/charts/use-chart-hover';
 import { TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
+import { DONUT_TRACK_COLOR_VAR } from '@/features/financials/lib/chart-marks';
 import {
   findDonutHit,
   layoutDonutArcs,
@@ -17,9 +18,6 @@ import {
   type DonutHit,
 } from '@/features/financials/lib/donut';
 import { roundCoordinate } from '@/features/financials/lib/scale';
-
-/** The Valuation summary track's tooltip dot: TradingView's grey Market Cap swatch. */
-const TRACK_COLOR_VAR = '--viz-estimate-mark';
 
 interface DonutHover {
   hit: DonutHit;
@@ -138,7 +136,7 @@ export function DonutChart({
         ) : hover?.hit.kind === 'track' && track ? (
           <SeriesTooltipRow
             label={track.label}
-            colorVar={TRACK_COLOR_VAR}
+            colorVar={DONUT_TRACK_COLOR_VAR}
             text={track.valueText}
             unit={track.unit ?? null}
           />

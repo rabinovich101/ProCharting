@@ -51,6 +51,13 @@ import {
 import { buildSecStatisticsInputs, type StatisticsInputs } from './statistics/statistics-inputs.ts';
 import { buildTradingViewStatisticsInputs } from './statistics/tradingview-inputs.ts';
 
+/** The badge's title and accessible name (DESIGN § Financials view, Row sources). */
+export const STATISTICS_BADGE_TITLES: Record<StatisticsBadge, string> = {
+  'tradingview-current': 'Current value from TradingView',
+  'tradingview-per-class': 'Per-class figure from TradingView',
+  'tradingview-forward': 'Forward ratio from TradingView',
+};
+
 const GROUP_LABELS: Record<StatisticsGroupId, string> = {
   'key-stats': 'Key stats',
   valuation: 'Valuation ratios',

@@ -11,7 +11,7 @@ import {
   describeBarLineFigures,
   labelChartWithFigures,
   readSeriesFigure,
-} from '@/features/financials/components/charts/chart-figure-text';
+} from '@/features/financials/lib/chart-figure-text';
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import { ChartPager } from '@/features/financials/components/charts/chart-pager';
 import {
@@ -28,13 +28,16 @@ import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plo
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
   CARD_FRAME,
-  LARGE_FRAME,
   TOOLTIP_OFFSET,
   resolvePlotSpan,
   spanValueToY,
   valueToY,
-  type ChartFrame,
 } from '@/features/financials/lib/chart-frame';
+import {
+  CARD_POINT_RADIUS,
+  CENTRED_LABEL_FRAME,
+  LARGE_POINT_RADIUS,
+} from '@/features/financials/lib/chart-marks';
 import {
   describePeriodRange,
   PERIODS_PER_PAGE,
@@ -53,17 +56,6 @@ import {
   roundCoordinate,
 } from '@/features/financials/lib/scale';
 import { resolveBarSlotOptions } from '@/features/financials/lib/stacked-bars';
-
-/** Card line points: r 2.5 with a 1.5 stroke on the page tone (tv-04). */
-const CARD_POINT_RADIUS = 2.5;
-/** Large line points: r 4.5 with a 3 stroke (financials-charts.html, Dividends tab). */
-const LARGE_POINT_RADIUS = 4.5;
-/**
- * The large chart (the Dividends tab) takes the bounded axis, and like the Earnings tab it follows
- * financials-charts.html's large chart: the y labels centre on their rule. Statements and
- * Statistics keep Statements' 1px offset.
- */
-const BOUNDED_LARGE_FRAME: ChartFrame = { ...LARGE_FRAME, tickLabelOffset: 0 };
 
 const isFiniteValue = (value: number | null) => value !== null && Number.isFinite(value);
 
@@ -95,7 +87,8 @@ export function BarLineChart({
   onPageChange = ignorePageChange,
 }: BarLineChartProps) {
   const isLarge = variant === 'large';
-  const frame = isLarge ? BOUNDED_LARGE_FRAME : CARD_FRAME;
+  // The large chart (the Dividends tab) centres its y labels on their rules, as the Earnings tab.
+  const frame = isLarge ? CENTRED_LABEL_FRAME : CARD_FRAME;
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const valueAxisRef = useRef<SVGGElement>(null);
   const percentAxisRef = useRef<SVGGElement>(null);

@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type {
   FinancialsDocumentState,
+  FinancialsTabBodyProps,
   FinancialsTabId,
 } from '../../../../procharts/features/financials/types.ts';
 import { layout } from '../../../theme/tokens';
@@ -9,13 +10,17 @@ import { FIN_COLORS } from '../lib/financials-colors';
 import { finLayout, finType } from '../lib/financials-layout';
 import { isFundScanMissing } from '../lib/financials-view-models';
 import { FINANCIALS_PILLS } from '../lib/symbol-page-tabs';
+import { DividendsBody } from './dividends-body';
+import { EarningsBody } from './earnings-body';
 import { FinBody, FinSection } from './fin-section';
 import { FinancialsPills } from './financials-pills';
 import { FinancialsState, UnavailableLine } from './financials-state';
 import { FundHoldingsBody } from './fund-holdings-body';
 import { FundProfileBody } from './fund-profile-body';
 import { OverviewBody } from './overview-body';
+import { SegmentsBody } from './segments-body';
 import { StatementsBody } from './statements-body';
+import { StatisticsBody } from './statistics-body';
 
 interface StateHandlers {
   displaySymbol: string;
@@ -187,6 +192,20 @@ const renderFinancialsBody = (
       />
     );
   }
+  // The report pills draw what is stored and show their own loading per source, so a pending
+  // section does not hold them on the preparing line (the website's view does the same).
+  const tabProps: FinancialsTabBodyProps = {
+    response: state.response,
+    isPolling: state.isPolling,
+    stillPreparing: state.stillPreparing,
+    isDepositaryReceipt: handlers.isDepositaryReceipt,
+    displaySymbol: handlers.displaySymbol,
+    onRetry: handlers.onRetry,
+  };
+  if (pill === 'statistics') return <StatisticsBody {...tabProps} />;
+  if (pill === 'dividends') return <DividendsBody {...tabProps} />;
+  if (pill === 'earnings') return <EarningsBody {...tabProps} />;
+  if (pill === 'segments') return <SegmentsBody {...tabProps} />;
   if (state.pending) {
     return (
       <PreparingState

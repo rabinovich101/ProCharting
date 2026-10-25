@@ -4,13 +4,14 @@
  * axis without zero of a percent line, the bar slots inside a column, the bar outlines and line
  * paths. Pure functions, so the specimens' numbers are unit-tested.
  */
-import type { ChartValueKind } from '@/features/financials/types';
+import type { ChartValueKind } from '../types.ts';
 import {
   MINUS_SIGN,
   NO_VALUE,
   formatCompactFigure,
+  formatFixed,
   formatPerShareFigure,
-} from '@/lib/financial-number-format';
+} from '../../../lib/financial-number-format.ts';
 
 /** Five rules, four bands. */
 export const VALUE_BAND_COUNT = 4;
@@ -158,12 +159,13 @@ export const buildBoundedSpanScale = (values: Iterable<number | null | undefined
 /** How a value axis prints its rules: "600.00 M", a ratio's "6.40", a percent's "−8%". */
 export type AxisValueKind = 'figure' | 'ratio' | 'percent';
 
-/** A percent rule at a fixed precision; a value that prints as zero takes no sign. */
+/**
+ * A percent rule at a fixed precision; a value that prints as zero takes no sign. The digits round
+ * half up on every engine (`formatFixed`), as V8's Intl prints them; Hermes's Intl rounds a tie to
+ * even.
+ */
 const formatPercentTick = (value: number, fractionDigits: number): string => {
-  const digits = Math.abs(value).toLocaleString('en-US', {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
-  });
+  const digits = formatFixed(Math.abs(value), fractionDigits);
   const isZero = Number(Math.abs(value).toFixed(fractionDigits)) === 0;
   return `${value < 0 && !isZero ? MINUS_SIGN : ''}${digits}%`;
 };
@@ -363,10 +365,14 @@ export interface ChartPoint {
  * A point with no neighbour draws no segment (its marker still shows where it is).
  */
 export const buildLinePath = (points: readonly (ChartPoint | null)[]): string => {
-  const runs: ChartPoint[][] = [[]];
+  let run: ChartPoint[] = [];
+  const runs = [run];
   for (const point of points) {
-    if (point) runs[runs.length - 1].push(point);
-    else if (runs[runs.length - 1].length > 0) runs.push([]);
+    if (point) run.push(point);
+    else if (run.length > 0) {
+      run = [];
+      runs.push(run);
+    }
   }
   return runs
     .filter((run) => run.length > 1)

@@ -2,8 +2,8 @@
 
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
-import { PHONE_WINDOW_MAX_WIDTH } from '@/features/financials/hooks/use-phone-window';
 import {
+  PHONE_WINDOW_MAX_WIDTH,
   resolveColumnGap,
   STACKED_COLUMN_GAP,
   type ColumnGapRule,

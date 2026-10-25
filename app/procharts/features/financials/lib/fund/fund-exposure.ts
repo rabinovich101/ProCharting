@@ -11,6 +11,7 @@
  *   2° + 30.87% × 316° = 99.6°). Each arc is drawn 1px short at its ring's radius, the gap.
  */
 import { formatPercentFigure } from '../../../../lib/financial-number-format.ts';
+import { readPointerShare } from '../donut.ts';
 
 import type { TradingViewFundExposure } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -192,4 +193,64 @@ export const layoutFundSunburstLabels = (
         anchor,
       };
     });
+};
+
+/** The box holds the labels that hang 24px under the ring. */
+export const FUND_SUNBURST_BOX_HEIGHT = 344;
+const CENTER = FUND_SUNBURST.size / 2;
+/** A group's name runs along its inner arc when the arc spans at least a quarter of the circle. */
+export const FUND_SUNBURST_ARC_LABEL_MIN_LENGTH = 25;
+/** The arc label's baseline: inside the inner ring, under the glyphs on the lower half. */
+const ARC_LABEL_RADIUS_LOWER = 120.5;
+const ARC_LABEL_RADIUS_UPPER = 110.5;
+
+/** A point on a circle, `share` in hundredths clockwise from 12 o'clock. */
+const pointAt = (radius: number, share: number) => {
+  const angle = (share / 100) * 2 * Math.PI;
+  return {
+    x: Math.round((CENTER + Math.sin(angle) * radius) * 10) / 10,
+    y: Math.round((CENTER - Math.cos(angle) * radius) * 10) / 10,
+  };
+};
+
+/**
+ * A half-circle path centred on the arc's middle, drawn so its text stays upright: through the
+ * bottom from left to right on the lower half (SPY's "Stocks"), through the top on the upper.
+ */
+export const buildFundArcLabelPath = (arc: FundSunburstArc): string => {
+  const middle = arc.start + arc.length / 2;
+  const isLower = middle > 25 && middle < 75;
+  const radius = isLower ? ARC_LABEL_RADIUS_LOWER : ARC_LABEL_RADIUS_UPPER;
+  const from = pointAt(radius, isLower ? middle + 25 : middle - 25);
+  const to = pointAt(radius, isLower ? middle - 25 : middle + 25);
+  return `M ${from.x} ${from.y} A ${radius} ${radius} 0 0 ${isLower ? 0 : 1} ${to.x} ${to.y}`;
+};
+
+/**
+ * The sunburst's accessible name: SPY's "Exposure type: stocks 99.72%, bonds, cash & other
+ * 0.28%".
+ */
+export const describeFundExposure = (model: FundExposureModel): string =>
+  `Exposure type: ${model.groups
+    .map((group) => `${group.label.toLowerCase()} ${group.text}`)
+    .join(', ')}`;
+
+/**
+ * The member arc under a point (dx, dy) from the centre, in the box's units: on the outer ring
+ * (its radius ± half its width) and within the arc's share, as the drawn stroke covers it; `null`
+ * off the ring or in a gap between arcs.
+ */
+export const findFundSunburstMember = (
+  model: FundExposureModel,
+  dx: number,
+  dy: number,
+): FundSunburstArc | null => {
+  const { outer } = FUND_SUNBURST;
+  if (Math.abs(Math.hypot(dx, dy) - outer.radius) > outer.width / 2) return null;
+  const share = readPointerShare(dx, dy);
+  return (
+    model.arcs.find(
+      (arc) => arc.ring === 'outer' && share >= arc.start && share < arc.start + arc.length,
+    ) ?? null
+  );
 };

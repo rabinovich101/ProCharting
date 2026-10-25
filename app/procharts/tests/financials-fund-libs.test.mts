@@ -16,7 +16,10 @@ import {
   readFundSeriesState,
 } from '../features/financials/lib/fund/fund-document.ts';
 import {
+  buildFundArcLabelPath,
   buildFundExposure,
+  describeFundExposure,
+  findFundSunburstMember,
   FUND_SUNBURST,
   FUND_SUNBURST_PHONE_LABEL_LEADING,
   layoutFundSunburstLabels,
@@ -41,19 +44,31 @@ import {
   buildFundTimeTicks,
   buildFundValueScale,
   buildFundValueTicks,
+  describeFundSeriesChart,
   findFundPointIndex,
   findRangeStartDay,
   formatFundSeriesDate,
+  formatFundSeriesValue,
+  FUND_AUM_RANGES,
+  FUND_FLOWS_RANGES,
+  isFundRangeAvailable,
   isFundRangeRising,
+  isFundTickUnderBadge,
   resolveFundBarSpan,
   resolveFundPointX,
   resolveFundSlotWidth,
+  selectFundRangeWindow,
   selectRangePoints,
   toDayNumber,
+  toFundSeriesPoints,
   type FundSeriesPoint,
+  type FundSeriesRange,
 } from '../features/financials/lib/fund/fund-series-chart.ts';
 import type { FinancialsReady } from '../types/financials.ts';
-import type { TradingViewFundDocument } from '../../../packages/scanner-core/src/financials/document.ts';
+import type {
+  TradingViewFundDailySeries,
+  TradingViewFundDocument,
+} from '../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeTradingViewFund } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
 import { normalizeTradingViewFundScan } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund-scan.ts';
 import { decodeQuoteFrames } from '../../../services/scanner/src/tradingview-quote-frames.ts';
@@ -454,4 +469,167 @@ test('the holdings date reads "As of <Month> <day>, <year>"', () => {
   const holdings = loadReadyFixture('bnd').fund!.holdings;
   assert.equal(describeFundHoldingsAsOf({ ...holdings, asOf: '2026-06-30' }), 'As of June 30, 2026');
   assert.equal(describeFundHoldingsAsOf({ ...holdings, asOf: null }), null);
+});
+
+// The series section's helpers as `components/fund/fund-series-section.tsx` held them before they
+// moved into the series lib, so the moved ones are pinned to the same output.
+const FUND_RANGE_PHRASES_BEFORE: Record<FundSeriesRange, string> = {
+  '1M': 'last month',
+  '3M': 'last 3 months',
+  '6M': 'last 6 months',
+  YTD: 'year to date',
+  '1Y': 'last year',
+  '5Y': 'last 5 years',
+  ALL: 'all history',
+};
+const toPointsBefore = (series: TradingViewFundDailySeries): FundSeriesPoint[] =>
+  series.days.map((day, index) => ({ day, value: series.values[index] }));
+const isRangeAvailableBefore = (points: readonly FundSeriesPoint[], range: FundSeriesRange) => {
+  const first = points[0];
+  const last = points.at(-1);
+  if (!first || !last) return false;
+  const start = findRangeStartDay(range, last.day);
+  return start === null || start >= first.day;
+};
+const describeChartBefore = (
+  kind: 'aum' | 'flows',
+  title: string,
+  range: FundSeriesRange,
+  points: readonly FundSeriesPoint[],
+) => {
+  const values = points.map((point) => point.value);
+  return points.length === 0
+    ? title
+    : kind === 'aum'
+      ? `${title}, ${FUND_RANGE_PHRASES_BEFORE[range]}, ${formatFundSeriesValue(Math.min(...values))} to ${formatFundSeriesValue(Math.max(...values))}`
+      : `Daily fund flows, ${FUND_RANGE_PHRASES_BEFORE[range]}, inflows up and outflows down`;
+};
+const MONTHS_BEFORE = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** `buildFundTimeTicks` before it zipped each day with its weight. */
+const buildTimeTicksBefore = (days: readonly number[], slotWidth: number, previousDay: number | null) => {
+  if (days.length === 0 || slotWidth <= 0) return [];
+  const weightOf = (day: number, previous: number | null) => {
+    if (previous === null) return 1;
+    const date = new Date(day * 86_400_000);
+    const before = new Date(previous * 86_400_000);
+    if (date.getUTCFullYear() !== before.getUTCFullYear()) return 3;
+    return date.getUTCMonth() !== before.getUTCMonth() ? 2 : 1;
+  };
+  const weights = days.map((day, index) => weightOf(day, index === 0 ? previousDay : days[index - 1]));
+  const minIndexGap = 80 / slotWidth;
+  const placed: number[] = [];
+  for (const weight of [3, 2, 1]) {
+    weights.forEach((candidate, index) => {
+      if (candidate !== weight) return;
+      if (placed.every((other) => Math.abs(other - index) >= minIndexGap - 1e-9)) placed.push(index);
+    });
+  }
+  placed.sort((left, right) => left - right);
+  const lowest = Math.min(...placed.map((index) => weights[index]));
+  return placed.map((index) => {
+    const date = new Date(days[index] * 86_400_000);
+    const label =
+      weights[index] === 3
+        ? String(date.getUTCFullYear())
+        : weights[index] === 2
+          ? MONTHS_BEFORE[date.getUTCMonth()]
+          : String(date.getUTCDate());
+    return { index, label, isBoundary: weights[index] > lowest };
+  });
+};
+
+test("the series section's helpers, moved into the series lib, print what the section printed", () => {
+  for (const name of ['spy', 'vxx']) {
+    const state = readFundSeriesState(loadReadyFixture(name), false);
+    assert.equal(state.status, 'ready', name);
+    if (state.status !== 'ready') continue;
+    for (const [kind, ranges] of [
+      ['aum', FUND_AUM_RANGES],
+      ['flows', FUND_FLOWS_RANGES],
+    ] as const) {
+      const series = kind === 'aum' ? state.document.aum : state.document.flows;
+      const allPoints = toFundSeriesPoints(series);
+      assert.deepEqual(allPoints, toPointsBefore(series), `${name} ${kind}`);
+      for (const range of ranges) {
+        const label = `${name} ${kind} ${range}`;
+        const { points, previousDay } = selectFundRangeWindow(allPoints, range);
+        const pointsBefore = selectRangePoints(allPoints, range);
+        const firstIndex = allPoints.length - pointsBefore.length;
+        assert.deepEqual(points, pointsBefore, label);
+        assert.equal(previousDay, firstIndex > 0 ? allPoints[firstIndex - 1].day : null, label);
+        assert.equal(isFundRangeAvailable(allPoints, range), isRangeAvailableBefore(allPoints, range), label);
+        const title = kind === 'aum' ? 'Assets under management (AUM)' : 'Fund Flows';
+        assert.equal(
+          describeFundSeriesChart({ kind, title, range, points }),
+          describeChartBefore(kind, title, range, points),
+          label,
+        );
+        const days = points.map((point) => point.day);
+        for (const width of [322, 1414]) {
+          const slot = resolveFundSlotWidth(width, days.length);
+          assert.deepEqual(
+            buildFundTimeTicks(days, slot, previousDay),
+            buildTimeTicksBefore(days, slot, previousDay),
+            `${label} at ${width}`,
+          );
+        }
+      }
+    }
+  }
+  assert.equal(
+    describeFundSeriesChart({ kind: 'aum', title: 'Assets under management (AUM)', range: '1M', points: [] }),
+    'Assets under management (AUM)',
+  );
+  // A day the values do not reach has no point.
+  assert.deepEqual(
+    toFundSeriesPoints({ status: 'ok', days: [1, 2, 3], values: [10, 20] }),
+    [
+      { day: 1, value: 10 },
+      { day: 2, value: 20 },
+    ],
+  );
+});
+
+test('a value-axis label under the 16px last-value badge is dropped (the gallery\'s four)', () => {
+  // SPY 1M: "820 B" 6.68 from the badge, "810 B" 45.2; VXX 1M: "500 M" 12.6, "510 M" 30.19.
+  assert.equal(isFundTickUnderBadge(20.06, 26.74), true);
+  assert.equal(isFundTickUnderBadge(71.94, 26.74), false);
+  assert.equal(isFundTickUnderBadge(232.39, 219.79), true);
+  assert.equal(isFundTickUnderBadge(189.6, 219.79), false);
+  assert.equal(isFundTickUnderBadge(16, 0), false);
+  assert.equal(isFundTickUnderBadge(15.99, 0), true);
+});
+
+test('the sunburst: the arc label path, the accessible name and the member under a point', () => {
+  const state = readFundDocumentState(loadReadyFixture('spy'), false);
+  assert.equal(state.status, 'ready');
+  if (state.status !== 'ready') return;
+  const model = buildFundExposure(state.document.exposure);
+  assert.ok(model);
+  // financials-profile.html § What's in the fund, SPY.
+  assert.equal(describeFundExposure(model), 'Exposure type: stocks 99.72%, bonds, cash & other 0.28%');
+  const stocks = model.arcs.find((arc) => arc.ring === 'inner' && arc.group === 'stocks');
+  assert.ok(stocks);
+  assert.equal(buildFundArcLabelPath(stocks), 'M 39.6 165.7 A 120.5 120.5 0 0 0 280.4 154.3');
+
+  const { outer, inner } = FUND_SUNBURST;
+  const pointOn = (radius: number, share: number) => {
+    const angle = (share / 100) * 2 * Math.PI;
+    return [Math.sin(angle) * radius, -Math.cos(angle) * radius] as const;
+  };
+  for (const arc of model.arcs.filter((candidate) => candidate.ring === 'outer')) {
+    const middle = arc.start + arc.length / 2;
+    assert.equal(findFundSunburstMember(model, ...pointOn(outer.radius, middle))?.id, arc.id);
+    // Just inside the ring's edges, radius ± half its width, still hits it.
+    const edge = outer.width / 2 - 0.01;
+    assert.equal(findFundSunburstMember(model, ...pointOn(outer.radius + edge, middle))?.id, arc.id);
+    assert.equal(findFundSunburstMember(model, ...pointOn(outer.radius - edge, middle))?.id, arc.id);
+  }
+  const first = model.arcs.find((arc) => arc.ring === 'outer');
+  assert.ok(first);
+  const middle = first.start + first.length / 2;
+  assert.equal(findFundSunburstMember(model, 0, 0), null);
+  assert.equal(findFundSunburstMember(model, ...pointOn(inner.radius, middle)), null);
+  assert.equal(findFundSunburstMember(model, ...pointOn(outer.radius + outer.width / 2 + 0.01, middle)), null);
+  assert.equal(findFundSunburstMember(model, ...pointOn(outer.radius - outer.width / 2 - 0.01, middle)), null);
 });

@@ -10,7 +10,12 @@
  * - Time labels are chosen by weight (year, then month, then day), each at least 80px from every
  *   label already placed. A label of a higher weight than the lowest one shown is bold.
  */
-import { formatCompactCount, formatCompactFigure } from '@/lib/financial-number-format';
+import {
+  formatCompactCount,
+  formatCompactFigure,
+} from '../../../../lib/financial-number-format.ts';
+
+import type { TradingViewFundDailySeries } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
 export type FundAumRange = '1M' | '3M' | '1Y' | '5Y' | 'ALL';
 export type FundFlowsRange = '1M' | '3M' | '6M' | 'YTD' | '1Y';
@@ -68,6 +73,42 @@ export const selectRangePoints = (
   if (!last) return [];
   const start = findRangeStartDay(range, last.day);
   return start === null ? [...points] : points.filter((point) => point.day >= start);
+};
+
+/** A daily series as points; a day the values do not reach has no point. */
+export const toFundSeriesPoints = (series: TradingViewFundDailySeries): FundSeriesPoint[] =>
+  series.days.flatMap((day, index) => {
+    const value = series.values[index];
+    return value === undefined ? [] : [{ day, value }];
+  });
+
+/** A range whose first day precedes the series has no history for its span; ALL always has. */
+export const isFundRangeAvailable = (
+  points: readonly FundSeriesPoint[],
+  range: FundSeriesRange,
+): boolean => {
+  const first = points[0];
+  const last = points.at(-1);
+  if (!first || !last) return false;
+  const start = findRangeStartDay(range, last.day);
+  return start === null || start >= first.day;
+};
+
+export interface FundRangeWindow {
+  /** The points the range draws, oldest first. */
+  points: FundSeriesPoint[];
+  /** The session before the range's first point, `null` when the range starts the series. */
+  previousDay: number | null;
+}
+
+/** A range's points and the session before them, which labels a month the range opens on. */
+export const selectFundRangeWindow = (
+  allPoints: readonly FundSeriesPoint[],
+  range: FundSeriesRange,
+): FundRangeWindow => {
+  const points = selectRangePoints(allPoints, range);
+  const previous = allPoints[allPoints.length - points.length - 1];
+  return { points, previousDay: previous === undefined ? null : previous.day };
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -201,7 +242,7 @@ const readTickWeight = (day: number, previousDay: number | null): TickWeight => 
 const formatTickLabel = (day: number, weight: TickWeight): string => {
   const date = toUtcDate(day);
   if (weight === 3) return String(date.getUTCFullYear());
-  if (weight === 2) return MONTH_ABBREVIATIONS[date.getUTCMonth()];
+  if (weight === 2) return MONTH_ABBREVIATIONS[date.getUTCMonth()] ?? '';
   return String(date.getUTCDate());
 };
 
@@ -226,25 +267,28 @@ export const buildFundTimeTicks = (
   minSpacing = FUND_TIME_TICK_SPACING,
 ): FundTimeTick[] => {
   if (days.length === 0 || slotWidth <= 0) return [];
-  const weights = days.map((day, index) =>
-    readTickWeight(day, index === 0 ? previousDay : days[index - 1]),
-  );
+  let previous = previousDay;
+  const candidates = days.map((day, index) => {
+    const weight = readTickWeight(day, previous);
+    previous = day;
+    return { index, day, weight };
+  });
   const minIndexGap = minSpacing / slotWidth;
-  const placed: number[] = [];
+  const placed: typeof candidates = [];
   for (const weight of [3, 2, 1] as const) {
-    weights.forEach((candidate, index) => {
-      if (candidate !== weight) return;
-      if (placed.every((other) => Math.abs(other - index) >= minIndexGap - 1e-9)) {
-        placed.push(index);
+    candidates.forEach((candidate) => {
+      if (candidate.weight !== weight) return;
+      if (placed.every((other) => Math.abs(other.index - candidate.index) >= minIndexGap - 1e-9)) {
+        placed.push(candidate);
       }
     });
   }
-  placed.sort((left, right) => left - right);
-  const lowest = Math.min(...placed.map((index) => weights[index]));
-  return placed.map((index) => ({
+  placed.sort((left, right) => left.index - right.index);
+  const lowest = Math.min(...placed.map((tick) => tick.weight));
+  return placed.map(({ index, day, weight }) => ({
     index,
-    label: formatTickLabel(days[index], weights[index]),
-    isBoundary: weights[index] > lowest,
+    label: formatTickLabel(day, weight),
+    isBoundary: weight > lowest,
   }));
 };
 
@@ -295,3 +339,73 @@ export const formatFundSeriesDate = (day: number): string => {
   const year = String(date.getUTCFullYear() % 100).padStart(2, '0');
   return `${dayOfMonth} ${MONTH_ABBREVIATIONS[date.getUTCMonth()]} '${year}`;
 };
+
+// ---------------------------------------------------------------------------------------------
+// Chart box and names
+// ---------------------------------------------------------------------------------------------
+
+/** The plot over its 28px time row (financials-profile.html § AUM, Fund Flows). */
+export const FUND_SERIES_PLOT_HEIGHT = 240;
+export const FUND_SERIES_TIME_ROW_HEIGHT = 28;
+/** The value axis column: its widest label (the last value included on AUM) plus 10 a side. */
+export const FUND_SERIES_AXIS_PADDING = 10;
+/** The last-value badge is 16 tall, centred on the last value's row. */
+export const FUND_SERIES_BADGE_HALF_HEIGHT = 8;
+/** The hovered AUM point's dot. */
+export const FUND_SERIES_DOT_RADIUS = 4.5;
+/** The tooltip sits this far from the pointer, on its right unless that crosses the chart edge. */
+export const FUND_SERIES_TIP_GAP = 12;
+
+/** The range as the accessible name reads it. */
+export const FUND_SERIES_RANGE_PHRASES: Readonly<Record<FundSeriesRange, string>> = {
+  '1M': 'last month',
+  '3M': 'last 3 months',
+  '6M': 'last 6 months',
+  YTD: 'year to date',
+  '1Y': 'last year',
+  '5Y': 'last 5 years',
+  ALL: 'all history',
+};
+
+export type FundSeriesKind = 'aum' | 'flows';
+
+interface FundSeriesChartNameInput {
+  kind: FundSeriesKind;
+  title: string;
+  range: FundSeriesRange;
+  /** The range's points. */
+  points: readonly FundSeriesPoint[];
+}
+
+/**
+ * The chart's accessible name: SPY's "Assets under management (AUM), last month, 778.09 B to
+ * 823.40 B", "Daily fund flows, last month, inflows up and outflows down"; the title alone with no
+ * points.
+ */
+export const describeFundSeriesChart = ({
+  kind,
+  title,
+  range,
+  points,
+}: FundSeriesChartNameInput): string => {
+  if (points.length === 0) return title;
+  if (kind === 'flows') {
+    return `Daily fund flows, ${FUND_SERIES_RANGE_PHRASES[range]}, inflows up and outflows down`;
+  }
+  const values = points.map((point) => point.value);
+  return `${title}, ${FUND_SERIES_RANGE_PHRASES[range]}, ${formatFundSeriesValue(
+    Math.min(...values),
+  )} to ${formatFundSeriesValue(Math.max(...values))}`;
+};
+
+/** A value-axis label this close to the last-value badge's centre is under the 16px badge. */
+export const FUND_BADGE_LABEL_CLEARANCE = 16;
+
+/**
+ * Whether the 16px last-value badge covers a value-axis label (both 16px lines overlap), which
+ * TradingView's lightweight chart then does not draw (design/DESIGN.md § Native app financials and
+ * fund Profile): SPY 1M drops "820 B" 6.68 from the badge, VXX drops "500 M" 12.6 from it. The
+ * native chart follows it; the web's does not yet (todo.md, Open items).
+ */
+export const isFundTickUnderBadge = (tickY: number, badgeCentreY: number): boolean =>
+  Math.abs(tickY - badgeCentreY) < FUND_BADGE_LABEL_CLEARANCE;

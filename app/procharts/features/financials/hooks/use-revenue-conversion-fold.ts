@@ -2,8 +2,8 @@
 
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
-import { PHONE_WINDOW_MAX_WIDTH } from '@/features/financials/hooks/use-phone-window';
 import { isRevenueConversionFolded } from '@/features/financials/lib/overview/overview-sec';
+import { PHONE_WINDOW_MAX_WIDTH } from '@/features/financials/lib/stacked-bars';
 
 /**
  * Whether Revenue to profit conversion draws TradingView's five columns: by the window on a phone

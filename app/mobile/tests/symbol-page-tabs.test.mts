@@ -38,13 +38,13 @@ test('every tab but Overview reads /api/financials', () => {
   assert.equal(readsFinancials('holdings'), true);
 });
 
-test('the six pills in TradingView order, Overview and Statements drawn', () => {
+test('the six pills in TradingView order, every one drawn', () => {
   assert.deepEqual(
     FINANCIALS_PILLS.map((pill) => pill.id),
     ['overview', 'statements', 'statistics', 'dividends', 'earnings', 'segments'],
   );
   assert.deepEqual(
     FINANCIALS_PILLS.filter((pill) => pill.built).map((pill) => pill.id),
-    ['overview', 'statements'],
+    ['overview', 'statements', 'statistics', 'dividends', 'earnings', 'segments'],
   );
 });

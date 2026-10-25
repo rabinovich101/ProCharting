@@ -9,6 +9,7 @@ import type {
 import { BottomNavigation } from '../../../components/bottom-navigation';
 import { Icon } from '../../../components/icon';
 import { colors, layout, typography } from '../../../theme/tokens';
+import { dismissChartSelection } from '../../financials/components/charts/chart-selection';
 import { FinancialsPage } from '../../financials/components/financials-page';
 import { SymbolPageTabs } from '../../financials/components/symbol-page-tabs';
 import { FIN_COLORS } from '../../financials/lib/financials-colors';
@@ -210,6 +211,7 @@ export function SymbolScreen({
         <ScrollView
           ref={pageScrollRef}
           testID="symbol-page-scroll"
+          onScrollBeginDrag={dismissChartSelection}
           style={styles.page}
           contentContainerStyle={styles.pageContent}
         >

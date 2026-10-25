@@ -3,15 +3,18 @@
  * § shared geometry): five value rows 32.5 apart, where the 1px rules land, the x label row, and
  * how a value maps to a row. Pure, so the specimens' numbers are unit-tested.
  */
-import type { SpanScale, ValueScale } from '@/features/financials/lib/scale';
+import type { SpanScale, ValueScale } from './scale.ts';
+
+/** The five rows of a frame, top first: one per rule of the value axis. */
+export type FrameRows = readonly [number, number, number, number, number];
 
 export interface ChartFrame {
   /** SVG height with one x label line. */
   height: number;
   /** Value rows, top first: values map onto these, and the y labels centre on them. */
-  ruleRows: readonly number[];
+  ruleRows: FrameRows;
   /** Where the 1px rules are drawn: the value rows, or the pixel row under each on a card. */
-  gridRows: readonly number[];
+  gridRows: FrameRows;
   /** Distance between two value rows. */
   bandHeight: number;
   /** Centre of the first x label line; `null` draws no x labels (Capital structure). */
@@ -65,13 +68,26 @@ export const SPLIT_FRAME: ChartFrame = {
   hasBaseline: true,
 };
 
+/**
+ * The frame's value row `index` (0 is the top rule). An index outside 0–4 is a scale bug, so it
+ * throws rather than drawing at `NaN`.
+ */
+export const readRuleRow = (frame: ChartFrame, index: number): number => {
+  const row = frame.ruleRows[index];
+  if (row === undefined) throw new RangeError(`No rule row ${index}: a frame has rows 0 to 4`);
+  return row;
+};
+
 /** The row of a value on a zero-anchored axis: P/S 6.15 on a 1.6 step, zero at 137.5 → 12.58. */
 export const valueToY = (frame: ChartFrame, scale: ValueScale, value: number): number =>
-  frame.ruleRows[scale.zeroIndex] - (value * frame.bandHeight) / scale.step;
+  readRuleRow(frame, scale.zeroIndex) - (value * frame.bandHeight) / scale.step;
 
 /** The row of a value on a span axis: −8.39% on −8 … −76 (step 17) → 8.25. */
-export const spanValueToY = (frame: ChartFrame, scale: SpanScale, value: number): number =>
-  frame.ruleRows[0] + ((scale.ticks[0] - value) * frame.bandHeight) / scale.step;
+export const spanValueToY = (frame: ChartFrame, scale: SpanScale, value: number): number => {
+  const top = scale.ticks[0];
+  if (top === undefined) throw new RangeError('A span axis has five rules; this one has none');
+  return frame.ruleRows[0] + ((top - value) * frame.bandHeight) / scale.step;
+};
 
 export interface PlotSpan {
   /** Left edge of the plot, from the SVG's left edge. */
@@ -95,6 +111,23 @@ export const resolvePlotSpan = (
 };
 
 /**
+ * A word's parts, each ending after a slash: "income/expenses" → "income/" / "expenses", "a/" →
+ * "a/", "/a" → "/" / "a". What `split(/(?<=\/)/)` gives, with no regex lookbehind, so the native
+ * app's engine splits it the same way.
+ */
+export const splitAfterSlashes = (word: string): string[] => {
+  const parts: string[] = [];
+  let start = 0;
+  for (let index = 0; index < word.length - 1; index += 1) {
+    if (word.charAt(index) !== '/') continue;
+    parts.push(word.slice(start, index + 1));
+    start = index + 1;
+  }
+  parts.push(word.slice(start));
+  return parts;
+};
+
+/**
  * A category label wrapped at the column width: breaks fall between words and after a slash
  * ("Non-Op income/expenses" → "Non-Op" / "income/" / "expenses" at 79.84). A word wider than the
  * column breaks inside it, as TradingView's labels do (`word-break: break-word`): "Expenses &
@@ -108,7 +141,7 @@ export const wrapAxisLabel = (
   const lines: string[] = [];
   let line = '';
   for (const word of label.split(/\s+/).filter(Boolean)) {
-    word.split(/(?<=\/)/).forEach((part, index) => {
+    splitAfterSlashes(word).forEach((part, index) => {
       const candidate = `${line}${index === 0 && line ? ' ' : ''}${part}`;
       if (line && measure(candidate) > maxWidth) {
         lines.push(line);
@@ -127,4 +160,36 @@ export const wrapAxisLabel = (
   }
   if (line) lines.push(line);
   return lines;
+};
+
+/** Period columns narrower than this wrap their label at its space. */
+export const PERIOD_LABEL_WRAP_PITCH = 50;
+
+/**
+ * A period label's lines (design/DESIGN.md § Native app financials and fund Profile): on a column
+ * under 50px TradingView wraps it at its first space, "Q4 '24" → "Q4" / "'24", and the chart grows
+ * one line (`xLabelLeading`). A wider column, or a label with no space ("2025"), keeps one line.
+ * The native charts follow it; the web's do not yet (todo.md, Open items).
+ */
+export const wrapPeriodLabel = (label: string, pitch: number): string[] => {
+  const space = label.indexOf(' ');
+  return pitch < PERIOD_LABEL_WRAP_PITCH && space > 0
+    ? [label.slice(0, space), label.slice(space + 1)]
+    : [label];
+};
+
+/**
+ * The fund Profile's amount per distribution chart (financials-profile.html § Dividends): 162
+ * tall, four 32.5 bands on crisp pixel rows (8.5 … 138.5), the x labels on 154, every rule in the
+ * grid tone.
+ */
+export const FUND_DIVIDENDS_FRAME: ChartFrame = {
+  height: 162,
+  ruleRows: [8.5, 41, 73.5, 106, 138.5],
+  gridRows: [8.5, 41.5, 73.5, 106.5, 138.5],
+  bandHeight: 32.5,
+  xLabelRow: 154,
+  xLabelLeading: 17,
+  tickLabelOffset: 0,
+  hasBaseline: false,
 };

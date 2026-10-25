@@ -6,11 +6,12 @@ import {
   OverviewCardFrame,
   readCardMessage,
 } from '@/features/financials/components/overview/overview-card';
-import type { DonutSegment, OverviewCard, OwnershipModel } from '@/features/financials/types';
-
-/** For the accessible name: "80.53 M (94.85%)", or the value alone without a computable share. */
-const formatSegmentText = (segment: DonutSegment) =>
-  segment.share === null ? segment.valueText : `${segment.valueText} (${segment.shareText})`;
+import {
+  buildOwnershipArcs,
+  buildOwnershipLegendRows,
+  describeOwnership,
+} from '@/features/financials/lib/overview/overview-chart-inputs';
+import type { OverviewCard, OwnershipModel } from '@/features/financials/types';
 
 /**
  * Ownership (TradingView): free float against closely held shares on a 160 donut, the total in the
@@ -23,30 +24,13 @@ export function OwnershipCard({ card }: { card: OverviewCard<OwnershipModel> }) 
       {model ? (
         <div className="fin-donut-row">
           <DonutChart
-            title={`Ownership: ${model.segments
-              .map((segment) => `${segment.label} ${formatSegmentText(segment)}`)
-              .join(', ')}`}
+            title={describeOwnership(model)}
             layout="segments"
             size={160}
-            arcs={model.segments.map((segment) => ({
-              id: segment.id,
-              label: segment.label,
-              colorVar: segment.colorVar,
-              share: segment.share,
-              valueText: segment.valueText,
-              shareText: segment.share === null ? null : segment.shareText,
-            }))}
+            arcs={buildOwnershipArcs(model)}
             centerText={model.totalText}
           />
-          <SideLegend
-            rows={model.segments.map((segment) => ({
-              id: segment.id,
-              label: segment.label,
-              valueText: segment.valueText,
-              shareText: segment.share === null ? undefined : segment.shareText,
-              colorVar: segment.colorVar,
-            }))}
-          />
+          <SideLegend rows={buildOwnershipLegendRows(model)} />
         </div>
       ) : null}
     </OverviewCardFrame>

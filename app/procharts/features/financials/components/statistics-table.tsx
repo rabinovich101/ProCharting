@@ -8,21 +8,14 @@ import { FinancialsIcon } from '@/features/financials/components/financials-icon
 import { buildTableStyle, TableColGroup } from '@/features/financials/components/statement-table';
 import { useSyncedTableScroll } from '@/features/financials/hooks/use-synced-table-scroll';
 import { TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
+import { STATISTICS_BADGE_TITLES } from '@/features/financials/lib/statistics-view-model';
 import type {
-  StatisticsBadge,
   StatisticsColumn,
   StatisticsRow,
   StatisticsRowId,
   StatisticsTableModel,
 } from '@/features/financials/types';
 import { cn } from '@/lib/utils';
-
-/** The badge's title and accessible name (DESIGN § Financials view, Row sources). */
-const BADGE_TITLES: Record<StatisticsBadge, string> = {
-  'tradingview-current': 'Current value from TradingView',
-  'tradingview-per-class': 'Per-class figure from TradingView',
-  'tradingview-forward': 'Forward ratio from TradingView',
-};
 
 /** The Show definition button is 22px square; its tooltip hangs centred 4px above it. */
 const DEFINE_TOOLTIP_ANCHOR = { x: 11, y: -TOOLTIP_OFFSET };
@@ -198,8 +191,8 @@ const StatisticsRowView = memo(function StatisticsRowView({
             <span
               className="fin-source"
               role="img"
-              aria-label={BADGE_TITLES[row.badge]}
-              title={BADGE_TITLES[row.badge]}
+              aria-label={STATISTICS_BADGE_TITLES[row.badge]}
+              title={STATISTICS_BADGE_TITLES[row.badge]}
             >
               TV
             </span>

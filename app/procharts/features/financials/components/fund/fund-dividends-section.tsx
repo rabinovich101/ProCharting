@@ -15,10 +15,10 @@ import { DividendPayoutHistory } from '@/features/financials/components/dividend
 import { FundSection, FundUnavailableLine } from '@/features/financials/components/fund/fund-section';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
+  FUND_DIVIDENDS_FRAME,
   resolvePlotSpan,
   TOOLTIP_OFFSET,
   valueToY,
-  type ChartFrame,
 } from '@/features/financials/lib/chart-frame';
 import type { FundDocumentState } from '@/features/financials/lib/fund/fund-document';
 import {
@@ -41,21 +41,6 @@ import type { TradingViewFundDocument } from '../../../../../../packages/scanner
 const SERIES_LABEL = 'Dividend amount';
 const COLOR_VAR = '--viz-series-1';
 const MARK_STYLE = { '--s': `var(${COLOR_VAR})` } as CSSProperties;
-
-/**
- * The amount per distribution chart (financials-profile.html § Dividends): 162 tall, four 32.5
- * bands on crisp pixel rows (8.5 … 138.5), the x labels on 154, every rule in the grid tone.
- */
-const FUND_DIVIDENDS_FRAME: ChartFrame = {
-  height: 162,
-  ruleRows: [8.5, 41, 73.5, 106, 138.5],
-  gridRows: [8.5, 41.5, 73.5, 106.5, 138.5],
-  bandHeight: 32.5,
-  xLabelRow: 154,
-  xLabelLeading: 17,
-  tickLabelOffset: 0,
-  hasBaseline: false,
-};
 
 interface FundDividendsChartProps {
   columns: readonly FundDividendColumn[];

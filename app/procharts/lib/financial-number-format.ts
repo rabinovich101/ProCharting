@@ -45,7 +45,11 @@ const roundHalfUp = (magnitude: number, fractionDigits: number): number => {
   return Number(`${Number(digits.slice(0, keptDigitCount)) + carry}e-${fractionDigits}`);
 };
 
-const formatFixed = (magnitude: number, fractionDigits: number) =>
+/**
+ * A non-negative figure at exactly `fractionDigits`, rounded half up (`roundHalfUp`) with the
+ * thousands grouped: 1234.5 → "1,234.50". The chart axes use it too.
+ */
+export const formatFixed = (magnitude: number, fractionDigits: number): string =>
   roundHalfUp(magnitude, fractionDigits).toLocaleString('en-US', {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,

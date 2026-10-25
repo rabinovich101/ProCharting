@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadReadyFixture } from '../../procharts/tests/fixtures/financials/financials-fixtures.mts';
 import {
+  buildDividendsTabModel,
+  buildEarningsTabModel,
   buildFundClassificationRows,
   buildFundHoldingRows,
   buildOverviewModel,
+  buildSegmentsTabModel,
   buildStatementTableModel,
+  buildStatisticsTabModel,
   describeFundHoldingsAsOf,
   describeFundHoldingsTotal,
   readFundDocumentState,
@@ -37,6 +41,64 @@ test("the website's statement and overview models run from the native app", () =
     nowMs: Date.parse('2026-10-15T20:00:00Z'),
   });
   assert.equal(overview.keyFacts.status, 'ready');
+});
+
+test("the Statistics, Dividends, Earnings and Segments pills' models run from the native app", () => {
+  const nowMs = Date.parse('2026-10-25T16:00:00Z');
+  const aapl = loadReadyFixture('aapl');
+  const aaoi = loadReadyFixture('aaoi');
+
+  const statistics = buildStatisticsTabModel({
+    response: aapl,
+    period: 'annual',
+    isPolling: false,
+    isDepositaryReceipt: false,
+    nowMs,
+  });
+  assert.equal(statistics.kind, 'ready');
+  if (statistics.kind === 'ready') {
+    assert.deepEqual(
+      statistics.table.chartSeries.map((series) => series.label),
+      ['Price to earnings ratio', 'Price to cash flow ratio'],
+    );
+  }
+
+  const dividendsInput = { isPolling: false, isDepositaryReceipt: false, nowMs };
+  assert.equal(
+    buildDividendsTabModel({ ...dividendsInput, response: aapl, displaySymbol: 'AAPL' }).kind,
+    'payer',
+  );
+  // design/gallery/components/native-financials.html, the AAOI Dividends view.
+  assert.deepEqual(buildDividendsTabModel({ ...dividendsInput, response: aaoi, displaySymbol: 'AAOI' }), {
+    kind: 'non-payer',
+    message: 'AAOI paid no dividends in fiscal years 2013 to 2025 and has not announced one.',
+  });
+
+  const earnings = buildEarningsTabModel({ response: aaoi, isPolling: false, nowMs });
+  assert.equal(earnings.kind, 'ready');
+  if (earnings.kind === 'ready') {
+    assert.deepEqual(
+      earnings.blocks.map((block) => block.metric),
+      ['eps', 'revenue'],
+    );
+  }
+
+  const segments = buildSegmentsTabModel({ response: aaoi, isPolling: false });
+  assert.equal(segments.kind, 'ready');
+  if (segments.kind === 'ready') {
+    assert.deepEqual(
+      segments.blocks.map((block) => [block.id, block.status]),
+      [
+        ['source', 'ready'],
+        ['country', 'ready'],
+      ],
+    );
+  }
+  // A revision-1 quote document predates the segments: the tab's notStoredYet line.
+  assert.deepEqual(
+    buildSegmentsTabModel({ response: loadReadyFixture('aaoi-quote-revision-1'), isPolling: false }),
+    { kind: 'unavailable', message: "Segment revenue isn't available for this company yet." },
+  );
 });
 
 test('the fund Profile models run from the native app', () => {

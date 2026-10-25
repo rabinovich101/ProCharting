@@ -300,6 +300,73 @@ export interface ChartLegendItem {
   colorVar: string | null;
 }
 
+// The chart inputs below live here, not beside the chart props (`components/charts/chart-types.ts`
+// re-exports them), so the libraries that build them stay free of React types for the native app.
+
+/** A paged chart's visible window over its columns (`lib/page-window.ts`, `resolvePageWindow`). */
+export interface PageWindow {
+  /** The page shown, clamped to the pages there are; 0 is the newest. */
+  page: number;
+  /** First visible column index. */
+  start: number;
+  /** One past the last visible column index. */
+  end: number;
+  hasEarlier: boolean;
+  hasLater: boolean;
+}
+
+export interface WaterfallChartStep {
+  id: string;
+  /** The x label; wraps at the column width in 16px lines. */
+  label: string;
+  tooltipLabel: string;
+  kind: WaterfallStepKind;
+  /** Signed delta for increase/decrease, the level for start/subtotal. */
+  value: number | null;
+  /** Capital structure: Debt stacks on Market cap in one column and takes `--viz-add`. */
+  stacksOnPrevious?: boolean;
+}
+
+/**
+ * `card`: 711 × 193 with a right axis (Revenue to profit conversion). `split`: 345.5 × 131 with no
+ * axis (Capital structure).
+ */
+export type WaterfallVariant = 'card' | 'split';
+
+/** A rings donut's track tooltip: "Market Cap", "8.99 B" and the unit "USD". */
+export interface DonutTrackInput {
+  label: string;
+  valueText: string;
+  unit?: string | null;
+}
+
+export interface DotPlotPointInput {
+  id: string;
+  /** "Q3 '25". */
+  label: string;
+  actual: number | null;
+  estimate: number | null;
+  isReported: boolean;
+  tooltip: {
+    dateText: string | null;
+    actualText: string | null;
+    estimateText: string | null;
+    surpriseText: string | null;
+    surprisePercentText: string | null;
+    isBeat: boolean | null;
+  };
+}
+
+export interface SideLegendRow {
+  id: string;
+  label: string;
+  /** "80.53 M"; the component adds " (94.85%)" with `.fin-paren` when `shareText` is set. */
+  valueText: string;
+  shareText?: string;
+  colorVar?: string;
+  isTotal?: boolean;
+}
+
 /** How one source reads for rendering: `loading` only while it is pending and the hook polls. */
 export type FinancialsSourceReadiness = 'ready' | 'loading' | 'unavailable';
 

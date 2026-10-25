@@ -37,6 +37,13 @@ export const finLayout = {
   /** Cards: 8 from the head to the content, 32 between cards. */
   cardHeadBottom: 8,
   cardGap: 32,
+  /** The card title's help glyph: 18px, 4 after the last word (a no-break space's width). */
+  cardHelpGlyph: 18,
+  /**
+   * An 18px glyph on a line of text (the card help mark, a report session after its date) sits
+   * with its foot 3 under the baseline (`vertical-align: -3px`).
+   */
+  inlineGlyphDrop: 3,
 
   /** The card toggle: 28px buttons, radius 6, padding 0 8, 4 apart; a 44px touch height. */
   toggleHeight: 28,
@@ -177,6 +184,68 @@ export const finLayout = {
   historyHeadRow: 50,
   historyHeadTop: 9,
   historyRow: 40,
+
+  // Wave 6: the report pills' bodies and the charts (`.pc-native-fin-paged`, the
+  // `@native-fin-reports`, `@native-fin-overview` and `@native-fin-fund` rules).
+  /** A chart's chip legend 8 under its x labels; a paged block ends 8 under its legend. */
+  chartLegendTop: 8,
+  pagedBlockBottom: 8,
+  /** `.pc-native-fin-facts + .pc-native-fin-paged`: a chart 24 under key facts. */
+  factsToChart: 24,
+  /** `.pc-native-fin-paged + .pc-native-fin-table-scroll`: a table 16 under a paged block. */
+  pagedToTable: 16,
+  /** `.pc-native-fin-controls`: the statement pills 20 under the Statements chart's block. */
+  statementControlsTop: 20,
+  /** `.pc-native-fin-tab-head`: the Statistics head 40 over the chart. */
+  statisticsHeadBottom: 40,
+  /**
+   * Earnings (`.is-earnings`): the first card 8 under the key facts, cards 40 apart, the chart 16
+   * under a card head, the table 8 under the paged block.
+   */
+  earningsFactsToCard: 8,
+  earningsCardGap: 40,
+  earningsHeadToChart: 16,
+  earningsPagedToTable: 8,
+  /** Segments (`.is-segments`): the chart 5 under a card head, the table 24 under the block. */
+  segmentsHeadBottom: 5,
+  segmentsPagedToTable: 24,
+  /** Overview: the Key facts cards 24 under About. */
+  cardsAfterAbout: 24,
+  /**
+   * Donut cards (`.pc-native-fin-ov-*`): the chips 8 under the donut, the rows 12 under the chips,
+   * a Segment revenue donut 26 under its head; the Capital structure split's columns 20 apart.
+   */
+  donutLegendTop: 8,
+  donutRowsTop: 12,
+  segmentDonutTop: 26,
+  splitGap: 20,
+  /**
+   * The No dividends quiet card (`.pc-native-fin-ov-quiet`): padding 12 12 16, the 44px drawing,
+   * the title 8 under it and the copy 4 under the title; its radius is `layout.chipRadius`.
+   */
+  quietCardPadding: { top: 12, x: 12, bottom: 16 },
+  quietIcon: 44,
+  quietTitleTop: 8,
+  quietCopyTop: 4,
+  /**
+   * The fund exposure sunburst: a 200 × 215 box whose empty foot (15) the list takes back, the
+   * first list 32 under the box.
+   */
+  sunburstWidth: 200,
+  sunburstHeight: 215,
+  sunburstBottom: -15,
+  sunburstListTop: 32,
+  /** The fund payout history's title 23 under the dividends chart's legend. */
+  fundPayoutTitleTop: 23,
+  /**
+   * The AUM and Flows range row: 18 under the chart, buttons 12 apart, padded 0 17, a 2px
+   * transparent border top and bottom, radius 8.
+   */
+  rangeRowTop: 18,
+  rangeGap: 12,
+  rangeButtonPaddingX: 17,
+  rangeButtonBorder: 2,
+  rangeButtonRadius: 8,
 } as const;
 
 /** The type sizes (font size, line height) the measures above use. */
@@ -212,4 +281,10 @@ export const finType = {
   /** Fund Profile: the "+2 more" chip at 12/16 and the issuer's logo letter at 9. */
   fundTag: { fontSize: 12, lineHeight: 16 },
   fundLogoSmall: { fontSize: 9, lineHeight: 18 },
+  /** Wave 6: the quiet card's title and copy, chart chips, side legend rows and range buttons. */
+  quietTitle: { fontSize: 14, lineHeight: 18 },
+  quietCopy: { fontSize: 14, lineHeight: 18 },
+  legend: { fontSize: 12, lineHeight: 16 },
+  sideLegend: { fontSize: 13, lineHeight: 18 },
+  rangeButton: { fontSize: 16, lineHeight: 24 },
 } as const;

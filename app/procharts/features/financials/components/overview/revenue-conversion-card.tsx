@@ -9,7 +9,7 @@ import {
   readCardMessage,
 } from '@/features/financials/components/overview/overview-card';
 import { useRevenueConversionFold } from '@/features/financials/hooks/use-revenue-conversion-fold';
-import { foldRevenueConversionSteps } from '@/features/financials/lib/overview/overview-sec';
+import { toRevenueConversionSteps } from '@/features/financials/lib/overview/overview-chart-inputs';
 import type {
   OverviewCard,
   PeriodModels,
@@ -52,13 +52,7 @@ export function RevenueConversionCard({
         <WaterfallChart
           title={`${TITLE}, ${model.periodLabel}`}
           variant="card"
-          steps={(isFolded ? foldRevenueConversionSteps(model.steps) : model.steps).map((step) => ({
-            id: step.id,
-            label: step.label,
-            tooltipLabel: step.label,
-            kind: step.kind,
-            value: step.value,
-          }))}
+          steps={toRevenueConversionSteps(model, isFolded)}
           currency={model.currency}
         />
       ) : null}
