@@ -9236,3 +9236,158 @@ change keeps that evidence. It does not touch the app or the specs. Branch
   `trace.zip` (19 entries) and `error-context.md`, and the screenshots `account-menu.spec.ts`
   writes on passing tests. `gh run download 40231576349 -n mobile-e2e-test-results-attempt-1`
   fetched it. The spec was removed before merge.
+
+# Financials: exactly as TradingView (2026-10-26)
+
+Goal, in the user's words: "i need it be exactly as tradingview". The user said every open decision
+follows from that goal. A read-only research run (51 agents, 2026-10-26) listed 280 differences
+between our Financials (web, native, MCP) and TradingView. It measured each one live on TradingView's
+in-chart view (1916 × 1038 recipe, a fresh load per width) or its phone pages (402 × 874, iPhone user
+agent), and tried to refute every verdict that was not "copy TradingView". The full result, with each
+item's measured `tradingview_spec`, `change` and `files`, is `research-result.json` in the session
+notes folder `local_0b3ef785-…/fin-tv-parity/`, with the probe scripts and dumps beside it. Each
+implementer re-measures its items live before changing code; a number that disagrees with the
+research is corrected, and a flip that no longer holds is dropped and noted here.
+
+## Decisions
+
+- **Copy TradingView** wherever it has its own way of showing the same state: font, palette, radii,
+  spacing, geometry, tooltips, menus, pill behaviour, empty and loading states, row clicks, pagers,
+  labels, charts. Style changes stay inside the `--fin-*` aliases, the `.fin-*` classes and the native
+  financials components, with one exception below.
+- **Widget bar column: 350, app-wide.** TradingView's right column is window − 350 (a 3px gap, a
+  302px pages box whose left border sits on the gap's last pixel, a 45px tab rail). Ours is 351
+  (4px gutter). The gutter becomes 3px, so every chart pane is 1px wider. No Financials-only overlap.
+- **Data stays ours where the data differs.** SEC statements and ratio history stay for 10-K/10-Q
+  filers (Phase 0). "Price as of", the date under Current, the settled-close re-pricing and the
+  SEC-lag and split notes stay. Where SEC data can give TradingView's figure (free cash flow without
+  capex, notes payable, the XOM successor CIK, dimensional share counts), we derive it (G6a, G6b).
+- **TradingView's paywall is not copied:** no lock cells, locked ranges, 10-holding cap or upsell.
+- **Things this product does not have are not drawn:** the Estimates pill, Help Center search,
+  breadcrumbs, Previous/Next, the Filings AI summary, Earnings call buttons, symbol-page tabs we lack.
+- **Prose is ours.** Definition texts, About, intros and FAQ answers are written by us; TradingView's
+  copyrighted prose is never copied. Short labels and titles are copied as TradingView prints them.
+  The texts are reviewed in their PRs; there is no separate approval step.
+- **Accessibility stays.** aria names, `aria-disabled` pagers, focus rings and keyboard stops are kept;
+  what a pointer user sees matches TradingView.
+- **Access stays signed-in only** (the 2026-10-09 decision). TradingView lets signed-out visitors in,
+  but the terms finding below makes anonymous exposure worse.
+- **MCP decision 3: forbid.** TradingView's Terms of Use (section 3, read live 2026-10-26) license
+  content for "exclusive display-only use" and prohibit machine-driven processing that is not a
+  direct, human-readable display. `get_financials` therefore serves SEC and lake data
+  only. Wave 2 ships the SEC Overview cards and the Dividends FY history (G6d); TradingView sections
+  answer `source-not-offered`.
+- **Held for the user's answer on display terms.** The same section licenses TradingView content for
+  personal or internal display and forbids building products on it. The goal cannot answer whether a
+  paid product may show more TradingView data. Held until the user answers: G3a (about 40 new
+  TradingView fields) and the parts of G3e, G3k, G3m, G3o, G4g, G4i and G6c that need those fields.
+  Everything else proceeds.
+- **Native chrome** (app bar, symbol header, Overview tab) keeps copying TradingView's iOS app; the
+  Financials content copies its phone pages. Both are TradingView.
+- **Not built under this goal** (not parity; they stay in Open items): the Yahoo failure count across
+  restarts, the silent About fallback audit, the mobile login flake, a hook unit test, the JNJ
+  disposal-gain rule (the filed figures stay, with a Known-limits line), the MCP scan tools' terms
+  question, a native dark theme (app-wide).
+- **Fonts:** TradingView's system stack renders as SF Pro on macOS and as DejaVu or Roboto on the
+  Linux CI runner, as TradingView itself does. Tests must not pin platform-dependent text widths.
+
+## Order and PRs
+
+Three streams, each in its own `.worktrees/` checkout; e2e runs share one port lock per server.
+One commit per group; a PR merges after CI and before the next one in its stream.
+
+- Web: W1 G1a (with this entry) · W2 G1b · W3 G1c · W4 G1d, G1e · W5 G2a-G2c · W6 G2d-G2f ·
+  W7 G3b-G3d · W8 G3f-G3h · W9 G3i, G3j, G3l · W10 G3n, G3p, G3q, G3r · W11 G4a-G4c ·
+  W12 G4d-G4f · W13 G4j, G4k, G4h · then the held groups.
+- Data: D1 G6a, G6b and the SEC content revision bump · D2 G6d.
+- Native, once W6 has merged: N1 G5a, G5b · N2 G5c, G5d · N3 G5e, G5f · N4 G5g, G5h, G5i.
+
+## Checklist — web
+
+- [ ] G1a Font stack: `--fin-font` is TradingView's system stack with `tnum`/`lnum`; labels take
+  tabular figures too; axis widths measured in the DOM, not on canvas.
+- [ ] G1b Light palette: ink, ink-soft, committed pill, tooltip `#2b2b2b`; every new palette token,
+  with its native mirror.
+- [ ] G1c Dark palette: the dark `--fin-*` values to TradingView's neutrals; no dark row-hover band.
+- [ ] G1d Radii: quiet card 12.
+- [ ] G1e Analysis area = window − 350 (the widget bar gutter is 3px); area thresholds 548, 958, 1214,
+  1854; side gap 20/40/100.
+- [ ] G2a Back to chart is the icon-only ×; TradingView's filled glyph paths.
+- [ ] G2b Chart frame: inset slot/22, value rows, a 1px bar floor, axis tracking 0.4px.
+- [ ] G2c Pagers only with more than 7 columns; short histories fill the plot.
+- [ ] G2d Period labels: wrap when text + 10 > pitch; TradingView's year labels.
+- [ ] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
+- [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
+- [ ] G3b Common tooltip: define, ranges, copy buttons, the identifiers menu.
+- [ ] G3c Chart tooltip fade; unit tracking; waterfall rows.
+- [ ] G3d Donuts: pie tooltip; summary colours by sign; Ownership arcs; dividend summary ring.
+- [ ] G3f Pager look; the chart position kept across period and statement switches.
+- [ ] G3g `•••`: the chosen pill swaps into the row; TradingView's More menu; Metrics "Filings".
+- [ ] G3h Loading: page skeleton, tab frames with "—", pulse.
+- [ ] G3i States: failed in TradingView's empty frame; empty-card box; ETN Holdings; non-payer art.
+- [ ] G3j Overview omits what TradingView omits; Segments empty frames.
+- [ ] G3l Statistics: TradingView's define rows; hover underline; all 43 rows on TradingView tables;
+  the overlay thumb.
+- [ ] G3n A row click toggles its chart series (Statements, Statistics, Earnings, Segments).
+- [ ] G3p Fund: TradingView's labels; ETN Classification; ranges never disabled; phone Returns seam.
+- [ ] G3q Asset details: dot-form lookup; the instrument on a 502.
+- [ ] G3r Non-USD SEC filers: price rows through lake FX rates.
+- [ ] G4a Definition drawer: window-level, resize handle, article shapes in our words.
+- [ ] G4b Show-definition hints on Overview cards, statement rows and fund labels.
+- [ ] G4c Metric in-depth view from Statements and Statistics labels.
+- [ ] G4d Statements metric search.
+- [ ] G4e Period-name button and Filings sheet (no AI summary).
+- [ ] G4f Valuation ratios: P/E line with dual axes.
+- [ ] G4h Metrics menu for every venue; Share menu.
+- [ ] G4j Coarse pointer: a scroll strip instead of pagers.
+- [ ] G4k Overlay vertical scrollbar.
+
+## Checklist — held for the display-terms answer
+
+- [ ] G3a TradingView field additions (quote, scan, fund), one bump per document kind.
+- [ ] G3e Segmented control grammar; Earnings cards open on Annual with the mode's next date.
+- [ ] G3k Overview details: apostrophe, Show more, dividend rows, indicated yield.
+- [ ] G3m Statements: TradingView-source pills, TTM scalars, template rows.
+- [ ] G3o Earnings and Dividends facts: Next/Last, relative dates, session glyph.
+- [ ] G4g Overview by view mode (Banking, Insurance, Other); Capital structure steps.
+- [ ] G4i Fund: region map, logos, issuer link, phone fund tabs.
+- [ ] G6c Bank statement template.
+
+The parts of G3e, G3k, G3m, G3o, G4g and G4i that need no new field may ship earlier; each PR says
+which parts it took.
+
+## Checklist — data and MCP
+
+- [ ] G6a SEC rules (FCF without capex, notes payable, equity income, restatement cap), each behind
+  its frames-sample gate.
+- [ ] G6b XOM successor-CIK splice; dimensional share counts from the 10-Q instance; the SEC content
+  revision bump.
+- [ ] G6d `get_financials` wave 2 under "forbid": SEC Overview and Dividends; source reasons;
+  `omittedRows`; Phase 7 decision 3 recorded.
+
+## Checklist — native
+
+- [ ] G5a Native gallery serializer with system-font metrics; the 6px price row; doc corrections.
+- [ ] G5b Financials gutters 20.
+- [ ] G5c Overview, Earnings and tab bar parity.
+- [ ] G5d Fund Profile and Holdings parity.
+- [ ] G5e Charts scroll sideways and open at their end.
+- [ ] G5f Floating quote card and pinned table head.
+- [ ] G5g Metric search sheet and Statements head search.
+- [ ] G5h Loading frame instead of a spinner.
+- [ ] G5i Page intros and fund FAQ in our words; region map; info icons; Dynamic Type pass.
+
+## Checklist — user
+
+- [ ] Answer the display-terms question (held groups above).
+- [ ] Sign in on production and open SPY, BND and VXX (Profile, Holdings); then run the Phase 6 SQL
+  ("Financials Phase 6: build", "SQL to run after deploy").
+- [ ] After G6d, run the MCP stdio check with a fresh `PROCHARTING_ACCESS_TOKEN`
+  (`features/financials.md` § MCP).
+- [ ] After the native PRs, sign in once on the iOS Simulator Release build for a production pass.
+
+## Stale records found by the audit (2026-10-26)
+
+These lines stay unticked above; their PRs merged: 3346-3363 (Phase 0's later-phases list,
+#613-#691), 3515 (#614), 3640 (#615), 3813 (#616), 4007 (#619), 5624 (#638), 5927 (#641), 6060 (#643),
+7730 (#663), 7825 (#666), 8805 (#684). 5020 (NRDBY and TSM) is confirmed at 6998.
