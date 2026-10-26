@@ -448,6 +448,9 @@
   --fin-down: var(--negative-dense);
   --fin-link: var(--accent);                                           /* Show more, link labels         */
   --fin-scroll-thumb: var(--surface-3);
+  /* TradingView's body font, both themes: the system UI font (SF Pro on macOS), set with
+     tabular, lining figures ("tnum", "lnum") on every text of the view, labels included. */
+  --fin-font: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
 
   /* Data marks — TradingView's series order, both themes. */
   --viz-series-1: #448aff;

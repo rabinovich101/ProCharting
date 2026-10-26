@@ -10197,6 +10197,9 @@ button.watchlist-advanced-row:hover {
   --fin-down: var(--negative-dense);
   --fin-link: var(--accent);
   --fin-scroll-thumb: var(--surface-3);
+  /* TradingView's body font, in both themes: the system UI font (SF Pro on macOS). The view sets
+     it with tabular, lining figures ("tnum", "lnum") on every text, labels included. */
+  --fin-font: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
 
   /* The canvas pair and badge ink of design/tokens.css (identical in both themes), for the fund
      Profile's AUM and Fund Flows charts, which draw in SVG and so read them as CSS. */
@@ -14020,10 +14023,14 @@ button.watchlist-advanced-row:hover {
   container: fin-view / inline-size;
   display: flex;
   flex-direction: column;
-  font-family: var(--font-ui);
+  /* TradingView's body text: the system font, tabular figures on every text, and the browser's
+     own text rendering (the app body's optimizeLegibility is for Rubik). */
+  font-family: var(--fin-font);
+  font-feature-settings: "tnum", "lnum";
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  text-rendering: auto;
   /* The 56px header overlay reaches 7px below the 49px toolbar strip, over this box: with the
      tab bar's 9px margin the bar starts 65px below the toolbar top, as in the gallery. */
   padding-top: 7px;
@@ -14039,10 +14046,12 @@ button.watchlist-advanced-row:hover {
   background: var(--fin-bg);
   color: var(--fin-ink);
   container: fin-header / inline-size;
-  font-family: var(--font-ui);
+  font-family: var(--fin-font);
+  font-feature-settings: "tnum", "lnum";
   height: 56px;
   left: 0;
   position: absolute;
+  text-rendering: auto;
   top: 0;
   /* Above .top-command-bar (position: relative) whatever the DOM order. */
   z-index: 1;
@@ -14495,16 +14504,7 @@ button.watchlist-advanced-row:hover {
 
 /* ---------- Financials: statements tab, statement table, charts ---------- */
 /* Ported from the .pc-fin-* recipes (paged chart, tooltip, legend, segment, statement table,
-   skeleton). Figures are tabular on the value only: Rubik's tnum set also widens parentheses, which
-   would read as full-width brackets inside a label. */
-.fin-table .num,
-.fin-yoy,
-.fin-chart text,
-.fin-period .name,
-.fin-period .date,
-.fin-tooltip > .value {
-  font-variant-numeric: tabular-nums;
-}
+   skeleton). */
 
 /* A TradingView-sourced table has no chart, so its controls open the tab. */
 .fin-statements > .fin-subtabs:first-child {
@@ -14616,7 +14616,7 @@ button.watchlist-advanced-row:hover {
 
 .fin-chart text {
   fill: var(--fin-ink);
-  font-family: var(--font-ui);
+  font-family: var(--fin-font);
   font-size: var(--type-label-dense-size);
   letter-spacing: var(--type-micro-cap-tracking);
 }
@@ -14644,9 +14644,11 @@ button.watchlist-advanced-row:hover {
    would clip a box hung above it). left = hovered column centre, top = top rule − 4; the box hangs
    above that point. Below the context menus (96). */
 .fin-tip {
-  font-family: var(--font-ui);
+  font-family: var(--fin-font);
+  font-feature-settings: "tnum", "lnum";
   pointer-events: none;
   position: fixed;
+  text-rendering: auto;
   transform: translate(-50%, -100%);
   z-index: 95;
 }
@@ -15290,11 +15292,6 @@ button.watchlist-advanced-row:hover {
   font-weight: var(--type-code-strong-weight);
 }
 
-/* A category label ("COGS", "Short term") is a label, not a figure: proportional. */
-.fin-chart text.is-category {
-  font-variant-numeric: normal;
-}
-
 .fin-baseline {
   shape-rendering: crispEdges;
   stroke: var(--fin-ink-muted);
@@ -15349,8 +15346,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .fin-donut text {
-  font-family: var(--font-ui);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--fin-font);
 }
 
 .fin-donut-track {
@@ -15461,7 +15457,6 @@ button.watchlist-advanced-row:hover {
 }
 
 .fin-side-row > .value {
-  font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-dense-strong-weight);
   text-align: right;
   white-space: nowrap;
@@ -15472,21 +15467,12 @@ button.watchlist-advanced-row:hover {
   font-weight: var(--type-body-dense-strong-weight);
 }
 
-/* Rubik's tnum set widens ( and ): a bracket inside a tabular value opts out. */
-.fin-paren {
-  font-variant-numeric: normal;
-}
-
 /* Earnings tooltip: one column of "Key value" lines 17px apart, in a dimmer ink than the series
    tooltip; Surprise keeps the beat or miss colour. */
 .fin-tooltip.is-list {
   color: color-mix(in srgb, var(--fin-tooltip-ink) 81%, var(--fin-tooltip-bg));
   grid-template-columns: auto;
   line-height: 17px;
-}
-
-.fin-tooltip.is-list .num {
-  font-variant-numeric: tabular-nums;
 }
 
 .fin-tooltip .up {
@@ -15932,7 +15918,6 @@ button.watchlist-advanced-row:hover {
 
 .fin-meta > .value {
   color: var(--fin-ink);
-  font-variant-numeric: tabular-nums;
 }
 
 .fin-card-head > .fin-meta:last-child {
@@ -16047,7 +16032,6 @@ button.fin-fact-label:focus-visible {
 
 .fin-fact-value {
   font-size: var(--type-heading-sm-size);
-  font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-lg-weight);
   line-height: var(--type-body-strong-leading);
   white-space: nowrap;
@@ -16566,11 +16550,6 @@ button.fin-fact-label:focus-visible {
   text-align: right;
 }
 
-/* Figures only: the dates and the amount. Frequency, the last cell, is a label. */
-.fin-history-row:not(.is-head) > :not(:last-child) {
-  font-variant-numeric: tabular-nums;
-}
-
 .fin-history-row.is-head {
   align-items: start;
   border-top: 1px solid var(--fin-rule);
@@ -16706,7 +16685,7 @@ button.fin-fact-label:focus-visible {
   box-shadow: -50px 0 20px -20px var(--fin-bg);
   color: var(--fin-link);
   cursor: pointer;
-  font-family: var(--font-ui);
+  font-family: var(--fin-font);
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-strong-weight);
   line-height: var(--type-body-strong-leading);
@@ -16844,7 +16823,6 @@ button.fin-fact-label:focus-visible {
 
 .fin-stat-value {
   font-size: var(--type-title-sm-size);
-  font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-strong-weight);
   line-height: 24px;
   margin-top: 2px;
@@ -17151,14 +17129,8 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-drow .num {
-  font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
-}
-
-/* Header labels are not figures. */
-.fin-dhead .num {
-  font-variant-numeric: normal;
 }
 
 .fin-drow .up {
@@ -17309,7 +17281,6 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-list-row > .value {
-  font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
 }
@@ -17352,12 +17323,6 @@ button.fin-fact-label:focus-visible {
   letter-spacing: 0;
 }
 
-/* Category names and the centre title are labels: .fin-chart text sets tnum for axis figures. */
-.fin-chart text.is-label,
-.fin-chart text.is-arc,
-.fin-donut-center.is-strong {
-  font-variant-numeric: normal;
-}
 
 /* Top 10 holdings: two compact tables, 6 + 4 rows, 8px cell gutters hung outside. */
 .fin-top10 {
@@ -17404,7 +17369,6 @@ button.fin-fact-label:focus-visible {
 /* The share is written in the bar's colour, as on TradingView. */
 .fin-progress-caption .value {
   color: var(--s, inherit);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Trailing link line: "See all holdings ›". */
@@ -17592,7 +17556,6 @@ button.fin-fact-label:focus-visible {
   border-radius: 0;
   color: var(--chart-badge-ink);
   font-size: var(--type-label-dense-size);
-  font-variant-numeric: tabular-nums;
   height: 16px;
   letter-spacing: var(--type-micro-cap-tracking);
   line-height: 16px;
@@ -17617,7 +17580,6 @@ button.fin-fact-label:focus-visible {
 
 .fin-series-tip > .value {
   font-size: var(--type-control-light-size);
-  font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-strong-weight);
   line-height: 18px;
 }

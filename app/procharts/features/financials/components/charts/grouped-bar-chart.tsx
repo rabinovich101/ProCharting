@@ -14,10 +14,7 @@ import {
   SeriesTooltipRow,
 } from '@/features/financials/components/charts/chart-tooltip';
 import type { GroupedBarChartFormatProps } from '@/features/financials/components/charts/chart-types';
-import {
-  useAxisWidth,
-  useCanvasAxisWidth,
-} from '@/features/financials/components/charts/use-axis-width';
+import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
@@ -64,8 +61,8 @@ interface GroupedBarChartProps extends GroupedBarChartFormatProps {
   pageFromNewest: number;
   onPageChange: (pageFromNewest: number) => void;
   /**
-   * The Earnings tab's y labels (financials-charts.html, Y axis): centred on their rules, the column
-   * measured as rendered. Statements and Statistics keep the Statements specimen's labels.
+   * The Earnings tab's y labels (financials-charts.html, Y axis): centred on their rules.
+   * Statements and Statistics keep the Statements specimen's 1px offset.
    */
   centreAxisLabels?: boolean;
 }
@@ -93,7 +90,6 @@ export function GroupedBarChart({
   centreAxisLabels = false,
 }: GroupedBarChartProps) {
   const plotBoxRef = useRef<HTMLDivElement>(null);
-  const axisSampleRef = useRef<SVGTextElement>(null);
   const axisRef = useRef<SVGGElement>(null);
   const boxWidth = usePlotBoxWidth(plotBoxRef);
   const columnGap = useColumnGap(plotBoxRef, 'stock');
@@ -108,12 +104,9 @@ export function GroupedBarChart({
   const tickLabels = scale.ticks.map((tick) => formatScaleTick(tick));
 
   const hasPlot = boxWidth > 0;
-  // The y label column is the widest label. Centred labels measure it as rendered, tabular figures
-  // included (financials-charts.html, Y axis); Statements and Statistics keep the canvas measure,
-  // which runs short when a label has a narrow digit ("−1.60").
-  const canvasAxisWidth = useCanvasAxisWidth(tickLabels, axisSampleRef, hasValues && hasPlot);
-  const renderedAxisWidth = useAxisWidth(axisRef, tickLabels.join('|'), hasValues && hasPlot);
-  const axisWidth = centreAxisLabels ? renderedAxisWidth : canvasAxisWidth;
+  // The y label column is the widest label as rendered, tabular figures included, as TradingView's
+  // ("−200.00 M" 61.09 at 12px on its Statements chart).
+  const axisWidth = useAxisWidth(axisRef, tickLabels.join('|'), hasValues && hasPlot);
   const plotWidth = hasValues ? Math.max(boxWidth - AXIS_GAP - axisWidth, 0) : boxWidth;
   const pitch = plotWidth / PERIODS_PER_PAGE;
   const zeroY = RULE_ROWS[scale.zeroIndex];
@@ -212,7 +205,6 @@ export function GroupedBarChart({
                       labels={tickLabels}
                       x={boxWidth}
                       boldIndex={null}
-                      sampleRef={axisSampleRef}
                     />
                   </g>
                 ) : null}

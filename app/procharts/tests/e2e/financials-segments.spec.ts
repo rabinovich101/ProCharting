@@ -526,7 +526,7 @@ test.describe('signed in', () => {
     expect(Math.round(gap * 10) / 10).toBe(5);
   });
 
-  test('a 750px analysis area: Segments in the overflow menu, 49.54px bars beside the pagers', async ({
+  test('a 750px analysis area: Segments in the overflow menu, pitch − 32 bars beside the pagers', async ({
     page,
   }) => {
     // 1101px of window leaves a 750px analysis area beside the widget bar, where TradingView's
@@ -552,9 +552,17 @@ test.describe('signed in', () => {
     await expect(chartOf(source)).toHaveAccessibleName(
       'By source revenue, stacked by segment, 2019 to 2025',
     );
+    // The pitch follows the y label column, which follows the platform's system font (49.2 on
+    // macOS), so the bar is read against the drawn pitch, not pinned.
+    const pitch = await chartOf(source).evaluate((svg) => {
+      const labels = Array.from(svg.querySelectorAll('text[text-anchor="middle"]'));
+      const readX = (year: string) =>
+        Number(labels.find((label) => label.textContent === year)!.getAttribute('x'));
+      return readX('2025') - readX('2024');
+    });
     const stack = await readStack(source, '2025');
     expect(stack).not.toBeNull();
-    expect(Math.abs((stack?.clip[2] ?? 0) - 49.54)).toBeLessThanOrEqual(0.2);
+    expect(Math.abs((stack?.clip[2] ?? 0) - (pitch - 32))).toBeLessThanOrEqual(0.2);
     // The frozen label column keeps its 370.
     const lead = source.locator('.fin-table-head th.lead');
     expect(Math.round((await lead.boundingBox())?.width ?? 0)).toBe(370);

@@ -163,6 +163,79 @@ test.describe('signed in', () => {
     ]);
   });
 
+  test("the view takes TradingView's font with tabular figures, and its y labels set the axis column", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:AAOI');
+    const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
+    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+
+    // The family is read through canvas text, not the CSS name: the view's stack renders in a
+    // system font, not the app's Rubik. Every text takes tabular, lining figures, labels included.
+    const type = await financialsView(page).evaluate((view) => {
+      const style = getComputedStyle(view);
+      const context = document.createElement('canvas').getContext('2d')!;
+      const measure = (family: string) => {
+        context.font = `400 16px ${family}`;
+        return context.measureText('Income statement 1,234.56').width;
+      };
+      const label = view.querySelector('.fin-subtabs [role="tab"]')!;
+      const probe = (text: string) => {
+        const span = document.createElement('span');
+        span.textContent = text;
+        label.append(span);
+        const width = span.getBoundingClientRect().width;
+        span.remove();
+        return width;
+      };
+      return {
+        features: style.fontFeatureSettings,
+        rendering: style.textRendering,
+        viewWidth: measure(style.fontFamily),
+        rubikWidth: measure(getComputedStyle(document.body).fontFamily),
+        labelFeatures: getComputedStyle(label).fontFeatureSettings,
+        ones: probe('1111'),
+        zeros: probe('0000'),
+      };
+    });
+    expect(type.features).toBe('"lnum", "tnum"');
+    expect(type.labelFeatures).toBe('"lnum", "tnum"');
+    expect(type.rendering).toBe('auto');
+    expect(type.viewWidth).not.toBeCloseTo(type.rubikWidth, 0);
+    expect(type.ones).toBeCloseTo(type.zeros, 1);
+
+    // The y label column is the widest label as rendered (tabular figures included), rounded up to
+    // a tenth, 16 off the plot: TradingView's own rule ("−200.00 M" 61.09 at 12px in its font).
+    const axis = await chart.evaluate((svg) => {
+      const width = (svg as SVGSVGElement).viewBox.baseVal.width;
+      const plotRight = Math.max(
+        ...[...svg.querySelectorAll('line.fin-grid')].map((line) => Number(line.getAttribute('x2'))),
+      );
+      const labels = [...svg.querySelectorAll('text')].filter(
+        (text) => text.getAttribute('text-anchor') === 'end',
+      );
+      const widest = Math.max(...labels.map((text) => text.getComputedTextLength()));
+      return { column: width - 16 - plotRight, widest: Math.ceil(widest * 10) / 10 };
+    });
+    expect(axis.column).toBeCloseTo(axis.widest, 1);
+
+    // The chart tooltip lives outside the view and takes the same type.
+    const box = (await chart.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
+    const tip = page.locator('.fin-tip');
+    await expect(tip).toBeVisible();
+    const tipType = await tip.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return [style.fontFamily, style.fontFeatureSettings];
+    });
+    const viewFamily = await financialsView(page).evaluate(
+      (view) => getComputedStyle(view).fontFamily,
+    );
+    expect(tipType).toEqual([viewFamily, '"lnum", "tnum"']);
+  });
+
   test('the statements scroll inside the view under a pinned header row', async ({ page }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
@@ -558,11 +631,33 @@ test.describe('signed in', () => {
     page,
   }) => {
     await installFinancialsMocks(page);
-    await page.setViewportSize({ width: 801, height: 1038 });
+    // The thresholds are content fits read from the rendered pills, as TradingView's are: the
+    // three pills, 8 apart, inside 20 a side (455.68 in TradingView's font on macOS), and the
+    // segment beside them with its own 20 a side (680.68). Text widths depend on the platform's
+    // system font, so the widths below are derived from the measured pills, not pinned.
+    await page.setViewportSize({ width: 1917, height: 1038 });
     await openStatements(page, 'STOCK:AAOI');
-    await expect
-      .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
-      .toBe(450);
+    const fit = await financialsView(page).evaluate((view) => {
+      const pills = [...view.querySelectorAll('.fin-subtabs [role="tab"]')].map(
+        (pill) => pill.getBoundingClientRect().width,
+      );
+      const segment = view.querySelector('.fin-subtabs .fin-segment')!.getBoundingClientRect();
+      const pillsArea =
+        20 + pills.reduce((sum, width) => sum + width, 0) + 8 * (pills.length - 1) + 20;
+      return {
+        pillsArea,
+        rowArea: pillsArea + 20 + segment.width + 20,
+        chrome: window.innerWidth - view.getBoundingClientRect().width,
+      };
+    });
+    const setArea = async (area: number) => {
+      await page.setViewportSize({ width: area + fit.chrome, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(area);
+    };
+    const narrowArea = Math.floor(fit.pillsArea) - 5;
+    await setArea(narrowArea);
     const statementTabs = financialsView(page)
       .getByRole('tablist', { name: 'Statement' })
       .getByRole('tab');
@@ -595,7 +690,8 @@ test.describe('signed in', () => {
         };
       });
 
-    // 450: Cash flow is in the menu; the ••• pill follows Balance sheet by 8 and nothing is cut.
+    // Under the pills' fit (450 on macOS): Cash flow is in the menu; the ••• pill follows Balance
+    // sheet by 8 and nothing is cut.
     await expect(visibleStatementTabs).toHaveText(['Income statement', 'Balance sheet']);
     await expect(overflowPill).toBeVisible();
     let row = await readRow();
@@ -633,8 +729,9 @@ test.describe('signed in', () => {
     await expect(statementTabs.filter({ hasText: 'Income statement' })).toBeFocused();
     await expect(overflowPill).not.toHaveClass(/\bis-active\b/);
 
-    // 470: every pill fits again, coming from 450: the menu goes, whatever width came before.
-    await page.setViewportSize({ width: 821, height: 1038 });
+    // Past the pills' fit (470 on macOS): every pill fits again, the menu goes, whatever width
+    // came before.
+    await setArea(Math.ceil(fit.pillsArea) + 14);
     await expect(visibleStatementTabs).toHaveText([
       'Income statement',
       'Balance sheet',
@@ -644,14 +741,21 @@ test.describe('signed in', () => {
     row = await readRow();
     expect(row.segment.left).toBe(20);
 
-    // 750: pills and segment share one row, the segment at its right end.
-    await page.setViewportSize({ width: 1101, height: 1038 });
-    await expect
-      .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
-      .toBe(750);
+    // The segment wraps exactly where the row no longer holds both, not at a breakpoint: one px
+    // under the fit (680 on macOS) it is on its own row, at the fit (681) beside the pills.
+    await setArea(Math.ceil(fit.rowArea) - 1);
+    row = await readRow();
+    expect(row.segment.left).toBe(20);
+    await setArea(Math.ceil(fit.rowArea));
     row = await readRow();
     expect(row.segment.top).toBe(row.pills[0].top);
-    expect(row.segment.right).toBe(750 - 20);
+
+    // Wider (750 on macOS): pills and segment share one row, the segment at its right end.
+    const wideArea = Math.ceil(fit.rowArea) + 69;
+    await setArea(wideArea);
+    row = await readRow();
+    expect(row.segment.top).toBe(row.pills[0].top);
+    expect(row.segment.right).toBe(wideArea - 20);
     expect(row.segment.left - row.pills[2].right).toBeGreaterThanOrEqual(40);
     await expect(segment).toBeVisible();
   });

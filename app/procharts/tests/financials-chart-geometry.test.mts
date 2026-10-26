@@ -172,10 +172,12 @@ test('frames: card rules on pixel rows, the large frame as Statements draws it',
 });
 
 test('plot span between the y label columns', () => {
-  const debt = resolvePlotSpan(711, null, 56.3);
-  assert.deepEqual([debt.left, round(debt.width)], [0, 638.7]);
-  const performance = resolvePlotSpan(711, 30.2, 56.3);
-  assert.deepEqual([round(performance.left), round(performance.width)], [46.2, 592.5]);
+  // The AAOI cards at a 1566 area: "−200.00 M" is 58.9 wide in the view's font (TradingView's,
+  // whose 0.4 tracking makes it 60.19 there and the plot 634.8).
+  const debt = resolvePlotSpan(711, null, 58.9);
+  assert.deepEqual([debt.left, round(debt.width)], [0, 636.1]);
+  const performance = resolvePlotSpan(711, 32.3, 58.9);
+  assert.deepEqual([round(performance.left), round(performance.width)], [48.3, 587.8]);
   assert.deepEqual(resolvePlotSpan(711, null, null), { left: 0, width: 711 });
 });
 
@@ -227,13 +229,13 @@ test("bar slots at phone width: TradingView's phone column gap and spacer floor"
     x: 13,
     width: 7,
   });
-  // The cards at 390: Performance 13.89 in a 46.3 pitch (TradingView 13.19 in 45), Debt level and
-  // coverage 12.08 in 55.54, the fund's amount per distribution 25.67 in 44 (TradingView 25.44).
-  assert.deepEqual(rounded(layoutBarSlots(46.3, 2, narrow)), [
-    { x: 8.63, width: 13.89 },
-    { x: 23.78, width: 13.89 },
+  // The cards at 390: Performance 13.46 in a 45.36 pitch (TradingView 13.19 in 45), Debt level and
+  // coverage 11.92 in 55.02, the fund's amount per distribution 25.67 in 44 (TradingView 25.44).
+  assert.deepEqual(rounded(layoutBarSlots(45.36, 2, narrow)), [
+    { x: 8.61, width: 13.46 },
+    { x: 23.29, width: 13.46 },
   ]);
-  assert.equal(rounded(layoutBarSlots(55.54, 3, narrow))[0].width, 12.08);
+  assert.equal(rounded(layoutBarSlots(55.02, 3, narrow))[0].width, 11.92);
   assert.deepEqual(rounded(layoutBarSlots(44, 1, narrow)), [{ x: 9.17, width: 25.67 }]);
   // The default floor is unchanged above phone width.
   assert.deepEqual(
@@ -254,45 +256,45 @@ test("bar slots at a narrow analysis area: TradingView's in-chart gap and floor"
   assert.equal(tradingViewStatements[0].width, 3);
   assert.ok(Math.abs(tradingViewStatements[0].x - 12.34) < 0.01);
   // The gallery's AAOI cards at a 450 area (financials-overview.html, desktop window): Performance
-  // 15.15 in a 58.3 pitch from +13, where the desktop padding of 24 left 1px; Debt level and
-  // coverage 12.51 in 67.54; Financial position analysis 74.28 each, abutting, from +12.
-  assert.deepEqual(rounded(layoutBarSlots(58.3, 2, gap24)), [
-    { x: 13, width: 15.15 },
-    { x: 30.15, width: 15.15 },
+  // 14.68 in a 57.36 pitch from +13, where the desktop padding of 24 left 1px; Debt level and
+  // coverage 12.34 in 67.02; Financial position analysis 73.6 each, abutting, from +12.
+  assert.deepEqual(rounded(layoutBarSlots(57.36, 2, gap24)), [
+    { x: 13, width: 14.68 },
+    { x: 29.68, width: 14.68 },
   ]);
-  assert.equal(round(layoutBarSlots(67.54, 3, gap24)[0].width), 12.51);
-  assert.deepEqual(rounded(layoutBarSlots(172.55, 2, { ...gap24, isAbutting: true })), [
-    { x: 12, width: 74.28 },
-    { x: 86.28, width: 74.28 },
+  assert.equal(round(layoutBarSlots(67.02, 3, gap24)[0].width), 12.34);
+  assert.deepEqual(rounded(layoutBarSlots(171.2, 2, { ...gap24, isAbutting: true })), [
+    { x: 12, width: 73.6 },
+    { x: 85.6, width: 73.6 },
   ]);
-  // At a 750 area: Performance 39.15 in 118.3 from +18 (TradingView 38.61 in 117.20).
-  assert.deepEqual(rounded(layoutBarSlots(118.3, 2, gap32)), [
-    { x: 18, width: 39.15 },
-    { x: 61.15, width: 39.15 },
+  // At a 750 area: Performance 38.68 in 117.36 from +18 (TradingView 38.61 in 117.20).
+  assert.deepEqual(rounded(layoutBarSlots(117.36, 2, gap32)), [
+    { x: 18, width: 38.68 },
+    { x: 60.68, width: 38.68 },
   ]);
-  // Statements (financials-charts.html): at 450 five 3px bars 5 apart from +7.32 in a 37.64 pitch,
-  // at 750 5.7 bars from +18 in 80.5.
-  const statements450 = rounded(layoutBarSlots(263.5 / 7, 5, gap24));
-  assert.deepEqual(statements450[0], { x: 7.32, width: 3 });
-  assert.equal(statements450[4].x, 27.32);
-  assert.deepEqual(rounded(layoutBarSlots(80.5, 5, gap32))[0], { x: 18, width: 5.7 });
-  // The fund's amount per distribution: 33.60 from +9.53 at 450 (gap 16, TradingView 33.34 in
-  // 52.69), 65.55 from +14.98 at 750 (gap 24, TradingView 65.05 in 95.55).
-  assert.deepEqual(rounded(layoutBarSlots(368.6 / 7, 1, resolveBarSlotOptions(16))), [
-    { x: 9.53, width: 33.6 },
+  // Statements (financials-charts.html): at 450 five 3px bars 5 apart from +7.14 in a 37.27 pitch,
+  // at 750 5.63 bars from +18 in 80.13.
+  const statements450 = rounded(layoutBarSlots(260.9 / 7, 5, gap24));
+  assert.deepEqual(statements450[0], { x: 7.14, width: 3 });
+  assert.equal(statements450[4].x, 27.14);
+  assert.deepEqual(rounded(layoutBarSlots(80.13, 5, gap32))[0], { x: 18, width: 5.63 });
+  // The fund's amount per distribution: 33.48 from +9.52 at 450 (gap 16, TradingView 33.34 in
+  // 52.69), 65.44 from +14.97 at 750 (gap 24, TradingView 65.05 in 95.55).
+  assert.deepEqual(rounded(layoutBarSlots(367.7 / 7, 1, resolveBarSlotOptions(16))), [
+    { x: 9.52, width: 33.48 },
   ]);
-  assert.deepEqual(rounded(layoutBarSlots(668.6 / 7, 1, gap24)), [{ x: 14.98, width: 65.55 }]);
+  assert.deepEqual(rounded(layoutBarSlots(667.7 / 7, 1, gap24)), [{ x: 14.97, width: 65.44 }]);
 });
 
 test('bar slots: abutting bars fill their slots, and keep the cap', () => {
   const rounded = (slots: { x: number; width: number }[]) =>
     slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
-  // Financial position analysis at 390: 63.28 each from +8 (TradingView 62.31, abutting).
+  // Financial position analysis at 390: 62.6 each from +8 (TradingView 62.31, abutting).
   assert.deepEqual(
-    rounded(layoutBarSlots(142.55, 2, { ...readPhoneBarSlotOptions(390), isAbutting: true })),
+    rounded(layoutBarSlots(141.2, 2, { ...readPhoneBarSlotOptions(390), isAbutting: true })),
     [
-      { x: 8, width: 63.28 },
-      { x: 71.28, width: 63.28 },
+      { x: 8, width: 62.6 },
+      { x: 70.6, width: 62.6 },
     ],
   );
   // A 192 pitch on the desktop padding: 72 each, where the inset would leave 66.

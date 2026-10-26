@@ -6227,17 +6227,16 @@ a.pc-health-control {
   color: var(--fin-ink);
   display: flex;
   flex-direction: column;
-  font-family: var(--font-ui);
+  /* TradingView's body text: the system font with tabular, lining figures on every text, labels
+     included, antialiased, in the browser's own text rendering (§ Financials view, Type). */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-family: var(--fin-font);
+  font-feature-settings: "tnum", "lnum";
   min-width: 0;
   overflow: hidden;
   position: relative;
-}
-/* Figures are tabular on the VALUE only: Rubik's tnum set also swaps in tabular
-   parentheses, which on a label like "Dividend yield (indicated)" read as
-   full-width brackets (the symbol-details rule, § Symbol details widget). */
-.pc-fin-fact-value, .pc-fin-table .num, .pc-fin-yoy, .pc-fin-side-row > .value,
-.pc-fin-tooltip > .value, .pc-fin-chart text, .pc-fin-period .name, .pc-fin-period .date {
-  font-variant-numeric: tabular-nums;
+  text-rendering: auto;
 }
 .pc-fin-spacer { flex: 1 1 auto; }
 
@@ -6462,7 +6461,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   box-shadow: -50px 0 20px -20px var(--fin-bg);
   color: var(--fin-link);
   cursor: pointer;
-  font-family: var(--font-ui);
+  font-family: var(--fin-font);
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-strong-weight);
   line-height: var(--type-body-strong-leading);
@@ -6563,7 +6562,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-chart { display: block; overflow: visible; width: 100%; }
 .pc-fin-chart text {
   fill: var(--fin-ink);
-  font-family: var(--font-ui);
+  font-family: var(--fin-font);
   font-size: var(--type-label-dense-size);
   letter-spacing: var(--type-micro-cap-tracking);
 }
@@ -6665,7 +6664,6 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* Earnings tooltip: one column of "Key value" lines, 17px apart, in a dimmer ink than the
    series tooltip (TradingView: 219 on 61 in both themes); Surprise keeps its own colour. */
 .pc-fin-tooltip.is-list { color: color-mix(in srgb, var(--fin-tooltip-ink) 81%, var(--fin-tooltip-bg)); grid-template-columns: auto; line-height: 17px; }
-.pc-fin-tooltip.is-list .num { font-variant-numeric: tabular-nums; }
 /* Unit inside a tooltip: 3px off the figure; line-height 1 so it never grows a 17/18px row. */
 .pc-fin-tooltip .pc-fin-unit { line-height: 1; margin-left: 3px; }
 
@@ -6867,7 +6865,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-facts + .pc-fin-about, .pc-fin-about + .pc-fin-cards { margin-top: 24px; }
 /* Card meta ("Period: 2025", "Next: Nov 5, 2026"): the key is muted, the value is ink.
    Last in the head it sits at the right edge, 4px down; before a toggle it follows the title. */
-.pc-fin-meta > .value { color: var(--fin-ink); font-variant-numeric: tabular-nums; }
+.pc-fin-meta > .value { color: var(--fin-ink); }
 .pc-fin-card-head > .pc-fin-meta:last-child { align-self: flex-start; margin-left: auto; margin-top: 4px; }
 /* Key facts head: "Price as of Oct 9, 2026" at the right edge. 5px down puts its baseline on the
    20px title's (within 0.1px) and its 18.59px line inside the 24px title row, so nothing under the
@@ -6896,13 +6894,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-seg-title + .pc-fin-unavailable { margin: 5px 0 0; padding: 0 20px; }
 /* Side list without swatches (Valuation summary, Dividend summary). */
 .pc-fin-side-row.is-plain { grid-template-columns: minmax(0, 1fr) auto; }
-/* Rubik's tnum set widens ( and ): a bracket inside a tabular value opts out. */
-.pc-fin-paren { font-variant-numeric: normal; }
 
 /* ---------- donuts ---------- */
 /* Donut box (160 × 160 by default; ring width is the stroke-width on its circles). */
 .pc-fin-donut { display: block; flex: none; overflow: visible; }
-.pc-fin-donut text { font-family: var(--font-ui); font-variant-numeric: tabular-nums; }
+.pc-fin-donut text { font-family: var(--fin-font); }
 /* A centre figure in its series colour (Dividend summary payout ratio): 600. */
 .pc-fin-donut-center.is-series { fill: var(--s); font-weight: var(--type-heading-sm-weight); }
 /* Donut + side list (Ownership, Summary, Dividend summary): donut inset 20, list 280
@@ -6928,8 +6924,6 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-chart-split > * { flex: 1 1 0; min-width: 0; }
 
 /* ---------- chart marks ---------- */
-/* A category axis label ("COGS", "Short term") is a label, not a figure: proportional. */
-.pc-fin-chart text.is-category { font-variant-numeric: normal; }
 /* Negative subtotal in a waterfall: the series fill crossed by -45° hairlines,
    an SVG <pattern> (12px period) of a .pc-fin-mark rect and this line. */
 .pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); stroke-width: 1; }
@@ -7115,8 +7109,6 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-history-row > :first-child { padding-left: 20px; }
 .pc-fin-history-row > :last-child { grid-column: 6; padding-left: 32px; }
 .pc-fin-history-row > .num { grid-column: 4; text-align: right; }
-/* Figures only: the dates and the amount. Frequency, the last cell, is a label. */
-.pc-fin-history-row:not(.is-head) > :not(:last-child) { font-variant-numeric: tabular-nums; }
 .pc-fin-history-row.is-head { align-items: start; border-top: 1px solid var(--fin-rule); color: var(--fin-ink-muted); height: 50px; padding-top: 9px; }
 .pc-fin-history-row:not(.is-head):hover, .pc-fin-history-row.is-hover { background: var(--fin-row-hover); }
 .pc-fin-history-row:last-child { border-bottom-color: transparent; }
@@ -7139,7 +7131,6 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-stat-value {
   font-size: var(--type-title-sm-size);
-  font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-strong-weight);
   line-height: 24px;
   margin-top: 2px;
@@ -7265,8 +7256,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-dhead > .num { justify-content: flex-end; }
 .pc-fin-dtable.is-boxed > .pc-fin-dhead { border-top: 1px solid var(--fin-rule); }
 .pc-fin-dtable.is-strong > .pc-fin-dhead { border-color: var(--fin-rule-strong); }
-.pc-fin-drow .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.pc-fin-dhead .num { font-variant-numeric: normal; } /* header labels are not figures */
+.pc-fin-drow .num { text-align: right; white-space: nowrap; }
 .pc-fin-drow .up { color: var(--fin-up); }
 .pc-fin-drow .down { color: var(--fin-down); }
 .pc-fin-dtable.is-hoverable > .pc-fin-drow:not(.pc-fin-dhead):hover,
@@ -7333,7 +7323,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-list-row.has-dot { grid-template-columns: 8px minmax(0, 1fr) auto; padding-left: 0; }
 .pc-fin-list-row.has-dot > .pc-fin-dot { margin: 0; }
 .pc-fin-list-row.is-group { font-weight: var(--type-body-strong-weight); }
-.pc-fin-list-row > .value { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pc-fin-list-row > .value { text-align: right; white-space: nowrap; }
 
 /* ---------- Top 10 holdings ---------- */
 /* Two compact tables, 6 + 4 rows, 8px cell gutters hung outside the content box. */
@@ -7352,7 +7342,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   margin-top: 10px;
 }
 /* The share is written in the bar's colour (set --s on the caption), as on TradingView. */
-.pc-fin-progress-caption .value { color: var(--s, inherit); font-variant-numeric: tabular-nums; }
+.pc-fin-progress-caption .value { color: var(--s, inherit); }
 /* Trailing link line: "See all holdings ›". */
 .pc-fin-link-line {
   align-items: center;
@@ -7423,7 +7413,6 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border-radius: 0; /* square, as every price-axis badge (§ Price-axis badges) */
   color: var(--chart-badge-ink);
   font-size: var(--type-label-dense-size);
-  font-variant-numeric: tabular-nums;
   height: 16px;
   letter-spacing: var(--type-micro-cap-tracking);
   line-height: 16px;
@@ -7454,7 +7443,6 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-series-tip > .value {
   font-size: var(--type-control-light-size);
-  font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-strong-weight);
   line-height: 18px;
 }
@@ -7470,9 +7458,6 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-chart text.is-label { font-size: var(--type-caption-size); letter-spacing: 0; }
 .pc-fin-chart text.is-arc { font-size: var(--type-body-dense-size); letter-spacing: 1px; }
 .pc-fin-donut-center.is-strong { font-weight: var(--type-body-strong-weight); }
-/* Category names and the centre title are labels: .pc-fin-chart text sets tnum for
-   axis figures, and labels never take it. */
-.pc-fin-chart text.is-label, .pc-fin-chart text.is-arc, .pc-fin-donut-center.is-strong { font-variant-numeric: normal; }
 /* Breakdown by region: the seven regions as a list in the first card column (no map until our own
    is drawn). A holdings table cut at 1,000 rows ends with its note: 14/20 muted, 16 under the last
    row, inside the table's 20px bleed. */
@@ -7792,7 +7777,15 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
  * chart code). This block sits after every .pc-fin-* rule so its recipes win over the web
  * gallery's at equal specificity. Recipes specific to one tab sit between the
  * @native-fin-<tab> markers at its end. */
-.pc-native-fin { background: var(--fin-bg); }
+/* TradingView's phone pages render text as its in-chart view does (.pc-fin-frame): tabular,
+   lining figures, antialiased, the browser's own text rendering. */
+.pc-native-fin {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: var(--fin-bg);
+  font-feature-settings: "tnum", "lnum";
+  text-rendering: auto;
+}
 .pc-native-fin-scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .pc-native-fin-scroll > .pc-native-symbol-identity { padding-top: 0; }
 .pc-native-fin-title, .pc-native-fin-body { color: var(--fin-ink); }
@@ -8010,7 +8003,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-native-fin .pc-fin-legend { margin-top: 8px; }
 .pc-native-fin .pc-fin-chip { font-family: var(--mobile-font-family); }
 /* The forced-state sheet (?states=1): every control at rest, hover, selected, focus, disabled. */
-.pc-native-fin-states { background: var(--fin-bg); color: var(--fin-ink); font-family: var(--mobile-font-family); padding: 16px; }
+.pc-native-fin-states { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; background: var(--fin-bg); color: var(--fin-ink); font-family: var(--mobile-font-family); font-feature-settings: "tnum", "lnum"; padding: 16px; text-rendering: auto; }
 .pc-native-fin-states .pc-native-fin-tabs, .pc-native-fin-states .pc-native-fin-pills { padding-left: 0; padding-right: 0; }
 .pc-native-fin-states .pc-native-fin-tabs::before { left: 0; right: 0; }
 .pc-native-fin-specimen { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; }

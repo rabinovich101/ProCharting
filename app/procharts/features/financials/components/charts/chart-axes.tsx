@@ -37,18 +37,15 @@ interface ValueAxisProps {
   x: number;
   /** The zero label, bold (`.is-zero`) on a card. */
   boldIndex: number | null;
-  /** The first label, measured for the axis column width. */
-  sampleRef?: Ref<SVGTextElement>;
 }
 
 /** The y labels of one axis. */
-export function ValueAxis({ frame, labels, x, boldIndex, sampleRef }: ValueAxisProps) {
+export function ValueAxis({ frame, labels, x, boldIndex }: ValueAxisProps) {
   return (
     <>
       {labels.map((label, index) => (
         <text
           key={frame.ruleRows[index]}
-          ref={index === 0 ? sampleRef : undefined}
           className={index === boldIndex ? 'is-zero' : undefined}
           x={roundCoordinate(x)}
           y={frame.ruleRows[index] + frame.tickLabelOffset}
@@ -73,7 +70,7 @@ export interface CategoryAxisLabel {
 interface CategoryAxisProps {
   frame: ChartFrame;
   labels: readonly CategoryAxisLabel[];
-  /** `.is-category`: a label, not a figure, so it opts out of tabular figures. */
+  /** `.is-category`: the labels name categories ("Short term", "COGS"), not periods. */
   isCategory?: boolean;
   /** The first label, measured to wrap the others. */
   sampleRef?: Ref<SVGTextElement>;

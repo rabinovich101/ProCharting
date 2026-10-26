@@ -97,8 +97,8 @@ export interface PlotSpan {
 
 /**
  * The plot between the y label columns: a column is its widest label plus the 16 gap; a missing
- * axis (`null`) gives its side to the plot. Debt level: 711 with a 56.3 right column → 638.7;
- * Performance with a 30.2 left column → 46.2 … 638.7.
+ * axis (`null`) gives its side to the plot. Debt level: 711 with a 58.9 right column → 636.1
+ * (TradingView's 60.19 → 634.8); Performance with a 32.3 left column → 48.3 … 636.1.
  */
 export const resolvePlotSpan = (
   boxWidth: number,
