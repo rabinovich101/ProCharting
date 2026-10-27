@@ -6461,6 +6461,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   box-shadow: -50px 0 20px -20px var(--fin-bg);
   color: var(--fin-link);
   cursor: pointer;
+  /* The app's button reset: without it the UA button font drops the view's tabular figures. */
+  font: inherit;
   font-family: var(--fin-font);
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-strong-weight);
@@ -6564,10 +6566,12 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   fill: var(--fin-ink);
   font-family: var(--fin-font);
   font-size: var(--type-label-dense-size);
-  letter-spacing: var(--type-micro-cap-tracking);
+  letter-spacing: normal;
 }
+/* A card's y labels track 0.4, as TradingView's; its x and category labels do not. */
+.pc-fin-chart:not(.is-large) text.is-value { letter-spacing: var(--fin-axis-tracking); }
 .pc-fin-chart text.is-zero { font-weight: var(--type-code-strong-weight); } /* 700, measured */
-.pc-fin-chart.is-large text { font-size: var(--type-control-light-size); letter-spacing: 0; }
+.pc-fin-chart.is-large text { font-size: var(--type-control-light-size); }
 /* The large Statements / Statistics / Segments / Dividends charts draw every rule in the
    grid tone and a regular 0.00 (measured); the bold zero and ink baseline are card-size only. */
 .pc-fin-chart.is-large text.is-zero { font-weight: var(--type-caption-weight); }

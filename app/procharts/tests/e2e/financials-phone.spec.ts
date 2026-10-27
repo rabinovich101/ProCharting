@@ -134,17 +134,26 @@ test('Statements: the 200px label column leaves 2025 and TTM readable', async ({
   }
 });
 
-/** The Statements chart's x labels, left to right, and its narrowest bar. */
+/** The Statements chart's x labels and their line counts, its narrowest bar and its height. */
 const readStatementsChartLayout = (chart: Locator) =>
   chart.evaluate((svg) => {
     const labels = [...svg.querySelectorAll('text[text-anchor="middle"]')].map((text) => {
       const box = text.getBoundingClientRect();
-      return { text: text.textContent, left: box.left, right: box.right };
+      return {
+        text: text.textContent,
+        left: box.left,
+        right: box.right,
+        lines: text.querySelectorAll('tspan').length || 1,
+      };
     });
     const bars = [...svg.querySelectorAll('path.fin-mark')].map(
       (bar) => bar.getBoundingClientRect().width,
     );
-    return { labels, narrowestBar: Math.min(...bars) };
+    return {
+      labels,
+      narrowestBar: Math.min(...bars),
+      height: svg.getBoundingClientRect().height,
+    };
   });
 
 const expectLabelsClear = (labels: { left: number; right: number }[]) => {
@@ -164,6 +173,9 @@ test('Statements chart: year labels clear each other and the bars have width', a
   // Space between neighbours ("2019202020212022…" had none): "2019" is 30.23 in a 38.99 pitch.
   const layout = await readStatementsChartLayout(chart);
   expectLabelsClear(layout.labels);
+  // A year has no space to wrap at: one line, and the chart keeps its 162.
+  expect(layout.labels.map((label) => label.lines)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  expect(layout.height).toBe(162);
   // TradingView's phone column gap: 4.21px bars, not the desktop rule's 1px.
   expect(layout.narrowestBar).toBeGreaterThanOrEqual(3);
 
@@ -179,18 +191,18 @@ test('Statements chart: year labels clear each other and the bars have width', a
   expect(later.x + later.width).toBe(370);
 });
 
-// Expected to fail until G2d (phone-period-label-no-wrap) lands: in TradingView's font "Q4 '24" is
-// 38.88 wide (Rubik's was 35.95), so on the 38.99 pitch the quarter labels are 0.1px apart, and on
-// a desktop window at a 450 or 451 area (37.27, 37.41) they overlap by 1.6 and 1.5. TradingView
-// wraps a label at its first space when its text + 10 > the pitch ("Q4" / "'24"); the web charts
-// do not wrap yet. G2d removes this marker.
-test.fail('Statements chart: quarter labels clear each other', async ({ page }) => {
+// In TradingView's font "Q4 '24" is 38.88 wide, more than the 38.99 pitch less its 5px a side, so
+// each quarter label wraps at its space ("Q4" / "'24") as TradingView's does, and the lines clear.
+test('Statements chart: quarter labels clear each other', async ({ page }) => {
   await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
   await openSection(page, 'Statements');
   const chart = financialsView(page).locator('.fin-paged-plot svg.fin-chart');
   await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
   await expect(chart).toHaveAttribute('aria-label', /quarterly/);
+  // Two 17px lines a label, so the chart grows one line to 179.
+  await expect(chart).toHaveAttribute('height', '179');
   const layout = await readStatementsChartLayout(chart);
+  expect(layout.labels.map((label) => label.lines)).toEqual([2, 2, 2, 2, 2, 2, 2]);
   expectLabelsClear(layout.labels);
   expect(layout.narrowestBar).toBeGreaterThanOrEqual(3);
 });

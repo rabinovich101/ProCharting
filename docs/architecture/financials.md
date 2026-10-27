@@ -1671,7 +1671,8 @@ view does, with these differences:
   `PHONE_WINDOW_MAX_WIDTH` (in `stacked-bars.ts`), `STATISTICS_BADGE_TITLES`,
   `listStatementChartColumns`. Chart frame rows are five-tuples read through `readRuleRow`, which
   throws outside them; `wrapAxisLabel` splits after slashes without a regex lookbehind. Two
-  native-only rules live here as pure helpers the web does not call yet: `wrapPeriodLabel` and
+  native-only rules live here as pure helpers the web does not call: `wrapPeriodLabel` (a fixed
+  50px pitch; the web's large charts measure the label with `wrapMeasuredPeriodLabel`) and
   `isFundTickUnderBadge`.
 
 ### Version skew
@@ -2429,6 +2430,16 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `useWrappedAxisLabels` measures a category label on a hidden shallow copy of the first label's
     `<text>`, placed beside it for one pass, so it takes the same rules. Nothing measures on a
     canvas: a canvas has no tabular figures, and the system font's default figures are proportional.
+    A card's y labels carry `.is-value` and track 0.4px (`--fin-axis-tracking`, TradingView's);
+    every other chart text keeps `letter-spacing: normal`, so "−200.00 M" is 60.19 and Debt level
+    and coverage's plot 634.8 at a 1566 area, TradingView's.
+  - **X label insets** (`lib/chart-frame.ts`). TradingView pads an x label inside its column:
+    2px a side on a card's category labels (`CATEGORY_LABEL_INSET`; the waterfall wraps at the
+    pitch − 4) and 5px on a large chart's period labels (`PERIOD_LABEL_INSET`).
+    `useWrappedPeriodLabels` runs `wrapMeasuredPeriodLabel` on `GroupedBarChart`'s visible labels
+    (Statements, Statistics, Earnings): a label wraps at its space once its rendered width + 10
+    passes the pitch ("Q4 '24", 38.88, at a 451 area and on a 390 phone window), its lines 17
+    apart, and the SVG grows 17. Segments and the Dividends tab draw years, which never wrap.
   - Geometry is in `lib/chart-frame.ts`, `lib/scale.ts`, `lib/page-window.ts` (7 periods a page
     from the newest, the oldest page filled from the oldest period), `lib/forecast-zone.ts`,
     `lib/waterfall.ts`, `lib/stacked-bars.ts` and `lib/donut.ts`. Pattern and clip ids come from

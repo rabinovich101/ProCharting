@@ -9313,9 +9313,11 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [ ] G1e Analysis area = window − 350 (the widget bar gutter is 3px); area thresholds 548, 958, 1214,
   1854; side gap 20/40/100.
 - [ ] G2a Back to chart is the icon-only ×; TradingView's filled glyph paths.
-- [ ] G2b Chart frame: inset slot/22, value rows, a 1px bar floor, axis tracking 0.4px.
+- [ ] G2b Chart frame: inset slot/22, value rows, a 1px bar floor. (Its axis tracking 0.4px shipped
+  in G1a's verification fixes.)
 - [ ] G2c Pagers only with more than 7 columns; short histories fill the plot.
-- [ ] G2d Period labels: wrap when text + 10 > pitch; TradingView's year labels.
+- [ ] G2d Period labels: TradingView's year labels. (The web's large-chart wrap, text + 10 > pitch,
+  shipped in G1a's verification fixes; native keeps its 50px rule until G5.)
 - [ ] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
 - [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
 - [ ] G3b Common tooltip: define, ranges, copy buttons, the identifiers menu.
@@ -9406,7 +9408,7 @@ labels (`useAxisWidth`), and `useWrappedAxisLabels` measures on a hidden shallow
 label's `<text>`, not on a canvas. The gallery's `.pc-fin-*` recipes, the native frames' type and
 the statement-row specimens took the same font, figures, smoothing and rendering; DESIGN.md gained
 `typography-financials`, rewrote the Type bullet, the bar-spacing examples, the statement-row
-thresholds and the fund-axis note, and replaced the Rubik deviation with the card tracking one.
+thresholds and the fund-axis note, and dropped the Rubik deviation.
 The architecture doc and the feature map describe the type and the axis measure.
 
 Live re-measurements (TradingView, logged out, AAOI in-chart, fresh load per width, 2026-10-27):
@@ -9430,14 +9432,9 @@ equal to TradingView's to the hundredth; the Statements y column 61.09 (61.1 dra
 wraps at 680 and not at 681, Cash flow joins the ••• at 455 and not at 456, as on TradingView.
 
 Corrected (live numbers differ from the brief's expectation, not from TradingView):
-- The card columns do not reach TradingView's from the font alone: "−200.00 M" is 58.84 here
-  against 60.19, because our card labels track 0.25 and TradingView's 0.4 (58.84 + 9 × 0.15 =
-  60.19; 51.59 + 8 × 0.15 = 52.79 against 52.8; 27.25 + 4 × 0.15 = 27.85 against 27.84). So the
-  Debt level plot is 636.1 (5 × 127.22, bars 22.41), not 634.8; Performance 30.78 in 117.56 at
-  1566, 14.68 in 57.36 at 450; Debt level 12.34 in 67.02; Financial position 73.6. The tracking is
-  G2b's item; DESIGN.md lists it under Deviations until then.
-- The brief's gallery targets (57.20, 14.61, 12.33, 38.61) become 57.36, 14.68, 12.34 and 38.68
-  for the same reason.
+- The card columns did not reach TradingView's from the font alone: "−200.00 M" was 58.84 against
+  60.19, because the card labels tracked 0.25 and TradingView's track 0.4 (58.84 + 9 × 0.15 =
+  60.19). The verification fixes below set TradingView's tracking, so they now match.
 - SPY's AUM axis is 70.94 (widest label 50.94 + 20), not Rubik's 69.7; TradingView 72 (G2f).
 - "Ex-dividend date" is 109.33 in the new font and still wraps in the 96.8 phone cell (G2e).
 Dropped: none; every item held live.
@@ -9472,11 +9469,122 @@ differ in 261 and 0 pixels past 40 levels; a serialized app snapshot at 1917 and
 pixels past 48 (antialiasing).
 
 Not verified / open:
-- Merge-ordering risk: in TradingView's font "Q4 '24" is 38.88 (Rubik 35.95), so the web's
-  Quarterly x labels are 0.1px apart at a 390 phone window (3.41 before) and overlap by 1.61 and
-  1.46 at desktop areas of 450 and 451 (+1.69 before). TradingView wraps them there (text + 10 >
-  pitch); the web wrap is G2d (W6). The phone spec's quarter-label check is `test.fail()` until
-  G2d removes it; Annual labels clear by 7 or more.
 - Linux: the stack falls to Roboto, Ubuntu or DejaVu there, as TradingView's does; no web
   financials e2e runs in CI, and the changed assertions derive widths from rendered text.
-- Card label tracking (0.4) and the slot inset (slot / 22) are G2b's.
+- The slot inset (slot / 22) is G2b's.
+
+### Verification fixes (2026-10-27)
+
+A verifier compared TradingView, the gallery and the app after the commit above and listed 11
+differences. Each was re-measured live (TradingView logged out, AAOI in-chart, a fresh load at
+windows 801, 840 and 1916). The seven that belong to this change are fixed here, including
+G2b's `card-axis-tracking` and the web half of G2d's `phone-period-label-no-wrap`, which the font
+change had made visible. G2b and G2d no longer list them. The four out-of-scope ones are notes.
+
+Live on TradingView:
+- Card y labels (`verticalScaleValue`, 11px) track 0.4px, the bold zero too. The columns are
+  60.19 ("−200.00 M"), 32.83 ("−76%"), 27.84 ("6.40") and 52.8 ("680.00 M") at areas 451 and 1566.
+- Card x labels and the Revenue to profit conversion category labels are `letter-spacing: normal`
+  ("2021" 27.98, "Revenue" 44.81, "Gross profit" 61.95). The category labels have 2px of padding a
+  side and `word-break: break-word`. At area 451 (pitch 66.95), "Expenses & adjustments" reads
+  "Expenses &" / "adjustment" / "s". At 1566 (79.34), "Non-Op" / "income/" / "expenses".
+  At 551 (54.34), every label of more than one word wraps.
+- Large-chart axes are `normal`, 12px.
+- Statements period labels are 12/17 with 5px of padding a side.
+  - "Q4 '24" is 38.875 wide and wraps to two lines (a 34px label) at area 451 (pitch 37.41) and
+    at area 490 (42.98).
+  - It stays on one line at 551 (51.69) and wider.
+  - So the rule is text + 10 > pitch. The 490 load separates it from a text > pitch rule.
+
+Fixed:
+- **Card tracking (card-value-axis-column, card-other-axis-columns, card-plot-geometry,
+  card-x-label-tracking).** A new `--fin-axis-tracking: 0.4px` sits in the `--fin-*` block of
+  `globals.css` and `tokens.css`, and as `typography-financials.fin-axis-tracking` in DESIGN.md.
+  - `ValueAxis` labels carry `.is-value`, and `.fin-chart:not(.is-large) text.is-value` takes the
+    tracking.
+  - `.fin-chart text` is `letter-spacing: normal`. The large rule no longer resets it.
+  - The gallery mirrors this with `.pc-fin-chart:not(.is-large) text.is-value`. Its 290 card
+    value labels on the overview and charts pages gained the class.
+  - The native frames keep their own `letter-spacing: 0`, and their computed values are unchanged.
+  - A census of every gallery chart text confirmed the scope. Only card value labels (0.4) and
+    card x and category labels (normal) changed. Donut centres, sunburst labels and arcs, series
+    charts and `is-period` ticks did not move.
+- **RTP label wrap at 451 (rtp-label-wrap-451).** `CATEGORY_LABEL_INSET = 2` in `chart-frame.ts`.
+  The waterfall wraps its labels at pitch − 4.
+- **Quarterly x-label overlap (quarterly-x-label-overlap).** `PERIOD_LABEL_INSET = 5` and
+  `wrapMeasuredPeriodLabel` are in `chart-frame.ts`.
+  - `useWrappedPeriodLabels` measures each label on the hidden copy of the first label's `<text>`.
+    It shares one hook with `useWrappedAxisLabels`.
+  - `GroupedBarChart` (Statements, Statistics, Earnings) wraps a label at its space once
+    width + 10 passes the pitch, with lines 17 apart. The SVG grows 17, to 179.
+  - Segments and the Dividends tab draw years only. The native `wrapPeriodLabel` (50px) is
+    untouched.
+  - The gallery gained a Quarterly specimen at a 450 area.
+- **Gallery Show more (gallery-show-more-features).** `.pc-fin-more` takes `font: inherit`, the
+  app's button reset, before its own font rules. All its nodes now compute "lnum", "tnum" in both
+  themes: 4 on the overview page, 1 on the view page and 4 on the profile page.
+
+The app after the fixes (macOS Chromium, committed fixtures; light and dark identical):
+- The rendered columns are 60.188, 32.828, 27.844 and 52.797, which are TradingView's.
+- At 1566:
+  - Debt level 634.8 with 22.32 bars (TradingView 634.81 / 22.33).
+  - Performance 585.9 with 30.59 bars (585.98 / 30.61).
+  - Valuation 667.1 (667.16), Financial position 642.2 with 80 bars (642.2 / 80).
+  - Revenue to profit 634.8, with TradingView's line breaks.
+- At 751, Debt level bars are 27.65 (27.66).
+- At 551, Debt level is 434.8 with 18.99 bars (434.81 / 19). Revenue to profit breaks every
+  label exactly as TradingView's 901 load does.
+- At 451:
+  - Performance 57.18 with 14.59 bars (57.20 / 14.61).
+  - Debt level 66.96 with 12.32 bars (66.97 / 12.33).
+  - Financial position bars 73.55 (73.56).
+  - Revenue to profit on three lines, and Quarterly labels on two lines in a 179 chart.
+- On a 390 phone window the card pitches are within 0.02 of those recorded on TradingView's phone
+  page on 2026-10-19: Performance 44.98 (45), Debt level 54.76 (54.77) and Financial position
+  140.6 (140.59). The 0.4 tracking holds there too. Bars: 13.28 (13.19), 11.84 (11.72) and 62.3
+  each (62.31); the gap is the inset.
+- What is left over: up to 0.08 of plot width from `useAxisWidth` rounding up to a tenth (32.9 for
+  32.83, 27.9 for 27.84), the 0.01-0.02 bar inset (G2b's slot / 22), and the 1px narrower area of
+  an 801 window (G1e).
+
+Gallery:
+- The scratch regenerator re-measured the overview page (33 charts, 754 edits) and the charts
+  page (25 charts, 282 edits). It now wraps Revenue to profit labels at pitch − 4. A second pass
+  is a no-op.
+- At 1566 the gallery's cards equal the app's. At a 450 area: Performance 14.49 in 56.98, Debt
+  level 12.25 in 66.76, Financial position 73.3, and Revenue to profit on three lines.
+- DESIGN.md:
+  - The Type section gained the tracking bullet.
+  - The bar-spacing examples now use the 451 and 751 numbers.
+  - The waterfall bullet documents the 2px inset, and a new bullet documents the period-label
+    wrap.
+  - `financials-chart` gained `xLabelInset`.
+  - The card-tracking deviation is gone.
+- The architecture doc and the feature map follow. The spec-notes and doc comments that quoted
+  the 0.25-tracking plots now quote the new ones: card, Valuation and Earnings notes on the charts
+  page; bar spacing and the TSM specimen on the overview page; the phone bars in DESIGN.md and
+  the feature map; the `resolvePlotSpan` comment.
+
+Not changed (out of scope, owners in brackets):
+- [G1e] At a 951 area, TradingView shows one card per row; we show two.
+- [G2c] Annual Statements without pagers.
+- [G3g] The 52px "More" pill and its glyph.
+- [G1b/G1c] The view root's ink and background.
+
+Tests:
+- `npx tsc --noEmit` is clean.
+- eslint on the changed sources: 0 errors.
+- `test:financials-view`: 484 pass.
+  - A new unit test covers `wrapMeasuredPeriodLabel`.
+  - The worked examples moved to 60.2 / 634.8 and to the new 450 pitches.
+  - The Earnings axis regex accepts the new class.
+- `test:design-token-parity` passes.
+- app/mobile: typecheck and 172 unit tests pass.
+- All eight financials e2e specs, under the lock: 129 passed.
+  - financials-overview.spec.ts has a new test. It covers card y tracking and the column against
+    the widest rendered label, x labels at normal, and Revenue to profit lines within pitch − 4
+    at 450.
+  - In financials-phone.spec.ts the quarter-label check is a normal test again. It also pins two
+    lines a label and a 179 chart, and the Annual check pins one line and 162.
+- Selenium (headless Chrome) against Playwright: the gallery overview page (light) differs in
+  126 pixels past 40; the charts page (dark) differs in 0 pixels past 24.

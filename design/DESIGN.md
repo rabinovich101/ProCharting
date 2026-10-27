@@ -261,6 +261,7 @@ typography-financials:
   fontFeatureSettings: '"tnum", "lnum"'
   textRendering: auto
   fontSmoothing: antialiased
+  fin-axis-tracking: 0.4px # a card's y labels only; every other chart label keeps the font's spacing
 
 typography:
   display-hero:
@@ -2350,7 +2351,8 @@ components-admin:
     groupedBars: "padding gap / 2 a side; inset max(floor, slot / 24), floor 2px at a gap of 32 or 48, 1 at 24, none at 16; cap 80; bars at least 3px, a group wider than its column centred on it"
     phone: "a ≤767px window: financials-phone.groupedBars, by the window"
   financials-chart:
-    axisTypography: "{typography.label-dense} at weight 400 (card); {typography.control-light} at weight 400 (large)"
+    axisTypography: "{typography.label-dense} at weight 400 (card; its y labels at {typography-financials.fin-axis-tracking}); {typography.control-light} at weight 400 (large)"
+    xLabelInset: "2px a side on a card's category labels, 5px on a large chart's period labels; a period label wraps at its space once its width + 10 passes the pitch and the chart grows 17"
     grid: "1px {colors-financials.fin-rule}, 5 bands, rows 7/40/72/105/137 on a 130px plot"
     baseline: "1px {colors-financials.fin-ink-muted} (card only)"
     hoverBand: "{colors-financials.fin-hover-band}"
@@ -4220,6 +4222,12 @@ fill: track < hover < thumb.
 - A y label column is its widest label as rendered (`getComputedTextLength`), tabular figures and
   tracking included, never a canvas measure: a canvas has no tabular figures. TradingView's large
   charts measure the same way: "−200.00 M" is 61.09 at 12px on its Statements chart and here.
+- A card's y labels track 0.4px (`typography-financials.fin-axis-tracking`), as TradingView's
+  `verticalScaleValue` labels do. Every other chart label keeps the font's own spacing
+  (`letter-spacing: normal`): the card x labels, the category labels and the large charts' axes.
+  Measured 2026-10-27 at areas 451 and 1566, TradingView and here alike: "−200.00 M" 60.19,
+  "680.00 M" 52.8, "−76%" 32.83, "6.40" 27.84; "2021" 27.98, "Gross profit" 61.95. So a card plot
+  is TradingView's: Debt level and coverage 5 × 126.96 (bars 22.32) at 1566.
 - Compact figures keep two decimals (`166.00 K`, `2.13 B`), except head counts. Number of
   employees and Number of shareholders drop trailing zeros, as TradingView prints them: `166 K`,
   `108.9 K`, `4.69 K`, `58`.
@@ -4265,10 +4273,11 @@ fill: track < hover < thumb.
   - The fund Profile's Dividends chart follows TradingView's fund page instead: a container query
     on the same area at its symbol-page steps, 48 above 979, 32 at ≤979, 24 at ≤767 and 16 at
     ≤479.
-  - Examples (AAOI): at 450 (an 801 window) Performance draws 14.68 bars in a 57.36 pitch
-    (TradingView 14.61 in 57.20) and Debt level and coverage 12.34 in 67.02 (12.33 in 66.97).
-    The desktop rule's padding of 24 left 1px bars. At 750 Performance draws 38.68 in 117.36
-    (38.61 in 117.20). The rest is the card axis tracking (Deviations).
+  - Examples (AAOI): at a 451 area Performance draws 14.59 bars in a 57.18 pitch (TradingView
+    14.61 in 57.20) and Debt level and coverage 12.32 in 66.96 (12.33 in 66.97); the hundredths
+    are the inset (Deviations). The desktop rule's padding of 24 left 1px bars. An 801 window
+    gives us a 450 area, a px less than TradingView's (the widget bar column): 14.49 in 56.98 and
+    12.25 in 66.76. At a 751 area Performance draws 38.59 in 117.18 (38.61 in 117.20).
   - A phone window keeps the phone rule (Phone).
 - Statement row (Statements tab; TradingView's in-chart row measured 2026-10-24 and 2026-10-26,
   each width loaded fresh):
@@ -4343,14 +4352,14 @@ and 767 where a rule steps).
   between two flex spacers that shrink with it, floored at 1px at ≤767 and at none at ≤479 (a
   desktop window: Layout). So the column gap, 24 (16 at ≤479), is the padding, and the inset is max(floor,
   slot / 24) a side. AAOI at 390: Statements 4.21 bars in 4.6 slots at a 38.99 pitch
-  (TradingView 4.2 in 4.6), Performance 13.46 in 45.36 (13.19 in 45), Debt level and coverage
-  11.92 in 55.02 (11.72 in 54.77), where the desktop rule left 1px. TradingView's inset is
+  (TradingView 4.2 in 4.6), Performance 13.28 in 44.98 (13.19 in 45), Debt level and coverage
+  11.84 in 54.76 (11.72 in 54.77), where the desktop rule left 1px. TradingView's inset is
   slot / 22, a tenth of a pixel narrower here. Financial position analysis' two bars abut at every
-  width, as TradingView's do: 62.6 each at 390 (62.31), capped at 80 wider.
+  width, as TradingView's do: 62.3 each at 390 (62.31), capped at 80 wider.
 - Revenue to profit conversion at a window of 567 or less is TradingView's five columns: Revenue,
   COGS, Gross profit, Expenses & adjustments, Net income. Expenses & adjustments is one decrease
   from the Gross profit level to the Net income level (AAOI 2025: −175.14 M); its tooltip and the
-  card's accessible name read it so. At 568 and wider it is all eight. AAOI at 390: a 55.02 pitch,
+  card's accessible name read it so. At 568 and wider it is all eight. AAOI at 390: a 54.76 pitch,
   the axis −160 M to 480 M by 160 M as TradingView's, the labels wrapped to "Expenses" / "&" /
   "adjustme" / "nts" as TradingView breaks them. A desktop window follows TradingView's in-chart
   rule on the analysis area instead (Layout).
@@ -4453,8 +4462,15 @@ and 767 where a rule steps).
     "0.35% … 0.75%". Each rule counts its decimals after rounding to two, so an axis never
     prints more than two and a rule is never shown with fewer decimals than it has.
 - Waterfalls join bars with a dashed 3/2 connector. A negative subtotal is hatched −45°. A
-  category label wraps at its column's width between words and after a slash; a word wider than
-  the column breaks inside it, as TradingView's labels do (`word-break: break-word`).
+  category label wraps at its column's width less TradingView's 2px label padding a side, between
+  words and after a slash; a word wider than that breaks inside it, as TradingView's labels do
+  (`word-break: break-word`). At a 451 area (pitch 66.96) "Expenses & adjustments" reads
+  "Expenses &" / "adjustment" / "s", as on TradingView.
+- A large chart's period label (Statements, Statistics, Earnings) sits in its column less
+  TradingView's 5px label padding a side: it wraps at its space once its rendered width + 10
+  passes the pitch, into two 17px lines, and the chart grows 17 (179). "Q4 '24" (38.88) wraps on
+  TradingView and here at areas 451 and 490 (pitches 37.41 and 42.98) and not at 551 (51.69).
+  Years have no space and never wrap; Segments and the Dividends tab draw years only.
 - Earnings has two grammars, one per surface:
   - The Earnings tab is the paged two-series bar chart (tv-22). Each period pairs a reported bar
     (`viz-reported-eps` / `viz-reported-revenue`) and an estimate bar (`viz-estimate`; its legend
@@ -4855,9 +4871,6 @@ revision 2: websocket fields plus the symbol-description About).
 
 **Deviations from TradingView, by rule.**
 
-- Card y labels track 0.25 (`type-micro-cap-tracking`); TradingView's track 0.4. "−200.00 M" is
-  58.9 here against 60.19, so a card plot is 1.3px wider (Debt level and coverage 636.1 against
-  634.8).
 - Radii stay on the scale:
   - the quiet card is `rounded.md` (TradingView: 12);
   - the segment thumb is `rounded.md` − 3 (concentric);

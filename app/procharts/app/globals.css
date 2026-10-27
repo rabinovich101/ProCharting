@@ -10200,6 +10200,9 @@ button.watchlist-advanced-row:hover {
   /* TradingView's body font, in both themes: the system UI font (SF Pro on macOS). The view sets
      it with tabular, lining figures ("tnum", "lnum") on every text, labels included. */
   --fin-font: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+  /* TradingView's card y label tracking (the Overview cards' value axes); every other chart text
+     keeps the font's own spacing. */
+  --fin-axis-tracking: 0.4px;
 
   /* The canvas pair and badge ink of design/tokens.css (identical in both themes), for the fund
      Profile's AUM and Fund Flows charts, which draw in SVG and so read them as CSS. */
@@ -14618,12 +14621,16 @@ button.watchlist-advanced-row:hover {
   fill: var(--fin-ink);
   font-family: var(--fin-font);
   font-size: var(--type-label-dense-size);
-  letter-spacing: var(--type-micro-cap-tracking);
+  letter-spacing: normal;
+}
+
+/* A card's y labels track 0.4, as TradingView's; its x and category labels do not. */
+.fin-chart:not(.is-large) text.is-value {
+  letter-spacing: var(--fin-axis-tracking);
 }
 
 .fin-chart.is-large text {
   font-size: var(--type-control-light-size);
-  letter-spacing: 0;
 }
 
 .fin-grid {

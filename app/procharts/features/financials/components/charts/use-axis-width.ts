@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
-import { wrapAxisLabel } from '@/features/financials/lib/chart-frame';
+import { wrapAxisLabel, wrapMeasuredPeriodLabel } from '@/features/financials/lib/chart-frame';
 
 /**
  * Runs `run` with a measure of a text's width as `sample` renders it: the text is set on a hidden
@@ -61,6 +61,40 @@ export const useAxisWidth = (
   return width;
 };
 
+/** Wraps one label at `width`, measuring each candidate line as the sample renders it. */
+type LabelWrap = (label: string, width: number, measure: (text: string) => number) => string[];
+
+/** Each label's lines from `wrapLabel` at `width`, measured on `sampleRef`; one line until then. */
+const useMeasuredLabelLines = (
+  labels: readonly string[],
+  width: number,
+  sampleRef: RefObject<SVGTextElement | null>,
+  isSampleMounted: boolean,
+  wrapLabel: LabelWrap,
+): string[][] => {
+  const labelsKey = labels.join('|');
+  const [wrapped, setWrapped] = useState<{ key: string; lines: string[][] } | null>(null);
+
+  useLayoutEffect(() => {
+    let isCancelled = false;
+    const handleLabelWrap = () => {
+      const sample = sampleRef.current;
+      if (isCancelled || !sample || width <= 0) return;
+      const lines = withLabelMeasure(sample, (measure) =>
+        labelsKey.split('|').map((label) => wrapLabel(label, width, measure)),
+      );
+      setWrapped({ key: `${labelsKey}@${width}`, lines });
+    };
+    handleLabelWrap();
+    void document.fonts?.ready.then(handleLabelWrap);
+    return () => {
+      isCancelled = true;
+    };
+  }, [labelsKey, width, isSampleMounted, sampleRef, wrapLabel]);
+
+  return wrapped?.key === `${labelsKey}@${width}` ? wrapped.lines : labels.map((label) => [label]);
+};
+
 /**
  * Category labels wrapped at `maxWidth` in 16px lines (Revenue to profit conversion's
  * "Non-Op / income/ / expenses"), each measured as `sampleRef`'s label renders it. One line per
@@ -71,28 +105,17 @@ export const useWrappedAxisLabels = (
   maxWidth: number,
   sampleRef: RefObject<SVGTextElement | null>,
   isSampleMounted: boolean,
-): string[][] => {
-  const labelsKey = labels.join('|');
-  const [wrapped, setWrapped] = useState<{ key: string; lines: string[][] } | null>(null);
+): string[][] => useMeasuredLabelLines(labels, maxWidth, sampleRef, isSampleMounted, wrapAxisLabel);
 
-  useLayoutEffect(() => {
-    let isCancelled = false;
-    const handleLabelWrap = () => {
-      const sample = sampleRef.current;
-      if (isCancelled || !sample || maxWidth <= 0) return;
-      const lines = withLabelMeasure(sample, (measure) =>
-        labelsKey.split('|').map((label) => wrapAxisLabel(label, maxWidth, measure)),
-      );
-      setWrapped({ key: `${labelsKey}@${maxWidth}`, lines });
-    };
-    handleLabelWrap();
-    void document.fonts?.ready.then(handleLabelWrap);
-    return () => {
-      isCancelled = true;
-    };
-  }, [labelsKey, maxWidth, isSampleMounted, sampleRef]);
-
-  return wrapped?.key === `${labelsKey}@${maxWidth}`
-    ? wrapped.lines
-    : labels.map((label) => [label]);
-};
+/**
+ * A large chart's period labels on a `pitch` column, "Q4 '24" → "Q4" / "'24" once it no longer
+ * fits with TradingView's 5px a side (`wrapMeasuredPeriodLabel`), measured as `sampleRef`'s label
+ * renders it. One line per label until measured.
+ */
+export const useWrappedPeriodLabels = (
+  labels: readonly string[],
+  pitch: number,
+  sampleRef: RefObject<SVGTextElement | null>,
+  isSampleMounted: boolean,
+): string[][] =>
+  useMeasuredLabelLines(labels, pitch, sampleRef, isSampleMounted, wrapMeasuredPeriodLabel);

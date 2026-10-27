@@ -39,14 +39,14 @@ interface ValueAxisProps {
   boldIndex: number | null;
 }
 
-/** The y labels of one axis. */
+/** The y labels of one axis (`.is-value`: a card tracks them 0.4). */
 export function ValueAxis({ frame, labels, x, boldIndex }: ValueAxisProps) {
   return (
     <>
       {labels.map((label, index) => (
         <text
           key={frame.ruleRows[index]}
-          className={index === boldIndex ? 'is-zero' : undefined}
+          className={index === boldIndex ? 'is-value is-zero' : 'is-value'}
           x={roundCoordinate(x)}
           y={frame.ruleRows[index] + frame.tickLabelOffset}
           textAnchor="end"

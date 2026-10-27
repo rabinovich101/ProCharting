@@ -14,7 +14,10 @@ import {
   SeriesTooltipRow,
 } from '@/features/financials/components/charts/chart-tooltip';
 import type { GroupedBarChartFormatProps } from '@/features/financials/components/charts/chart-types';
-import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
+import {
+  useAxisWidth,
+  useWrappedPeriodLabels,
+} from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
@@ -91,6 +94,7 @@ export function GroupedBarChart({
 }: GroupedBarChartProps) {
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const axisRef = useRef<SVGGElement>(null);
+  const labelSampleRef = useRef<SVGTextElement>(null);
   const boxWidth = usePlotBoxWidth(plotBoxRef);
   const columnGap = useColumnGap(plotBoxRef, 'stock');
   const tooltipUnit = unit === undefined ? currency : unit;
@@ -125,6 +129,15 @@ export function GroupedBarChart({
   });
   const hoveredIndex = hoveredSlot === null ? null : pageWindow.start + hoveredSlot - firstSlot;
   const hoveredColumn = hoveredIndex === null ? null : columns[hoveredIndex];
+  // "Q4 '24" wraps on a narrow column and the chart grows a line, as TradingView's.
+  const labelLines = useWrappedPeriodLabels(
+    visibleColumns.map((column) => column.label),
+    pitch,
+    labelSampleRef,
+    hasPlot,
+  );
+  const lineCount = Math.max(1, ...labelLines.map((lines) => lines.length));
+  const height = FRAME.height + (lineCount - 1) * FRAME.xLabelLeading;
 
   const periodRange = describePeriodRange(visibleColumns);
   const ariaLabel = periodRange ? `${title}, ${periodRange}` : title;
@@ -152,8 +165,8 @@ export function GroupedBarChart({
           <svg
             className="fin-chart is-large"
             width={hasPlot ? roundCoordinate(boxWidth) : undefined}
-            height={FRAME.height}
-            viewBox={hasPlot ? `0 0 ${roundCoordinate(boxWidth)} ${FRAME.height}` : undefined}
+            height={height}
+            viewBox={hasPlot ? `0 0 ${roundCoordinate(boxWidth)} ${height}` : undefined}
             role="img"
             aria-label={ariaLabel}
           >
@@ -210,9 +223,10 @@ export function GroupedBarChart({
                 ) : null}
                 <CategoryAxis
                   frame={FRAME}
+                  sampleRef={labelSampleRef}
                   labels={visibleColumns.map((column, offset) => ({
                     id: column.id,
-                    lines: [column.label],
+                    lines: labelLines[offset] ?? [column.label],
                     x: (firstSlot + offset + 0.5) * pitch,
                   }))}
                 />

@@ -3,7 +3,9 @@ import { test } from 'node:test';
 
 import {
   CARD_FRAME,
+  CATEGORY_LABEL_INSET,
   LARGE_FRAME,
+  PERIOD_LABEL_INSET,
   PERIOD_LABEL_WRAP_PITCH,
   SPLIT_FRAME,
   readRuleRow,
@@ -12,6 +14,7 @@ import {
   splitAfterSlashes,
   valueToY,
   wrapAxisLabel,
+  wrapMeasuredPeriodLabel,
   wrapPeriodLabel,
 } from '../features/financials/lib/chart-frame.ts';
 import {
@@ -172,12 +175,12 @@ test('frames: card rules on pixel rows, the large frame as Statements draws it',
 });
 
 test('plot span between the y label columns', () => {
-  // The AAOI cards at a 1566 area: "−200.00 M" is 58.9 wide in the view's font (TradingView's,
-  // whose 0.4 tracking makes it 60.19 there and the plot 634.8).
-  const debt = resolvePlotSpan(711, null, 58.9);
-  assert.deepEqual([debt.left, round(debt.width)], [0, 636.1]);
-  const performance = resolvePlotSpan(711, 32.3, 58.9);
-  assert.deepEqual([round(performance.left), round(performance.width)], [48.3, 587.8]);
+  // The AAOI cards at a 1566 area: "−200.00 M" is 60.2 wide in the view's font at 0.4 tracking
+  // (TradingView 60.19, its plot 634.81); "−76%" is 32.9 (32.83, Performance 585.98).
+  const debt = resolvePlotSpan(711, null, 60.2);
+  assert.deepEqual([debt.left, round(debt.width)], [0, 634.8]);
+  const performance = resolvePlotSpan(711, 32.9, 60.2);
+  assert.deepEqual([round(performance.left), round(performance.width)], [48.9, 585.9]);
   assert.deepEqual(resolvePlotSpan(711, null, null), { left: 0, width: 711 });
 });
 
@@ -229,13 +232,14 @@ test("bar slots at phone width: TradingView's phone column gap and spacer floor"
     x: 13,
     width: 7,
   });
-  // The cards at 390: Performance 13.46 in a 45.36 pitch (TradingView 13.19 in 45), Debt level and
-  // coverage 11.92 in 55.02, the fund's amount per distribution 25.67 in 44 (TradingView 25.44).
-  assert.deepEqual(rounded(layoutBarSlots(45.36, 2, narrow)), [
-    { x: 8.61, width: 13.46 },
-    { x: 23.29, width: 13.46 },
+  // The cards at 390: Performance 13.28 in a 44.98 pitch (TradingView 13.19 in 45), Debt level and
+  // coverage 11.84 in 54.76 (11.72 in 54.77), the fund's amount per distribution 25.67 in 44
+  // (TradingView 25.44).
+  assert.deepEqual(rounded(layoutBarSlots(44.98, 2, narrow)), [
+    { x: 8.6, width: 13.28 },
+    { x: 23.09, width: 13.28 },
   ]);
-  assert.equal(rounded(layoutBarSlots(55.02, 3, narrow))[0].width, 11.92);
+  assert.equal(rounded(layoutBarSlots(54.76, 3, narrow))[0].width, 11.84);
   assert.deepEqual(rounded(layoutBarSlots(44, 1, narrow)), [{ x: 9.17, width: 25.67 }]);
   // The default floor is unchanged above phone width.
   assert.deepEqual(
@@ -255,22 +259,23 @@ test("bar slots at a narrow analysis area: TradingView's in-chart gap and floor"
   const tradingViewStatements = layoutBarSlots(47.69, 5, gap24);
   assert.equal(tradingViewStatements[0].width, 3);
   assert.ok(Math.abs(tradingViewStatements[0].x - 12.34) < 0.01);
-  // The gallery's AAOI cards at a 450 area (financials-overview.html, desktop window): Performance
-  // 14.68 in a 57.36 pitch from +13, where the desktop padding of 24 left 1px; Debt level and
-  // coverage 12.34 in 67.02; Financial position analysis 73.6 each, abutting, from +12.
-  assert.deepEqual(rounded(layoutBarSlots(57.36, 2, gap24)), [
-    { x: 13, width: 14.68 },
-    { x: 29.68, width: 14.68 },
+  // The gallery's AAOI cards at a 450 area (financials-overview.html, desktop window, a card 1px
+  // narrower than TradingView's at 451): Performance 14.49 in a 56.98 pitch from +13, where the
+  // desktop padding of 24 left 1px; Debt level and coverage 12.25 in 66.76; Financial position
+  // analysis 73.3 each, abutting, from +12.
+  assert.deepEqual(rounded(layoutBarSlots(56.98, 2, gap24)), [
+    { x: 13, width: 14.49 },
+    { x: 29.49, width: 14.49 },
   ]);
-  assert.equal(round(layoutBarSlots(67.02, 3, gap24)[0].width), 12.34);
-  assert.deepEqual(rounded(layoutBarSlots(171.2, 2, { ...gap24, isAbutting: true })), [
-    { x: 12, width: 73.6 },
-    { x: 85.6, width: 73.6 },
+  assert.equal(round(layoutBarSlots(66.76, 3, gap24)[0].width), 12.25);
+  assert.deepEqual(rounded(layoutBarSlots(170.6, 2, { ...gap24, isAbutting: true })), [
+    { x: 12, width: 73.3 },
+    { x: 85.3, width: 73.3 },
   ]);
-  // At a 750 area: Performance 38.68 in 117.36 from +18 (TradingView 38.61 in 117.20).
-  assert.deepEqual(rounded(layoutBarSlots(117.36, 2, gap32)), [
-    { x: 18, width: 38.68 },
-    { x: 60.68, width: 38.68 },
+  // At a 750 area: Performance 38.49 in 116.98 from +18 (TradingView 38.61 in 117.20 at 751).
+  assert.deepEqual(rounded(layoutBarSlots(116.98, 2, gap32)), [
+    { x: 18, width: 38.49 },
+    { x: 60.49, width: 38.49 },
   ]);
   // Statements (financials-charts.html): at 450 five 3px bars 5 apart from +7.14 in a 37.27 pitch,
   // at 750 5.63 bars from +18 in 80.13.
@@ -367,6 +372,8 @@ test('category labels wrap between words and after a slash', () => {
   ]);
   // However narrow the column, every line keeps at least one character.
   assert.deepEqual(wrapAxisLabel('COGS', 4, measure), ['C', 'O', 'G', 'S']);
+  // The card passes its pitch less TradingView's 2px label padding a side.
+  assert.equal(CATEGORY_LABEL_INSET, 2);
 });
 
 test('a word splits after each slash as the lookbehind split did', () => {
@@ -398,6 +405,19 @@ test("period labels wrap at their space on a column under 50px (TradingView's ph
   assert.deepEqual(wrapPeriodLabel('2025', 30), ['2025']);
   // The helper wraps a category label too; the charts call it on period columns only.
   assert.deepEqual(wrapPeriodLabel('Short term', 40), ['Short', 'term']);
+});
+
+test("a large chart's period label wraps once its width + 10 passes the pitch", () => {
+  // "Q4 '24" is 38.875 at 12px in TradingView's font; "2025" 28.
+  const measure = (text: string) => (text === '2025' ? 28 : 38.875);
+  assert.equal(PERIOD_LABEL_INSET, 5);
+  // Areas 451 and 490 wrap (pitches 37.41 and 42.98); 551 (51.69) keeps one line.
+  assert.deepEqual(wrapMeasuredPeriodLabel("Q4 '24", 37.41, measure), ['Q4', "'24"]);
+  assert.deepEqual(wrapMeasuredPeriodLabel("Q4 '24", 42.98, measure), ['Q4', "'24"]);
+  assert.deepEqual(wrapMeasuredPeriodLabel("Q4 '24", 48.875, measure), ["Q4 '24"]);
+  assert.deepEqual(wrapMeasuredPeriodLabel("Q4 '24", 51.69, measure), ["Q4 '24"]);
+  // A year has no space, so it never wraps.
+  assert.deepEqual(wrapMeasuredPeriodLabel('2025', 20, measure), ['2025']);
 });
 
 const roundBars = (bars: ReturnType<typeof buildWaterfallSteps>['bars']) =>
