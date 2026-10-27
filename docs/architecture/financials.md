@@ -172,8 +172,9 @@ order, no clock), so the worker can compare hashes.
     assets, total debt and free cash flow against TradingView's `*_fy_h`, 2021–2025): 7 cells
     newly exact, 3 closer, 4 farther, none no longer exact; AAPL, MSFT, WMT and NVDA stay exact.
     Over every year of 441 filers: 567 cells closer (290 newly exact) against 132 farther (26 no
-    longer exact). GE's and META's quarters (TradingView's `*_fq_h`): no cell farther. Diluted
-    EPS over the same filers: 116 cells closer against 38 farther.
+    longer exact). GE's and META's quarters (TradingView's `*_fq_h`): one cell farther, GE's
+    2022 Q4 free cash flow (4,085 M against 4,086 M before; TradingView 4,125 M). Diluted EPS over
+    the same filers: 116 cells closer against 38 farther.
   - A 10-K's quarterly-data note whose four quarters do not add up (within 1%) to the same
     filing's year is not read. GE's 10-K filed in 2017 tagged segment-sized 2015 quarters.
 - **Fiscal calendar** (`period-derivation.ts`):
@@ -227,12 +228,19 @@ order, no clock), so the worker can compare hashes.
       in [Known limits](#known-limits). Adding the convertible notes to every total instead counted
       them twice for most filers: 84 exact cells lost.
   - Free cash flow is operating cash flow plus capex (negative). A filer whose capex row has no
-    value in any period gets its operating cash flow (`whenRowEmpty`), as TradingView counts a
-    capex never tagged as zero: VKTX's 2024 is −87.79 M on both rows. A capex missing from some
+    value in any period and whose current assets have one gets its operating cash flow
+    (`whenRowEmpty`, `whenRowFilled`), as TradingView counts a capex never tagged as zero:
+    VKTX's 2024 is −87.79 M on both rows, TTM −418.44 M. A filer without current assets (banks,
+    business development companies, insurers, REITs) keeps the row empty: TradingView rearranges
+    a bank's operating cash flow ([Known limits](#known-limits)). A capex missing from some
     periods only leaves those periods empty.
-    - Judged on 117 filers with no capex in any period (1,107 cells against
-      `free_cash_flow_fy_h`, all empty before): 474 exact and 140 within 5% against 324 farther
-      and 169 of the wrong sign. 106 filers with capex in some periods did not move.
+    - Judged on 148 filers with no capex in any period, against TradingView's
+      `free_cash_flow_fy_h`, `_fq_h` and `_ttm` (all empty before). The 65 with current assets:
+      annual 201 exact and 27 within 5% against 51 farther, 55 of the wrong sign and 10 where
+      TradingView prints —; quarterly 651 and 89 against 184, 98 and 19; TTM 34 and 7 against 13,
+      3 and 3. The 83 without them would add annual 335 and 119 against 301, 126 and 5, and TTM
+      14 and 5 against 28, 10 and 25 (banks and trusts, whose TradingView TTM is —). 106 filers
+      with capex in some periods did not move.
   - Short-term borrowings read `NotesPayableCurrent` last, only when no borrowings concept is
     tagged, never added to them: FUL tags one amount under it and
     `ShortTermBankLoansAndNotesPayable`. SNA tags only it (16.2 M at 2026-01-03), and its total
@@ -246,9 +254,15 @@ order, no clock), so the worker can compare hashes.
     the first and `excludes` the second (no value in a period where that row has one). As
     TradingView: CAT 109 M below 11.54 B of pretax income for 2025; — for KO and BRK, whose
     pretax income includes it (BRK tags both; its 110.38 B for 2024 is the including one).
+    - Pretax equity in earnings (under Non-operating income, excl. interest expenses, as in
+      TradingView) holds the same concept in the other periods
+      (`excludes: ['equity-in-earnings']`), so the two rows hold what one row held at revision 4,
+      and no period loses its only flow value. KO 1.44 to 2.03 B for 2021–2025, BRK.B TTM
+      −4.55 B, both TradingView's.
     - Judged on 109 filers that tag `IncomeLossFromEquityMethodInvestments` for 2024 (533 cells
       of TradingView's row, 2021–2025): 384 agree against 232 before, 234 fixed and 82 broken.
-      Without `requires`: 383; empty only where the two pretax figures differ: 366.
+      Without `requires`: 383; empty only where the two pretax figures differ: 366. Pretax equity
+      in earnings, FY2021–2026: TradingView has a value in 247 cells, the row agrees in 198.
   - Dividends paid also reads `PaymentsOfOrdinaryDividends` (GE, and DUK from FY2023).
   - Total assets falls back to `LiabilitiesAndStockholdersEquity` (LEN's latest 10-Q tags only
     that).
@@ -298,9 +312,9 @@ order, no clock), so the worker can compare hashes.
   revision 2 hash. Revision 4 lists the AAOI fixtures, which carry AAOI's real long-term notes
   facts: they differ in long-term debt, other non-current liabilities, total debt and net debt, and
   without the notes concepts they give the revision 3 hash. Revision 5 changes rules, which no
-  deleted concept undoes: each fixture it changes pins its new hash, the rows (and BRK 2008's
-  periods, whose figures now come from the FY2009 10-K) it changes, and the revision 4 hash of
-  everything else (`revision4Hash`).
+  deleted concept undoes: each fixture pins its new hash, the rows (and BRK 2008's periods, whose
+  figures now come from the FY2009 10-K) it changes, and the revision 4 hash of everything else
+  (`revision4Hash`). Every fixture lists the new `pretax-equity-in-earnings` row.
 - **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (4) is stamped on each document. It marks
   optional fields: an older document stays valid, and the worker downloads companyfacts once more at
   the next refresh of a ready document below it ([One pass](#worker)). A schema bump would have made
@@ -309,9 +323,9 @@ order, no clock), so the worker can compare hashes.
   - 3 adds no field. It rebuilds the stored documents for the short-term-investments change above.
   - 4 adds no field. It rebuilds the stored documents for the long-term debt change above.
   - 5 adds no field. It rebuilds the stored documents for the restatement cutoff, free cash flow
-    without capex, notes payable and equity in earnings above. The constant moves from 4 with the
-    successor-CIK change in the same PR; a document built before that keeps its revision 4
-    figures until then.
+    without capex, notes payable, equity in earnings and the Pretax equity in earnings row above.
+    The constant moves from 4 with the successor-CIK change in the same PR; a document built
+    before that keeps its revision 4 figures until then.
 
 ### Known limits
 
@@ -351,19 +365,26 @@ assets, total debt and free cash flow, five years each):
   from different filings (Alset 2022). A filer that tags one amount under both concepts in one
   filing is counted twice. LGHL does this (11,104,047 at 2022-12-31), but it files 20-F and is never
   read.
-- **Free cash flow without capex.** A filer whose capex row is empty in every period gets its
-  operating cash flow, as TradingView. Where TradingView sees a capex under a concept the map does
-  not read, ours is the operating cash flow alone and overstates free cash flow: 356 of the 1,107
-  sample cells (REIT real estate purchases, utility plant, intangible assets and software; TALO,
-  SQFT, BRT, CWT). A filer that tags capex in some years only keeps the other years empty, where
-  TradingView shows the operating cash flow.
+- **Free cash flow without capex.** A filer with current assets whose capex row is empty in every
+  period gets its operating cash flow, as TradingView. Where TradingView sees a capex under a
+  concept the map does not read, ours is the operating cash flow alone and overstates free cash
+  flow: CWT and HTO (water systems), TALO (oil and gas development), RGLD (royalty interests),
+  EPSN, ARDT, TKO. TradingView's figures for those match
+  `PaymentsToAcquireWaterAndWasteWaterSystems`, `PaymentsToExploreAndDevelopOilAndGasProperties`,
+  `PaymentsToAcquireRoyaltyInterestsInMiningProperties` and filer-namespace concepts; reading
+  them as capex is untested. A filer without current assets
+  keeps free cash flow empty, where TradingView shows its operating cash flow (insurers and REITs
+  match it; banks and business development companies do not). A filer that tags capex in some
+  years only keeps the other years empty, where TradingView shows the operating cash flow.
+  TradingView prints a capex never tagged as 0.00; ours hides the all-empty capex row.
 - **Bank cash flow sections.** TradingView moves part of a bank's investing cash flows into
   operating ones; financing, operating plus investing and the net change still equal the filing.
   JPM 2024 and 2025: operating 79.41 and 100.87 B there against the filed −42.01 and −147.78 B,
-  investing −284.83 and −514.21 B against −163.40 and −265.57 B. JPM tags no capex, so its free
-  cash flow is that operating cash flow, with the opposite sign to TradingView's. Business
-  development companies (MAIN, HRZN, NCDL) also have TradingView operating cash flows that differ
-  from the filed ones.
+  investing −284.83 and −514.21 B against −163.40 and −265.57 B. TradingView's free cash flow is
+  that operating cash flow (JPM tags no capex); ours stays empty, because JPM has no current
+  assets. Business development companies (MAIN, HRZN, NCDL) also have TradingView operating cash
+  flows that differ from the filed ones. TradingView's TTM is — for banks and commodity trusts
+  (JPM's latest quarter there has no cash flow yet); ours sums the last four filed quarters.
 - **Bank revenue.** For JPM, Total revenue comes from the concept JPM tags, which is net revenue.
   TradingView's `total_revenue` is gross.
 - **Notes payable counted twice.** `NotesPayableCurrent` is read when no borrowings concept is
@@ -372,8 +393,13 @@ assets, total debt and free cash flow, five years each):
 - **Equity in earnings.** TradingView's row is not always the pretax concept's rule: it prints
   values for some filers that tag both pretax concepts (AEP, KMB, MAT) and — for some that tag only
   the one that leaves equity in earnings out (IPAR, SBRA, XYL). 149 of the 533 sample cells
-  disagree. CAG's 2021–2022 (145.3 and 212.0 M there) are among them: it tagged both concepts then,
-  and only the including one since, where TradingView prints —.
+  disagree. CAG's fiscal years ending May 2021–2023 (84.4, 145.3 and 212.0 M there) are among
+  them: it tagged both concepts then, and ours shows them as Pretax equity in earnings. Where a
+  filer tags both pretax concepts and they differ, TradingView's pretax income is the excluding
+  one in 79 sample years (AEP, CAG) and the including one in 104 (BRK, RDI, WOR). The facts
+  cannot separate the two: the including figure is the excluding one plus equity in earnings, so
+  both add up to net income. The statement's line order decides, and companyfacts does not carry
+  it.
 - **Restatements.**
   - A year takes its figures from filings through the next 10-K, so a restatement two or more
     10-Ks later is not shown; TradingView does not show it either (GE). A concept a filer first

@@ -110,6 +110,7 @@ test('the row set and order are TradingView statements', () => {
     'non-operating-income',
     'interest-expense',
     'non-operating-income-excluding-interest',
+    'pretax-equity-in-earnings',
     'pretax-income',
     'equity-in-earnings',
     'taxes',
@@ -846,16 +847,34 @@ test('notes payable count as short-term borrowings when no borrowings concept is
   assert.equal(readAnnual(both, 'short-term-debt', 'FY2025'), 2_621_000_000);
 });
 
-test('JPM: with no capex tagged in any period, free cash flow is operating cash flow', () => {
-  // TradingView prints JPM's operating cash flow on both rows. JPM's filed figure differs from
-  // TradingView's for a bank (FY2025: −147,782M against 100.87 B).
+test('with no capex tagged in any period, free cash flow is operating cash flow', () => {
+  // TradingView counts the missing capex as zero (VKTX 2024: −87.79 M on both rows). AAOI without
+  // its capex concepts has that shape.
+  const body = loadFixture('aaoi');
+  delete body.facts['us-gaap'].PaymentsToAcquirePropertyPlantAndEquipment;
+  delete body.facts['us-gaap'].PaymentsToAcquireOtherPropertyPlantAndEquipment;
+  const document = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(document);
+  assert.ok(isAllNull(findRow(document, 'capital-expenditures')));
+  const operating = findRow(document, 'cash-from-operating-activities');
+  const free = findRow(document, 'free-cash-flow');
+  assert.equal(readAnnual(document, 'free-cash-flow', 'FY2025'), -174_428_000);
+  assert.deepEqual(free.annual, operating.annual);
+  assert.deepEqual(free.quarterly, operating.quarterly);
+  assert.equal(free.trailing, operating.trailing);
+  assert.deepEqual(free.concepts, ['us-gaap:NetCashProvidedByUsedInOperatingActivities']);
+});
+
+test('a filer without current assets keeps free cash flow empty when it tags no capex', () => {
+  // JPM's balance sheet has no current/non-current split. TradingView rearranges a bank's
+  // operating cash flow (FY2025: 100.87 B there, −147,782M filed), so the filed one is not its
+  // free cash flow.
   const document = normalizeFixture('jpm');
   assert.ok(isAllNull(findRow(document, 'capital-expenditures')));
-  assert.equal(readAnnual(document, 'free-cash-flow', 'FY2024'), -42_012_000_000);
-  assert.equal(readAnnual(document, 'free-cash-flow', 'FY2025'), -147_782_000_000);
-  assert.deepEqual(findRow(document, 'free-cash-flow').concepts, [
-    'us-gaap:NetCashProvidedByUsedInOperatingActivities',
-  ]);
+  assert.ok(isAllNull(findRow(document, 'total-current-assets')));
+  assert.equal(readAnnual(document, 'cash-from-operating-activities', 'FY2025'), -147_782_000_000);
+  assert.ok(isAllNull(findRow(document, 'free-cash-flow')));
+  assert.deepEqual(findRow(document, 'free-cash-flow').concepts, []);
 });
 
 test('a capex missing from one year only leaves that year without free cash flow', () => {
@@ -889,12 +908,22 @@ test('LEN: total assets from the balance sheet total when Assets is untagged', (
 
 test('equity in earnings shows only below a pretax income that leaves it out', () => {
   // TradingView prints — for KO (pretax includes it: 16.00 B for 2025) and BRK (both pretax
-  // concepts tagged; its 110.38 B for 2024 is the including one).
+  // concepts tagged; its 110.38 B for 2024 is the including one), and shows the figure as
+  // Pretax equity in earnings instead: KO 1.44 to 2.03 B for 2021-2025, BRK TTM −4.55 B.
   const ko = normalizeFixture('ko');
   assert.ok(isAllNull(findRow(ko, 'equity-in-earnings')));
   assert.equal(readAnnual(ko, 'pretax-income', 'FY2025'), 15_998_000_000);
+  assert.equal(readAnnual(ko, 'pretax-equity-in-earnings', 'FY2021'), 1_438_000_000);
+  assert.equal(readAnnual(ko, 'pretax-equity-in-earnings', 'FY2025'), 2_031_000_000);
+  assert.equal(
+    findRow(ko, 'pretax-equity-in-earnings').parentId,
+    'non-operating-income-excluding-interest',
+  );
   const brk = loadFixture('brk');
-  assert.ok(isAllNull(findRow(normalizeFixture('brk'), 'equity-in-earnings')));
+  const both = normalizeFixture('brk');
+  assert.ok(isAllNull(findRow(both, 'equity-in-earnings')));
+  assert.equal(readAnnual(both, 'pretax-equity-in-earnings', 'FY2024'), 1_841_000_000);
+  assert.equal(findRow(both, 'pretax-equity-in-earnings').trailing, -4_547_000_000);
   // CAT's shape (TradingView: 109 M below 11.54 B for 2025): only the excluding concept.
   delete brk.facts['us-gaap']
     .IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest;
@@ -903,6 +932,8 @@ test('equity in earnings shows only below a pretax income that leaves it out', (
   assert.equal(readAnnual(excluding, 'pretax-income', 'FY2024'), 108_535_000_000);
   assert.equal(readAnnual(excluding, 'equity-in-earnings', 'FY2024'), 1_841_000_000);
   assert.equal(readAnnual(excluding, 'equity-in-earnings', 'FY2025'), -9_590_000_000);
+  assert.equal(readAnnual(excluding, 'pretax-equity-in-earnings', 'FY2024'), null);
+  assert.equal(readAnnual(excluding, 'pretax-equity-in-earnings', 'FY2025'), null);
 });
 
 test("BRK: a multi-class issuer's document has no per-share figures or share counts", () => {
@@ -1074,8 +1105,9 @@ const listChangedRows = (after: SecStatementsDocument, before: SecStatementsDocu
  * without those concepts they give revision 3's statements. No other fixture tags them.
  * Revision 5 changes rules, not concepts, so it cannot be undone by deleting one: a fixture it
  * changes pins its new hash, and outside the listed rows and periods it hashes as revision 4 did
- * (`revision4Hash`, recorded from the revision 4 normalizer at 1e1223b8). The periods are BRK's
- * 2008, whose figures now come from the FY2009 10-K. Supplementary rows do not change.
+ * (`revision4Hash`, recorded from the revision 4 normalizer at 1e1223b8). Every fixture lists the
+ * new `pretax-equity-in-earnings` row. The periods are BRK's 2008, whose figures now come from the
+ * FY2009 10-K. Supplementary rows do not change.
  */
 test('golden: revisions 3 to 5 change only the listed rows of the listed fixtures', () => {
   const golden = JSON.parse(

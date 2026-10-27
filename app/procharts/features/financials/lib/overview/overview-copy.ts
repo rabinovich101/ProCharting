@@ -49,7 +49,7 @@ export const buildSplitWindowCopy = (
     card === 'valuation-ratios' ? 'Ratios return' : 'Dividend history returns'
   } with the next filing.`;
 
-/** Financial health with both cards `not-reported` (drawn in the section copies row). */
+/** Financial health with both cards `not-reported` (the drawn bank frame). */
 export const FINANCIAL_HEALTH_NOT_REPORTED_COPY =
   "This company's balance sheet has no current/non-current split, and its debt and free cash flow can't be derived from its SEC statements.";
 

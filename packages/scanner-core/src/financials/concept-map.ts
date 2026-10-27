@@ -39,6 +39,8 @@ export interface RowFormula {
   sameFiling?: true;
   /** The formula is read only when this row has no value in any period. */
   whenRowEmpty?: string;
+  /** The formula is read only when this row has a value in some period. */
+  whenRowFilled?: string;
 }
 
 /**
@@ -236,6 +238,16 @@ const INCOME_ROWS: readonly StatementRowDefinition[] = [
     1,
     [{ formula: ['+non-operating-income', '-interest-expense?'] }],
   ),
+  // The equity-method income `equity-in-earnings` leaves out: TradingView shows it here when the
+  // pretax income includes it (KO 2025: 2.03 B inside 16.00 B).
+  defineIncomeRow(
+    'pretax-equity-in-earnings',
+    'Pretax equity in earnings',
+    'non-operating-income-excluding-interest',
+    1,
+    ['us-gaap:IncomeLossFromEquityMethodInvestments'],
+    { excludes: ['equity-in-earnings'] },
+  ),
   defineIncomeRow('pretax-income', 'Pretax income', null, 1, [
     'us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
     'us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments',
@@ -247,7 +259,8 @@ const INCOME_ROWS: readonly StatementRowDefinition[] = [
     },
   ]),
   // TradingView fills this row only below a pretax income that leaves it out (CAT 2025: 109 M
-  // after 11.54 B). Where pretax income includes it, the row is empty there (KO, BRK).
+  // after 11.54 B). Where pretax income includes it, the row is empty there (KO, BRK) and
+  // `pretax-equity-in-earnings` has the value.
   defineIncomeRow(
     'equity-in-earnings',
     'Equity in earnings',
@@ -781,12 +794,19 @@ const CASH_FLOW_ROWS: readonly StatementRowDefinition[] = [
       },
     ],
   ),
-  // TradingView counts the capex of a filer that never tags one as zero: JPM's and VKTX's free
-  // cash flow is their operating cash flow. A capex missing from some periods only is more often
-  // an untagged one, so those periods stay empty rather than overstate free cash flow.
+  // TradingView counts the capex of a filer that never tags one as zero: VKTX's free cash flow is
+  // its operating cash flow. Only a filer with current assets gets that: TradingView rearranges
+  // the operating cash flow of a bank or a business development company (JPM 2024: 79.41 B there,
+  // −42.01 B filed), and a balance sheet without a current/non-current split marks them. A capex
+  // missing from some periods only is more often an untagged one, so those periods stay empty
+  // rather than overstate free cash flow.
   defineCashFlowRow('free-cash-flow', 'Free cash flow', null, 1, [
     { formula: ['+cash-from-operating-activities', '+capital-expenditures'] },
-    { formula: ['+cash-from-operating-activities'], whenRowEmpty: 'capital-expenditures' },
+    {
+      formula: ['+cash-from-operating-activities'],
+      whenRowEmpty: 'capital-expenditures',
+      whenRowFilled: 'total-current-assets',
+    },
   ]),
 ];
 

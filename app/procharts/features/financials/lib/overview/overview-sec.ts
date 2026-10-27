@@ -388,7 +388,7 @@ export const buildDebtCoverageCard = (
     const debts = pick(debt[mode], indexes);
     const freeCashFlows = pick(freeCashFlow[mode], indexes);
     if (indexes.length === 0) return null;
-    // Cash alone is not enough: SEC needs debt or free cash flow.
+    // Cash alone is not enough (the bank frame): SEC needs debt or free cash flow.
     if (isSec && [...debts, ...freeCashFlows].every((value) => value === null)) return null;
     const series = [
       defineSeries(

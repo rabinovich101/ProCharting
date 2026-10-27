@@ -9249,14 +9249,17 @@ TradingView before it was kept. `SEC_STATEMENTS_CONTENT_REVISION` stays 4: G6b r
 the same PR, and G6a must not ship without that bump, because stored documents are only rebuilt
 when the revision moves.
 
-- Free cash flow without capex. A filer whose capex row has no value in any period gets its
-  operating cash flow as free cash flow (new `RowFormula.whenRowEmpty`). A capex missing from some
-  periods only still leaves those periods empty.
+- Free cash flow without capex. A filer whose capex row has no value in any period, and whose
+  current assets have a value in some period, gets its operating cash flow as free cash flow (new
+  `RowFormula.whenRowEmpty` and `whenRowFilled`; the current-assets gate came with the
+  verification fixes below). A capex missing from some periods only still leaves those periods
+  empty.
 - Notes payable. `NotesPayableCurrent` is the last source of the short-term borrowings helper,
   read only when no borrowings concept is tagged.
 - Equity in earnings. The row has a value only where the pretax income that leaves it out is
   tagged and the one that includes it is not (two hidden helper rows, `requires` plus the new
-  `StatementRowDefinition.excludes`).
+  `StatementRowDefinition.excludes`). The other periods' figure is the new Pretax equity in
+  earnings row (verification fixes below).
 - Restatement cutoff. A flow fact of fiscal year Y is read only from filings that report through
   the end of Y+1 (`keepUntilNextYearReport`, `findRestatementCutoff`), falling back to later
   filings for a concept and period no filing inside the cutoff tags.
@@ -9280,7 +9283,8 @@ equity row, its symbol pages):
   exact and 140 within 5% against 324 farther and 169 of the wrong sign. 356 of the moved cells
   are filers whose capex TradingView reads under a concept the map does not (REIT real estate,
   utility plant, intangibles, software); 106 filers with capex in some years did not move. VKTX
-  2024 is −87.79 M, TradingView's figure. Kept, with a Known-limits line.
+  2024 is −87.79 M, TradingView's figure. Kept, with a Known-limits line. The verification fixes
+  narrowed it to filers with current assets (numbers there).
 - Notes payable: 103 filers tagging it without `ShortTermBorrowings` at 2024-12-31, 994 total-debt
   cells. As the last borrowings source: 174 closer (88 newly exact) against 106 farther (43 no
   longer exact); SNA's total debt equals TradingView's for 2022–2025 (1,269.0, 1,281.3, 1,294.3
@@ -9292,8 +9296,9 @@ equity row, its symbol pages):
   BRK.B had no scanner row) plus XOM's predecessor CIK, revenue, net income, total assets, total
   debt and free cash flow for 2021–2025: 7 cells newly exact, 3 closer, 4 farther, none no longer
   exact; AAPL, MSFT, WMT and NVDA stay exact. Every year of 441 filers: 567 closer (290 newly
-  exact) against 132 farther (26 no longer exact). GE and META quarters: no cell farther. Diluted
-  EPS: 116 closer against 38 farther. Kept.
+  exact) against 132 farther (26 no longer exact). GE and META quarters: one cell farther, GE's
+  2022 Q4 free cash flow (4,085 M against 4,086 M before and TradingView's 4,125 M; this said "no
+  cell farther" until the verification). Diluted EPS: 116 closer against 38 farther. Kept.
 
 Corrected against the brief:
 - Notes payable is the last source of the borrowings helper, not a term added to its components
@@ -9302,24 +9307,20 @@ Corrected against the brief:
   count it twice beside `LongTermDebtCurrent` (Known limits).
 - The cutoff falls back to later filings per concept and period. Without that, 788 sample cells
   lost their value (a concept first tagged in a later 10-K).
-- JPM's Financial health is no longer one line, as the brief expected: with free cash flow the
-  Debt card renders (free cash flow and cash, no debt bars), as BRK's already did. The gallery's
-  JPM frame was redrawn from the app's render, the "both cards not reported" line moved to the
-  section-copies row, and the unit tests and the web and mobile e2e were updated; DESIGN.md has a
-  Deviations bullet.
+- JPM's Financial health became the Debt card (free cash flow and cash, no debt bars). The
+  verification fixes undid this: JPM's free cash flow is empty again and its Financial health is
+  the one line, with the gallery, tests and e2e back at their revision 4 state.
 - The AAOI fixture moved too (the brief said it would not): the cutoff changes its 2015, 2019 and
   2023 working capital and 2023 debt issuance, which is −30.92 M against TradingView's −27.47 M
   (−111.13 M before). No gallery or e2e pinned those cells.
 
 Dropped: none.
 
-Design: the brief listed no gallery page; `financials-overview.html` changed only because of the
-JPM consequence above. App and gallery JPM Financial health compared structurally in both themes:
-the same marks, grid, axis text, colours and copy; offsets of 0.25–0.5 px from the frame's
-1566/1565 width. No token moved, so tokens.css, its app mirror and the native colours are
-unchanged.
+Design: the brief listed no gallery page. `financials-overview.html` changed only because of the
+JPM consequence above, and the verification fixes restored its revision 4 file. No token moved, so
+tokens.css, its app mirror and the native colours are unchanged.
 
-Tests:
+Tests (the G6a run, before the verification fixes):
 - Scanner `financials-company-facts`: 55 of 55 (new: notes payable, free cash flow with no and
   partial capex, equity in earnings, the GE cutoff, the earlier-filing quarter; golden revision 5
   block for 25 fixture keys). All scanner `financials-*` suites: 242 pass, 2 skipped (Postgres).
@@ -9338,7 +9339,7 @@ Tests:
   172) pass.
 
 Not verified:
-- Selenium (headless Chrome) rendered the redrawn gallery JPM frame in both themes, the same as
+- Selenium (headless Chrome) rendered the redrawn gallery JPM frame (since restored) in both themes, the same as
   Playwright's crop and the app's render; the app's Statements tables were read with Playwright
   only, not snapshotted for Selenium.
 - CAT, DE, GE and SNA have no app fixtures, so their tables were checked through the normalizer on
@@ -9348,3 +9349,123 @@ Not verified:
   sample filer was read. Other streams sharing the address may have seen the same block then.
 - Edits went through scripted exact replacements, because the session's Edit hook refused this
   worktree's path (it has its own git directory).
+
+### Verification fixes (2026-10-27)
+
+A verifier compared the G6a commit with TradingView and listed 19 differences. Each was
+re-checked; TradingView was loaded live for KO (Income statement), JPM (Cash flow), AAOI (Cash
+flow), BRK.B (Income statement) and GE (Income statement, Cash flow), in-chart at 1916 × 1038,
+logged out, fresh load each, 14 s apart. CAG did not open in one attempt and was not retried; its
+figures come from the verifier's TradingView quote capture of the same night. The pools are the
+verifier's 544 companyfacts bodies and its TradingView quote capture
+(`free_cash_flow_fy_h/_fq_h/_ttm`, `cash_f_operating_activities_*`, `capital_expenditures_fy_h`,
+`equity_in_earnings_fy_h`, `pretax_equity_in_earnings_fy_h`, `pretax_income_fy_h`); no new SEC
+request was sent.
+
+Fixed:
+- jpm-fcf-statements, jpm-statistics-fcf-per-share, jpm-financial-health-cards. Live: JPM's
+  operating cash flow and free cash flow are 49.46, 99.82, 100.78, 79.41 and 100.87 B for
+  2021–2025, TTM —, capex 0.00. Our filed operating cash flow is −42.01 and −147.78 B for
+  2024–2025, so free cash flow = operating cash flow had TradingView's rule and the opposite sign.
+  The cause is TradingView's bank cash flow rearrangement (the held bank template, G6c), not the
+  free cash flow rule. Scored on the 148 no-capex filers, the operating cash flow differs from
+  TradingView's for 445 of 886 annual cells of filers without current assets (banks, business
+  development companies, some insurers and REITs), against 43 of 344 for filers with them. The
+  fallback now needs a value in `total-current-assets` (`RowFormula.whenRowFilled`), the split the
+  Overview already names. JPM's free cash flow row is empty again (hidden), its Statistics free
+  cash flow per share is —, and its Financial health is the one line (TradingView: 22.45 and
+  30.29 per share; Loans and customer deposits and Capital adequacy analysis cards, which need
+  the held bank Overview). `jpm-ready.json` equals its revision 4 build except the new all-empty
+  row. The gallery file, the JPM unit tests (overview-sec, overview-ui), the web e2e, the mobile
+  e2e and the two comments G6a reworded are back at 1e1223b8; DESIGN.md's Deviations bullet now
+  names the bank line and the empty free cash flow.
+- fcf-ttm-and-wrong-values. After the gate, the 65 filers with current assets: annual 201 exact
+  and 27 within 5% against 51 farther, 55 of the wrong sign and 10 where TradingView prints —;
+  quarterly 651 and 89 against 184, 98 and 19; TTM 34 and 7 against 13, 3 and 3 (before the gate,
+  148 filers: TTM 48 and 12 against 41, 13 and 28). The 25 TTM cells where TradingView prints —
+  and our value went were banks and commodity trusts. The remaining wrong cells are mostly capex
+  under concepts the map does not read (CWT, HTO, TALO, RGLD, EPSN, ARDT, TKO). Adding those
+  concepts would change capex for filers that already tag one and needs its own sample, so it is
+  a Known-limits line, not a change here. A gate on banks and investment companies instead
+  (`Deposits`, `InvestmentOwnedAtFairValue` and the like) would keep 213 more exact annual cells
+  and 124 more wrong ones; it needs concept tests the normalizer does not have, so it was not
+  taken.
+- ko-brk-pretax-equity-row and quarter-columns-dropped. Live: KO's Pretax equity in earnings is
+  1.44, 1.47, 1.69, 1.77 and 2.03 B (TTM 2.11 B) under Non-operating income (excl. interest
+  expenses) at the third level; BRK.B's 995 M, 1.86, 1.97, 1.84 and −9.59 B (TTM −4.55 B); Equity
+  in earnings — in every column for both. New row `pretax-equity-in-earnings`, labelled
+  TradingView's way, under `non-operating-income-excluding-interest`, reading
+  `IncomeLossFromEquityMethodInvestments` with `excludes: ['equity-in-earnings']`. The two rows
+  together hold what the revision 4 row held, so no period loses its only flow value: CTGO's
+  2015-Q2 (total assets 2,014,430, equity 1,911,450), ADIL's 2025-Q4 (17 balance rows, total
+  assets 5,659,847) and CATX's dropped quarter are back, and all three documents' quarter ids
+  equal revision 4's. App (temporary spec): KO 1.44 to 2.03 B and TTM 2.06 B (the fixture
+  predates TradingView's latest quarter), nested as TradingView; BRK.B 1.84 and −9.59 B, TTM
+  −4.55 B, at the top level, because BRK's non-operating rows are empty here and the view hangs a
+  row from its nearest kept ancestor. Sample, FY2021–2026: TradingView has a pretax value in 247
+  cells and the row agrees in 198.
+
+Kept, with the reason:
+- equity-rule-broken-cells (CAG 84.4, 145.3 and 212.0 M for the years ending May 2021–2023).
+  CAG tagged both pretax concepts then. Across every filer that tags both with different values,
+  TradingView's pretax income is the excluding one in 79 years (AEP, CAG) and the including one in
+  104 (BRK, RDI, WOR). A sum test cannot decide it: the including figure is the excluding one plus
+  equity in earnings, so both add up to net income; only the statement's line order does, and
+  companyfacts does not carry it. CAG's figures now show as Pretax equity in earnings instead of
+  nowhere. financials.md Known limits says this.
+- notes-payable-farther. The rule passed its gate (174 closer against 106 farther on 103 filers;
+  the verifier's pool, 193 against 114) and its double count is a Known-limits line.
+- ge-restated-years. Live: revenue 74.17 and 58.12 B for 2021–2022, net income −2.67 B and —,
+  free cash flow 2022 4.74 B. Ours: 74.196 and 58.100 B (the FY2022 and FY2023 10-Ks), −6.52 B
+  (the FY2022 10-K; the FY2023 10-K says −6.34 B) and 339 M, 4.545 B. No filing carries
+  TradingView's net income or 2022 free cash flow, so the cutoff cannot reach them. The quarterly
+  claim was wrong and is corrected above and in financials.md.
+- aaoi-cutoff-cells. Live: issuance/retirement of debt 2023 −27.47 M, other financing −956 K,
+  working capital 2015, 2019 and 2023 −42.92, 6.47 and 6.06 M. Ours −30.92 M, 2.49 M, −43.68,
+  5.565 and 6.11 M: every cell but 2019 working capital (2 K farther) moved closer. TradingView's
+  labels ("Issuance/retirement of debt (net)", "Other financing cash flow items (total)", and
+  "Other financing activities (net)" in JPM's bank template) differ from ours across the
+  template; statement labels belong to the statements template group (G3m), so none changed
+  here.
+- mnst-2019-unreported, nvda-eps-yoy, aapl-2021-unreported: fixture cells the cutoff moved, not
+  listed in the G6a report. MNST FY2019: working capital −142.77 M (−136.02 before; TradingView
+  −123.25), EBITDA 1,467.75 M (1,463.67; 1,474.94), D&A 64.81 M (60.73), the FY2020 10-K's
+  comparatives. NVDA FY2023 EPS 0.174 and 0.176 (0.17 and 0.18): the display is unchanged and the
+  YoY moved closer (diluted −54.81% against −55.84% before and TradingView's −54.72%). AAPL
+  FY2021 working capital −4.91 B, now TradingView's (−3.24 B before).
+- gallery-apostrophe: the redrawn frame is gone. The restored revision 4 line has the curly
+  apostrophe the whole gallery uses; the app prints the straight one. That is the held G3k item
+  (straight-apostrophes).
+- gallery-frame-width: the gallery draws TradingView's 1566 area at 1916; the app's area is
+  1565 until G1e moves the widget-bar gutter to 3 px. Not this group's.
+- font-family-string: G1a's.
+- zero-rows-hidden: TradingView prints 0.00 for a capex or equity income never tagged. The
+  statements-template item (G3m, statement-template-rows-hidden) decided never to print 0.00 for
+  an untagged cell; financials.md now says the capex row is hidden there.
+- preexisting-named-control-gaps (SNA 2021 short-term debt, META FCF 2021 and 2023, NVDA FY2022
+  diluted EPS and TTM, DE equity TTM, XOM revenue): not touched by G6a and not changed here.
+- xom-ticker-cik: G6b's successor-CIK change.
+
+Docs: financials.md (free cash flow rule and gate numbers, the new row, Known limits for free
+cash flow, bank cash flow sections and equity in earnings, the GE quarter, the golden test text),
+DESIGN.md Deviations, the verify-procharting Financials feature map. ARCHITECTURE.md is unchanged:
+no file or flow moved.
+
+Tests after the fixes:
+- Scanner `financials-company-facts`: 56 of 56 (new: free cash flow without capex on AAOI with
+  its capex concepts deleted, JPM without current assets kept empty; Pretax equity in earnings for
+  KO, BRK and the CAT shape; the row order). The golden revision 5 block was rebuilt from the
+  revision 4 normalizer at 1e1223b8 with rows matched by id: 44 fixture keys, each listing the new
+  row (tsm gives no document). Every key now ends at its revision 5 entry, so the revision 3 and
+  4 branches no longer run; for the 21 keys whose only change is the new row, `revision4Hash`
+  equals the hash they were pinned to before, so their history still holds. All scanner
+  `financials-*` suites: 243 pass, 2 skipped (Postgres). Scanner `tsc` clean.
+- App fixtures rebuilt (`build-financials-fixtures.mts`): every SEC fixture gains the all-empty or
+  filled new row; JPM's free cash flow is empty again. App `tsc` clean; `test:financials-view` 483
+  of 483, `test:financials-route` 39 of 39, `test:mcp-financials` 22 of 22,
+  `test:design-token-parity` passes. ESLint: 0 problems on the two normalizer files; prettier
+  check passes on the three changed TypeScript files.
+- App e2e, the eight `financials*` specs: 126 of 126. A temporary spec (deleted) read KO's,
+  BRK.B's, AAOI's and JPM's tables and JPM's Financial health and Statistics, as above.
+- Mobile: every `financials*.spec.ts` on Expo web, 96 of 96 (the JPM spec reads the line again);
+  unit tests 172 of 172; `tsc` clean.

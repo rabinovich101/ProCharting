@@ -863,6 +863,9 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
     if (formula.whenRowEmpty !== undefined && hasAnyPeriod(resolveRow(formula.whenRowEmpty))) {
       return createSeries();
     }
+    if (formula.whenRowFilled !== undefined && !hasAnyPeriod(resolveRow(formula.whenRowFilled))) {
+      return createSeries();
+    }
     return combineSeries(
       formula.formula.map((term): FormulaInput => {
         const { source, factor, required } = parseFormulaTerm(term);
