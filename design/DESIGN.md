@@ -2625,6 +2625,8 @@ terminal density. Every value below is a token in `design/tokens.css` as
 
 - **UI tier — Rubik.** Every label, button, menu, panel, dialog. Loaded through
   `next/font/local` from bundled assets in `app/layout.tsx`; fallback `-apple-system, system-ui`.
+  Exception: the Financials view uses TradingView's system stack,
+  `typography-financials.fin-font` (§ Financials view, Type).
 - **Display tier — Rubik.** Sentry pairs its own proprietary display sans with
   Rubik; lacking that face, the display tier rides Rubik at 700.
 - **Mono tier — Monaco → Menlo → Ubuntu Mono → Geist Mono.** Sentry's stack,

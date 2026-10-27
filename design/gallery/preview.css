@@ -7622,8 +7622,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    604px row at a window of 567 or less (five 116.8 tracks), 774 at 568–767. */
 .pc-fin-frame.is-phone .pc-fin-history { overflow-x: auto; }
 .pc-fin-frame.is-phone .pc-fin-history-row { min-width: 604px; }
-/* "Ex-dividend date" is wider than its 96.8 there: it wraps to two lines in the 50px head
-   ("Ex-dividend" / "date") rather than run into Record date (TradingView's font fits it on one). */
+/* "Ex-dividend date" (109.33 in the view's font) is wider than its 96.8 there: it wraps to two
+   lines in the 50px head ("Ex-dividend" / "date") rather than run into Record date. TradingView
+   keeps it on one line in a box one track wide (116.8) that runs 20 into the next track; that
+   cell is G2e's. */
 .pc-fin-frame.is-phone .pc-fin-history-row.is-head > :first-child { white-space: normal; }
 /* @financials-p4-gallery-end */
 

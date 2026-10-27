@@ -218,13 +218,14 @@ test("bar slots at phone width: TradingView's phone column gap and spacer floor"
   assert.deepEqual(readPhoneBarSlotOptions(480), { columnPadding: 12, insetFloor: 1 });
   assert.deepEqual(readPhoneBarSlotOptions(767), { columnPadding: 12, insetFloor: 1 });
   const narrow = readPhoneBarSlotOptions(390);
-  // AAOI's Statements chart at 390: a 275.5 plot over seven columns. 4.28 bars in 4.67 slots
-  // (TradingView 4.2 in 4.6); the desktop rule's padding of 24 would leave TradingView's least, 3px.
-  const statements = rounded(layoutBarSlots(275.5 / 7, 5, narrow));
-  assert.deepEqual(statements[0], { x: 8.19, width: 4.28 });
-  assert.equal(statements[4].x, 26.88);
+  // AAOI's Statements chart at 390: a 272.9 plot over seven columns, a 38.99 pitch. 4.21 bars in
+  // 4.6 slots (TradingView 4.2 in 4.6); the desktop rule's padding of 24 would leave TradingView's
+  // least, 3px.
+  const statements = rounded(layoutBarSlots(272.9 / 7, 5, narrow));
+  assert.deepEqual(statements[0], { x: 8.19, width: 4.21 });
+  assert.equal(statements[4].x, 26.58);
   assert.deepEqual(
-    rounded(layoutBarSlots(275.5 / 7, 5)).map((slot) => slot.width),
+    rounded(layoutBarSlots(272.9 / 7, 5)).map((slot) => slot.width),
     [3, 3, 3, 3, 3],
   );
   // At 600 the 1px floor holds: 7.00 bars in a 68.98 pitch, TradingView's 7.

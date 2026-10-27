@@ -2473,14 +2473,14 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     bar's, is unchanged.
 - **Styles.** The `.fin-*` sections at the end of `app/globals.css` port the gallery's `.pc-fin-*`
   recipes. The `--fin-*` and `--viz-*` tokens on `.chart-terminal` mirror `design/tokens.css`, and
-  `test:design-token-parity` asserts the mirror value for value.
+  `test:design-token-parity` asserts the mirror value for value. `--viz-series-14` to
+  `--viz-series-19` complete TradingView's 19-colour segment cycle, the same in both themes.
   - Type is TradingView's (measured 2026-10-26): `--fin-font` (its body stack, SF Pro on macOS)
     with `font-feature-settings: "tnum", "lnum"` and `text-rendering: auto` on `.fin-view`,
     `.fin-header` and `.fin-tip` (the tooltip portal sits outside the view). Labels take tabular
     figures too, so the Financials block sets no `font-variant-numeric`. The app body keeps Rubik
     with `optimizeLegibility`. On Linux the stack falls to Roboto, Ubuntu or the default sans, as
-    TradingView's does, so specs derive text-dependent widths from the rendered text. `--viz-series-14` to
-  `--viz-series-19` complete TradingView's 19-colour segment cycle, the same in both themes.
+    TradingView's does, so specs derive text-dependent widths from the rendered text.
 - **Tests.**
   - `npm run test:financials-view` covers:
     - the number format, the statement view model, the poll plan and the Metrics gating;

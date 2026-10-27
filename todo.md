@@ -487,7 +487,9 @@ needs production access or a live session to confirm.
   command is in `.agents/skills/verify-procharting/features/financials.md`, "MCP". Only mocked
   and loopback-stub runs exist. Source: Financials Phase 7 wave 1: MCP `get_financials`
   (2026-10-19), Review.
-- [ ] Financials at phone width (web): a period label (`Q4 '24`, `Mar '25`) on a column under
+- [x] (Done in G1a's verification fixes, 2026-10-27: the web's large charts wrap at text + 10 >
+  pitch, `wrapMeasuredPeriodLabel`; native keeps its 50px rule until G5.)
+  Financials at phone width (web): a period label (`Q4 '24`, `Mar '25`) on a column under
   50px stays on one line, so neighbours touch (Statements quarterly at a 410 window: 42.2px
   columns). TradingView wraps it at its space into two 17px lines and grows the chart 17 (162 to
   179). The native gallery and DESIGN.md § Native app financials and fund Profile draw
@@ -9369,7 +9371,8 @@ which parts it took.
 
 ## Checklist — native
 
-- [ ] G5a Native gallery serializer with system-font metrics; the 6px price row; doc corrections.
+- [ ] G5a Native gallery serializer with system-font metrics; the 6px price row; doc corrections;
+  tabular figures on every RN text, as TradingView's phone pages set them (W1 review fixes).
 - [ ] G5b Financials gutters 20.
 - [ ] G5c Overview, Earnings and tab bar parity.
 - [ ] G5d Fund Profile and Holdings parity.
@@ -9588,3 +9591,71 @@ Tests:
     lines a label and a 179 chart, and the Annual check pins one line and 162.
 - Selenium (headless Chrome) against Playwright: the gallery overview page (light) differs in
   126 pixels past 40; the charts page (dark) differs in 0 pixels past 24.
+
+### W1 review fixes (2026-10-27)
+
+A three-lens review of the branch listed 15 findings. Each was judged against the code. Fourteen
+are fixed here; some overlap (three name one comment, two the CEO note). One is not changed, and
+neither is the threshold half of the view-note finding; the reasons are below.
+
+Fixed:
+- **Label wrap cost (`use-axis-width.ts`).**
+  - `withLabelMeasure` measures each text once per run, in a `Map`. Every measure lays the probe
+    out, and a wrap asks for the same candidate line more than once.
+  - The wrapped lines are keyed by the labels alone. A new width keeps the last lines until the
+    layout effect measures again, before paint. Lines that come out the same keep the previous
+    state, so a resize that moves no break costs no render.
+  - The `useWrappedPeriodLabels` JSDoc is ASCII.
+- **Stale comments.**
+  - `SideLegendRow.valueText` no longer names `.fin-paren` (three findings).
+  - The `layoutBarSlots` worked examples now use the new pitches: 4.21 bars in 38.99, 3px bars
+    from +7.14 in 37.27, and 62.6 each in 141.2. The geometry test's 390 Statements case moved
+    with them, to a 272.9 plot: 4.21 bars from +8.19, the fifth at +26.58.
+- **Docs.**
+  - The architecture doc's `--viz-series-14` to `--viz-series-19` sentence is back in the Styles
+    paragraph, out of the Type bullet.
+  - DESIGN.md's Font Family and WORKFLOW.md rule 5 name the Financials view's font as the one
+    exception to Rubik.
+  - The ARCHITECTURE.md financials row names the view's type and the axis columns and label wraps
+    measured from rendered text.
+- **Gallery notes, re-measured in the view's font (file://, Chromium, both themes).**
+  - financials-view.html: in the 950 frame the six pills, TradingView's widths, end at x733.31
+    (the note said near 749). Share stays at 895.
+  - financials-segments.html: the 13 AAPL chips still wrap, with Peripherals and Other Hardware
+    alone on the second line. TradingView does the same (AAPL, window 1916, a fresh load,
+    2026-10-27): 13 chips on two lines, 1682.39 of chips in a 1486 row, each chip ours to the
+    hundredth. The note had said its font fits them on one line.
+  - financials-profile.html and its preview.css comment: "Ex-dividend date" is 109.33 and wraps
+    in the 96.8 cell. TradingView keeps it whole in a box one track wide (116.8) that runs 20 into
+    the next track. The cell is G2e's (`phone-ex-dividend-head-wraps`).
+  - financials-overview.html: the CEO note drops "398 px in Rubik 20". That name is not in the
+    fixtures, so it cannot be measured again. The note keeps the wrap rule and the 335.5 column.
+- **Open item closed.** "Financials at phone width (web): a period label ..." is ticked for G1a's
+  verification fixes. Native keeps its 50px rule until G5.
+- **Memory.** The `tradingview-inchart-financials-probe` note no longer lists the statement row's
+  701 among the Breakpoint values. It now says the row is a content fit: the segment wraps under
+  680.68, and Cash flow joins the `•••` under 455.68. The G1a brief asked for this, and the review
+  above missed it under "Dropped: none".
+
+Not changed:
+- **The native frames' figures** (`.pc-native-fin` and `.pc-native-fin-states` in preview.css).
+  - The review asked to drop `"tnum", "lnum"` there, or to measure TradingView's phone pages.
+  - Measured live, logged out, at 402 x 874 with an iPhone 13 user agent on AAOI's
+    financials-overview, -dividends and -income-statement pages: the body computes
+    `"lnum", "tnum"`, antialiased smoothing and `text-rendering: auto`. So does every visible text
+    leaf (113, 145 and 329), labels included.
+  - Dropping the rule would also make the native frames' figures proportional, because this PR
+    deleted the per-element `tabular-nums` they inherited from the `.pc-fin-*` recipes.
+  - Kept. G5a takes the RN side: tabular figures on labels, the legend's brackets and the CEO,
+    and the `.pc-native-fin-fact dd.is-text` reset that the frame rule leaves without effect.
+- **The `•••` threshold in financials-view.html.** ≤750 is a container query
+  (`@container fin-view (max-width: 750px)`), not a content fit, so the font cannot move it. The
+  `•••` grammar is G3g's, so it was not re-checked live here.
+
+Tests:
+- `npx tsc --noEmit` is clean. `npm run lint`: 0 errors, and no warning in a changed file.
+- `test:financials-view` 484 pass, `test:financials-route` 39, `test:mcp-financials` 22, and
+  `test:design-token-parity` passes.
+- app/mobile: typecheck and lint are clean, and 172 unit tests pass.
+- Mobile e2e (`tests/financials*.spec.ts`, Expo web, under its lock): 96 passed.
+- Web e2e (`tests/e2e/financials*.spec.ts`, under the lock): 129 passed.
