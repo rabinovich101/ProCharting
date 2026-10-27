@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
+import { FinancialsIcon } from '@/features/financials/components/financials-icons';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 import { cn } from '@/lib/utils';
 
@@ -47,11 +48,11 @@ interface PillOverflowMenuProps<ItemId extends string> {
 }
 
 /**
- * The overflow pill and its menu: TradingView's More menu (financials-view.html, narrow area), a
- * "More" title over the hidden pills. The pill is committed while the menu is open (CSS, on
- * `aria-expanded`) and while it holds the open item. Rendered only while some pill of the row is
- * hidden. It sits beside the tablist, not in it: a tablist owns tabs only, and `.fin-pills` clips
- * its overflow.
+ * The overflow pill and its menu: TradingView's three-dot pill and More menu (financials-view.html,
+ * narrow area), a "More" title over the hidden pills, flush under the pill at its left edge. The
+ * pill is committed while the menu is open (CSS, on `aria-expanded`) and while it holds the open
+ * item. Rendered only while some pill of the row is hidden. It sits beside the tablist, not in it:
+ * a tablist owns tabs only, and `.fin-pills` clips its overflow.
  */
 export function PillOverflowMenu<ItemId extends string>({
   label,
@@ -122,7 +123,7 @@ export function PillOverflowMenu<ItemId extends string>({
         aria-expanded={isOpen}
         onClick={() => setIsOpen((open) => !open)}
       >
-        •••
+        <FinancialsIcon name="more" />
       </button>
       {isOpen ? (
         <div

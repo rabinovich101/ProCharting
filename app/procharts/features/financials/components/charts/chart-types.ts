@@ -42,7 +42,7 @@ export interface BarLineChartProps {
   title: string;
   columns: readonly ChartColumn[];
   series: readonly CardChartSeries[];
-  /** Tooltip unit for `money` and `per-share` ("USD"); ratios print "6.15x", percents "−8.39%". */
+  /** Tooltip unit for `money` and `per-share` ("USD"); ratios print "6.15", percents "−8.39%". */
   currency: string | null;
   /** Financial position: the x labels name categories ("Short term"), marked `.is-category`. */
   hasCategoryColumns?: boolean;

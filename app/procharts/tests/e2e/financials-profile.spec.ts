@@ -251,6 +251,16 @@ test.describe('signed in', () => {
   test('SPY: Escape in the identifiers popover returns focus to its tag', async ({ page }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');
+    // TradingView's copy button (re-measured 2026-10-27): an 18 × 18 box with radius 4 around its
+    // 18px glyph, #707070 at rest and black under the pointer, with no fill.
+    const copyIsin = financialsView(page).getByRole('button', { name: 'Copy ISIN' });
+    const copyBox = (await copyIsin.boundingBox())!;
+    expect([copyBox.width, copyBox.height]).toEqual([18, 18]);
+    await expect(copyIsin).toHaveCSS('border-radius', '4px');
+    await expect(copyIsin).toHaveCSS('color', 'rgb(112, 112, 112)');
+    await copyIsin.hover();
+    await expect(copyIsin).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await expect(copyIsin).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     const tag = financialsView(page).getByRole('button', { name: '+2 more' });
     const popover = financialsView(page).getByRole('group', { name: 'Other identifiers' });
     await tag.focus();

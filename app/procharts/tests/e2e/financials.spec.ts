@@ -73,7 +73,7 @@ test.describe('signed in', () => {
     const menu = page.getByRole('menu', { name: 'Metrics' });
     await expect(menu.getByRole('group')).toHaveText([/Fundamentals/i, /Analysis/i, /Assets/i]);
     await expect(menu.getByRole('menuitem', { name: 'Financials' })).not.toHaveAttribute('aria-disabled');
-    for (const unavailable of ['Documents', 'Technicals', 'Seasonals', 'News', 'Forecast', 'Community', 'Options', 'Bonds', 'ETFs']) {
+    for (const unavailable of ['Filings', 'Technicals', 'Seasonals', 'News', 'Forecast', 'Community', 'Options', 'Bonds', 'ETFs']) {
       await expect(menu.getByRole('menuitem', { name: unavailable })).toHaveAttribute('aria-disabled', 'true');
     }
     // TradingView's menu (re-measured 2026-10-27 at 1916): white, radius 10, a 0 2px 4px shadow,
@@ -119,6 +119,12 @@ test.describe('signed in', () => {
     expect(menuGeometry.rows).toEqual([32]);
     expect(menuGeometry.eyebrows).toEqual([24]);
     expect(menuGeometry.extra).toBeCloseTo(56, 0);
+    // A desktop window: flush under the button, its left edge 2px in from the button's, as
+    // TradingView's (re-measured 2026-10-27 at 1301 and 1916).
+    const menuBox = (await menu.boundingBox())!;
+    const buttonBox = (await details.getByRole('button', { name: 'Metrics' }).boundingBox())!;
+    expect(menuBox.x - buttonBox.x).toBeCloseTo(2, 1);
+    expect(menuBox.y - (buttonBox.y + buttonBox.height)).toBeCloseTo(0, 1);
     await financialsRow.click();
 
     const header = page.locator('header.chart-topbar .fin-header');
@@ -681,8 +687,9 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Total revenue')).toBeVisible({ timeout: 10_000 });
   });
 
-  // The ••• pill sits at the tab bar's trailing end and the view clips its overflow, so the
-  // menu opens 6px below the pill with right edges aligned (DESIGN.md § Financials view, ≤750).
+  // TradingView's ••• pill (52 × 34, a 28px three-dot glyph) and its More menu, flush under the pill
+  // at its left edge; Share holds the bar's trailing end, so the menu stays inside the view
+  // (DESIGN.md § Financials view, ≤750).
   test('the overflow menu opens inside the analysis area at 450 and 750px', async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
@@ -709,21 +716,30 @@ test.describe('signed in', () => {
           menuBox.right - 2,
           menuBox.top + menuBox.height / 2,
         );
+        const glyph = menuElement.previousElementSibling!.querySelector('svg')!;
         return {
           insideView:
             menuBox.left >= viewBox.left &&
             menuBox.right <= viewBox.right &&
             menuBox.bottom <= viewBox.bottom,
-          rightEdgeFromPill: round(menuBox.right - pillBox.right),
+          leftEdgeFromPill: round(menuBox.left - pillBox.left),
           gapBelowPill: round(menuBox.top - pillBox.bottom),
           paintsItsRightEdge: topmost !== null && menuElement.contains(topmost),
+          pill: [round(pillBox.width), round(pillBox.height)],
+          glyph: [
+            round(glyph.getBoundingClientRect().width),
+            round(glyph.getBoundingClientRect().height),
+            glyph.getAttribute('aria-hidden'),
+          ],
         };
       });
       expect(placement).toEqual({
         insideView: true,
-        rightEdgeFromPill: 0,
-        gapBelowPill: 6,
+        leftEdgeFromPill: 0,
+        gapBelowPill: 0,
         paintsItsRightEdge: true,
+        pill: [52, 34],
+        glyph: [28, 28, 'true'],
       });
       // TradingView's More menu (re-measured 2026-10-27 at 801 and 1101): white, radius 6, a 0 2px
       // 4px shadow, padding 6 0, a "More" title in #808080, 32px rows of black 14px hovering
@@ -908,6 +924,12 @@ test.describe('signed in', () => {
     await overflowPill.click();
     const menu = page.getByRole('menu', { name: 'More statements' });
     await expect(menu.getByRole('menuitem')).toHaveText(['Cash flow']);
+    // Flush under the pill at its left edge, as TradingView's statement row (re-measured 2026-10-27
+    // at 801).
+    const statementMenuBox = (await menu.boundingBox())!;
+    const statementPillBox = (await overflowPill.boundingBox())!;
+    expect(statementMenuBox.x - statementPillBox.x).toBeCloseTo(0, 1);
+    expect(statementMenuBox.y - (statementPillBox.y + statementPillBox.height)).toBeCloseTo(0, 1);
     await menu.getByRole('menuitem', { name: 'Cash flow' }).click();
     await expect(financialsView(page).getByRole('table', { name: 'Cash flow' })).toBeVisible();
     await expect(overflowPill).toBeFocused();

@@ -6367,6 +6367,8 @@ a.pc-health-control {
 }
 .pc-fin-pill:focus-visible, .pc-fin-pill.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 .pc-fin-pill.is-overflow { padding: 0 11px; }
+/* TradingView's 28px three-dot glyph: with the 11px sides and the border the pill is 52 wide. */
+.pc-fin-pill.is-overflow > svg { display: block; height: 28px; width: 28px; }
 /* TradingView's menus (re-measured 2026-10-27, both themes). They keep the `menu` recipe's
    behaviour and take TradingView's look: the details header's Metrics menu (.pc-fin-metrics-menu:
    radius 10, padding 6, 24px eyebrows, 32px rows with a 28px glyph, the open view's row in the
@@ -7239,7 +7241,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-value-link:focus-visible, .pc-fin-value-link.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 /* A code with a tooltip (CFI): dotted underline in the muted tone. */
 .pc-fin-dotted { text-decoration: underline dotted var(--fin-ink-muted); text-underline-offset: 3px; }
-/* Copy-to-clipboard glyph button. */
+/* Copy-to-clipboard glyph button: TradingView's 18 × 18 box (radius 4) around its 18px glyph. The
+   focus ring draws outside the box. */
 .pc-fin-copy {
   align-items: center;
   background: transparent;
@@ -7249,11 +7252,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   cursor: pointer;
   display: inline-flex;
   flex: none;
-  height: 22px;
+  height: 18px;
   justify-content: center;
-  margin: -2px;
   padding: 0;
-  width: 22px;
+  width: 18px;
 }
 .pc-fin-copy svg { display: block; height: 18px; width: 18px; }
 /* TradingView's glyph only darkens under the pointer: #707070 to black (dark #8c8c8c to white). */

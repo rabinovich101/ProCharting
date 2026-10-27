@@ -178,6 +178,10 @@ test.describe('signed in', () => {
     );
     await expect(valuationRatios.locator('circle.fin-point')).toHaveCount(5);
     await expect(valuationRatios.locator('.fin-chip')).toHaveText(['P/S']);
+    // The chart prints a ratio bare, as TradingView's tooltip does ("0.24"); the Summary keeps "x".
+    await expect(valuationRatios.locator('svg[role="img"]').first()).toHaveAccessibleName(
+      'Valuation ratios, annual. 2021: P/S 0.65; 2022: P/S 0.24; 2023: P/S 2.84; 2024: P/S 6.14; 2025: P/S 4.60',
+    );
 
     // Segment revenue: the newest period's donut per breakdown, largest first, no track.
     const bySource = overviewCard(page, 'By source/business');

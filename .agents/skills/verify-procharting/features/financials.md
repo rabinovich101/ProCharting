@@ -46,14 +46,20 @@ must leave the chart exactly as it was on Back.
   on 17px lines (80 tall with four). Tooltip rows are 18 tall (30, 48, 66, 84, 102 for 1 to 5), the
   unit tracked 0.4px; the box fades in over 150ms on first show and on each new column, and leaves
   at once. Dark: the committed pill `rgb(242, 242, 242)` with black ink, a hovered pill's ink
-  white; the brand ladder otherwise. The segment's label line is 18px. The fund copy glyph is
-  `rgb(112, 112, 112)`, black under the pointer with no fill.
+  white; the brand ladder otherwise. The segment's label line is 18px. The fund copy button is an
+  18 × 18 box (radius 4) around its 18px glyph, `rgb(112, 112, 112)`, black under the pointer with
+  no fill. A chart tooltip prints a ratio bare: AAOI's Valuation ratios reads "P/S 0.24" (83.77 ×
+  30), while the Summary keeps "14.49x".
 - `financials-menus`: the Metrics menu is TradingView's: white (`#131313` in dark), radius 10, a
   0 2px 4px shadow, padding 6, 24px eyebrows (11/16, 0.4px, `rgb(112, 112, 112)`), 32px rows of
   black 14/18 hovering `rgb(242, 242, 242)`, sections split by a 1px `rgb(235, 235, 235)` line,
-  the open view's row `rgb(26, 26, 26)` with white ink; 129.8 wide for AAOI. The `•••` menu:
-  white, radius 6, padding 6 0, a "MORE" title in `rgb(128, 128, 128)`, 32px rows of black 14px;
-  the `•••` pill stays `rgb(26, 26, 26)` while its menu is open, pointer over it or not.
+  the open view's row `rgb(26, 26, 26)` with white ink; 129.8 wide for AAOI, its second row
+  "Filings". On a desktop window it opens flush under the Metrics button, 2px in from its left
+  edge (36.2 from the window's right edge at every width); at phone width 6px under it,
+  right-aligned. The `•••` pill is 52 × 34 with a 28px three-dot glyph. Its menu: white, radius
+  6, padding 6 0, a "MORE" title in `rgb(128, 128, 128)`, 32px rows of black 14px, flush under
+  the pill at its left edge; the `•••` pill stays `rgb(26, 26, 26)` while its menu is open,
+  pointer over it or not.
 - `financials-statements`: Income statement, Balance sheet and Cash flow, Annual and Quarterly.
   - The chart shows 7 periods per page with pagers; its value axis covers every column, so paging
     never moves it. The table has a sticky header, a frozen label column and expandable rows.

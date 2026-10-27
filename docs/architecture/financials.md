@@ -1964,11 +1964,19 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       also hides the overflow pill (its `.fin-overflow` sibling): when every pill fits without it,
       the menu goes. Without that read a pill came back only once it fitted beside the overflow
       pill, about 50px later, so the row depended on the widths it came from.
-    - The menu (`.toolbar-menu.fin-overflow-menu`) opens 6px below the pill with right edges
-      aligned. The pill sits near the bar's trailing end and `.fin-view` has `overflow: hidden`,
-      so the left-aligned menu of `.toolbar-menu` ran past the area's right edge (88.63px at 750,
-      59.14px at 450). `.fin-overflow > .fin-overflow-menu` restates the whole placement, because
-      the ≤560 window rule turns every `.toolbar-menu` into a fixed sheet under the command bar.
+    - The pill is TradingView's: 52 × 34 around a 28px three-dot glyph (`FinancialsIcon`
+      `more`, aria-hidden; the pill keeps its aria-label). The menu
+      (`.toolbar-menu.fin-overflow-menu`) opens flush under it with its left edge on the pill's,
+      as TradingView's does. `.fin-view` has `overflow: hidden`, and at `.toolbar-menu`'s 198
+      minimum the left-aligned menu ran past the area's right edge (88.63px at 750, 59.14px at
+      450), so it was right-aligned until it took TradingView's max-content width (90.88 in the
+      tab bar, 89.34 in the statement row). Share holds the Financials tab bar's trailing end (a
+      fund's two pills never overflow), so that menu stays 15.69px or more inside the view at
+      every area from 417 to 751. The statement row's
+      crosses the view's edge by 1 to 5px at areas 417 to 421 (windows 768 to 772), where the
+      view clips the strip past its label; TradingView's menu is a page-level layer.
+      `.fin-overflow > .fin-overflow-menu` restates the whole placement, because the ≤560 window
+      rule turns every `.toolbar-menu` into a fixed sheet under the command bar.
   - A fund's Profile has two tabs, Overview and Holdings, and no search or Share
     ([Fund Profile](#fund-profile-phase-6)). A fund answer without its scan document (an older
     scanner) is still preparing and polls (`isFundScanMissing`).
@@ -2501,12 +2509,20 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     as TradingView's does; `prefers-reduced-motion` drops the animation. The Statistics "Show
     definition" tooltip passes no key and shows at once.
   - Menus. The details header's Metrics menu (`.metrics-menu`) and the `•••` pill's menu
-    (`.fin-overflow-menu`) keep `.toolbar-menu`'s behaviour (placement, the ≤560 rule restated for
-    the `•••` menu, focus, keys) and take TradingView's look through `--fin-menu-bg`,
+    (`.fin-overflow-menu`) keep `.toolbar-menu`'s behaviour (the ≤560 rule restated for the `•••`
+    menu, focus, keys) and take TradingView's look through `--fin-menu-bg`,
     `--fin-menu-shadow` and `--fin-menu-title`: Metrics radius 10, padding 6, 24px eyebrows and
     32px rows with the open view's row in the committed pill's colours; More radius 6, padding 6 0,
     an aria-hidden "More" title and 32px rows with no committed row. The `•••` pill is committed
-    while `aria-expanded` is true (and while it holds the open tab).
+    while `aria-expanded` is true (and while it holds the open tab). Placement is TradingView's
+    too: on a desktop window the Metrics menu opens flush under its button, its left edge 2px in
+    from the button's (an `@media (min-width: 768px)` rule, so the ≤560 fixed sheet is
+    untouched), and stays 6px under and right-aligned at phone width; the More menu opens flush
+    under its pill at the pill's left edge.
+  - The fund Profile's copy button (`.fin-copy`) is TradingView's 18 × 18 box (radius 4, no fill)
+    around its 18px glyph; the focus ring draws outside it.
+  - A chart tooltip prints a ratio bare ("0.24"), as TradingView's does (`formatChartValue`); the
+    Valuation summary's side rows keep `formatMultiple`'s "x".
 - **Tests.**
   - `npm run test:financials-view` covers:
     - the number format, the statement view model, the poll plan and the Metrics gating;

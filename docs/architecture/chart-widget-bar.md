@@ -103,10 +103,12 @@ watchlist Advanced view, which that button used to open, stays on the watchlist'
     directory lookup, a Yahoo-only listing) → Financials, and the server's `viewKind` settles it;
   - `isFundListing` (scanner-core `identity.ts`, the scanner's own rule) → Profile;
   - `stock`, `dr`, `fund` → Financials; any other type → disabled.
-- **Menu.** It uses the app's `.toolbar-menu` recipe (38px rows) with `replay-menu-eyebrow`
-  eyebrows. Its sections are FUNDAMENTALS, ANALYSIS and ASSETS.
+- **Menu.** It keeps the app's `.toolbar-menu` behaviour with `replay-menu-eyebrow` eyebrows and
+  takes TradingView's look and place (`.metrics-menu`, financials.md § Styles): 32px rows, and on
+  a desktop window flush under the button with its left edge 2px in from the button's; at phone
+  width 6px under it, right-aligned. Its sections are FUNDAMENTALS, ANALYSIS and ASSETS.
   - Only Financials and Profile are live. Every other row is `data-unavailable` and
-    `aria-disabled`, at 45% and with no hover. Funds get no Documents, Forecast, Bonds or ETFs
+    `aria-disabled`, at 45% and with no hover. Funds get no Filings, Forecast, Bonds or ETFs
     rows.
   - The open view's row is committed (`aria-current`).
   - It closes through `useDismissLayer` at popup priority. Arrow keys move between rows and

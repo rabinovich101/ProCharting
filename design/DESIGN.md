@@ -2340,6 +2340,7 @@ components-admin:
     gap: 8px
     typography: "{typography.body-lg} at leading 1.5"
     backgroundColor: "{colors-financials.fin-fill}"
+    overflow: "the ••• pill: padding 0 11px around a 28px three-dot glyph (aria-hidden), 52 × 34"
   financials-pill-hover:
     backgroundColor: "{colors-financials.fin-fill-hover}"
     textColor: "{colors-financials.fin-ink-strong}"
@@ -2429,6 +2430,7 @@ components-admin:
     separator: "1px {colors-financials.fin-rule-strong}, 6px above and below"
     committed: "the open view's row: {colors-financials.fin-pill-active-bg} with {colors-financials.fin-pill-active-ink}, hover never changes it"
     unavailable: "glyph and label at 45%, no hover (menu-item-unavailable)"
+    placement: "a desktop window: flush under the Metrics button, its left edge 2px in from the button's; a phone window (the widget drawer): 6px under the button, right edges aligned"
   financials-overflow-menu:
     backgroundColor: "{colors-financials.fin-menu-bg}"
     shadow: "{colors-financials.fin-menu-shadow}"
@@ -2437,6 +2439,7 @@ components-admin:
     width: "its longest label + 26"
     title: "More, {typography.label-dense} at weight 400, leading 16, tracked 0.4px, caps, {colors-financials.fin-menu-title}, padding 0 12px, margin 6px 0 (aria-hidden)"
     row: "32px, padding 2px 14px 2px 12px, 14px at weight 400 in {colors-financials.fin-ink}, no radius; hover {colors-financials.fin-fill}; no committed row"
+    placement: "flush under the ••• pill, its left edge on the pill's (the tab bar and the statement row)"
   financials-table-header:
     height: 50px
     rule: "1px {colors-financials.fin-rule} top and bottom"
@@ -4229,7 +4232,7 @@ not on a route of its own.
 
 - The symbol-details header's grid button is **Metrics**, as on TradingView. It opens a `menu`
   with three eyebrows:
-  - FUNDAMENTALS: Financials and Documents, or Profile for a fund.
+  - FUNDAMENTALS: Financials and Filings, or Profile for a fund.
   - ANALYSIS: Technicals, Seasonals, News, Forecast and Community. Funds have no Forecast.
   - ASSETS: Options, Bonds and ETFs. Funds have Options only.
 - Only Financials and Profile are live. Every other row uses the `menu-item-unavailable`
@@ -4241,7 +4244,10 @@ not on a route of its own.
   and a 14/18 label in `fin-ink`, hovering `fin-fill`. Sections are split by a 1px
   `fin-rule-strong` line 6 above and 6 below. The open view's row is committed as TradingView's
   is: the inverted pill's fill and ink. TradingView's rows all open pages; ours that open nothing
-  keep the unavailable grammar (45%, no hover).
+  keep the unavailable grammar (45%, no hover). On a desktop window the menu opens flush under the
+  button, its left edge 2px in from the button's, as TradingView's does (re-measured 2026-10-27 at
+  1301 and 1916). At phone width the button sits in the widget drawer near the window's right
+  edge, so the menu stays 6px under it with right edges aligned.
 - Crypto, forex and indices get no live entry. Their Metrics button is disabled with
   TradingView's tooltip, "There are currently no metrics for this symbol". A menu of
   unavailable rows only is never drawn.
@@ -4342,15 +4348,16 @@ fill: track < hover < thumb.
 - Breakpoints by analysis-area width:
   - ≤1150: header padding 20 and content padding 0.
   - ≤950: one card column and two facts per row.
-  - ≤750: Segments goes into a `•••` overflow pill. Below that, any pill that no longer fits
-    joins it whole; a pill is never clipped. The `•••` pill opens a menu of the hidden tabs 6px
-    below it; the pill is committed while its menu is open (as on TradingView, pointer over it or
-    not) and while it holds the open tab. The menu is TradingView's (`financials-overflow-menu`,
+  - ≤750: Segments goes into a `•••` overflow pill, TradingView's 52 × 34 with a 28px three-dot
+    glyph. Below that, any pill that no longer fits joins it whole; a pill is never clipped. The
+    `•••` pill opens a menu of the hidden tabs flush under it, its left edge on the pill's; the
+    pill is committed while its menu is open (as on TradingView, pointer over it or not) and while
+    it holds the open tab. The menu is TradingView's (`financials-overflow-menu`,
     re-measured 2026-10-27 at 801 and 1101): `fin-menu-bg`, radius 6, a `0 2px 4px` shadow at 20%
     black (40% in dark), padding 6 0, an aria-hidden "More" title in `fin-menu-title` caps, and 32px rows of
-    14px `fin-ink` hovering `fin-fill`, as wide as the longest label + 26. No row is committed. The
-    menu's right edge aligns with the pill's: the pill sits near the bar's trailing end and the
-    view clips what crosses its edge, so the menu opens inside the analysis area at every width.
+    14px `fin-ink` hovering `fin-fill`, as wide as the longest label + 26. No row is committed. Share
+    holds the Financials bar's trailing end (a fund's two pills never overflow), so the menu stays
+    inside the analysis area at every desktop width (swept at areas 417 to 751).
     A desktop window only: a phone window has no `•••` pill (Phone, tab pills).
   - ≤450: one fact per row, and a donut card wraps its legend under the donut at full width.
   - Below about 1000px of window: Back to chart becomes icon-only.
@@ -4390,7 +4397,7 @@ fill: track < hover < thumb.
     it under a 680.68 area (20 + 415.68 of pills + 20, beside 20 + 185 of segment + 20; area 680
     wrapped, 681 did not), and so does ours with the same pills.
   - A pill that does not fit the row joins a `•••` pill whole, in the tab bar's grammar: 8px after
-    the last visible pill, the same menu 6px below it with right edges aligned, and the `•••` pill
+    the last visible pill, the same menu flush under it at its left edge, and the `•••` pill
     committed while its menu is open or while it holds the open statement. A pill is never
     clipped. TradingView moves Cash flow into its `•••` under a 455.68 area (455 in the menu, 456
     in the row), and so does ours.
@@ -4931,7 +4938,9 @@ revision 2: websocket fields plus the symbol-description About).
   - **Fund info** (the fund document): Issuer, Brand, Home page (the host, external link), Inception
     date, Structure, Index tracked, Replication method, Management style, Dividend treatment,
     Distribution tax treatment, Income tax type, Max ST and LT capital gains rates, Primary advisor,
-    Distributor, Identifiers (ISIN with copy, "+2 more" for CUSIP and FIGI), CFI code (copy). A row
+    Distributor, Identifiers (ISIN with copy, "+2 more" for CUSIP and FIGI), CFI code (copy). The
+    copy button is TradingView's 18 × 18 box (radius 4, no fill) around its 18px glyph,
+    `fin-ink-muted` at rest and `fin-ink-strong` under the pointer. A row
     the socket does not send is left out and the grid closes up. Structure, replication and the two
     tax rows are readable codes printed in sentence case ("Unit investment trust", "Capital gains").
     About follows, 24px under the grid, with Key facts' About grammar and its line breaks kept
@@ -4999,8 +5008,10 @@ revision 2: websocket fields plus the symbol-description About).
   the same ±400 M axis. docs/architecture/financials.md, Known limits.
 - `•••` overflow pills (tab bar and statement row): a pill chosen from the menu stays in it, and
   the `•••` pill shows it committed. TradingView swaps the chosen pill into the row and moves the
-  last visible one into the menu (both rows, measured 2026-10-24). The statement row's menu opens
-  right-aligned under its pill, as the tab bar's does; TradingView opens it left-aligned there.
+  last visible one into the menu (both rows, measured 2026-10-24). The view clips its overflow, so
+  at windows of 768 to 772 (areas 417 to 421) the right 1 to 5px of the statement row's menu, past
+  its "Cash flow" label, is cut at the analysis area's edge; TradingView's menu is a page-level
+  layer.
 - Additions TradingView does not draw (tv-03, tv-15): the price date under Current, the Key facts
   "Price as of" meta, the Statistics guard notes and the split card copies. Every price-dependent
   number here rests on one settled close, and a guard's blanks or quarter need saying.

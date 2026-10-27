@@ -118,10 +118,10 @@ test("percent rules print V8's digits: grouping, U+2212 and ties rounded up", ()
   );
 });
 
-test('tooltip figures: money, per-share, ratio with x, percent without a plus sign', () => {
+test('tooltip figures: money, per-share, a bare ratio, percent without a plus sign', () => {
   assert.equal(formatChartValue(455.71e6, 'money'), '455.71\u202fM');
   assert.equal(formatChartValue(0.94, 'per-share'), '0.94');
-  assert.equal(formatChartValue(6.152, 'ratio'), '6.15x');
+  assert.equal(formatChartValue(6.152, 'ratio'), '6.15');
   assert.equal(formatChartValue(-8.389, 'percent'), '−8.39%');
   assert.equal(formatChartValue(0.55, 'percent'), '0.55%');
   assert.equal(formatChartValue(null, 'money'), '—');
