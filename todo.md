@@ -10845,3 +10845,40 @@ Not verified:
 - Production after the revision 5 rebuild.
 - TradingView was not loaded live; the figures are the 2026-10-27 captures'.
 - No Selenium snapshot: no component or layout changed.
+
+### Final checks
+
+The cutoff rule as it ships (`normalize-company-facts.ts`, at dc22aedc):
+- A flow fact of fiscal year Y counts only from filings through the Y+1 10-K
+  (`keepUntilNextYearReport`). A concept and period no filing inside the cutoff tags keeps its
+  later filings. Balance-sheet instants, the calendar, the splits, each period's filing and the
+  supplementary rows read every filing.
+- Per-share and share rows take the cutoff with three guards:
+  - split basis (`findRebasedPeriods`): where a filing after the cutoff restates a period's
+    per-share figure by a split factor, every per-share and share row of that period reads its
+    latest filing;
+  - scale slips (`findScaleSlips`, `dropScaleSlips`): a figure about 1000 times off what its own
+    filing's other two imply loses to another filing's figure for the period on the implied scale;
+  - sign slips (`findScaleSlips`): a per-share figure whose sign its own filing's net income
+    contradicts loses to another filing's figure on the same net income with that sign.
+- Each split is dated at the first filing on its basis (`dateStockSplits`).
+- `SEC_STATEMENTS_CONTENT_REVISION` stays 5.
+
+Checks (no code changed after dc22aedc):
+- Scanner `tsc` clean; `npm test` 856 tests, 837 pass, 19 skipped (database suites without URLs),
+  0 fail.
+- App `tsc` clean; `npm run lint` 0 errors and 60 warnings, none in a file this branch changes;
+  `test:financials-view` 486 of 486, `test:financials-route` 39 of 39, `test:mcp-financials` 22
+  of 22, `test:design-token-parity` passes.
+- The eight app `financials*` e2e specs under the lock: 130 passed.
+- app/mobile `pnpm typecheck` and `pnpm lint` clean, `pnpm test` 172 of 172; the twelve
+  `financials*` e2e specs under the lock (port 8087 free before the run): 96 passed.
+
+Docs: financials.md said "two guards" above three bullets, and its content revision 5 line named
+two of them. Both now name the split-basis, scale-slip and sign-slip guards, and the revision line
+adds the split dating; the Known-limits line on a missed split names the split-basis and
+scale-slip guards.
+
+Not verified:
+- Production after the revision 5 rebuild.
+- TradingView was not loaded live; the figures are the 2026-10-27 captures'.

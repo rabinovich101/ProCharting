@@ -187,8 +187,9 @@ order, no clock), so the worker can compare hashes.
     cell of the filers checked by name (AAPL, MSFT, WMT, NVDA and BRK among them), and over the
     wider sample it moved about four cells closer for each one it moved farther, a few of those
     once exact.
-  - Per-share figures and weighted share counts take the cutoff with two guards, because a figure
-    it holds back can be on another basis than the latest filing's:
+  - Per-share figures and weighted share counts take the cutoff with three guards, because a
+    figure it holds back can be on another basis than the latest filing's, or tagged in the wrong
+    unit or with the wrong sign:
     - **Split basis** (`findRebasedPeriods`). In a period whose per-share figure a filing after the
       cutoff restates by a split ratio (an exact multiple, as the [split ledger](#sec-statements)
       reads one), every per-share and share row reads the latest filing. The ledger rescales a held
@@ -431,10 +432,10 @@ order, no clock), so the worker can compare hashes.
   - 3 adds no field. It rebuilds the stored documents for the short-term-investments change above.
   - 4 adds no field. It rebuilds the stored documents for the long-term debt change above.
   - 5 adds `instanceShareCounts` and `listed-class-shares-outstanding`. It rebuilds the stored
-    documents for the restatement cutoff (with its split-basis and scale-slip guards), free cash
-    flow without capex, notes payable, equity in
-    earnings, the Pretax equity in earnings row, diluted shares from the basic count, the
-    successor splice and the equity statement counts above.
+    documents for the restatement cutoff (with its split-basis, scale-slip and sign-slip guards,
+    and each split dated at the first filing on its basis), free cash flow without capex, notes
+    payable, equity in earnings, the Pretax equity in earnings row, diluted shares from the basic
+    count, the successor splice and the equity statement counts above.
 
 ### Known limits
 
@@ -604,11 +605,12 @@ assets, total debt and free cash flow, five years each):
     then reads 3,409 on today's basis against 34,091 around it, though its FY2012 count (2,883)
     is TradingView's (2,882.65). The cover counts of CMCT 2014-05 (a merger), NIXX 2020-05 and
     SRTM 2026-07 (at its split) also moved away from their neighbours.
-  - When the ledger misses a split, the two guards do not compose: a figure 1000 times off whose
-    right-scale comparative is also a split away stays. A latest count in thousands then reaches a
-    rebased period, and a held EPS in thousandths stays 1000 times off. No filer in the sample has
-    either. Widening the comparative window to 10^0.5 reaches the first, but moves DCOM's 2019
-    counts to the merger basis (below) and CELZ's 2021 Q1 EPS farther from TradingView.
+  - When the ledger misses a split, the split-basis and scale-slip guards do not compose: a figure
+    1000 times off whose right-scale comparative is also a split away stays. A latest count in
+    thousands then reaches a rebased period, and a held EPS in thousandths stays 1000 times off. No
+    filer in the sample has either. Widening the comparative window to 10^0.5 reaches the first,
+    but moves DCOM's 2019 counts to the merger basis (below) and CELZ's 2021 Q1 EPS farther from
+    TradingView.
   - A figure 1000 times off stays when no other filing of its period has it on the implied scale
     on the same basis. BALL's 2008 diluted shares are 388,076, from the one filing that tags them,
     in thousands. DCOM's 2019 counts are 19,528 and 19,559 (net income over EPS 19.96M,
