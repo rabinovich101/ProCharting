@@ -8,7 +8,7 @@ import type {
   FundSeriesRange,
 } from '../../../../../procharts/features/financials/lib/fund/fund-series-chart.ts';
 import { colors } from '../../../../theme/tokens';
-import { FIN_COLORS, mixColors } from '../../lib/financials-colors';
+import { FIN_COLORS } from '../../lib/financials-colors';
 import {
   buildFundTimeTicks,
   buildFundValueScale,
@@ -66,7 +66,7 @@ const BADGE = { height: 2 * FUND_SERIES_BADGE_HALF_HEIGHT, paddingX: 6, fontSize
 
 /**
  * The tap's tooltip (`.pc-fin-series-tip`): the tooltip fill, radius 6, padding 7 12, the value
- * 12/18 at 600 over the date 11/16 in the tooltip ink at 62% on the fill, both centred.
+ * 12/18 at 600 over the date 11/16 in TradingView's flat #b8b8b8, both centred.
  */
 const SERIES_TIP = {
   radius: 6,
@@ -76,7 +76,7 @@ const SERIES_TIP = {
   valueLineHeight: 18,
   dateFontSize: 11,
   dateLineHeight: 16,
-  dateInk: mixColors(FIN_COLORS.tooltipInk, FIN_COLORS.tooltipBg, 0.62),
+  dateInk: FIN_COLORS.seriesTipDate,
 } as const;
 
 /** The hovered AUM point's ring (`.pc-fin-series-dot`): 1.5 in the page tone. */

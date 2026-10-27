@@ -150,11 +150,13 @@
         <div class="fv-state"><span class="tone">pill · committed + hover (unchanged)</span><button class="pc-fin-pill is-active is-hover" type="button">Statements</button></div>
         <div class="fv-state"><span class="tone">pill · focus</span><button class="pc-fin-pill is-focus" type="button">Statements</button></div>
         <div class="fv-state"><span class="tone">pill · overflow</span><button class="pc-fin-pill is-overflow" type="button" aria-label="More sections">•••</button></div>
-        <div class="fv-state"><span class="tone">overflow · menu open, Segments committed, right edges aligned (≤750px)</span>
+        <div class="fv-state"><span class="tone">overflow · menu open (committed while open), right edges aligned (≤750px)</span>
           <span style="display:inline-grid;gap:6px;justify-items:end">
-            <button class="pc-fin-pill is-overflow is-active" type="button" aria-label="More sections" aria-expanded="true">•••</button>
-            <div class="pc-menu" role="menu" aria-label="More sections" style="min-width: 198px">
-              <button class="pc-menu-item is-active" role="menuitem" aria-current="true" type="button"><span class="pc-menu-label">Segments</span></button>
+            <button class="pc-fin-pill is-overflow" type="button" aria-label="More sections" aria-expanded="true">•••</button>
+            <div class="pc-menu pc-fin-overflow-menu" role="menu" aria-label="More sections">
+              <div class="pc-fin-overflow-title" aria-hidden="true">More</div>
+              <button class="pc-menu-item" role="menuitem" type="button"><span class="pc-menu-label">Earnings</span></button>
+              <button class="pc-menu-item is-hover" role="menuitem" type="button"><span class="pc-menu-label">Segments</span></button>
             </div>
           </span>
         </div>
@@ -179,7 +181,7 @@
         </div>
       </div>
     </div>
-    <p class="spec-note">Light is TradingView's (re-measured 2026-10-27 at windows 801, 1101 and 1916): the title, the pills at rest and the committed segment label in #000 (--fin-ink); a pill rests on #f2f2f2 and hovers #ebebeb; the committed pill is #1a1a1a with white ink (--fin-pill-active-bg / -ink) and hover leaves it so; the segment's resting label is #464646 (--fin-ink-soft). Dark keeps the brand ladder.</p>
+    <p class="spec-note">Light is TradingView's (re-measured 2026-10-27 at windows 801, 1101 and 1916): the title, the pills at rest and the committed segment label in #000 (--fin-ink); a pill rests on #f2f2f2 and hovers #ebebeb; the committed pill is #1a1a1a with white ink (--fin-pill-active-bg / -ink) and hover leaves it so; the segment's resting label is #464646 (--fin-ink-soft) and its label line is 18px. Dark keeps the brand ladder, but the committed pill is TradingView's #f2f2f2 with black ink, and a hovered pill's ink is --fin-ink-strong (white in dark, black in light). The ••• pill takes the committed colours while its menu is open, under the pointer too. Its menu is TradingView's More menu (re-measured 2026-10-27 at 801 and 1101): --fin-menu-bg, radius 6, a 0 2px 4px shadow (--fin-menu-shadow), padding 6 0, an aria-hidden "More" title 11/16 tracked 0.4px in #808080, then 32px rows of 14px --fin-ink hovering --fin-fill, as wide as the longest label + 26; no row is committed.</p>
   </section>
 
   <!-- ============================================================ -->
@@ -376,7 +378,7 @@
 
     <div class="fv-entry" style="margin-top: 20px">
       <div class="fv-state"><span class="tone">stock / DR · chart open</span>
-        <div class="pc-menu fv-menu" role="menu" style="min-width: 0">
+        <div class="pc-menu fv-menu pc-fin-metrics-menu" role="menu">
           <div class="pc-menu-eyebrow">Fundamentals</div>
           <button class="pc-menu-item" role="menuitem" type="button"><svg><use href="#i-financials"/></svg><span class="pc-menu-label">Financials</span></button>
           <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-documents"/></svg><span class="pc-menu-label">Documents</span></button>
@@ -395,7 +397,7 @@
         </div>
       </div>
       <div class="fv-state"><span class="tone">stock · Financials hovered</span>
-        <div class="pc-menu fv-menu" role="menu" style="min-width: 0">
+        <div class="pc-menu fv-menu pc-fin-metrics-menu" role="menu">
           <div class="pc-menu-eyebrow">Fundamentals</div>
           <button class="pc-menu-item is-hover" role="menuitem" type="button"><svg><use href="#i-financials"/></svg><span class="pc-menu-label">Financials</span></button>
           <button class="pc-menu-item is-unavailable is-hover" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-documents"/></svg><span class="pc-menu-label">Documents</span></button>
@@ -403,14 +405,14 @@
         <span class="tone">an unavailable row never takes the hover fill</span>
       </div>
       <div class="fv-state"><span class="tone">stock · while Financials is open</span>
-        <div class="pc-menu fv-menu" role="menu" style="min-width: 0">
+        <div class="pc-menu fv-menu pc-fin-metrics-menu" role="menu">
           <div class="pc-menu-eyebrow">Fundamentals</div>
           <button class="pc-menu-item is-active" role="menuitem" aria-current="page" type="button"><svg><use href="#i-financials"/></svg><span class="pc-menu-label">Financials</span></button>
           <button class="pc-menu-item is-unavailable" role="menuitem" aria-disabled="true" type="button"><svg class="pc-menu-glyph"><use href="#i-documents"/></svg><span class="pc-menu-label">Documents</span></button>
         </div>
       </div>
       <div class="fv-state"><span class="tone">ETF / fund</span>
-        <div class="pc-menu fv-menu" role="menu" style="min-width: 0">
+        <div class="pc-menu fv-menu pc-fin-metrics-menu" role="menu">
           <div class="pc-menu-eyebrow">Fundamentals</div>
           <button class="pc-menu-item" role="menuitem" type="button"><svg><use href="#i-profile"/></svg><span class="pc-menu-label">Profile</span></button>
           <hr class="pc-menu-sep" />
@@ -425,7 +427,7 @@
         </div>
       </div>
     </div>
-    <p class="spec-note">The menu is the product's own `menu` recipe (38px rows, eyebrows, unavailable grammar), anchored 6px below the Metrics button. Live rows lead with an ink glyph; unavailable rows dim label and glyph to 45% and never take hover.</p>
+    <p class="spec-note">The menu keeps the product's `menu` behaviour, anchored 6px below the Metrics button, and takes TradingView's look (re-measured 2026-10-27 at 1916, both themes): --fin-menu-bg (white, #131313 in dark), radius 10, a 0 2px 4px shadow (--fin-menu-shadow), padding 6, as wide as its longest label + 56. Eyebrows are 24px rows, 11/16 tracked 0.4px in caps, --fin-ink-muted. Rows are 32px with radius 6: a 28px glyph, then the 14/18 label in --fin-ink, hovering --fin-fill. A 1px --fin-rule-strong line 6 above and below splits the sections. While the view is open its row takes the inverted pill's colours, as TradingView's does. TradingView's rows all open pages; ours that open nothing keep the unavailable grammar: label and glyph at 45%, no hover.</p>
   </section>
 
   <!-- ============================================================ -->

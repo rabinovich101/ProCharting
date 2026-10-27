@@ -101,8 +101,8 @@ Commit, push, clean temp screenshots.
    light theme swaps values, never roles. No new colors, ever, without a token
    promoted through this flow.
 5. Numbers that tick are always mono (`--font-mono`); chrome speaks Rubik
-   12px/700 (the Financials view speaks TradingView's system font,
-   `typography-financials.fin-font`); radii are 4/6/8/pill/circle; docked
+   12px/700 (the Financials view and its Metrics menu speak TradingView's system
+   font, `typography-financials.fin-font`); radii are 4/6/8/pill/circle; docked
    chrome is square and flat, only floating chrome rounds and shadows.
 6. Definition of done: gallery page updated · DESIGN.md updated · app matches
    gallery in Playwright in both themes · no hardcoded colors · docs synced.

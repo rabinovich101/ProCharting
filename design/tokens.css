@@ -368,7 +368,8 @@
  * Extend this block from globals.css when another widget-bar surface is drawn.
  *
  * --wb-menu-current-* is the inverted pill on the open list's row: light is the
- * bar's own primary pair, dark is the same inversion as --fin-pill-active-*.
+ * bar's own primary pair, dark the brand ladder's inversion (text-strong on
+ * surface-0).
  * --wb-menu-shadow is TradingView's 0 2px 4px, measured; --shadow-menu is a
  * different elevation (18px/52px + accent ring) and is not close.
  * ========================================================================== */
@@ -413,9 +414,10 @@
  *    --wb-* aliases beside it: dark resolves to the brand ladder, light carries
  *    TradingView's measured neutrals (2026-10-09 captures, inks and the committed
  *    pill re-measured 2026-10-27), so the page and the widget bar next to it read
- *    as one surface in both themes. The chart and fund tooltips are TradingView's
- *    #2b2b2b in both themes. The tokens after --fin-scroll-thumb carry TradingView's
- *    values in both themes ahead of the groups that consume them.
+ *    as one surface in both themes. The chart and fund tooltips, the committed
+ *    pill and the Metrics and More menus' surface are TradingView's in both
+ *    themes. The tokens after --fin-scroll-thumb carry TradingView's values in
+ *    both themes, most of them ahead of the groups that consume them.
  * 2. --viz-* is the data-mark palette. Like the chart canvas (§ The chart canvas
  *    is the one exception) it is TradingView's own and identical in both themes:
  *    a series is the same colour in the table accent, the bar and the legend dot.
@@ -434,8 +436,9 @@
   --fin-rule-strong: var(--border-strong);                             /* header rules, search ring      */
   --fin-fill: var(--surface-2);                                        /* pill rest, segment track, skeleton */
   --fin-fill-hover: var(--surface-3);
-  --fin-pill-active-bg: var(--text-strong);                            /* inverted pill (TradingView grammar) */
-  --fin-pill-active-ink: var(--surface-0);
+  /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
+  --fin-pill-active-bg: #f2f2f2;                                       /* inverted pill (TradingView grammar) */
+  --fin-pill-active-ink: #000000;
   /* One rung above the hover fill: track < hover < thumb, as TradingView steps them. */
   --fin-segment-thumb: color-mix(in srgb, var(--surface-3) 82%, var(--text-strong));
   --fin-segment-shadow: none;
@@ -448,6 +451,7 @@
   /* TradingView's chart tooltip and fund AUM / Fund Flows tooltip, one value in both themes. */
   --fin-tooltip-bg: #2b2b2b;
   --fin-tooltip-ink: #ffffff;
+  --fin-tooltip-list-ink: #dbdbdb;                                     /* the Earnings list tooltip   */
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);             /* fund series tooltip only    */
   --fin-series-tip-date: #b8b8b8;
   --fin-crosshair: color-mix(in srgb, var(--text-strong) 24%, var(--surface-0)); /* fund chart hover line */
@@ -468,7 +472,9 @@
   --fin-define-ink-hover: #8c8c8c;
   --fin-term-underline: #dbdbdb;                                       /* hovered row's label         */
   --fin-table-row-hover: var(--fin-bg);                                /* no band in dark             */
-  --fin-menu-bg: #131313;
+  --fin-menu-bg: #131313;                                              /* Metrics and More menus      */
+  --fin-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  --fin-menu-title: #808080;                                           /* More menu title, both themes */
   --fin-session-before-open: #fb8c00;                                  /* report-time sun and moon    */
   --fin-session-after-close: #2962ff;
   /* Breakdown by region buckets: 0, under 30, under 70, 70 and over. */
@@ -569,6 +575,7 @@
   --fin-term-underline: #000000;
   --fin-table-row-hover: #f2f2f2;
   --fin-menu-bg: #ffffff;
+  --fin-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-region-0: #ebebeb;
   --fin-region-1: #ce93d8;
   --fin-region-2: #9c27b0;

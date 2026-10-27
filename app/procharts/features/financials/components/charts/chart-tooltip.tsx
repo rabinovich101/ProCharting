@@ -32,6 +32,11 @@ interface ChartTooltipProps {
   anchor: TooltipAnchor | null;
   /** The earnings list (`.is-list`): one column of "Key value" lines. */
   isList?: boolean;
+  /**
+   * The hovered column, slot or arc. A chart tooltip passes it: the box fades in on first show and
+   * again whenever it changes, as TradingView's does. Left out, the box shows at once.
+   */
+  hoverKey?: string | number | null;
   children: ReactNode;
 }
 
@@ -40,7 +45,13 @@ interface ChartTooltipProps {
  * tokens resolve, so the scroller that holds the chart cannot clip it, and it is fixed, so it never
  * joins the layout under `.chart-stage`.
  */
-export function ChartTooltip({ boxRef, anchor, isList = false, children }: ChartTooltipProps) {
+export function ChartTooltip({
+  boxRef,
+  anchor,
+  isList = false,
+  hoverKey,
+  children,
+}: ChartTooltipProps) {
   const tipRef = useRef<HTMLDivElement>(null);
   const [host, setHost] = useState<Element | null>(null);
 
@@ -68,8 +79,14 @@ export function ChartTooltip({ boxRef, anchor, isList = false, children }: Chart
   });
 
   if (!host || !anchor) return null;
+  const fades = hoverKey !== undefined;
   return createPortal(
-    <div ref={tipRef} className="fin-tip">
+    // A new key mounts a new layer, which restarts the fade.
+    <div
+      key={fades ? String(hoverKey) : undefined}
+      ref={tipRef}
+      className={fades ? 'fin-tip is-fading' : 'fin-tip'}
+    >
       <div
         className={isList ? 'fin-tooltip has-arrow is-list' : 'fin-tooltip has-arrow'}
         role="tooltip"

@@ -47,9 +47,11 @@ interface PillOverflowMenuProps<ItemId extends string> {
 }
 
 /**
- * The overflow pill and its menu: the product `menu` recipe (financials-view.html, narrow area),
- * the open item committed. Rendered only while some pill of the row is hidden. It sits beside the
- * tablist, not in it: a tablist owns tabs only, and `.fin-pills` clips its overflow.
+ * The overflow pill and its menu: TradingView's More menu (financials-view.html, narrow area), a
+ * "More" title over the hidden pills. The pill is committed while the menu is open (CSS, on
+ * `aria-expanded`) and while it holds the open item. Rendered only while some pill of the row is
+ * hidden. It sits beside the tablist, not in it: a tablist owns tabs only, and `.fin-pills` clips
+ * its overflow.
  */
 export function PillOverflowMenu<ItemId extends string>({
   label,
@@ -130,13 +132,15 @@ export function PillOverflowMenu<ItemId extends string>({
           aria-label={label}
           onKeyDown={handleMenuKeyDown}
         >
+          <div className="fin-overflow-title" aria-hidden="true">
+            More
+          </div>
           {items.map((item) => (
             <button
               key={item.id}
               className="toolbar-menu-item"
               type="button"
               role="menuitem"
-              data-active={item.id === activeId ? 'true' : undefined}
               aria-current={item.id === activeId ? 'true' : undefined}
               onClick={() => handleMenuItemSelect(item.id)}
             >

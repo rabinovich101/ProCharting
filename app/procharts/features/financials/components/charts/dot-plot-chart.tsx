@@ -166,6 +166,7 @@ export function DotPlotChart({ title, points, unit }: DotPlotChartProps) {
         <ChartTooltip
           boxRef={plotBoxRef}
           isList
+          hoverKey={hoveredSlot}
           anchor={
             hoveredSlot === null || !hasTooltipLines
               ? null

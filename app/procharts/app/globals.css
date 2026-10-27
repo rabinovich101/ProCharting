@@ -10169,8 +10169,9 @@ button.watchlist-advanced-row:hover {
 /* Financials view palette: the --fin-* surface aliases and the --viz-* data marks, mirrored from
    design/tokens.css (design/DESIGN.md § Financials view). Dark resolves to the brand ladder;
    light carries TradingView's measured neutrals, like the --wb-* aliases above. The chart and fund
-   tooltips are TradingView's #2b2b2b in both themes, and the tokens after --fin-scroll-thumb carry
-   TradingView's values in both themes ahead of the groups that read them. */
+   tooltips, the committed pill and the Metrics and More menus' surface are TradingView's in both
+   themes, and the tokens after --fin-scroll-thumb carry TradingView's values in both themes, most
+   of them ahead of the groups that read them. */
 .chart-terminal {
   --fin-bg: var(--surface-0);
   --fin-ink: var(--text-strong);
@@ -10181,8 +10182,9 @@ button.watchlist-advanced-row:hover {
   --fin-rule-strong: var(--border-strong);
   --fin-fill: var(--surface-2);
   --fin-fill-hover: var(--surface-3);
-  --fin-pill-active-bg: var(--text-strong);
-  --fin-pill-active-ink: var(--surface-0);
+  /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
+  --fin-pill-active-bg: #f2f2f2;
+  --fin-pill-active-ink: #000000;
 
   --fin-segment-thumb: color-mix(in srgb, var(--surface-3) 82%, var(--text-strong));
   --fin-segment-shadow: none;
@@ -10195,6 +10197,8 @@ button.watchlist-advanced-row:hover {
   /* TradingView's chart tooltip and fund AUM / Fund Flows tooltip, one value in both themes. */
   --fin-tooltip-bg: #2b2b2b;
   --fin-tooltip-ink: #ffffff;
+  /* The Earnings list tooltip's ink. */
+  --fin-tooltip-list-ink: #dbdbdb;
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
   --fin-series-tip-date: #b8b8b8;
   --fin-crosshair: color-mix(in srgb, var(--text-strong) 24%, var(--surface-0));
@@ -10216,6 +10220,9 @@ button.watchlist-advanced-row:hover {
   --fin-term-underline: #dbdbdb;
   --fin-table-row-hover: var(--fin-bg);
   --fin-menu-bg: #131313;
+  --fin-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  /* The More menu's title, the same grey in both themes. */
+  --fin-menu-title: #808080;
   --fin-session-before-open: #fb8c00;
   --fin-session-after-close: #2962ff;
   --fin-region-0: #1a1a1a;
@@ -10317,6 +10324,7 @@ button.watchlist-advanced-row:hover {
   --fin-term-underline: #000000;
   --fin-table-row-hover: #f2f2f2;
   --fin-menu-bg: #ffffff;
+  --fin-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-region-0: #ebebeb;
   --fin-region-1: #ce93d8;
   --fin-region-2: #9c27b0;
@@ -14305,15 +14313,17 @@ button.watchlist-advanced-row:hover {
 .fin-pill:hover {
   background: var(--fin-fill-hover);
   border-color: var(--fin-fill-hover);
+  color: var(--fin-ink-strong);
 }
 .fin-pill:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
   outline: 0;
 }
-/* Committed: the inverted pill. Declared after :hover at the same specificity, so hover never
-   changes it. */
+/* Committed: the inverted pill, and the ••• pill while its menu is open. Declared after :hover at
+   the same specificity, so hover never changes it. */
 .fin-pill[aria-selected='true'],
-.fin-pill.is-active {
+.fin-pill.is-active,
+.fin-pill.is-overflow[aria-expanded='true'] {
   background: var(--fin-pill-active-bg);
   border-color: var(--fin-pill-active-bg);
   color: var(--fin-pill-active-ink);
@@ -14321,7 +14331,8 @@ button.watchlist-advanced-row:hover {
 .fin-pill.is-overflow {
   padding: 0 11px;
 }
-/* The ••• pill and its menu (.toolbar-menu) sit beside the tablist; shown at ≤750 only. */
+/* The ••• pill and its menu (.toolbar-menu behaviour, TradingView's look) sit beside the tablist;
+   shown at ≤750 only. */
 .fin-overflow {
   display: flex;
   flex: none;
@@ -14330,13 +14341,51 @@ button.watchlist-advanced-row:hover {
 }
 /* 6px below the pill with right edges aligned: the pill sits near the bar's trailing end and
    .fin-view clips its overflow. The whole placement is restated because the ≤560 rule makes every
-   .toolbar-menu a fixed sheet under the command bar, which would cover the pill. */
+   .toolbar-menu a fixed sheet under the command bar, which would cover the pill. The look is
+   TradingView's More menu (re-measured 2026-10-27 at 801 and 1101): the --fin-menu-* surface,
+   radius 6, padding 6 0, a "More" title, then 32px rows as wide as the longest label + 26. */
 .fin-overflow > .fin-overflow-menu {
+  background: var(--fin-menu-bg);
+  border: 0;
+  border-radius: 6px;
+  box-shadow: var(--fin-menu-shadow);
+  gap: 0;
   left: auto;
-  min-width: 198px;
+  min-width: 0;
+  padding: 6px 0;
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
+  width: max-content;
+}
+
+.fin-overflow-title {
+  color: var(--fin-menu-title);
+  font-size: var(--type-label-dense-size);
+  letter-spacing: 0.4px;
+  line-height: 16px;
+  margin: 6px 0;
+  padding: 0 12px;
+  text-transform: uppercase;
+}
+
+.fin-overflow-menu > .toolbar-menu-item {
+  border-radius: 0;
+  color: var(--fin-ink);
+  font-size: var(--type-caption-size);
+  font-weight: 400;
+  line-height: normal;
+  min-height: 32px;
+  padding: 2px 14px 2px 12px;
+}
+
+.fin-overflow-menu > .toolbar-menu-item:hover,
+.fin-overflow-menu > .toolbar-menu-item:focus-visible {
+  background: var(--fin-fill);
+}
+
+.fin-overflow-menu > .toolbar-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
 /* ---------- scroller and sections ---------- */
@@ -14708,23 +14757,49 @@ button.watchlist-advanced-row:hover {
   z-index: 95;
 }
 
+/* TradingView's chart tooltip fades in over 150ms, linear, on first show and again on each new
+   column (ChartTooltip remounts the layer per `hoverKey`); it jumps between columns and leaves at
+   once. */
+.fin-tip.is-fading {
+  animation: fin-tip-in 150ms linear both;
+}
+
+@keyframes fin-tip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fin-tip.is-fading {
+    animation: none;
+  }
+}
+
 .fin-tooltip {
+  align-items: center;
   background: var(--fin-tooltip-bg);
   border-radius: var(--radius-xs);
   color: var(--fin-tooltip-ink);
   display: inline-grid;
   font-size: var(--type-body-dense-size);
   gap: 0 8px;
+  grid-auto-rows: 18px;
   grid-template-columns: auto auto;
   line-height: 18px;
   padding: 6px 8px;
   white-space: nowrap;
 }
 
+/* TradingView's rows are 18 tall and their label and figure lines 16, centred in the row. */
 .fin-tooltip > .label {
   align-items: center;
   display: inline-flex;
   gap: 4px;
+  line-height: 16px;
 }
 
 /* The label gap is the whole dot-to-label gap. */
@@ -14733,15 +14808,17 @@ button.watchlist-advanced-row:hover {
 }
 
 .fin-tooltip > .value {
+  line-height: 16px;
   text-align: right;
 }
 
-/* Unit 3px off the figure; line-height 1 so it never grows an 18px row. */
+/* Unit 3px off the figure: TradingView's 11/16, tracked 0.4px. Its 16px line sits inside the row's
+   line box, so it never grows a row. */
 .fin-tooltip .fin-unit {
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-body-lg-weight);
-  letter-spacing: var(--type-micro-cap-tracking);
-  line-height: 1;
+  letter-spacing: 0.4px;
+  line-height: 16px;
   margin-left: 3px;
   text-transform: uppercase;
 }
@@ -14876,7 +14953,7 @@ button.watchlist-advanced-row:hover {
   font-size: var(--type-caption-size);
   font-weight: var(--type-button-cap-light-weight);
   height: 28px;
-  line-height: var(--type-input-leading);
+  line-height: 18px;
 }
 
 .fin-segment-btn:hover {
@@ -15522,10 +15599,11 @@ button.watchlist-advanced-row:hover {
   font-weight: var(--type-body-dense-strong-weight);
 }
 
-/* Earnings tooltip: one column of "Key value" lines 17px apart, in a dimmer ink than the series
-   tooltip; Surprise keeps the beat or miss colour. */
+/* Earnings tooltip: one column of "Key value" lines 17px apart, in TradingView's dimmer #dbdbdb
+   (both themes); Surprise keeps the beat or miss colour. */
 .fin-tooltip.is-list {
-  color: color-mix(in srgb, var(--fin-tooltip-ink) 81%, var(--fin-tooltip-bg));
+  color: var(--fin-tooltip-list-ink);
+  grid-auto-rows: 17px;
   grid-template-columns: auto;
   line-height: 17px;
 }
@@ -16233,9 +16311,11 @@ button.fin-fact-label:focus-visible {
 
 /* ---------- Financials: Metrics menu and workspace gating ---------- */
 
-/* The details header's Metrics button (financials-view.html § entry). The menu is the product's
-   `menu` recipe (.toolbar-menu), anchored 6px under the button and right-aligned, because the
-   button sits near the widget bar's right edge. */
+/* The details header's Metrics button (financials-view.html § entry). The menu keeps the product's
+   `menu` behaviour (.toolbar-menu), anchored 6px under the button and right-aligned, because the
+   button sits near the widget bar's right edge, and takes TradingView's look (re-measured
+   2026-10-27, both themes): the --fin-menu-* surface, radius 10, padding 6, 24px eyebrows and 32px
+   rows, as wide as its longest label. */
 .metrics-menu-anchor {
   display: flex;
   position: relative;
@@ -16270,33 +16350,68 @@ button.fin-fact-label:focus-visible {
 }
 
 .metrics-menu {
+  background: var(--fin-menu-bg);
+  border: 0;
+  border-radius: 10px;
+  box-shadow: var(--fin-menu-shadow);
+  font-family: var(--fin-font);
+  font-feature-settings: "tnum", "lnum";
+  gap: 0;
   left: auto;
+  min-width: 0;
+  padding: 6px;
   right: 0;
+  text-rendering: auto;
+  width: max-content;
   z-index: 101;
 }
 
 .metrics-menu-section {
   display: grid;
-  gap: 2px;
-}
-
-.metrics-menu-item {
-  font-size: var(--type-body-dense-size);
 }
 
 /* The menu renders inside the widget bar, whose `.wb-container :where(button)` reset has the
-   recipe's specificity and comes later: restore the menu recipe's row padding, eyebrow leading
-   and separator inset (financials-view.html, the `menu` recipe). */
+   recipe's specificity and comes later: the rows are parent-qualified. A row: 2px over and under
+   a 28px glyph, 4px before it, the label 4px after it and 8px before the row's end. */
 .metrics-menu .metrics-menu-item {
-  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--fin-ink);
+  font-size: var(--type-caption-size);
+  font-weight: 400;
+  gap: 4px;
+  line-height: 18px;
+  min-height: 32px;
+  padding: 2px 8px 2px 4px;
+}
+
+.metrics-menu .metrics-menu-item:hover,
+.metrics-menu .metrics-menu-item:focus-visible {
+  background: var(--fin-fill);
+}
+
+.metrics-menu .metrics-menu-item[data-unavailable='true']:hover,
+.metrics-menu .metrics-menu-item[data-unavailable='true']:focus-visible {
+  background: transparent;
+}
+
+/* The open view's row: TradingView's committed row is the inverted pill, under the pointer too. */
+.metrics-menu .metrics-menu-item[data-active='true'] {
+  background: var(--fin-pill-active-bg);
+  color: var(--fin-pill-active-ink);
 }
 
 .metrics-menu .replay-menu-eyebrow {
-  line-height: normal;
+  color: var(--fin-ink-muted);
+  font-size: var(--type-label-dense-size);
+  font-weight: 400;
+  letter-spacing: 0.4px;
+  line-height: 16px;
+  padding: 4px 8px;
 }
 
 .metrics-menu .toolbar-menu-divider {
-  margin: 4px 2px;
+  background: var(--fin-rule-strong);
+  margin: 6px 0;
 }
 
 .metrics-menu-item:focus-visible {
@@ -16971,7 +17086,7 @@ button.fin-fact-label:focus-visible {
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  color: var(--fin-ink-soft);
+  color: var(--fin-ink-muted);
   cursor: pointer;
   display: inline-flex;
   flex: none;
@@ -16988,9 +17103,9 @@ button.fin-fact-label:focus-visible {
   width: 18px;
 }
 
+/* TradingView's glyph only darkens under the pointer: #707070 to black (dark #8c8c8c to white). */
 .fin-copy:hover {
-  background: var(--fin-fill);
-  color: var(--fin-ink);
+  color: var(--fin-ink-strong);
 }
 
 .fin-copy:focus-visible,

@@ -25,6 +25,8 @@ export const FIN_COLORS = {
   hoverBand: '#f8f8f8',
   tooltipBg: '#2b2b2b',
   tooltipInk: '#ffffff',
+  tooltipListInk: '#dbdbdb',
+  seriesTipDate: '#b8b8b8',
   crosshair: '#dbdbdb',
   up: '#089981',
   down: '#f23645',

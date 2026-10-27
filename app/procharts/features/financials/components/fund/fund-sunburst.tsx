@@ -136,6 +136,7 @@ export function FundSunburst({ model }: FundSunburstProps) {
       <ChartTooltip
         boxRef={boxRef}
         anchor={hover === null ? null : { x: hover.x, y: hover.y - TOOLTIP_OFFSET }}
+        hoverKey={hover?.id ?? null}
       >
         {hovered === null ? null : (
           <SeriesTooltipRow

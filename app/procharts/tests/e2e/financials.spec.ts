@@ -76,7 +76,50 @@ test.describe('signed in', () => {
     for (const unavailable of ['Documents', 'Technicals', 'Seasonals', 'News', 'Forecast', 'Community', 'Options', 'Bonds', 'ETFs']) {
       await expect(menu.getByRole('menuitem', { name: unavailable })).toHaveAttribute('aria-disabled', 'true');
     }
-    await menu.getByRole('menuitem', { name: 'Financials' }).click();
+    // TradingView's menu (re-measured 2026-10-27 at 1916): white, radius 10, a 0 2px 4px shadow,
+    // padding 6, 24px eyebrows 11/16 tracked 0.4px in #707070, 32px rows of black 14/18 hovering
+    // #f2f2f2, sections split by a 1px #ebebeb line 6 above and below, 56 wider than the longest label.
+    await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(menu).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.2) 0px 2px 4px 0px');
+    await expect(menu).toHaveCSS('border-radius', '10px');
+    await expect(menu).toHaveCSS('padding', '6px');
+    const eyebrow = menu.locator('.replay-menu-eyebrow').first();
+    await expect(eyebrow).toHaveCSS('color', 'rgb(112, 112, 112)');
+    await expect(eyebrow).toHaveCSS('font-size', '11px');
+    await expect(eyebrow).toHaveCSS('letter-spacing', '0.4px');
+    const financialsRow = menu.getByRole('menuitem', { name: 'Financials' });
+    await expect(financialsRow).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await expect(financialsRow).toHaveCSS('font-size', '14px');
+    await expect(financialsRow).toHaveCSS('line-height', '18px');
+    await financialsRow.hover();
+    await expect(financialsRow).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+    await expect(menu.getByRole('separator').first()).toHaveCSS(
+      'background-color',
+      'rgb(235, 235, 235)',
+    );
+    const menuGeometry = await menu.evaluate((node) => {
+      const rows = [...node.querySelectorAll('[role="menuitem"]')].map(
+        (row) => row.getBoundingClientRect().height,
+      );
+      const eyebrows = [...node.querySelectorAll('.replay-menu-eyebrow')].map(
+        (row) => row.getBoundingClientRect().height,
+      );
+      const labels = [...node.querySelectorAll('.metrics-menu-label')].map((label) => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return range.getBoundingClientRect().width;
+      });
+      // clientWidth leaves out a scrollbar, which a short window gives the menu.
+      return {
+        rows: [...new Set(rows)],
+        eyebrows: [...new Set(eyebrows)],
+        extra: node.clientWidth - Math.max(...labels),
+      };
+    });
+    expect(menuGeometry.rows).toEqual([32]);
+    expect(menuGeometry.eyebrows).toEqual([24]);
+    expect(menuGeometry.extra).toBeCloseTo(56, 0);
+    await financialsRow.click();
 
     const header = page.locator('header.chart-topbar .fin-header');
     await expect(header.getByRole('heading', { level: 1 })).toHaveText(
@@ -237,8 +280,9 @@ test.describe('signed in', () => {
   });
 
   // TradingView's light palette (re-measured 2026-10-27 at windows 801, 1101 and 1916): black ink,
-  // pills on #f2f2f2 with the committed one #1a1a1a and white, the segment's resting label #464646,
-  // and the chart tooltip #2b2b2b with white ink in both themes.
+  // pills on #f2f2f2 with the committed one #1a1a1a and white, the segment's resting label #464646
+  // on an 18px line, and the chart tooltip #2b2b2b with white ink in both themes. Dark: the committed
+  // pill #f2f2f2 with black ink, a hovered pill's ink white.
   test("the light view takes TradingView's inks and pills, and the tooltip is #2b2b2b in both themes", async ({
     page,
   }) => {
@@ -253,6 +297,9 @@ test.describe('signed in', () => {
     await expect(committed).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(rest).toHaveCSS('background-color', 'rgb(242, 242, 242)');
     await expect(rest).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await rest.hover();
+    await expect(rest).toHaveCSS('background-color', 'rgb(235, 235, 235)');
+    await expect(rest).toHaveCSS('color', 'rgb(0, 0, 0)');
     await committed.hover();
     await expect(committed).toHaveCSS('background-color', 'rgb(26, 26, 26)');
     const statementPill = financialsView(page)
@@ -263,6 +310,7 @@ test.describe('signed in', () => {
     const period = financialsView(page).getByRole('group', { name: 'Period' });
     await expect(period.locator('.fin-segment-btn[aria-pressed="true"]')).toHaveCSS('color', 'rgb(0, 0, 0)');
     await expect(period.locator('.fin-segment-btn[aria-pressed="false"]')).toHaveCSS('color', 'rgb(70, 70, 70)');
+    await expect(period.locator('.fin-segment-btn').first()).toHaveCSS('line-height', '18px');
 
     const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
     await expect(chart.locator('path.fin-mark').first()).toBeVisible();
@@ -271,11 +319,106 @@ test.describe('signed in', () => {
     const tooltip = page.locator('.fin-tip .fin-tooltip');
     await expect(tooltip).toHaveCSS('background-color', 'rgb(43, 43, 43)');
     await expect(tooltip).toHaveCSS('color', 'rgb(255, 255, 255)');
-    // The dark --fin-* block keeps the same tooltip.
+    // The dark --fin-* block keeps the same tooltip and takes TradingView's dark committed pill.
     await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'dark'));
     await expect(tooltip).toHaveCSS('background-color', 'rgb(43, 43, 43)');
     await expect(tooltip).toHaveCSS('color', 'rgb(255, 255, 255)');
-    await expect(committed).not.toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(committed).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+    await expect(committed).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await rest.hover();
+    await expect(rest).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await committed.hover();
+    await expect(committed).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+    await expect(committed).toHaveCSS('color', 'rgb(0, 0, 0)');
+  });
+
+  // TradingView's chart tooltip (re-measured 2026-10-27 at 1916, both themes): 18px rows whose label
+  // and figure lines are 16, the unit 11/16 tracked 0.4px, and a 150ms linear fade on first show and
+  // again on each new column, with no slide and no fade-out.
+  test("the chart tooltip fades in per column and takes TradingView's row type", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:AAOI');
+    const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
+    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    const box = (await chart.boundingBox())!;
+    const tip = page.locator('.fin-tip');
+    const tooltip = tip.locator('.fin-tooltip');
+
+    // Record the layer's opacity on every frame from just before the pointer arrives.
+    const record = () =>
+      page.evaluate(() => {
+        const samples: { node: Element | null; opacity: number | null }[] = [];
+        (window as unknown as { finTipSamples: typeof samples }).finTipSamples = samples;
+        const startedAt = performance.now();
+        const tick = () => {
+          const node = document.querySelector('.fin-tip');
+          samples.push({ node, opacity: node ? Number(getComputedStyle(node).opacity) : null });
+          if (performance.now() - startedAt < 600) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    const readRamp = () =>
+      page.evaluate(() => {
+        const samples = (
+          window as unknown as {
+            finTipSamples: { node: Element | null; opacity: number | null }[];
+          }
+        ).finTipSamples;
+        const shown = samples.filter((sample) => sample.node !== null);
+        // The newest layer's frames: a column change keeps the old layer for a frame or two.
+        const newest = shown.filter((sample) => sample.node === shown.at(-1)?.node);
+        return {
+          nodes: new Set(shown.map((sample) => sample.node)).size,
+          first: newest[0]?.opacity ?? null,
+          partial: newest.some((sample) => sample.opacity! > 0.02 && sample.opacity! < 0.98),
+          last: newest.at(-1)?.opacity ?? null,
+        };
+      });
+
+    await record();
+    await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
+    await page.waitForTimeout(650);
+    const firstShow = await readRamp();
+    expect(firstShow.nodes).toBe(1);
+    expect(firstShow.first).toBeLessThan(0.5);
+    expect(firstShow.partial).toBe(true);
+    expect(firstShow.last).toBe(1);
+    const fade = await tip.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return [style.animationName, style.animationDuration, style.animationTimingFunction];
+    });
+    expect(fade).toEqual(['fin-tip-in', '0.15s', 'linear']);
+
+    // Rows 18 tall, their lines 16; the unit tracked 0.4px on a 16px line.
+    await expect(tooltip.locator('.label').first()).toHaveCSS('line-height', '16px');
+    await expect(tooltip.locator('.value').first()).toHaveCSS('line-height', '16px');
+    const unit = tooltip.locator('.fin-unit').first();
+    await expect(unit).toHaveCSS('letter-spacing', '0.4px');
+    await expect(unit).toHaveCSS('line-height', '16px');
+    const rows = await tooltip.evaluate((node) => ({
+      height: node.getBoundingClientRect().height,
+      rows: node.querySelectorAll(':scope > .label').length,
+    }));
+    expect(rows.height).toBeCloseTo(rows.rows * 18 + 12, 1);
+
+    // The next column mounts a new layer, which fades in again.
+    await record();
+    await page.mouse.move(box.x + box.width * 0.7, box.y + 60);
+    await page.waitForTimeout(650);
+    const nextColumn = await readRamp();
+    expect(nextColumn.first).toBeLessThan(0.5);
+    expect(nextColumn.last).toBe(1);
+
+    // Leaving removes it at once: no frame shows a fading-out layer.
+    await record();
+    await page.mouse.move(box.x + box.width * 0.7, box.y - 200);
+    await page.waitForTimeout(300);
+    const left = await readRamp();
+    expect(left.nodes).toBeLessThanOrEqual(1);
+    if (left.nodes === 1) expect([left.first, left.last]).toEqual([1, 1]);
+    await expect(tip).toHaveCount(0);
   });
 
   test('the statements scroll inside the view under a pinned header row', async ({ page }) => {
@@ -582,6 +725,24 @@ test.describe('signed in', () => {
         gapBelowPill: 6,
         paintsItsRightEdge: true,
       });
+      // TradingView's More menu (re-measured 2026-10-27 at 801 and 1101): white, radius 6, a 0 2px
+      // 4px shadow, padding 6 0, a "More" title in #808080, 32px rows of black 14px hovering
+      // #f2f2f2; the pill keeps the committed colours while the menu is open, under the pointer too.
+      await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(menu).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.2) 0px 2px 4px 0px');
+      await expect(menu).toHaveCSS('border-radius', '6px');
+      await expect(menu).toHaveCSS('padding', '6px 0px');
+      await expect(menu.locator('.fin-overflow-title')).toHaveText('More');
+      await expect(menu.locator('.fin-overflow-title')).toHaveCSS('color', 'rgb(128, 128, 128)');
+      const firstItem = menu.getByRole('menuitem').first();
+      await expect(firstItem).toHaveCSS('color', 'rgb(0, 0, 0)');
+      await expect(firstItem).toHaveCSS('font-size', '14px');
+      expect((await firstItem.boundingBox())!.height).toBeCloseTo(32, 1);
+      await firstItem.hover();
+      await expect(firstItem).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+      await overflowPill.hover();
+      await expect(overflowPill).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+      await expect(overflowPill).toHaveCSS('color', 'rgb(255, 255, 255)');
       await page.keyboard.press('Escape');
       await expect(menu).toBeHidden();
     }

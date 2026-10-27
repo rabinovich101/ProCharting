@@ -124,6 +124,7 @@ export function DonutChart({
       <ChartTooltip
         boxRef={boxRef}
         anchor={hover ? { x: hover.x, y: hover.y - TOOLTIP_OFFSET } : null}
+        hoverKey={hover === null ? null : hover.hit.kind === 'arc' ? hover.hit.arc.index : 'track'}
       >
         {hoveredArc ? (
           <SeriesTooltipRow

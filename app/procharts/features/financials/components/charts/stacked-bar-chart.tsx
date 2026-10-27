@@ -180,6 +180,7 @@ export function StackedBarChart({
       </svg>
       <ChartTooltip
         boxRef={plotBoxRef}
+        hoverKey={hoveredSlot}
         anchor={
           hoveredSlot !== null && tooltipSeries.length > 0
             ? { x: (hoveredSlot + 0.5) * pitch, y: RULE_ROWS[0] - TOOLTIP_OFFSET }

@@ -42,7 +42,18 @@ must leave the chart exactly as it was on Back.
   `rgb(26, 26, 26)` with white ink, unchanged on hover. The chart tooltip is `rgb(43, 43, 43)` with
   white ink in both themes; so is the fund AUM and Fund Flows tooltip, which adds a 0 2px 4px
   shadow (20% black in light, 40% in dark), padding 6 12 and its date in `rgb(184, 184, 184)` at
-  11/14, 4px under the value (48 tall). Dark keeps the brand ladder otherwise.
+  11/14, 4px under the value (48 tall). The Overview Earnings list tooltip is `rgb(219, 219, 219)`
+  on 17px lines (80 tall with four). Tooltip rows are 18 tall (30, 48, 66, 84, 102 for 1 to 5), the
+  unit tracked 0.4px; the box fades in over 150ms on first show and on each new column, and leaves
+  at once. Dark: the committed pill `rgb(242, 242, 242)` with black ink, a hovered pill's ink
+  white; the brand ladder otherwise. The segment's label line is 18px. The fund copy glyph is
+  `rgb(112, 112, 112)`, black under the pointer with no fill.
+- `financials-menus`: the Metrics menu is TradingView's: white (`#131313` in dark), radius 10, a
+  0 2px 4px shadow, padding 6, 24px eyebrows (11/16, 0.4px, `rgb(112, 112, 112)`), 32px rows of
+  black 14/18 hovering `rgb(242, 242, 242)`, sections split by a 1px `rgb(235, 235, 235)` line,
+  the open view's row `rgb(26, 26, 26)` with white ink; 129.8 wide for AAOI. The `•••` menu:
+  white, radius 6, padding 6 0, a "MORE" title in `rgb(128, 128, 128)`, 32px rows of black 14px;
+  the `•••` pill stays `rgb(26, 26, 26)` while its menu is open, pointer over it or not.
 - `financials-statements`: Income statement, Balance sheet and Cash flow, Annual and Quarterly.
   - The chart shows 7 periods per page with pagers; its value axis covers every column, so paging
     never moves it. The table has a sticky header, a frozen label column and expandable rows.

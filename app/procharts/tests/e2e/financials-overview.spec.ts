@@ -306,6 +306,13 @@ test.describe('signed in', () => {
     await expect(tooltip).toContainText('455.71 M');
     await expect(tooltip).toContainText('452.67 M');
     await expect(tooltip).toContainText('0.67%');
+    // TradingView's Earnings list (re-measured 2026-10-27, both themes): 17px lines in #dbdbdb, the
+    // unit 11/16 tracked 0.4px; four lines make an 80px box.
+    await expect(tooltip).toHaveClass(/\bis-list\b/);
+    await expect(tooltip).toHaveCSS('color', 'rgb(219, 219, 219)');
+    await expect(tooltip).toHaveCSS('line-height', '17px');
+    await expect(tooltip.locator('.fin-unit').first()).toHaveCSS('letter-spacing', '0.4px');
+    expect((await tooltip.boundingBox())!.height).toBeCloseTo(80, 1);
     await chart.locator('text', { hasText: '2026' }).hover();
     await expect(tooltip).toContainText('Feb 25, 2027');
     await expect(tooltip).toContainText('1.05 B');

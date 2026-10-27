@@ -2482,16 +2482,31 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     with `optimizeLegibility`. On Linux the stack falls to Roboto, Ubuntu or the default sans, as
     TradingView's does, so specs derive text-dependent widths from the rendered text.
   - Palette (TradingView, re-measured 2026-10-27). Light ink is `#000000`, the segment's resting
-    label `#464646` (`--fin-ink-soft`, also the `.fin-copy` glyph until the common-tooltip work
-    gives it its own tone) and the committed pill `#1a1a1a` with white ink. `--fin-tooltip-bg` is
-    `#2b2b2b` with white ink in both themes, declared once in the dark block, so the chart
-    tooltip (`.fin-tooltip`) and the fund series tooltip (`.fin-series-tip`) leave the brand ladder
-    in dark. `.fin-series-tip` adds `--fin-series-tip-shadow` (0 2px 4px, 20% black in light, 40% in
-    dark), padding 6 12 and its date in `--fin-series-tip-date` (`#b8b8b8`) at 11/14, 4px under the
-    value. The block also declares TradingView's tones that later work reads (`--fin-ink-strong`,
-    the pager, define glyph, common tooltip, menu, report-time and region-map tokens,
-    `--viz-minority-interest`, `--viz-preferred-stock`, `--viz-summary-*`,
-    `--viz-dividend-retained*`); nothing reads them yet.
+    label `#464646` (`--fin-ink-soft`) on an 18px line, and the committed pill `#1a1a1a` with white
+    ink; in dark the committed pill is TradingView's `#f2f2f2` with black ink, and a hovered pill's
+    ink is `--fin-ink-strong` (white in dark). The `.fin-copy` glyph is `--fin-ink-muted`, turning
+    `--fin-ink-strong` under the pointer with no fill. `--fin-tooltip-bg` is `#2b2b2b` with white
+    ink in both themes, declared once in the dark block, so the chart tooltip (`.fin-tooltip`) and
+    the fund series tooltip (`.fin-series-tip`) leave the brand ladder in dark. The Earnings list
+    (`.is-list`) reads `--fin-tooltip-list-ink` (`#dbdbdb`), native too (`FIN_COLORS`).
+    `.fin-series-tip` adds `--fin-series-tip-shadow` (0 2px 4px, 20% black in light, 40% in dark),
+    padding 6 12 and its date in `--fin-series-tip-date` (`#b8b8b8`) at 11/14, 4px under the value.
+    The block also declares TradingView's tones that later work reads (the pager, define glyph,
+    common tooltip, report-time and region-map tokens, `--viz-minority-interest`,
+    `--viz-preferred-stock`, `--viz-summary-*`, `--viz-dividend-retained*`).
+  - Chart tooltip rows are 18 tall with their label and figure lines at 16, and the unit is 11/16
+    tracked 0.4px. `ChartTooltip` takes the hovered column, slot or arc as `hoverKey`: the `.fin-tip`
+    layer is keyed on it and carries `is-fading` (`fin-tip-in`, 150ms linear), so it fades in on
+    first show and again on each new column, jumps without sliding and unmounts at once on leave,
+    as TradingView's does; `prefers-reduced-motion` drops the animation. The Statistics "Show
+    definition" tooltip passes no key and shows at once.
+  - Menus. The details header's Metrics menu (`.metrics-menu`) and the `•••` pill's menu
+    (`.fin-overflow-menu`) keep `.toolbar-menu`'s behaviour (placement, the ≤560 rule restated for
+    the `•••` menu, focus, keys) and take TradingView's look through `--fin-menu-bg`,
+    `--fin-menu-shadow` and `--fin-menu-title`: Metrics radius 10, padding 6, 24px eyebrows and
+    32px rows with the open view's row in the committed pill's colours; More radius 6, padding 6 0,
+    an aria-hidden "More" title and 32px rows with no committed row. The `•••` pill is committed
+    while `aria-expanded` is true (and while it holds the open tab).
 - **Tests.**
   - `npm run test:financials-view` covers:
     - the number format, the statement view model, the poll plan and the Metrics gating;
