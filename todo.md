@@ -9384,7 +9384,7 @@ which parts it took.
 
 ## Checklist — user
 
-- [ ] Answer the display-terms question (held groups above).
+- [x] Answer the display-terms question (held groups above). Answered yes on 2026-10-27.
 - [ ] Sign in on production and open SPY, BND and VXX (Profile, Holdings); then run the Phase 6 SQL
   ("Financials Phase 6: build", "SQL to run after deploy").
 - [ ] After G6d, run the MCP stdio check with a fresh `PROCHARTING_ACCESS_TOKEN`
@@ -9765,3 +9765,27 @@ Not verified:
   `--fin-link-hover` (`--color-link-hover`) was re-read live here. Their groups measure them again
   when they first read them.
 - The iOS Simulator build (only the Expo web specs ran); the Linux CI rendering.
+
+## Decision update — TradingView display (2026-10-27)
+
+On 2026-10-27 the user answered the display-terms question: the product may show more TradingView
+data on screen. The held groups are no longer held. G3a, and the TradingView parts of G3e, G3k,
+G3m, G3o, G4g, G4i and G6c, are built.
+
+Machine-readable output is unchanged. `get_financials` stays SEC and lake only, and G6d still
+answers TradingView sections with `source-not-offered`.
+
+New order:
+- **Data:**
+  1. D1: G6a and G6b, with the SEC content revision bump 4 to 5.
+  2. D2: G3a, the TradingView field additions, one bump per document kind.
+  3. D3: G6c, the bank template, with its own SEC content revision bump 5 to 6, because D1 has
+     already used 4 to 5.
+  4. D4: G6d.
+- **Web:** the formerly held groups ride their planned PRs and start only after D2 has merged:
+  - G3e in W8;
+  - G3k in W9;
+  - G3m and G3o in W10;
+  - G4g in W12;
+  - G4i in W13.
+
