@@ -968,6 +968,8 @@ test.describe('signed in', () => {
     const tooltip = page.locator('.fin-tooltip');
     await expect(tooltip).toContainText('Data Center');
     await expect(tooltip).toContainText(/195\.65\sMUSD \(42\.93%\)/);
+    // TradingView's pie tooltip shows at once (re-measured 2026-10-27): no fade.
+    await expect(page.locator('.fin-tip')).toHaveCSS('animation-name', 'none');
     await page.mouse.move(0, 0);
     await expect(tooltip).toHaveCount(0);
   });

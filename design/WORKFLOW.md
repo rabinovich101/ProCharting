@@ -96,13 +96,16 @@ Commit, push, clean temp screenshots.
 3. The state grammar is universal and non-negotiable:
    rest = quiet (muted ink, near-transparent fill) · hover = `--surface-2` ·
    committed/selected = `--accent-soft` (+ 40% accent hairline) · keyboard
-   focus = `--focus-ring` · disabled = 45% opacity.
+   focus = `--focus-ring` · disabled = 45% opacity. (The Financials view's
+   pills and its Metrics menu row commit as TradingView's inverted pill:
+   DESIGN.md § Financials view.)
 4. Two accents only: lime (action/positive) and pink (counter/negative). The
    light theme swaps values, never roles. No new colors, ever, without a token
    promoted through this flow.
 5. Numbers that tick are always mono (`--font-mono`); chrome speaks Rubik
    12px/700 (the Financials view and its Metrics menu speak TradingView's system
-   font, `typography-financials.fin-font`); radii are 4/6/8/pill/circle; docked
+   font, `typography-financials.fin-font`); radii are 4/6/8/pill/circle (the
+   Financials Metrics menu keeps TradingView's 10); docked
    chrome is square and flat, only floating chrome rounds and shadows.
 6. Definition of done: gallery page updated · DESIGN.md updated · app matches
    gallery in Playwright in both themes · no hardcoded colors · docs synced.

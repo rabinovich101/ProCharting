@@ -7,7 +7,7 @@ must leave the chart exactly as it was on Back.
 ## Sub-features
 
 - `financials-entry`: the details header's grid button is **Metrics**.
-  - Stocks and depositary receipts get Financials live. Documents, ANALYSIS and ASSETS rows are
+  - Stocks and depositary receipts get Financials live. Filings, ANALYSIS and ASSETS rows are
     unavailable.
   - ETFs and ETNs get Profile live (`financials-profile`). Closed-end funds and unit trusts get
     Financials; mutual funds are not listed.
@@ -45,11 +45,13 @@ must leave the chart exactly as it was on Back.
   11/14, 4px under the value (48 tall). The Overview Earnings list tooltip is `rgb(219, 219, 219)`
   on 17px lines (80 tall with four). Tooltip rows are 18 tall (30, 48, 66, 84, 102 for 1 to 5), the
   unit tracked 0.4px; the box fades in over 150ms on first show and on each new column, and leaves
-  at once. Dark: the committed pill `rgb(242, 242, 242)` with black ink, a hovered pill's ink
-  white; the brand ladder otherwise. The segment's label line is 18px. The fund copy button is an
+  at once. The donut and sunburst tooltips show at once, as TradingView's pie tooltip does. Dark:
+  the committed pill `rgb(242, 242, 242)` with black ink, a hovered pill's ink white; the brand
+  ladder otherwise. The segment's label line is 18px. The fund copy button is an
   18 × 18 box (radius 4) around its 18px glyph, `rgb(112, 112, 112)`, black under the pointer with
-  no fill. A chart tooltip prints a ratio bare: AAOI's Valuation ratios reads "P/S 0.24" (83.77 ×
-  30), while the Summary keeps "14.49x".
+  no fill; its hit area reaches 3px past the box (24 × 24) and stops short of "+2 more". A chart
+  tooltip prints a ratio bare: AAOI's Valuation ratios reads "P/S 0.24" (83.77 × 30), while the
+  Summary keeps "14.49x".
 - `financials-menus`: the Metrics menu is TradingView's: white (`#131313` in dark), radius 10, a
   0 2px 4px shadow, padding 6, 24px eyebrows (11/16, 0.4px, `rgb(112, 112, 112)`), 32px rows of
   black 14/18 hovering `rgb(242, 242, 242)`, sections split by a 1px `rgb(235, 235, 235)` line,

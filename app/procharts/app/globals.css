@@ -14353,7 +14353,7 @@ button.watchlist-advanced-row:hover {
 .fin-overflow > .fin-overflow-menu {
   background: var(--fin-menu-bg);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   box-shadow: var(--fin-menu-shadow);
   gap: 0;
   left: 0;
@@ -14763,9 +14763,9 @@ button.watchlist-advanced-row:hover {
   z-index: 95;
 }
 
-/* TradingView's chart tooltip fades in over 150ms, linear, on first show and again on each new
-   column (ChartTooltip remounts the layer per `hoverKey`); it jumps between columns and leaves at
-   once. */
+/* TradingView's column chart tooltip fades in over 150ms, linear, on first show and again on each
+   new column (ChartTooltip remounts the layer per `hoverKey`); it jumps between columns and leaves
+   at once. Its pie tooltip has no fade, so the donut and sunburst pass no key. */
 .fin-tip.is-fading {
   animation: fin-tip-in 150ms linear both;
 }
@@ -16388,7 +16388,7 @@ button.fin-fact-label:focus-visible {
    recipe's specificity and comes later: the rows are parent-qualified. A row: 2px over and under
    a 28px glyph, 4px before it, the label 4px after it and 8px before the row's end. */
 .metrics-menu .metrics-menu-item {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--fin-ink);
   font-size: var(--type-caption-size);
   font-weight: 400;
@@ -17108,7 +17108,16 @@ button.fin-fact-label:focus-visible {
   height: 18px;
   justify-content: center;
   padding: 0;
+  position: relative;
   width: 18px;
+}
+
+/* The hit area reaches 3px past the painted box, 24 × 24 (WCAG 2.5.8), and stays inside the 8px
+   gap before the "+2 more" tag. */
+.fin-copy::before {
+  content: "";
+  inset: -3px;
+  position: absolute;
 }
 
 .fin-copy svg {

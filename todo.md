@@ -9331,6 +9331,8 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [ ] G3c Waterfall rows. (The chart tooltip fade, the unit tracking and the bare ratio figure
   shipped in G1b's verification fixes.)
 - [ ] G3d Donuts: pie tooltip; summary colours by sign; Ownership arcs; dividend summary ring.
+  (TradingView's pie tooltip, read in W2's review: `#1a1a1a`, beside the pointer with a swatch, no
+  fade.)
 - [ ] G3f Pager look; the chart position kept across period and statement switches.
 - [ ] G3g `•••`: the chosen pill swaps into the row. (TradingView's glyph, the More menu's look and
   its flush, left-aligned placement, the open pill's colours and Metrics "Filings" shipped in G1b's
@@ -10096,6 +10098,117 @@ Tests:
   e2e specs on Expo web, under its lock: 96 passed.
 
 Not verified: the iOS Simulator build; the Linux CI rendering.
+
+### W2 review fixes (2026-10-27)
+
+A three-lens review of the branch listed seven findings. Each was judged against the code. All seven
+are real and fixed here.
+
+Live on TradingView (logged out, window 1916, a fresh load each): the AAOI Overview Summary donut
+and SPY's Profile sunburst.
+- Their tooltip is not the column tooltip. It is `#1a1a1a`, sits beside the pointer and has a
+  swatch and two lines.
+- It is at opacity 1 on the first frame it exists. The same holds when the pointer moves to
+  another arc: the same node takes the new content.
+- It is gone on the first frame after leave. There is no fade.
+
+Corrected: round 1 above gave the donut and the sunburst the column fade (per arc, per member).
+TradingView's pie tooltip does not fade, so that part is undone.
+
+Fixed:
+- **Copy button hit area (`.fin-copy`).**
+  - Round 2's 18 × 18 box cut the hit area from 22 (the old box with −2px margins) to 18.
+  - `.fin-copy::before` and `.pc-fin-copy::before` now reach 3px past the box: 24 × 24, the WCAG
+    2.5.8 minimum. They stay inside the 8px gap before "+2 more".
+  - The painted box, its radius and the focus ring are unchanged.
+  - A 44px target would overlap the tag. A bounding box cannot see a pseudo-element, so
+    financials-profile.spec.ts probes `elementFromPoint` instead:
+    - 2.5px outside each edge hits Copy ISIN;
+    - 3.5px outside does not;
+    - the tag's centre is the tag.
+  - DESIGN.md's Fund info bullet names the hit area.
+- **Pie tooltip fade.**
+  - `DonutChart` and `FundSunburst` pass no `hoverKey` again, so their tooltip shows at once.
+  - financials-overview.spec.ts (Segment revenue) and financials-profile.spec.ts (the sunburst)
+    assert `animation-name: none`.
+  - These now say the same: DESIGN.md's tooltip `motion` key and its tooltip bullet, the charts
+    gallery note, the `ChartTooltip` JSDoc, the globals.css comment and the architecture doc.
+  - The pie tooltip's look is G3d's. Its checklist line names what was measured.
+- **Fade test (financials.spec.ts).**
+  - The per-frame `first < 0.5` and `partial` checks could miss the ramp on a loaded runner. They
+    are gone.
+  - The test reads the live layer's animation instead (`getAnimations()`): one animation,
+    keyframes opacity 0 to 1, 150ms, and the computed `fin-tip-in 0.15s linear`.
+  - The next column marks the old layer first, then asserts it is gone, so the fade must come
+    from a new layer.
+  - Frames are still recorded for two checks: one layer on first show, and no fading-out frame on
+    leave.
+- **Feature map:** `financials-entry` says Filings, not Documents.
+- **Radii.**
+  - The Metrics menu keeps TradingView's 10.
+  - DESIGN.md's Deviations bullet and the `financials-metrics-menu` key name it as the one
+    Financials radius off the scale. WORKFLOW rule 5 names it too.
+  - The inverted-pill paragraph names the Metrics menu's committed row, and WORKFLOW rule 3 points
+    to that exception.
+  - The 6px literals are now `var(--radius-sm)` (`{rounded.sm}` in the frontmatter): the More menu
+    and the Metrics rows, in globals.css and preview.css.
+- **iOS Simulator.**
+  - Setup: a Release build on the iPhone 17 Pro Simulator (iOS 26.4). A temporary probe entry,
+    since deleted, rendered the real `FinancialsPage` over the committed AAOI and SPY fixtures.
+  - Hermes prints `formatChartValue(0.65, 'ratio')` as "0.65".
+  - Pixels read from the screenshots:
+    - the committed Overview pill is `rgb(26, 26, 26)`;
+    - a tap on Valuation ratios shows "P/S 0.24" on `rgb(43, 43, 43)`, while the Summary keeps
+      "15.01x";
+    - the Earnings list tooltip's ink is `rgb(219, 219, 219)`;
+    - SPY's AUM tooltip is `rgb(43, 43, 43)`, with a white value and its date in
+      `rgb(184, 184, 184)`.
+  - The UI snapshot lists no chart labels, so the Valuation ratios accessible name was not read on
+    iOS. The Expo web spec asserts it.
+  - Afterwards a Release build of the real entry was installed over the probe build. It opens on
+    the signed-out Watchlist, so the Simulator does not keep the probe.
+- **ARCHITECTURE.md:** the financials row names the palette and tooltip tones, the tooltip fade and
+  the Metrics and More menus.
+- **The native fund tip (fund-series-chart.tsx).**
+  - `SERIES_TIP`'s comment states native's own values until G5d.
+  - Round 1's deferral ("the fund tip's padding and shadow, for G5") was short. In full, native
+    keeps padding 7 12, an 11/16 date, no gap and no shadow. The web has 6 12, an 11/14 date 4px
+    under the value and a 0 2px 4px shadow. G5d (`native-fund-series-tip-style`) takes all four.
+
+Also: the feature map's `financials-palette` entry says the donut and sunburst tooltips show at
+once, and names the copy button's hit area.
+
+Checked, nothing to change:
+- No e2e spec outside `financials*` touches the Metrics menu. A grep for Documents, Filings,
+  `metrics-menu` and the Metrics button name finds none, so the Filings label and the menu's new
+  desktop placement are covered by the financials specs alone.
+- The copy buttons in the "Other identifiers" popover get the same 3px hit area. Their rows are
+  8px apart (`.fin-id-popover` gap), more than the 6px that two hit areas need, so the areas do
+  not overlap.
+
+Tests:
+- app/procharts:
+  - `npx tsc --noEmit` is clean. `npm run lint`: 0 errors. The changed specs warn only on non-null
+    assertions, the specs' existing pattern.
+  - `test:financials-view` 484 pass, `test:financials-route` 39, `test:mcp-financials` 22, and
+    `test:design-token-parity` passes.
+  - Web e2e: all eight financials specs, under the lock, 131 passed. The first run failed one case,
+    the new copy hit area check. It had read the button's box before `hover()` scrolled the page,
+    and a point 3.5px out still hit, because hit testing snaps a fractional point by up to half a
+    pixel (a temporary probe spec, since deleted, scanned it). The check now reads both boxes after
+    the hover and probes 4.5px out. The profile spec passed alone, then the full rerun passed.
+- app/mobile: typecheck and lint are clean, and 172 unit tests pass. Mobile e2e
+  (`tests/financials*.spec.ts`, Expo web, under its lock): 96 passed.
+- The gallery, over file:// in Chromium at 1916, both themes:
+  - the copy boxes are 18 × 18; 2.5px outside each side hits the button, and 4.5px outside does
+    not;
+  - the Metrics menu's radius is 10, and its rows and the More menus are 6;
+  - no page scrolls sideways.
+- Selenium (headless Chrome) against Playwright on financials-profile.html and financials-view.html
+  (light): 73 and 490 pixels differ past 40 levels. No 4 × 4 block differs, so it is text
+  antialiasing.
+
+Not verified: the Linux CI rendering.
 
 ## Decision update — TradingView display (2026-10-27)
 

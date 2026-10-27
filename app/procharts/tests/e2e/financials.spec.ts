@@ -352,7 +352,7 @@ test.describe('signed in', () => {
     const tip = page.locator('.fin-tip');
     const tooltip = tip.locator('.fin-tooltip');
 
-    // Record the layer's opacity on every frame from just before the pointer arrives.
+    // Record the layer on every frame from just before the pointer arrives.
     const record = () =>
       page.evaluate(() => {
         const samples: { node: Element | null; opacity: number | null }[] = [];
@@ -365,7 +365,7 @@ test.describe('signed in', () => {
         };
         requestAnimationFrame(tick);
       });
-    const readRamp = () =>
+    const readFrames = () =>
       page.evaluate(() => {
         const samples = (
           window as unknown as {
@@ -373,29 +373,42 @@ test.describe('signed in', () => {
           }
         ).finTipSamples;
         const shown = samples.filter((sample) => sample.node !== null);
-        // The newest layer's frames: a column change keeps the old layer for a frame or two.
-        const newest = shown.filter((sample) => sample.node === shown.at(-1)?.node);
         return {
           nodes: new Set(shown.map((sample) => sample.node)).size,
-          first: newest[0]?.opacity ?? null,
-          partial: newest.some((sample) => sample.opacity! > 0.02 && sample.opacity! < 0.98),
-          last: newest.at(-1)?.opacity ?? null,
+          first: shown[0]?.opacity ?? null,
+          last: shown.at(-1)?.opacity ?? null,
         };
       });
+    // The live layer's fade, read from its animation rather than from sampled frames, so a slow
+    // runner cannot miss the ramp: one CSS animation from opacity 0 to 1 over 150ms, linear.
+    const readFade = () =>
+      tip.evaluate((node) => {
+        const style = getComputedStyle(node);
+        const animations = node.getAnimations();
+        const effect = animations[0]?.effect as KeyframeEffect | undefined;
+        return {
+          css: [style.animationName, style.animationDuration, style.animationTimingFunction],
+          animations: animations.length,
+          keyframes: effect?.getKeyframes().map((frame) => frame.opacity) ?? [],
+          duration: effect?.getComputedTiming().duration ?? null,
+          marked: node.hasAttribute('data-earlier-layer'),
+        };
+      });
+    const fadeIn = {
+      css: ['fin-tip-in', '0.15s', 'linear'],
+      animations: 1,
+      keyframes: ['0', '1'],
+      duration: 150,
+      marked: false,
+    };
 
     await record();
     await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
     await page.waitForTimeout(650);
-    const firstShow = await readRamp();
+    const firstShow = await readFrames();
     expect(firstShow.nodes).toBe(1);
-    expect(firstShow.first).toBeLessThan(0.5);
-    expect(firstShow.partial).toBe(true);
     expect(firstShow.last).toBe(1);
-    const fade = await tip.evaluate((node) => {
-      const style = getComputedStyle(node);
-      return [style.animationName, style.animationDuration, style.animationTimingFunction];
-    });
-    expect(fade).toEqual(['fin-tip-in', '0.15s', 'linear']);
+    expect(await readFade()).toEqual(fadeIn);
 
     // Rows 18 tall, their lines 16; the unit tracked 0.4px on a 16px line.
     await expect(tooltip.locator('.label').first()).toHaveCSS('line-height', '16px');
@@ -410,18 +423,18 @@ test.describe('signed in', () => {
     expect(rows.height).toBeCloseTo(rows.rows * 18 + 12, 1);
 
     // The next column mounts a new layer, which fades in again.
-    await record();
+    await tip.evaluate((node) => node.setAttribute('data-earlier-layer', ''));
     await page.mouse.move(box.x + box.width * 0.7, box.y + 60);
-    await page.waitForTimeout(650);
-    const nextColumn = await readRamp();
-    expect(nextColumn.first).toBeLessThan(0.5);
-    expect(nextColumn.last).toBe(1);
+    await expect(page.locator('.fin-tip[data-earlier-layer]')).toHaveCount(0);
+    await expect(tip).toHaveCount(1);
+    await expect(tip).toHaveCSS('opacity', '1');
+    expect(await readFade()).toEqual(fadeIn);
 
     // Leaving removes it at once: no frame shows a fading-out layer.
     await record();
     await page.mouse.move(box.x + box.width * 0.7, box.y - 200);
     await page.waitForTimeout(300);
-    const left = await readRamp();
+    const left = await readFrames();
     expect(left.nodes).toBeLessThanOrEqual(1);
     if (left.nodes === 1) expect([left.first, left.last]).toEqual([1, 1]);
     await expect(tip).toHaveCount(0);

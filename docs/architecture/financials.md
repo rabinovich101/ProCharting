@@ -2503,11 +2503,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     common tooltip, report-time and region-map tokens, `--viz-minority-interest`,
     `--viz-preferred-stock`, `--viz-summary-*`, `--viz-dividend-retained*`).
   - Chart tooltip rows are 18 tall with their label and figure lines at 16, and the unit is 11/16
-    tracked 0.4px. `ChartTooltip` takes the hovered column, slot or arc as `hoverKey`: the `.fin-tip`
+    tracked 0.4px. `ChartTooltip` takes the hovered column or slot as `hoverKey`: the `.fin-tip`
     layer is keyed on it and carries `is-fading` (`fin-tip-in`, 150ms linear), so it fades in on
     first show and again on each new column, jumps without sliding and unmounts at once on leave,
-    as TradingView's does; `prefers-reduced-motion` drops the animation. The Statistics "Show
-    definition" tooltip passes no key and shows at once.
+    as TradingView's does; `prefers-reduced-motion` drops the animation. The donut, the sunburst
+    and the Statistics "Show definition" tooltip pass no key and show at once: TradingView's pie
+    tooltip has no fade.
   - Menus. The details header's Metrics menu (`.metrics-menu`) and the `•••` pill's menu
     (`.fin-overflow-menu`) keep `.toolbar-menu`'s behaviour (the ≤560 rule restated for the `•••`
     menu, focus, keys) and take TradingView's look through `--fin-menu-bg`,

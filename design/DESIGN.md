@@ -2418,15 +2418,15 @@ components-admin:
     unit: "{typography.label-dense} caps at leading 16, tracked 0.4px, 3px after the figure"
     list: "the Earnings list: 17px lines in {colors-financials.fin-tooltip-list-ink}"
     notch: "12 × 4 under the box"
-    motion: "fades in over 150ms, linear, on first show and on each new column or arc; jumps between columns; leaves at once; no fade under prefers-reduced-motion"
+    motion: "fades in over 150ms, linear, on first show and on each new column; jumps between columns; leaves at once; no fade under prefers-reduced-motion; the donut and sunburst tooltips show at once (TradingView's pie tooltip has no fade)"
   financials-metrics-menu:
     backgroundColor: "{colors-financials.fin-menu-bg}"
     shadow: "{colors-financials.fin-menu-shadow}"
-    rounded: 10px
+    rounded: 10px  # TradingView's; the one Financials radius off the scale (Deviations)
     padding: 6px
     width: "its longest label + 56"
     eyebrow: "24px row, {typography.label-dense} at weight 400, leading 16, tracked 0.4px, caps, {colors-financials.fin-ink-muted}, padding 4px 8px"
-    row: "32px, radius 6, padding 2px 8px 2px 4px, a 28px glyph 4px before the label, 14/18 at weight 400 in {colors-financials.fin-ink}; hover {colors-financials.fin-fill}"
+    row: "32px, {rounded.sm}, padding 2px 8px 2px 4px, a 28px glyph 4px before the label, 14/18 at weight 400 in {colors-financials.fin-ink}; hover {colors-financials.fin-fill}"
     separator: "1px {colors-financials.fin-rule-strong}, 6px above and below"
     committed: "the open view's row: {colors-financials.fin-pill-active-bg} with {colors-financials.fin-pill-active-ink}, hover never changes it"
     unavailable: "glyph and label at 45%, no hover (menu-item-unavailable)"
@@ -2434,7 +2434,7 @@ components-admin:
   financials-overflow-menu:
     backgroundColor: "{colors-financials.fin-menu-bg}"
     shadow: "{colors-financials.fin-menu-shadow}"
-    rounded: 6px
+    rounded: "{rounded.sm}"
     padding: "6px 0"
     width: "its longest label + 26"
     title: "More, {typography.label-dense} at weight 400, leading 16, tracked 0.4px, caps, {colors-financials.fin-menu-title}, padding 0 12px, margin 6px 0 (aria-hidden)"
@@ -4301,7 +4301,9 @@ the weakest mark in the row, so the committed pill inverts:
 - light: a dark fill with light ink (TradingView's `#1a1a1a` and white);
 - dark: a light fill with dark ink (TradingView's `#f2f2f2` and black).
 
-Hover never changes it, and the `•••` pill takes it while its menu is open. Segmented controls keep their own grammar: a raised thumb on a track for
+Hover never changes it, and the `•••` pill takes it while its menu is open. The Metrics menu's row
+for the open view takes it too, as TradingView's committed menu row does, in place of WORKFLOW
+rule 3's `accent-soft` committed row. Segmented controls keep their own grammar: a raised thumb on a track for
 tables, and a filled quiet button for cards. In dark the thumb sits one rung above the hover
 fill: track < hover < thumb.
 
@@ -4605,9 +4607,9 @@ and 767 where a rule steps).
   - no period control: annual only.
 - Hover paints a column band over the whole plot. The tooltip (TradingView's `#2b2b2b` with white
   ink in both themes) is centred on the column, 4px above the top rule, with a 12 × 4 notch. It
-  fades in over 150ms, linear, as TradingView's does: on first show and again on each new column
-  (a donut's or the sunburst's on each new arc). It jumps to the new column without sliding and
-  leaves at once. Under `prefers-reduced-motion` it shows at once. Rows are 18 tall; the unit is
+  fades in over 150ms, linear, as TradingView's does: on first show and again on each new column.
+  It jumps to the new column without sliding and leaves at once. A donut's or the sunburst's
+  tooltip shows at once, because TradingView's pie tooltip does not fade (re-measured 2026-10-27). Under `prefers-reduced-motion` it shows at once. Rows are 18 tall; the unit is
   11/16, tracked 0.4px:
   - The series tooltip (Statements, Statistics, Dividends, the Earnings tab) is two columns with
     dots. On Dividends the yield row reads "Dividend yield (FY)", without the legend's " %".
@@ -4940,7 +4942,8 @@ revision 2: websocket fields plus the symbol-description About).
     Distribution tax treatment, Income tax type, Max ST and LT capital gains rates, Primary advisor,
     Distributor, Identifiers (ISIN with copy, "+2 more" for CUSIP and FIGI), CFI code (copy). The
     copy button is TradingView's 18 × 18 box (radius 4, no fill) around its 18px glyph,
-    `fin-ink-muted` at rest and `fin-ink-strong` under the pointer. A row
+    `fin-ink-muted` at rest and `fin-ink-strong` under the pointer. Its hit area reaches 3px past
+    the box (24 × 24, WCAG 2.5.8), inside the 8px gap before the tag. A row
     the socket does not send is left out and the grid closes up. Structure, replication and the two
     tax rows are readable codes printed in sentence case ("Unit investment trust", "Capital gains").
     About follows, 24px under the grid, with Key facts' About grammar and its line breaks kept
@@ -4986,7 +4989,8 @@ revision 2: websocket fields plus the symbol-description About).
 
 **Deviations from TradingView, by rule.**
 
-- Radii stay on the scale:
+- Radii stay on the scale, except the Metrics menu's 10, which is TradingView's (re-measured
+  2026-10-27) and the one Financials radius off the 4/6/8 scale. The rest:
   - the quiet card is `rounded.md` (TradingView: 12);
   - the segment thumb is `rounded.md` − 3 (concentric);
   - the 34px pills are `rounded.pill`.

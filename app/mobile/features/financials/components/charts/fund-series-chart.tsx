@@ -65,8 +65,10 @@ const TIME_LABEL_BOX = FUND_TIME_TICK_SPACING;
 const BADGE = { height: 2 * FUND_SERIES_BADGE_HALF_HEIGHT, paddingX: 6, fontSize: 11, letterSpacing: 0.25 } as const;
 
 /**
- * The tap's tooltip (`.pc-fin-series-tip`): the tooltip fill, radius 6, padding 7 12, the value
- * 12/18 at 600 over the date 11/16 in TradingView's flat #b8b8b8, both centred.
+ * The tap's tooltip: the tooltip fill, radius 6, padding 7 12, the value 12/18 at 600 over the date
+ * 11/16 in TradingView's flat #b8b8b8, both centred, no gap and no shadow. These are native's own
+ * values until G5d: the web recipe (`.pc-fin-series-tip`) is now padding 6 12 with an 11/14 date
+ * 4px under the value and a 0 2px 4px shadow, as TradingView's.
  */
 const SERIES_TIP = {
   radius: 6,

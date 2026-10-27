@@ -33,8 +33,9 @@ interface ChartTooltipProps {
   /** The earnings list (`.is-list`): one column of "Key value" lines. */
   isList?: boolean;
   /**
-   * The hovered column, slot or arc. A chart tooltip passes it: the box fades in on first show and
-   * again whenever it changes, as TradingView's does. Left out, the box shows at once.
+   * The hovered column or slot. A column chart's tooltip passes it: the box fades in on first show
+   * and again whenever it changes, as TradingView's does. Left out, the box shows at once, as the
+   * donut and sunburst tooltips do (TradingView's pie tooltip has no fade).
    */
   hoverKey?: string | number | null;
   children: ReactNode;

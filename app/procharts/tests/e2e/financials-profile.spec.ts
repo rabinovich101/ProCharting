@@ -237,6 +237,8 @@ test.describe('signed in', () => {
     await page.mouse.move(points.member.x, points.member.y);
     await expect(tip).toHaveCount(1);
     await expect(hovered).toHaveCount(1);
+    // TradingView's sunburst tooltip shows at once (re-measured 2026-10-27): no fade.
+    await expect(tip).toHaveCSS('animation-name', 'none');
     // Onto the group ring, then the centre: the member's tooltip and darkening go.
     await page.mouse.move(points.inner.x, points.inner.y);
     await expect(tip).toHaveCount(0);
@@ -262,6 +264,35 @@ test.describe('signed in', () => {
     await expect(copyIsin).toHaveCSS('color', 'rgb(0, 0, 0)');
     await expect(copyIsin).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     const tag = financialsView(page).getByRole('button', { name: '+2 more' });
+    // Its hit area reaches 3px past the painted box (24 × 24, WCAG 2.5.8) and stops short of the
+    // "+2 more" tag, 8px to its right. Both boxes are read after the hover, which scrolled.
+    const hitBox = (await copyIsin.boundingBox())!;
+    const tagBox = (await tag.boundingBox())!;
+    const hits = await page.evaluate(
+      ({ copy, tag }) => {
+        const nameAt = (x: number, y: number) =>
+          document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ??
+          document.elementFromPoint(x, y)?.closest('button')?.textContent ??
+          null;
+        const midX = copy.x + copy.width / 2;
+        const midY = copy.y + copy.height / 2;
+        return {
+          inside: [
+            nameAt(copy.x - 2.5, midY),
+            nameAt(copy.x + copy.width + 2.5, midY),
+            nameAt(midX, copy.y - 2.5),
+            nameAt(midX, copy.y + copy.height + 2.5),
+          ],
+          // 4.5, not 3.5: hit testing snaps a fractional point by up to half a pixel.
+          outside: [nameAt(copy.x - 4.5, midY), nameAt(copy.x + copy.width + 4.5, midY)],
+          tag: nameAt(tag.x + tag.width / 2, tag.y + tag.height / 2),
+        };
+      },
+      { copy: hitBox, tag: tagBox },
+    );
+    expect(hits.inside).toEqual(['Copy ISIN', 'Copy ISIN', 'Copy ISIN', 'Copy ISIN']);
+    expect(hits.outside).not.toContain('Copy ISIN');
+    expect(hits.tag).toBe('+2 more');
     const popover = financialsView(page).getByRole('group', { name: 'Other identifiers' });
     await tag.focus();
     await page.keyboard.press('Enter');
