@@ -10710,3 +10710,138 @@ Not verified:
 - The eight `financials*` e2e specs and the mobile suites were not rerun: no app or mobile code
   and no app fixture changed.
 - No Selenium snapshot: no component or layout changed.
+
+### Verification round 1
+
+Two verifiers checked 417c5671. Each finding was re-checked on the 544 cached companyfacts bodies.
+Baselines: pre-G6a is 1e1223b8, HEAD is eb6ed2e0, fix is 417c5671. `SEC_STATEMENTS_CONTENT_REVISION`
+stays 5.
+
+Findings:
+- P1, HEI FY2016 (blocking): real. The split ledger dated a split at the first filing that
+  restates a period by its factor alone. HEI's 5-for-4 splits of 2018 first showed together
+  (×1.5625: the quarter to 2017-01-31 went from 69.1M to 108.0M shares in the 10-Q of 2018-03-01).
+  The second split was dated 2019-05-30, after the 10-Q of 2018-08-31 and the FY2018 10-K, and the
+  first 2018-05-31, after the 10-Q of 2018-03-01. The split-basis guard then read the over-divided
+  FY2018 10-K as the basis. HEAD's 1.1712 was right: the FY2017 10-K predates both splits. Fixed
+  in the ledger (below); the guard no longer fires on HEI.
+- P2, compound EPS ratios: real in code, no case in the sample. Taking a product of two split
+  factors as a split also rebases ESLA's 2022 Q3 (−0.08 to −34.33, a de-SPAC restatement,
+  33 × 13; TradingView −0.059). Not taken; in Known limits.
+- P3 and P4, the guards with a split the ledger misses: real in code, synthetic only (probes p1,
+  p1c, p2c and p8 still give the fix's figures). Widening the comparative window to 10^0.5 fixes
+  p1c's EPS (−14.86) but leaves its count on the old basis (382M), gives p1 that old-basis count
+  instead of 763,000, and moves DCOM 2019 and one CELZ quarter. Not taken; in Known limits.
+- P5 and dcom-2019, DCOM's 2019 counts 19,528 and 19,559: real. Its only right-scale comparative
+  is the FY2021 10-K's merger-basis 23.19M, 1,185 times the slip. TradingView's net income over
+  EPS is 19.56M, the slip times 1000. Widening the window gives 23.19M; rescaling every confirmed
+  slip by 1000 instead of dropping it gives 19.56M here but moved 14 TradingView cells and 32
+  implied counts farther (counts in thousands lose their last three digits). Not taken; the Known
+  limits sentence is corrected.
+- P6, doc gaps: real. Known limits now names DBD FY2016, compound ratios, the split-plus-slip
+  cases, HRZN, LION, reverse mergers and TradingView's own split basis. XBIO FY2012's count is
+  2,883 now (TradingView 2,882.65), a ledger date moved.
+- psa-2008 and mux-2011, an EPS with the wrong sign: real. Fixed with a sign slip (below).
+- hrzn-2022, net investment income per share tagged as basic EPS: real. Taking another filing's
+  figure on the same net income when the held one is more than half off its net income over count
+  moved 33 TradingView cells closer and 26 farther (a cent threshold: 31 and 50). Not taken; in
+  Known limits.
+- lion-fy2024, net income from a 10-K/A beside the original 10-K's EPS: real. Dropping a
+  per-share figure whose net income a later filing restates without one moved 3 TradingView cells
+  closer and 10 farther (BALL 2012, WRB 2010, RGA 2021). TradingView has no LION year to
+  2024-03-31 (its earlier years are the SPAC's). Not taken; in Known limits.
+- knx/ctor/safe, reverse mergers: real, and TradingView follows no single rule. It shows Knight's
+  restated KNX 2015 (revenue 1.183 B, EPS 1.42) but the legal acquirer's DCOM 2019 (EPS 2.5868)
+  and SAFE 2021, and SAFE's 2022 revenue as first filed (158.1M) where the cutoff takes the
+  restated 270.3M. A later 10-K restating a year's count by a non-split ratio together with its
+  net income and revenue marks 8 years (DCOM, SAFE ×2, KNX ×2, QTTB, ABTC, LION); reading the latest
+  filing there fixes KNX 2015 and breaks DCOM 2019 and SAFE 2021. Not taken; in Known limits.
+
+Change (`normalize-company-facts.ts`):
+- `dateStockSplits`, after `findStockSplits`. The first filing that restates a period by a split's
+  factor alone is the latest date it can have. Each split, the latest first, moves to the filing
+  between the split before it and that date which the most restatements agree with: consecutive
+  filings of one period, every per-share and share concept, the ratio being the product of the
+  splits between them. A tie keeps the later filing.
+- Sign slips in `findScaleSlips`: a per-share fact whose sign its own filing's net income
+  contradicts (both beyond half a cent), where another filing on the same net income has the sign
+  of that net income, is dropped by `dropScaleSlips`. The same-net-income condition keeps a
+  restated period (LFT 2018 Q4) and a diluted figure turned negative by its own adjustment
+  (DLPN 2022 Q2, TradingView −0.0115); without it the rule moved 3 TradingView cells farther.
+
+Gate (544 bodies; TradingView's quote capture of 2026-10-27 for EPS, G6b's count capture for 95
+symbols; no SEC or TradingView request was sent):
+- Named cells, pre-G6a → HEAD → fix → now (TradingView):
+  - HEI FY2016 diluted EPS 0.936 → 1.1712 → 0.936 → 1.1712 (1.1731); basic 0.952 → 1.1904 →
+    0.952 → 1.1904 (1.1928); diluted count 166.43M → 133.15M → 166.43M → 133.15M.
+  - HEI FY2017 1.37 → 1.096 → 1.37 → 1.37 (1.3696); its quarters 0.30, 0.34, 0.34, 0.39 (0.24,
+    0.272, 0.272, 0.312 at HEAD and fix).
+  - FCX 2008 −14.86 → −29.72 → −14.86 → −14.86 (−14.84), 763M shares; ACFN 2010 −26.88 (−27.49);
+    DLPN 2010 −24 (−24); XBIO FY2012 −39.6 (−39.6), count none → 28,827 → 36,402 → 2,883
+    (2,882.65); EZPW FY2019 0.05 (0.0454); GOOGL 2020 2.93 (2.9307).
+  - PSA 2008 diluted 4.18 → −0.04 → −0.04 → 4.18 (4.19); MUX 2011 basic −4.2 → 4.2 → 4.2 → −4.2
+    (−4.2964).
+  - Not taken: HRZN 2022 basic 1.46 (0.8554), DCOM 2019 diluted count 19,559 (19.56M).
+- The 55 scale cells: all 55 on the implied scale, as at fix. Counts 1000 times off the implied
+  one, diluted annual/quarterly: 71/232 pre-G6a, 81/234 HEAD, 51/123 fix, 50/123 now (basic
+  70/226, 79/226, 51/117, 50/117).
+- The ledger: 31 of the 142 filers with splits move one or more splits to an earlier filing (HEI's
+  2011, 2012 and both 2018 splits, AAPL's fixture, MVIS, SITC, DLPN, CNSP and others).
+  Restatements it explains go from 30,413 to 30,686; those still a split ratio or a product of two
+  apart from 902 to 630, and no filer's goes up. Cover counts change at 63 dates in 30 filers: 58
+  move closer to their unchanged neighbours (SITC 2018-07-25: 46.16M, not 23.08M) and 5 farther
+  (XBIO's two at the end of 2012, whose later filings repeat 2012's figures unrestated, so the
+  10-for-1 split of 2013 is dated at its FY2012 10-K, where TradingView's FY2012 count 2,882.65
+  puts it too; CMCT 2014-05, a merger; NIXX 2020-05; SRTM 2026-07, at its split).
+- Split filers (150, all with TradingView EPS): against HEAD 75 closer and 19 farther (exact 4,879
+  → 4,917); against fix 53 and 17 (4,894 → 4,917); against pre-G6a 353 and 104 (4,711 → 4,917).
+- Per-share and share rows of all 466 filers with TradingView history: against HEAD 105 closer and
+  21 farther, 62 newly exact and 2 no longer (DLPN FY2016), and 377 closer and 8 farther on the
+  implied count; exact 17,320 → 17,380 (fix 17,342, pre-G6a 16,917); against pre-G6a 669 and 177.
+  The sign slips alone: 19 closer, 1 farther (YYAI's quarter to 2024-10-31, where TradingView's
+  net income is positive and both filings' negative).
+- The farther cells are reverse-split filers where TradingView's figure is on another basis: DLPN
+  FY2016 is −193.2 there, the FY2017 10-K's −9.66 adjusted again for the 1-for-2 split of 2017
+  that 10-K already shows (its FY2016 count 4.39M against 6.05M for the first half before the
+  split; ours −96.6). CNSP's and CHGA's FY2021 differ from ours by 50 and 20; each of ours equals
+  its row's net income over its count.
+- EPS cells a split factor off TradingView: 1,085 pre-G6a, 1,086 HEAD, 1,078 fix, 1,055 now (new
+  against HEAD: DLPN FY2016 and CNSP FY2021). Rows whose EPS times count over net income is a split
+  factor: 713, 715, 719, 705 (new against HEAD: DBD FY2016 and AMRC 2014 Q1, the guard's known
+  coincidences).
+- Rebased periods: 15 in 14 filers (HEI's two are gone; FCX and GOOGL stay; XBIO's moved to its
+  quarter to 2012-11-30).
+- Against fix, only per-share and share rows, cover counts and the split-adjusted supplementary
+  rows (common shares in 29 filers, dividends per share in CMCT, HEI and SITC) differ; every
+  currency row and both period lists are the same.
+
+Tests:
+- Scanner `financials-company-facts` 66 of 66. New: HEI from FY2016 to FY2019 (`hei-2016-2019`,
+  a trimmed body: FY2016 1.1712, FY2017 1.37 on 135,588,000 shares and its quarters) with AAPL's
+  FY2020 fourth quarter (0.73, not 0.1825); a wrong sign corrected on the same net income, and
+  kept beside a restated one. Both fail on HEAD's and on the fix's normalizer.
+- Golden: AAPL 2020-2026 and AEI change with their ledgers (AAPL 2020 Q4 EPS and the cover count
+  of 2020-10-16; AEI's FY2021 basic EPS −73.85, not −1,477, and its counts). An entry may now list
+  `sharesOutstanding` and `supplementaryRows`; `revision4Hash`, `revision4SupplementaryHash` and
+  AEI's `revision2Hash` were recomputed from the 1e1223b8 normalizer's output with them omitted,
+  and equal the new normalizer's outside the listed changes. A `changes` line was added.
+- The whole scanner `npm test`: 856 tests, 837 pass, 19 skipped (database suites without URLs),
+  0 fail. Scanner `tsc` clean; ESLint and prettier clean on the changed source.
+- App fixtures rebuilt through the shared loop: `aapl-ready.json` and
+  `aapl-yahoo-dividends-ready.json` change (2020 Q4 basic and diluted EPS 0.185 and 0.1825 become
+  0.74 and 0.73; the cover count of 2020-10-16 68.01 B becomes 17.00 B, AAPL's count after its
+  split). App `tsc` clean; `test:financials-view` 486 of 486, `test:financials-route` 39 of 39,
+  `test:mcp-financials` 22 of 22; app/mobile `npm test` 172 of 172.
+- e2e under the locks, because an app fixture changed: the eight app `financials*` specs, 130
+  passed; the twelve app/mobile `financials*` specs, 96 passed.
+
+Docs: financials.md (Splits: the dating; the sign-slip guard; Known limits under Restatements:
+DBD, compound ratios, dating from unrestated filings, the guards with a missed split, DCOM, HRZN,
+LION, reverse mergers, TradingView's own split basis; Tests), the content revision JSDoc in
+`document.ts`, and the verify-procharting Financials map (Check by hand: HEI and PSA).
+ARCHITECTURE.md is unchanged: no file or flow moved.
+
+Not verified:
+- Production after the revision 5 rebuild.
+- TradingView was not loaded live; the figures are the 2026-10-27 captures'.
+- No Selenium snapshot: no component or layout changed.

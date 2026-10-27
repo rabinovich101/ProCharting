@@ -358,7 +358,8 @@ const resolveUnitKey = (unit: StatementRowUnit, currency: string): string => {
  * new filings repeat (two or three years). Older periods keep their pre-split figures in
  * companyfacts: WMT's FY2021 diluted EPS is still 4.75 from before its 3-for-1 split of 2024,
  * against 1.62 for FY2022. Splits are found where a later filing restates a weighted share count
- * by a clean ratio, and every earlier per-share and share figure is put on today's basis.
+ * by a clean ratio, dated at the first filing on the new basis (`dateStockSplits`), and every
+ * earlier per-share and share figure is put on today's basis.
  */
 interface StockSplit {
   /** New shares per old share: 3 for a 3-for-1 split, 0.125 for GE's 1-for-8 reverse split. */
@@ -444,6 +445,79 @@ const findStockSplits = (evidence: readonly SplitEvidence[]): StockSplit[] => {
     .map((cluster) => ({ factor: cluster.factor, effectiveFiled: cluster.until }));
 };
 
+/** One period of one concept as two consecutive filings state it: new-basis units per old one. */
+interface Restatement {
+  earlier: string;
+  later: string;
+  ratio: number;
+}
+
+const listRestatements = (facts: readonly CompanyFact[], unit: StatementRowUnit): Restatement[] => {
+  const byPeriod = new Map<string, CompanyFact[]>();
+  for (const fact of facts) {
+    byPeriod.set(toPeriodKey(fact), [...(byPeriod.get(toPeriodKey(fact)) ?? []), fact]);
+  }
+  const restatements: Restatement[] = [];
+  for (const list of byPeriod.values()) {
+    const ordered = [...list].sort(compareFiling);
+    for (let index = 1; index < ordered.length; index += 1) {
+      const earlier = ordered[index - 1];
+      const later = ordered[index];
+      if (earlier.filed === later.filed || earlier.value === 0 || later.value === 0) continue;
+      const ratio =
+        unit === 'per-share' ? earlier.value / later.value : later.value / earlier.value;
+      if (ratio > 0) restatements.push({ earlier: earlier.filed, later: later.filed, ratio });
+    }
+  }
+  return restatements;
+};
+
+const isExplainedBySplits = (restatement: Restatement, splits: readonly StockSplit[]): boolean => {
+  const expected = splits
+    .filter(
+      (split) =>
+        split.effectiveFiled > restatement.earlier && split.effectiveFiled <= restatement.later,
+    )
+    .reduce((product, split) => product * split.factor, 1);
+  return Math.abs(Math.log(restatement.ratio / expected)) < SPLIT_TOLERANCE;
+};
+
+/**
+ * `findStockSplits` dates a split by the first filing seen restating a period by its factor alone.
+ * A filing before that can already be on the new basis when it restated its periods by two splits
+ * at once: HEI's 5-for-4 splits of 2018 first showed together (×1.5625), so the second was dated
+ * 2019-05-30, after the 10-Q of 2018-08-31 and the FY2018 10-K, and their figures were adjusted
+ * once too often. Each split, the latest first, moves to the filing from the split before it up to
+ * that date which the most restatements of a per-share or share figure agree with, a period's
+ * ratio between two consecutive filings being the product of the splits between them. A tie keeps
+ * the later filing.
+ */
+const dateStockSplits = (
+  splits: readonly StockSplit[],
+  restatements: readonly Restatement[],
+): StockSplit[] => {
+  const dated = [...splits].sort((left, right) =>
+    left.effectiveFiled.localeCompare(right.effectiveFiled),
+  );
+  const filingDays = [...new Set(restatements.flatMap(({ earlier, later }) => [earlier, later]))]
+    .sort()
+    .reverse();
+  for (let index = dated.length - 1; index >= 0; index -= 1) {
+    const lower = dated[index - 1]?.effectiveFiled ?? '';
+    const upper = dated[index].effectiveFiled;
+    let best = { day: upper, agreed: -1 };
+    for (const day of filingDays.filter((filed) => filed >= lower && filed <= upper)) {
+      const trial = dated.map((split, at) =>
+        at === index ? { ...split, effectiveFiled: day } : split,
+      );
+      const agreed = restatements.filter((item) => isExplainedBySplits(item, trial)).length;
+      if (agreed > best.agreed) best = { day, agreed };
+    }
+    dated[index] = { ...dated[index], effectiveFiled: best.day };
+  }
+  return dated;
+};
+
 /** Four decimals for per-share amounts (TradingView's precision), whole shares for counts. */
 const PER_SHARE_SCALE = 10_000;
 
@@ -474,16 +548,27 @@ const SCALE_SLIP = 1000;
 const SCALE_SLIP_LOG_TOLERANCE = 0.5;
 /** How close, in powers of ten, the other filing's figure must be to 1000 times the slip. */
 const SCALE_COMPARATIVE_LOG_TOLERANCE = 0.05;
+/** The factor recorded for a per-share figure tagged with the wrong sign. */
+const SIGN_SLIP = -1;
+/** Below half a cent a per-share sign is rounding. */
+const PER_SHARE_ROUNDING = 0.005;
 
 const toSlipKey = (fact: CompanyFact): string =>
   `${fact.concept}|${fact.accession}|${toPeriodKey(fact)}`;
+
+const toFilingPeriodKey = (fact: CompanyFact): string => `${fact.accession}|${toPeriodKey(fact)}`;
+
+const hasSignOf = (value: number, reference: number): boolean =>
+  Math.sign(value) === Math.sign(reference) && Math.abs(value) >= PER_SHARE_ROUNDING;
 
 /**
  * Per-share and share facts tagged 1000 times off, with the factor: a count times EPS is net
  * income in the same filing, so a figure in the wrong unit is 1000 times off its own filing's other
  * two. BALL's FY2010 10-K tagged 2009's diluted count in thousands (189,978 beside 387.9M of net
  * income and 2.04 of EPS); ACFN's FY2011 10-K tagged 2010's diluted EPS as -1,680 (beside
- * -25,088,000 and 14,910,000 shares). Read from the facts as filed, before any split.
+ * -25,088,000 and 14,910,000 shares). A per-share fact whose sign its own filing's net income
+ * contradicts, and which another filing on that net income corrects, gets `SIGN_SLIP`. Read from
+ * the facts as filed, before any split.
  */
 const findScaleSlips = (
   rawFacts: ReadonlyMap<string, readonly CompanyFact[]>,
@@ -493,7 +578,7 @@ const findScaleSlips = (
     for (const concept of concepts) {
       for (const fact of rawFacts.get(concept) ?? []) {
         if (fact.value === 0) continue;
-        const key = `${fact.accession}|${toPeriodKey(fact)}`;
+        const key = toFilingPeriodKey(fact);
         const entry = figures.get(key) ?? {};
         entry[field] ??= fact.value;
         figures.set(key, entry);
@@ -509,14 +594,40 @@ const findScaleSlips = (
     'perShare',
   );
   record(listRowConcepts('diluted-shares-outstanding'), 'shares');
+  // A sign slip is corrected by another filing on the same net income: PSA's FY2009 10-K tagged
+  // 2008's diluted EPS as -0.04 beside 935.2M of net income, its FY2010 10-K as 4.18. A filing
+  // with another net income restated the period, and a diluted figure may differ in sign from net
+  // income by its own adjustments (DLPN's 2022 Q2: -0.01 on 178,687), so neither is a correction.
+  const isSignCorrected = (
+    fact: CompanyFact,
+    income: number,
+    list: readonly CompanyFact[],
+  ): boolean =>
+    list.some(
+      (other) =>
+        other.accession !== fact.accession &&
+        toPeriodKey(other) === toPeriodKey(fact) &&
+        figures.get(toFilingPeriodKey(other))?.income === income &&
+        hasSignOf(other.value, income),
+    );
   const slips = new Map<string, number>();
   for (const [concept, use] of CONCEPT_USES) {
     if (use.unit === 'currency' || use.measure !== 'flow') continue;
-    for (const fact of rawFacts.get(concept) ?? []) {
-      const { income, perShare, shares } =
-        figures.get(`${fact.accession}|${toPeriodKey(fact)}`) ?? {};
+    const list = rawFacts.get(concept) ?? [];
+    for (const fact of list) {
+      const { income, perShare, shares } = figures.get(toFilingPeriodKey(fact)) ?? {};
       const partner = use.unit === 'per-share' ? shares : perShare;
       if (income === undefined || partner === undefined || fact.value === 0) continue;
+      if (
+        use.unit === 'per-share' &&
+        !hasSignOf(fact.value, income) &&
+        Math.abs(fact.value) >= PER_SHARE_ROUNDING &&
+        Math.abs(income / partner) >= PER_SHARE_ROUNDING &&
+        isSignCorrected(fact, income, list)
+      ) {
+        slips.set(toSlipKey(fact), SIGN_SLIP);
+        continue;
+      }
       const scale = Math.abs((fact.value * partner) / income);
       const slip = [SCALE_SLIP, 1 / SCALE_SLIP].find(
         (factor) => Math.abs(Math.log10(scale / factor)) < SCALE_SLIP_LOG_TOLERANCE,
@@ -530,7 +641,8 @@ const findScaleSlips = (
 /**
  * A slip never wins over another filing's figure for the period on the scale the slip's own
  * filing implies, whichever is filed later: WRB's FY2024 10-K has 2023's diluted count as 409,948
- * and its FY2025 10-K as 409,948,000. A slip with no such figure beside it stays.
+ * and its FY2025 10-K as 409,948,000. A slip with no such figure beside it stays. A sign slip is
+ * always dropped: its correction was found with it.
  */
 const dropScaleSlips = (
   facts: readonly CompanyFact[],
@@ -543,6 +655,7 @@ const dropScaleSlips = (
   return facts.filter((fact) => {
     const slip = slips.get(toSlipKey(fact));
     if (slip === undefined) return true;
+    if (slip === SIGN_SLIP) return false;
     return !(byPeriod.get(toPeriodKey(fact)) ?? []).some(
       (other) =>
         !slips.has(toSlipKey(other)) &&
@@ -557,11 +670,10 @@ const dropScaleSlips = (
  * ratio. The split ledger puts a figure on today's basis only for the splits it finds, in weighted
  * counts restated by an exact ratio in two periods. It misses a split a filer shows in one period
  * (FCX's 2-for-1 of 2011: 2008's count went from 382M to 763M, rounded to millions) or never
- * shows in a company-wide count (GOOGL's 20-for-1 of 2022), and it dates a split late when its
- * evidence overlaps the split before (the second of HEI's two 5-for-4 splits of 2018). A figure
- * the cutoff holds back then stays on the old basis: GOOGL's FY2020 diluted EPS would be the
- * FY2021 10-K's 58.61, not the FY2022 10-K's 2.93 that TradingView prints. In such a period every
- * per-share and share row reads its latest filing, so EPS and the counts keep one basis.
+ * shows in a company-wide count (GOOGL's 20-for-1 of 2022). A figure the cutoff holds back then
+ * stays on the old basis: GOOGL's FY2020 diluted EPS would be the FY2021 10-K's 58.61, not the
+ * FY2022 10-K's 2.93 that TradingView prints. In such a period every per-share and share row reads
+ * its latest filing, so EPS and the counts keep one basis.
  */
 const findRebasedPeriods = (
   perShareFacts: Iterable<readonly CompanyFact[]>,
@@ -1642,10 +1754,18 @@ export const normalizeCompanyFacts = (
   for (const [concept, use] of CONCEPT_USES) {
     rawFacts.set(concept, readConceptFacts(facts, concept, resolveUnitKey(use.unit, currency)));
   }
-  const splits = findStockSplits(
-    [...rawFacts]
-      .filter(([concept]) => CONCEPT_USES.get(concept)?.unit === 'shares')
-      .flatMap(([, list]) => collectSplitEvidence(list)),
+  const splits = dateStockSplits(
+    findStockSplits(
+      [...rawFacts]
+        .filter(([concept]) => CONCEPT_USES.get(concept)?.unit === 'shares')
+        .flatMap(([, list]) => collectSplitEvidence(list)),
+    ),
+    [...rawFacts].flatMap(([concept, list]) => {
+      const use = CONCEPT_USES.get(concept);
+      return use && use.unit !== 'currency' && use.measure === 'flow'
+        ? listRestatements(list, use.unit)
+        : [];
+    }),
   );
   const allFacts = new Map(
     [...rawFacts].map(([concept, list]) => {

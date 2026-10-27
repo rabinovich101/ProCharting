@@ -207,7 +207,8 @@
       "pretax-equity-in-earnings: a new row, the equity-method income equity-in-earnings leaves out",
       "flow facts of fiscal year Y: only filings that report through the end of Y+1",
       "diluted-shares-outstanding: the basic weighted count in a period with no diluted count",
-      "per-share and share rows: the latest filing in a period it restates by a split ratio, and no figure 1000 times off its own filing beside another filing's"
+      "per-share and share rows: the latest filing in a period it restates by a split ratio, and no figure 1000 times off its own filing beside another filing's",
+      "stock splits: each dated at the first filing on its basis, which the restatements of per-share and share figures between consecutive filings agree with most; a per-share figure whose sign its own net income contradicts loses to a filing on the same net income that corrects it"
     ],
     "expectedDiffs": {
       "aaoi": {
@@ -287,14 +288,17 @@
         "revision4Hash": "ddc34ead65db3064572ae31f174112a87b7cb0678b92023b9b0ee35c5f55f8ba"
       },
       "aapl-2020-2026": {
-        "hash": "1cbc62c8e73a39d20d05f39c6100d11eec1bfc11825a46bc596525f8888bedad",
+        "hash": "7b1ecb011e1865bdbdbcaa091d7b93b116e6ba78ca3134ec1ac7a34b5a6a15d6",
         "rows": [
           "pretax-equity-in-earnings",
+          "earnings-per-share-basic",
+          "earnings-per-share-diluted",
           "changes-in-working-capital",
           "other-operating-activities"
         ],
         "periods": [],
-        "revision4Hash": "508fe1a178fb43f9206fcb511aa2b8da41153d75c682ccec6d2f391d29d88e65"
+        "sharesOutstanding": true,
+        "revision4Hash": "533e27d0ac7062f7c81ff483c655ff18029227da251970aad175234c7f6bb287"
       },
       "aapl-2020-2026+multi": {
         "hash": "cd1cecebd13b9f273945380a42e6a82cdbdf8e318abca683553d2299c0d73643",
@@ -307,15 +311,23 @@
         "revision4Hash": "c1a9bac797603472fe62991a2e240dfceb72b8f9d38aad536e5ff7792f48c17e"
       },
       "aei": {
-        "hash": "e03f4150a7174110c40bc706984b44dd1763312c1a13595530b16f640f212a12",
+        "hash": "eb6df1153019a4288f6e02200c8ddea42cd2d81f6d05c9cd8f98af5388a83b24",
         "rows": [
           "pretax-equity-in-earnings",
           "equity-in-earnings",
+          "earnings-per-share-basic",
+          "average-basic-shares-outstanding",
           "diluted-shares-outstanding"
         ],
         "periods": [],
-        "revision4Hash": "6e469bb46fbcac0e09d8fa7ddf33697e6f159e88e5700c8fd1dcfa97ae390b07",
-        "revision2Hash": "6a16c68cde6f3dee958d0336d5df60eafeb99a3ab9f4d6998214447a1461d1dc"
+        "sharesOutstanding": true,
+        "supplementaryRows": [
+          "common-shares-outstanding"
+        ],
+        "supplementaryHash": "41c63bd79a967b64fc56dd9c04fac416e494781c9ad4ee9eda7e5a0bc9db738d",
+        "revision4Hash": "6d3684704db5fb5fec9b2e9b257564e9c7e40e5eab07e7053b039a8af0125ee3",
+        "revision4SupplementaryHash": "007c96068bd6fb7977cadc1bd106989953dd2ca0b7b313a2d6fb4f79e54d5e2a",
+        "revision2Hash": "5ada9be9319c342903acd178788ecff89aadb73f7b45b909644f7927e1266f54"
       },
       "aei+multi": {
         "hash": "e43d73248ebf07464028016fba33b2bbe0923b528558e216d84f31e397098ade",

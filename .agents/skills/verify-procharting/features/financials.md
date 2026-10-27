@@ -567,7 +567,8 @@ The specs cannot prove these:
   guards: FCX's 2008 diluted EPS is −14.86 on 763.00 M diluted shares (not −29.72 on 382.00 M),
   and BALL's 2009 diluted shares are 379.96 M (not 379.96 K). Both were read in the app from
   answers built from their cached companyfacts; `financials-company-facts.test.mts` holds the
-  rules.
+  rules. HEI's FY2016 and FY2017 diluted EPS are 1.17 and 1.37 (TradingView 1.1731 and 1.3696),
+  its FY2017 quarters 0.30, 0.34, 0.34 and 0.39; PSA's 2008 diluted EPS is 4.18, not −0.04.
 - **Axis ticks against TradingView's pages.** Every chart follows TradingView's step rule over
   every column it holds. For example AAOI Annual EPS reads 12 / 8 / 4 / 0 / −4 on TradingView,
   AAPL Quarterly income 0–160 B by 40 B, and AAPL's Performance net margin

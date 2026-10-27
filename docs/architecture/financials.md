@@ -204,6 +204,14 @@ order, no clock), so the worker can compare hashes.
       or later. BALL's 2009 diluted shares come from its FY2011 10-K (379.96M on today's basis),
       not from the FY2010 10-K, which tagged them in thousands (379,956). HMN's 2015 count is the
       FY2015 10-K's 42.42M, not the FY2016 10-K's 42,424,806,000.
+    - **Sign slips** (`findScaleSlips`). A per-share figure whose sign its own filing's net income
+      contradicts, both beyond half a cent, loses to another filing's figure for the period on the
+      same net income with the sign that net income has. PSA's FY2009 10-K tagged 2008's diluted
+      EPS as −0.04 beside 935.2M of net income; it is the FY2010 10-K's 4.18 (TradingView 4.19).
+      MUX's 2011 basic EPS is −4.2 on today's basis, not the FY2012 10-K's +0.42 (TradingView
+      −4.2964). A filing with another net income restated the period, and a diluted figure can
+      differ in sign from net income by its own adjustments (DLPN's 2022 Q2: −0.01 on 178,687 of
+      net income, TradingView −0.0115), so neither is a correction.
   - A 10-K's quarterly-data note whose four quarters do not add up (within 1%) to the same
     filing's year is not read. GE's 10-K filed in 2017 tagged segment-sized 2015 quarters.
 - **Fiscal calendar** (`period-derivation.ts`):
@@ -226,6 +234,17 @@ order, no clock), so the worker can compare hashes.
   per-share and share figure is put on today's basis. Companyfacts keeps the pre-split figures for
   periods the new filings do not repeat. A split this ledger misses still sets the basis of a
   period a later filing restates by its ratio (Restatement cutoff, Split basis, above).
+  - A split takes effect with the first filing on its new basis (`dateStockSplits`). The first
+    filing seen restating a period by the split's factor alone is the latest it can be; from the
+    split before it up to that filing, the date is the filing that the most restatements of a
+    per-share or share figure between two consecutive filings agree with, a ratio being the product
+    of the splits between them, and a tie keeps the later filing. HEI's two 5-for-4 splits of 2018
+    first showed together (×1.5625), so the second was dated 2019-05-30, after the 10-Q of
+    2018-08-31 and the FY2018 10-K that already show it. It is that 10-Q now, and FY2016 and FY2017
+    diluted EPS are 1.1712 and 1.37 (TradingView 1.1731 and 1.3696).
+  - Over the 544 companyfacts bodies of the G6a gate, 31 of the 142 ledgers move, each to an
+    earlier filing. Restatements the ledger explains go from 30,413 to 30,686, and those still a
+    split ratio or two apart from 902 to 630, with no filer's count going up.
 - **Trailing twelve months.** Flow rows sum the last four consecutive quarters. Balance-sheet rows
   take the latest instant. Per-share and share rows have none.
 - **Concept map** (`concept-map.ts`):
@@ -570,19 +589,58 @@ assets, total debt and free cash flow, five years each):
     TradingView's or nearer it (−24 on today's basis, 0.0454). NNN's 2011 Q3 (0.24 to 0.30), TWI's
     2012 Q1 (0.68 to 0.34) and AMRC's 2014 Q1 and Q2 take the later figure too, away from the held
     net income over the count. Requiring unchanged net income would keep those, and put DLPN at
-    −36.
+    −36. DBD's FY2016 (−0.48 to −0.60, a net income restatement, ratio 1.25) takes the later EPS
+    beside the cutoff's −33.0M of net income on 69.1M shares.
   - A split the ledger misses still leaves a held figure on the old basis when the later EPS is
-    not an exact multiple (1.75 to 0.88 for a 2-for-1), and a count restated by a compound ratio
-    with no per-share figure beside it keeps the held count (SUIG 2020: 10.87M against the later
-    4.83M, a ratio of 2.25).
-  - The ledger dates a split late when its evidence overlaps the split before. HEI's two 5-for-4
-    splits of 2018 restate overlapping filing windows, so the second is dated 2019-05-30, after
-    the FY2018 10-K (2018-12-20) that already shows it, and that 10-K's figures are divided once
-    too often. FY2017 reads the FY2019 10-K (1.37, TradingView 1.3696). FY2016 is the FY2018
-    10-K's 1.17 divided again, 0.936 against TradingView's 1.1731, as before the cutoff.
-  - A figure 1000 times off stays when no other filing of its period has it on the implied
-    scale: BALL's 2008 diluted shares are 388,076, from the one filing that tags them, in
-    thousands.
+    not an exact multiple (1.75 to 0.88 for a 2-for-1) or is the product of two splits (1.5625
+    for two 5-for-4 splits), and a count restated by a compound ratio with no per-share figure
+    beside it keeps the held count (SUIG 2020: 10.87M against the later 4.83M, a ratio of 2.25).
+    Taking a product of two split factors as a split also rebases ESLA's 2022 Q3 (−0.08 to
+    −34.33, a de-SPAC restatement of 33 × 13; TradingView −0.059), and no filer in the sample has a
+    real case, so the guard reads one factor.
+  - A split is dated by restatements, so later filings that repeat pre-split figures unrestated
+    pull it earlier. XBIO's 10-for-1 split of 2013 is dated at its FY2012 10-K (2012-12-14): its
+    10-Q of 2014-01-10 repeats the quarter to 2012-11-30 at 13.5M shares. That 10-K's cover count
+    then reads 3,409 on today's basis against 34,091 around it, though its FY2012 count (2,883)
+    is TradingView's (2,882.65). The cover counts of CMCT 2014-05 (a merger), NIXX 2020-05 and
+    SRTM 2026-07 (at its split) also moved away from their neighbours.
+  - When the ledger misses a split, the two guards do not compose: a figure 1000 times off whose
+    right-scale comparative is also a split away stays. A latest count in thousands then reaches a
+    rebased period, and a held EPS in thousandths stays 1000 times off. No filer in the sample has
+    either. Widening the comparative window to 10^0.5 reaches the first, but moves DCOM's 2019
+    counts to the merger basis (below) and CELZ's 2021 Q1 EPS farther from TradingView.
+  - A figure 1000 times off stays when no other filing of its period has it on the implied scale
+    on the same basis. BALL's 2008 diluted shares are 388,076, from the one filing that tags them,
+    in thousands. DCOM's 2019 counts are 19,528 and 19,559 (net income over EPS 19.96M,
+    TradingView's 19.56M): its FY2021 10-K restated 2019 on the merger basis (23.19M), 1,185
+    times the slip, outside the 10^0.05 window. Rescaling a slip by 1000 in place of dropping it
+    would give 19.56M here, but it moved 14 TradingView cells and 32 implied counts farther
+    elsewhere (counts in thousands lose their last three digits).
+  - A per-share figure tagged wrongly with the right sign stays. HRZN's FY2022 and FY2023 10-Ks
+    tag 2022's net investment income per share (1.46) as basic EPS beside 0.855 of net income over
+    the count; the FY2024 10-K's 0.86 is TradingView's 0.8554. Taking another filing's figure on
+    the same net income when the held one is more than half off its own net income over the
+    count moved 33 TradingView cells closer and 26 farther.
+  - A 10-K/A that restates net income without per-share figures leaves the original 10-K's EPS
+    inside the cutoff. LION's FY2024 (year to 2024-03-31) is −0.42 beside the 10-K/A's −1,102.9M
+    on 253.4M shares (−4.35); the FY2026 10-K has −4.58. TradingView has no such year (its earlier
+    years are the SPAC's calendar years). Dropping a per-share figure whose net income a later
+    filing restates without one moved 3 TradingView cells closer and 10 farther (BALL 2012, WRB
+    2010, RGA 2021 among them).
+  - Reverse mergers. The cutoff reads the legal acquirer's figures where the next 10-K still has
+    them, and TradingView follows no single rule. KNX's 2015 is Swift's (revenue 4.229 B, net
+    income 197.6M, EPS 1.38, 143.7M shares) where TradingView has Knight's restated year (1.183 B,
+    116.7M, 1.42). TradingView keeps the legal acquirer's DCOM 2019 (EPS 2.5868, ours 2.59) and
+    SAFE 2021, and SAFE's 2022 revenue (158.1M) where the cutoff takes the FY2023 10-K's restated
+    270.3M. CTOR's 2023 Q1 count is 2.416M against TradingView's 9.016M, and SAFE's 2019 EPS 3.73
+    against 23.29. A later 10-K that restates a year's count by a non-split ratio together with its
+    net income and revenue marks 8 years in the sample (DCOM, SAFE twice, KNX twice, QTTB, ABTC,
+    LION); reading the latest filing there would fix KNX 2015 and break DCOM 2019 and SAFE 2021.
+  - TradingView's per-share history is on its own split basis for some filers: DLPN's FY2016 is
+    −193.2 there, the FY2017 10-K's −9.66 adjusted again for the 1-for-2 split of 2017 that 10-K
+    already shows (ours −96.6, its count 4.39M against 6.05M for the first half of 2016 before the
+    split). CNSP's FY2021 (ours −9,900, TradingView −495,027) and CHGA's (−16.05, −321.18) differ
+    by factors of 50 and 20.
 - **Operating-line reclassification.** TradingView's statement lines are FactSet's restatement
   of the filing: total revenue, COGS, SG&A and other operating expenses are each adjusted, and
   charges FactSet judges unusual go to a Non-operating > Unusual income/expense row. Pretax income
@@ -3061,7 +3119,9 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     statement counts. The cutoff's per-share guards: GOOGL's FY2020 EPS across the split the
     ledger cannot see, and AAOI's FY2023 edited into FCX's shape (a split one later 10-K shows)
     and into BALL's, ACFN's and WRB's (a count or EPS 1000 times off, alone or beside another
-    filing);
+    filing) and PSA's (an EPS with the wrong sign, and the same with a restated net income). HEI
+    from FY2016 to FY2019 (`hei-2016-2019`, trimmed to its per-share, share and net income facts)
+    for a split dated at the first filing on its basis, with AAPL's fourth quarter of FY2020;
   - `sec-xbrl-instance`: the parser on excerpts of NVDA's 10-Q instances for 2026-07-26 and
     2025-10-26 (`nvda-10q-instance-excerpt.xml`, `nvda-10q-2025-10-26-instance-excerpt.xml`) and
     META's for 2026-09-30 (`meta-10q-instance-excerpt.xml`, the listed class), on constructed

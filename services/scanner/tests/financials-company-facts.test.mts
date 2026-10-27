@@ -717,6 +717,60 @@ test('a figure 1000 times off its own filing never wins over another filing of t
   assert.equal(readAnnual(everyFiling, 'average-basic-shares-outstanding', 'FY2023'), 31_944);
 });
 
+test('a per-share figure with the wrong sign loses to a filing that corrects it', () => {
+  // PSA's FY2009 10-K tagged 2008's diluted EPS as -0.04 beside 935.2M of net income; its FY2010
+  // 10-K has 4.18 on the same net income (TradingView 4.19).
+  const corrected = normalizeAaoiFiscal2023([
+    { concept: 'EarningsPerShareDiluted', accession: AAOI_10K_2024, value: 1.75 },
+  ]);
+  assert.equal(readAnnual(corrected, 'earnings-per-share-diluted', 'FY2023'), -1.75);
+  // A filing with another net income restated the period and corrects nothing. A diluted figure
+  // can differ in sign from net income by its own adjustments: DLPN's 2022 Q2 is -0.01 on 178,687
+  // of net income (TradingView -0.0115).
+  const body = loadFixture('aaoi-2014-2026');
+  for (const fact of body.facts['us-gaap'].NetIncomeLoss.units.USD) {
+    const restated = fact.accn === AAOI_10K_2023 || fact.accn === AAOI_10K_2025;
+    if (fact.start === '2023-01-01' && fact.end === '2023-12-31' && restated) {
+      fact.val = -60_000_000;
+    }
+  }
+  const held = body.facts['us-gaap'].EarningsPerShareDiluted.units['USD/shares'].find(
+    (fact) =>
+      fact.start === '2023-01-01' && fact.end === '2023-12-31' && fact.accn === AAOI_10K_2024,
+  );
+  assert.ok(held);
+  held.val = 1.75;
+  const restated = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(restated);
+  assert.equal(readAnnual(restated, 'earnings-per-share-diluted', 'FY2023'), 1.75);
+});
+
+test('HEI: a split takes effect with the first filing on its basis', () => {
+  // HEI's two 5-for-4 splits of 2018 first showed together: its 10-Q of 2018-03-01 restated the
+  // quarter to 2017-01-31 from 69.1M to 108.0M shares (×1.5625). The second split restated a period
+  // by its own factor only in 2019, so it was dated 2019-05-30, and the 10-Q of 2018-08-31 and the
+  // FY2018 10-K, which already show it, were divided by 1.25 once more. (Trimmed body, fetched
+  // 2026-10-27.)
+  const document = normalizeFixture('hei-2016-2019');
+  // TradingView: 1.1731 and 1.3696. FY2016 is the FY2017 10-K's 1.83 over both 2018 splits; FY2017
+  // is the FY2018 10-K's 1.37 as filed.
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2016'), 1.1712);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2017'), 1.37);
+  assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2017'), 135_588_000);
+  assert.deepEqual(
+    ['2017-Q1', '2017-Q2', '2017-Q3', '2017-Q4'].map(
+      (id) => readQuarter(document, 'earnings-per-share-diluted', id).value,
+    ),
+    [0.3, 0.34, 0.34, 0.39],
+  );
+  // In AAPL's trimmed body the first count restated by its 4-for-1 split of 2020 is the quarter to
+  // 2019-12-28, in the 10-Q of 2021-01-28. The FY2020 10-K's per-share figures, which the 10-Qs of
+  // 2021 repeat unchanged, date the split at that 10-K: its fourth quarter is 0.73 (TradingView
+  // 0.73), not 0.73 / 4.
+  const aapl = normalizeFixture('aapl-2020-2026');
+  assert.equal(readQuarter(aapl, 'earnings-per-share-diluted', '2020-Q4').value, 0.73);
+});
+
 test('TSM: a 20-F filer with ifrs-full facts only gives no document', () => {
   const body = loadFixture('tsm');
   assert.ok(body.facts['ifrs-full'].Revenue);
@@ -1262,7 +1316,10 @@ interface StatementsGolden {
      * `periods` lists the period ids whose filing changed. `revision4Hash` is revision 4's document
      * without the listed rows and periods (`omitChanges`). A fixture with a revision 4 diff adds
      * `revision3Hash` (revision 4's document without its notes concepts, so omitted), and one with a
-     * revision 3 diff adds `revision2Hash` (without `revision3.reads`).
+     * revision 3 diff adds `revision2Hash` (without `revision3.reads`). Where a split moved to an
+     * earlier filing, `sharesOutstanding` marks changed cover counts, omitted from those hashes, and
+     * `supplementaryRows` the changed supplementary rows: `supplementaryHash` pins them all, and
+     * `revision4SupplementaryHash` is revision 4's supplementary rows without the listed ones.
      */
     expectedDiffs: Record<
       string,
@@ -1270,7 +1327,11 @@ interface StatementsGolden {
         hash: string;
         rows: string[];
         periods: string[];
+        sharesOutstanding?: true;
+        supplementaryRows?: string[];
+        supplementaryHash?: string;
         revision4Hash: string;
+        revision4SupplementaryHash?: string;
         revision3Hash?: string;
         revision2Hash?: string;
       }
@@ -1290,8 +1351,11 @@ const hashStatements = (document: SecStatementsDocument | null): string | null =
         sharesOutstanding: document.sharesOutstanding,
       });
 
-/** The document's hashed parts without the listed rows and periods. */
-const omitChanges = (document: SecStatementsDocument, rows: string[], periods: string[]) => ({
+/** The document's hashed parts without the listed rows and periods, and cover counts if listed. */
+const omitChanges = (
+  document: SecStatementsDocument,
+  { rows, periods, sharesOutstanding }: StatementsGolden['revision5']['expectedDiffs'][string],
+) => ({
   periods: {
     annual: document.periods.annual.filter((period) => !periods.includes(period.id)),
     quarterly: document.periods.quarterly.filter((period) => !periods.includes(period.id)),
@@ -1302,7 +1366,7 @@ const omitChanges = (document: SecStatementsDocument, rows: string[], periods: s
       document.statements[kind].filter((row) => !rows.includes(row.id)),
     ]),
   ),
-  sharesOutstanding: document.sharesOutstanding,
+  sharesOutstanding: sharesOutstanding ? null : document.sharesOutstanding,
 });
 
 /** Ids of the statement rows that differ between two documents of one filer. */
@@ -1329,9 +1393,12 @@ const listChangedRows = (after: SecStatementsDocument, before: SecStatementsDocu
  * (`revision4Hash`, recorded from the revision 4 normalizer at 1e1223b8). Every fixture lists the
  * new `pretax-equity-in-earnings` row; AEI, BRK 2008-2013, LEN and XOM Holdings also list
  * `diluted-shares-outstanding`, the basic count where no diluted count is tagged. The periods are BRK's 2008, whose figures now come from the
- * FY2009 10-K. Supplementary rows do not change. The revision 4 and 3 steps still run on such a
- * fixture: deleting their concepts changes the same rows, and the result, without the revision 5
- * rows, hashes as the revision 4 normalizer's did without them (`revision3Hash`, `revision2Hash`).
+ * FY2009 10-K. AAPL 2020-2026 and AEI date a split at an earlier filing, so their per-share and
+ * share rows, cover counts and (AEI) balance-sheet common shares change; the rest of their
+ * supplementary rows, and every other fixture's, do not. The revision 4 and 3 steps still run on
+ * such a fixture: deleting their concepts changes the same rows, and the result, without the
+ * revision 5 rows, hashes as the revision 4 normalizer's did without them (`revision3Hash`,
+ * `revision2Hash`).
  */
 test('golden: revisions 3 to 5 change only the listed rows of the listed fixtures', () => {
   const golden = JSON.parse(
@@ -1348,16 +1415,32 @@ test('golden: revisions 3 to 5 change only the listed rows of the listed fixture
     const body = loadFixture(name);
     const options = { cik: String(body.cik), multiClassIssuer: variant === 'multi' };
     const document = normalizeCompanyFacts(body, options);
-    assert.equal(
-      document === null ? null : hashText(document.supplementaryRows),
-      golden.supplementaryHashes[key],
-      `${key} supplementary rows`,
-    );
     const ruleDiff = golden.revision5.expectedDiffs[key];
+    const changedSupplementary = ruleDiff?.supplementaryRows;
+    if (changedSupplementary) {
+      assert.ok(document?.supplementaryRows);
+      const { supplementaryRows } = document;
+      assert.equal(hashText(supplementaryRows), ruleDiff.supplementaryHash, key);
+      assert.equal(
+        hashText(
+          Object.fromEntries(
+            Object.entries(supplementaryRows).filter(([id]) => !changedSupplementary.includes(id)),
+          ),
+        ),
+        ruleDiff.revision4SupplementaryHash,
+        `${key} outside the listed supplementary rows`,
+      );
+    } else {
+      assert.equal(
+        document === null ? null : hashText(document.supplementaryRows),
+        golden.supplementaryHashes[key],
+        `${key} supplementary rows`,
+      );
+    }
     /** The hash an older revision pinned: outside the revision 5 rows on a fixture it changes. */
     const hashAsPinned = (revisionDocument: SecStatementsDocument | null): string | null =>
       ruleDiff && revisionDocument
-        ? hashText(omitChanges(revisionDocument, ruleDiff.rows, ruleDiff.periods))
+        ? hashText(omitChanges(revisionDocument, ruleDiff))
         : hashStatements(revisionDocument);
     if (ruleDiff) {
       assert.ok(document);
