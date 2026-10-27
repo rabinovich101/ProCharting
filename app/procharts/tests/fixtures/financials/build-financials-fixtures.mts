@@ -87,7 +87,7 @@ import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/
 import { readSecFilerSummary } from '../../../../../services/scanner/src/sec-edgar.ts';
 import {
   pickNextInstanceRead,
-  readEquityStatementShareCounts,
+  readInstanceShareCounts,
 } from '../../../../../services/scanner/src/sec-xbrl-instance.ts';
 import {
   decodeQuoteFrames,
@@ -132,25 +132,24 @@ interface InstanceFixtures {
  * 10-Q `pickNextInstanceRead` picks from the submissions file, until none is left or an instance
  * has no count for its own quarter.
  */
-const readInstanceShareCounts = (
+const listInstanceReads = (
   document: SecStatementsDocument,
   cik: string,
+  multiClassIssuer: boolean,
   fixtures: InstanceFixtures,
 ): SecInstanceShareCounts[] => {
   const reports = readSecFilerSummary(cik, readSourceJson(fixtures.submissions)).quarterlyReports;
   const reads: SecInstanceShareCounts[] = [];
   for (
-    let report = pickNextInstanceRead(document, reports, reads);
+    let report = pickNextInstanceRead(document, reports, reads, multiClassIssuer);
     report !== null;
-    report = pickNextInstanceRead(document, reports, reads)
+    report = pickNextInstanceRead(document, reports, reads, multiClassIssuer)
   ) {
     const file = fixtures.excerpts[report.accession];
     if (file === undefined) throw new Error(`no instance excerpt for ${report.accession}`);
-    const counts = readEquityStatementShareCounts(
-      readFileSync(new URL(file, SOURCE_DIRECTORY), 'utf8'),
-    );
-    reads.push({ accession: report.accession, filed: report.filed, counts });
-    if (!counts.some((count) => count.end === report.reportDate)) break;
+    const read = readInstanceShareCounts(readFileSync(new URL(file, SOURCE_DIRECTORY), 'utf8'));
+    reads.push({ accession: report.accession, filed: report.filed, ...read });
+    if (!read.counts.some((count) => count.end === report.reportDate)) break;
   }
   return reads;
 };
@@ -172,7 +171,7 @@ const buildSecDocument = (
     return document;
   };
   if (instances === undefined) return normalize();
-  return normalize(readInstanceShareCounts(normalize([]), cik, instances));
+  return normalize(listInstanceReads(normalize([]), cik, multiClassIssuer, instances));
 };
 
 type QuoteValues = Record<string, unknown>;

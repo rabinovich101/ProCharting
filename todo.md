@@ -9878,3 +9878,135 @@ Tests:
     TypeScript files.
 - e2e under the lock: the eight `financials*` specs plus the temporary spec, 127 of 127.
 - Mobile: `pnpm test` 172 of 172; the twelve `financials*` e2e specs on Expo web, 96 of 96.
+
+### Verification fixes, round 2 (2026-10-27)
+
+A verifier listed 8 differences. Each was re-checked live: TradingView in-chart, logged out, a fresh
+load each at 1916 × 1038 (NVDA Statistics Quarterly, META Statistics Annual and Quarterly), and
+its quote socket for NVDA, META, ABNB, EZPW, XOM, AAPL, KO, AAOI, V, the 160-filer gate sample
+and the filers each map change moves. SEC: about 40 10-Q instances, 450 ms apart, with the
+approved contact header; the companyfacts bodies came from the verifier's cache.
+
+Fixed:
+- nvda-current-shares. TradingView's Current is the newest cover count: NVDA 24.10 B in-chart,
+  `total_shares_outstanding_current` 24,100,000,000, the 10-Q cover of 2026-08-21. Over the
+  verifier's 38 quote answers it equals the newest companyfacts cover in 31; the others are its
+  own figures or covers newer than the cache (AAOI 84.91 M against the 84.57 M cover). The
+  Statistics engine's Current now shows the newest cover count dated on or after the latest
+  period's end (`readCurrentCoverShares`, `StatisticsInputs.currentShares`), for every SEC
+  filer without a listed class (below). Current's per-share rows keep the quarter-end count, as TradingView's: NVDA's book value
+  per share stays 9.48. AAOI's Current moves from 84.39 M to 84.57 M; the Statistics gallery
+  (four frames and the note) and the native gallery (two frames) follow the view model.
+- meta-quarterly-shares-empty. TradingView's META row is Class A (live in-chart 2.19 B for Q4 '24
+  to 2.21 B for Q3 '26, and 2.21, 2.19, 2.19 B for 2023–2025), while its per-share rows divide by
+  both classes (book value per share 85.87 = 217,243M / 2,530M for 2025). ABNB (Class A 426M,
+  book value over 602M) and EZPW (57,921,451 Class A, book value over 60,892,000) are the same.
+  - The reader takes META's combined column (`CommonStockIncludingAdditionalPaidInCapitalMember`)
+    for the company count, and for a cover that counts each class it names the listed class from
+    the one 12(b) common title and returns that class's balance-sheet counts
+    (`listedClassCounts`). The normalizer uses the company count there too and writes
+    `listed-class-shares-outstanding`, which Total common shares outstanding shows; a period
+    without a listed count falls back to the balance-sheet count companyfacts tags, never the
+    equity statement's every-class count. Such a filer reads one instance first and continues
+    only when it names a listed class; each first-to-third quarter then needs its own 10-Q (META
+    8 at the rebuild). A multi-class issuer reads none (`pickNextInstanceRead` takes the flag).
+  - The app (META built from its cached bodies and instances): Quarterly Total common shares
+    outstanding 2.19, 2.18, 2.17, 2.18, 2.19, 2.20, 2.21, 2.21 B and Current 2.21 B, all nine
+    TradingView's; book value per share 72.07 to 102.52 equal, then 106.57 against 106.56 for
+    Q3 '26 and Current (TradingView divides by the cover's two classes, 2,556.24M); tangible book
+    and working capital per share equal but for Q3 '25 tangible book (67.33 against 68.59) and a
+    cent at Q3 '26. Annual: shares for 2023–2025 and book value, tangible book, working capital
+    and NCAV per share for 2022–2025 equal TradingView's. 2021–2022 shares stay —: their 10-Qs
+    are older than the submissions file's recent filings.
+- gate-shares-farther, the CNVS part. Cineverse's equity statement column holds the 21,363,000
+  issued at 2026-03-31 and 23,417,000 outstanding at 2026-06-30; its balance sheet counts its one
+  class, outstanding, on both dates (20,532,531 and 23,417,021, TradingView's). Where the balance
+  sheet counts one class, that count is the date's. CNVS's 2026-03-31 is exact in both modes.
+- xom-statistics and the XOM Statements row, the shares part. XOM tags one weighted count, the
+  basic one, and TradingView's `diluted_shares_outstanding_fy_h` is it (4,052M, 4,298M, 4,305M for
+  2023–2025; 4,174M for 2026-Q2). Diluted shares outstanding now reads the basic count in a
+  period with no diluted count. XOM's Statements gain the row (2021–2025 and the reported
+  quarters equal TradingView's; the Q4 quarters stay —, as for every filer), and the weighted
+  per-share Statistics rows have values: annual operating cash flow, free cash flow and capex per
+  share equal TradingView's, total debt and cash per share within 0.03. Against the verifier's
+  in-chart capture, the rows that do not depend on price, counted the same way on the committed
+  normalizer and on this one: annual 71 equal and 97 different before, 94 and 74 now; quarterly
+  106 and 146 before, 120 and 132 now.
+
+Gates:
+- Diluted shares from the basic count: 544 companyfacts bodies, 643 empty cells of 96 filers get
+  a value. Where TradingView has one: 238 exact and 6 within 0.5% against 5 within 2% and 110
+  farther (68% within 0.5%); the same filers' tagged diluted counts are 72%. The farther cells are
+  TradingView's reverse-split scale for small filers (GNPX at 2,100×, CELZ, DRMA). No other row
+  moves. The golden lists `diluted-shares-outstanding` for AEI, BRK 2008–2013, LEN and XOM
+  Holdings.
+- The reader (single-class balance sheet, combined column, listed class) on the round-1 160-filer
+  sample against a fresh quote capture, against the committed reader: Total common shares
+  outstanding gains 143 cells within 0.5% and 31 farther (18 of them de-SPAC filers CXAI, USAR and
+  BXBL) and loses none; book value per share gains 88 within 0.5% and 23 farther. 199 instances
+  instead of 119. Showing the listed row with no fallback would have blanked 127 cells of filers
+  whose companyfacts carry a company count (2 of them exact); falling back to the every-class
+  count showed 17 wrong-basis cells for META, ABNB and EZPW.
+- Rejected: intangible assets from `IntangibleAssetsNetIncludingGoodwill` less goodwill, for MAR's
+  10-Qs. It gives TradingView's MAR tangible book (−49.48 against −49.46 at 2022-03-31), but on
+  the 544 bodies it fills 152 cells of 15 filers and none of the 111 TradingView has equals its
+  `intangibles_net_fq_h` (MAR's is the combined total, 17,960M), and 86 other non-current assets
+  cells move. A Known-limits line.
+
+Kept, with the measured reason:
+- nvda-ncav-quarterly. Live NVDA: 0.10, 0.49, 0.50, 0.77, 1.04, 1.25, 1.06, 0.45, Current 0.45.
+  META confirms the split: its annual NCAV per share equals TradingView's for 2022–2025 (−0.18,
+  3.48, 2.62, −15.83), its quarterly does not (−33.86 against −52.89 at Q3 '26). The quarterly
+  formula is not reproducible (round 1), a Known limit.
+- nvda-quarter-labels. G2d (period labels).
+- gate-shares-farther, the rest. ED: TradingView's 327M at 2025-06-30 and 2025-09-30 is below
+  ED's own cover count (360,935,608 at 2025-10-31); its 10-Q column holds 361M beside 34M of
+  treasury and the 10-Q tags no balance-sheet count. A rule that follows the company's count
+  cannot give it. SQFT, CRM, VIVK and IMA as in round 1.
+- gate-derived-farther. NCAV (200 cells): TradingView's quarterly formula. MAR (14): the rejected
+  map change above. TMC (14): the count is TradingView's 280.6M, the equity is not (SEC 41.80M at
+  2023-03-31, TradingView's 0.198 implies 55.55M); round 1's "a cent" was wrong. CRM (16) and ARE
+  (11) differ in the annual columns too. SQFT (16), CMCT (2): TradingView's split scale. ED (6):
+  TradingView's ED count. CNVS's cells follow the fixed count. VIVK (3): TradingView's 303 shares.
+- xom-statements. Not changed here; an open decision for the orchestrator. The program decision
+  derives TradingView's figure from SEC where SEC can give it, and for XOM it cannot on revenue,
+  gross profit, operating income, EBITDA, cost of goods sold, inventory, long-term investments,
+  changes in working capital and cash from investing and financing. Before revision 5 XOM drew
+  TradingView's 9 headline rows (123 cells equal, 8 TTM cells different); now 360 cells equal and
+  188 different (the verifier's count, before the diluted row), with the 23 annual and 23
+  quarterly gross profit and EBITDA cells gone. Reverting would undo the brief's main item and
+  `get_financials`' SEC answer for XOM. The user's answer relayed with this run ("the product may
+  show more TradingView data on screen") unblocks G3a and G3m, whose TradingView statement rows
+  are the path to the rows only TradingView has.
+- New, not fixed here (the Statistics engine): quarterly flow per-share rows are TTM in our
+  engine, single-quarter on TradingView, whose Current alone is TTM. XOM's Q2 '26 revenue per
+  share is 27.08 there (113.0 B / 4.17 B), Current 87.06; NVDA's 3.96, Current 12.48. Every SEC
+  filer's quarterly revenue, operating and free cash flow, EBIT, EBITDA and capex per share
+  differ. financials.md's "unverified inference" line is replaced by the measurement.
+
+Docs: financials.md (diluted shares and its gate; the reader's class counts, listed class, its
+planner and gate; content revision 5; the XOM limit; Total common shares outstanding and Current
+in the Statistics math; the ratio-tab limits for MAR, TMC, META and the per-share TTM finding; the
+SEC budget; tests). The verify-procharting Financials map: NVDA's and AAOI's Current, META, XOM's
+diluted shares. ARCHITECTURE.md already names the 10-Q instances; DESIGN.md has no share-count
+rule, so only the gallery specimens moved.
+
+Tests:
+- Scanner: `npm test` 847, 828 pass, 19 skipped (database suites without URLs), 0 fail; new:
+  Cineverse's balance-sheet count, META's listed class (`meta-10q-instance-excerpt.xml`, cut from
+  0001628280-26-066773), the planner for a cover that counts each class, META through the
+  normalizer, XOM's diluted shares. `tsc` clean, ESLint and prettier clean on the changed files.
+  The two financials Postgres suites on a throwaway `postgres:15-alpine` (CI's roles): 94 of 94.
+- App: fixtures rebuilt, none changed. `tsc` clean; `test:financials-view` 485 of 485 (NVDA's
+  Current 24.10 B with book value 9.48, AAOI's 84.57 M, a listed-class engine test);
+  `test:financials-route` 39 of 39, `test:mcp-financials` 22 of 22, `test:design-token-parity`
+  passes.
+- e2e under the lock: the eight `financials*` specs 126 of 126; a temporary spec (deleted) read
+  the rendered AAOI Annual shares 49.39 M, 75.00 M, 84.57 M and NVDA Quarterly 24.15 B, Current
+  24.10 B, book value 9.48 and 9.48. Both e2e runs preceded the last change (Current takes the
+  listed count where a listed row exists), which no committed fixture has; `test:financials-view`
+  and `tsc` ran after it.
+- Mobile: `pnpm typecheck`, `pnpm test` 172 of 172; the twelve `financials*` e2e specs on Expo
+  web under the lock, 96 of 96.
+
+Not verified: production after the deploy; no Selenium snapshot this round (no layout moved).

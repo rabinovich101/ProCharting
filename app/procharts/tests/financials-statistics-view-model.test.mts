@@ -122,7 +122,8 @@ test('cells print TradingView figures: compact, two decimals, U+2212, plain inte
   const table = buildTable(aaoi);
   // 2024, 2025, Current.
   const newest = (id: string) => texts(findRow(table, id)).slice(-3);
-  assert.deepEqual(newest('total-common-shares-outstanding'), ['49.39 M', '75.00 M', '84.39 M']);
+  // Current: the newest cover count (84,569,237 at 2026-08-03), not the 2026-06-30 count.
+  assert.deepEqual(newest('total-common-shares-outstanding'), ['49.39 M', '75.00 M', '84.57 M']);
   assert.deepEqual(newest('free-float'), ['—', '—', '80.53 M']);
   assert.deepEqual(newest('number-of-employees'), ['—', '—', '4.69 K']);
   assert.deepEqual(newest('number-of-shareholders'), ['—', '—', '58']);

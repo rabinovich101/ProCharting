@@ -97,6 +97,36 @@ export const readPeriodEndShares = (statements: SecStatementsDocument): PeriodSe
   return { annual: row.annual, quarterly: row.quarterly };
 };
 
+/**
+ * The listed class's count at each period end, for a filer whose cover counts each class (META's
+ * Class A), else `null`: TradingView's Total common shares outstanding there, while its per-share
+ * rows divide by every class (`readPeriodEndShares`).
+ */
+export const readListedClassShares = (statements: SecStatementsDocument): PeriodSeries | null => {
+  const row = statements.supplementaryRows?.['listed-class-shares-outstanding'];
+  return row ? { annual: row.annual, quarterly: row.quarterly } : null;
+};
+
+/**
+ * The newest cover count (`sharesOutstanding`), when it is dated on or after the latest period's
+ * end, else `null`. TradingView's Current share count is the cover's (NVDA 24,100M at 2026-08-21
+ * against 24,147M at the quarter end 2026-07-26); its Current per-share rows keep the quarter-end
+ * count.
+ */
+export const readCurrentCoverShares = (statements: SecStatementsDocument): number | null => {
+  const { annual, quarterly } = statements.periods;
+  const latestEnd = [quarterly.at(-1)?.end, annual.at(-1)?.end]
+    .filter((end) => end !== undefined)
+    .sort()
+    .at(-1);
+  const cover = statements.sharesOutstanding.reduce<{ end: string; value: number } | null>(
+    (latest, entry) => (latest === null || entry.end > latest.end ? entry : latest),
+    null,
+  );
+  if (latestEnd === undefined || cover === null || cover.end < latestEnd) return null;
+  return isPositive(cover.value) ? cover.value : null;
+};
+
 const readTradingViewSeries = (
   statements: SecStatementsDocument,
   tradingview: TradingViewHistoryDocument,

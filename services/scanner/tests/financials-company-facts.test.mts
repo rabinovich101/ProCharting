@@ -17,7 +17,7 @@ import {
   type StatementRow,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeCompanyFacts } from '../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
-import { readEquityStatementShareCounts } from '../src/sec-xbrl-instance.ts';
+import { readInstanceShareCounts } from '../src/sec-xbrl-instance.ts';
 import {
   buildFiscalCalendar,
   classifyDuration,
@@ -681,6 +681,12 @@ test("XOM: the holding company's 10-Q read after Exxon Mobil Corp's history", ()
     value: 23_555_000_000,
     derivation: 'ytd-difference',
   });
+  // XOM tags one weighted count, the basic one: TradingView's diluted shares outstanding
+  // (`diluted_shares_outstanding_fy_h` 4,052M, 4,298M and 4,305M; 4,174M for 2026-Q2).
+  const diluted = findRow(document, 'diluted-shares-outstanding');
+  assert.deepEqual(diluted.annual, [4_052_000_000, 4_298_000_000, 4_305_000_000]);
+  assert.equal(diluted.quarterly.at(-1), 4_174_000_000);
+  assert.deepEqual(diluted.concepts, ['us-gaap:WeightedAverageNumberOfSharesOutstandingBasic']);
 });
 
 test("a predecessor's facts filed after the successor's first 10-Q are not read", () => {
@@ -1219,7 +1225,8 @@ const listChangedRows = (after: SecStatementsDocument, before: SecStatementsDocu
  * Revision 5 changes rules, not concepts, so it cannot be undone by deleting one: a fixture it
  * changes pins its new hash, and outside the listed rows and periods it hashes as revision 4 did
  * (`revision4Hash`, recorded from the revision 4 normalizer at 1e1223b8). Every fixture lists the
- * new `pretax-equity-in-earnings` row. The periods are BRK's 2008, whose figures now come from the
+ * new `pretax-equity-in-earnings` row; AEI, BRK 2008–2013, LEN and XOM Holdings also list
+ * `diluted-shares-outstanding`, the basic count where no diluted count is tagged. The periods are BRK's 2008, whose figures now come from the
  * FY2009 10-K. Supplementary rows do not change. The revision 4 and 3 steps still run on such a
  * fixture: deleting their concepts changes the same rows, and the result, without the revision 5
  * rows, hashes as the revision 4 normalizer's did without them (`revision3Hash`, `revision2Hash`).
@@ -1309,7 +1316,11 @@ test('supplementary rows stay out of the statement map and read concepts only', 
   );
   assert.deepEqual(
     SUPPLEMENTARY_ROW_DEFINITIONS.map((row) => row.id),
-    ['common-shares-outstanding', 'dividends-per-share-declared'] satisfies SecSupplementaryRowId[],
+    [
+      'common-shares-outstanding',
+      'dividends-per-share-declared',
+      'listed-class-shares-outstanding',
+    ] satisfies SecSupplementaryRowId[],
   );
   for (const row of SUPPLEMENTARY_ROW_DEFINITIONS) {
     assert.equal(statementIds.has(row.id), false, row.id);
@@ -1387,12 +1398,12 @@ test("NVDA: a quarter companyfacts leaves empty takes the 10-Q equity statement'
   const latest = {
     accession: '0001045810-26-000075',
     filed: '2026-08-26',
-    counts: readEquityStatementShareCounts(
+    counts: readInstanceShareCounts(
       readFileSync(
         new URL('./fixtures/financials/nvda-10q-instance-excerpt.xml', import.meta.url),
         'utf8',
       ),
-    ),
+    ).counts,
   };
   // Its 10-Q for 2024-04-28 (0001045810-24-000124, before the 10-for-1 split of June 2024)
   // showed 2,459M: 24,590M on today's basis, TradingView's count.
@@ -1455,6 +1466,7 @@ test("a companyfacts count wins over an instance's, and a filer without a cover 
   assert.equal(readSupplementary(document, 'common-shares-outstanding', '2026-Q4'), 24_304_000_000);
   // A filer whose cover lists per-class counts only (none in companyfacts) has several classes;
   // TradingView counts the listed one, the equity statement all of them (ABNB 434M against 623M).
+  // Without the listed class's count, the instance's are not used.
   delete (body.facts as Record<string, unknown>).dei;
   const perClass = normalizeCompanyFacts(body, {
     cik: String(body.cik),
@@ -1463,6 +1475,50 @@ test("a companyfacts count wins over an instance's, and a filer without a cover 
   assert.ok(perClass);
   assert.deepEqual(perClass.sharesOutstanding, []);
   assert.equal(readSupplementary(perClass, 'common-shares-outstanding', '2027-Q2'), null);
+  assert.equal(perClass.supplementaryRows?.['listed-class-shares-outstanding'], undefined);
+});
+
+test("META: every class's count for the per-share rows, the listed class's beside it", () => {
+  // META's 10-Q for 2026-09-30 (0001628280-26-066773). TradingView (quote socket, 2026-10-27):
+  // Total common shares outstanding 2,187M for FY2025, Class A; book value per share 85.8668 =
+  // 217,243M / 2,530M, and 102.52002 = 261,221M / 2,548M at 2026-06-30, over every class.
+  const body = loadFixture('meta-2025');
+  const read = {
+    accession: '0001628280-26-066773',
+    filed: '2026-10-22',
+    ...readInstanceShareCounts(
+      readFileSync(
+        new URL('./fixtures/financials/meta-10q-instance-excerpt.xml', import.meta.url),
+        'utf8',
+      ),
+    ),
+  };
+  const document = normalizeCompanyFacts(body, {
+    cik: String(body.cik),
+    instanceShareCounts: [read],
+  });
+  assert.ok(document);
+  assert.deepEqual(document.sharesOutstanding, []);
+  assert.equal(readSupplementary(document, 'common-shares-outstanding', 'FY2025'), 2_530_000_000);
+  assert.equal(readSupplementary(document, 'common-shares-outstanding', '2026-Q2'), 2_548_000_000);
+  assert.equal(
+    readSupplementary(document, 'listed-class-shares-outstanding', 'FY2025'),
+    2_187_000_000,
+  );
+  assert.equal(readSupplementary(document, 'listed-class-shares-outstanding', '2026-Q2'), null);
+  assert.deepEqual(findSupplementaryRow(document, 'listed-class-shares-outstanding').concepts, [
+    'us-gaap:StatementClassOfStockAxis',
+  ]);
+  // The read is kept with its listed counts for the next build.
+  assert.deepEqual(document.instanceShareCounts?.[0]?.listedClassCounts, read.listedClassCounts);
+  // A multi-class issuer still takes none.
+  const multi = normalizeCompanyFacts(body, {
+    cik: String(body.cik),
+    multiClassIssuer: true,
+    instanceShareCounts: [read],
+  });
+  assert.equal(multi?.supplementaryRows?.['listed-class-shares-outstanding'], undefined);
+  assert.equal(readSupplementary(multi!, 'common-shares-outstanding', 'FY2025'), null);
 });
 
 test('KO: issued less treasury in both treasury tags, dividends paid where declared stops', () => {

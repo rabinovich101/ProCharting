@@ -169,6 +169,8 @@ export const buildTradingViewStatisticsInputs = (
       quarterly: impliedShares(netIncome.quarterly, dilutedEps.quarterly),
     },
     periodEndShares: null,
+    currentShares: null,
+    listedClassShares: null,
     dilutedEps,
     shareBasis: 'company',
     currentBalances: {

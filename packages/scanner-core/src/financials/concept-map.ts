@@ -360,6 +360,9 @@ const INCOME_ROWS: readonly StatementRowDefinition[] = [
     ],
     { unit: 'shares' },
   ),
+  // Last the basic count, for a period with no diluted count: XOM tags one weighted count from
+  // 2014 (`WeightedAverageNumberOfSharesOutstandingBasic`, 4,305M for FY2025), TradingView's
+  // diluted figure. Frames gate: financials.md, SEC statements.
   defineIncomeRow(
     'diluted-shares-outstanding',
     'Diluted shares outstanding',
@@ -368,6 +371,7 @@ const INCOME_ROWS: readonly StatementRowDefinition[] = [
     [
       'us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding',
       'us-gaap:WeightedAverageNumberOfShareOutstandingBasicAndDiluted',
+      'us-gaap:WeightedAverageNumberOfSharesOutstandingBasic',
     ],
     { unit: 'shares' },
   ),
@@ -1181,6 +1185,19 @@ export const STATEMENT_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
 export const EQUITY_STATEMENT_SHARES_SOURCE = 'us-gaap:CommonStockMember';
 
 /**
+ * The source of the listed class's count: `instanceShareCounts`' `listedClassCounts`, a 10-Q
+ * balance-sheet fact on `StatementClassOfStockAxis`, for a filer whose cover counts each class.
+ */
+export const LISTED_CLASS_SHARES_SOURCE = 'us-gaap:StatementClassOfStockAxis';
+
+/** The balance-sheet count companyfacts tags: outstanding, else issued less treasury. */
+const BALANCE_SHEET_SHARE_SOURCES: readonly RowSource[] = [
+  'us-gaap:CommonStockSharesOutstanding',
+  { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockCommonShares'] },
+  { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockShares'] },
+];
+
+/**
  * Rows the computed tabs read and no statement table renders (`supplementaryRows`). Kept out of
  * `STATEMENT_ROW_DEFINITIONS`, so their concepts never take part in the currency, the calendar, the
  * split evidence or the period list: the statements are the same with or without them.
@@ -1189,6 +1206,10 @@ export const EQUITY_STATEMENT_SHARES_SOURCE = 'us-gaap:CommonStockMember';
  *   2023 (7,040M issued, 2,715M in treasury at 2021-12-31), so issued alone would overstate it.
  *   Last comes the 10-Q equity statement's Common Stock column (`EQUITY_STATEMENT_SHARES_SOURCE`).
  * - Dividends per share: declared, else paid (KO tags declared only up to 2018).
+ * - The listed class's count, for a filer whose cover counts each class: TradingView's Total common
+ *   shares outstanding there (META's Class A), while its per-share rows divide by every class.
+ *   Only 10-Q instances carry it (`LISTED_CLASS_SHARES_SOURCE`). A period without one takes the
+ *   balance-sheet count companyfacts tags, never the equity statement's count of every class.
  */
 export const SUPPLEMENTARY_ROW_DEFINITIONS: readonly (StatementRowDefinition & {
   id: SecSupplementaryRowId;
@@ -1200,12 +1221,7 @@ export const SUPPLEMENTARY_ROW_DEFINITIONS: readonly (StatementRowDefinition & {
     statement: 'balance',
     unit: 'shares',
     sign: 1,
-    sources: [
-      'us-gaap:CommonStockSharesOutstanding',
-      { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockCommonShares'] },
-      { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockShares'] },
-      EQUITY_STATEMENT_SHARES_SOURCE,
-    ],
+    sources: [...BALANCE_SHEET_SHARE_SOURCES, EQUITY_STATEMENT_SHARES_SOURCE],
   },
   {
     id: 'dividends-per-share-declared',
@@ -1218,6 +1234,15 @@ export const SUPPLEMENTARY_ROW_DEFINITIONS: readonly (StatementRowDefinition & {
       'us-gaap:CommonStockDividendsPerShareDeclared',
       'us-gaap:CommonStockDividendsPerShareCashPaid',
     ],
+  },
+  {
+    id: 'listed-class-shares-outstanding',
+    label: 'Listed class shares outstanding',
+    parentId: null,
+    statement: 'balance',
+    unit: 'shares',
+    sign: 1,
+    sources: [LISTED_CLASS_SHARES_SOURCE, ...BALANCE_SHEET_SHARE_SOURCES],
   },
 ];
 

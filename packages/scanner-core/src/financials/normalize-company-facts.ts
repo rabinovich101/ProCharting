@@ -29,6 +29,7 @@ import {
 import {
   EQUITY_STATEMENT_SHARES_SOURCE,
   isConceptSource,
+  LISTED_CLASS_SHARES_SOURCE,
   parseFormulaTerm,
   SHARES_OUTSTANDING_CONCEPT,
   STATEMENT_ROW_DEFINITIONS,
@@ -124,7 +125,8 @@ interface NormalizeOptions {
   /**
    * The 10-Q XBRL instances read so far. `common-shares-outstanding` takes a count from them only
    * for a period no companyfacts source fills, and only when the cover gives one count for the
-   * company (`readInstanceShareFacts`). The document keeps them for the next build.
+   * company or the instance names the listed class (`readInstanceShareFacts`), whose counts are
+   * `listed-class-shares-outstanding`. The document keeps them for the next build.
    */
   instanceShareCounts?: readonly SecInstanceShareCounts[];
 }
@@ -1243,7 +1245,7 @@ const readSharesOutstanding = (
  */
 const buildSupplementaryRows = (
   facts: Record<string, unknown>,
-  instanceFacts: readonly CompanyFact[],
+  instanceFacts: Record<string, readonly CompanyFact[]>,
   currency: string,
   splits: readonly StockSplit[],
   ledger: Ledger,
@@ -1255,9 +1257,8 @@ const buildSupplementaryRows = (
     // One class's count or dividend is not the company's (see `isClassSpecific`).
     if (multiClassIssuer) return createSeries();
     const read =
-      concept === EQUITY_STATEMENT_SHARES_SOURCE
-        ? instanceFacts
-        : readConceptFacts(facts, concept, resolveUnitKey(row.unit, currency));
+      instanceFacts[concept] ??
+      readConceptFacts(facts, concept, resolveUnitKey(row.unit, currency));
     const list = keepLatestFiled(read.map((fact) => adjustForSplits(fact, row.unit, splits)));
     if (row.statement === 'balance') return buildInstantSeries(list, ledger);
     // A scratch ledger on the same calendar takes the quarter-end votes these facts would cast.
@@ -1294,6 +1295,10 @@ const buildSupplementaryRows = (
     const used = new Set<string>();
     for (const cell of [...series.annual.values(), ...series.quarterly.values()]) {
       cell.concepts.forEach((concept) => used.add(concept));
+    }
+    // Most filers have no listed-class count: the row is written only where an instance gave one.
+    if (row.id === 'listed-class-shares-outstanding' && !used.has(LISTED_CLASS_SHARES_SOURCE)) {
+      continue;
     }
     rows[row.id] = {
       ...buildStatementRow(row, series, annualSlots, quarterlySlots, ledger.calendar),
@@ -1424,36 +1429,49 @@ const spliceFactsRoots = (
   return spliced;
 };
 
+/** One instance's counts as 10-Q facts of `concept`, filed with their 10-Q. */
+const toInstanceFacts = (
+  read: SecInstanceShareCounts,
+  counts: SecInstanceShareCounts['counts'],
+  concept: string,
+): CompanyFact[] =>
+  isIsoDate(read.filed)
+    ? counts
+        .filter((count) => isIsoDate(count.end) && Number.isFinite(count.value))
+        .map(
+          (count): CompanyFact => ({
+            concept,
+            start: null,
+            startDay: null,
+            end: count.end,
+            endDay: toDayNumber(count.end),
+            value: count.value,
+            accession: read.accession,
+            form: '10-Q',
+            filed: read.filed,
+          }),
+        )
+    : [];
+
 /**
- * The instance counts as 10-Q facts of `EQUITY_STATEMENT_SHARES_SOURCE`, filed with their 10-Q.
- * None when the cover lists no company-wide count: companyfacts then holds the cover's counts per
- * class only, so the filer has more than one class, and TradingView counts the listed class alone
- * where the equity statement's column counts them all (ABNB 434M there against 623M at
- * 2024-12-31; META, EZPW).
+ * The instance counts as facts of their sources: the company's (`EQUITY_STATEMENT_SHARES_SOURCE`)
+ * and the listed class's (`LISTED_CLASS_SHARES_SOURCE`). The company's only where the cover gives
+ * a company-wide count or the instance names the listed class. A cover that counts each class
+ * without naming the listed one gives none: TradingView counts the listed class alone there.
  */
 const readInstanceShareFacts = (
   reads: readonly SecInstanceShareCounts[],
   coverShares: SecStatementsDocument['sharesOutstanding'],
-): CompanyFact[] =>
-  reads.flatMap((read) =>
-    coverShares.length > 0 && isIsoDate(read.filed)
-      ? read.counts
-          .filter((count) => isIsoDate(count.end) && Number.isFinite(count.value))
-          .map(
-            (count): CompanyFact => ({
-              concept: EQUITY_STATEMENT_SHARES_SOURCE,
-              start: null,
-              startDay: null,
-              end: count.end,
-              endDay: toDayNumber(count.end),
-              value: count.value,
-              accession: read.accession,
-              form: '10-Q',
-              filed: read.filed,
-            }),
-          )
+): Record<string, CompanyFact[]> => ({
+  [EQUITY_STATEMENT_SHARES_SOURCE]: reads.flatMap((read) =>
+    coverShares.length > 0 || read.listedClassCounts !== undefined
+      ? toInstanceFacts(read, read.counts, EQUITY_STATEMENT_SHARES_SOURCE)
       : [],
-  );
+  ),
+  [LISTED_CLASS_SHARES_SOURCE]: reads.flatMap((read) =>
+    toInstanceFacts(read, read.listedClassCounts ?? [], LISTED_CLASS_SHARES_SOURCE),
+  ),
+});
 
 /** The reads in a fixed order, so the document hash does not depend on the order they came in. */
 const sortInstanceShareCounts = (
@@ -1465,6 +1483,13 @@ const sortInstanceShareCounts = (
       accession: read.accession,
       filed: read.filed,
       counts: [...read.counts].sort((left, right) => left.end.localeCompare(right.end)),
+      ...(read.listedClassCounts === undefined
+        ? {}
+        : {
+            listedClassCounts: [...read.listedClassCounts].sort((left, right) =>
+              left.end.localeCompare(right.end),
+            ),
+          }),
     }));
 
 const formatCik = (cik: string): string => cik.replace(/\D/g, '').padStart(10, '0');

@@ -861,12 +861,14 @@ const isInstanceShareCount = (value: unknown): boolean =>
 /** A stored `instanceShareCounts` entry the normalizer can read; anything else is dropped. */
 const isInstanceShareCounts = (value: unknown): value is SecInstanceShareCounts => {
   if (typeof value !== 'object' || value === null) return false;
-  const { accession, filed, counts } = value as Record<string, unknown>;
+  const { accession, filed, counts, listedClassCounts } = value as Record<string, unknown>;
   return (
     typeof accession === 'string' &&
     typeof filed === 'string' &&
     Array.isArray(counts) &&
-    counts.every(isInstanceShareCount)
+    counts.every(isInstanceShareCount) &&
+    (listedClassCounts === undefined ||
+      (Array.isArray(listedClassCounts) && listedClassCounts.every(isInstanceShareCount)))
   );
 };
 

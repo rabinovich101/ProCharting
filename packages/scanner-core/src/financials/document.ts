@@ -121,7 +121,9 @@ export interface SecStatementsDocument {
    * - `common-shares-outstanding`: the balance-sheet count at each period end (Q4 = the FY
    *   instant);
    * - `dividends-per-share-declared`: FY and reported quarters (Q4 null; per-share rows are never
-   *   derived).
+   *   derived);
+   * - `listed-class-shares-outstanding`: the listed class's count, for a filer whose cover counts
+   *   each class (META's Class A); written only when it has a value.
    *
    * Never part of `statements`, so an older app never renders them. All null for a multi-class
    * issuer. Absent below content revision 2.
@@ -136,20 +138,28 @@ export interface SecStatementsDocument {
 }
 
 /**
- * The equity statement's common share counts in one 10-Q's XBRL instance: facts with a dimension
- * (`StatementEquityComponentsAxis` = `CommonStockMember`), which companyfacts leaves out. NVDA
- * shows its 10-Q count only there (24,147M at 2026-07-26).
+ * The common share counts in one 10-Q's XBRL instance: facts with a dimension, which companyfacts
+ * leaves out. NVDA shows its 10-Q count only in the equity statement
+ * (`StatementEquityComponentsAxis` = `CommonStockMember`, 24,147M at 2026-07-26).
  */
 export interface SecInstanceShareCounts {
   accession: string;
   /** ISO date the 10-Q was filed. */
   filed: string;
-  /** Every instant the statement shows, oldest first; empty when it shows none. */
+  /** The company's count at every instant the 10-Q shows, oldest first; empty when none. */
   counts: { end: string; value: number }[];
+  /**
+   * The listed class's balance-sheet count, oldest first, when the cover counts each class and
+   * names one listed class (META's Class A: 2,214M at 2026-09-30, of 2,556M). Absent otherwise.
+   */
+  listedClassCounts?: { end: string; value: number }[];
 }
 
 /** Rows the computed tabs read and no statement table renders (`supplementaryRows`). */
-export type SecSupplementaryRowId = 'common-shares-outstanding' | 'dividends-per-share-declared';
+export type SecSupplementaryRowId =
+  | 'common-shares-outstanding'
+  | 'dividends-per-share-declared'
+  | 'listed-class-shares-outstanding';
 
 // ---------------------------------------------------------------------------------------------
 // TradingView history (keyed by symbol: per-share figures differ between BRK.A and BRK.B)

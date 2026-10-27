@@ -498,14 +498,20 @@ The support helpers:
   - "Net current asset value per share" reads 4.39 for Q2 '27 where TradingView prints 0.45: its
     quarterly NCAV is not its annual formula and is not reproducible (financials.md, Known limits
     of the ratio tabs).
-  - Current: "Book value per share" 9.48. "Total common shares outstanding" reads 24.15 B, where
-    TradingView's Current is the cover count, 24.10 B.
+  - Current: "Book value per share" 9.48. "Total common shares outstanding" reads 24.10 B, the
+    10-Q cover's count, as TradingView's Current. AAOI's Current reads 84.57 M, its cover
+    (TradingView's own 84.91 M).
+  - META has no app fixture. In production its cover counts Class A and Class B: "Total common
+    shares outstanding" reads the Class A count (2.19 B for Q4 '24 to 2.21 B for Q3 '26), and the
+    per-share rows divide by both classes (book value per share 72.07 to 106.57), TradingView's
+    figures (its 106.56 at Q3 '26 divides by the cover's classes). ABNB and EZPW the same.
   - XOM has no app fixture. In production its Statements read Exxon Mobil Corp's years and the
     holding company's 10-Q (FY2007–FY2025, quarters through Q2 '26) with `statementSource` `sec`;
     TradingView's net income for 2021–2025 is 23.04, 55.74, 36.01, 33.68 and 28.84 B, TTM
-    32.76 B. Total revenue (285.64 B for 2021 against 280.51 B), total debt and some balance
-    rows differ, and gross profit and EBITDA are hidden: financials.md, Known limits (XOM on
-    the SEC statements).
+    32.76 B. "Diluted shares outstanding" reads XOM's basic count (4.31 B for 2025), as
+    TradingView, and the weighted per-share Statistics rows have values. Total revenue (285.64 B
+    for 2021 against 280.51 B), total debt and some balance rows differ, and gross profit and
+    EBITDA are hidden: financials.md, Known limits (XOM on the SEC statements).
 - **Debt (SEC content revision 4):** AAOI's fixture counts its convertible notes as long-term
   debt, as TradingView does.
   - Overview (an 801 × 1038 window): the Debt level and coverage chart's `img` name lists "2025:

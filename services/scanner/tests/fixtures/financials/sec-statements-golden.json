@@ -205,7 +205,8 @@
       "short-term-borrowings: NotesPayableCurrent when no borrowings concept is tagged, unless it is the LongTermDebtCurrent amount",
       "equity-in-earnings: only where the pretax income excluding it is tagged and the including one is not",
       "pretax-equity-in-earnings: a new row, the equity-method income equity-in-earnings leaves out",
-      "flow facts of fiscal year Y: only filings that report through the end of Y+1"
+      "flow facts of fiscal year Y: only filings that report through the end of Y+1",
+      "diluted-shares-outstanding: the basic weighted count in a period with no diluted count"
     ],
     "expectedDiffs": {
       "aaoi": {
@@ -305,14 +306,15 @@
         "revision4Hash": "c1a9bac797603472fe62991a2e240dfceb72b8f9d38aad536e5ff7792f48c17e"
       },
       "aei": {
-        "hash": "5b260ba8162fde1b0b49e85e00a51b345113f0d5627ccdd8547fc12d9886383c",
+        "hash": "e03f4150a7174110c40bc706984b44dd1763312c1a13595530b16f640f212a12",
         "rows": [
           "pretax-equity-in-earnings",
-          "equity-in-earnings"
+          "equity-in-earnings",
+          "diluted-shares-outstanding"
         ],
         "periods": [],
-        "revision4Hash": "261338f6b8d57c70d2a7a43a8e42d5890b08013536f8129dc762ee6d018d8798",
-        "revision2Hash": "15b554e2e2bf5d487bbd632b2779ec8700c8ca2f82e56571f2cb9ef915204b1d"
+        "revision4Hash": "6e469bb46fbcac0e09d8fa7ddf33697e6f159e88e5700c8fd1dcfa97ae390b07",
+        "revision2Hash": "6a16c68cde6f3dee958d0336d5df60eafeb99a3ab9f4d6998214447a1461d1dc"
       },
       "aei+multi": {
         "hash": "e43d73248ebf07464028016fba33b2bbe0923b528558e216d84f31e397098ade",
@@ -359,16 +361,17 @@
         "revision4Hash": "950c4fcffcc31e50d12fcad47287ba0c515e15bd50a497df997a012604e32243"
       },
       "brk-2008-2013": {
-        "hash": "45833f87dba71f7e6d19766d87becd36e063c716a7e32f571cebbf9ef7872695",
+        "hash": "4ae13b52e9fba45451c26ee33d7916b09fa1691ee03b85ef6fbb2ad6e0f667c2",
         "rows": [
           "pretax-equity-in-earnings",
-          "average-basic-shares-outstanding"
+          "average-basic-shares-outstanding",
+          "diluted-shares-outstanding"
         ],
         "periods": [
           "FY2008",
           "2008-Q4"
         ],
-        "revision4Hash": "8aa349fd1bdd933f311c5a45a4a3947edcb42d9f1558bacc7b1e691c1888c3aa"
+        "revision4Hash": "3cc263082e36f552bb2b6e90f82beaaafdb36fba6fe919a465351db9c32fa62b"
       },
       "brk-2008-2013+multi": {
         "hash": "5d3b1d68989266370567cd7c6b79ffb340e4f61e211c931aff5bd03f645a3ffe",
@@ -470,13 +473,14 @@
         "revision4Hash": "b358731a4e2bebbcaa52f1e4ad0b2de2d880f282eaf14e7d3129ca92bd103c48"
       },
       "len-2026": {
-        "hash": "19e2383eb550a7f85af24dc7e63bf0f547e38a5e74cbc64ab9709ed3d92df585",
+        "hash": "4a4bf92aa43aeff8a1a29f765f8eab07e317beaa87f35590eecc56131e9489a0",
         "rows": [
           "pretax-equity-in-earnings",
-          "equity-in-earnings"
+          "equity-in-earnings",
+          "diluted-shares-outstanding"
         ],
         "periods": [],
-        "revision4Hash": "8b4f806e1123440db6af4480500bfd50e846bbd88affb8ee939dad57bcd8c02f"
+        "revision4Hash": "aa6ab2792fe85b2b6d78623bedf6474d8d33a35c54b76e9f3460038c2b7d6b8d"
       },
       "len-2026+multi": {
         "hash": "5a61b49777f45ec3d56e01ac3b68ccddb1b858d3b459d2ce6b43fbd89db1a139",
@@ -610,12 +614,13 @@
         "revision2Hash": "50b73537b5f4ebb68336dbfbe854cc6a06bab72ff37e30565b97915eab6234e5"
       },
       "xom-holdings": {
-        "hash": "b291488d4569e7a4d3539d8bd5c3fd00baf2957385a75a6d100833c4bbb7d607",
+        "hash": "4c141f181286187d2af6e2207885acb8a234a49f19e292a1b68d7fdefa5095ed",
         "rows": [
-          "pretax-equity-in-earnings"
+          "pretax-equity-in-earnings",
+          "diluted-shares-outstanding"
         ],
         "periods": [],
-        "revision4Hash": "19e1f9c509833a23188778401ab67ad5b017241d76c06d18b34236b27050dd8a"
+        "revision4Hash": "c2f04d4abe4b08a7d293e82b8ff5bb5b76120a06157e96fd102e68a26d5a8f00"
       },
       "xom-holdings+multi": {
         "hash": "2e122a5666b24581c0d919a0591360c3279d96063f6582736ca049c7b5e18cb4",

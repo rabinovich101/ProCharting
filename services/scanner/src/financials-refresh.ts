@@ -53,7 +53,7 @@ import {
   type SecPeriodicFiling,
   type SecTickerMap,
 } from './sec-edgar.ts';
-import { pickNextInstanceRead, readEquityStatementShareCounts } from './sec-xbrl-instance.ts';
+import { pickNextInstanceRead, readInstanceShareCounts } from './sec-xbrl-instance.ts';
 import { TradingViewRequestError } from './tradingview.ts';
 
 /**
@@ -523,10 +523,11 @@ const buildSecDocument = async (
   const document = normalize();
   if (document === null) return null;
   const readsBefore = reads.length;
+  const { multiClassIssuer } = filer;
   for (
-    let report = pickNextInstanceRead(document, summary.quarterlyReports, reads);
+    let report = pickNextInstanceRead(document, summary.quarterlyReports, reads, multiClassIssuer);
     report !== null;
-    report = pickNextInstanceRead(document, summary.quarterlyReports, reads)
+    report = pickNextInstanceRead(document, summary.quarterlyReports, reads, multiClassIssuer)
   ) {
     const instance = await context.sec.fetchQuarterlyReportInstance(
       filer.cik,
@@ -534,9 +535,9 @@ const buildSecDocument = async (
       context.signal,
     );
     const { accession, filed, reportDate } = report;
-    const counts = instance === null ? [] : readEquityStatementShareCounts(instance);
-    reads.push({ accession, filed, counts });
-    if (!counts.some((count) => count.end === reportDate)) break;
+    const read = instance === null ? { counts: [] } : readInstanceShareCounts(instance);
+    reads.push({ accession, filed, ...read });
+    if (!read.counts.some((count) => count.end === reportDate)) break;
   }
   return reads.length === readsBefore ? document : normalize();
 };

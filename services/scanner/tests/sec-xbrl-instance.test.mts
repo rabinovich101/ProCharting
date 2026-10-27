@@ -8,15 +8,17 @@ import { readSecFilerSummary } from '../src/sec-edgar.ts';
 import {
   INSTANCE_SHARE_COUNT_QUARTERS,
   pickNextInstanceRead,
-  readEquityStatementShareCounts,
+  readInstanceShareCounts,
 } from '../src/sec-xbrl-instance.ts';
 
 const readFixtureText = (name: string): string =>
   readFileSync(new URL(`./fixtures/financials/${name}`, import.meta.url), 'utf8');
 
 const EQUITY_AXIS = 'us-gaap:StatementEquityComponentsAxis';
+const CLASS_AXIS = 'us-gaap:StatementClassOfStockAxis';
 const COMMON = 'us-gaap:CommonStockMember';
 const TREASURY = 'us-gaap:TreasuryStockCommonMember';
+const CLASS_A = 'us-gaap:CommonClassAMember';
 
 /** An instant context as EDGAR writes one, with its explicit members. */
 const context = (id: string, instant: string, members: [string, string][]): string => {
@@ -43,7 +45,7 @@ test("NVDA: the Common Stock column of the 10-Q for 2026-07-26, TradingView's qu
   // `total_shares_outstanding_fq_h` (2026-10-27): 24,147M, 24,221M, 24,304M, 24,347M, 24,388M and
   // 24,477M at these quarter ends.
   assert.deepEqual(
-    readEquityStatementShareCounts(readFixtureText('nvda-10q-instance-excerpt.xml')),
+    readInstanceShareCounts(readFixtureText('nvda-10q-instance-excerpt.xml')).counts,
     [
       { end: '2025-01-26', value: 24_477_000_000 },
       { end: '2025-04-27', value: 24_388_000_000 },
@@ -71,20 +73,20 @@ test('FCX: issued shares less the Treasury Stock column of the same date', () =>
     { end: '2026-03-31', value: 1_437_000_000 },
     { end: '2026-06-30', value: 1_436_000_000 },
   ];
-  assert.deepEqual(readEquityStatementShareCounts(instance(parts)), expected);
+  assert.deepEqual(readInstanceShareCounts(instance(parts)).counts, expected);
   // With the cover count, the column less treasury is the nearer reading: still subtracted.
   const cover = [
     context('c-4', '2026-07-31', []),
     fact('dei:EntityCommonStockSharesOutstanding', 'c-4', '1436017523'),
   ];
-  assert.deepEqual(readEquityStatementShareCounts(instance([...parts, ...cover])), expected);
+  assert.deepEqual(readInstanceShareCounts(instance([...parts, ...cover])).counts, expected);
 });
 
 test('Cineverse: a Common Stock column of outstanding shares keeps its count beside treasury', () => {
   // CNVS's 10-Q for 2025-12-31 counts outstanding shares in its Common Stock column and shows the
   // 830,000 treasury shares in their own column; its cover counts 19,569,866 at 2026-02-13.
   // TradingView: 19,126,475 and 19,427,699. Subtracting the treasury column made them 4% low.
-  const counts = readEquityStatementShareCounts(
+  const counts = readInstanceShareCounts(
     instance([
       context('c-1', '2025-12-31', [[EQUITY_AXIS, COMMON]]),
       context('c-2', '2025-12-31', [[EQUITY_AXIS, TREASURY]]),
@@ -97,7 +99,7 @@ test('Cineverse: a Common Stock column of outstanding shares keeps its count bes
       fact('us-gaap:TreasuryStockCommonShares', 'c-4', '830000'),
       fact('dei:EntityCommonStockSharesOutstanding', 'c-5', '19569866'),
     ]),
-  );
+  ).counts;
   assert.deepEqual(counts, [
     { end: '2025-09-30', value: 19_127_000 },
     { end: '2025-12-31', value: 19_428_000 },
@@ -105,7 +107,7 @@ test('Cineverse: a Common Stock column of outstanding shares keeps its count bes
 });
 
 test('a column with a second dimension, a preferred column and a non-positive count are not counts', () => {
-  const counts = readEquityStatementShareCounts(
+  const counts = readInstanceShareCounts(
     instance([
       // ED splits the column by legal entity, Up-C filers by class: neither is the company's count.
       context('c-1', '2026-06-30', [
@@ -126,8 +128,66 @@ test('a column with a second dimension, a preferred column and a non-positive co
       fact('us-gaap:SharesOutstanding', 'c-4', '0'),
       fact('us-gaap:CommonStockSharesOutstanding', 'c-5', '361000000'),
     ]),
-  );
+  ).counts;
   assert.deepEqual(counts, [{ end: '2025-12-31', value: 361_000_000 }]);
+});
+
+test("Cineverse: one class's balance-sheet count wins over a column of issued shares", () => {
+  // CNVS's 10-Q for 2026-06-30 (0001193125-26-349428): its Common Stock column holds 21,363,000
+  // at 2026-03-31, the issued count (21,362,845), and 23,417,000 outstanding at 2026-06-30; the
+  // balance sheet counts its one class, outstanding, on both dates. TradingView: 20,532,531 and
+  // 23,417,021.
+  const read = readInstanceShareCounts(
+    instance([
+      context('c-1', '2026-03-31', [[EQUITY_AXIS, COMMON]]),
+      context('c-2', '2026-06-30', [[EQUITY_AXIS, COMMON]]),
+      context('c-3', '2026-06-30', [[EQUITY_AXIS, TREASURY]]),
+      context('c-4', '2026-03-31', [[CLASS_AXIS, CLASS_A]]),
+      context('c-5', '2026-06-30', [[CLASS_AXIS, CLASS_A]]),
+      context('c-6', '2025-06-30', [[EQUITY_AXIS, COMMON]]),
+      context('c-7', '2026-08-07', []),
+      fact('us-gaap:SharesOutstanding', 'c-1', '21363000'),
+      fact('us-gaap:SharesOutstanding', 'c-2', '23417000'),
+      fact('us-gaap:TreasuryStockCommonShares', 'c-3', '830000'),
+      fact('us-gaap:CommonStockSharesOutstanding', 'c-4', '20532531'),
+      fact('us-gaap:CommonStockSharesOutstanding', 'c-5', '23417021'),
+      fact('us-gaap:SharesOutstanding', 'c-6', '17110000'),
+      fact('dei:EntityCommonStockSharesOutstanding', 'c-7', '23771387'),
+    ]),
+  );
+  assert.deepEqual(read, {
+    counts: [
+      { end: '2025-06-30', value: 17_110_000 },
+      { end: '2026-03-31', value: 20_532_531 },
+      { end: '2026-06-30', value: 23_417_021 },
+    ],
+  });
+});
+
+test("META: the listed class's balance-sheet count beside every class's equity statement count", () => {
+  // An excerpt of meta-20260930_htm.xml (0001628280-26-066773, filed 2026-10-22). The cover counts
+  // Class A and Class B, and lists Class A. TradingView (quote socket, 2026-10-27): Total common
+  // shares outstanding 2,187M at 2025-12-31 (Class A); book value per share 85.8668 =
+  // 217,243M / 2,530M and 106.55724 at 2026-09-30, over every class.
+  const read = readInstanceShareCounts(readFixtureText('meta-10q-instance-excerpt.xml'));
+  assert.deepEqual(read.counts, [
+    { end: '2024-12-31', value: 2_534_000_000 },
+    { end: '2025-06-30', value: 2_516_000_000 },
+    { end: '2025-09-30', value: 2_521_000_000 },
+    { end: '2025-12-31', value: 2_530_000_000 },
+    { end: '2026-06-30', value: 2_548_000_000 },
+    { end: '2026-09-30', value: 2_556_000_000 },
+  ]);
+  assert.deepEqual(read.listedClassCounts, [
+    { end: '2025-12-31', value: 2_187_000_000 },
+    { end: '2026-09-30', value: 2_214_000_000 },
+  ]);
+  // A cover with a company-wide count names no listed class.
+  const withTotal = readFixtureText('meta-10q-instance-excerpt.xml').replace(
+    '</xbrl>',
+    `${context('c-total', '2026-10-16', [])}${fact('dei:EntityCommonStockSharesOutstanding', 'c-total', '2556241253')}</xbrl>`,
+  );
+  assert.equal(readInstanceShareCounts(withTotal).listedClassCounts, undefined);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -170,15 +230,20 @@ test('a build reads the newest uncounted quarter first and skips quarters a read
   // NVDA's 10-Qs tag no count in companyfacts: every first-to-third quarter is empty.
   const empty = readNvdaDocument();
   assert.equal(empty.periods.quarterly.length > INSTANCE_SHARE_COUNT_QUARTERS, true);
-  const first = pickNextInstanceRead(empty, nvdaReports, []);
+  const first = pickNextInstanceRead(empty, nvdaReports, [], false);
   assert.equal(first?.accession, '0001045810-26-000075');
   const firstRead: SecInstanceShareCounts = {
     accession: '0001045810-26-000075',
     filed: '2026-08-26',
-    counts: readEquityStatementShareCounts(readFixtureText('nvda-10q-instance-excerpt.xml')),
+    counts: readInstanceShareCounts(readFixtureText('nvda-10q-instance-excerpt.xml')).counts,
   };
   // Its equity statement covered 2026-04-26 as well, so the next is the 10-Q for 2025-10-26.
-  const second = pickNextInstanceRead(readNvdaDocument([firstRead]), nvdaReports, [firstRead]);
+  const second = pickNextInstanceRead(
+    readNvdaDocument([firstRead]),
+    nvdaReports,
+    [firstRead],
+    false,
+  );
   assert.ok(second);
   assert.equal(second.reportDate, '2025-10-26');
   // A 10-Q read with no count in it is not read again. The older quarters have no 10-Q in this
@@ -189,16 +254,16 @@ test('a build reads the newest uncounted quarter first and skips quarters a read
     counts: [],
   };
   const reads = [firstRead, blank];
-  assert.equal(pickNextInstanceRead(readNvdaDocument(reads), nvdaReports, reads), null);
+  assert.equal(pickNextInstanceRead(readNvdaDocument(reads), nvdaReports, reads, false), null);
 });
 
 test("NVDA's second read, the 10-Q for 2025-10-26, counts the quarters the first left empty", () => {
   // An excerpt of nvda-20251026_htm.xml (0001045810-25-000230, filed 2025-11-19). TradingView's
   // `total_shares_outstanding_fq_h` (2026-10-27): 24,562M, 24,508M and 24,305M at 2024-07-28,
   // 2024-10-27 and 2025-10-26.
-  const counts = readEquityStatementShareCounts(
+  const counts = readInstanceShareCounts(
     readFixtureText('nvda-10q-2025-10-26-instance-excerpt.xml'),
-  );
+  ).counts;
   assert.deepEqual(counts, [
     { end: '2024-01-28', value: 24_643_000_000 },
     { end: '2024-07-28', value: 24_562_000_000 },
@@ -211,7 +276,7 @@ test("NVDA's second read, the 10-Q for 2025-10-26, counts the quarters the first
     {
       accession: '0001045810-26-000075',
       filed: '2026-08-26',
-      counts: readEquityStatementShareCounts(readFixtureText('nvda-10q-instance-excerpt.xml')),
+      counts: readInstanceShareCounts(readFixtureText('nvda-10q-instance-excerpt.xml')).counts,
     },
     { accession: '0001045810-25-000230', filed: '2025-11-19', counts },
   ];
@@ -222,10 +287,46 @@ test("NVDA's second read, the 10-Q for 2025-10-26, counts the quarters the first
   assert.equal(countAt('2024-10-27'), 24_508_000_000);
   assert.equal(countAt('2025-10-26'), 24_305_000_000);
   // The quarters still empty (2024-04-28, 2023-10-29) have no 10-Q in this submissions file.
-  assert.equal(pickNextInstanceRead(document, nvdaReports, reads), null);
+  assert.equal(pickNextInstanceRead(document, nvdaReports, reads, false), null);
 });
 
-test('no read for a filer whose cover lists no company-wide count', () => {
-  // A multi-class issuer's share rows stay empty, so its counts would never be used.
-  assert.equal(pickNextInstanceRead(readNvdaDocument([], true), nvdaReports, []), null);
+test("a cover that counts each class: one read, then each quarter's own 10-Q while it names the listed class", () => {
+  // NVDA's document without its cover counts stands in for a filer whose companyfacts hold none.
+  const body = JSON.parse(readFixtureText('sec-company-facts-nvda.json')) as {
+    cik: number;
+    facts: Record<string, unknown>;
+  };
+  delete body.facts.dei;
+  const document = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(document);
+  assert.deepEqual(document.sharesOutstanding, []);
+  const first = pickNextInstanceRead(document, nvdaReports, [], false);
+  assert.ok(first);
+  assert.equal(first.reportDate, '2026-07-26');
+  const counts = [
+    { end: '2026-04-26', value: 2 },
+    { end: '2026-07-26', value: 2 },
+  ];
+  // Without a listed class the counts are not used: no second read.
+  const unnamed: SecInstanceShareCounts = {
+    accession: first.accession,
+    filed: first.filed,
+    counts,
+  };
+  assert.equal(pickNextInstanceRead(document, nvdaReports, [unnamed], false), null);
+  // With one, 2026-04-26 still needs its own 10-Q: the 10-Q for 2026-07-26 has its company count
+  // and no Class A count there.
+  const named: SecInstanceShareCounts = {
+    ...unnamed,
+    listedClassCounts: [{ end: '2026-07-26', value: 1 }],
+  };
+  assert.equal(
+    pickNextInstanceRead(document, nvdaReports, [named], false)?.reportDate,
+    '2026-04-26',
+  );
+});
+
+test('no read for a multi-class issuer', () => {
+  // Its share rows stay empty: the ratio tabs read TradingView's per-class figures.
+  assert.equal(pickNextInstanceRead(readNvdaDocument([], true), nvdaReports, [], true), null);
 });
