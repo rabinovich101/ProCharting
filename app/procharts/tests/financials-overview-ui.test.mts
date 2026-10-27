@@ -379,9 +379,7 @@ test('the Summary and Capital structure charts name their figures as their toolt
   );
 });
 
-test('a bracketed share keeps tabular digits: only the brackets opt out', () => {
-  const paren = (text: string) =>
-    `<span class="fin-paren">(</span>${text}<span class="fin-paren">)</span>`;
+test('a share follows its value in brackets, tabular like every figure in the view', () => {
   assert.ok(
     renderToStaticMarkup(
       React.createElement(SideLegend, {
@@ -394,7 +392,7 @@ test('a bracketed share keeps tabular digits: only the brackets opt out', () => 
           },
         ],
       }),
-    ).includes(`<span class="value">80.53 M ${paren('94.85%')}</span>`),
+    ).includes('<span class="value">80.53 M (94.85%)</span>'),
   );
   // A donut segment's tooltip: the value, its unit styled as a unit, then the bracketed share.
   assert.equal(
@@ -408,7 +406,7 @@ test('a bracketed share keeps tabular digits: only the brackets opt out', () => 
       }),
     ),
     '<span class="label"><span class="fin-dot" style="--s:var(--viz-series-12)"></span>Free Float shares</span>' +
-      `<span class="value">80.53 M<span class="fin-unit">USD</span> ${paren('94.85%')}</span>`,
+      '<span class="value">80.53 M<span class="fin-unit">USD</span> (94.85%)</span>',
   );
   assert.ok(
     renderToStaticMarkup(
@@ -423,6 +421,6 @@ test('a bracketed share keeps tabular digits: only the brackets opt out', () => 
         },
         unit: 'USD',
       }),
-    ).includes(`<span class="fin-unit">USD</span> <span class="num">${paren('0.67%')}</span>`),
+    ).includes('<span class="fin-unit">USD</span> <span class="num">(0.67%)</span>'),
   );
 });

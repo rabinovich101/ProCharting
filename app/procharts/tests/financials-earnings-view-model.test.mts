@@ -577,7 +577,9 @@ test("the axis over every column the chart holds: TradingView's measured Earning
     assert.match(html, new RegExp(`<svg class="fin-chart is-large" width="${PLOT_BOX_WIDTH}"`));
     assert.match(html, new RegExp(`aria-label="[^"]*, ${mode}, reported and estimate`));
     return [
-      ...html.matchAll(/<text x="([\d.]+)" y="[\d.]+" text-anchor="end"[^>]*>([^<]*)<\/text>/g),
+      ...html.matchAll(
+        /<text(?: class="[^"]*")? x="([\d.]+)" y="[\d.]+" text-anchor="end"[^>]*>([^<]*)<\/text>/g,
+      ),
     ]
       .filter(([, x]) => Number(x) === PLOT_BOX_WIDTH)
       .map(([, , label]) => legible(label));

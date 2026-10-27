@@ -97,8 +97,8 @@ export interface PlotSpan {
 
 /**
  * The plot between the y label columns: a column is its widest label plus the 16 gap; a missing
- * axis (`null`) gives its side to the plot. Debt level: 711 with a 56.3 right column → 638.7;
- * Performance with a 30.2 left column → 46.2 … 638.7.
+ * axis (`null`) gives its side to the plot. Debt level: 711 with a 60.2 right column → 634.8
+ * (TradingView's 60.19 → 634.81); Performance with a 32.9 left column → 48.9 … 634.8.
  */
 export const resolvePlotSpan = (
   boxWidth: number,
@@ -128,10 +128,16 @@ export const splitAfterSlashes = (word: string): string[] => {
 };
 
 /**
- * A category label wrapped at the column width: breaks fall between words and after a slash
- * ("Non-Op income/expenses" → "Non-Op" / "income/" / "expenses" at 79.84). A word wider than the
- * column breaks inside it, as TradingView's labels do (`word-break: break-word`): "Expenses &
- * adjustments" → "Expenses" / "&" / "adjustme" / "nts" at 55.54.
+ * A card's category label keeps this much clear a side: TradingView's Revenue to profit
+ * conversion labels fill their column with 2px of padding, so they wrap at the pitch − 4.
+ */
+export const CATEGORY_LABEL_INSET = 2;
+
+/**
+ * A category label wrapped at `maxWidth` (the column less its insets): breaks fall between words
+ * and after a slash ("Non-Op income/expenses" → "Non-Op" / "income/" / "expenses" at 75.34). A
+ * word wider than that breaks inside it, as TradingView's labels do (`word-break: break-word`):
+ * "Expenses & adjustments" → "Expenses &" / "adjustment" / "s" at 62.95 (a 451 area).
  */
 export const wrapAxisLabel = (
   label: string,
@@ -169,11 +175,32 @@ export const PERIOD_LABEL_WRAP_PITCH = 50;
  * A period label's lines (design/DESIGN.md § Native app financials and fund Profile): on a column
  * under 50px TradingView wraps it at its first space, "Q4 '24" → "Q4" / "'24", and the chart grows
  * one line (`xLabelLeading`). A wider column, or a label with no space ("2025"), keeps one line.
- * The native charts follow it; the web's do not yet (todo.md, Open items).
+ * The native charts follow it; the web's large charts measure it (`wrapMeasuredPeriodLabel`).
  */
 export const wrapPeriodLabel = (label: string, pitch: number): string[] => {
   const space = label.indexOf(' ');
   return pitch < PERIOD_LABEL_WRAP_PITCH && space > 0
+    ? [label.slice(0, space), label.slice(space + 1)]
+    : [label];
+};
+
+/** A large chart's period label keeps this much clear a side (TradingView's 5px label padding). */
+export const PERIOD_LABEL_INSET = 5;
+
+/**
+ * A large chart's period label as TradingView's in-chart view sets it, its column wide with 5px of
+ * padding a side: it wraps at its first space once its rendered width + 10 is wider than the
+ * pitch. "Q4 '24" (38.88 in the system font) wraps on a 37.41 or 42.98 pitch (areas 451 and 490)
+ * and stays whole on 51.69 (551); a label with no space ("2025") keeps one line. The chart grows
+ * one line (`xLabelLeading`) when any label wraps.
+ */
+export const wrapMeasuredPeriodLabel = (
+  label: string,
+  pitch: number,
+  measure: (text: string) => number,
+): string[] => {
+  const space = label.indexOf(' ');
+  return space > 0 && measure(label) + 2 * PERIOD_LABEL_INSET > pitch
     ? [label.slice(0, space), label.slice(space + 1)]
     : [label];
 };

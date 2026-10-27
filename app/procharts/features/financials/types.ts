@@ -360,7 +360,7 @@ export interface DotPlotPointInput {
 export interface SideLegendRow {
   id: string;
   label: string;
-  /** "80.53 M"; the component adds " (94.85%)" with `.fin-paren` when `shareText` is set. */
+  /** "80.53 M"; the component adds " (94.85%)" as plain text when `shareText` is set. */
   valueText: string;
   shareText?: string;
   colorVar?: string;

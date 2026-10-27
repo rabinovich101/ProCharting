@@ -710,6 +710,67 @@ test.describe('signed in', () => {
     }
   });
 
+  // TradingView's card type (DESIGN.md § Financials view, Type): the y labels track 0.4px and set
+  // the axis column as rendered; the x and category labels keep the font's own spacing, and a
+  // category label wraps inside its column less 2px a side.
+  test('card y labels track 0.4 and set their column; x labels wrap inside 2px a side', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    await page.evaluate(() => document.fonts.ready);
+    const performance = overviewCard(page, 'Performance').locator('svg.fin-chart');
+    await expect(performance.locator('path.fin-mark').first()).toBeVisible();
+    const axis = await performance.evaluate((svg) => {
+      const width = (svg as SVGSVGElement).viewBox.baseVal.width;
+      const plotRight = Math.max(
+        ...[...svg.querySelectorAll('line.fin-grid, line.fin-baseline')].map((line) =>
+          Number(line.getAttribute('x2')),
+        ),
+      );
+      const values = [...svg.querySelectorAll('text.is-value')].filter(
+        (text) => Number(text.getAttribute('x')) === width,
+      ) as SVGTextElement[];
+      const years = [...svg.querySelectorAll('text[text-anchor="middle"]')];
+      const widest = Math.max(...values.map((text) => text.getComputedTextLength()));
+      return {
+        valueTracking: [...new Set(values.map((text) => getComputedStyle(text).letterSpacing))],
+        yearTracking: [...new Set(years.map((text) => getComputedStyle(text).letterSpacing))],
+        column: width - 16 - plotRight,
+        widest: Math.ceil(widest * 10) / 10,
+      };
+    });
+    expect(axis.valueTracking).toEqual(['0.4px']);
+    expect(axis.yearTracking).toEqual(['normal']);
+    expect(axis.column).toBeCloseTo(axis.widest, 1);
+
+    // At a 450 area "Expenses & adjustments" breaks inside its 2px insets, in any font.
+    await page.setViewportSize({ width: 801, height: 1038 });
+    const conversion = overviewCard(page, 'Revenue to profit conversion').locator('svg.fin-chart');
+    await expect(conversion.locator('text.is-category')).toHaveCount(5);
+    await expect
+      .poll(() =>
+        conversion.evaluate((svg) => {
+          const plot = [...svg.querySelectorAll('line.fin-grid, line.fin-baseline')].map((line) => [
+            Number(line.getAttribute('x1')),
+            Number(line.getAttribute('x2')),
+          ])[0];
+          const pitch = (plot[1] - plot[0]) / 5;
+          return [...svg.querySelectorAll('text.is-category')].every((text) => {
+            const lines = text.querySelectorAll('tspan').length
+              ? ([...text.querySelectorAll('tspan')] as SVGTextContentElement[])
+              : [text as SVGTextContentElement];
+            return lines.every(
+              (line) =>
+                getComputedStyle(line).letterSpacing === 'normal' &&
+                (line.getComputedTextLength() <= pitch - 4 || line.textContent!.length === 1),
+            );
+          });
+        }),
+      )
+      .toBe(true);
+  });
+
   // TradingView's in-chart bar spacing (DESIGN.md § Financials view, Layout): the column gap and
   // the spacer floor follow the analysis area, 24 and 1 at 300-701, 32 and 2 at 702-957, 48 and 2
   // from 958. Each card's bars are checked against the rule at its own pitch.

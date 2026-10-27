@@ -422,8 +422,6 @@ test('tooltip rows: Date and Surprise have no dot; a tone colours both cells', (
     '<span class="label"><span class="fin-dot" style="--s:var(--viz-reported-eps)"></span>Reported</span>' +
       '<span class="value">−0.26<span class="fin-unit">USD</span></span>',
   );
-  const paren = (text: string) =>
-    `<span class="fin-paren">(</span>${text}<span class="fin-paren">)</span>`;
   assert.equal(
     renderToStaticMarkup(
       React.createElement(SeriesTooltipRow, {
@@ -435,7 +433,7 @@ test('tooltip rows: Date and Surprise have no dot; a tone colours both cells', (
         tone: 'up',
       }),
     ),
-    `<span class="label up">Surprise</span><span class="value up">0.07<span class="fin-unit">USD</span> ${paren('20.15%')}</span>`,
+    `<span class="label up">Surprise</span><span class="value up">0.07<span class="fin-unit">USD</span> (20.15%)</span>`,
   );
   // A miss (2023 revenue).
   assert.ok(

@@ -25,6 +25,17 @@ must leave the chart exactly as it was on Back.
     size);
   - the paint loop and chart hotkeys stop, and replay pauses;
   - Back to chart repaints.
+- `financials-type`: the view, its header and its chart tooltip render in TradingView's font
+  (`--fin-font`, SF Pro on macOS) with tabular, lining figures on every text and
+  `text-rendering: auto`; the pills match TradingView's widths (Income statement 162.58, Balance
+  sheet 133.97, Cash flow 103.13 on macOS). Every y label column is its widest label as rendered:
+  the Statements chart's "−200.00 M" is 61.09, TradingView's. A card's y labels track 0.4px and
+  its x and category labels none, as TradingView's: "−200.00 M" 60.19, "−76%" 32.83, "6.40" 27.84,
+  "680.00 M" 52.8, so Debt level and coverage's plot is 634.8 at a 1566 area (TradingView 634.81).
+  A Revenue to profit conversion label wraps inside its column less 2px a side: at a 451 area
+  "Expenses &" / "adjustment" / "s", TradingView's lines. A Statements, Statistics or Earnings
+  period label wraps at its space once its width + 10 passes the pitch: Quarterly "Q4" / "'24"
+  at a 451 area, the chart 179 tall; one line at 551 and wider, and years never.
 - `financials-statements`: Income statement, Balance sheet and Cash flow, Annual and Quarterly.
   - The chart shows 7 periods per page with pagers; its value axis covers every column, so paging
     never moves it. The table has a sticky header, a frozen label column and expandable rows.
@@ -42,9 +53,10 @@ must leave the chart exactly as it was on Back.
   - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
   - Statement row (a desktop window, TradingView's in-chart row): the pills and Annual | Quarterly
     share one row, the segment at its right end, 40 or more past Cash flow; when they do not fit
-    together (under a 692px area for AAOI) the segment takes its own row 16 under the pills, at
-    the left. A pill that does not fit the row joins the `More statements` pill whole, 8px after
-    the last visible pill (Cash flow under a 467px area); the menu opens it, the `•••` pill is
+    together (under a 680.68 area on macOS, TradingView's threshold: 680 wraps, 681 does not) the
+    segment takes its own row 16 under the pills, at the left. A pill that does not fit the row
+    joins the `More statements` pill whole, 8px after the last visible pill (Cash flow under
+    455.68: 455 in the menu, 456 in the row); the menu opens it, the `•••` pill is
     then committed and the first pill keeps the tab stop. TSM (no pills) keeps its segment at the
     right end.
 - `financials-overview` (the tab the view opens on): Key facts with "Price as of {date}" in its
@@ -93,8 +105,8 @@ must leave the chart exactly as it was on Back.
     analysis area: five columns (Revenue, COGS, Gross profit, Expenses & adjustments, Net income)
     under 548px and at 958–1213, eight at 548–957 and from 1214. A phone window: `financials-phone`.
   - Grouped bars on a desktop window take TradingView's in-chart bar spacing by analysis area:
-    column gap 24 and inset floor 1 at 300–701, 32 and 2 at 702–957, 48 and 2 from 958. At 450
-    (an 801 window) Performance draws 15.15 bars in a 58.3 pitch, not the desktop rule's 1px
+    column gap 24 and inset floor 1 at 300–701, 32 and 2 at 702–957, 48 and 2 from 958. At 451
+    (an 802 window) Performance draws 14.59 bars in a 57.18 pitch, not the desktop rule's 1px
     (TradingView 14.61 in 57.20).
 - `financials-statistics`: six groups, Annual (43 rows) and Quarterly (40) with the quote document
   ready, 37 and 34 without it (the six forward rows are absent, never skeletons), the Current column
@@ -157,8 +169,8 @@ must leave the chart exactly as it was on Back.
     table of every fiscal year the document holds (AAOI 2010–2025), opened at the newest columns.
     Each block pages on its own ("Earlier periods" / "Later periods", `aria-disabled` at either
     end), and the axis never moves (AAOI 0–480 M by 120 M).
-  - Bars: one per year, clamp(3, pitch − gap, 116) wide and centred (116 at a 1916 window, 49.54
-    at 750px of analysis area: the gap follows the area, 32 at 702–957), segments bottom-up in series order, only the stack's top corners
+  - Bars: one per year, clamp(3, pitch − gap, 116) wide and centred (116 at a 1916 window, 49.2
+    at 750px of analysis area on macOS: the gap follows the area, 32 at 702–957), segments bottom-up in series order, only the stack's top corners
     rounded (2px).
   - The tooltip lists the hovered year's segments that have a value, in series order with the
     currency, centred on the column 4px above the top rule; no Period, total or "—" row.
@@ -210,8 +222,9 @@ must leave the chart exactly as it was on Back.
     label answers at x 100, 2025 at 240 ("455.71 M") and TTM at 340 ("595.97 M"), and both
     period names sit wholly right of the column.
   - Paged charts: the pagers sit in a row under the x labels (‹ at x 20, › ending at 370) and the
-    plot is 350 wide. AAOI's seven year labels, Annual and Quarterly, stay 2px or more apart;
-    grouped bars are at least 3px (4.28 at a 39.36 pitch). Every pager (Statements, Statistics,
+    plot is 350 wide. AAOI's seven Annual year labels stay on one line 2px or more apart (the chart
+    162 tall); its Quarterly labels wrap to "Q4" / "'24" (the chart 179) and stay 2px apart;
+    grouped bars are at least 3px (4.21 at a 38.99 pitch). Every pager (Statements, Statistics,
     Earnings, Segments, AAPL's Dividends tab) is a 44 × 44 touch target, and the legend starts
     under the pager row.
   - Tab pills (Phase 7 decision 6): all six sections in one row, no `More sections` and no Share
@@ -225,8 +238,8 @@ must leave the chart exactly as it was on Back.
     sideways wheel moves it; scrolled to its end Cash flow ends at 370 and takes a press. From
     there two ArrowLeft presses bring Income statement back in whole at x 20 (Chromium's own focus
     scroll would leave it at −57). Annual | Quarterly sits at x 20, 16 under the pills.
-  - Overview cards (AAOI): Performance bars at least 13 (13.89), Debt level and coverage at least
-    11.5 (12.08); Financial position's Assets and Liabilities touch (63.28 each). The fund
+  - Overview cards (AAOI): Performance bars at least 13 (13.28), Debt level and coverage at least
+    11.5 (11.84); Financial position's Assets and Liabilities touch (62.3 each). The fund
     Profile's amount per distribution bars (SPY) are at least 25 (25.67).
   - Revenue to profit conversion (AAOI, 2025): five columns at 390, named "… Gross profit 136.91 M
     USD, Expenses & adjustments −175.14 M USD, Net income −38.23 M USD"; labels break as
@@ -380,13 +393,21 @@ The support helpers:
   the `More sections` pill starts 8px after Statements. At 1101×1038 (750px) Statistics, Dividends
   and Earnings are back, with the pill 8px after Earnings. Go to 450 first: a pill the menu took
   must come back at 750.
-- **Narrow statement row** (`financials.spec.ts`): select Statements at 801×1038 (450px). Income
-  statement and Balance sheet show, `More statements` 8px after Balance sheet, no pill past the
-  row's right edge, Annual | Quarterly at x 20 and 16 under the pills. Choose Cash flow from the
-  menu: its table shows, the `•••` pill has `is-active` and focus, Income statement has
-  `tabindex="0"`; ArrowRight from Income statement reaches Balance sheet, then wraps. At 821×1038
-  (470px), coming from 450, all three pills show and the menu is gone: the row does not depend on
-  the widths it came from. At 1101×1038 (750px) the segment shares the pills' top and ends at 730.
+- **Narrow statement row** (`financials.spec.ts`): the spec reads the pills and the segment at
+  1917×1038 and derives every width from them (the system font differs by platform); on macOS the
+  areas are 450, 470, 680, 681 and 750. Under the pills' fit (450) Income statement and Balance
+  sheet show, `More statements` 8px after Balance sheet, no pill past the row's right edge,
+  Annual | Quarterly at x 20 and 16 under the pills. Choose Cash flow from the menu: its table
+  shows, the `•••` pill has `is-active` and focus, Income statement has `tabindex="0"`; ArrowRight
+  from Income statement reaches Balance sheet, then wraps. Past the fit (470), coming from 450,
+  all three pills show and the menu is gone: the row does not depend on the widths it came from.
+  One px under the row's fit (680) the segment is on its own row, at the fit (681) beside the
+  pills; at 750 it shares the pills' top and ends at 730.
+- **Type** (`financials.spec.ts`, "the view takes TradingView's font…"): on Statements, the view
+  and its pills compute `"lnum", "tnum"` and `text-rendering: auto`; canvas text in the view's
+  family measures differently from the body's Rubik; "1111" and "0000" are equally wide in a pill;
+  the chart's y label column equals its widest label as rendered (rounded up to a tenth) plus 16;
+  the hovered tooltip (outside the view) takes the same family and figures.
 - **Revenue to profit conversion by analysis area** (`financials-overview.spec.ts`): windows 801,
   1101, 1308, 1309, 1564 and 1565 (areas 450, 750, 957, 958, 1213 and 1214) draw 5, 8, 8, 5, 5
   and 8 columns, and the chart's accessible name lists the same steps.
@@ -397,7 +418,8 @@ The support helpers:
     their own pitch: gap 24, 24, 32, 32, 32, 48; floor 1, 1, 2, 2, 2, 2.
   - SPY's amount per distribution follows the fund rule. Windows 801, 830, 831, 1101, 1119 and 1331
     give gap 16, 16, 24, 24, 32, 48.
-  - Segments draws 49.54 at 750 and pitch − 24 at a 900 window (a 549 area).
+  - Segments draws pitch − 32 at 750 (49.2 on macOS) and pitch − 24 at a 900 window (a 549
+    area).
   - Read the widths from `path.fin-mark` `getBBox()` against the plot's pitch.
   - To compare against TradingView:
     - Open `https://www.tradingview.com/chart/?symbol=NASDAQ%3AAAOI` at 1916×1038, click the
@@ -477,7 +499,8 @@ The support helpers:
     each followed by the ready fixture.
   - The lines: one mock answering per chart key, AAOI at revision 1, AAPL with `quote: null` and
     `sections.quote: 'unavailable'`, KO with both breakdowns missing, JPM without By country.
-  - 750px: a 1101×1038 window; the `More sections` menu holds Segments and the bars are 49.54px.
+  - 750px: a 1101×1038 window; the `More sections` menu holds Segments and the bars are the pitch
+    less 32 (49.2px on macOS).
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as
   TradingView does.
   - Statements → Balance sheet: click `Show Total assets breakdown`, then `Show Total current
@@ -618,16 +641,14 @@ Playwright's.
   rects relative to each element's `section`. The SPY fixture's 1M AUM and flows window is the
   specimen's, so the chart labels and bars match. For Selenium, serialize the rendered page (CSS
   rules inlined, font URLs as data URIs, scripts dropped) and render that file in both engines.
-  Known Profile differences: the series value axis is Rubik-measured (AUM 69.7 against the
-  specimen's TradingView 72, so the badge and labels sit about 2 px right); the Issuer has no
+  Known Profile differences: the series value axis is the widest label plus 20 (AUM 70.94 against
+  the specimen's TradingView 72, so the badge and labels sit about 1 px right); the Issuer has no
   chevron link (there is no issuer page); the Dividend payout history title carries its 8px as
   padding instead of margin (same text position); the "Stocks" arc label follows the arc's middle.
 - Known differences, so nobody chases them:
   - the app's By source tooltip sits 27.5px lower than the specimen's (box bottom at SVG y 31.0
     against 3.5), because `ChartTooltip`
     keeps the first chart's tooltip inside the scroller;
-  - "Show more" (and every other button label, such as the Annual toggle) renders with the app
-    body's `-webkit-font-smoothing: antialiased`, which the gallery does not set;
   - in the gallery, the table thumbs of lower Segments blocks stick to the bottom of the browser
     window (`position: sticky`); the app places them correctly;
   - a live pager carries `aria-disabled="false"` in the app and no attribute in the gallery.

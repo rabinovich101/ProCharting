@@ -11,7 +11,6 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { BracketedFigure } from '@/features/financials/components/charts/chart-legend';
 import type {
   DotPlotPointInput,
   SeriesTooltipRowProps,
@@ -105,12 +104,7 @@ export function SeriesTooltipRow({
       <span className={tone ? `value ${tone}` : 'value'}>
         {text}
         {unit === null ? null : <span className="fin-unit">{unit}</span>}
-        {shareText === null ? null : (
-          <>
-            {' '}
-            <BracketedFigure text={shareText} />
-          </>
-        )}
+        {shareText === null ? null : ` (${shareText})`}
       </span>
     </>
   );
@@ -154,9 +148,7 @@ export function EarningsTooltipList({ tooltip, unit }: EarningsTooltipListProps)
           {tooltip.surprisePercentText === null ? null : (
             <>
               {' '}
-              <span className="num">
-                <BracketedFigure text={tooltip.surprisePercentText} />
-              </span>
+              <span className="num">({tooltip.surprisePercentText})</span>
             </>
           )}
         </span>

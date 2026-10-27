@@ -273,9 +273,9 @@ export interface BarSlotOptions {
  * (+27, +99). Past 80 the bars abut and the group centres in the column. A waterfall column
  * (padding 3, cap 40) centres its one 40px bar: +19.92 in a 79.84 pitch. Every grouped bar chart
  * passes TradingView's column gap as the padding and its spacer floor (`resolveBarSlotOptions`):
- * at a 390 window 5 series in a 39.36 pitch give 4.28 bars from +8.19. A bar is at least 3px, and
- * a group then wider than its column centres on it: 5 series in a 37.64 pitch on a padding of 12
- * give 3px bars from +7.32. Abutting bars fill their slots: 2 series in a 142.55 pitch give 63.28
+ * at a 390 window 5 series in a 38.99 pitch give 4.21 bars from +8.19. A bar is at least 3px, and
+ * a group then wider than its column centres on it: 5 series in a 37.27 pitch on a padding of 12
+ * give 3px bars from +7.14. Abutting bars fill their slots: 2 series in a 141.2 pitch give 62.6
  * from +8.
  */
 export const layoutBarSlots = (

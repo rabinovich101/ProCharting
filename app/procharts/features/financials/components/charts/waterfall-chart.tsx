@@ -25,6 +25,7 @@ import { useChartHover } from '@/features/financials/components/charts/use-chart
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import {
   CARD_FRAME,
+  CATEGORY_LABEL_INSET,
   SPLIT_FRAME,
   TOOLTIP_OFFSET,
   resolvePlotSpan,
@@ -42,7 +43,8 @@ import { WATERFALL_ROLE_COLORS, buildWaterfallSteps } from '@/features/financial
 
 /**
  * The waterfall (financials-charts.html § waterfall). `card`: Revenue to profit conversion, a
- * right value axis with the bold zero baseline and category labels wrapped at the column width;
+ * right value axis with the bold zero baseline and category labels wrapped at the column width
+ * less TradingView's 2px a side;
  * a negative subtotal is crossed by the hatch. `split`: Capital structure, no labels, Debt stacked
  * on Market cap; it fills one column of `.fin-chart-split` beside its `SideLegend`. Dashed
  * connectors carry each column's closing total to the next column, centre to centre. A card's
@@ -77,7 +79,7 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
   const columnLabels = columnSteps.map((entries) => entries[0]?.label ?? '');
   const wrappedLabels = useWrappedAxisLabels(
     columnLabels,
-    pitch,
+    pitch - 2 * CATEGORY_LABEL_INSET,
     labelSampleRef,
     hasPlot && frame.xLabelRow !== null,
   );
