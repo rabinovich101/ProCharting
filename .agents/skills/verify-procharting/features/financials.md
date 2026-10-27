@@ -36,6 +36,13 @@ must leave the chart exactly as it was on Back.
   "Expenses &" / "adjustment" / "s", TradingView's lines. A Statements, Statistics or Earnings
   period label wraps at its space once its width + 10 passes the pitch: Quarterly "Q4" / "'24"
   at a 451 area, the chart 179 tall; one line at 551 and wider, and years never.
+- `financials-palette`: the light view takes TradingView's inks: the title, the resting pills and
+  the committed segment label in `rgb(0, 0, 0)`, the segment's resting label `rgb(70, 70, 70)`,
+  pills on `rgb(242, 242, 242)` (hover `rgb(235, 235, 235)`) and the committed pill
+  `rgb(26, 26, 26)` with white ink, unchanged on hover. The chart tooltip is `rgb(43, 43, 43)` with
+  white ink in both themes; so is the fund AUM and Fund Flows tooltip, which adds a 0 2px 4px
+  shadow (20% black in light, 40% in dark), padding 6 12 and its date in `rgb(184, 184, 184)` at
+  11/14, 4px under the value (48 tall). Dark keeps the brand ladder otherwise.
 - `financials-statements`: Income statement, Balance sheet and Cash flow, Annual and Quarterly.
   - The chart shows 7 periods per page with pagers; its value axis covers every column, so paging
     never moves it. The table has a sticky header, a frozen label column and expandable rows.

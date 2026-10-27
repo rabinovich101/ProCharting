@@ -7429,7 +7429,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    closes at or above where it opened, else --chart-bear; flows in the same pair by sign. Axis and
    time labels are 12px. Hover: a 1px solid crosshair at the point's slot centre, the AUM point as
    a 4.5px dot ringed 1.5px in the page tone, and the two-line tooltip 12px right of the pointer,
-   centred on it vertically (flipped to the left near the right edge). */
+   centred on it vertically (flipped to the left near the right edge). The tooltip is TradingView's
+   (re-measured 2026-10-27): #2b2b2b in both themes with a 0 2px 4px shadow (20% black in light,
+   40% in dark), padding 6 12, the value 12/18 over the #b8b8b8 date 11/14, 4px apart: 48 tall. */
 .pc-fin-series { position: relative; }
 .pc-fin-series-chart text { font-size: var(--type-control-light-size); letter-spacing: 0; }
 .pc-fin-series-line { fill: none; stroke: var(--s); stroke-linejoin: round; stroke-width: 2; }
@@ -7438,10 +7440,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-series-tip {
   background: var(--fin-tooltip-bg);
   border-radius: var(--radius-sm);
+  box-shadow: var(--fin-series-tip-shadow);
   color: var(--fin-tooltip-ink);
   display: inline-grid;
   justify-items: center;
-  padding: 7px 12px;
+  padding: 6px 12px;
   pointer-events: none;
   white-space: nowrap;
 }
@@ -7451,9 +7454,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   line-height: 18px;
 }
 .pc-fin-series-tip > .date {
-  color: color-mix(in srgb, var(--fin-tooltip-ink) 62%, var(--fin-tooltip-bg));
+  color: var(--fin-series-tip-date);
   font-size: var(--type-label-dense-size);
-  line-height: 16px;
+  line-height: 14px;
+  margin-top: 4px;
 }
 /* Sunburst: inner ring = group in a tint of its colour, outer ring = members in
    the full colour. Gaps between arcs show the page tone. */

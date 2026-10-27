@@ -9308,7 +9308,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
 
 - [x] G1a Font stack: `--fin-font` is TradingView's system stack with `tnum`/`lnum`; labels take
   tabular figures too; axis widths measured in the DOM, not on canvas.
-- [ ] G1b Light palette: ink, ink-soft, committed pill, tooltip `#2b2b2b`; every new palette token,
+- [x] G1b Light palette: ink, ink-soft, committed pill, tooltip `#2b2b2b`; every new palette token,
   with its native mirror.
 - [ ] G1c Dark palette: the dark `--fin-*` values to TradingView's neutrals; no dark row-hover band.
 - [ ] G1d Radii: quiet card 12.
@@ -9659,3 +9659,109 @@ Tests:
 - app/mobile: typecheck and lint are clean, and 172 unit tests pass.
 - Mobile e2e (`tests/financials*.spec.ts`, Expo web, under its lock): 96 passed.
 - Web e2e (`tests/e2e/financials*.spec.ts`, under the lock): 129 passed.
+
+## Review — G1b-light-palette
+
+What changed. The light `--fin-*` values are TradingView's: `--fin-ink` `#000000` (was `#0f0f0f`),
+`--fin-ink-soft` `#464646` (was `#4a4a4a`) and `--fin-pill-active-bg` `#1a1a1a` (was `#2e2e2e`).
+`--fin-tooltip-bg` is `#2b2b2b` and `--fin-tooltip-ink` `#ffffff` in both themes, declared once
+in the dark block (light was `#3d3d3d`, dark the brand ladder's surface-3 with `#fffaff`), so the
+chart tooltip and the fund AUM and Fund Flows tooltip leave the brand ladder in dark. The fund
+tooltip (`.fin-series-tip`, `.pc-fin-series-tip`) takes `--fin-series-tip-shadow` (0 2px 4px, 20%
+black in light, 40% in dark), padding 6 12 (was 7 12) and its date in `--fin-series-tip-date`
+`#b8b8b8` at 11/14, 4px under the value (was the tooltip ink at 62%, 11/16); the box stays 48
+tall. The tokens later groups read are declared in both themes with TradingView's values and no
+consumer yet: `--fin-ink-strong`, `--fin-back-hover-ink`, `--fin-link-hover`,
+`--fin-common-tip-bg` and `-ink`, `--fin-pager-ink`, `-ink-hover` and `-ink-disabled`,
+`--fin-define-ink` and `-ink-hover`, `--fin-term-underline`, `--fin-table-row-hover`,
+`--fin-menu-bg`, `--fin-session-before-open` and `-after-close`, `--fin-region-0` to `-3`,
+`--viz-minority-interest`, `--viz-preferred-stock`, `--viz-summary-income`, `-income-negative`,
+`-revenue-negative` and `-market-cap`, and `--viz-dividend-retained` and `-retained-mark`. The
+values sit in design/tokens.css and app/globals.css (the parity test holds them equal), in
+DESIGN.md's `colors-financials`, `colors-financials-light` and `colors-viz` keys, and in the
+native `FIN_COLORS` (ink, inkSoft, pillActiveBg, tooltipBg) and `VIZ_COLORS` (every new `--viz-*`
+key, which `financials-colors.test.mts` requires). DESIGN.md: the palette bullets name the light
+inks, the tooltip tone in both themes and the tokens declared ahead; the column tooltip bullet
+names `#2b2b2b`; `financials-series-tip` has the shadow, padding and date; the "Dark is the brand
+ladder" deviation names the tooltip exception; the fund-tooltip deviation (TradingView `#3d3d3d`,
+no shadow) is gone. Gallery: the charts page palette gained the new data marks and five groups
+for the tokens declared ahead (no row wider than six swatches, so the page does not scroll
+sideways), the tooltip notes name `#2b2b2b`, the profile note has the fund tooltip's shadow,
+padding and date, and the view page notes the light pill and segment colours. Docs: the
+architecture doc's Styles bullet, mobile.md's colours sentence and the feature map's new
+`financials-palette` entry.
+
+Live re-measurements (TradingView, logged out, in-chart, a fresh load per width, 2026-10-27):
+- AAOI light at windows 801, 1101 and 1916: the title 16/600/24 and the rest pills (16/400) are
+  `rgb(0, 0, 0)`, "• Financials" `rgb(112, 112, 112)`. Of the view's visible texts, 66 of 72 at
+  1916, 43 of 45 at 1101 and 32 of 34 at 801 are black; the rest are the committed pill (white),
+  Show more (`#2962ff`) and four 12px legends (`#707070`).
+- Pills: committed `rgb(26, 26, 26)` fill and border with white ink, the same under the pointer;
+  rest `rgb(242, 242, 242)` with black ink, hover `rgb(235, 235, 235)`. The statement row's
+  Income statement and the open ••• pill at 801 take the committed colours.
+- Segment: Annual white with black 14/500/18 and `0 0 6px #ebebeb`; Quarterly
+  `rgb(242, 242, 242)` with `rgb(70, 70, 70)`.
+- Menus: Metrics rows (SPY) and the ••• rows at 801 are black 14/400; eyebrows `#707070` 11/400.
+- Chart tooltip (Valuation ratios card at 801, 1101 and 1916; the Statements chart): background
+  `rgb(43, 43, 43)`, white ink, radius 4, padding 6 8, no shadow, opacity 1; the 12 x 12 arrow in
+  the same colour with TradingView's clip path; rows 13/400/16; the unit 11/400/16, 0.4px,
+  uppercase. Dark at 1916 is identical.
+- CSS variables, both themes: `--color-cold-gray-750` `#2b2b2b`, `--color-link-hover` `#1e53e5`;
+  `--color-default-gray` `#707070` light, `#8c8c8c` dark.
+- SPY Profile AUM tooltip at 1916: `rgb(43, 43, 43)` in both themes (a sampled pixel reads
+  43, 43, 43 in each), padding 6 12, radius 6, shadow `rgba(0, 0, 0, 0.2) 0px 2px 4px` in light and
+  0.4 in dark; the value 12/600/18 white, the date 11/400/14 `rgb(184, 184, 184)` 4px under it; the
+  box 80.56 x 48, 11.6 right of the pointer and centred on it.
+- Dark pills (for G1c): committed `#f2f2f2` with black ink, rest `#1a1a1a` with `#b8b8b8`, hover
+  `#2b2b2b` with white.
+
+The gallery and the app after the change (Chromium, macOS): the same values. The app at 1916
+(AAOI fixtures): title black 16/600/24, 63 black texts, 5 muted, 1 white, 1 link; committed
+`rgb(26, 26, 26)` and unchanged on hover; rest `rgb(242, 242, 242)`, hover `rgb(235, 235, 235)`;
+the segment's labels black and `rgb(70, 70, 70)`; the tooltip `rgb(43, 43, 43)` with white ink
+in light and with `data-theme="dark"`; the SPY fund tooltip 80.5625 x 48 with TradingView's
+shadow per theme, padding, value, date and 4px gap. Back to chart reads `rgb(0, 0, 0)`, and the
+search and Share glyphs take the same `--fin-ink` (`.fin-round-btn, .fin-icon-btn`). The Metrics
+menu and the ••• menu are the product's `menu` / `toolbar-menu` recipe, not `--fin-*`: rows
+`rgb(31, 22, 51)` 13/400 on about `#f7f7f7`, eyebrows `rgb(116, 103, 131)` 10/600, against
+TradingView's black 14/400 rows on white. Selenium (headless Chrome) against
+Playwright at 1916 x 895: the view (light), charts (light) and profile (dark) pages differ in 395,
+120 and 100 pixels past 40 levels (text antialiasing); both engines draw the `#1a1a1a` pills,
+`#f2f2f2` fills and `#2b2b2b` swatches.
+
+Corrected:
+- The brief names the Capital structure tokens `--fin-minority` and `--fin-preferred`. They are
+  data marks, which DESIGN.md puts in `--viz-*` beside `--viz-start` to `--viz-total`, so they are
+  `--viz-minority-interest` and `--viz-preferred-stock`, the same values.
+- No `--fin-series-tip-bg`: the fund tooltip's `#2b2b2b` is `--fin-tooltip-bg` in both themes, so
+  a second token would only repeat it. `--fin-series-tip-date` (`#b8b8b8`) is added so the CSS
+  stays token-pure.
+- The fund-tooltip deviation the brief places at DESIGN.md:4904 was at 4937.
+Dropped: none; every item held live.
+
+Left to other groups (measured here, not built): the dark committed pill and the dark rest and
+hover pills (G1c, whose plan owns every dark `--fin-*` value); the chart tooltip's 150 ms fade
+and the unit's 0.4px tracking (G3c); the `.fin-copy` glyph, which moves from `#4a4a4a` to
+`#464646` with `--fin-ink-soft` until G3b gives it TradingView's `#707070`; the native fund
+tooltip's shadow and flat date (G5d; native takes only the `tooltipBg` pin here); the segment
+buttons' line height, 18.06 here against TradingView's 18 (G1c's segment values); the ••• menu's
+rows and `--fin-menu-bg` (G3g) and the Metrics menu (G4h), which keep the product's menu recipe.
+
+Tests:
+- app/procharts: `npx tsc --noEmit` clean; eslint on the two changed specs 0 errors (the
+  non-null-assertion warnings are the specs' existing pattern); `test:financials-view` 484 pass;
+  `test:design-token-parity` passes.
+- New e2e: financials.spec.ts "the light view takes TradingView's inks and pills, and the tooltip
+  is #2b2b2b in both themes"; financials-profile.spec.ts's AUM hover test now checks the fund
+  tooltip's background, shadow, padding, date colour and line height, the 4px gap and the 48px
+  height.
+- All eight web financials e2e specs under the lock: 130 passed.
+- app/mobile: typecheck and lint clean, 172 unit tests pass (`financials-colors.test.mts`
+  included); all mobile financials e2e specs on Expo web under its lock: 96 passed, with
+  financials-fund-series.spec.ts asserting `rgb(43, 43, 43)`.
+
+Not verified:
+- The tokens declared ahead carry the 2026-10-26 research values from their groups' briefs; only
+  `--fin-link-hover` (`--color-link-hover`) was re-read live here. Their groups measure them again
+  when they first read them.
+- The iOS Simulator build (only the Expo web specs ran); the Linux CI rendering.

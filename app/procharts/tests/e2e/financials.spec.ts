@@ -236,6 +236,48 @@ test.describe('signed in', () => {
     expect(tipType).toEqual([viewFamily, '"lnum", "tnum"']);
   });
 
+  // TradingView's light palette (re-measured 2026-10-27 at windows 801, 1101 and 1916): black ink,
+  // pills on #f2f2f2 with the committed one #1a1a1a and white, the segment's resting label #464646,
+  // and the chart tooltip #2b2b2b with white ink in both themes.
+  test("the light view takes TradingView's inks and pills, and the tooltip is #2b2b2b in both themes", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:AAOI');
+    await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('header.chart-topbar .fin-header .fin-title')).toHaveCSS('color', 'rgb(0, 0, 0)');
+
+    const committed = sectionTabs(page).filter({ hasText: 'Statements' });
+    const rest = sectionTabs(page).filter({ hasText: 'Overview' });
+    await expect(committed).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(committed).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(rest).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+    await expect(rest).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await committed.hover();
+    await expect(committed).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    const statementPill = financialsView(page)
+      .getByRole('tablist', { name: 'Statement' })
+      .getByRole('tab', { selected: true });
+    await expect(statementPill).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+
+    const period = financialsView(page).getByRole('group', { name: 'Period' });
+    await expect(period.locator('.fin-segment-btn[aria-pressed="true"]')).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await expect(period.locator('.fin-segment-btn[aria-pressed="false"]')).toHaveCSS('color', 'rgb(70, 70, 70)');
+
+    const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
+    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    const box = (await chart.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
+    const tooltip = page.locator('.fin-tip .fin-tooltip');
+    await expect(tooltip).toHaveCSS('background-color', 'rgb(43, 43, 43)');
+    await expect(tooltip).toHaveCSS('color', 'rgb(255, 255, 255)');
+    // The dark --fin-* block keeps the same tooltip.
+    await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'dark'));
+    await expect(tooltip).toHaveCSS('background-color', 'rgb(43, 43, 43)');
+    await expect(tooltip).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(committed).not.toHaveCSS('background-color', 'rgb(26, 26, 26)');
+  });
+
   test('the statements scroll inside the view under a pinned header row', async ({ page }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');

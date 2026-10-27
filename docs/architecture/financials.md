@@ -2481,6 +2481,17 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     figures too, so the Financials block sets no `font-variant-numeric`. The app body keeps Rubik
     with `optimizeLegibility`. On Linux the stack falls to Roboto, Ubuntu or the default sans, as
     TradingView's does, so specs derive text-dependent widths from the rendered text.
+  - Palette (TradingView, re-measured 2026-10-27). Light ink is `#000000`, the segment's resting
+    label `#464646` (`--fin-ink-soft`, also the `.fin-copy` glyph until the common-tooltip work
+    gives it its own tone) and the committed pill `#1a1a1a` with white ink. `--fin-tooltip-bg` is
+    `#2b2b2b` with white ink in both themes, declared once in the dark block, so the chart
+    tooltip (`.fin-tooltip`) and the fund series tooltip (`.fin-series-tip`) leave the brand ladder
+    in dark. `.fin-series-tip` adds `--fin-series-tip-shadow` (0 2px 4px, 20% black in light, 40% in
+    dark), padding 6 12 and its date in `--fin-series-tip-date` (`#b8b8b8`) at 11/14, 4px under the
+    value. The block also declares TradingView's tones that later work reads (`--fin-ink-strong`,
+    the pager, define glyph, common tooltip, menu, report-time and region-map tokens,
+    `--viz-minority-interest`, `--viz-preferred-stock`, `--viz-summary-*`,
+    `--viz-dividend-retained*`); nothing reads them yet.
 - **Tests.**
   - `npm run test:financials-view` covers:
     - the number format, the statement view model, the poll plan and the Metrics gating;

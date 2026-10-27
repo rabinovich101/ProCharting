@@ -141,7 +141,9 @@ colors-light:
   chart-drawing-stats-ink: "#0f0f0f"
 
 # Financials view surface aliases (§ Financials view). Dark resolves to the brand ladder;
-# light carries TradingView's measured neutrals, the --wb-* construction.
+# light carries TradingView's measured neutrals, the --wb-* construction. The tooltips are
+# TradingView's #2b2b2b in both themes. The keys from fin-ink-strong on are TradingView's values in
+# both themes, declared before the work that reads them.
 colors-financials:
   fin-bg: "{colors.surface-0}"
   fin-ink: "{colors.text-strong}"
@@ -161,24 +163,45 @@ colors-financials:
   fin-row-highlight: "color-mix(in srgb, {colors-viz.viz-series-1} 16%, {colors.surface-0})"
   fin-card-quiet: "{colors.surface-1}"
   fin-hover-band: "color-mix(in srgb, {colors.text-strong} 4%, {colors.surface-0})"
-  fin-tooltip-bg: "{colors.surface-3}"
-  fin-tooltip-ink: "{colors.text-strong}"
+  fin-tooltip-bg: "#2b2b2b"
+  fin-tooltip-ink: "#ffffff"
+  fin-series-tip-shadow: "0 2px 4px rgba(0, 0, 0, 0.4)"
+  fin-series-tip-date: "#b8b8b8"
   fin-crosshair: "color-mix(in srgb, {colors.text-strong} 24%, {colors.surface-0})"
   fin-up: "{colors.positive-dense}"
   fin-down: "{colors.negative-dense}"
   fin-link: "{colors.accent}"
   fin-scroll-thumb: "{colors.surface-3}"
+  fin-ink-strong: "#ffffff"
+  fin-back-hover-ink: "#ffffff"
+  fin-link-hover: "#1e53e5"
+  fin-common-tip-bg: "#2b2b2b"
+  fin-common-tip-ink: "#f2f2f2"
+  fin-pager-ink: "#b8b8b8"
+  fin-pager-ink-hover: "#ffffff"
+  fin-pager-ink-disabled: "#555555"
+  fin-define-ink: "#555555"
+  fin-define-ink-hover: "#8c8c8c"
+  fin-term-underline: "#dbdbdb"
+  fin-table-row-hover: "{colors-financials.fin-bg}"
+  fin-menu-bg: "#131313"
+  fin-session-before-open: "#fb8c00"
+  fin-session-after-close: "#2962ff"
+  fin-region-0: "#1a1a1a"
+  fin-region-1: "#491070"
+  fin-region-2: "#6a1b9a"
+  fin-region-3: "#8e24aa"
 colors-financials-light:
   fin-bg: "#ffffff"
-  fin-ink: "#0f0f0f"
-  fin-ink-soft: "#4a4a4a"
+  fin-ink: "#000000"
+  fin-ink-soft: "#464646"
   fin-ink-muted: "#707070"
   fin-ink-faint: "#b8b8b8"
   fin-rule: "#f2f2f2"
   fin-rule-strong: "#ebebeb"
   fin-fill: "#f2f2f2"
   fin-fill-hover: "#ebebeb"
-  fin-pill-active-bg: "#2e2e2e"
+  fin-pill-active-bg: "#1a1a1a"
   fin-pill-active-ink: "#ffffff"
   fin-segment-thumb: "#ffffff"
   fin-segment-shadow: "0 0 6px #ebebeb"
@@ -187,13 +210,27 @@ colors-financials-light:
   fin-row-highlight: "#e3effd"
   fin-card-quiet: "#f9f9f9"
   fin-hover-band: "#f8f8f8"
-  fin-tooltip-bg: "#3d3d3d"
-  fin-tooltip-ink: "#ffffff"
+  fin-series-tip-shadow: "0 2px 4px rgba(0, 0, 0, 0.2)"
   fin-crosshair: "#dbdbdb"
   fin-up: "#089981"
   fin-down: "#f23645"
   fin-link: "#2962ff"
   fin-scroll-thumb: "#dbdbdb"
+  fin-ink-strong: "#000000"
+  fin-back-hover-ink: "#000000"
+  fin-common-tip-bg: "#1a1a1a"
+  fin-pager-ink: "#000000"
+  fin-pager-ink-hover: "#000000"
+  fin-pager-ink-disabled: "#b8b8b8"
+  fin-define-ink: "#dbdbdb"
+  fin-define-ink-hover: "#707070"
+  fin-term-underline: "#000000"
+  fin-table-row-hover: "#f2f2f2"
+  fin-menu-bg: "#ffffff"
+  fin-region-0: "#ebebeb"
+  fin-region-1: "#ce93d8"
+  fin-region-2: "#9c27b0"
+  fin-region-3: "#6a1b9a"
 # Widget bar aliases the Watchlist menu reads (§ Watchlist menu). A subset of the app's --wb-* set,
 # values verbatim from globals.css. Dark resolves to the brand ladder; light carries TradingView's
 # measured neutrals. wb-menu-* are new: the open list's inverted pill and the menu's own shadow.
@@ -222,7 +259,7 @@ colors-widgetbar-light:
   wb-menu-shadow: "0 2px 4px rgba(0, 0, 0, 0.2)"
   wb-switch-off: "#9c9c9c"
 # Financials data marks: TradingView's series palette, identical in both themes except the
-# two estimate neutrals (light: #ebebeb / #a8a8a8).
+# two estimate neutrals (light: #ebebeb / #a8a8a8) and viz-dividend-retained (light: #ebebeb).
 colors-viz:
   viz-series-1: "#448aff"
   viz-series-2: "#4dd0e1"
@@ -253,8 +290,16 @@ colors-viz:
   viz-reported-revenue: "#ff9800"
   viz-free-cash-flow: "#00bcd4"
   viz-liabilities: "#26c6da"
+  viz-minority-interest: "#26c6da"
+  viz-preferred-stock: "#b388ff"
+  viz-summary-income: "#4dd0e1"
+  viz-summary-income-negative: "#f23645"
+  viz-summary-revenue-negative: "#ffb74d"
+  viz-summary-market-cap: "#9c9c9c"
   viz-estimate: "{colors.surface-3}"
   viz-estimate-mark: "{colors.text-muted}"
+  viz-dividend-retained: "#464646"
+  viz-dividend-retained-mark: "#a8a8a8"
 # Financials view text (§ Financials view, Type): TradingView's body font and figures, both themes.
 typography-financials:
   fin-font: "-apple-system, BlinkMacSystemFont, Trebuchet MS, Roboto, Ubuntu, sans-serif"
@@ -2480,9 +2525,10 @@ components-admin:
     backgroundColor: "{colors-financials.fin-tooltip-bg}"
     textColor: "{colors-financials.fin-tooltip-ink}"
     rounded: "{rounded.sm}"
-    padding: "7px 12px"
+    shadow: "{colors-financials.fin-series-tip-shadow}"
+    padding: "6px 12px"
     value: "{typography.control-light} at 600, leading 18px, tabular, compact with two decimals"
-    date: "{typography.label-dense}, leading 16px, the tooltip ink at 62%, dd MMM 'yy"
+    date: "{typography.label-dense}, leading 14px, 4px under the value, {colors-financials.fin-series-tip-date}, dd MMM 'yy"
     placement: "12px right of the pointer and centred on it vertically; 12px left of it near the chart's right edge; clamped inside the chart"
   financials-holdings-note:
     typography: "{typography.body-dense} at leading 20px"
@@ -4173,12 +4219,22 @@ not on a route of its own.
 - `colors-financials` is the `--wb-*` construction applied to a page:
   - dark resolves to the brand ladder, so the page is the canvas it replaces;
   - light carries TradingView's measured neutrals, so the page and the widget bar beside it
-    read as one surface.
+    read as one surface. Re-measured 2026-10-27 at windows 801, 1101 and 1916: ink `#000000`,
+    the segment's resting label `#464646`, the committed pill `#1a1a1a` with white ink;
+  - the chart tooltip and the fund AUM and Fund Flows tooltip are TradingView's `#2b2b2b` with
+    white ink in both themes; the fund one alone has a `0 2px 4px` shadow, 20% black in light and
+    40% in dark;
+  - the keys from `fin-ink-strong` on carry TradingView's values in both themes before anything
+    reads them: hover inks, pager and define glyph inks, the common tooltip, the menu, the report
+    time glyphs and the region map buckets.
 - `colors-viz` is TradingView's series palette and is identical in both themes. This is the
   chart-canvas exception (§ Overview) extended to this page's marks. A series is the same colour
   in its table accent, its bar and its legend dot, or the table and the chart stop explaining
   each other.
-- Only the two estimate neutrals re-declare in light.
+- Only the two estimate neutrals and `viz-dividend-retained` re-declare in light.
+- `viz-minority-interest` and `viz-preferred-stock` are Capital structure's other two steps, and
+  the `viz-summary-*` and `viz-dividend-retained*` keys are the Valuation and Dividend summary
+  donuts' TradingView colours. They are declared before the cards read them.
 - There are two Financial-health cyans (`viz-free-cash-flow`, `viz-liabilities`) and the waterfall
   roles (`viz-start`, `viz-add`, `viz-subtract`, `viz-total`). Free cash flow and Liabilities
   always take their own cyan, never `viz-series-2`: tv-08 shows two distinct cyans.
@@ -4497,8 +4553,8 @@ and 767 where a rule steps).
   - each axis over every year the chart holds, the DPS axis zero-based and the yield axis
     floored at its lowest value (Value axes above);
   - no period control: annual only.
-- Hover paints a column band over the whole plot. The tooltip is centred on the column, 4px above
-  the top rule, with a 12 × 4 notch:
+- Hover paints a column band over the whole plot. The tooltip (TradingView's `#2b2b2b` with white
+  ink in both themes) is centred on the column, 4px above the top rule, with a 12 × 4 notch:
   - The series tooltip (Statements, Statistics, Dividends, the Earnings tab) is two columns with
     dots. On Dividends the yield row reads "Dividend yield (FY)", without the legend's " %".
   - On the Earnings tab its rows are:
@@ -4877,7 +4933,8 @@ revision 2: websocket fields plus the symbol-description About).
   - the quiet card is `rounded.md` (TradingView: 12);
   - the segment thumb is `rounded.md` − 3 (concentric);
   - the 34px pills are `rounded.pill`.
-- Dark is the brand ladder, not TradingView's black.
+- Dark is the brand ladder, not TradingView's black. The tooltips are the exception: they are
+  TradingView's `#2b2b2b` in both themes.
 - A grouped bar's inset is slot / 24 a side. TradingView's spacers (4 against an 80 bar,
   shrinking together) make it slot / 22, so once the floor no longer holds its bars are narrower
   than ours (measured 2026-10-24):
@@ -4934,8 +4991,6 @@ revision 2: websocket fields plus the symbol-description About).
   - An ETN shows no Classification (decision 9); TradingView draws it for VXX.
   - The Holdings tab lists every stored row, up to 1,000, and Returns, payouts and the AUM 5Y and
     ALL ranges show; TradingView signed out stops at 10 holdings and locks the rest.
-  - The fund chart tooltip in dark takes `fin-tooltip-bg` (the brand ladder's surface-3);
-    TradingView's is #3d3d3d in both themes. It has no shadow.
   - The ETN Holdings tab says why there are no holdings; TradingView prints "fund data isn't
     available".
   - The Issuer prints as text with its logo letter; TradingView links it to an issuer page this

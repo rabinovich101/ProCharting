@@ -105,6 +105,21 @@ test.describe('signed in', () => {
     await expect(tip.locator('.date')).toHaveText(/^\d{2} [A-Z][a-z]{2} '\d{2}$/);
     const tipBox = (await tip.boundingBox())!;
     expect(tipBox.x).toBeGreaterThan(box.x + box.width * 0.5);
+    // TradingView's lightweight-chart tooltip (re-measured 2026-10-27): #2b2b2b in both themes with
+    // a 0 2px 4px shadow (20% black in light), padding 6 12, the date #b8b8b8 11/14 4px under the
+    // value: 48 tall.
+    await expect(tip).toHaveCSS('background-color', 'rgb(43, 43, 43)');
+    await expect(tip).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.2) 0px 2px 4px 0px');
+    await expect(tip).toHaveCSS('padding', '6px 12px');
+    await expect(tip.locator('.date')).toHaveCSS('color', 'rgb(184, 184, 184)');
+    await expect(tip.locator('.date')).toHaveCSS('line-height', '14px');
+    const tipRows = await tip.evaluate((node) => {
+      const value = node.querySelector('.value')!.getBoundingClientRect();
+      const date = node.querySelector('.date')!.getBoundingClientRect();
+      return { gap: date.top - value.bottom, height: node.getBoundingClientRect().height };
+    });
+    expect(tipRows.gap).toBeCloseTo(4, 1);
+    expect(tipRows.height).toBeCloseTo(48, 1);
     // A click focuses the chart without moving the point to the last day.
     const hoveredDate = await tip.locator('.date').textContent();
     await page.mouse.down();

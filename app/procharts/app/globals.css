@@ -10168,7 +10168,9 @@ button.watchlist-advanced-row:hover {
 
 /* Financials view palette: the --fin-* surface aliases and the --viz-* data marks, mirrored from
    design/tokens.css (design/DESIGN.md § Financials view). Dark resolves to the brand ladder;
-   light carries TradingView's measured neutrals, like the --wb-* aliases above. */
+   light carries TradingView's measured neutrals, like the --wb-* aliases above. The chart and fund
+   tooltips are TradingView's #2b2b2b in both themes, and the tokens after --fin-scroll-thumb carry
+   TradingView's values in both themes ahead of the groups that read them. */
 .chart-terminal {
   --fin-bg: var(--surface-0);
   --fin-ink: var(--text-strong);
@@ -10190,13 +10192,36 @@ button.watchlist-advanced-row:hover {
   --fin-row-highlight: color-mix(in srgb, var(--viz-series-1) 16%, var(--surface-0));
   --fin-card-quiet: var(--surface-1);
   --fin-hover-band: color-mix(in srgb, var(--text-strong) 4%, var(--surface-0));
-  --fin-tooltip-bg: var(--surface-3);
-  --fin-tooltip-ink: var(--text-strong);
+  /* TradingView's chart tooltip and fund AUM / Fund Flows tooltip, one value in both themes. */
+  --fin-tooltip-bg: #2b2b2b;
+  --fin-tooltip-ink: #ffffff;
+  --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  --fin-series-tip-date: #b8b8b8;
   --fin-crosshair: color-mix(in srgb, var(--text-strong) 24%, var(--surface-0));
   --fin-up: var(--positive-dense);
   --fin-down: var(--negative-dense);
   --fin-link: var(--accent);
   --fin-scroll-thumb: var(--surface-3);
+  /* TradingView's values (measured 2026-10-26), declared before the groups that read them. */
+  --fin-ink-strong: #ffffff;
+  --fin-back-hover-ink: #ffffff;
+  --fin-link-hover: #1e53e5;
+  --fin-common-tip-bg: #2b2b2b;
+  --fin-common-tip-ink: #f2f2f2;
+  --fin-pager-ink: #b8b8b8;
+  --fin-pager-ink-hover: #ffffff;
+  --fin-pager-ink-disabled: #555555;
+  --fin-define-ink: #555555;
+  --fin-define-ink-hover: #8c8c8c;
+  --fin-term-underline: #dbdbdb;
+  --fin-table-row-hover: var(--fin-bg);
+  --fin-menu-bg: #131313;
+  --fin-session-before-open: #fb8c00;
+  --fin-session-after-close: #2962ff;
+  --fin-region-0: #1a1a1a;
+  --fin-region-1: #491070;
+  --fin-region-2: #6a1b9a;
+  --fin-region-3: #8e24aa;
   /* TradingView's body font, in both themes: the system UI font (SF Pro on macOS). The view sets
      it with tabular, lining figures ("tnum", "lnum") on every text, labels included. */
   --fin-font: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
@@ -10243,22 +10268,30 @@ button.watchlist-advanced-row:hover {
 
   --viz-free-cash-flow: #00bcd4;
   --viz-liabilities: #26c6da;
+  --viz-minority-interest: #26c6da;
+  --viz-preferred-stock: #b388ff;
+  --viz-summary-income: #4dd0e1;
+  --viz-summary-income-negative: #f23645;
+  --viz-summary-revenue-negative: #ffb74d;
+  --viz-summary-market-cap: #9c9c9c;
 
   --viz-estimate: var(--surface-3);
   --viz-estimate-mark: var(--text-muted);
+  --viz-dividend-retained: #464646;
+  --viz-dividend-retained-mark: #a8a8a8;
 }
 
 .chart-terminal[data-theme='light'] {
   --fin-bg: #ffffff;
-  --fin-ink: #0f0f0f;
-  --fin-ink-soft: #4a4a4a;
+  --fin-ink: #000000;
+  --fin-ink-soft: #464646;
   --fin-ink-muted: #707070;
   --fin-ink-faint: #b8b8b8;
   --fin-rule: #f2f2f2;
   --fin-rule-strong: #ebebeb;
   --fin-fill: #f2f2f2;
   --fin-fill-hover: #ebebeb;
-  --fin-pill-active-bg: #2e2e2e;
+  --fin-pill-active-bg: #1a1a1a;
   --fin-pill-active-ink: #ffffff;
   --fin-segment-thumb: #ffffff;
   --fin-segment-shadow: 0 0 6px #ebebeb;
@@ -10267,16 +10300,31 @@ button.watchlist-advanced-row:hover {
   --fin-row-highlight: #e3effd;
   --fin-card-quiet: #f9f9f9;
   --fin-hover-band: #f8f8f8;
-  --fin-tooltip-bg: #3d3d3d;
-  --fin-tooltip-ink: #ffffff;
+  --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-crosshair: #dbdbdb;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;
   --fin-scroll-thumb: #dbdbdb;
+  --fin-ink-strong: #000000;
+  --fin-back-hover-ink: #000000;
+  --fin-common-tip-bg: #1a1a1a;
+  --fin-pager-ink: #000000;
+  --fin-pager-ink-hover: #000000;
+  --fin-pager-ink-disabled: #b8b8b8;
+  --fin-define-ink: #dbdbdb;
+  --fin-define-ink-hover: #707070;
+  --fin-term-underline: #000000;
+  --fin-table-row-hover: #f2f2f2;
+  --fin-menu-bg: #ffffff;
+  --fin-region-0: #ebebeb;
+  --fin-region-1: #ce93d8;
+  --fin-region-2: #9c27b0;
+  --fin-region-3: #6a1b9a;
 
   --viz-estimate: #ebebeb;
   --viz-estimate-mark: #a8a8a8;
+  --viz-dividend-retained: #ebebeb;
 }
 
 .wb-container {
@@ -17575,10 +17623,11 @@ button.fin-fact-label:focus-visible {
 .fin-series-tip {
   background: var(--fin-tooltip-bg);
   border-radius: var(--radius-sm);
+  box-shadow: var(--fin-series-tip-shadow);
   color: var(--fin-tooltip-ink);
   display: inline-grid;
   justify-items: center;
-  padding: 7px 12px;
+  padding: 6px 12px;
   pointer-events: none;
   position: absolute;
   white-space: nowrap;
@@ -17592,9 +17641,10 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-series-tip > .date {
-  color: color-mix(in srgb, var(--fin-tooltip-ink) 62%, var(--fin-tooltip-bg));
+  color: var(--fin-series-tip-date);
   font-size: var(--type-label-dense-size);
-  line-height: 16px;
+  line-height: 14px;
+  margin-top: 4px;
 }
 
 /* A chart loads as one 240px block over the time row's 28. */

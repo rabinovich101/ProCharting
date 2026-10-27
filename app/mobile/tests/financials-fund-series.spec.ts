@@ -249,7 +249,7 @@ test('a tap shows the crosshair and the tip; the same session again drops it; Fl
   const tipBox = await relativeBox(aum, tip);
   expect(tipBox.x).toBeCloseTo(tapX + 12, 0);
   expect(tipBox.y + tipBox.height / 2).toBeCloseTo(tapY, 0);
-  await expect(tip).toHaveCSS('background-color', 'rgb(61, 61, 61)');
+  await expect(tip).toHaveCSS('background-color', 'rgb(43, 43, 43)');
   // The 1px crosshair at the session's slot centre and the ringed dot on its value.
   const crosshair = aum.locator('svg rect[width="1"]');
   await expect(crosshair).toHaveCount(1);
