@@ -193,11 +193,14 @@ test('the concept map is well formed: references resolve, no cycles, one unit pe
         STATEMENT_ROW_DEFINITIONS.indexOf(parent) < STATEMENT_ROW_DEFINITIONS.indexOf(row);
       assert.ok(order, `${row.id}: parent comes first`);
     }
-    const references: string[] = [...(row.requires ?? [])];
+    const references: string[] = [...(row.requires ?? []), ...(row.excludes ?? [])];
     for (const source of row.sources) {
       if (typeof source !== 'string' && 'formula' in source && source.sameFiling) {
         const required = source.formula.filter((term) => parseFormulaTerm(term).required);
         assert.ok(required.length > 0, `${row.id}: a same-filing formula has a required term`);
+      }
+      if (typeof source !== 'string' && 'formula' in source && source.whenRowEmpty) {
+        references.push(source.whenRowEmpty);
       }
       const concepts =
         typeof source === 'string'
@@ -565,8 +568,9 @@ test('WMT: figures from before the 2024 3-for-1 split are put on the current bas
   const document = normalizeFixture('wmt-2020-2025');
   assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2021'), 1.5833);
   assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2021'), 8_541_000_000);
-  // FY2022 comes from the FY2024 10-K, already restated.
-  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2022'), 1.62);
+  // FY2022 is the FY2023 10-K's 4.87 on the current basis (TradingView: 1.6248). The FY2024 10-K
+  // restated it to 1.62, but it is two 10-Ks on.
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2022'), 1.6233);
   // Cover dates before the split: 2,691,563,850 shares on 2023-08-30.
   assert.deepEqual(
     document.sharesOutstanding.find((entry) => entry.end === '2023-08-30'),
@@ -664,21 +668,39 @@ test('GE: a 10-K quarterly note that does not add up to its year is not read', (
   );
 });
 
-test('GE: a restated year is not subtracted from nine months filed before the restatement', () => {
+test('GE: a year is as the next 10-K states it, and its quarters add up to it', () => {
   const document = normalizeFixture('ge');
-  // The 10-K filed 2022-02-11 restated 2019 capital expenditures from 5,813M to 2,216M; nine
-  // months were last filed on 2020-10-28 (4,175M). Their difference would be +1,959M. The
-  // fourth quarter is the year as it stood on 2021-02-12 (still 5,813M) less nine months.
-  assert.equal(readAnnual(document, 'capital-expenditures', 'FY2019'), -2_216_000_000);
-  assert.deepEqual(readQuarter(document, 'capital-expenditures', '2019-Q4'), {
-    value: -1_638_000_000,
-    derivation: 'ytd-difference',
-  });
-  // Revenue was restated the same way (95,214M to 90,221M); as filed, Q4 is 95,214M − 68,976M.
-  assert.equal(readAnnual(document, 'total-revenue', 'FY2019'), 90_221_000_000);
+  // The FY2023 10-K restated 2021 and 2022 revenue for the spin-offs (56,469M and 29,139M). The
+  // next year's 10-K figures are TradingView's: 74.17 B and 58.12 B.
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2021'), 74_196_000_000);
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2022'), 58_100_000_000);
+  // The FY2021 10-K (filed 2022-02-11) restated 2019 capex from 5,813M to 2,216M; the FY2020 10-K
+  // (filed 2021-02-12) has 5,813M, which TradingView's 2019 free cash flow (2,959M) subtracts.
+  assert.equal(readAnnual(document, 'capital-expenditures', 'FY2019'), -5_813_000_000);
+  const quarters = ['2019-Q1', '2019-Q2', '2019-Q3', '2019-Q4'].map(
+    (period) => readQuarter(document, 'capital-expenditures', period).value ?? 0,
+  );
+  assert.deepEqual(quarters, [-1_395_000_000, -1_551_000_000, -1_229_000_000, -1_638_000_000]);
+  assert.equal(
+    quarters.reduce((sum, value) => sum + value, 0),
+    -5_813_000_000,
+  );
+  // Revenue the same way (95,214M, restated to 90,221M): Q4 is 95,214M − 68,976M.
+  assert.equal(readAnnual(document, 'total-revenue', 'FY2019'), 95_214_000_000);
   assert.deepEqual(readQuarter(document, 'total-revenue', '2019-Q4'), {
     value: 26_238_000_000,
     derivation: 'fy-minus-nine-months',
+  });
+});
+
+test('GE: a quarter whose inputs were restated apart comes from them as first filed', () => {
+  // The 10-Q filed 2018-07-27 restated 2017's six months of capex from 3,470M to 3,293M and kept
+  // the first quarter's 1,470M. The second quarter is the six months as filed on 2017-07-28 less
+  // the first quarter.
+  const document = normalizeFixture('ge');
+  assert.deepEqual(readQuarter(document, 'capital-expenditures', '2017-Q2'), {
+    value: -2_000_000_000,
+    derivation: 'ytd-difference',
   });
 });
 
@@ -794,6 +816,67 @@ test('META: current lease liabilities are short-term debt when there is no curre
   assert.equal(readAnnual(document, 'total-debt', 'FY2025'), 85_081_000_000);
 });
 
+test('notes payable count as short-term borrowings when no borrowings concept is tagged', () => {
+  // SNA tags its notes payable only as `NotesPayableCurrent` (16.2M at 2026-01-03), and
+  // TradingView's 1,293.3M total debt includes them. Here META's 10-K for 2025 gains 100M of them.
+  const body = loadFixture('meta-2025');
+  const notes = (val: number) => ({
+    label: 'Notes Payable, Current',
+    units: {
+      USD: [
+        {
+          end: '2025-12-31',
+          val,
+          accn: '0001628280-26-003942',
+          form: '10-K',
+          filed: '2026-01-29',
+        },
+      ],
+    },
+  });
+  body.facts['us-gaap'].NotesPayableCurrent = notes(100_000_000);
+  const document = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(document);
+  assert.equal(readAnnual(document, 'short-term-debt', 'FY2025'), 2_621_000_000);
+  assert.equal(readAnnual(document, 'total-debt', 'FY2025'), 85_181_000_000);
+  // FUL tags one amount under both names (1,841,000 at 2023-12-02): it counts once.
+  body.facts['us-gaap'].ShortTermBankLoansAndNotesPayable = notes(100_000_000);
+  const both = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(both);
+  assert.equal(readAnnual(both, 'short-term-debt', 'FY2025'), 2_621_000_000);
+});
+
+test('JPM: with no capex tagged in any period, free cash flow is operating cash flow', () => {
+  // TradingView prints JPM's operating cash flow on both rows. JPM's filed figure differs from
+  // TradingView's for a bank (FY2025: −147,782M against 100.87 B).
+  const document = normalizeFixture('jpm');
+  assert.ok(isAllNull(findRow(document, 'capital-expenditures')));
+  assert.equal(readAnnual(document, 'free-cash-flow', 'FY2024'), -42_012_000_000);
+  assert.equal(readAnnual(document, 'free-cash-flow', 'FY2025'), -147_782_000_000);
+  assert.deepEqual(findRow(document, 'free-cash-flow').concepts, [
+    'us-gaap:NetCashProvidedByUsedInOperatingActivities',
+  ]);
+});
+
+test('a capex missing from one year only leaves that year without free cash flow', () => {
+  const body = loadFixture('aaoi');
+  for (const concept of [
+    'PaymentsToAcquirePropertyPlantAndEquipment',
+    'PaymentsToAcquireOtherPropertyPlantAndEquipment',
+  ]) {
+    const units = body.facts['us-gaap'][concept].units;
+    units.USD = units.USD.filter((fact) => !fact.end.startsWith('2025-'));
+  }
+  const document = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(document);
+  assert.equal(readAnnual(document, 'capital-expenditures', 'FY2025'), null);
+  assert.equal(readAnnual(document, 'free-cash-flow', 'FY2025'), null);
+  assert.equal(
+    readAnnual(document, 'free-cash-flow', 'FY2024'),
+    (readAnnual(document, 'cash-from-operating-activities', 'FY2024') ?? 0) - 43_406_000,
+  );
+});
+
 test('LEN: total assets from the balance sheet total when Assets is untagged', () => {
   // The 10-Q filed 2026-10-02 tags LiabilitiesAndStockholdersEquity (33,378,225,000) only.
   const document = normalizeFixture('len-2026');
@@ -804,14 +887,32 @@ test('LEN: total assets from the balance sheet total when Assets is untagged', (
   assert.equal(findRow(document, 'total-assets').trailing, 33_378_225_000);
 });
 
+test('equity in earnings shows only below a pretax income that leaves it out', () => {
+  // TradingView prints — for KO (pretax includes it: 16.00 B for 2025) and BRK (both pretax
+  // concepts tagged; its 110.38 B for 2024 is the including one).
+  const ko = normalizeFixture('ko');
+  assert.ok(isAllNull(findRow(ko, 'equity-in-earnings')));
+  assert.equal(readAnnual(ko, 'pretax-income', 'FY2025'), 15_998_000_000);
+  const brk = loadFixture('brk');
+  assert.ok(isAllNull(findRow(normalizeFixture('brk'), 'equity-in-earnings')));
+  // CAT's shape (TradingView: 109 M below 11.54 B for 2025): only the excluding concept.
+  delete brk.facts['us-gaap']
+    .IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest;
+  const excluding = normalizeCompanyFacts(brk, { cik: String(brk.cik) });
+  assert.ok(excluding);
+  assert.equal(readAnnual(excluding, 'pretax-income', 'FY2024'), 108_535_000_000);
+  assert.equal(readAnnual(excluding, 'equity-in-earnings', 'FY2024'), 1_841_000_000);
+  assert.equal(readAnnual(excluding, 'equity-in-earnings', 'FY2025'), -9_590_000_000);
+});
+
 test("BRK: a multi-class issuer's document has no per-share figures or share counts", () => {
   const body = loadFixture('brk-2008-2013');
   const plain = normalizeCompanyFacts(body, { cik: String(body.cik) });
   assert.ok(plain);
-  // Read as one class, BRK's figures are Class A's, and its 10-K filed 2011-02-28 tagged the
-  // 2008 weighted shares a million times too large.
+  // Read as one class, BRK's figures are Class A's. Its 10-K filed 2011-02-28 tagged the 2008
+  // weighted shares a million times too large, two 10-Ks on; the FY2009 10-K's 1,548,960 counts.
   assert.equal(readQuarter(plain, 'earnings-per-share-basic', '2013-Q1').value, 2_977);
-  assert.equal(readAnnual(plain, 'average-basic-shares-outstanding', 'FY2008'), 1_548_960_000_000);
+  assert.equal(readAnnual(plain, 'average-basic-shares-outstanding', 'FY2008'), 1_548_960);
 
   const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer: true });
   assert.ok(document);
@@ -895,7 +996,7 @@ test('cover shares sum the classes of one filing and take the latest filing per 
 });
 
 // ---------------------------------------------------------------------------------------------
-// Content revisions 2 to 4: supplementary rows and the golden statements
+// Content revisions 2 to 5: supplementary rows and the golden statements
 // ---------------------------------------------------------------------------------------------
 
 interface StatementsGolden {
@@ -911,6 +1012,18 @@ interface StatementsGolden {
     reads: string[];
     expectedDiffs: Record<string, { hash: string; rows: string[] }>;
   };
+  revision5: {
+    /** The normalizer rules revision 5 changes, one line each. */
+    changes: string[];
+    /**
+     * `periods` lists the period ids whose filing changed. `revision4Hash` is revision 4's document
+     * without the listed rows and periods (`omitChanges`).
+     */
+    expectedDiffs: Record<
+      string,
+      { hash: string; rows: string[]; periods: string[]; revision4Hash: string }
+    >;
+  };
 }
 
 const hashText = (value: unknown): string =>
@@ -924,6 +1037,21 @@ const hashStatements = (document: SecStatementsDocument | null): string | null =
         statements: document.statements,
         sharesOutstanding: document.sharesOutstanding,
       });
+
+/** The document's hashed parts without the listed rows and periods. */
+const omitChanges = (document: SecStatementsDocument, rows: string[], periods: string[]) => ({
+  periods: {
+    annual: document.periods.annual.filter((period) => !periods.includes(period.id)),
+    quarterly: document.periods.quarterly.filter((period) => !periods.includes(period.id)),
+  },
+  statements: Object.fromEntries(
+    (['income', 'balance', 'cash-flow'] as const).map((kind) => [
+      kind,
+      document.statements[kind].filter((row) => !rows.includes(row.id)),
+    ]),
+  ),
+  sharesOutstanding: document.sharesOutstanding,
+});
 
 /** Ids of the statement rows that differ between two documents of one filer. */
 const listChangedRows = (after: SecStatementsDocument, before: SecStatementsDocument) =>
@@ -944,9 +1072,12 @@ const listChangedRows = (after: SecStatementsDocument, before: SecStatementsDocu
  * those filers among its taggers. Revision 4 reads the long-term notes (`long-term-notes`): the AAOI
  * fixtures, which gained AAOI's real notes facts with it, differ in the listed rows only, and
  * without those concepts they give revision 3's statements. No other fixture tags them.
- * Supplementary rows do not change.
+ * Revision 5 changes rules, not concepts, so it cannot be undone by deleting one: a fixture it
+ * changes pins its new hash, and outside the listed rows and periods it hashes as revision 4 did
+ * (`revision4Hash`, recorded from the revision 4 normalizer at 1e1223b8). The periods are BRK's
+ * 2008, whose figures now come from the FY2009 10-K. Supplementary rows do not change.
  */
-test('golden: revisions 3 and 4 change only the listed rows of the listed fixtures', () => {
+test('golden: revisions 3 to 5 change only the listed rows of the listed fixtures', () => {
   const golden = JSON.parse(
     readFileSync(
       new URL('./fixtures/financials/sec-statements-golden.json', import.meta.url),
@@ -966,6 +1097,17 @@ test('golden: revisions 3 and 4 change only the listed rows of the listed fixtur
       golden.supplementaryHashes[key],
       `${key} supplementary rows`,
     );
+    const ruleDiff = golden.revision5.expectedDiffs[key];
+    if (ruleDiff) {
+      assert.ok(document);
+      assert.equal(hashStatements(document), ruleDiff.hash, key);
+      assert.equal(
+        hashText(omitChanges(document, ruleDiff.rows, ruleDiff.periods)),
+        ruleDiff.revision4Hash,
+        `${key} outside the listed rows`,
+      );
+      continue;
+    }
     let revision3 = document;
     const notesDiff = golden.revision4.expectedDiffs[key];
     if (notesDiff) {

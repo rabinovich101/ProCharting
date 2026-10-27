@@ -55,6 +55,12 @@ must leave the chart exactly as it was on Back.
   Dividends summary and history, or the non-payer quiet card ("AAOI paid no dividends in fiscal
   years 2013 to 2025 and has not announced one."); card and section unavailable lines, including
   the split-window line on Valuation ratios (MNST) and Dividend history.
+  - **SEC rules of content revision 5** (`financials-overview.spec.ts`, JPM; the Statements
+    tables): a filer that tags no capex in any period (JPM, VKTX) has Free cash flow equal to its
+    operating cash flow, so JPM's Financial health draws the Debt card (Free cash flow and cash,
+    no debt bars, the Debt chip kept) beside the Financial position line. KO's and BRK.B's
+    Statements have no Equity in earnings row (all empty; TradingView prints —). A year's flows
+    are as the next 10-K states them (GE's 2021 revenue 74.20 B, not the restated 56.47 B).
   - **Profile facts** from the quote document: Founded in slot 5 ("1997"), CEO in slot 7 as sent
     ("Chih Hsiang Lin") and Website in slot 8, one link to the stored URL in a new tab
     (`rel="noopener noreferrer"`) printing the host ("ao-inc.com") with the external glyph inside

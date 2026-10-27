@@ -196,15 +196,19 @@ test('one selection across two charts: a tap on Performance drops the Valuation 
   await expect(page.getByTestId('chart-tooltip')).toHaveCount(0);
 });
 
-test('JPM: Financial health is one line in place of its cards', async ({ page }) => {
+test('JPM: Financial health draws its free cash flow beside the position line', async ({
+  page,
+}) => {
   await installMocks(page);
   await openOverview(page, 'JPM');
   const health = page.getByTestId('overview-section-health');
-  await expect(health).toContainText(
-    "This company's balance sheet has no current/non-current split, and its debt and free cash flow can't be derived from its SEC statements.",
+  // JPM tags no capex, so its free cash flow is its operating cash flow (SEC content revision 5).
+  await findChart(
+    page,
+    'Debt level and coverage, annual. 2024: Debt —, Free cash flow −42.01 B USD, Cash & equivalents 469.32 B USD; 2025: Debt —, Free cash flow −147.78 B USD, Cash & equivalents 343.34 B USD',
   );
-  await expect(health.getByRole('img')).toHaveCount(0);
-  await expect(health.getByRole('radio')).toHaveCount(0);
+  await expect(health).toContainText("This company's balance sheet has no current/non-current split.");
+  await expect(health.getByRole('img', { name: /^Financial position analysis/ })).toHaveCount(0);
 });
 
 test('a split window keeps the Valuation ratios title over its line, without the toggle', async ({

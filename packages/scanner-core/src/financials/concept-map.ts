@@ -37,6 +37,8 @@ export interface RowFormula {
    * in the 10-K filed 2024. Needs a required term.
    */
   sameFiling?: true;
+  /** The formula is read only when this row has no value in any period. */
+  whenRowEmpty?: string;
 }
 
 /**
@@ -65,6 +67,8 @@ export interface StatementRowDefinition {
   sources: readonly RowSource[];
   /** The row has no value in a period where any of these rows has none. */
   requires?: readonly string[];
+  /** The row has no value in a period where any of these rows has one. */
+  excludes?: readonly string[];
   /** Helper rows feed formulas and are not written to the document. */
   hidden?: boolean;
 }
@@ -242,9 +246,19 @@ const INCOME_ROWS: readonly StatementRowDefinition[] = [
       ],
     },
   ]),
-  defineIncomeRow('equity-in-earnings', 'Equity in earnings', null, 1, [
-    'us-gaap:IncomeLossFromEquityMethodInvestments',
-  ]),
+  // TradingView fills this row only below a pretax income that leaves it out (CAT 2025: 109 M
+  // after 11.54 B). Where pretax income includes it, the row is empty there (KO, BRK).
+  defineIncomeRow(
+    'equity-in-earnings',
+    'Equity in earnings',
+    null,
+    1,
+    ['us-gaap:IncomeLossFromEquityMethodInvestments'],
+    {
+      requires: ['pretax-income-excluding-equity-method'],
+      excludes: ['pretax-income-including-equity-method'],
+    },
+  ),
   defineIncomeRow('taxes', 'Taxes', null, -1, [
     'us-gaap:IncomeTaxExpenseBenefit',
     {
@@ -767,14 +781,37 @@ const CASH_FLOW_ROWS: readonly StatementRowDefinition[] = [
       },
     ],
   ),
-  // Required on both sides: TradingView shows a bank's FCF as its CFO, but a missing capex here
-  // is more often an untagged one, and that would overstate free cash flow.
+  // TradingView counts the capex of a filer that never tags one as zero: JPM's and VKTX's free
+  // cash flow is their operating cash flow. A capex missing from some periods only is more often
+  // an untagged one, so those periods stay empty rather than overstate free cash flow.
   defineCashFlowRow('free-cash-flow', 'Free cash flow', null, 1, [
     { formula: ['+cash-from-operating-activities', '+capital-expenditures'] },
+    { formula: ['+cash-from-operating-activities'], whenRowEmpty: 'capital-expenditures' },
   ]),
 ];
 
 const HELPER_ROWS: readonly StatementRowDefinition[] = [
+  // The two pretax concepts `pretax-income` reads first, for `equity-in-earnings`.
+  defineIncomeRow(
+    'pretax-income-including-equity-method',
+    'Pretax income including equity in earnings',
+    null,
+    1,
+    [
+      'us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
+    ],
+    { hidden: true },
+  ),
+  defineIncomeRow(
+    'pretax-income-excluding-equity-method',
+    'Pretax income excluding equity in earnings',
+    null,
+    1,
+    [
+      'us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments',
+    ],
+    { hidden: true },
+  ),
   defineBalanceRow(
     'cash-and-equivalents',
     'Cash and equivalents',
@@ -940,6 +977,9 @@ const HELPER_ROWS: readonly StatementRowDefinition[] = [
   ),
   // `ShortTermBorrowings` is the total of the others when tagged: BF's 68M at 2026-04-30 is its
   // commercial paper, and KO's 3,307M for 2021 is 2,462M of paper plus 845M of other borrowings.
+  // `NotesPayableCurrent` comes last, never added to them: FUL tags one amount under it and
+  // `ShortTermBankLoansAndNotesPayable`. SNA tags only it (16.2M at 2026-01-03), which makes its
+  // total debt TradingView's 1,293.3M.
   defineBalanceRow(
     'short-term-borrowings',
     'Short term borrowings',
@@ -954,6 +994,7 @@ const HELPER_ROWS: readonly StatementRowDefinition[] = [
           '+us-gaap:ShortTermBankLoansAndNotesPayable?',
         ],
       },
+      'us-gaap:NotesPayableCurrent',
     ],
     { hidden: true },
   ),

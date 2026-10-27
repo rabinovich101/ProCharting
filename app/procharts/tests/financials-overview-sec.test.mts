@@ -214,7 +214,7 @@ test("Revenue to profit conversion folds where TradingView's in-chart view does:
   ]);
 });
 
-test('JPM (a bank): no COGS, no current split, no debt or FCF: card lines and one section line', () => {
+test('JPM (a bank): no COGS, no current split, no debt: card lines beside its free cash flow', () => {
   const context = contextFor(jpm);
   const conversion = buildRevenueConversionCard(jpm, context);
   assert.deepEqual(conversion, {
@@ -223,11 +223,36 @@ test('JPM (a bank): no COGS, no current split, no debt or FCF: card lines and on
     message: OVERVIEW_UNAVAILABLE_COPY.revenueConversionNotReported.sec,
   });
   const position = buildFinancialPositionCard(jpm, context);
-  const debt = buildDebtCoverageCard(jpm, context);
   assert.equal(position.status, 'unavailable');
-  assert.equal(debt.status, 'unavailable');
+  // JPM tags no capex, so its free cash flow is its operating cash flow (revision 5), and the
+  // Debt card draws it beside cash, as for BRK. Debt stays empty.
+  const debt = readyModel(buildDebtCoverageCard(jpm, context));
+  assert.deepEqual(
+    seriesValues(debt.annual, 'free-cash-flow'),
+    [-42_012_000_000, -147_782_000_000],
+  );
+  assert.deepEqual(seriesValues(debt.annual, 'debt'), [null, null]);
   assert.equal(
-    buildSectionUnavailableMessage('financial-health', [debt, position]),
+    buildSectionUnavailableMessage('financial-health', [
+      buildDebtCoverageCard(jpm, context),
+      position,
+    ]),
+    null,
+  );
+  // Without free cash flow either, both cards are not reported: one section line.
+  const noFreeCashFlow = structuredClone(jpm);
+  const freeCashFlow = noFreeCashFlow.statements?.statements['cash-flow'].find(
+    (row) => row.id === 'free-cash-flow',
+  );
+  assert.ok(freeCashFlow);
+  freeCashFlow.annual = freeCashFlow.annual.map(() => null);
+  freeCashFlow.quarterly = freeCashFlow.quarterly.map(() => null);
+  const bare = contextFor(noFreeCashFlow);
+  assert.equal(
+    buildSectionUnavailableMessage('financial-health', [
+      buildDebtCoverageCard(noFreeCashFlow, bare),
+      buildFinancialPositionCard(noFreeCashFlow, bare),
+    ]),
     FINANCIAL_HEALTH_NOT_REPORTED_COPY,
   );
   // Performance renders.

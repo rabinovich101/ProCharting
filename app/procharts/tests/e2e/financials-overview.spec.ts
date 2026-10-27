@@ -421,7 +421,7 @@ test.describe('signed in', () => {
     await expect(history.getByRole('group', { name: 'Period' })).toHaveCount(0);
   });
 
-  test('JPM, a bank: card lines and the Financial health section line', async ({ page }) => {
+  test('JPM, a bank: card lines beside the cards that render', async ({ page }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:JPM');
 
@@ -433,13 +433,18 @@ test.describe('signed in', () => {
     await expect(conversion.getByRole('group', { name: 'Period' })).toHaveCount(0);
     await expect(overviewCard(page, 'Performance').locator('svg.fin-chart')).toBeVisible();
 
-    // Both cards not reported: one line under the head; Statements has JPM's balance sheet, so
-    // the chevron stays.
+    // JPM tags no capex, so its free cash flow is its operating cash flow: the Debt card draws it
+    // beside cash, with no debt bars. The Financial position card keeps its head and line.
     const health = overviewSection(page, 'Financial health');
-    await expect(health.locator('.fin-unavailable')).toHaveText(
-      "This company's balance sheet has no current/non-current split, and its debt and free cash flow can't be derived from its SEC statements.",
-    );
-    await expect(health.locator('.fin-card')).toHaveCount(0);
+    await expect(health.locator('.fin-card')).toHaveCount(2);
+    await expect(overviewCard(page, 'Debt level and coverage').locator('.fin-chip')).toHaveText([
+      'Debt',
+      'Free cash flow',
+      'Cash & equivalents',
+    ]);
+    await expect(
+      overviewCard(page, 'Financial position analysis').locator('.fin-unavailable'),
+    ).toHaveText("This company's balance sheet has no current/non-current split.");
     await expect(health.getByRole('heading', { level: 2 }).getByRole('button')).toBeVisible();
 
     await expect(overviewCard(page, 'Dividend history').locator('.fin-unavailable')).toHaveText(

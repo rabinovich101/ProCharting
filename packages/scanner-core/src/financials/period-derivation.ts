@@ -132,6 +132,18 @@ export const locateFiscalQuarter = (
   return { yearEnd: yearEnds[index], quarter: quarter as FiscalQuarter['quarter'] };
 };
 
+/**
+ * The last day a filing may report through and still restate a period ending on `endDay`: the end
+ * of the next fiscal year, with a week's slack for 52/53-week years. `null` when the period is in
+ * no fiscal year or the calendar has no year after it.
+ */
+export const findRestatementCutoff = (calendar: FiscalCalendar, endDay: number): number | null => {
+  const period = locateFiscalQuarter(calendar, endDay);
+  if (period === null) return null;
+  const nextYearEnd = calendar.yearEnds[calendar.yearEnds.indexOf(period.yearEnd) + 1];
+  return nextYearEnd === undefined ? null : nextYearEnd + YEAR_END_TOLERANCE_DAYS;
+};
+
 /** The day after the previous fiscal year end, or `null` for the calendar's first year. */
 export const findFiscalYearStart = (calendar: FiscalCalendar, yearEnd: number): number | null => {
   const index = calendar.yearEnds.indexOf(yearEnd);

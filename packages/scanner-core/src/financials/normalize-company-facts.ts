@@ -7,7 +7,8 @@
  *   an S-1 may repeat a figure, but it is not the filer's statement.
  * - A period is the (start, end) of a fact, never the filing's `fy`/`fp`. When several filings
  *   carry the same concept and period, the latest filed wins: amendments and restated
- *   comparatives replace what they correct.
+ *   comparatives replace what they correct. A flow fact counts only up to the next fiscal year's
+ *   10-K (`keepUntilNextYearReport`).
  * - Rows come from `concept-map.ts`; quarters and the fiscal calendar from `period-derivation.ts`.
  */
 import {
@@ -38,6 +39,7 @@ import {
   findFiscalYearNumber,
   findFiscalYearStart,
   findQuarterOrdinal,
+  findRestatementCutoff,
   isIsoDate,
   locateFiscalQuarter,
   toDayNumber,
@@ -256,6 +258,30 @@ const dropInconsistentQuarterNotes = (facts: readonly CompanyFact[]): CompanyFac
     }
   }
   return facts.filter((fact) => !dropped.has(fact));
+};
+
+/**
+ * A flow fact of fiscal year Y counts only from filings that report through the end of Y+1: the
+ * 10-K for Y, the 10-Qs and the 10-K for Y+1, and their amendments. TradingView keeps a year as
+ * the next 10-K states it. GE's total revenue for 2021-2025 is 74.17, 58.12, 35.35, 38.70 and
+ * 45.85 B there, each within 0.04% of the next 10-K's figure; the 10-K for 2023 restated 2021 to
+ * 56.47 B for its spin-offs. Quarters take the same cutoff, so they add up to their year. A period
+ * of a concept no such filing tags keeps its later filings.
+ */
+const keepUntilNextYearReport = (
+  facts: readonly CompanyFact[],
+  filings: readonly FilingSummary[],
+  calendar: FiscalCalendar,
+): CompanyFact[] => {
+  const reportEnds = new Map(filings.map((filing) => [filing.accession, filing.reportEnd]));
+  const isBeforeCutoff = (fact: CompanyFact): boolean => {
+    const cutoff = findRestatementCutoff(calendar, fact.endDay);
+    const reportEnd = reportEnds.get(fact.accession);
+    return cutoff === null || reportEnd === undefined || reportEnd <= cutoff;
+  };
+  const toPeriodKey = (fact: CompanyFact): string => `${fact.start ?? ''}/${fact.end}`;
+  const capped = new Set(facts.filter(isBeforeCutoff).map(toPeriodKey));
+  return facts.filter((fact) => isBeforeCutoff(fact) || !capped.has(toPeriodKey(fact)));
 };
 
 /** One fact per (start, end): the latest filed. */
@@ -797,12 +823,24 @@ const mergeFirstAvailable = (candidates: readonly Series[]): Series => {
   return merged;
 };
 
+const hasAnyPeriod = (series: Series): boolean =>
+  series.annual.size > 0 || series.quarterly.size > 0;
+
 const keepRequiredPeriods = (series: Series, required: readonly Series[]): Series => ({
   annual: new Map(
     [...series.annual].filter(([key]) => required.every((other) => other.annual.has(key))),
   ),
   quarterly: new Map(
     [...series.quarterly].filter(([key]) => required.every((other) => other.quarterly.has(key))),
+  ),
+});
+
+const dropExcludedPeriods = (series: Series, excluded: readonly Series[]): Series => ({
+  annual: new Map(
+    [...series.annual].filter(([key]) => excluded.every((other) => !other.annual.has(key))),
+  ),
+  quarterly: new Map(
+    [...series.quarterly].filter(([key]) => excluded.every((other) => !other.quarterly.has(key))),
   ),
 });
 
@@ -821,8 +859,11 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
   const rows = new Map<string, Series>();
   const resolving = new Set<string>();
 
-  const resolveFormula = (formula: RowFormula, statement: StatementKind): Series =>
-    combineSeries(
+  const resolveFormula = (formula: RowFormula, statement: StatementKind): Series => {
+    if (formula.whenRowEmpty !== undefined && hasAnyPeriod(resolveRow(formula.whenRowEmpty))) {
+      return createSeries();
+    }
+    return combineSeries(
       formula.formula.map((term): FormulaInput => {
         const { source, factor, required } = parseFormulaTerm(term);
         const series = isConceptSource(source)
@@ -832,6 +873,7 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
       }),
       formula.sameFiling === true,
     );
+  };
 
   /**
    * The row's candidates in source order. A run of concepts is followed by the same run read as
@@ -876,9 +918,12 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
     if (!row || resolving.has(rowId)) return createSeries();
     resolving.add(rowId);
     const merged = mergeFirstAvailable(listCandidates(row));
-    const series = keepRequiredPeriods(
-      merged,
-      (row.requires ?? []).map((id) => resolveRow(id)),
+    const series = dropExcludedPeriods(
+      keepRequiredPeriods(
+        merged,
+        (row.requires ?? []).map((id) => resolveRow(id)),
+      ),
+      (row.excludes ?? []).map((id) => resolveRow(id)),
     );
     resolving.delete(rowId);
     rows.set(rowId, series);
@@ -1320,6 +1365,14 @@ export const normalizeCompanyFacts = (
   );
   const calendar = buildCalendarFromFacts(flowFacts);
   if (calendar === null) return null;
+  const filings = summarizeFilings(flowFacts);
+  // The calendar, the splits and each period's filing read every filing; the rows read capped facts.
+  const readFacts = new Map(
+    [...allFacts].map(([concept, list]) => [
+      concept,
+      flowFacts.has(concept) ? keepUntilNextYearReport(list, filings, calendar) : list,
+    ]),
+  );
 
   const ledger: Ledger = {
     calendar,
@@ -1327,7 +1380,7 @@ export const normalizeCompanyFacts = (
     quarterKeysByEnd: new Map(),
     yearStartVotes: new Map(),
   };
-  const resolver = createSeriesResolver(createConceptReader(allFacts, ledger));
+  const resolver = createSeriesResolver(createConceptReader(readFacts, ledger));
   const isClassSpecific = (row: StatementRowDefinition): boolean =>
     options.multiClassIssuer === true && row.unit !== 'currency';
   const visible = STATEMENT_ROW_DEFINITIONS.filter((row) => !row.hidden).map((row) => ({
@@ -1339,7 +1392,6 @@ export const normalizeCompanyFacts = (
     .filter(({ row }) => row.statement !== 'balance')
     .map(({ series }) => series);
 
-  const filings = summarizeFilings(flowFacts);
   const annualSlots = buildAnnualPeriods(ledger, visibleSeries, filings);
   const quarterlySlots = buildQuarterlyPeriods(ledger, flowSeries, visibleSeries, filings);
   if (annualSlots.length === 0 && quarterlySlots.length === 0) return null;

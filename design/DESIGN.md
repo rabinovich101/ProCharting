@@ -4858,6 +4858,12 @@ revision 2: websocket fields plus the symbol-description About).
   which hold no filer-namespace figures. AAOI's bank acceptances are one: its 2025 Debt bar is
   214.72 M against TradingView's 248.08 M (2024: 171.60 M against 190.86 M), and the card draws
   the same ±400 M axis. docs/architecture/financials.md, Known limits.
+- Free cash flow of a filer that tags no capex in any period is its operating cash flow, as
+  TradingView prints it (SEC content revision 5). A bank's operating cash flow is the filed one,
+  which TradingView rearranges: JPM's free cash flow is −42.01 and −147.78 B for 2024–2025
+  against TradingView's 79.41 and 100.87 B. The Debt card draws it beside cash with no debt
+  bars (`financials-overview.html`, the bank frame), where TradingView draws a bank's Financial
+  health as loans, deposits and capital cards.
 - `•••` overflow pills (tab bar and statement row): a pill chosen from the menu stays in it, and
   the `•••` pill shows it committed. TradingView swaps the chosen pill into the row and moves the
   last visible one into the menu (both rows, measured 2026-10-24). The statement row's menu opens

@@ -4,10 +4,7 @@ import { test } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import {
-  FINANCIAL_HEALTH_NOT_REPORTED_COPY,
-  TRADINGVIEW_UNAVAILABLE_COPY,
-} from '../features/financials/lib/overview/overview-copy.ts';
+import { TRADINGVIEW_UNAVAILABLE_COPY } from '../features/financials/lib/overview/overview-copy.ts';
 import {
   listCardPeriods,
   listDividendCards,
@@ -204,11 +201,12 @@ test('AAOI: every section renders its cards', () => {
   });
 });
 
-test('JPM: Financial health is one line, Growth and Profitability keeps its cards', () => {
+test('JPM: Financial health and Growth and Profitability keep their cards', () => {
   const model = buildModel(loadReadyFixture('jpm'));
+  // The Debt card draws JPM's free cash flow (its operating cash flow, revision 5).
   assert.deepEqual(
     resolveSectionView('financial-health', [model.debtCoverage, model.financialPosition]),
-    { kind: 'line', message: FINANCIAL_HEALTH_NOT_REPORTED_COPY },
+    { kind: 'cards' },
   );
   assert.deepEqual(
     resolveSectionView('growth-and-profitability', [model.performance, model.revenueConversion]),

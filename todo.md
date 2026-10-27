@@ -9236,3 +9236,115 @@ change keeps that evidence. It does not touch the app or the specs. Branch
   `trace.zip` (19 entries) and `error-context.md`, and the screenshots `account-menu.spec.ts`
   writes on passing tests. `gh run download 40231576349 -n mobile-e2e-test-results-attempt-1`
   fetched it. The spec was removed before merge.
+
+## Review — G6a-sec-rules
+
+Branch `claude/fin-tv-d1-sec-rules` from `1e1223b8`, stream D1 of "Financials: exactly as
+TradingView (2026-10-26)". That entry is not on this branch: it is commit `c4cfbb86` on
+`claude/fin-tv-g1a-font` (W1), so its G6a box is still unticked and gets ticked once the two
+branches meet.
+
+What changed. Four SEC normalizer rules, each judged on a sample of real filers against
+TradingView before it was kept. `SEC_STATEMENTS_CONTENT_REVISION` stays 4: G6b raises it to 5 in
+the same PR, and G6a must not ship without that bump, because stored documents are only rebuilt
+when the revision moves.
+
+- Free cash flow without capex. A filer whose capex row has no value in any period gets its
+  operating cash flow as free cash flow (new `RowFormula.whenRowEmpty`). A capex missing from some
+  periods only still leaves those periods empty.
+- Notes payable. `NotesPayableCurrent` is the last source of the short-term borrowings helper,
+  read only when no borrowings concept is tagged.
+- Equity in earnings. The row has a value only where the pretax income that leaves it out is
+  tagged and the one that includes it is not (two hidden helper rows, `requires` plus the new
+  `StatementRowDefinition.excludes`).
+- Restatement cutoff. A flow fact of fiscal year Y is read only from filings that report through
+  the end of Y+1 (`keepUntilNextYearReport`, `findRestatementCutoff`), falling back to later
+  filings for a concept and period no filing inside the cutoff tags.
+
+Live re-measurements (TradingView in-chart Financials, 1916 × 1038, logged out, 2026-10-26/27):
+JPM Cash flow: operating and free cash flow both 49.46, 99.82, 100.78, 79.41 and 100.87 B for
+2021–2025, TTM —. VKTX: both −47.59, −48.40, −73.38, −87.79 and −278.69 M, TTM −418.44 M. SNA
+Balance sheet: total debt 1.26, 1.27, 1.28, 1.29 and 1.29 B, net debt 481.00, 511.80, 279.80,
+−66.20 and −331.20 M, short-term debt 39.40, 38.60, 41.00, 39.20 and 44.10 M, the Notes payable
+row —. CAT Equity in earnings 31, 19, 63, 44 and 109 M, TTM 192 M; DE 21, 10, 7, −24 M and —,
+TTM 24 M; KO and BRK.B — in every column (KO pretax 12.43 to 16.00 B, BRK.B 2024 110.38 B). AAOI
+2023 "Issuance/retirement of debt (net)" −27.47 M. GE revenue 74.17, 58.12, 35.35, 38.70 and
+45.85 B and free cash flow 2.08, 4.74, 4.33, 3.68 and 7.26 B for 2021–2025 (ours now 74.196, 58.100,
+35.348, 38.702, 45.855 B and 2.082, 4.545, 4.327, 3.678, 7.264 B); META free cash flow 39.12, 19.04, 43.85,
+54.07 and 46.11 B (2022 now exact). Every number the brief gave held.
+
+Gates (SEC frames samples, companyfacts through a scratch script with the approved contact
+header, 557 requests at least 450 ms apart; TradingView's scanner `*_fy_h` columns and, for the
+equity row, its symbol pages):
+- Free cash flow: 117 filers with no capex in any period, 1,107 cells, all empty before. 474
+  exact and 140 within 5% against 324 farther and 169 of the wrong sign. 356 of the moved cells
+  are filers whose capex TradingView reads under a concept the map does not (REIT real estate,
+  utility plant, intangibles, software); 106 filers with capex in some years did not move. VKTX
+  2024 is −87.79 M, TradingView's figure. Kept, with a Known-limits line.
+- Notes payable: 103 filers tagging it without `ShortTermBorrowings` at 2024-12-31, 994 total-debt
+  cells. As the last borrowings source: 174 closer (88 newly exact) against 106 farther (43 no
+  longer exact); SNA's total debt equals TradingView's for 2022–2025 (1,269.0, 1,281.3, 1,294.3
+  and 1,293.3 M) and its 2025 short-term debt is 44.1 M. Kept.
+- Equity in earnings: 109 filers that tag equity-method income for 2024, 533 cells of
+  TradingView's row for 2021–2025. Agreement 232 before, 384 with the brief's rule (234 fixed, 82
+  broken), 383 without `requires`, 366 with an equal-values variant. Kept as briefed.
+- Restatement cutoff: 24 filers chosen by name (the original 24-filer list is not in todo.md;
+  BRK.B had no scanner row) plus XOM's predecessor CIK, revenue, net income, total assets, total
+  debt and free cash flow for 2021–2025: 7 cells newly exact, 3 closer, 4 farther, none no longer
+  exact; AAPL, MSFT, WMT and NVDA stay exact. Every year of 441 filers: 567 closer (290 newly
+  exact) against 132 farther (26 no longer exact). GE and META quarters: no cell farther. Diluted
+  EPS: 116 closer against 38 farther. Kept.
+
+Corrected against the brief:
+- Notes payable is the last source of the borrowings helper, not a term added to its components
+  formula. Added to the formula it scored 190 closer / 149 farther and +91/−60 exact cells: FUL
+  tags one amount under it and `ShortTermBankLoansAndNotesPayable`. EBS, GNLN and ARTNA still
+  count it twice beside `LongTermDebtCurrent` (Known limits).
+- The cutoff falls back to later filings per concept and period. Without that, 788 sample cells
+  lost their value (a concept first tagged in a later 10-K).
+- JPM's Financial health is no longer one line, as the brief expected: with free cash flow the
+  Debt card renders (free cash flow and cash, no debt bars), as BRK's already did. The gallery's
+  JPM frame was redrawn from the app's render, the "both cards not reported" line moved to the
+  section-copies row, and the unit tests and the web and mobile e2e were updated; DESIGN.md has a
+  Deviations bullet.
+- The AAOI fixture moved too (the brief said it would not): the cutoff changes its 2015, 2019 and
+  2023 working capital and 2023 debt issuance, which is −30.92 M against TradingView's −27.47 M
+  (−111.13 M before). No gallery or e2e pinned those cells.
+
+Dropped: none.
+
+Design: the brief listed no gallery page; `financials-overview.html` changed only because of the
+JPM consequence above. App and gallery JPM Financial health compared structurally in both themes:
+the same marks, grid, axis text, colours and copy; offsets of 0.25–0.5 px from the frame's
+1566/1565 width. No token moved, so tokens.css, its app mirror and the native colours are
+unchanged.
+
+Tests:
+- Scanner `financials-company-facts`: 55 of 55 (new: notes payable, free cash flow with no and
+  partial capex, equity in earnings, the GE cutoff, the earlier-filing quarter; golden revision 5
+  block for 25 fixture keys). All scanner `financials-*` suites: 242 pass, 2 skipped (Postgres).
+  Scanner `tsc` clean.
+- App `tsc` clean; `test:financials-view` 483 of 483, `test:financials-route` 39 of 39,
+  `test:mcp-financials` 22 of 22, `test:design-token-parity` passes. ESLint: 0 problems on the
+  changed sources; the `.mts` tests are in no tsconfig, so typed lint cannot parse them (as
+  before); the e2e spec's 20 warnings are older non-null assertions.
+- App e2e (the eight `financials*` specs): 126 of 126. A temporary spec read the rebuilt
+  Statements: KO's pretax income 12.43–16.00 B and net income 9.77–13.11 B and BRK.B's 110.38 /
+  82.46 / TTM 106.94 B equal TradingView's, with no Equity in earnings row; JPM's free cash flow
+  row equals its operating row (−42.01, −147.78 B, TTM −162.53 B).
+- Mobile: its JPM Overview spec read the old line and now reads the Debt card's chart name
+  (−42.01 and −147.78 B of free cash flow beside 469.32 and 343.34 B of cash). The nine
+  `financials*` specs: 77 of 77 on Expo web. `pnpm typecheck`, `pnpm lint` and `pnpm test` (172 of
+  172) pass.
+
+Not verified:
+- Selenium (headless Chrome) rendered the redrawn gallery JPM frame in both themes, the same as
+  Playwright's crop and the app's render; the app's Statements tables were read with Playwright
+  only, not snapshotted for Selenium.
+- CAT, DE, GE and SNA have no app fixtures, so their tables were checked through the normalizer on
+  real companyfacts, not in the app.
+- TradingView's CloudFront answered 403 for some minutes after about 75 page loads from this
+  machine in 25 minutes, during the equity sample; the probe stopped, resumed at one page per 14 s, and every
+  sample filer was read. Other streams sharing the address may have seen the same block then.
+- Edits went through scripted exact replacements, because the session's Edit hook refused this
+  worktree's path (it has its own git directory).

@@ -198,5 +198,246 @@
         ]
       }
     }
+  },
+  "revision5": {
+    "changes": [
+      "free-cash-flow: operating cash flow when capex has no value in any period",
+      "short-term-borrowings: NotesPayableCurrent when no borrowings concept is tagged",
+      "equity-in-earnings: only where the pretax income excluding it is tagged and the including one is not",
+      "flow facts of fiscal year Y: only filings that report through the end of Y+1"
+    ],
+    "expectedDiffs": {
+      "aaoi-2014-2026": {
+        "hash": "a4c995f197acf8b857c7fae0567523017132b3b9e25bacaae3f9687dce861635",
+        "rows": [
+          "changes-in-working-capital",
+          "other-operating-activities",
+          "debt-issuance-retirement",
+          "other-financing-activities"
+        ],
+        "periods": [],
+        "revision4Hash": "01b24316678cc1df4acbd53f36db69063eb14f9ec1ccfec24a39e1233cc0c4d1"
+      },
+      "aaoi-2014-2026+multi": {
+        "hash": "192d0de2321620ed7a4f52a8226f7a1016d0d6fdfa98393e6adf2517a2edf62b",
+        "rows": [
+          "changes-in-working-capital",
+          "other-operating-activities",
+          "debt-issuance-retirement",
+          "other-financing-activities"
+        ],
+        "periods": [],
+        "revision4Hash": "a70ea90017910a7be7ed5a8d38b57604ac9f1e42ab9ad19ed700377f32784cf2"
+      },
+      "aapl-2020-2026": {
+        "hash": "8b6ae25bf765aa21a75852b3e9fe1129ceee9f975a16edbb3e166b505f5cdee0",
+        "rows": [
+          "changes-in-working-capital",
+          "other-operating-activities"
+        ],
+        "periods": [],
+        "revision4Hash": "508fe1a178fb43f9206fcb511aa2b8da41153d75c682ccec6d2f391d29d88e65"
+      },
+      "aapl-2020-2026+multi": {
+        "hash": "d2c9af205c194620ac23ca3bfa26093de453ca535c672fa7ede3b4225b28eb4e",
+        "rows": [
+          "changes-in-working-capital",
+          "other-operating-activities"
+        ],
+        "periods": [],
+        "revision4Hash": "c1a9bac797603472fe62991a2e240dfceb72b8f9d38aad536e5ff7792f48c17e"
+      },
+      "aei": {
+        "hash": "83993ed2fa3c7429faa9261ee932053a7064b03c650eb647567c38a129e0f896",
+        "rows": [
+          "equity-in-earnings"
+        ],
+        "periods": [],
+        "revision4Hash": "261338f6b8d57c70d2a7a43a8e42d5890b08013536f8129dc762ee6d018d8798"
+      },
+      "aei+multi": {
+        "hash": "844c1114b837e2282930907ee19ad507ffff608f7804318b5cb34e6c2495193d",
+        "rows": [
+          "equity-in-earnings"
+        ],
+        "periods": [],
+        "revision4Hash": "85307349a83ecd00aec1c73a475a8808130db8a4d3f7e69252537f0933b0c5fc"
+      },
+      "brk": {
+        "hash": "350a8ac0b7c1940b7358072a28d723e4585e935646fa524ddd30477b92c025f3",
+        "rows": [
+          "equity-in-earnings"
+        ],
+        "periods": [],
+        "revision4Hash": "950c4fcffcc31e50d12fcad47287ba0c515e15bd50a497df997a012604e32243"
+      },
+      "brk+multi": {
+        "hash": "350a8ac0b7c1940b7358072a28d723e4585e935646fa524ddd30477b92c025f3",
+        "rows": [
+          "equity-in-earnings"
+        ],
+        "periods": [],
+        "revision4Hash": "950c4fcffcc31e50d12fcad47287ba0c515e15bd50a497df997a012604e32243"
+      },
+      "brk-2008-2013": {
+        "hash": "fc2aeb3b0a858a3062bba6fa21125faf03b74e9ebec0a9737e32d344f868cf78",
+        "rows": [
+          "average-basic-shares-outstanding"
+        ],
+        "periods": [
+          "FY2008",
+          "2008-Q4"
+        ],
+        "revision4Hash": "8aa349fd1bdd933f311c5a45a4a3947edcb42d9f1558bacc7b1e691c1888c3aa"
+      },
+      "brk-2008-2013+multi": {
+        "hash": "bf9a2ab0142c256e873ee7a7782105f518884d9478ae566ccaac79b7bc80571e",
+        "rows": [],
+        "periods": [
+          "FY2008",
+          "2008-Q4"
+        ],
+        "revision4Hash": "11a73f8bb8bdc03681f7002041caf9547407e4dcd10d67a3a6acca6e04ba2218"
+      },
+      "ge": {
+        "hash": "de9c8149e21cccf8a0062eb4b417b517b1ab3654ee0719173666893fa796ff9a",
+        "rows": [
+          "total-revenue",
+          "capital-expenditures"
+        ],
+        "periods": [],
+        "revision4Hash": "2bd737639f6ad5b533478d9c0e4ff85c70a421e20cddb8c72fa9fc2b9540bba2"
+      },
+      "ge+multi": {
+        "hash": "de9c8149e21cccf8a0062eb4b417b517b1ab3654ee0719173666893fa796ff9a",
+        "rows": [
+          "total-revenue",
+          "capital-expenditures"
+        ],
+        "periods": [],
+        "revision4Hash": "2bd737639f6ad5b533478d9c0e4ff85c70a421e20cddb8c72fa9fc2b9540bba2"
+      },
+      "googl": {
+        "hash": "14005b6e556aa49aa8f0f3304fb2fbc95a50b9aa3fcff6c1a48c35c4a9b1ef48",
+        "rows": [
+          "earnings-per-share-basic",
+          "earnings-per-share-diluted"
+        ],
+        "periods": [],
+        "revision4Hash": "2fe6c0b3727107789af435bc639f514cec06095813ed625d084fe021babd9384"
+      },
+      "jpm": {
+        "hash": "8ff54ed5de6589dd02425eb744729920683e8e983712c63495d54f70c6254f12",
+        "rows": [
+          "free-cash-flow"
+        ],
+        "periods": [],
+        "revision4Hash": "bcc9398e354e2315912cd659262fc66262cfa5ddfb956cda6307bc76f5efb316"
+      },
+      "jpm+multi": {
+        "hash": "67ea1dcf5cf08e8d6b1956eb6d5912036b60ab765941ded131959c51f05909d3",
+        "rows": [
+          "free-cash-flow"
+        ],
+        "periods": [],
+        "revision4Hash": "2ac8933f31fb8f16a140740e054558abcc6d8aafcc4abbae4ceed954233ddc82"
+      },
+      "ko": {
+        "hash": "a92cb761c76029a064cff83c3dcb105798117078f513e95c4aef8835c680bf69",
+        "rows": [
+          "equity-in-earnings"
+        ],
+        "periods": [],
+        "revision4Hash": "d66962277ab89bc1effe9e8bb12b390f08b5259b2a012147cad81f8799612d6e"
+      },
+      "ko+multi": {
+        "hash": "84c3f308a71bff6f17c81b1d47f166ce467fc91652f361074b0f976ea029e6c4",
+        "rows": [
+          "equity-in-earnings"
+        ],
+        "periods": [],
+        "revision4Hash": "b358731a4e2bebbcaa52f1e4ad0b2de2d880f282eaf14e7d3129ca92bd103c48"
+      },
+      "len-2026": {
+        "hash": "b8e192d3dada3ee837fef51171c79e1f7ba365f5e55440ccf374ccc3462db670",
+        "rows": [
+          "equity-in-earnings"
+        ],
+        "periods": [],
+        "revision4Hash": "8b4f806e1123440db6af4480500bfd50e846bbd88affb8ee939dad57bcd8c02f"
+      },
+      "len-2026+multi": {
+        "hash": "d219514a3a73c771ff2d7ad013bba8e3de49e0bbbe301ea2455afcbc85b11204",
+        "rows": [
+          "equity-in-earnings"
+        ],
+        "periods": [],
+        "revision4Hash": "82216929a326d71f6d7206a40b09d595a36858b93b692fc1c123d2235df68bda"
+      },
+      "mnst": {
+        "hash": "b57b9e688f498e66502cbb1d447b8508c3d900cb08f160c5206e48ca24ac0b5f",
+        "rows": [
+          "cost-of-goods-sold-depreciation-amortization",
+          "other-cost-of-goods-sold",
+          "ebitda",
+          "cash-flow-depreciation-amortization",
+          "changes-in-working-capital",
+          "other-operating-activities"
+        ],
+        "periods": [],
+        "revision4Hash": "3677ff1e19330a56ae1c70997acfbab73a3a8a5b4a5108ff9fc6a52fa8b17cb3"
+      },
+      "mnst+multi": {
+        "hash": "c8ce9159147f82b4308fb94d1fbb81c2978e5cc6a5a4d2ccaaf75bb593e14ada",
+        "rows": [
+          "cost-of-goods-sold-depreciation-amortization",
+          "other-cost-of-goods-sold",
+          "ebitda",
+          "cash-flow-depreciation-amortization",
+          "changes-in-working-capital",
+          "other-operating-activities"
+        ],
+        "periods": [],
+        "revision4Hash": "7a193235c129569929eceb6dbf1086e2315df327aea3d69f0560c8ea51e25a0e"
+      },
+      "nvda": {
+        "hash": "b33c4f3582c575ff9a34dc8246ab527bcf255d7f0e74c33b76134c4b254da027",
+        "rows": [
+          "earnings-per-share-basic",
+          "earnings-per-share-diluted"
+        ],
+        "periods": [],
+        "revision4Hash": "e2720380b8edc023627521344c009a78f17bd6ffd78448d6feb14abde7a595b0"
+      },
+      "wmt-2020-2025": {
+        "hash": "29bcf64e096aaf2407eef82a6db9c43ce613db1857db163693dd8d511c0bb08a",
+        "rows": [
+          "earnings-per-share-basic",
+          "earnings-per-share-diluted"
+        ],
+        "periods": [],
+        "revision4Hash": "e5a7e2299ef62e005acb489caea8fa46ba82fa9e7b716a9e62f95dafe105d774"
+      },
+      "xncr": {
+        "hash": "80513c6d6d77324fad169e1990eb7bdd1dbc7651086e5f89b4b05dd649ff4e23",
+        "rows": [
+          "average-basic-shares-outstanding",
+          "diluted-shares-outstanding",
+          "changes-in-working-capital",
+          "other-operating-activities"
+        ],
+        "periods": [],
+        "revision4Hash": "ea6d393a1c0607a93314bfb091b7034d0952a8d5eaadb21932cfaa1a63d73624"
+      },
+      "xncr+multi": {
+        "hash": "d0cd47dc10b709e2b2fc682880c816fbd26ac5796f4fec920838e50abc71da6a",
+        "rows": [
+          "changes-in-working-capital",
+          "other-operating-activities"
+        ],
+        "periods": [],
+        "revision4Hash": "8f526870d6026e6c3f86fae6d332b51689baf47be8f1e42030c6f849667c3ea6"
+      }
+    }
   }
 }
