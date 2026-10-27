@@ -4864,6 +4864,13 @@ revision 2: websocket fields plus the symbol-description About).
   current assets keeps free cash flow empty when it tags no capex (SEC content revision 5),
   because TradingView rearranges a bank's operating cash flow (JPM 2024–2025: 79.41 and
   100.87 B there, −42.01 and −147.78 B filed).
+- A statement row with no value in any period is hidden, and a kept row whose parent rows are
+  hidden hangs from its nearest kept ancestor. TradingView keeps every template row (— or 0.00)
+  and its nesting. BRK.B tags no operating income, so its Non-operating income rows are empty here
+  and its Pretax equity in earnings is a top-level row between Total revenue and Pretax income
+  (label x 40); TradingView has it two levels down, under Non-operating income (total) ›
+  Non-operating income (excl. interest expenses) (label x 84). The statements template group
+  (G3m) keeps the template rows.
 - `•••` overflow pills (tab bar and statement row): a pill chosen from the menu stays in it, and
   the `•••` pill shows it committed. TradingView swaps the chosen pill into the row and moves the
   last visible one into the menu (both rows, measured 2026-10-24). The statement row's menu opens

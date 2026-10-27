@@ -244,10 +244,17 @@ order, no clock), so the worker can compare hashes.
   - Short-term borrowings read `NotesPayableCurrent` last, only when no borrowings concept is
     tagged, never added to them: FUL tags one amount under it and
     `ShortTermBankLoansAndNotesPayable`. SNA tags only it (16.2 M at 2026-01-03), and its total
-    debt is TradingView's to the 0.1 M for 2022–2025 (1,269.0 to 1,293.3 M).
-    - Judged on 103 filers that tag it without `ShortTermBorrowings` at 2024-12-31 (994 cells
-      against `total_debt_fy_h`): 174 closer (88 newly exact) against 106 farther (43 no longer
-      exact). Added to the components formula instead: 190 against 149 (91 against 60).
+    debt is TradingView's to the 0.1 M for 2022–2025 (1,269.0 to 1,293.3 M). A period where it
+    equals `LongTermDebtCurrent` is that current portion tagged twice and is not read
+    (`distinctFrom`): EBS tags 957.3 M under both at 2022-12-31, and TradingView's 1,426.4 M total
+    debt holds it once. SNA's `LongTermDebtCurrent` of 0 at 2026-01-03 leaves its notes in.
+    - Judged on 544 companyfacts bodies against TradingView's `total_debt_fy_h`, `_fq_h` and
+      `short_term_debt_fy_h` (captured 2026-10-27), against no notes payable source: annual total
+      debt 235 cells closer (104 newly exact) against 99 farther (37 no longer exact), short-term
+      debt 368 against 132, quarterly total debt 612 against 197. Without the equality guard it
+      was 249 against 146; the guard alone moves 47 cells closer against 14 (EBS and GNLN exact
+      again). Added to the components formula instead (an earlier sample of 103 filers): 190
+      against 149.
   - Equity in earnings has a value only in periods whose pretax income is the concept that leaves
     it out (`…BeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments`) and the
     including one is untagged. Two hidden helper rows read the two concepts; the row `requires`
@@ -314,7 +321,10 @@ order, no clock), so the worker can compare hashes.
   without the notes concepts they give the revision 3 hash. Revision 5 changes rules, which no
   deleted concept undoes: each fixture pins its new hash, the rows (and BRK 2008's periods, whose
   figures now come from the FY2009 10-K) it changes, and the revision 4 hash of everything else
-  (`revision4Hash`). Every fixture lists the new `pretax-equity-in-earnings` row.
+  (`revision4Hash`). Every fixture lists the new `pretax-equity-in-earnings` row. The revision 4
+  and 3 steps still run on the AAOI, Alset, NVDA and Xencor fixtures: deleting their concepts
+  changes the same rows, and the result without the revision 5 rows hashes as the revision 4
+  normalizer's did without those concepts (`revision3Hash`, `revision2Hash`).
 - **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (4) is stamped on each document. It marks
   optional fields: an older document stays valid, and the worker downloads companyfacts once more at
   the next refresh of a ready document below it ([One pass](#worker)). A schema bump would have made
@@ -387,23 +397,55 @@ assets, total debt and free cash flow, five years each):
   (JPM's latest quarter there has no cash flow yet); ours sums the last four filed quarters.
 - **Bank revenue.** For JPM, Total revenue comes from the concept JPM tags, which is net revenue.
   TradingView's `total_revenue` is gross.
-- **Notes payable counted twice.** `NotesPayableCurrent` is read when no borrowings concept is
-  tagged. EBS, GNLN and ARTNA tag one amount under it and under `LongTermDebtCurrent`, so their
-  short-term debt holds it twice (EBS 2022: 2.38 B of total debt against TradingView's 1.43 B).
+- **Notes payable TradingView leaves out.** `NotesPayableCurrent` is read when no borrowings
+  concept is tagged and it is not the `LongTermDebtCurrent` amount. Some filers' notes are outside
+  TradingView's total debt all the same, so ours is larger: PDEX, RDI, AZIO, SKYX, and MAS's 2 to
+  3 M for 2019–2025 (99 sample cells farther against 235 closer). Notes payable equal to
+  `LongTermDebtAndCapitalLeaseObligationsCurrent`, with no `LongTermDebtCurrent`, still count
+  twice; the 544-filer sample has two such instants, both PDEX's.
 - **Equity in earnings.** TradingView's row is not always the pretax concept's rule: it prints
-  values for some filers that tag both pretax concepts (AEP, KMB, MAT) and — for some that tag only
-  the one that leaves equity in earnings out (IPAR, SBRA, XYL). 149 of the 533 sample cells
-  disagree. CAG's fiscal years ending May 2021–2023 (84.4, 145.3 and 212.0 M there) are among
-  them: it tagged both concepts then, and ours shows them as Pretax equity in earnings. Where a
-  filer tags both pretax concepts and they differ, TradingView's pretax income is the excluding
-  one in 79 sample years (AEP, CAG) and the including one in 104 (BRK, RDI, WOR). The facts
-  cannot separate the two: the including figure is the excluding one plus equity in earnings, so
-  both add up to net income. The statement's line order decides, and companyfacts does not carry
-  it.
+  values for some filers that tag both pretax concepts (AEP, LPX, MAT, AGO) and — for some that tag
+  only the one that leaves equity in earnings out (IPAR, SBRA, XYL). Over the sample's equity
+  filers for 2021–2025, Equity in earnings agrees with TradingView in 395 of 542 cells and Pretax
+  equity in earnings in 349. CAG's fiscal years ending May 2021–2023 (84.4, 145.3 and 212.0 M
+  there) are among the misses: it tagged both concepts then, and ours shows them as Pretax equity
+  in earnings. Where a filer tags both pretax concepts and they differ, TradingView's pretax
+  income is the excluding one in 79 sample years (AEP, CAG) and the including one in 104 (BRK,
+  RDI, WOR). The facts cannot separate the two: the including figure is the excluding one plus
+  equity in earnings, so both add up to net income. The statement's line order decides, and
+  companyfacts does not carry it. Three tells were scored and not taken:
+  - one amount tagged under both concepts read as the excluding one: MAT, STGW and SNA's
+    2022–2023 zeros move to Equity in earnings, but PH, WSO, BWA and DAKT tag their including
+    figure under both (31 cells fixed against 47 broken);
+  - the effective tax rate, and domestic plus foreign pretax income: each matches the including
+    figure for most years of both groups.
+  MET, on TradingView's insurance template (the 2026-10-26 research), prints — in both rows;
+  ours fills Pretax equity in earnings from `IncomeLossFromEquityMethodInvestments` (5.14 B for
+  2021). GE's TradingView row (−96, 220, 169, 173 and 216 M for 2021–2025) is in no GE filing;
+  ours is each next 10-K's figure (215, 373, 345, 456 and 892 M).
 - **Restatements.**
   - A year takes its figures from filings through the next 10-K, so a restatement two or more
     10-Ks later is not shown; TradingView does not show it either (GE). A concept a filer first
     tags in a later 10-K still brings that 10-K's figure.
+  - TradingView does not follow one rule within a row: BRK's 2021 revenue and equity-method
+    income are the FY2021 10-K's 276.09 B and 995 M there, not the FY2022 10-K's 276.20 B and
+    886 M, and GE's 2022 equity-method income is 220 M, near the FY2024 10-K's 223 M rather than
+    the FY2023 10-K's 373 M.
+  - Working capital, debt issuance and other financing move both ways: most of their cells the
+    cutoff moved farther match neither filing (245 of 259, 29 of 36 and 130 of 135). Where
+    TradingView equals one of the two figures, the cutoff's is the one more often (34 against 14,
+    10 against 7, 13 against 5).
+  - A formula can mix filings: a concept no filing inside the cutoff tags keeps its later filing,
+    while the formula's other terms stay inside it. DX's 2013 debt issuance is 29.17 B (proceeds
+    from the FY2015 10-K, repayments from the FY2013 10-K) against TradingView's −1.63 M, the
+    FY2014 10-K's −17.84 + 16.21 M. Keeping later filings only for a period no filing inside the
+    cutoff reports scored worse (pretax income 23 cells closer against 51 farther, net income 4
+    against 17).
+  - A calendar with a fiscal-year change or a spurious year end cuts early: ADIL, BNC and CHRN
+    lose a later 10-Q's restated quarterly EPS (ADIL 2025 Q1 −8.50 against TradingView's −8.52).
+    Never cutting less than a year after the period's year end fixes those 7 cells, but moves 43
+    filers both ways (85 cells closer against 60 farther over 20 row checks, CAG and DE among the
+    farther).
   - A 10-K that restates comparatives in its own year (a disposal closing in Q4) is not detected.
     That year's Q4 is the new-basis year minus the old-basis nine months until the next year's Q3
     10-Q restates the nine months.

@@ -62,7 +62,9 @@ must leave the chart exactly as it was on Back.
     Pretax equity in earnings row under Non-operating income, excl. interest expenses (KO 1.44 to
     2.03 B for 2021–2025); their Equity in earnings row is all empty and hidden (TradingView
     prints —). A year's flows are as the next 10-K states them (GE's 2021 revenue 74.20 B, not
-    the restated 56.47 B).
+    the restated 56.47 B). Notes payable count in short-term debt when no borrowings concept is
+    tagged (SNA 2025 total debt 1.29 B), once when they are also the current portion of long-term
+    debt (EBS 2022 short-term debt 963.1 M, not 1.92 B).
   - **Profile facts** from the quote document: Founded in slot 5 ("1997"), CEO in slot 7 as sent
     ("Chih Hsiang Lin") and Website in slot 8, one link to the stored URL in a new tab
     (`rel="noopener noreferrer"`) printing the host ("ao-inc.com") with the external glyph inside

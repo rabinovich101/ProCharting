@@ -9469,3 +9469,119 @@ Tests after the fixes:
   BRK.B's, AAOI's and JPM's tables and JPM's Financial health and Statistics, as above.
 - Mobile: every `financials*.spec.ts` on Expo web, 96 of 96 (the JPM spec reads the line again);
   unit tests 172 of 172; `tsc` clean.
+
+### Verification fixes, round 2 (2026-10-27)
+
+A second verifier pass listed 19 differences. Each was re-checked. TradingView was loaded live
+in-chart at 1916 × 1038, logged out, with a fresh load for each symbol, 14 s apart: BRK.B, AEP, MAT
+and GE Income statement, SNA Income statement and Balance sheet, EBS Balance sheet. The pools are
+the verifier's 544 companyfacts bodies and its TradingView quote capture
+(2026-10-27T01:32–01:35Z). No SEC request was sent. Each candidate rule was scored as a variant
+against HEAD's dump.
+
+Fixed:
+- npc-gate-farther. EBS, GNLN and ARQ tag the same amount under `NotesPayableCurrent` and
+  `LongTermDebtCurrent`, so short-term debt counted it twice. A new
+  `StatementRowDefinition.distinctFrom` drops a period whose value equals another row's value.
+  Notes payable now goes through the hidden rows `notes-payable-current` (distinct from
+  `long-term-debt-current`). Live EBS 2022: short-term debt 963.10 M (957.30 M current portion
+  plus 5.80 M), total debt 1.43 B, Notes payable —. The app (crafted from the working tree) shows
+  the same, against 1.92 B and 2.38 B before. SNA tags a current portion of 0 at 2026-01-03, so it
+  keeps 44.10 M and 1.29 B. Scored over all 544 filers against no notes-payable source: annual
+  total debt 235 closer (104 newly exact) against 99 farther (37 no longer exact), short-term
+  debt 368 against 132, quarterly total debt 612 against 197. Without the guard these were 249
+  against 146, 370 against 191 and 646 against 313. The guard alone moves 47 cells closer and 14
+  farther. The remaining farther filers (PDEX, RDI, AZIO, SKYX, and MAS's 2–3 M) have notes that
+  TradingView leaves out of total debt. That is now a Known-limits line. The same double count
+  through `LongTermDebtAndCapitalLeaseObligationsCurrent` occurs at two sample instants, both
+  PDEX's. It is named there and left alone. No committed fixture tags both amounts, so no golden
+  hash and no app fixture moved. The map test now checks `distinctFrom` and `whenRowFilled` ids:
+  a misspelt id fails it.
+- golden-test-coverage. The revision 4 and revision 3 steps run again on the 10 fixtures that
+  revision 5 also changes. Deleting the notes concepts, or `EquitySecuritiesFvNi`, still changes
+  exactly the stored rows. Without the revision 5 rows, the result hashes to the new
+  `revision3Hash` or `revision2Hash`. Both were recorded from the 1e1223b8 normalizer, whose full
+  documents equal the stored revision 2 hashes. A mutation of each of the four proofs (two hashes,
+  two row lists) fails the test.
+
+Kept, with the reason:
+- brk-pretax-equity-top-level. Real. Live: BRK.B's Pretax equity in earnings is 995 M, 1.86, 1.97,
+  1.84 and −9.59 B (TTM −4.55 B), at label x 84 under Non-operating income (total) (76.67 to
+  23.58 B there) › excl. interest expenses. App, light and dark: 1.84 and −9.59 B, TTM −4.55 B,
+  top level, x 40. BRK tags no operating income (TradingView's 59.44 B for 2024 is its own
+  figure), so our non-operating rows are empty. `resolveRows` then hangs the row from its nearest
+  kept ancestor. Keeping template rows and their nesting is G3m's statements-template change, which
+  is view code outside this stream. DESIGN.md Deviations now names it.
+- ge-pretax-equity-values. Real. Live: −96, 220, 169, 173 and 216 M, TTM 287 M; Equity in earnings
+  —. None of GE's filed `IncomeLossFromEquityMethodInvestments` figures is TradingView's. 2022's
+  latest-filed 223 M is near 220 M, but the next 10-K's 373 M, which the cutoff reads, is not. Ours
+  is 215, 373, 345, 456 and 892 M. Known limits (equity in earnings, restatements).
+- pretax-equity-wrong-side. Real. Live: AEP's Equity in earnings is 91.7, −109.4, 58.5, 93.7 and
+  101.0 M with Pretax equity —, and pretax income 2.51 B (the excluding concept; ours 2.60 B).
+  MAT's is 11.84 to 27.87 M, also with Pretax equity —. Three tells were scored and not taken:
+  - One amount tagged under both concepts read as the excluding one: 31 cells fixed against 47
+    broken. PH, WSO, BWA and DAKT tag their including figure under both.
+  - Effective tax rate, and domestic plus foreign pretax income: each matches the including figure
+    in most years of both groups.
+  MET is on TradingView's insurance template, per the 2026-10-26 research run, not today's
+  loads. Known limits.
+- sna-equity-zero-moved. Real, 2 cells. Live: Equity in earnings 1.50 M then 0.00. Pretax equity
+  — then 0.00 for 2022–2025. TradingView prints 0.00 in both rows, while ours has one tagged zero,
+  so it lands in one row either way. The tell that would move it back is the one that failed
+  above.
+- cag-equity-kept. Unchanged Known limit.
+- cutoff-counter-case-brk-2021. Real. Live: BRK.B 2021 is 995 M, the FY2021 10-K's figure, and
+  its 2021 revenue (276.09 B) is that 10-K's too. TradingView is inconsistent within this row: GE
+  2022 follows the latest filing instead. Now a Known-limits line.
+- cutoff-row-gate-failures and fixture-cells-farther. Real. On the weak rows, most cells the cutoff
+  moved farther match neither filing: working capital 245 of 259, debt issuance 29 of 36, other
+  financing 130 of 135. MNST and AAOI FY2019 working capital are among them. Where TradingView
+  equals one of the two figures, the cutoff's is the one more often: 34 against 14, 10 against 7,
+  13 against 5. Two root causes were found, and their fixes scored worse:
+  - The per-concept fallback lets a formula mix filings. DX's 2013 debt issuance is 29.17 B against
+    TradingView's −1.63 M, which is the FY2014 10-K's figure. A per-period fallback scored pretax
+    income 23 closer against 51 farther and net income 4 against 17.
+  - A calendar with a fiscal-year change or a spurious year end cuts early. This costs ADIL's, BNC's
+    and CHRN's restated quarterly EPS, 7 cells. A one-year floor fixes them but moves 43 filers
+    both ways: 85 cells closer against 60 farther, with CAG and DE among the farther.
+  Both are Known-limits lines.
+- cutoff-named-farther. Real. No filing carries TradingView's GE net income (−2.674 B) or its
+  2022 free cash flow (4.742 B). GE's Q4 2022 free cash flow moved by 1 M (4,086 to 4,085 M,
+  against 4,125 M). BRK.B's 2021 revenue is the FY2021 10-K's 276.094 B there (the BRK counter-case
+  above). MET's 69.68 B is in no filing: 71.08 B in the FY2021 and FY2022 10-Ks, 68.70 B in the
+  FY2023 10-K.
+- fcf-gate-wrong-cells. Real. VKTX 2014–2015 is TradingView's own gap: its capture has operating
+  cash flow −1.59 and −8.73 M and capex 0.00, yet free cash flow —, so no rule reproduces it. The
+  other wrong cells are capex concepts the map does not read. Both were Known limits already.
+- jpm-fcf-bank. Held for G6c, no change.
+- sna-2021-preexisting. Real and pre-existing. Live: SNA's 2021 short-term debt 39.40 M is
+  2.40 M of finance lease plus 37.00 M. Ours reads `DebtCurrent` (17.4 M) plus operating leases
+  (19.6 M) = 37.00 M, because the map takes `DebtCurrent` as holding finance leases. Not touched by
+  G6a. Changing it needs its own sample.
+- ko-ttm-data-lag. Not a code difference: the fixture's companyfacts end at KO's 10-Q of
+  2026-04-30.
+- zero-vs-hidden-rows. Held for G3m. Gallery: Pretax equity in earnings sits under Non-operating
+  income (total). Every gallery frame (lines 101, 199, 459) draws that row collapsed, as does
+  TradingView's default state, so no drawn state lacks the row. AAOI's Equity in earnings at
+  0.00 predates 1e1223b8, and the app hid it then too.
+- template-parents-and-labels (G3m), row-ink-colour (G1b), named-controls-preexisting (DE's
+  calendar, XOM's successor CIK in G6b). Pre-existing, not moved by G6a.
+
+Docs: financials.md covers the notes-payable rule with its gate and the golden test text. Its
+Known limits cover notes payable, equity in earnings, and the restatement counter-cases and root
+causes. Also updated: the DESIGN.md Deviations bullet (BRK nesting) and the verify-procharting
+Financials map (notes payable). ARCHITECTURE.md is unchanged.
+
+Tests:
+- Scanner `financials-company-facts`: 57 of 57. New: notes payable that are also the current
+  portion count once, and a current portion of 0 keeps them. All scanner `financials-*` suites:
+  244 pass, 2 skipped (Postgres). Scanner `tsc` is clean. ESLint and prettier are clean on the
+  changed TypeScript.
+- App fixtures rebuilt: none changed. App `tsc` is clean. `test:financials-view` 483 of 483,
+  `test:financials-route` 39 of 39, `test:mcp-financials` 22 of 22. Mobile unit tests 172 of 172.
+- App e2e under the lock: the eight `financials*` specs plus a temporary spec (deleted), 128 of
+  128. The temporary spec read BRK.B's, KO's, SNA's and EBS's Income statement and Balance sheet,
+  light and dark, as quoted above.
+
+Not verified: no Selenium snapshot was taken and mobile e2e was not run. No view code, gallery
+page or app fixture changed.

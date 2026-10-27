@@ -844,6 +844,19 @@ const dropExcludedPeriods = (series: Series, excluded: readonly Series[]): Serie
   ),
 });
 
+const dropEqualPeriods = (series: Series, others: readonly Series[]): Series => ({
+  annual: new Map(
+    [...series.annual].filter(([key, cell]) =>
+      others.every((other) => other.annual.get(key)?.value !== cell.value),
+    ),
+  ),
+  quarterly: new Map(
+    [...series.quarterly].filter(([key, cell]) =>
+      others.every((other) => other.quarterly.get(key)?.value !== cell.value),
+    ),
+  ),
+});
+
 interface ConceptReader {
   /** One concept's values, each quarter recovered from that concept's own facts. */
   readConcept: (concept: string, statement: StatementKind) => Series;
@@ -921,12 +934,15 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
     if (!row || resolving.has(rowId)) return createSeries();
     resolving.add(rowId);
     const merged = mergeFirstAvailable(listCandidates(row));
-    const series = dropExcludedPeriods(
-      keepRequiredPeriods(
-        merged,
-        (row.requires ?? []).map((id) => resolveRow(id)),
+    const series = dropEqualPeriods(
+      dropExcludedPeriods(
+        keepRequiredPeriods(
+          merged,
+          (row.requires ?? []).map((id) => resolveRow(id)),
+        ),
+        (row.excludes ?? []).map((id) => resolveRow(id)),
       ),
-      (row.excludes ?? []).map((id) => resolveRow(id)),
+      (row.distinctFrom ?? []).map((id) => resolveRow(id)),
     );
     resolving.delete(rowId);
     rows.set(rowId, series);

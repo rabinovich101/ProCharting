@@ -71,6 +71,8 @@ export interface StatementRowDefinition {
   requires?: readonly string[];
   /** The row has no value in a period where any of these rows has one. */
   excludes?: readonly string[];
+  /** The row has no value in a period where any of these rows has the same value. */
+  distinctFrom?: readonly string[];
   /** Helper rows feed formulas and are not written to the document. */
   hidden?: boolean;
 }
@@ -1014,8 +1016,24 @@ const HELPER_ROWS: readonly StatementRowDefinition[] = [
           '+us-gaap:ShortTermBankLoansAndNotesPayable?',
         ],
       },
-      'us-gaap:NotesPayableCurrent',
+      { formula: ['+notes-payable-current'] },
     ],
+    { hidden: true },
+  ),
+  // Notes payable that `short-term-debt` does not already count as `LongTermDebtCurrent`: EBS tags
+  // its 957.3M at 2022-12-31 under both, and TradingView's short term debt holds it once.
+  defineBalanceRow(
+    'notes-payable-current',
+    'Notes payable, current',
+    null,
+    ['us-gaap:NotesPayableCurrent'],
+    { hidden: true, distinctFrom: ['long-term-debt-current'] },
+  ),
+  defineBalanceRow(
+    'long-term-debt-current',
+    'Current portion of long term debt',
+    null,
+    ['us-gaap:LongTermDebtCurrent'],
     { hidden: true },
   ),
   // Only beside a known long-term debt: BRK's lease liabilities alone are not its debt.

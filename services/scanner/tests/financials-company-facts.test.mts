@@ -194,7 +194,11 @@ test('the concept map is well formed: references resolve, no cycles, one unit pe
         STATEMENT_ROW_DEFINITIONS.indexOf(parent) < STATEMENT_ROW_DEFINITIONS.indexOf(row);
       assert.ok(order, `${row.id}: parent comes first`);
     }
-    const references: string[] = [...(row.requires ?? []), ...(row.excludes ?? [])];
+    const references: string[] = [
+      ...(row.requires ?? []),
+      ...(row.excludes ?? []),
+      ...(row.distinctFrom ?? []),
+    ];
     for (const source of row.sources) {
       if (typeof source !== 'string' && 'formula' in source && source.sameFiling) {
         const required = source.formula.filter((term) => parseFormulaTerm(term).required);
@@ -202,6 +206,9 @@ test('the concept map is well formed: references resolve, no cycles, one unit pe
       }
       if (typeof source !== 'string' && 'formula' in source && source.whenRowEmpty) {
         references.push(source.whenRowEmpty);
+      }
+      if (typeof source !== 'string' && 'formula' in source && source.whenRowFilled) {
+        references.push(source.whenRowFilled);
       }
       const concepts =
         typeof source === 'string'
@@ -847,6 +854,36 @@ test('notes payable count as short-term borrowings when no borrowings concept is
   assert.equal(readAnnual(both, 'short-term-debt', 'FY2025'), 2_621_000_000);
 });
 
+test('notes payable that are also the current portion of long-term debt count once', () => {
+  // EBS tags 957.3M at 2022-12-31 as both `NotesPayableCurrent` and `LongTermDebtCurrent`, and
+  // TradingView's 963.1M short term debt holds it once beside 5.8M of current leases.
+  const body = loadFixture('meta-2025');
+  const instant = (label: string, val: number) => ({
+    label,
+    units: {
+      USD: [
+        {
+          end: '2025-12-31',
+          val,
+          accn: '0001628280-26-003942',
+          form: '10-K',
+          filed: '2026-01-29',
+        },
+      ],
+    },
+  });
+  body.facts['us-gaap'].NotesPayableCurrent = instant('Notes Payable, Current', 100_000_000);
+  body.facts['us-gaap'].LongTermDebtCurrent = instant('Long-Term Debt, Current', 100_000_000);
+  const same = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(same);
+  assert.equal(readAnnual(same, 'short-term-debt', 'FY2025'), 2_621_000_000);
+  // SNA tags a current portion of 0 beside 16.2M of notes payable at 2026-01-03: the notes count.
+  body.facts['us-gaap'].LongTermDebtCurrent = instant('Long-Term Debt, Current', 0);
+  const zero = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(zero);
+  assert.equal(readAnnual(zero, 'short-term-debt', 'FY2025'), 2_621_000_000);
+});
+
 test('with no capex tagged in any period, free cash flow is operating cash flow', () => {
   // TradingView counts the missing capex as zero (VKTX 2024: −87.79 M on both rows). AAOI without
   // its capex concepts has that shape.
@@ -1048,11 +1085,20 @@ interface StatementsGolden {
     changes: string[];
     /**
      * `periods` lists the period ids whose filing changed. `revision4Hash` is revision 4's document
-     * without the listed rows and periods (`omitChanges`).
+     * without the listed rows and periods (`omitChanges`). A fixture with a revision 4 diff adds
+     * `revision3Hash` (revision 4's document without its notes concepts, so omitted), and one with a
+     * revision 3 diff adds `revision2Hash` (without `revision3.reads`).
      */
     expectedDiffs: Record<
       string,
-      { hash: string; rows: string[]; periods: string[]; revision4Hash: string }
+      {
+        hash: string;
+        rows: string[];
+        periods: string[];
+        revision4Hash: string;
+        revision3Hash?: string;
+        revision2Hash?: string;
+      }
     >;
   };
 }
@@ -1107,7 +1153,9 @@ const listChangedRows = (after: SecStatementsDocument, before: SecStatementsDocu
  * changes pins its new hash, and outside the listed rows and periods it hashes as revision 4 did
  * (`revision4Hash`, recorded from the revision 4 normalizer at 1e1223b8). Every fixture lists the
  * new `pretax-equity-in-earnings` row. The periods are BRK's 2008, whose figures now come from the
- * FY2009 10-K. Supplementary rows do not change.
+ * FY2009 10-K. Supplementary rows do not change. The revision 4 and 3 steps still run on such a
+ * fixture: deleting their concepts changes the same rows, and the result, without the revision 5
+ * rows, hashes as the revision 4 normalizer's did without them (`revision3Hash`, `revision2Hash`).
  */
 test('golden: revisions 3 to 5 change only the listed rows of the listed fixtures', () => {
   const golden = JSON.parse(
@@ -1130,20 +1178,24 @@ test('golden: revisions 3 to 5 change only the listed rows of the listed fixture
       `${key} supplementary rows`,
     );
     const ruleDiff = golden.revision5.expectedDiffs[key];
+    /** The hash an older revision pinned: outside the revision 5 rows on a fixture it changes. */
+    const hashAsPinned = (revisionDocument: SecStatementsDocument | null): string | null =>
+      ruleDiff && revisionDocument
+        ? hashText(omitChanges(revisionDocument, ruleDiff.rows, ruleDiff.periods))
+        : hashStatements(revisionDocument);
     if (ruleDiff) {
       assert.ok(document);
       assert.equal(hashStatements(document), ruleDiff.hash, key);
       assert.equal(
-        hashText(omitChanges(document, ruleDiff.rows, ruleDiff.periods)),
+        hashAsPinned(document),
         ruleDiff.revision4Hash,
         `${key} outside the listed rows`,
       );
-      continue;
     }
     let revision3 = document;
     const notesDiff = golden.revision4.expectedDiffs[key];
     if (notesDiff) {
-      assert.equal(hashStatements(document), notesDiff.hash, key);
+      if (!ruleDiff) assert.equal(hashStatements(document), notesDiff.hash, key);
       for (const reference of golden.revision4.reads) {
         const [notesNamespace, notesConcept] = reference.split(':');
         delete body.facts[notesNamespace][notesConcept];
@@ -1154,13 +1206,22 @@ test('golden: revisions 3 to 5 change only the listed rows of the listed fixture
     }
     const diff = golden.revision3.expectedDiffs[key];
     if (!diff) {
-      assert.equal(hashStatements(revision3), expected, notesDiff ? `${key} revision 3` : key);
+      if (ruleDiff && !notesDiff) continue;
+      assert.equal(
+        hashAsPinned(revision3),
+        ruleDiff ? ruleDiff.revision3Hash : expected,
+        notesDiff ? `${key} revision 3` : key,
+      );
       continue;
     }
-    assert.equal(hashStatements(revision3), diff.hash, key);
+    if (!ruleDiff) assert.equal(hashStatements(revision3), diff.hash, key);
     delete body.facts[namespace][concept];
     const revision2 = normalizeCompanyFacts(body, options);
-    assert.equal(hashStatements(revision2), expected, `${key} without ${golden.revision3.reads}`);
+    assert.equal(
+      hashAsPinned(revision2),
+      ruleDiff ? ruleDiff.revision2Hash : expected,
+      `${key} without ${golden.revision3.reads}`,
+    );
     assert.ok(revision3 && revision2);
     assert.deepEqual(listChangedRows(revision3, revision2), diff.rows, key);
   }
