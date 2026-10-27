@@ -167,9 +167,9 @@ test('NVDA (January year end) and KO reproduce TradingView `*_fy` to 1e-4', () =
 
 test("NVDA's quarterly book value rows read its 10-Q equity statement's count (content revision 5)", () => {
   // TradingView's `total_shares_outstanding_fq_h` and `book_value_per_share_fq_h` (quote socket,
-  // 2026-10-27): 24,147M and 9.48292 at 2026-07-26, 24,221M and 8.07043 at 2026-04-26, 24,347M and
-  // 4.11266 at 2025-07-27, 24,388M and 3.43788 at 2025-04-27. The fixture reads one 10-Q instance,
-  // the one for 2026-07-26, so 2025-10-26 keeps —.
+  // 2026-10-27), 2024-07-28 to 2026-07-26. The fixture reads the two 10-Q instances the worker
+  // picks from its submissions file (2026-07-26, then 2025-10-26); the 10-Ks give the Q4 counts.
+  // 2024-04-28 keeps —: its 10-Q is older than the trimmed submissions file.
   const nvda = loadReadyFixture('nvda');
   const values = computeFor(nvda);
   const read = (row: StatisticsRowId, id: string) =>
@@ -177,13 +177,18 @@ test("NVDA's quarterly book value rows read its 10-Q equity statement's count (c
   for (const [id, shares, bookValue] of [
     ['2027-Q2', 24_147_000_000, 9.48292],
     ['2027-Q1', 24_221_000_000, 8.07043],
+    ['2026-Q4', 24_304_000_000, 6.4719],
+    ['2026-Q3', 24_305_000_000, 4.89187],
     ['2026-Q2', 24_347_000_000, 4.11266],
     ['2026-Q1', 24_388_000_000, 3.43788],
+    ['2025-Q4', 24_477_000_000, 3.24088],
+    ['2025-Q3', 24_508_000_000, 2.68888],
+    ['2025-Q2', 24_562_000_000, 2.36776],
   ] as const) {
     assert.equal(read('total-common-shares-outstanding', id), shares, `${id} shares`);
     assertClose(read('book-value-per-share', id), bookValue, 1e-4, `${id} book value per share`);
   }
-  assert.equal(read('book-value-per-share', '2026-Q3'), null);
+  assert.equal(read('book-value-per-share', '2025-Q1'), null);
   assertClose(values.current['book-value-per-share'], 9.48292, 1e-4, 'Current book value');
   for (const row of [
     'price-to-book',

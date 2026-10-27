@@ -24,6 +24,7 @@ import type { SecQuarterlyReport } from './sec-edgar.ts';
  */
 export const INSTANCE_SHARE_COUNT_QUARTERS = 12;
 
+const COVER_SHARES_CONCEPT = 'dei:EntityCommonStockSharesOutstanding';
 const COMMON_STOCK_MEMBER = 'us-gaap:CommonStockMember';
 const TREASURY_STOCK_MEMBER = 'us-gaap:TreasuryStockCommonMember';
 const EQUITY_COMPONENTS_AXIS = 'us-gaap:StatementEquityComponentsAxis';
@@ -41,26 +42,29 @@ const CONTEXT_PATTERN =
 const MEMBER_PATTERN =
   /<xbrldi:explicitMember\b[^>]*\bdimension="([^"]+)"[^>]*>\s*([^<\s]+)\s*<\/xbrldi:explicitMember>/g;
 const INSTANT_PATTERN = /<(?:xbrli:)?instant>\s*(\d{4}-\d{2}-\d{2})\s*<\/(?:xbrli:)?instant>/;
-const FACT_PATTERN = /<(us-gaap:[A-Za-z]+)\b([^>]*)>([^<]*)<\/\1>/g;
+const FACT_PATTERN = /<((?:us-gaap|dei):[A-Za-z]+)\b([^>]*)>([^<]*)<\/\1>/g;
 const CONTEXT_REF_PATTERN = /\bcontextRef="([^"]+)"/;
 const NUMBER_PATTERN = /^-?\d+(?:\.\d+)?$/;
 
-interface EquityColumnContext {
-  member: string;
+interface InstantContext {
+  /** The equity statement column's member, or `null` for a context with no dimension. */
+  member: string | null;
   end: string;
 }
 
 /**
- * Each context that is an instant whose only dimension is the equity statement's column, mapped
- * to that column's member and the date.
+ * Each instant context with no dimension, or whose only dimension is the equity statement's
+ * column, mapped to that column's member and the date.
  */
-const readEquityColumnContexts = (instance: string): Map<string, EquityColumnContext> => {
-  const contexts = new Map<string, EquityColumnContext>();
+const readInstantContexts = (instance: string): Map<string, InstantContext> => {
+  const contexts = new Map<string, InstantContext>();
   for (const [, id, body] of instance.matchAll(CONTEXT_PATTERN)) {
     if (body.includes('typedMember')) continue;
     const members = [...body.matchAll(MEMBER_PATTERN)];
     const instant = body.match(INSTANT_PATTERN);
-    if (members.length !== 1 || instant === null) continue;
+    if (instant === null) continue;
+    if (members.length === 0) contexts.set(id, { member: null, end: instant[1] });
+    if (members.length !== 1) continue;
     const [, dimension, member] = members[0];
     if (dimension === EQUITY_COMPONENTS_AXIS) contexts.set(id, { member, end: instant[1] });
   }
@@ -68,33 +72,59 @@ const readEquityColumnContexts = (instance: string): Map<string, EquityColumnCon
 };
 
 /**
+ * Whether the Common Stock column counts issued shares, so the Treasury Stock column comes off
+ * it. FCX's does (1,630M less 194M at 2026-06-30, its cover's 1,436M); Cineverse's already counts
+ * outstanding shares beside its treasury column (19,428,000 and 830,000 at 2025-12-31, its cover's
+ * 19,569,866). Decided on the newest date with both columns: the reading nearer the instance's
+ * company-wide cover count, issued when there is no such count.
+ */
+const countsIssuedShares = (
+  common: ReadonlyMap<string, number>,
+  treasury: ReadonlyMap<string, number>,
+  cover: number | null,
+): boolean => {
+  const latest = [...common.keys()]
+    .filter((end) => treasury.has(end))
+    .sort()
+    .at(-1);
+  if (cover === null || latest === undefined) return true;
+  const column = common.get(latest) ?? 0;
+  const outstanding = column - (treasury.get(latest) ?? 0);
+  return Math.abs(outstanding - cover) < Math.abs(column - cover);
+};
+
+/**
  * The common shares outstanding at every instant the instance's equity statement shows: the
  * Common Stock column's count (`CommonStockSharesOutstanding` or `SharesOutstanding`), less the
- * Treasury Stock column's on the same date where the statement counts issued shares beside
- * treasury ones (FCX: 1,630M less 194M at 2026-06-30, TradingView's 1,436M). A context with a
- * second dimension (a share class, a legal entity) is not the company's count and is skipped.
- * Oldest first; a date whose count is not positive is left out.
+ * Treasury Stock column's on the same date where the column counts issued shares
+ * (`countsIssuedShares`). A context with a second dimension (a share class, a legal entity) is not
+ * the company's count and is skipped. Oldest first; a date whose count is not positive is left out.
  */
 export const readEquityStatementShareCounts = (
   instance: string,
 ): SecInstanceShareCounts['counts'] => {
-  const contexts = readEquityColumnContexts(instance);
+  const contexts = readInstantContexts(instance);
   const common = new Map<string, number>();
   const treasury = new Map<string, number>();
+  const covers = new Set<number>();
   for (const [, concept, attributes, text] of instance.matchAll(FACT_PATTERN)) {
     const contextId = attributes.match(CONTEXT_REF_PATTERN)?.[1];
     const context = contextId === undefined ? undefined : contexts.get(contextId);
     const value = text.trim();
     if (context === undefined || !NUMBER_PATTERN.test(value)) continue;
-    if (context.member === COMMON_STOCK_MEMBER && COMMON_SHARE_CONCEPTS.has(concept)) {
+    if (context.member === null) {
+      if (concept === COVER_SHARES_CONCEPT) covers.add(Number(value));
+    } else if (context.member === COMMON_STOCK_MEMBER && COMMON_SHARE_CONCEPTS.has(concept)) {
       if (!common.has(context.end)) common.set(context.end, Number(value));
     } else if (context.member === TREASURY_STOCK_MEMBER && TREASURY_SHARE_CONCEPTS.has(concept)) {
       if (!treasury.has(context.end)) treasury.set(context.end, Number(value));
     }
   }
+  const cover = covers.size === 1 ? [...covers][0] : null;
+  const issued = countsIssuedShares(common, treasury, cover);
   return [...common]
     .filter(([end]) => (treasury.get(end) ?? 0) >= 0)
-    .map(([end, value]) => ({ end, value: value - (treasury.get(end) ?? 0) }))
+    .map(([end, value]) => ({ end, value: value - (issued ? (treasury.get(end) ?? 0) : 0) }))
     .filter((count) => count.value > 0)
     .sort((left, right) => left.end.localeCompare(right.end));
 };

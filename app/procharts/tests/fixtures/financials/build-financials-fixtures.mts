@@ -7,8 +7,9 @@
  *   cd app/procharts && npx -y tsx tests/fixtures/financials/build-financials-fixtures.mts
  *
  * - aaoi: a 10-K/10-Q filer and loss-maker (the gallery's specimen).
- * - nvda: its quarter-end share counts are read from the committed excerpt of its 10-Q instance
- *   for 2026-07-26 (nvda-10q-instance-excerpt.xml), as the worker reads the instance.
+ * - nvda: its quarter-end share counts are read as the worker reads them: each 10-Q the planner
+ *   picks from sec-submissions-nvda.json (2026-07-26, then 2025-10-26), from the committed excerpt
+ *   of its instance (nvda-10q-instance-excerpt.xml, nvda-10q-2025-10-26-instance-excerpt.xml).
  * - aapl, nvda, ko, jpm: SEC filers with 52/53-week years (AAPL), a January year end (NVDA), an
  *   SEC quarter behind TradingView (KO), and a bank with no COGS, no current split and no total
  *   debt (JPM).
@@ -56,6 +57,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import type {
+  SecInstanceShareCounts,
   SecStatementsDocument,
   TradingViewHistoryDocument,
   TradingViewQuoteDocument,
@@ -82,7 +84,11 @@ import {
 } from '../../../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
 import type { TradingViewQuoteField } from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
-import { readEquityStatementShareCounts } from '../../../../../services/scanner/src/sec-xbrl-instance.ts';
+import { readSecFilerSummary } from '../../../../../services/scanner/src/sec-edgar.ts';
+import {
+  pickNextInstanceRead,
+  readEquityStatementShareCounts,
+} from '../../../../../services/scanner/src/sec-xbrl-instance.ts';
 import {
   decodeQuoteFrames,
   isQuoteHeartbeat,
@@ -115,35 +121,58 @@ const buildTradingViewDocument = (ticker: string): TradingViewHistoryDocument =>
 const readCompanyFacts = (name: string) =>
   readSourceJson<{ cik: number }>(`sec-company-facts-${name}.json`);
 
-/** A 10-Q instance excerpt in the scanner's fixtures, read as the worker reads the instance. */
-interface InstanceFixture {
-  file: string;
-  accession: string;
-  filed: string;
+/** The scanner's fixtures a filer's 10-Q instances are read from: excerpts by accession. */
+interface InstanceFixtures {
+  submissions: string;
+  excerpts: Readonly<Record<string, string>>;
 }
+
+/**
+ * The instance reads of `buildSecDocument` in services/scanner/src/financials-refresh.ts: each
+ * 10-Q `pickNextInstanceRead` picks from the submissions file, until none is left or an instance
+ * has no count for its own quarter.
+ */
+const readInstanceShareCounts = (
+  document: SecStatementsDocument,
+  cik: string,
+  fixtures: InstanceFixtures,
+): SecInstanceShareCounts[] => {
+  const reports = readSecFilerSummary(cik, readSourceJson(fixtures.submissions)).quarterlyReports;
+  const reads: SecInstanceShareCounts[] = [];
+  for (
+    let report = pickNextInstanceRead(document, reports, reads);
+    report !== null;
+    report = pickNextInstanceRead(document, reports, reads)
+  ) {
+    const file = fixtures.excerpts[report.accession];
+    if (file === undefined) throw new Error(`no instance excerpt for ${report.accession}`);
+    const counts = readEquityStatementShareCounts(
+      readFileSync(new URL(file, SOURCE_DIRECTORY), 'utf8'),
+    );
+    reads.push({ accession: report.accession, filed: report.filed, counts });
+    if (!counts.some((count) => count.end === report.reportDate)) break;
+  }
+  return reads;
+};
 
 const buildSecDocument = (
   name: string,
   multiClassIssuer: boolean,
-  instance?: InstanceFixture,
+  instances?: InstanceFixtures,
 ): SecStatementsDocument => {
   const body = readCompanyFacts(name);
-  const instanceShareCounts = instance && [
-    {
-      accession: instance.accession,
-      filed: instance.filed,
-      counts: readEquityStatementShareCounts(
-        readFileSync(new URL(instance.file, SOURCE_DIRECTORY), 'utf8'),
-      ),
-    },
-  ];
-  const document = normalizeCompanyFacts(body, {
-    cik: String(body.cik),
-    multiClassIssuer,
-    instanceShareCounts,
-  });
-  if (!document) throw new Error(`sec-company-facts-${name}.json normalized to null`);
-  return document;
+  const cik = String(body.cik).padStart(10, '0');
+  const normalize = (instanceShareCounts?: readonly SecInstanceShareCounts[]) => {
+    const document = normalizeCompanyFacts(body, {
+      cik: String(body.cik),
+      multiClassIssuer,
+      instanceShareCounts,
+    });
+    if (!document) throw new Error(`sec-company-facts-${name}.json normalized to null`);
+    return document;
+  };
+  if (instances === undefined) return normalize();
+  return normalize(readInstanceShareCounts(normalize([]), cik, instances));
 };
 
 type QuoteValues = Record<string, unknown>;
@@ -316,7 +345,7 @@ interface CompanyFixture {
   symbol: string;
   ticker: string;
   multiClassIssuer: boolean;
-  instance?: InstanceFixture;
+  instances?: InstanceFixtures;
 }
 
 const COMPANIES: readonly CompanyFixture[] = [
@@ -340,10 +369,12 @@ const COMPANIES: readonly CompanyFixture[] = [
     symbol: 'NVDA',
     ticker: 'NASDAQ:NVDA',
     multiClassIssuer: false,
-    instance: {
-      file: 'nvda-10q-instance-excerpt.xml',
-      accession: '0001045810-26-000075',
-      filed: '2026-08-26',
+    instances: {
+      submissions: 'sec-submissions-nvda.json',
+      excerpts: {
+        '0001045810-26-000075': 'nvda-10q-instance-excerpt.xml',
+        '0001045810-25-000230': 'nvda-10q-2025-10-26-instance-excerpt.xml',
+      },
     },
   },
   { file: 'ko', companyFacts: 'ko', symbol: 'KO', ticker: 'NYSE:KO', multiClassIssuer: false },
@@ -376,7 +407,7 @@ const buildCompanyResponse = (company: CompanyFixture): FinancialsReady => {
   const statements = buildSecDocument(
     company.companyFacts,
     company.multiClassIssuer,
-    company.instance,
+    company.instances,
   );
   const tradingview = buildTradingViewDocument(company.ticker);
   return {

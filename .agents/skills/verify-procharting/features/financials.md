@@ -489,16 +489,23 @@ The support helpers:
   - Quarterly book-value rows: see Share counts (SEC content revision 5) below.
 - **Share counts (SEC content revision 5):** NVDA's 10-Qs show the quarter-end count only in the
   equity statement, which the worker reads from the 10-Q's XBRL instance; the fixture reads the
-  committed excerpt of the 10-Q for 2026-07-26.
-  - Statistics → Quarterly: "Total common shares outstanding" reads 24.15 B for Q2 '27 and 24.22 B
-    for Q1 '27; "Book value per share" reads 9.48 and 8.07, TradingView's figures. Q3 '26 stays
-    "—": the fixture reads one instance, where production reads up to four (the last 12 quarters).
+  committed excerpts of the two 10-Qs the worker picks from the trimmed submissions file
+  (2026-07-26, then 2025-10-26).
+  - Statistics → Quarterly: "Total common shares outstanding" reads 24.15 B for Q2 '27, 24.22 B
+    for Q1 '27, 24.30 B for Q3 '26 and 24.51 B for Q3 '25; "Book value per share" reads 9.48,
+    8.07, 4.89 and 2.69, TradingView's figures (its labels Q2 '26, Q1 '26, Q3 '25 and Q3 '24).
+    Q1 '25 stays "—": its 10-Q is older than the trimmed submissions file.
+  - "Net current asset value per share" reads 4.39 for Q2 '27 where TradingView prints 0.45: its
+    quarterly NCAV is not its annual formula and is not reproducible (financials.md, Known limits
+    of the ratio tabs).
   - Current: "Book value per share" 9.48. "Total common shares outstanding" reads 24.15 B, where
     TradingView's Current is the cover count, 24.10 B.
   - XOM has no app fixture. In production its Statements read Exxon Mobil Corp's years and the
     holding company's 10-Q (FY2007–FY2025, quarters through Q2 '26) with `statementSource` `sec`;
     TradingView's net income for 2021–2025 is 23.04, 55.74, 36.01, 33.68 and 28.84 B, TTM
-    32.76 B.
+    32.76 B. Total revenue (285.64 B for 2021 against 280.51 B), total debt and some balance
+    rows differ, and gross profit and EBITDA are hidden: financials.md, Known limits (XOM on
+    the SEC statements).
 - **Debt (SEC content revision 4):** AAOI's fixture counts its convertible notes as long-term
   debt, as TradingView does.
   - Overview (an 801 × 1038 window): the Debt level and coverage chart's `img` name lists "2025:

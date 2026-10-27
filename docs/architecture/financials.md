@@ -333,10 +333,16 @@ order, no clock), so the worker can compare hashes.
     - The worker reads such a 10-Q's XBRL instance, the `<primary document>_htm.xml` EDGAR
       extracts beside an inline 10-Q (one request; the submissions file names the document).
     - The count is `CommonStockSharesOutstanding` or `SharesOutstanding` on an instant whose only
-      dimension is that member, less `TreasuryStockCommonShares` or `TreasuryStockShares` on
-      `TreasuryStockCommonMember` at the same date. FCX shows issued shares there: 1,630M less
-      194M at 2026-06-30, TradingView's 1,436M. A context with a second dimension (a share class,
-      a legal entity) is skipped, and so is a count that is not positive.
+      dimension is that member. A context with a second dimension (a share class, a legal entity)
+      is skipped, and so is a count that is not positive.
+    - Beside a `TreasuryStockCommonMember` column (`TreasuryStockCommonShares` or
+      `TreasuryStockShares`), the Common Stock column counts issued shares for some filers and
+      outstanding ones for others, so the treasury count comes off it only when that is nearer the
+      instance's company-wide cover count on the newest date with both columns
+      (`countsIssuedShares`), and always when the instance has no such count. FCX: 1,630M less 194M
+      at 2026-06-30 against its cover's 1,436M, TradingView's 1,436M. Cineverse (CNVS): 19,428,000
+      with 830,000 in treasury at 2025-12-31 against its cover's 19,569,866, so 19,428,000 stays
+      (TradingView 19,427,699; less treasury it was 4% low).
     - Which 10-Qs: `pickNextInstanceRead`, newest first, takes a first-to-third quarter among the
       last 12 (`INSTANCE_SHARE_COUNT_QUARTERS`, so TradingView's 11 widest quarterly columns get
       counts) that has no count, no count from an instance read before, and an unread inline 10-Q
@@ -357,14 +363,19 @@ order, no clock), so the worker can compare hashes.
     - Judged on 160 filers among 544 companyfacts bodies whose last 12 quarters have an empty
       first-to-third quarter (their submissions and 159 instances, 2026-10-27), against
       TradingView's `total_shares_outstanding_fq_h` (quote socket, the same day). The planner read
-      119 instances for 87 filers (at most 4 each); 29 filers gained counts: 171 cells exact and
-      47 within 0.5% against 31 farther, and 21 cells where TradingView has none. The farther cells
-      are ED, whose TradingView count switches between issued and outstanding shares over time,
-      CNVS (the same switch), SQFT, IMA, one CRM quarter and a VIVK value TradingView prints as
-      303 shares. With one instance per filer, the raw counts without the treasury subtraction
-      gave 86 exact against 100 and 90 farther against 78 (FCX, CRM, ED's 2025), and through the
-      normalizer the cover rule kept the same 94 cells within 0.5% and dropped 33 of 45 farther
-      ones (ABNB, EZPW and filers in their IPO year).
+      119 instances for 87 filers (at most 4 each); 29 filers gained counts: 179 cells exact and
+      56 within 0.5% against 14 farther, and 21 cells where TradingView has none. Subtracting the
+      treasury column always gave 171 and 47 against 31 (CNVS 11 cells and ED 8 more farther).
+      With one instance per filer, never subtracting it gave 86 exact against 100 and 90 farther
+      against 78 (FCX, CRM, ED's 2025).
+      The 14 farther cells: ED's 2025-06-30 and 2025-09-30, where TradingView's count drops to
+      issued less treasury (327M) after years of the outstanding count; CNVS's 2026-03-31, whose
+      equity statement column counts issued shares that one day; IMA, where TradingView counts the
+      voting class alone (10.65M of 11.18M); SQFT's two year ends, where TradingView keeps the
+      third quarter's count; one CRM quarter (TradingView 1,055M, the filing 1,016M issued and
+      977M outstanding); and VIVK, which TradingView prints as 303 shares. Through the normalizer
+      the cover rule kept the same 94 cells within 0.5% and dropped 33 of 45 farther ones (ABNB,
+      EZPW and filers in their IPO year).
 
   They are built with the statement rows' slots and splits but kept out of the row list, so they
   never vote in the fiscal calendar, split detection or Statements. Both rows are all null for a
@@ -403,6 +414,36 @@ assets, total debt and free cash flow, five years each):
   SEC moves to a new holding company that is not in it gets the successor's filings alone: one
   10-Q, quarters and no fiscal year, so `statementSource` is `tradingview`, as XOM's was until
   content revision 5.
+- **XOM on the SEC statements.** Until content revision 5 XOM drew TradingView's nine headline
+  rows, its figures. Now its net income, pretax income, total assets, operating cash flow, capex
+  and free cash flow equal TradingView's in-chart table (2026-10-27), and other rows follow
+  XOM's own tagging:
+  - Total revenue is `Revenues`, XOM's total revenues and other income, which hold its
+    equity-affiliate and other income: 285.64 B for 2021 against TradingView's 280.51 B, 1 to 10%
+    above in 15 of 17 years. No filed concept or signed pair of its 109 annual concepts gives
+    TradingView's figure for any of 2021 to 2025, and no signed triple gives it for more than one
+    year. For 2015 it is `Revenues` less
+    `ExciseAndSalesTaxes` (259.49 less 22.68 B, 236.81 B; ours 259.49 B).
+  - XOM tags no cost of goods sold and no operating income, so cost of goods sold, gross profit,
+    operating income, EBIT and EBITDA have no value and are hidden (TradingView 2021: cost of goods
+    sold −212.91 B, gross profit 67.60 B, operating income 27.79 B, EBITDA 48.40 B).
+  - Total debt: XOM tagged no operating lease liabilities before FY2021, so 2019 and 2020 are
+    46.92 and 67.64 B against 52.77 and 72.94 B; from 2021 ours is 0.12 to 0.14 B lower (52.89
+    against 53.03 B).
+  - XOM tags basic weighted shares only, so diluted shares are empty (TradingView 4.28 B for
+    2021, the basic count). Its equity-method income is untagged in us-gaap after 2023
+    (TradingView's Pretax equity in earnings 6.19 and 5.06 B for 2024 and 2025).
+  - Inventory reads `EnergyRelatedInventory` (14.52 B for 2021); TradingView's 18.78 B adds
+    materials and supplies (`InventoryPartsAndComponentsNetOfReserves`, 4.26 B). Long-term
+    investments read `LongTermInvestments` (138 M); TradingView's 45.20 B is
+    `LongTermInvestmentsAndReceivablesNet`. Changes in working capital leave out XOM's
+    receivables change (`IncreaseDecreaseInAccountsAndNotesReceivable`): 16.79 B for 2021, 4.69 B
+    with it, against TradingView's 3.48 B. Each concept is a map candidate to judge on a frames
+    sample, not a change for one filer.
+  - TradingView's own table disagrees with itself and with the filing: accounts payable 36.05 B
+    in the 2025 column and 58.96 B (with accrued liabilities) for Q4 '25; quarterly long-term
+    investments 0.00; cash from investing and financing −10.67 and −34.99 B for 2021 against the
+    filed −10.24 and −35.42 B.
 - **Company-extension concepts.** Figures a filer tags only in its own namespace are not in
   companyfacts. Debt is where it shows:
   - BRK's and JPM's long-term debt, so their total and net debt are `null`;
@@ -2097,6 +2138,16 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
   - In SEC frames at 2026-06-30, about 61 of the 214 filers stored in production tag no outstanding
     count and no issued-less-treasury pair (Meta, Visa, Walmart, Lilly, Pfizer). Frames place an
     off-calendar quarter end in the nearest calendar quarter, so the count is an estimate.
+  - Where the count is filled, TradingView's own count can still differ: ED's switches from
+    outstanding to issued less treasury shares in 2025, IMA's counts the voting class alone,
+    SQFT's year ends keep the third quarter's count, and VIVK's prints 303 shares
+    ([SEC statements](#sec-statements), the gate).
+- The per-share rows those counts fill take the quarter's balance sheet as it is tagged. MAR's
+  10-Qs tag no intangible assets total, so its quarterly tangible book value per share is equity
+  less goodwill over the count: −22.29 at 2022-03-31 against TradingView's −49.46, while its
+  annual column (the 10-K tags the total) equals TradingView's. ARE's tangible book value and
+  CRM's working capital and NCAV per share differ from TradingView's in the annual columns as
+  well (intangibles and current items TradingView reads differently).
 - Current's Total common shares outstanding is the latest quarter's count. TradingView's Current
   is the cover count: NVDA 24.10 B there (24,100M at 2026-08-21) against 24.15 B (2026-10-27).
   Its Current book value per share uses the quarter's count, as ours (9.48 both).
@@ -2119,6 +2170,13 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
 - Current EV (the settled close × the latest quarter's diluted shares + debt + minority interest +
   preferred − cash) and Current NCAV per share are our definitions; TradingView's are not
   reproducible and are not test oracles.
+- Quarterly NCAV per share is (current assets − total liabilities − preferred) over the quarter's
+  count, the formula of TradingView's annual `ncavps_ratio_fy_h` (ADM, WMT, FCX, XOM and NVDA equal
+  it on the same dates). TradingView's quarterly `ncavps_ratio_fq_h` is not that formula and not
+  reproducible: at NVDA's 2026-01-25 year end it prints 1.25 against its own annual 3.13, and no
+  sum of its own quarterly balance fields with coefficients −1, 0 or 1 over the quarter's count
+  fits its 8 latest quarters of NVDA, ADM, WMT, FCX, XOM, MAR, AAPL and KO within 0.50
+  (2026-10-27). NVDA's live quarterly row reads 0.10 to 0.45 where ours reads 1.53 to 4.39.
 - Unverified inferences: Quarterly margins single-quarter and per-share rows TTM; the ROA
   numerator; P/B and P/S with non-positive denominators; the indicated yield when the upcoming
   dividend differs from the recent one.
@@ -2908,9 +2966,11 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     the golden hashes pin the statement output and the supplementary rows). Revision 5 adds Exxon
     Mobil Corp from 2023 (`xom-corp-2023-2026`) for the successor splice, and NVDA's equity
     statement counts;
-  - `sec-xbrl-instance`: the parser on an excerpt of NVDA's 10-Q instance for 2026-07-26
-    (`nvda-10q-instance-excerpt.xml`) and on constructed FCX- and ED-shaped instances, and which
-    10-Q a build reads next (`sec-submissions-nvda.json`, trimmed);
+  - `sec-xbrl-instance`: the parser on excerpts of NVDA's 10-Q instances for 2026-07-26 and
+    2025-10-26 (`nvda-10q-instance-excerpt.xml`, `nvda-10q-2025-10-26-instance-excerpt.xml`) and
+    on constructed FCX-, Cineverse- and ED-shaped instances, and which 10-Q a build reads next
+    (`sec-submissions-nvda.json`, trimmed). The app's NVDA fixture reads the same two excerpts
+    through `pickNextInstanceRead`, as the worker does;
   - `financials-closes` (the settled-close rule across both DST changes, the budget);
   - `financials-tradingview`;
   - `financials-db`;
