@@ -416,6 +416,34 @@ test.describe('signed in', () => {
     await expect(total).toHaveCSS('border-top-color', 'rgb(43, 43, 43)');
   });
 
+  // TradingView's card toggle (AAOI and KO, re-measured 2026-10-27 at 1916): 14/18; the committed
+  // and the hovered label black in light and white in dark on the fill, the resting label the body
+  // ink (#b8b8b8 in dark).
+  test("the card toggle takes TradingView's inks and 18px line in both themes", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const toggle = overviewCard(page, 'Valuation ratios');
+    const committed = toggle.getByRole('button', { name: 'Annual' });
+    const resting = toggle.getByRole('button', { name: 'Quarterly' });
+    await expect(committed).toHaveAttribute('aria-pressed', 'true');
+    await expect(committed).toHaveCSS('line-height', '18px');
+    const terminal = page.locator('.chart-terminal');
+    for (const [theme, ink, strong, fill] of [
+      ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)'],
+      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)'],
+    ] as const) {
+      await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      await page.mouse.move(0, 0);
+      await expect(committed).toHaveCSS('background-color', fill);
+      await expect(committed).toHaveCSS('color', strong);
+      await expect(resting).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(resting).toHaveCSS('color', ink);
+      await resting.hover();
+      await expect(resting).toHaveCSS('background-color', fill);
+      await expect(resting).toHaveCSS('color', strong);
+    }
+  });
+
   test('AAPL pays a dividend: the summary donut and the dividend history', async ({ page }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAPL');
@@ -426,6 +454,8 @@ test.describe('signed in', () => {
 
     const summary = overviewCard(page, 'Dividend summary');
     await expect(summary.locator('.fin-donut-center')).toHaveText('12.04%');
+    // TradingView's series-coloured centre figure is 700 (KO, re-measured 2026-10-27).
+    await expect(summary.locator('.fin-donut-center')).toHaveCSS('font-weight', '700');
     await expect(summary.locator('.fin-chip')).toHaveText([
       'Earnings retained',
       'Payout ratio (TTM)',

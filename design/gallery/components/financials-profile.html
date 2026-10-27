@@ -103,7 +103,7 @@
           <div class="pc-fin-stats">
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Issuer</div><div class="pc-fin-stat-value is-row" style="gap:0"><span class="pc-fin-logo is-sm">S</span><span>State Street Corporation</span></div></div>
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Brand</div><div class="pc-fin-stat-value">SPDR</div></div>
-            <div class="pc-fin-stat"><div class="pc-fin-stat-label">Home page</div><div class="pc-fin-stat-value is-row" style="gap:4px"><a class="pc-fin-value-link" style="margin:0;padding:0">ssga.com</a><svg class="pc-fin-ext"><use href="#i-external"/></svg></div></div>
+            <div class="pc-fin-stat"><div class="pc-fin-stat-label">Home page</div><div class="pc-fin-stat-value"><a class="pc-fin-ext-link">ssga.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div>
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Inception date</div><div class="pc-fin-stat-value">Jan 22, 1993</div></div>
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Structure</div><div class="pc-fin-stat-value">Unit investment trust</div></div>
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Index tracked</div><div class="pc-fin-stat-value">S&amp;P 500</div></div>
@@ -360,7 +360,7 @@
           <div class="pc-fin-stats">
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Issuer</div><div class="pc-fin-stat-value">Barclays PLC</div></div>
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Brand</div><div class="pc-fin-stat-value">iPath</div></div>
-            <div class="pc-fin-stat"><div class="pc-fin-stat-label">Home page</div><div class="pc-fin-stat-value is-row" style="gap:4px"><a class="pc-fin-value-link" style="margin:0;padding:0">ipathetn.cib.barclays</a><svg class="pc-fin-ext"><use href="#i-external"/></svg></div></div>
+            <div class="pc-fin-stat"><div class="pc-fin-stat-label">Home page</div><div class="pc-fin-stat-value"><a class="pc-fin-ext-link">ipathetn.cib.barclays<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div>
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Inception date</div><div class="pc-fin-stat-value">Jan 19, 2018</div></div>
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Structure</div><div class="pc-fin-stat-value">Exchange-traded note</div></div>
             <div class="pc-fin-stat"><div class="pc-fin-stat-label">Index tracked</div><div class="pc-fin-stat-value">S&amp;P 500 VIX Short-Term Futures Index</div></div>
@@ -439,7 +439,7 @@
         <div class="fp-state"><span class="tone">range · rest</span><button class="pc-fin-range-btn" type="button">3M</button></div>
         <div class="fp-state"><span class="tone">range · hover</span><button class="pc-fin-range-btn is-hover" type="button">3M</button></div>
         <div class="fp-state"><span class="tone">range · committed</span><button class="pc-fin-range-btn is-active" type="button">1M</button></div>
-        <div class="fp-state"><span class="tone">range · committed + hover</span><button class="pc-fin-range-btn is-active is-hover" type="button">1M</button></div>
+        <div class="fp-state"><span class="tone">range · committed + hover (unchanged)</span><button class="pc-fin-range-btn is-active is-hover" type="button">1M</button></div>
         <div class="fp-state"><span class="tone">range · focus</span><button class="pc-fin-range-btn is-focus" type="button">3M</button></div>
         <div class="fp-state"><span class="tone">range · disabled (no history for that span)</span><button class="pc-fin-range-btn is-disabled" type="button">1Y</button></div>
       </div>
@@ -449,7 +449,8 @@
         <div class="fp-state"><span class="tone">Show more · focus</span><button class="pc-fin-more-btn is-focus" type="button" style="width: 320px">Show more</button></div>
       </div>
       <div class="fp-states" style="margin-top: 20px">
-        <div class="fp-state"><span class="tone">home page · hover</span><div class="pc-fin-stat-value is-row" style="gap:4px"><a class="pc-fin-value-link is-hover" style="margin:0;padding:0">ssga.com</a><svg class="pc-fin-ext"><use href="#i-external"/></svg></div></div>
+        <div class="fp-state"><span class="tone">home page · rest</span><div class="pc-fin-stat-value"><a class="pc-fin-ext-link">ssga.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div>
+        <div class="fp-state"><span class="tone">home page · hover</span><div class="pc-fin-stat-value"><a class="pc-fin-ext-link is-hover">ssga.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div>
         <div class="fp-state"><span class="tone">See all holdings · rest</span><a class="pc-fin-link-line">See all holdings<svg width="18" height="18"><use href="#i-chev"/></svg></a></div>
         <div class="fp-state"><span class="tone">See all holdings · hover</span><a class="pc-fin-link-line is-hover">See all holdings<svg width="18" height="18"><use href="#i-chev"/></svg></a></div>
         <div class="fp-state"><span class="tone">See all holdings · focus</span><a class="pc-fin-link-line is-focus">See all holdings<svg width="18" height="18"><use href="#i-chev"/></svg></a></div>
@@ -483,7 +484,7 @@
         </div>
       </div>
     </div>
-    <p class="spec-note">Range buttons: 40px, radius 8, padding 0 16, 16/24 400, gap 12; committed is the fill tone at 400 weight (TradingView keeps the weight). Show more under a table: full width, 40px, 1px --fin-rule-strong, radius 8, 16/24 500. Copy and tag sit 8px apart after the value. The copy button is TradingView's 18 × 18 box (radius 4, no fill) around its 18px glyph, --fin-ink-muted at rest and --fin-ink-strong under the pointer; it confirms with a check in --fin-up.</p>
+    <p class="spec-note">Range buttons: 40px, radius 8, padding 0 16, 16/24 400, gap 12; the resting label --fin-ink; the hovered and the committed button --fin-fill with --fin-ink-strong (white in dark), at 400 weight (TradingView keeps the weight); the committed one keeps its fill under the pointer (TradingView, SPY, re-measured 2026-10-27 at 1916, both themes). See all holdings is --fin-fund-link (#5b9cf6 in dark), hovering --fin-fund-link-hover (#3179f5 in dark, #1e53e5 in light) with no underline over a --fin-fund-link-hover-fill box (#142e61 in dark, #e3effd in light) 10px past the line on each side and 4px above and below, radius 4. Home page is the Website link (host and glyph inside it), hovering --fin-link-hover (#1e53e5 in both themes). Show more under a table: full width, 40px, 1px --fin-rule-strong, radius 8, 16/24 500. Copy and tag sit 8px apart after the value. The copy button is TradingView's 18 × 18 box (radius 4, no fill) around its 18px glyph, --fin-ink-muted at rest and --fin-ink-strong under the pointer; it confirms with a check in --fin-up.</p>
   </section>
 
   <section class="spec-section">

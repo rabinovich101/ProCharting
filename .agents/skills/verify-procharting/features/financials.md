@@ -56,8 +56,14 @@ must leave the chart exactly as it was on Back.
   `rgba(26, 26, 26, 0.5)`; a black seam; donut centre figures white; the legend's total rule
   `rgb(43, 43, 43)` (`rgb(235, 235, 235)` in light); the define glyph `rgb(85, 85, 85)`, hover
   `rgb(140, 140, 140)` (light `rgb(219, 219, 219)`, hover `rgb(112, 112, 112)`); a hovered More
-  menu row `rgb(201, 201, 201)` on `rgb(26, 26, 26)`; the fund About's Show more
-  `rgb(91, 156, 246)`; the fund payout Show more button white in a `rgb(70, 70, 70)` ring (black in
+  menu row `rgb(201, 201, 201)` on `rgb(26, 26, 26)`; the fund About's Show more and See all
+  holdings `rgb(91, 156, 246)` (See all hovers `rgb(49, 121, 245)` on `rgb(20, 46, 97)`, light
+  `rgb(30, 83, 229)` on `rgb(227, 239, 253)`, a box 10px past the line each side and 4px above and
+  below, with no underline); the fund Home page link and glyph hover `rgb(30, 83, 229)` in both themes, while
+  Key facts' Website hovers `rgb(41, 98, 255)`; the Overview card toggle 14/18, its committed and
+  hovered label white on `rgb(26, 26, 26)` (black on `rgb(242, 242, 242)` in light), the resting
+  one `rgb(184, 184, 184)`; the fund range buttons the same inks at 16/24, the committed one
+  unchanged under the pointer; the Dividend summary's series-coloured centre figure at 700; the fund payout Show more button white in a `rgb(70, 70, 70)` ring (black in
   `rgb(235, 235, 235)` in light), its hover filling it and its ring `rgb(26, 26, 26)`
   (`rgb(242, 242, 242)`). The widget bar keeps the brand ladder. The segment's label line is 18px. The fund copy button is an
   18 × 18 box (radius 4) around its 18px glyph, `rgb(112, 112, 112)`, black under the pointer with
@@ -66,7 +72,8 @@ must leave the chart exactly as it was on Back.
   Summary keeps "14.49x".
 - `financials-menus`: the Metrics menu is TradingView's: white (`#131313` in dark), radius 10, a
   0 2px 4px shadow, padding 6, 24px eyebrows (11/16, 0.4px, `rgb(112, 112, 112)`), 32px rows of
-  black 14/18 hovering `rgb(242, 242, 242)`, sections split by a 1px `rgb(235, 235, 235)` line,
+  black 14/18 hovering `rgb(242, 242, 242)`, every glyph in the row ink (an unavailable row's too,
+  at 45%), sections split by a 1px `rgb(235, 235, 235)` line,
   the open view's row `rgb(26, 26, 26)` with white ink; 129.8 wide for AAOI, its second row
   "Filings". On a desktop window it opens flush under the Metrics button, 2px in from its left
   edge (36.2 from the window's right edge at every width); at phone width 6px under it,

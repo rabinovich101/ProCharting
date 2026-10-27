@@ -89,6 +89,9 @@ test.describe('signed in', () => {
     await expect(eyebrow).toHaveCSS('letter-spacing', '0.4px');
     const financialsRow = menu.getByRole('menuitem', { name: 'Financials' });
     await expect(financialsRow).toHaveCSS('color', 'rgb(0, 0, 0)');
+    // Every glyph takes the row ink, an unavailable row's too (TradingView has none).
+    const unavailableGlyph = menu.getByRole('menuitem', { name: 'Filings' }).locator('.metrics-menu-glyph');
+    await expect(unavailableGlyph).toHaveCSS('color', 'rgb(0, 0, 0)');
     await expect(financialsRow).toHaveCSS('font-size', '14px');
     await expect(financialsRow).toHaveCSS('line-height', '18px');
     await financialsRow.hover();
@@ -106,6 +109,7 @@ test.describe('signed in', () => {
     await expect(menu.getByRole('separator').first()).toHaveCSS('background-color', 'rgb(70, 70, 70)');
     await expect(financialsRow).toHaveCSS('background-color', 'rgb(26, 26, 26)');
     await expect(financialsRow).toHaveCSS('color', 'rgb(184, 184, 184)');
+    await expect(unavailableGlyph).toHaveCSS('color', 'rgb(184, 184, 184)');
     await terminal.evaluate((node) => node.setAttribute('data-theme', 'light'));
     const menuGeometry = await menu.evaluate((node) => {
       const rows = [...node.querySelectorAll('[role="menuitem"]')].map(

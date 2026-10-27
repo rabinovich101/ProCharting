@@ -460,7 +460,9 @@
   --fin-up: #089981;                                                   /* YoY / surprise / returns up    */
   --fin-down: #f23645;
   --fin-link: #2962ff;                                                 /* Show more, link labels         */
-  --fin-fund-link: #5b9cf6;                                            /* the fund About's Show more     */
+  --fin-fund-link: #5b9cf6;                                            /* fund Show more, See all holdings */
+  --fin-fund-link-hover: #3179f5;
+  --fin-fund-link-hover-fill: #142e61;                                 /* See all holdings under the pointer */
   --fin-scroll-thumb: #555555;
   /* TradingView's values (measured 2026-10-26), declared before the groups that read them. */
   --fin-ink-strong: #ffffff;                                           /* hovered pill, segment thumb */
@@ -571,6 +573,8 @@
   --fin-down: #f23645;
   --fin-link: #2962ff;
   --fin-fund-link: #2962ff;
+  --fin-fund-link-hover: #1e53e5;
+  --fin-fund-link-hover-fill: #e3effd;
   --fin-scroll-thumb: #dbdbdb;
   --fin-ink-strong: #000000;
   --fin-back-hover-ink: #000000;

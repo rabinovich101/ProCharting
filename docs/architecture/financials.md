@@ -2973,15 +2973,20 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `#464646` crosshair, and the estimate bars `#464646` under `#a8a8a8` marks; the committed
     pill is `#f2f2f2` with black ink. `--fin-ink-strong` (black in light, white in dark) is a
     hovered pill's ink, the segment's pressed label, a donut's centre figure (`.fin-donut-center`;
-    the sunburst's centre title stays `--fin-ink` under `.fin-chart text`) and the fund Dividends
-    Show more button's label. The period tables' rows (`.fin-row`) and the payout history
+    the sunburst's centre title stays `--fin-ink` under `.fin-chart text`), the fund Dividends
+    Show more button's label, and the label of a hovered or committed card toggle
+    (`.fin-toggle-btn`, 14/18) and fund range button (`.fin-range-btn`). The period tables' rows (`.fin-row`) and the payout history
     (`.fin-history-row`) hover `--fin-table-row-hover`, the page tone in dark (no band), while the
     holdings rows hover `--fin-row-hover` (`#1a1a1a`). `--fin-row-highlight-rule` (`#fff` in light,
     `#131313` in dark) rules a charted row and the row just above one. `--fin-edge` (`#ebebeb`,
     `#2b2b2b` in dark) is the legend's total rule and the FORECAST chip's and definition sheet's
     shadows. The define glyph (`.fin-define`) reads `--fin-define-ink` and `-ink-hover`, the fund
-    About's Show more `--fin-fund-link` (`#5b9cf6` in dark) and a hovered More menu row
-    `--fin-overflow-hover-ink` (`#c9c9c9` in dark). The `.fin-copy` glyph is `--fin-ink-muted`, turning
+    About's Show more and See all holdings (`.fin-link-line`) `--fin-fund-link` (`#5b9cf6` in
+    dark; See all hovers `--fin-fund-link-hover`, `#3179f5`, on `--fin-fund-link-hover-fill`, with
+    no underline) and a hovered More
+    menu row `--fin-overflow-hover-ink` (`#c9c9c9` in dark). The fund Home page
+    (`.fin-stat-value > .fin-ext-link`) hovers `--fin-link-hover`; Key facts' Website keeps
+    `--fin-link`. Every Metrics menu glyph reads the row ink. The `.fin-copy` glyph is `--fin-ink-muted`, turning
     `--fin-ink-strong` under the pointer with no fill. `--fin-tooltip-bg` is `#2b2b2b` with white
     ink in both themes, declared once in the dark block, so the chart tooltip (`.fin-tooltip`) and
     the fund series tooltip (`.fin-series-tip`) share it. The Earnings list

@@ -10211,8 +10211,11 @@ button.watchlist-advanced-row:hover {
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;
-  /* The fund About's Show more: TradingView's #5b9cf6 in dark. */
+  /* The fund About's Show more and See all holdings: TradingView's #5b9cf6 in dark, #3179f5 under
+     the pointer. */
   --fin-fund-link: #5b9cf6;
+  --fin-fund-link-hover: #3179f5;
+  --fin-fund-link-hover-fill: #142e61;
   --fin-scroll-thumb: #555555;
   /* TradingView's values (measured 2026-10-26), declared before the groups that read them. */
   --fin-ink-strong: #ffffff;
@@ -10325,6 +10328,8 @@ button.watchlist-advanced-row:hover {
   --fin-down: #f23645;
   --fin-link: #2962ff;
   --fin-fund-link: #2962ff;
+  --fin-fund-link-hover: #1e53e5;
+  --fin-fund-link-hover-fill: #e3effd;
   --fin-scroll-thumb: #dbdbdb;
   --fin-ink-strong: #000000;
   --fin-back-hover-ink: #000000;
@@ -15521,10 +15526,10 @@ button.watchlist-advanced-row:hover {
   letter-spacing: 0;
 }
 
-/* A centre figure in its series colour (Dividend payout ratio): 600. */
+/* A centre figure in its series colour (Dividend payout ratio): TradingView's 700. */
 .fin-donut-center.is-series {
   fill: var(--s, var(--fin-ink-muted));
-  font-weight: var(--type-heading-sm-weight);
+  font-weight: 700;
 }
 
 /* Donut + side legend (Ownership, Valuation summary, Dividend summary): the donut inset 20, the
@@ -16097,8 +16102,9 @@ button.watchlist-advanced-row:hover {
   margin-top: 5px;
 }
 
-/* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. A disabled button
-   takes no hover. */
+/* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. TradingView's
+   (re-measured 2026-10-27): 14/18, the committed and the hovered label in the strong ink (white in
+   dark), the resting one in the body ink. A disabled button takes no hover. */
 .fin-toggle {
   display: inline-flex;
   gap: 4px;
@@ -16115,16 +16121,18 @@ button.watchlist-advanced-row:hover {
   font-size: var(--type-caption-size);
   font-weight: var(--type-caption-weight);
   height: 28px;
-  line-height: var(--type-input-leading);
+  line-height: 18px;
   padding: 0 8px;
 }
 
-.fin-toggle-btn:hover {
+.fin-toggle-btn:hover:not(:disabled) {
   background: var(--fin-fill);
+  color: var(--fin-ink-strong);
 }
 
 .fin-toggle-btn[aria-pressed='true'] {
   background: var(--fin-fill);
+  color: var(--fin-ink-strong);
   font-weight: var(--type-body-strong-weight);
 }
 
@@ -16136,10 +16144,6 @@ button.watchlist-advanced-row:hover {
 .fin-toggle-btn:disabled {
   cursor: default;
   opacity: 0.45;
-}
-
-.fin-toggle-btn:disabled:hover {
-  background: transparent;
 }
 
 /* Key facts: four columns, an item is the 24px label over the 30px value line. */
@@ -16450,7 +16454,8 @@ button.fin-fact-label:focus-visible {
   box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
-/* Live rows lead with an ink glyph; unavailable ones dim glyph and label to 45%. */
+/* Every row leads with a glyph in the row ink, as TradingView's; unavailable ones dim glyph and
+   label to 45%. */
 .metrics-menu-glyph {
   flex: none;
   height: 28px;
@@ -16459,10 +16464,6 @@ button.fin-fact-label:focus-visible {
 
 .metrics-menu-label {
   flex: 1;
-}
-
-.metrics-menu-item[data-unavailable='true'] .metrics-menu-glyph {
-  color: var(--text-muted);
 }
 
 .metrics-menu-item[data-unavailable='true'] .metrics-menu-glyph,
@@ -17059,11 +17060,17 @@ button.fin-fact-label:focus-visible {
   margin-left: 1px;
 }
 
-/* Home page: the host and the external glyph 4px after it. */
+/* Home page: the host and the external glyph 4px after it. Its hover is TradingView's link hover
+   (#1e53e5 in both themes), where Key facts' Website turns --fin-link. */
 .fin-stat-value > .fin-ext-link {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.fin-stat-value > .fin-ext-link:hover,
+.fin-stat-value > .fin-ext-link:hover > .fin-ext {
+  color: var(--fin-link-hover);
 }
 
 /* Issuer: the 18px logo letter 4px before the name. */
@@ -17583,20 +17590,23 @@ button.fin-fact-label:focus-visible {
   color: var(--s, inherit);
 }
 
-/* Trailing link line: "See all holdings ›". */
+/* Trailing link line: "See all holdings ›", in TradingView's fund link tone (#5b9cf6 in dark);
+   hover changes the tone, with no underline, over a fill 10px past the line on each side and 4px
+   above and below (padding offset by the same negative margin, so the line does not move). */
 .fin-link-line {
   align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  color: var(--fin-link);
+  color: var(--fin-fund-link);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
   font-size: var(--type-body-strong-size);
   font-weight: var(--type-body-strong-weight);
   line-height: var(--type-body-strong-leading);
-  padding: 0;
+  margin: -4px -10px;
+  padding: 4px 10px;
   text-decoration: none;
 }
 
@@ -17607,15 +17617,17 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-link-line:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  background: var(--fin-fund-link-hover-fill);
+  color: var(--fin-fund-link-hover);
 }
 
 .fin-see-all {
   margin-top: 24px;
 }
 
-/* Range buttons (1M · 3M · 6M · YTD · 1Y), 30 under the chart. */
+/* Range buttons (1M · 3M · 6M · YTD · 1Y), 30 under the chart. TradingView's (re-measured
+   2026-10-27): the committed and the hovered button the fill with the strong ink (white in dark);
+   the committed one keeps it under the pointer. */
 .fin-range {
   display: flex;
   flex-wrap: wrap;
@@ -17637,22 +17649,15 @@ button.fin-fact-label:focus-visible {
   padding: 0 16px;
 }
 
-.fin-range-btn:hover,
+.fin-range-btn:hover:not(:disabled),
 .fin-range-btn[aria-pressed='true'] {
   background: var(--fin-fill);
-}
-
-.fin-range-btn[aria-pressed='true']:hover {
-  background: var(--fin-fill-hover);
+  color: var(--fin-ink-strong);
 }
 
 .fin-range-btn:disabled {
   cursor: default;
   opacity: 0.45;
-}
-
-.fin-range-btn:disabled:hover {
-  background: transparent;
 }
 
 /* Full-width Show more under the payout history, 20 under its last row: TradingView's strong

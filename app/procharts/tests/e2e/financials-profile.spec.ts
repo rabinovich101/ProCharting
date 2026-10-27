@@ -110,6 +110,63 @@ test.describe('signed in', () => {
     }
   });
 
+  // TradingView (SPY, re-measured 2026-10-27 at 1916): a range button rests in the body ink, and
+  // hovered or committed takes the fill with the strong ink, the committed one unchanged under the
+  // pointer; See all holdings is #2962ff (#5b9cf6 in dark) and hovers #1e53e5 (#3179f5) on #e3effd
+  // (#142e61) with no underline, the fill 10px past the line each side and 4px above and below; the
+  // Home page link and its glyph hover #1e53e5 in both themes.
+  test("SPY: the range buttons and the fund links take TradingView's inks in both themes", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const view = financialsView(page);
+    const ranges = view
+      .locator('section.fin-section', {
+        has: page.getByRole('heading', { name: 'Assets under management (AUM)' }),
+      })
+      .getByRole('group', { name: 'Range' });
+    const committed = ranges.getByRole('button', { name: '1M' });
+    const resting = ranges.getByRole('button', { name: '3M' });
+    const seeAll = view.getByRole('button', { name: 'See all holdings' });
+    const home = view.locator('.fin-stat-value > .fin-ext-link');
+    const terminal = page.locator('.chart-terminal');
+    const seeAllLine = (await seeAll.locator('svg').boundingBox())!;
+    const seeAllBox = (await seeAll.boundingBox())!;
+    expect(seeAllBox.height).toBe(32);
+    expect(seeAllLine.x + seeAllLine.width + 10).toBeCloseTo(seeAllBox.x + seeAllBox.width, 1);
+    for (const [theme, ink, strong, fill, link, linkHover, linkFill] of [
+      ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)', 'rgb(41, 98, 255)', 'rgb(30, 83, 229)', 'rgb(227, 239, 253)'],
+      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)', 'rgb(91, 156, 246)', 'rgb(49, 121, 245)', 'rgb(20, 46, 97)'],
+    ] as const) {
+      await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      await page.mouse.move(0, 0);
+      await expect(committed).toHaveAttribute('aria-pressed', 'true');
+      await expect(committed).toHaveCSS('background-color', fill);
+      await expect(committed).toHaveCSS('color', strong);
+      await expect(resting).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(resting).toHaveCSS('color', ink);
+      await committed.hover();
+      await expect(committed).toHaveCSS('background-color', fill);
+      await expect(committed).toHaveCSS('color', strong);
+      await resting.hover();
+      await expect(resting).toHaveCSS('background-color', fill);
+      await expect(resting).toHaveCSS('color', strong);
+
+      await page.mouse.move(0, 0);
+      await expect(seeAll).toHaveCSS('color', link);
+      await expect(seeAll).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await seeAll.hover();
+      await expect(seeAll).toHaveCSS('color', linkHover);
+      await expect(seeAll).toHaveCSS('background-color', linkFill);
+      await expect(seeAll).toHaveCSS('text-decoration-line', 'none');
+
+      await home.hover();
+      await expect(home).toHaveCSS('color', 'rgb(30, 83, 229)');
+      await expect(home.locator('.fin-ext')).toHaveCSS('color', 'rgb(30, 83, 229)');
+    }
+  });
+
   test('SPY: AUM and Fund Flows hover, step by keyboard and switch range', async ({ page }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');

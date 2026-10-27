@@ -11895,6 +11895,117 @@ Not verified:
 Seen, not in this group:
 - [G3l] The hovered label's underline is `text-decoration` in the label ink. TradingView's is a
   1px border in `--fin-term-underline` (`#dbdbdb` dark, `#000` light).
-- [G4h] The unavailable Metrics rows' glyph reads the product's `--text-muted`.
+- [G4h] The unavailable Metrics rows' glyph reads the product's `--text-muted`. (Fixed in the
+  verification fixes below.)
 - [G3c] The overview gallery's tooltip note still says "81% tooltip ink" for the Earnings list.
   G1b made it `#dbdbdb`.
+
+### Verification fixes (2026-10-27)
+
+A verifier listed seven differences. Each was re-measured live: TradingView logged out, in-chart,
+a fresh load per run at 1916 × 1038, dark through ☰ → Dark theme. Sources: AAOI and KO Overview,
+SPY Profile and the AAOI Metrics menu, in both themes. All seven held. The probe is
+`vfix.mjs` in the G1c scratch folder.
+
+- Card toggle (card-toggle-dark-ink, card-toggle-line-height). TradingView in dark:
+  - committed: `#1a1a1a` with a white label, 14/600/18;
+  - rest: transparent with `#b8b8b8`, 14/400/18;
+  - hovered rest: `#1a1a1a` with white.
+
+  In light: committed `#f2f2f2` with black, rest black, hover `#f2f2f2` with black.
+
+  Fix: `.fin-toggle-btn` committed and hovered labels read `--fin-ink-strong`, and the line is
+  18px (it was `--type-input-leading`, 18.06px). The hover rule is now `:hover:not(:disabled)`,
+  which replaces the `:disabled:hover` reset, so a disabled Annual never turns white.
+- Range buttons (range-btn-dark-ink). TradingView, SPY:
+  - dark: committed `#1a1a1a` with white, unchanged under the pointer; rest `#b8b8b8`; hovered
+    rest `#1a1a1a` with white;
+  - light: committed `#f2f2f2` with black, also unchanged under the pointer.
+
+  Fix: a hovered or committed `.fin-range-btn` takes `--fin-fill` with `--fin-ink-strong`. The
+  committed `:hover` rule (`--fin-fill-hover`) is gone, in both themes.
+- See all holdings (see-all-holdings-link). TradingView: `#5b9cf6`, hovering `#3179f5` in dark;
+  `#2962ff` → `#1e53e5` in light; no underline. New in the live read: the hover also paints the
+  text button's background span. It is inset −4px −10px, radius 4, in
+  `--color-container-fill-secondary-accent-extra-light`: `#142e61` in dark, `#e3effd` in light.
+
+  Fix: `.fin-link-line` reads `--fin-fund-link`. On hover it takes `--fin-fund-link-hover` (new:
+  `#3179f5`, light `#1e53e5`) on `--fin-fund-link-hover-fill` (new: `#142e61`, light `#e3effd`),
+  with no underline. The fill box is padding 4px 10px, offset by a −4px −10px margin, so the line
+  stays where it was. It is 32px tall, ending 10px after the chevron, as TradingView's is.
+- Home page link (ext-link-hover). TradingView: SPY's Home page hovers `rgb(30, 83, 229)`, text and
+  glyph, in both themes. AAOI's Key facts Website, the other `.fin-ext-link`, hovers
+  `rgb(41, 98, 255)` in both themes (read live in the same run), which is our `--fin-link`.
+
+  Fix, scoped to the Home page: `.fin-stat-value > .fin-ext-link:hover` and its glyph read
+  `--fin-link-hover`; the Website is unchanged. The gallery's Home page specimens put the glyph
+  outside the link (`.pc-fin-value-link`), so a hovered glyph stayed muted. They now use the
+  app's markup (`.pc-fin-ext-link` with the glyph inside), and the unused `.pc-fin-value-link`
+  rules are removed.
+- Metrics menu glyphs (metrics-menu-unavailable-glyph). TradingView: every row's glyph is the
+  row ink, `#b8b8b8` in dark and black in light.
+
+  Fix: the `--text-muted` rule on the unavailable glyph is removed, so it inherits the row ink.
+  The 45% opacity stays: it is our documented unavailable grammar. In the gallery,
+  `.pc-fin-metrics-menu .pc-menu-item > .pc-menu-glyph` takes `currentColor` over the shared
+  muted/strong glyph rule.
+- Series centre (series-centre-weight). TradingView, KO's payout ratio: `rgb(36, 178, 155)` at
+  16/700/24 in both themes. The plain centres (AAOI, KO) are 16/400.
+
+  Fix: `.fin-donut-center.is-series` is 700. The native gallery specimen keeps 600 through a
+  scoped `.pc-native-fin-ov-donut` override, which matches app/mobile's `donut-chart.tsx`. Native
+  is not in this stream.
+
+Docs:
+- DESIGN.md:
+  - the three new tokens in both themes;
+  - the `financials-toggle` and `-active` recipes;
+  - the Metrics menu's row and unavailable lines, and its prose;
+  - the `financials-external-link` hover;
+  - the `financials-series-chart` ranges;
+  - the palette bullets;
+  - the fund prose for See all and Home page.
+- The gallery notes: overview toggle and payout donut, profile controls, view menu.
+- Two new palette swatches (`--fin-fund-link-hover` and its fill).
+- The feature map entries `financials-palette` and `financials-menus`.
+- `docs/architecture/financials.md`.
+
+Tests:
+- app/procharts:
+  - `tsc --noEmit` is clean;
+  - eslint on the three changed specs: 0 errors;
+  - `test:financials-view` 484 pass;
+  - `test:design-token-parity` passes.
+- app/mobile: 172 unit tests pass.
+- New e2e:
+  - overview: "the card toggle takes TradingView's inks and 18px line in both themes", and the
+    AAPL payout centre at 700;
+  - profile: "SPY: the range buttons and the fund links take TradingView's inks in both themes"
+    (ranges, See all with its fill and 32px box, and Home page);
+  - financials.spec: the unavailable Filings glyph is black in light and `rgb(184, 184, 184)` in
+    dark.
+- Under the lock:
+  - financials, overview and profile passed 69 of 69;
+  - dividends, earnings, phone, segments and statistics passed 68 of 68;
+  - after the See all fill, profile passed 14 of 14 and phone (SPY's Profile at phone width) 18 of
+    18 again.
+- Gallery (file://, Chromium, 1916, both themes): toggle, ranges, See all (158.75 × 32, radius 4,
+  the fill), Home page, menu glyphs and the series centre read the values above. No page scrolls
+  sideways.
+- Selenium (headless Chrome, 1916 × 895) against Playwright, on the same text-fragment URLs of the
+  dark gallery. Pixels past 40 levels:
+  - profile controls 179, recaptured after the See all fill (the hover specimen's `#142e61` box is
+    in the Selenium capture);
+  - overview toggle 17;
+  - view menu 72;
+  - overview payout 171, after a 13px scroll difference between the drivers.
+
+  No 4 × 4 block differs in full, so the differences are text antialiasing.
+- App element captures in dark at 1916 beside TradingView's (toggles, ranges, See all at rest and
+  under the pointer, Home page): fills and inks match.
+
+Seen, not in this group:
+- [G3p] The fund About's Show more is the same TradingView text button: its hover is `#3179f5`
+  (light `#1e53e5`) over a background span. Ours has no hover.
+- [G3p] See all's chevron: TradingView's 18px arrow draws a smaller › (a 5 × 9.5 path) right after
+  the text. Ours is a larger chevron 2px after it, so our line is 138.75 wide against 136.75.
