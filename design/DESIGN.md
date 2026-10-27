@@ -4902,8 +4902,8 @@ revision 2: websocket fields plus the symbol-description About).
   and its nesting. BRK.B tags no operating income, so its Non-operating income rows are empty here
   and its Pretax equity in earnings is a top-level row between Total revenue and Pretax income
   (label x 40); TradingView has it two levels down, under Non-operating income (total) ›
-  Non-operating income (excl. interest expenses) (label x 84). The statements template group
-  (G3m) keeps the template rows.
+  Non-operating income (excl. interest expenses) (label x 84). Keeping every template row and its
+  nesting is a later change.
 - `•••` overflow pills (tab bar and statement row): a pill chosen from the menu stays in it, and
   the `•••` pill shows it committed. TradingView swaps the chosen pill into the row and moves the
   last visible one into the menu (both rows, measured 2026-10-24). The statement row's menu opens

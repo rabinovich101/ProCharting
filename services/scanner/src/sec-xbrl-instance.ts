@@ -104,7 +104,7 @@ const recordCount = (
 
 /**
  * The member of the one common class the cover registers under section 12(b), from its title
- * ("Class A Common Stock" → `us-gaap:CommonClassAMember`), or `null`.
+ * ("Class A Common Stock" gives `us-gaap:CommonClassAMember`), or `null`.
  */
 const findListedClassMember = (instance: string): string | null => {
   const letters = new Set<string>();
@@ -241,4 +241,58 @@ export const pickNextInstanceRead = (
     if (report !== undefined) return report;
   }
   return null;
+};
+
+/** The 10-Q instance request that stopped a build's reads early. */
+export interface InstanceReadFailure {
+  accession: string;
+  error: unknown;
+}
+
+export interface CollectedInstanceReads {
+  /** The stored reads, then this build's, in the order they were made. */
+  reads: SecInstanceShareCounts[];
+  /** Set when a request failed; its 10-Q is not in `reads`, so a later build asks again. */
+  failure: InstanceReadFailure | null;
+}
+
+/**
+ * The 10-Q instance reads of one build, after the stored ones: each 10-Q `pickNextInstanceRead`
+ * picks, fetched through `fetchInstance`. A 404 (`null`) is kept as an empty read, so it is not
+ * asked again. The reads stop when no 10-Q is left, at an instance without its own quarter's count
+ * (a filer whose equity statement has no such column, DE or BWA, costs one request per new 10-Q),
+ * or at a failed request. The counts only fill quarters companyfacts leaves empty, so a failure
+ * keeps the reads made before it instead of failing the build.
+ * @throws The failed request's error when `signal` is aborted.
+ */
+export const collectInstanceShareCounts = async (
+  document: SecStatementsDocument,
+  reports: readonly SecQuarterlyReport[],
+  storedReads: readonly SecInstanceShareCounts[],
+  options: {
+    multiClassIssuer: boolean;
+    fetchInstance: (report: SecQuarterlyReport) => Promise<string | null>;
+    signal?: AbortSignal;
+  },
+): Promise<CollectedInstanceReads> => {
+  const { multiClassIssuer, fetchInstance, signal } = options;
+  const reads = [...storedReads];
+  for (
+    let report = pickNextInstanceRead(document, reports, reads, multiClassIssuer);
+    report !== null;
+    report = pickNextInstanceRead(document, reports, reads, multiClassIssuer)
+  ) {
+    const { accession, filed, reportDate } = report;
+    let instance: string | null;
+    try {
+      instance = await fetchInstance(report);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return { reads, failure: { accession, error } };
+    }
+    const read = instance === null ? { counts: [] } : readInstanceShareCounts(instance);
+    reads.push({ accession, filed, ...read });
+    if (!read.counts.some((count) => count.end === reportDate)) break;
+  }
+  return { reads, failure: null };
 };

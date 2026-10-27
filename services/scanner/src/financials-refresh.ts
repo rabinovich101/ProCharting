@@ -53,7 +53,7 @@ import {
   type SecPeriodicFiling,
   type SecTickerMap,
 } from './sec-edgar.ts';
-import { pickNextInstanceRead, readInstanceShareCounts } from './sec-xbrl-instance.ts';
+import { collectInstanceShareCounts } from './sec-xbrl-instance.ts';
 import { TradingViewRequestError } from './tradingview.ts';
 
 /**
@@ -157,7 +157,10 @@ export interface FinancialsBatchSummary {
   /** Fund series (chart) sockets opened and funds asked in this pass. */
   fundSeriesSessions: number;
   fundSeriesSymbols: number;
-  /** Per-symbol quote, fund and Yahoo failures (outside the claim), and the first of them. */
+  /**
+   * Per-symbol quote, fund and Yahoo failures and per-filer 10-Q instance failures (all outside
+   * the claim), and the first of them.
+   */
   sourceFailures: number;
   firstSourceError: string | null;
 }
@@ -490,56 +493,62 @@ const refreshTradingView = async (
 // 3. SEC
 // ---------------------------------------------------------------------------------------------
 
+interface SecDocumentBuild {
+  document: SecStatementsDocument | null;
+  /** Why the 10-Q instance reads stopped early, for the worker's log; `null` when they did not. */
+  instanceError: string | null;
+}
+
 /**
  * One filer's companyfacts body at a time (a large filer's is tens of MB once parsed), with its
  * predecessor's for a successor filer (`findSecPredecessorCik`). A quarter with no common share
- * count then reads the 10-Q instance that reports on it (`pickNextInstanceRead`), each instance
- * once: the document keeps every read, and the next build starts from the stored document's. A
- * build stops at an instance without its own quarter's count: a filer whose equity statement
- * has no such column (DE, BWA) costs one request per new 10-Q, not one per quarter.
+ * count then reads the 10-Q instances `collectInstanceShareCounts` picks, each once: the document
+ * keeps every read, and the next build starts from the stored document's. A failed instance
+ * request ends the reads and keeps the document; its 10-Q is read at a later rebuild.
  */
 const buildSecDocument = async (
   context: FinancialsRefreshContext,
   filer: SecFiler,
   summary: SecFilerSummary,
   storedReads: readonly SecInstanceShareCounts[],
-): Promise<SecStatementsDocument | null> => {
+): Promise<SecDocumentBuild> => {
   const companyFacts = await context.sec.fetchCompanyFacts(filer.cik, context.signal);
-  if (companyFacts === null) return null;
+  if (companyFacts === null) return { document: null, instanceError: null };
   const predecessorCik = findSecPredecessorCik(filer.cik);
   const predecessorCompanyFacts =
     predecessorCik === null
       ? undefined
       : await context.sec.fetchCompanyFacts(predecessorCik, context.signal);
-  const reads = [...storedReads];
-  const normalize = (): SecStatementsDocument | null =>
+  const normalize = (
+    instanceShareCounts: readonly SecInstanceShareCounts[],
+  ): SecStatementsDocument | null =>
     normalizeCompanyFacts(companyFacts, {
       cik: filer.cik,
       entityName: summary.entityName || undefined,
       multiClassIssuer: filer.multiClassIssuer,
       predecessorCompanyFacts: predecessorCompanyFacts ?? undefined,
-      instanceShareCounts: reads,
+      instanceShareCounts,
     });
-  const document = normalize();
-  if (document === null) return null;
-  const readsBefore = reads.length;
-  const { multiClassIssuer } = filer;
-  for (
-    let report = pickNextInstanceRead(document, summary.quarterlyReports, reads, multiClassIssuer);
-    report !== null;
-    report = pickNextInstanceRead(document, summary.quarterlyReports, reads, multiClassIssuer)
-  ) {
-    const instance = await context.sec.fetchQuarterlyReportInstance(
-      filer.cik,
-      report,
-      context.signal,
-    );
-    const { accession, filed, reportDate } = report;
-    const read = instance === null ? { counts: [] } : readInstanceShareCounts(instance);
-    reads.push({ accession, filed, ...read });
-    if (!read.counts.some((count) => count.end === reportDate)) break;
-  }
-  return reads.length === readsBefore ? document : normalize();
+  const document = normalize(storedReads);
+  if (document === null) return { document: null, instanceError: null };
+  const { reads, failure } = await collectInstanceShareCounts(
+    document,
+    summary.quarterlyReports,
+    storedReads,
+    {
+      multiClassIssuer: filer.multiClassIssuer,
+      fetchInstance: (report) =>
+        context.sec.fetchQuarterlyReportInstance(filer.cik, report, context.signal),
+      signal: context.signal,
+    },
+  );
+  return {
+    document: reads.length === storedReads.length ? document : normalize(reads),
+    instanceError:
+      failure === null
+        ? null
+        : `SEC 10-Q instance ${failure.accession}: ${readErrorMessage(failure.error)}`,
+  };
 };
 
 /**
@@ -572,11 +581,12 @@ const chooseStoredAccession = (
  * each refresh. A filer whose companyfacts yield nothing keeps a ready document it already has; its
  * accession is not stored, so the next pass asks again. A change in the filer's listed share
  * classes alone does not rebuild the document; its next 10-K or 10-Q does.
+ * @returns Why the build's 10-Q instance reads stopped early, or `null`.
  */
 const refreshSecFiler = async (
   context: FinancialsRefreshContext,
   filer: SecFiler,
-): Promise<void> => {
+): Promise<string | null> => {
   const { cik } = filer;
   const summary = await context.sec.fetchFilerSummary(cik, context.signal);
   const filing = summary?.latestPeriodicFiling ?? null;
@@ -591,15 +601,15 @@ const refreshSecFiler = async (
       (stored.documentContentRevision ?? 1) >= SEC_STATEMENTS_CONTENT_REVISION);
   if (upToDate) {
     await confirmFinancialsFiler(context.db, cik);
-    return;
+    return null;
   }
-  const document =
+  const { document, instanceError } =
     summary === null
-      ? null
+      ? { document: null, instanceError: null }
       : await buildSecDocument(context, filer, summary, stored.instanceShareCounts);
   if (document === null && stored.documentStatus === 'ready') {
     await confirmFinancialsFiler(context.db, cik);
-    return;
+    return null;
   }
   await writeSecFilerDocument(context.db, {
     cik,
@@ -612,13 +622,23 @@ const refreshSecFiler = async (
     document,
     asOf: readSecAsOf(document),
   });
+  return instanceError;
 };
 
-/** Each distinct CIK once, in claim order; share classes of one filer share its document. */
+/** Filers whose 10-Q instance reads stopped on a failed request, and the first reason. */
+interface SecInstanceStep {
+  failed: number;
+  firstError: string | null;
+}
+
+/**
+ * Each distinct CIK once, in claim order; share classes of one filer share its document. A filer
+ * whose instance reads stopped early still completes: it counts here, outside the claim.
+ */
 const refreshSecFilers = async (
   context: FinancialsRefreshContext,
   works: readonly ClaimWork[],
-): Promise<void> => {
+): Promise<SecInstanceStep> => {
   const worksByCik = new Map<string, ClaimWork[]>();
   for (const work of works) {
     if (work.statements.kind !== 'pending' || work.cik === null) continue;
@@ -631,31 +651,37 @@ const refreshSecFilers = async (
       if (work.statements.kind === 'pending') work.statements = outcome;
     }
   };
+  const instances: SecInstanceStep = { failed: 0, firstError: null };
 
   for (const [cik, group] of worksByCik) {
-    if (context.signal.aborted) return;
+    if (context.signal.aborted) return instances;
     const now = context.now();
     if (isInQuietWindow(now)) {
       settlePending({ kind: 'postponed', delayMs: getQuietWindowRemainingMs(now) });
-      return;
+      return instances;
     }
     await context.beat();
     try {
       // Every share class of a filer has the same CIK, so they agree on the flag.
       const multiClassIssuer = group.some((work) => work.multiClassIssuer);
-      await refreshSecFiler(context, { cik, multiClassIssuer });
+      const instanceError = await refreshSecFiler(context, { cik, multiClassIssuer });
       for (const work of group) work.statements = DONE;
+      if (instanceError !== null) {
+        instances.failed += 1;
+        instances.firstError ??= instanceError;
+      }
     } catch (error) {
       const outcome = readSecOutcome(context, error);
       for (const work of group) work.statements = outcome;
       // An open circuit or a stop applies to every filer still waiting, not just this one.
       if (outcome.kind === 'postponed') {
         settlePending(outcome);
-        return;
+        return instances;
       }
     }
     await yieldToEventLoop();
   }
+  return instances;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -762,7 +788,7 @@ export const refreshFinancialsBatch = async (
       : await refreshFundSeriesDocuments(sourceContext, sourceWorks, states, {
           scanPaused: tradingview.pause !== null,
         });
-  await refreshSecFilers(context, works);
+  const secInstances = await refreshSecFilers(context, works);
   // After SEC: a slow Yahoo never delays Statements.
   const yahoo =
     sourceContext === null
@@ -779,8 +805,13 @@ export const refreshFinancialsBatch = async (
     fundSymbols: fund.symbols,
     fundSeriesSessions: fundSeries.sessions,
     fundSeriesSymbols: fundSeries.symbols,
-    sourceFailures: quote.failed + fund.failed + fundSeries.failed + yahoo.failed,
+    sourceFailures:
+      quote.failed + fund.failed + fundSeries.failed + secInstances.failed + yahoo.failed,
     firstSourceError:
-      quote.firstError ?? fund.firstError ?? fundSeries.firstError ?? yahoo.firstError,
+      quote.firstError ??
+      fund.firstError ??
+      fundSeries.firstError ??
+      secInstances.firstError ??
+      yahoo.firstError,
   };
 };

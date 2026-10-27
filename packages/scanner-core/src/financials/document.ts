@@ -18,8 +18,10 @@ export const FINANCIALS_SCHEMA_VERSION = 1;
  * 2 added `supplementaryRows`; 3 changed no shape, it rebuilds the documents for a concept-map
  * change (short-term investments add current equity securities filed beside the debt ones); 4 does
  * the same for long-term debt (at least the sum of the long-term notes the filer tags); 5 added
- * `instanceShareCounts` and rebuilds the documents for the restatement cutoff, free cash flow
- * without capex, notes payable, equity in earnings and a successor filer's predecessor history.
+ * `instanceShareCounts` and the `listed-class-shares-outstanding` supplementary row, and rebuilds
+ * the documents for the restatement cutoff, free cash flow without capex, notes payable, equity in
+ * earnings and the Pretax equity in earnings row, diluted shares read from the basic count, a
+ * successor filer's predecessor history and the 10-Q equity statement share counts.
  */
 export const SEC_STATEMENTS_CONTENT_REVISION = 5;
 

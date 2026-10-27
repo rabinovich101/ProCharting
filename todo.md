@@ -9362,9 +9362,9 @@ which parts it took.
 
 ## Checklist — data and MCP
 
-- [ ] G6a SEC rules (FCF without capex, notes payable, equity income, restatement cap), each behind
+- [x] G6a SEC rules (FCF without capex, notes payable, equity income, restatement cap), each behind
   its frames-sample gate.
-- [ ] G6b XOM successor-CIK splice; dimensional share counts from the 10-Q instance; the SEC content
+- [x] G6b XOM successor-CIK splice; dimensional share counts from the 10-Q instance; the SEC content
   revision bump.
 - [ ] G6d `get_financials` wave 2 under "forbid": SEC Overview and Dividends; source reasons;
   `omittedRows`; Phase 7 decision 3 recorded.
@@ -9662,10 +9662,8 @@ Tests:
 
 ## Review — G6a-sec-rules
 
-Branch `claude/fin-tv-d1-sec-rules` from `1e1223b8`, stream D1 of "Financials: exactly as
-TradingView (2026-10-26)". That entry is not on this branch: it is commit `c4cfbb86` on
-`claude/fin-tv-g1a-font` (W1), so its G6a box is still unticked and gets ticked once the two
-branches meet.
+Branch `claude/fin-tv-d1-sec-rules` from `1e1223b8`, the data stream's first PR (D1) of this
+entry. Main, with this entry and W1, was merged into it before the review fixes.
 
 What changed. Four SEC normalizer rules, each judged on a sample of real filers against
 TradingView before it was kept. `SEC_STATEMENTS_CONTENT_REVISION` stays 4: G6b raises it to 5 in
@@ -9697,7 +9695,7 @@ TTM 24 M; KO and BRK.B — in every column (KO pretax 12.43 to 16.00 B, BRK.B 20
 2023 "Issuance/retirement of debt (net)" −27.47 M. GE revenue 74.17, 58.12, 35.35, 38.70 and
 45.85 B and free cash flow 2.08, 4.74, 4.33, 3.68 and 7.26 B for 2021–2025 (ours now 74.196, 58.100,
 35.348, 38.702, 45.855 B and 2.082, 4.545, 4.327, 3.678, 7.264 B); META free cash flow 39.12, 19.04, 43.85,
-54.07 and 46.11 B (2022 now exact). Every number the brief gave held.
+54.07 and 46.11 B (2022 now exact). Every number the plan gave held.
 
 Gates (SEC frames samples, companyfacts through a scratch script with the approved contact
 header, 557 requests at least 450 ms apart; TradingView's scanner `*_fy_h` columns and, for the
@@ -9713,8 +9711,8 @@ equity row, its symbol pages):
   longer exact); SNA's total debt equals TradingView's for 2022–2025 (1,269.0, 1,281.3, 1,294.3
   and 1,293.3 M) and its 2025 short-term debt is 44.1 M. Kept.
 - Equity in earnings: 109 filers that tag equity-method income for 2024, 533 cells of
-  TradingView's row for 2021–2025. Agreement 232 before, 384 with the brief's rule (234 fixed, 82
-  broken), 383 without `requires`, 366 with an equal-values variant. Kept as briefed.
+  TradingView's row for 2021–2025. Agreement 232 before, 384 with the plan's rule (234 fixed, 82
+  broken), 383 without `requires`, 366 with an equal-values variant. Kept as planned.
 - Restatement cutoff: 24 filers chosen by name (the original 24-filer list is not in todo.md;
   BRK.B had no scanner row) plus XOM's predecessor CIK, revenue, net income, total assets, total
   debt and free cash flow for 2021–2025: 7 cells newly exact, 3 closer, 4 farther, none no longer
@@ -9723,7 +9721,7 @@ equity row, its symbol pages):
   2022 Q4 free cash flow (4,085 M against 4,086 M before and TradingView's 4,125 M; this said "no
   cell farther" until the verification). Diluted EPS: 116 closer against 38 farther. Kept.
 
-Corrected against the brief:
+Corrected against the plan:
 - Notes payable is the last source of the borrowings helper, not a term added to its components
   formula. Added to the formula it scored 190 closer / 149 farther and +91/−60 exact cells: FUL
   tags one amount under it and `ShortTermBankLoansAndNotesPayable`. EBS, GNLN and ARTNA still
@@ -9733,13 +9731,13 @@ Corrected against the brief:
 - JPM's Financial health became the Debt card (free cash flow and cash, no debt bars). The
   verification fixes undid this: JPM's free cash flow is empty again and its Financial health is
   the one line, with the gallery, tests and e2e back at their revision 4 state.
-- The AAOI fixture moved too (the brief said it would not): the cutoff changes its 2015, 2019 and
+- The AAOI fixture moved too (the plan said it would not): the cutoff changes its 2015, 2019 and
   2023 working capital and 2023 debt issuance, which is −30.92 M against TradingView's −27.47 M
   (−111.13 M before). No gallery or e2e pinned those cells.
 
 Dropped: none.
 
-Design: the brief listed no gallery page. `financials-overview.html` changed only because of the
+Design: the plan listed no gallery page. `financials-overview.html` changed only because of the
 JPM consequence above, and the verification fixes restored its revision 4 file. No token moved, so
 tokens.css, its app mirror and the native colours are unchanged.
 
@@ -10011,12 +10009,10 @@ page or app fixture changed.
 
 ## Review — G6b-sec-identity
 
-Branch `claude/fin-tv-d1-sec-rules`, after G6a. The program entry ("Financials: exactly as
-TradingView (2026-10-26)") is still only on `claude/fin-tv-g1a-font`, so its G6b box is ticked when
-the branches meet, as G6a's.
+Branch `claude/fin-tv-d1-sec-rules`, after G6a.
 
 What changed:
-- `SEC_STATEMENTS_CONTENT_REVISION` is 5 (orchestrator override: G6c is held, so this group bumps
+- `SEC_STATEMENTS_CONTENT_REVISION` is 5 (a change to the plan: G6c is held, so this group bumps
   for G6a and G6b). Every stored ready document is rebuilt once.
 - Successor filers. `findSecPredecessorCik` (`sec-identity.ts`) maps ExxonMobil Holdings Corp
   (0002115436) to Exxon Mobil Corp (0000034088). On a rebuild the worker downloads both
@@ -10059,7 +10055,7 @@ loads):
 - NVDA's 10-Q instance for 2026-07-26 (0001045810-26-000075): 24,147M, 24,221M, 24,347M and
   24,388M at the four quarter ends, 24,304M and 24,477M at the two year starts. All six equal
   TradingView's.
-- The brief's acceptance holds: 24,147M and book value per share 9.48.
+- The plan's acceptance holds: 24,147M and book value per share 9.48.
 
 App (temporary Playwright spec, deleted; the committed fixtures plus an XOM answer built from the
 spliced real bodies):
@@ -10071,9 +10067,9 @@ spliced real bodies):
 - XOM: Income statement header 2007 to 2025 and TTM. Net income 23.04 to 28.84 B, TTM 32.76 B,
   pretax income, total assets, operating cash flow and free cash flow equal TradingView's.
 
-Corrected against the brief:
+Corrected against the plan:
 - History depth. TradingView's XOM history starts in 2006 (the chart's locked band); the table at
-  1916 shows 2015–2025 and TTM. The brief said 2011–2025.
+  1916 shows 2015–2025 and TTM. The plan said 2011–2025.
 - The splice condition. It runs for every mapped successor, not only while the successor has no
   fiscal year. With that condition, its first 10-K (due about Feb 2027) would drop 2007–2023.
 - The splice cut. It is a filing-date cut (predecessor facts filed before the successor's first
@@ -10090,7 +10086,7 @@ Corrected against the brief:
 - Backfill. A bounded backfill of the last 12 quarters (TradingView's widest quarterly table shows
   11) on top of "one request per new 10-Q". It costs at most 4 instances per filer at the rebuild,
   then one per new 10-Q.
-- The bump. The plan notes said "No bump here"; the override moved it here.
+- The bump. The plan notes said "No bump here"; the plan change moved it here.
 - Files. `financials-worker.ts` needed no change; the work is in `financials-refresh.ts`,
   `financials-db.ts` (the stored reads) and `sec-edgar.ts`. The fixtures are
   `sec-company-facts-xom-corp-2023-2026.json`, `sec-submissions-nvda.json` and
@@ -10117,7 +10113,7 @@ history).
 - Two-dimension contexts summed across classes made it worse (267 farther cells), so a second
   dimension is skipped.
 
-Design: the brief listed no gallery page and no token moved. DESIGN.md has no XOM or quarterly
+Design: the plan listed no gallery page and no token moved. DESIGN.md has no XOM or quarterly
 share-count bullet. Gallery, tokens.css, its app mirror and the native colours are unchanged.
 
 Docs:
@@ -10219,7 +10215,7 @@ Kept, with the reason:
   date. Known limits line.
 - nvda-current-shares. Real, 0.2%. Current reads the latest quarter's count for every SEC filer
   (statistics engine); TradingView's Current is the cover count (24,100M at 2026-08-21). The cell
-  was — before. A Known limit since G6b; no group's brief changes Current.
+  was — before. A Known limit since G6b; no group's plan changes Current.
 - xom-total-revenue. Real. Live: 280.51, 400.44, 333.71, 339.91 and 323.90 B, TTM 363.39 B.
   `Revenues` holds XOM's equity-affiliate and other income. No filed concept or signed pair of
   XOM's 109 annual USD concepts equals TradingView's figure for any of 2021 to 2025, and no signed
@@ -10391,13 +10387,13 @@ Kept, with the measured reason:
   2023-03-31, TradingView's 0.198 implies 55.55M); round 1's "a cent" was wrong. CRM (16) and ARE
   (11) differ in the annual columns too. SQFT (16), CMCT (2): TradingView's split scale. ED (6):
   TradingView's ED count. CNVS's cells follow the fixed count. VIVK (3): TradingView's 303 shares.
-- xom-statements. Not changed here; an open decision for the orchestrator. The program decision
+- xom-statements. Not changed here; the D1 review fixes below record the decision. The program decision
   derives TradingView's figure from SEC where SEC can give it, and for XOM it cannot on revenue,
   gross profit, operating income, EBITDA, cost of goods sold, inventory, long-term investments,
   changes in working capital and cash from investing and financing. Before revision 5 XOM drew
   TradingView's 9 headline rows (123 cells equal, 8 TTM cells different); now 360 cells equal and
   188 different (the verifier's count, before the diluted row), with the 23 annual and 23
-  quarterly gross profit and EBITDA cells gone. Reverting would undo the brief's main item and
+  quarterly gross profit and EBITDA cells gone. Reverting would undo the plan's main item and
   `get_financials`' SEC answer for XOM. The user's answer relayed with this run ("the product may
   show more TradingView data on screen") unblocks G3a and G3m, whose TradingView statement rows
   are the path to the rows only TradingView has.
@@ -10433,3 +10429,158 @@ Tests:
   web under the lock, 96 of 96.
 
 Not verified: production after the deploy; no Selenium snapshot this round (no layout moved).
+
+### D1 review fixes (2026-10-27)
+
+A review of the whole branch listed 16 findings. Main, with this entry and W1, was merged in first
+(one merge commit; only `todo.md` conflicted). Each finding was checked against the code.
+
+Fixed:
+- A failed 10-Q instance request no longer fails the filer. `collectInstanceShareCounts`
+  (`sec-xbrl-instance.ts`) is now the one instance loop, called by the worker's
+  `buildSecDocument` and by the app fixture builder.
+  - A failed request ends the reads and keeps the reads made before it, and the document is
+    written. This covers a timeout, a 4xx other than 404, a 403, 429 or 5xx, and an open circuit.
+  - The failed 10-Q is not recorded as read, so the filer's next rebuild asks for it again.
+  - A stop rethrows.
+  - The failure counts among the pass's `sourceFailures`, with "SEC 10-Q instance <accession>:
+    <message>" as `firstSourceError` in the worker log.
+  - Before, the error escaped the build. The downloaded companyfacts bodies were thrown away, and
+    the claim failed or was postponed.
+  - financials.md's worker pass now says this.
+- Tests for that loop:
+  - `sec-xbrl-instance` gains 5 tests without a database:
+    - NVDA's two reads, then none;
+    - a 404 kept as an empty read and skipped at the next build;
+    - an instance without its own quarter's count stops after one request;
+    - a failed request keeps the earlier reads and leaves its 10-Q out;
+    - a stop rethrows.
+  - The Postgres XOM subtest now starts with an HTTP 400 on the instance:
+    - the claim completes;
+    - one source failure is counted;
+    - the document has FY2023–FY2025 and no `instanceShareCounts`;
+    - the next rebuild reads the instance.
+  - The app fixture builder calls the shared loop. The rebuilt fixtures are byte-identical.
+- This entry's G6a and G6b boxes are ticked, and the two reviews sit under it after W1's.
+- The Financials feature map's content revision 5 block is split:
+  - Spec-backed:
+    - JPM (`financials-overview.spec.ts`);
+    - KO, in a new `financials.spec.ts` test: Pretax equity in earnings is 1.44 to 2.03 B, two
+      levels under Non-operating income (total), and Equity in earnings is hidden.
+  - VKTX, GE, SNA, EBS and BRK.B are proven by the normalizer test. Their production figures are
+    under "Check by hand".
+- `SEC_STATEMENTS_CONTENT_REVISION`'s JSDoc lists every revision 5 change. Non-ASCII arrows and an
+  en dash in new JSDoc were replaced (`sec-identity.ts`, `sec-xbrl-instance.ts`, one test).
+- DESIGN.md says "a later change" instead of a work-package code. In these reviews, "the brief"
+  became "the plan", and the override wording was replaced.
+- financials.md:
+  - Sample counts, sample sizes and capture dates this branch had added are moved out. Each rule
+    keeps its reason and an example. The figures are in the reviews above, except these:
+    - Equity in earnings agreed with TradingView in 395 of 542 sample cells for 2021–2025, and
+      Pretax equity in earnings in 349.
+    - Where a filer tags both pretax concepts and they differ, TradingView's pretax income was
+      the excluding concept in 79 sample years and the including one in 104.
+  - The XOM limit describes only the present behaviour. It adds the FY2006 gap: ours starts at
+    FY2007, TradingView's at 2006. It also notes that the Overview's Revenue to profit conversion
+    shows its unavailable line.
+  - The disposal-gain limit is the measured rule: TradingView subtracts the pre-tax gain from
+    discontinued operations, floored at 0. It gives JNJ FY2023 and EMR FY2022 and FY2023. This
+    entry's Decisions settle the question: "Not built under this goal … the JNJ disposal-gain rule
+    (the filed figures stay, with a Known-limits line)".
+  - The ratio-tab SEC-inputs limit adds operating margin, EBITDA margin, EV/EBITDA, EBIT and
+    EBITDA per share, and the waterfall's operating steps (Operating-line reclassification).
+  - Known-limits lines this branch adds or rewrites: Successor CIKs, XOM on the SEC statements,
+    Free cash flow without capex, Bank cash flow sections, Notes payable TradingView leaves out,
+    Equity in earnings, Restatements, Operating-line reclassification, Disposal gains in
+    discontinued operations, GOOGL depreciation. The plan's four lines for G6a are among them: bank
+    cash flow sections, operating-line reclassification, disposal gains and the GOOGL recheck.
+- The MCP successor test is now a holding company outside the predecessor map.
+
+Measured:
+- CAG, from the cached companyfacts and the G6a verification's quote capture. Its years ending May
+  2024–2026 tag only the including pretax concept.
+  - Ours: Pretax equity in earnings 177.6, 182.4 and 140.7 M, which is TradingView's
+    `pretax_equity_in_earnings_fy_h`.
+  - Equity in earnings is empty in both.
+  - Added to the equity in earnings limit.
+- BRK: the cutoff against latest-wins. Latest-wins is origin/main's normalizer on the same
+  companyfacts. Both were compared for 2021–2025 with TradingView's in-chart Statements (a fresh
+  load, 1916 × 1038, logged out).
+  - TradingView:
+    - revenue 276.09, 302.02, 364.48, 371.43 and 371.44 B;
+    - net income 89.80, −22.76, 96.22, 89.00 and 66.97 B;
+    - total debt 119.25 to 135.54 B;
+    - free cash flow 26.14, 21.89, 29.79, 11.62 and 25.04 B.
+  - Only 2021 moves:
+    - net income is 89,795M against 89,937M, and is now TradingView's exactly;
+    - pretax income is 111,686M against 111,861M, now TradingView's 111.69 B;
+    - free cash flow is 26,145M against 26,151M (TradingView 26.14 B);
+    - revenue is 276,203M against 276,185M. Neither is TradingView's 276.09 B, which is the FY2021
+      10-K's figure.
+  - Total assets are the same in both. Total debt is empty in both (BRK's debt is in its own
+    namespace).
+  - No exact cell was lost, so the keep rule holds.
+- Share counts for the four filers the plan named. SEC: 3 companyfacts, 3 submissions and 11
+  instances, 450 ms apart; WMT's came from the G6b cache. The oracle is TradingView's quote
+  socket, `total_shares_outstanding_fq_h`.
+  - Visa: 9 instances at the rebuild. Its cover counts each class, and Class A is listed. All 12
+    quarters equal TradingView's Class A counts (1,607M at 2023-06-30 to 1,660M at 2026-03-31).
+    Visa's companyfacts does not yet hold its 10-Q filed 2026-07-29.
+  - Walmart: 3 instances; 12 of 12 quarters filled, where none were before. Ten are exact. Two
+    match to the million: TradingView prints 8,054.008M and 8,079.008M.
+  - Lilly: one instance, with no count. Its 10-Qs tag no quarter-end count in the equity statement
+    or on the balance sheet, so the column stays "—" (TradingView 941.5M).
+  - Pfizer: one instance, with no count. Its equity statement tags `CommonStockSharesIssued`
+    (9,641M) and treasury (3,942M). Issued less treasury is TradingView's 5,699M at 2026-06-28.
+    Reading issued shares is a reader change that needs a gated sample, so it is not made here.
+  - The plan's ~61 stored production filers cannot be listed without reading the production
+    database, which this stream may not do.
+  - The `filings.recent` cap is now in the Known limit; `filings.files` is not paged. The limit
+    names the filers now filled and why Lilly and Pfizer stay empty.
+- XOM's Overview, in a temporary spec (deleted).
+  - The answer: the head normalizer over the spliced cached bodies, with XOM's real TradingView
+    scan row and no prices.
+  - Every card renders with no page error.
+  - Performance, Debt level and coverage, and Financial position open on Annual. For 2021:
+    revenue 285.64 B, net income 23.04 B, debt 52.89 B, free cash flow 36.05 B.
+  - Dividend history now has SEC dividends per share (3.49 for 2021).
+  - Revenue to profit conversion shows its unavailable line, as it did before.
+
+XOM's statements: this entry's Decisions name "the XOM successor CIK" among the figures derived
+from SEC ("Data stays ours where the data differs"), so XOM stays on SEC. Only TradingView's own
+statement rows can give the rows SEC cannot: revenue as TradingView shows it, cost of goods sold,
+gross profit, operating income, EBIT and EBITDA. Those rows are G3a's and G3m's. The XOM Known
+limit says that only TradingView's statement rows can give them.
+
+Not done, with the reason:
+- No MCP test of XOM statements answering from SEC. There is no XOM app fixture, and the Postgres
+  XOM subtest (annual periods) and `chooseStatementSource` cover that path.
+- `filings.files` is not paged; the cap is a Known limit.
+- Pfizer's issued-share column is not read (above).
+- The G-codes stay in these reviews: this entry defines them.
+
+Tests, all after the last change:
+- Scanner:
+  - `npm test`: 852 tests, 833 pass, 19 skipped, 0 fail. `tsc` is clean.
+  - The two financials Postgres suites on a throwaway `postgres:15-alpine` (CI's roles): 94 of 94.
+  - ESLint and prettier are clean on the changed sources and hunks.
+- App:
+  - The fixtures were rebuilt with no change. `tsc` is clean.
+  - `test:financials-view` 486, `test:financials-route` 39 and `test:mcp-financials` 22, all
+    passing; `test:design-token-parity` passes.
+  - `npm run lint` (`next lint`): 0 errors, 60 warnings, all non-null assertions in files this
+    branch does not touch. ESLint reports 0 errors on the changed scanner and core sources. The
+    root `npm run lint` stops on `services/observability/src`, which holds only `.mjs` files;
+    main does the same.
+  - e2e under the lock: the eight `financials*` specs, 130 of 130, with the new KO test.
+  - The listed-class Current path (Current takes the listed count) has no app fixture. Only the
+    `financials-statistics-engine` unit test covers it.
+- Mobile: `pnpm typecheck`, `pnpm lint`, and `pnpm test` 172 of 172; the twelve `financials*`
+  e2e specs on Expo web under the lock, 96 of 96.
+
+Not verified:
+- Production after the revision 5 rebuild.
+- CAT, DE, GE and VKTX in the app against TradingView's in-chart tables; they were checked through
+  the normalizer only. VKTX, GE, SNA and EBS have no app fixture.
+- No Selenium snapshot of XOM Statements, the Statements tables, or round 2's Statistics gallery
+  specimens. D1 changes no component or layout.

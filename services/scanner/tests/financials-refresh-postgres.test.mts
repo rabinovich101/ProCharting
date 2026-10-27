@@ -1391,7 +1391,7 @@ await test(
       );
 
       await t.test(
-        "a successor filer reads its predecessor's companyfacts, and an uncounted quarter its 10-Q instance once",
+        "a successor filer reads its predecessor's companyfacts, and an uncounted quarter its 10-Q instance once, after a failed request at the next rebuild",
         async () => {
           const holdingsCik = '0002115436';
           const tickerMapUrl = 'https://www.sec.gov/files/company_tickers_exchange.json';
@@ -1431,9 +1431,13 @@ await test(
               )
             ).rows[0]?.document as SecStatementsDocument | undefined;
           try {
+            // A failed instance request (HTTP 400 opens no circuit) keeps the document and
+            // completes the claim; the 10-Q is not recorded as read.
+            sec.statusOverrides.set(instance, 400);
             await requestRefresh('XOM', 'NYSE');
             sec.requests.length = 0;
-            await runPass(holdingsSec);
+            const { summary } = await runPass(holdingsSec);
+            sec.statusOverrides.clear();
             assert.deepEqual(sec.requests, [
               tickerMapUrl,
               submissions,
@@ -1441,6 +1445,31 @@ await test(
               predecessorFacts,
               instance,
             ]);
+            assert.deepEqual(
+              [summary.completed, summary.failed, summary.sourceFailures],
+              [1, 0, 1],
+            );
+            assert.match(
+              summary.firstSourceError ?? '',
+              /^SEC 10-Q instance 0000034088-26-000093:/,
+            );
+            const withoutCounts = await readStored();
+            assert.deepEqual(
+              withoutCounts?.periods.annual.map((period) => period.id),
+              ['FY2023', 'FY2024', 'FY2025'],
+            );
+            assert.equal(withoutCounts?.instanceShareCounts, undefined);
+
+            // Its next 10-Q rebuilds the document and reads the instance.
+            await db.query(
+              `update public.financials_filers set latest_periodic_accession = 'earlier'
+                where cik = $1`,
+              [holdingsCik],
+            );
+            await requestRefresh('XOM', 'NYSE');
+            sec.requests.length = 0;
+            await runPass(holdingsSec);
+            assert.deepEqual(sec.requests, [submissions, companyFacts, predecessorFacts, instance]);
             const stored = await readStored();
             assert.ok(stored);
             assert.deepEqual(

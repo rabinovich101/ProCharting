@@ -10,10 +10,10 @@ const DOT_CLASS_SHARE_PATTERN = /^([A-Z]{1,5})\.([A-Z])$/;
 const SEC_CIK_PATTERN = /^\d{1,10}$/;
 
 /**
- * A filer → the filer whose companyfacts hold its history, both ten digits. SEC's ticker map can
- * move a ticker to a new holding company before its history moves: XOM points at ExxonMobil
- * Holdings Corp, whose first 10-Q (2026-08-03) is all it has filed, while every year before it is
- * under Exxon Mobil Corp.
+ * Each successor filer and the filer whose companyfacts hold its history, both ten digits. SEC's
+ * ticker map can move a ticker to a new holding company before its history moves: XOM points at
+ * ExxonMobil Holdings Corp, whose first 10-Q (2026-08-03) is all it has filed, while every year
+ * before it is under Exxon Mobil Corp.
  */
 const SEC_PREDECESSOR_CIKS: ReadonlyMap<string, string> = new Map([['0002115436', '0000034088']]);
 

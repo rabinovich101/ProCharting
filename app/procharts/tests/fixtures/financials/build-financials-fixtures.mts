@@ -85,10 +85,7 @@ import {
 import type { TradingViewQuoteField } from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
 import { readSecFilerSummary } from '../../../../../services/scanner/src/sec-edgar.ts';
-import {
-  pickNextInstanceRead,
-  readInstanceShareCounts,
-} from '../../../../../services/scanner/src/sec-xbrl-instance.ts';
+import { collectInstanceShareCounts } from '../../../../../services/scanner/src/sec-xbrl-instance.ts';
 import {
   decodeQuoteFrames,
   isQuoteHeartbeat,
@@ -128,37 +125,34 @@ interface InstanceFixtures {
 }
 
 /**
- * The instance reads of `buildSecDocument` in services/scanner/src/financials-refresh.ts: each
- * 10-Q `pickNextInstanceRead` picks from the submissions file, until none is left or an instance
- * has no count for its own quarter.
+ * The instance reads of `buildSecDocument` in services/scanner/src/financials-refresh.ts, through
+ * the same `collectInstanceShareCounts`: each 10-Q it picks from the submissions file is read from
+ * its committed excerpt. A pick without an excerpt fails the build.
  */
-const listInstanceReads = (
+const listInstanceReads = async (
   document: SecStatementsDocument,
   cik: string,
   multiClassIssuer: boolean,
   fixtures: InstanceFixtures,
-): SecInstanceShareCounts[] => {
+): Promise<SecInstanceShareCounts[]> => {
   const reports = readSecFilerSummary(cik, readSourceJson(fixtures.submissions)).quarterlyReports;
-  const reads: SecInstanceShareCounts[] = [];
-  for (
-    let report = pickNextInstanceRead(document, reports, reads, multiClassIssuer);
-    report !== null;
-    report = pickNextInstanceRead(document, reports, reads, multiClassIssuer)
-  ) {
-    const file = fixtures.excerpts[report.accession];
-    if (file === undefined) throw new Error(`no instance excerpt for ${report.accession}`);
-    const read = readInstanceShareCounts(readFileSync(new URL(file, SOURCE_DIRECTORY), 'utf8'));
-    reads.push({ accession: report.accession, filed: report.filed, ...read });
-    if (!read.counts.some((count) => count.end === report.reportDate)) break;
-  }
+  const { reads, failure } = await collectInstanceShareCounts(document, reports, [], {
+    multiClassIssuer,
+    fetchInstance: async (report) => {
+      const file = fixtures.excerpts[report.accession];
+      if (file === undefined) throw new Error(`no instance excerpt for ${report.accession}`);
+      return readFileSync(new URL(file, SOURCE_DIRECTORY), 'utf8');
+    },
+  });
+  if (failure !== null) throw failure.error;
   return reads;
 };
 
-const buildSecDocument = (
+const buildSecDocument = async (
   name: string,
   multiClassIssuer: boolean,
   instances?: InstanceFixtures,
-): SecStatementsDocument => {
+): Promise<SecStatementsDocument> => {
   const body = readCompanyFacts(name);
   const cik = String(body.cik).padStart(10, '0');
   const normalize = (instanceShareCounts?: readonly SecInstanceShareCounts[]) => {
@@ -171,7 +165,7 @@ const buildSecDocument = (
     return document;
   };
   if (instances === undefined) return normalize();
-  return normalize(listInstanceReads(normalize([]), cik, multiClassIssuer, instances));
+  return normalize(await listInstanceReads(normalize([]), cik, multiClassIssuer, instances));
 };
 
 type QuoteValues = Record<string, unknown>;
@@ -402,8 +396,8 @@ const COMPANIES: readonly CompanyFixture[] = [
   },
 ];
 
-const buildCompanyResponse = (company: CompanyFixture): FinancialsReady => {
-  const statements = buildSecDocument(
+const buildCompanyResponse = async (company: CompanyFixture): Promise<FinancialsReady> => {
+  const statements = await buildSecDocument(
     company.companyFacts,
     company.multiClassIssuer,
     company.instances,
@@ -435,9 +429,9 @@ const buildCompanyResponse = (company: CompanyFixture): FinancialsReady => {
 
 const failures: string[] = [];
 const written: string[] = [];
-const attempt = (file: string, build: () => void) => {
+const attempt = async (file: string, build: () => void | Promise<void>) => {
   try {
-    build();
+    await build();
     written.push(file);
   } catch (error) {
     failures.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
@@ -445,8 +439,8 @@ const attempt = (file: string, build: () => void) => {
 };
 
 for (const company of COMPANIES) {
-  attempt(company.file, () => {
-    const response = buildCompanyResponse(company);
+  await attempt(company.file, async () => {
+    const response = await buildCompanyResponse(company);
     writeResponse(company.file, response);
     if (company.file !== 'aaoi') return;
     // AAOI as stored before content revision 2: no supplementary rows, no revision stamp.
@@ -465,7 +459,7 @@ for (const company of COMPANIES) {
   });
 }
 
-attempt('tsm', () => {
+await attempt('tsm', () => {
   // The TSM companyfacts body is ifrs-full only, so the SEC normalizer has nothing to store.
   const tsmCompanyFacts = readCompanyFacts('tsm');
   if (normalizeCompanyFacts(tsmCompanyFacts, { cik: String(tsmCompanyFacts.cik) }) !== null) {
@@ -498,10 +492,10 @@ attempt('tsm', () => {
   });
 });
 
-attempt('aapl-yahoo-dividends', () => {
+await attempt('aapl-yahoo-dividends', async () => {
   const aapl = COMPANIES.find((company) => company.file === 'aapl');
   if (!aapl) throw new Error('COMPANIES has no aapl');
-  const response = buildCompanyResponse(aapl);
+  const response = await buildCompanyResponse(aapl);
   // AAPL's answer without its payout fields, as TradingView would send it if it stopped
   // publishing them: the scanner then splices Yahoo's payouts for this payer.
   const values: QuoteValues = Object.assign(Object.create(null), readQuoteValues(aapl.ticker));
@@ -630,7 +624,7 @@ const buildFundResponse = (fund: FundFixture): FinancialsReady => {
 };
 
 for (const fund of FUNDS) {
-  attempt(fund.file, () => writeResponse(fund.file, buildFundResponse(fund)));
+  await attempt(fund.file, () => writeResponse(fund.file, buildFundResponse(fund)));
 }
 
 console.log(`wrote ${written.join(', ')}`);

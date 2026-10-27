@@ -1225,7 +1225,7 @@ const listChangedRows = (after: SecStatementsDocument, before: SecStatementsDocu
  * Revision 5 changes rules, not concepts, so it cannot be undone by deleting one: a fixture it
  * changes pins its new hash, and outside the listed rows and periods it hashes as revision 4 did
  * (`revision4Hash`, recorded from the revision 4 normalizer at 1e1223b8). Every fixture lists the
- * new `pretax-equity-in-earnings` row; AEI, BRK 2008–2013, LEN and XOM Holdings also list
+ * new `pretax-equity-in-earnings` row; AEI, BRK 2008-2013, LEN and XOM Holdings also list
  * `diluted-shares-outstanding`, the basic count where no diluted count is tagged. The periods are BRK's 2008, whose figures now come from the
  * FY2009 10-K. Supplementary rows do not change. The revision 4 and 3 steps still run on such a
  * fixture: deleting their concepts changes the same rows, and the result, without the revision 5

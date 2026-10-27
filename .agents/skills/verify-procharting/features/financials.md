@@ -67,16 +67,14 @@ must leave the chart exactly as it was on Back.
   Dividends summary and history, or the non-payer quiet card ("AAOI paid no dividends in fiscal
   years 2013 to 2025 and has not announced one."); card and section unavailable lines, including
   the split-window line on Valuation ratios (MNST) and Dividend history.
-  - **SEC rules of content revision 5** (`financials-overview.spec.ts`, JPM; the Statements
-    tables): a filer with current assets that tags no capex in any period (VKTX) has Free cash
-    flow equal to its operating cash flow. JPM has no current assets, so its free cash flow stays
-    empty and its Financial health stays one line. KO's and BRK.B's equity-method income is the
-    Pretax equity in earnings row under Non-operating income, excl. interest expenses (KO 1.44 to
-    2.03 B for 2021–2025); their Equity in earnings row is all empty and hidden (TradingView
-    prints —). A year's flows are as the next 10-K states them (GE's 2021 revenue 74.20 B, not
-    the restated 56.47 B). Notes payable count in short-term debt when no borrowings concept is
-    tagged (SNA 2025 total debt 1.29 B), once when they are also the current portion of long-term
-    debt (EBS 2022 short-term debt 963.1 M, not 1.92 B).
+  - **SEC rules of content revision 5.** In the specs: JPM has no current assets, so its free
+    cash flow stays empty when it tags no capex and its Financial health stays one line
+    (`financials-overview.spec.ts`); KO's equity-method income is the Pretax equity in earnings
+    row, two levels under Non-operating income (total), 1.44 to 2.03 B for 2021–2025, and its
+    Equity in earnings row is all empty and hidden, as TradingView prints — (`financials.spec.ts`).
+    VKTX, GE, SNA and EBS have no app fixture; the scanner's `financials-company-facts.test.mts`
+    proves their rules on real or crafted companyfacts, and their production figures are under
+    [Check by hand](#check-by-hand). BRK.B's Pretax equity in earnings is in the same unit test.
   - **Profile facts** from the quote document: Founded in slot 5 ("1997"), CEO in slot 7 as sent
     ("Chih Hsiang Lin") and Website in slot 8, one link to the stored URL in a new tab
     (`rel="noopener noreferrer"`) printing the host ("ao-inc.com") with the external glyph inside
@@ -561,6 +559,11 @@ The support helpers:
 
 The specs cannot prove these:
 
+- **SEC content revision 5 on filers without an app fixture**, after the revision 5 rebuild in
+  production, against TradingView's in-chart Statements: VKTX's Free cash flow equals its operating
+  cash flow (2024 −87.79 M); GE's 2021 revenue is 74.20 B, not the restated 56.47 B; SNA's 2025
+  total debt is 1.29 B with its notes payable; EBS's 2022 short-term debt is 963.1 M, not 1.92 B;
+  BRK.B's equity-method income is Pretax equity in earnings (TTM −4.55 B).
 - **Axis ticks against TradingView's pages.** Every chart follows TradingView's step rule over
   every column it holds. For example AAOI Annual EPS reads 12 / 8 / 4 / 0 / −4 on TradingView,
   AAPL Quarterly income 0–160 B by 40 B, and AAPL's Performance net margin

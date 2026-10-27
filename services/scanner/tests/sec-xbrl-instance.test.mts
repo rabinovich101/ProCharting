@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import type { SecInstanceShareCounts } from '../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeCompanyFacts } from '../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
 import { readSecFilerSummary } from '../src/sec-edgar.ts';
+import type { SecQuarterlyReport } from '../src/sec-edgar.ts';
 import {
+  collectInstanceShareCounts,
   INSTANCE_SHARE_COUNT_QUARTERS,
   pickNextInstanceRead,
   readInstanceShareCounts,
@@ -329,4 +331,129 @@ test("a cover that counts each class: one read, then each quarter's own 10-Q whi
 test('no read for a multi-class issuer', () => {
   // Its share rows stay empty: the ratio tabs read TradingView's per-class figures.
   assert.equal(pickNextInstanceRead(readNvdaDocument([], true), nvdaReports, [], true), null);
+});
+
+// ---------------------------------------------------------------------------------------------
+// One build's reads (`collectInstanceShareCounts`), as the worker and the app fixtures make them
+// ---------------------------------------------------------------------------------------------
+
+const NVDA_EXCERPTS: Readonly<Record<string, string>> = {
+  '0001045810-26-000075': 'nvda-10q-instance-excerpt.xml',
+  '0001045810-25-000230': 'nvda-10q-2025-10-26-instance-excerpt.xml',
+};
+
+/** A fetcher over the committed NVDA excerpts that records each 10-Q it is asked for. */
+const createNvdaFetcher = (answer?: (report: SecQuarterlyReport) => string | null) => {
+  const asked: string[] = [];
+  const fetchInstance = async (report: SecQuarterlyReport): Promise<string | null> => {
+    asked.push(report.reportDate);
+    if (answer !== undefined) return answer(report);
+    const file = NVDA_EXCERPTS[report.accession];
+    if (file === undefined) throw new Error(`no excerpt for ${report.accession}`);
+    return readFixtureText(file);
+  };
+  return { asked, fetchInstance };
+};
+
+test("a build reads NVDA's two 10-Qs, then has nothing left to read", async () => {
+  const { asked, fetchInstance } = createNvdaFetcher();
+  const { reads, failure } = await collectInstanceShareCounts(readNvdaDocument(), nvdaReports, [], {
+    multiClassIssuer: false,
+    fetchInstance,
+  });
+  assert.equal(failure, null);
+  assert.deepEqual(asked, ['2026-07-26', '2025-10-26']);
+  assert.deepEqual(
+    reads.map((read) => [read.accession, read.filed, read.counts.length]),
+    [
+      ['0001045810-26-000075', '2026-08-26', 6],
+      ['0001045810-25-000230', '2025-11-19', 6],
+    ],
+  );
+  // A rebuild from the stored reads asks for nothing.
+  const again = createNvdaFetcher();
+  const rebuilt = await collectInstanceShareCounts(readNvdaDocument(reads), nvdaReports, reads, {
+    multiClassIssuer: false,
+    fetchInstance: again.fetchInstance,
+  });
+  assert.deepEqual(again.asked, []);
+  assert.deepEqual(rebuilt.reads, reads);
+});
+
+test('a 404 is kept as an empty read and stops the build; the next build skips that 10-Q', async () => {
+  const missing = createNvdaFetcher(() => null);
+  const first = await collectInstanceShareCounts(readNvdaDocument(), nvdaReports, [], {
+    multiClassIssuer: false,
+    fetchInstance: missing.fetchInstance,
+  });
+  assert.equal(first.failure, null);
+  assert.deepEqual(missing.asked, ['2026-07-26']);
+  assert.deepEqual(first.reads, [
+    { accession: '0001045810-26-000075', filed: '2026-08-26', counts: [] },
+  ]);
+  const next = createNvdaFetcher(() => null);
+  await collectInstanceShareCounts(readNvdaDocument(first.reads), nvdaReports, first.reads, {
+    multiClassIssuer: false,
+    fetchInstance: next.fetchInstance,
+  });
+  assert.deepEqual(next.asked, ['2026-04-26']);
+});
+
+test("an instance without its own quarter's count stops the build after one request", async () => {
+  // DE's and BWA's equity statements have no share column: their 10-Qs name other dates only.
+  const otherDates = createNvdaFetcher(() =>
+    instance([
+      context('c-1', '2026-04-26', [[EQUITY_AXIS, COMMON]]),
+      fact('us-gaap:CommonStockSharesOutstanding', 'c-1', '24221000000'),
+    ]),
+  );
+  const { reads, failure } = await collectInstanceShareCounts(readNvdaDocument(), nvdaReports, [], {
+    multiClassIssuer: false,
+    fetchInstance: otherDates.fetchInstance,
+  });
+  assert.equal(failure, null);
+  assert.deepEqual(otherDates.asked, ['2026-07-26']);
+  assert.deepEqual(reads[0]?.counts, [{ end: '2026-04-26', value: 24_221_000_000 }]);
+});
+
+test('a failed request keeps the reads before it and leaves its 10-Q unread', async () => {
+  const stored: SecInstanceShareCounts = {
+    accession: '0001045810-24-000999',
+    filed: '2024-01-01',
+    counts: [],
+  };
+  const error = new Error('SEC did not answer within 20000 ms.');
+  const flaky = createNvdaFetcher((report) => {
+    if (report.reportDate === '2025-10-26') throw error;
+    return readFixtureText('nvda-10q-instance-excerpt.xml');
+  });
+  const { reads, failure } = await collectInstanceShareCounts(
+    readNvdaDocument([stored]),
+    nvdaReports,
+    [stored],
+    { multiClassIssuer: false, fetchInstance: flaky.fetchInstance },
+  );
+  assert.deepEqual(flaky.asked, ['2026-07-26', '2025-10-26']);
+  assert.deepEqual(failure, { accession: '0001045810-25-000230', error });
+  assert.deepEqual(
+    reads.map((read) => read.accession),
+    ['0001045810-24-000999', '0001045810-26-000075'],
+  );
+});
+
+test('a stop rethrows the failed request', async () => {
+  const controller = new AbortController();
+  const aborted = new Error('The operation was aborted.');
+  const stopping = createNvdaFetcher(() => {
+    controller.abort();
+    throw aborted;
+  });
+  await assert.rejects(
+    collectInstanceShareCounts(readNvdaDocument(), nvdaReports, [], {
+      multiClassIssuer: false,
+      fetchInstance: stopping.fetchInstance,
+      signal: controller.signal,
+    }),
+    aborted,
+  );
 });
