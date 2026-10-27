@@ -265,7 +265,7 @@
         <div class="fed-state"><span class="tone">pager · disabled (newest page)</span><button class="pc-fin-pager is-disabled" type="button" aria-label="Later periods" aria-disabled="true"><svg><use href="#i-next"/></svg></button></div>
       </div>
     </div>
-    <p class="spec-note">The › pager is disabled on the newest page, which is the default (aria-disabled, so it keeps focus). Annual is disabled when the quote document is absent, failed or past the poll window, or has no reported annual point, or its currency differs from the scanner's; the card then opens on Quarterly. Rows: a hovered plain row takes --fin-row-hover; a charted row does not change under the pointer.</p>
+    <p class="spec-note">The › pager is disabled on the newest page, which is the default (aria-disabled, so it keeps focus). Annual is disabled when the quote document is absent, failed or past the poll window, or has no reported annual point, or its currency differs from the scanner's; the card then opens on Quarterly. Rows: a hovered plain row takes --fin-table-row-hover (#f2f2f2 in light, no band in dark, as TradingView's); a charted row does not change under the pointer.</p>
     <div class="pc-fin-frame fed-frame" style="margin-top: 16px">
       <div class="pc-fin-scroll fed-hover-room" style="padding-bottom: 24px">
         <div class="pc-fin-metric-block">
@@ -964,7 +964,7 @@
         </div>
       </div>
     </div>
-    <p class="spec-note">Chart hover on FY2021: the column band over the whole plot, and the series tooltip centred above the column, 4px above the top rule with its 12 × 4 notch (DESIGN § Charts, Hover), as every paged chart; the box may cover what sits above the chart. The tooltip names the yield "Dividend yield (FY)"; the legend and the row keep " %". Payout history: the second row hovered (--fin-row-hover); the last row carries no bottom rule.</p>
+    <p class="spec-note">Chart hover on FY2021: the column band over the whole plot, and the series tooltip centred above the column, 4px above the top rule with its 12 × 4 notch (DESIGN § Charts, Hover), as every paged chart; the box may cover what sits above the chart. The tooltip names the yield "Dividend yield (FY)"; the legend and the row keep " %". Payout history: the second row hovered (--fin-table-row-hover: #f2f2f2 in light, no band in dark, as TradingView's KO history rows); the last row carries no bottom rule.</p>
     <p class="spec-note">A year with no dividends per share (on the SEC path, a year before the first tagged payment; drawn on an illustrative 2019 column before AAPL's FY2020, since AAPL's SEC window has no such year): the band and the tooltip still show, each row "—" with no unit.</p>
   </section>
   <!-- ============================================================ -->

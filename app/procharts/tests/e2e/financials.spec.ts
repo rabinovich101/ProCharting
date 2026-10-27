@@ -97,6 +97,16 @@ test.describe('signed in', () => {
       'background-color',
       'rgb(235, 235, 235)',
     );
+    // Dark (TradingView, 2026-10-27): #131313 with #b8b8b8 rows, #8c8c8c eyebrows and #464646
+    // separators; the hovered row #1a1a1a, its ink unchanged.
+    const terminal = page.locator('.chart-terminal');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'dark'));
+    await expect(menu).toHaveCSS('background-color', 'rgb(19, 19, 19)');
+    await expect(eyebrow).toHaveCSS('color', 'rgb(140, 140, 140)');
+    await expect(menu.getByRole('separator').first()).toHaveCSS('background-color', 'rgb(70, 70, 70)');
+    await expect(financialsRow).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(financialsRow).toHaveCSS('color', 'rgb(184, 184, 184)');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'light'));
     const menuGeometry = await menu.evaluate((node) => {
       const rows = [...node.querySelectorAll('[role="menuitem"]')].map(
         (row) => row.getBoundingClientRect().height,
@@ -336,6 +346,58 @@ test.describe('signed in', () => {
     await committed.hover();
     await expect(committed).toHaveCSS('background-color', 'rgb(242, 242, 242)');
     await expect(committed).toHaveCSS('color', 'rgb(0, 0, 0)');
+  });
+
+  // TradingView's black theme (re-measured 2026-10-27 at windows 1301 and 1916, AAOI and AAPL): a
+  // #000 page with #b8b8b8 ink; pills on #1a1a1a hovering #2b2b2b with white ink; the segment's
+  // white label on a #464646 thumb with a 0 0 6px black shadow in a #1a1a1a track; the search ring
+  // and divider #464646; charted rows #132042 over a #131313 rule, as is the row just above one;
+  // plain rows ruled #2b2b2b with no hover band; the column band #1a1a1a at 50%; a black seam.
+  test("the dark view takes TradingView's black theme", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:AAOI');
+    await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'dark'));
+    const view = financialsView(page);
+    await expect(view).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await expect(page.locator('header.chart-topbar .fin-header .fin-title')).toHaveCSS('color', 'rgb(184, 184, 184)');
+
+    const rest = sectionTabs(page).filter({ hasText: 'Overview' });
+    await expect(rest).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(rest).toHaveCSS('color', 'rgb(184, 184, 184)');
+    await rest.hover();
+    await expect(rest).toHaveCSS('background-color', 'rgb(43, 43, 43)');
+    await expect(rest).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(view.locator('.fin-round-btn')).toHaveCSS('border-top-color', 'rgb(70, 70, 70)');
+    await expect(view.locator('.fin-tabbar-divider')).toHaveCSS('background-color', 'rgb(70, 70, 70)');
+
+    const period = view.getByRole('group', { name: 'Period' });
+    await expect(period).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    const pressed = period.locator('.fin-segment-btn[aria-pressed="true"]');
+    await expect(pressed).toHaveCSS('background-color', 'rgb(70, 70, 70)');
+    await expect(pressed).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 0px 0px 6px 0px');
+    await expect(pressed).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(period.locator('.fin-segment-btn[aria-pressed="false"]')).toHaveCSS('color', 'rgb(184, 184, 184)');
+
+    // The chart first: hovering a row below scrolls the chart out of the view.
+    const chart = view.locator('svg.fin-chart[aria-label^="Income statement"]');
+    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    const box = (await chart.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
+    await expect(chart.locator('.fin-band')).toHaveCSS('fill', 'rgba(26, 26, 26, 0.5)');
+
+    const charted = rowByLabel(page, 'Total revenue').locator('td:not(.fin-fill)').first();
+    await expect(charted).toHaveCSS('background-color', 'rgb(19, 32, 66)');
+    await expect(charted).toHaveCSS('border-bottom-color', 'rgb(19, 19, 19)');
+    const beforeCharted = statementTable(page).locator('tr.before-charted').first().locator('td:not(.fin-fill)').first();
+    await expect(beforeCharted).toHaveCSS('border-bottom-color', 'rgb(19, 19, 19)');
+    const plainRow = statementTable(page).locator('tr.fin-row:not(.is-charted):not(.before-charted)').first();
+    const plainCell = plainRow.locator('td:not(.fin-fill)').last();
+    await expect(plainCell).toHaveCSS('border-bottom-color', 'rgb(43, 43, 43)');
+    await plainCell.hover();
+    await expect(plainCell).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await expect(plainRow.locator('th.lead')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    // The table opens on its newest columns, so the frozen column shows its seam.
+    await expect(plainRow.locator('th.lead')).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 6px 0px 6px -6px');
   });
 
   // TradingView's chart tooltip (re-measured 2026-10-27 at 1916, both themes): 18px rows whose label
@@ -791,6 +853,12 @@ test.describe('signed in', () => {
       expect((await firstItem.boundingBox())!.height).toBeCloseTo(32, 1);
       await firstItem.hover();
       await expect(firstItem).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+      await expect(firstItem).toHaveCSS('color', 'rgb(0, 0, 0)');
+      // Dark (TradingView, 2026-10-27): the hovered row #1a1a1a with #c9c9c9 ink.
+      await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'dark'));
+      await expect(firstItem).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+      await expect(firstItem).toHaveCSS('color', 'rgb(201, 201, 201)');
+      await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'light'));
       await overflowPill.hover();
       await expect(overflowPill).toHaveCSS('background-color', 'rgb(26, 26, 26)');
       await expect(overflowPill).toHaveCSS('color', 'rgb(255, 255, 255)');

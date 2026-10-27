@@ -222,6 +222,30 @@ test.describe('signed in', () => {
     await expect(tooltip.locator('.fin-unit')).toHaveCount(0);
   });
 
+  // TradingView (re-measured 2026-10-27 at 1301 and 1916): the define glyph #dbdbdb, #707070 under
+  // the pointer, in light; #555, then #8c8c8c, in dark; a plain row's hover band #f2f2f2 in light
+  // and none in dark (the row stays the page tone).
+  test("the define glyph and the row hover take TradingView's inks in both themes", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:AAOI');
+    const terminal = page.locator('.chart-terminal');
+    const row = rowByLabel(page, 'Return on equity %');
+    const glyph = defineButton(page, 'Return on equity %');
+    for (const [theme, rest, hover, band] of [
+      ['light', 'rgb(219, 219, 219)', 'rgb(112, 112, 112)', 'rgb(242, 242, 242)'],
+      ['dark', 'rgb(85, 85, 85)', 'rgb(140, 140, 140)', 'rgb(0, 0, 0)'],
+    ] as const) {
+      await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      await row.locator('td').last().hover();
+      await expect(row.locator('td').last()).toHaveCSS('background-color', band);
+      await expect(glyph).toHaveCSS('color', rest);
+      await glyph.hover();
+      await expect(glyph).toHaveCSS('color', hover);
+      await expect(glyph).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await page.mouse.move(0, 0);
+    }
+  });
+
   test('Show definition opens the sheet beside the table, swaps it, and Esc returns focus', async ({
     page,
   }) => {

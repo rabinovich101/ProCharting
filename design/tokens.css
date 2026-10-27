@@ -410,14 +410,12 @@
  * ----------------------------------------------------------------------------
  * design/DESIGN.md § Financials view. Two layers:
  *
- * 1. --fin-* is a surface alias layer, the same construction as the widget bar's
- *    --wb-* aliases beside it: dark resolves to the brand ladder, light carries
- *    TradingView's measured neutrals (2026-10-09 captures, inks and the committed
- *    pill re-measured 2026-10-27), so the page and the widget bar next to it read
- *    as one surface in both themes. The chart and fund tooltips, the committed
- *    pill and the Metrics and More menus' surface are TradingView's in both
- *    themes. The tokens after --fin-scroll-thumb carry TradingView's values in
- *    both themes, most of them ahead of the groups that consume them.
+ * 1. --fin-* is the page's surface alias layer. Both themes carry TradingView's
+ *    measured neutrals: light from the 2026-10-09 captures (inks and the committed
+ *    pill re-measured 2026-10-27), dark from its black theme (re-measured
+ *    2026-10-27 at 1301 and 1916). The widget bar beside it keeps the brand ladder
+ *    in dark. The tokens after --fin-scroll-thumb carry TradingView's values in
+ *    both themes, some of them ahead of the groups that consume them.
  * 2. --viz-* is the data-mark palette. Like the chart canvas (§ The chart canvas
  *    is the one exception) it is TradingView's own and identical in both themes:
  *    a series is the same colour in the table accent, the bar and the legend dot.
@@ -427,38 +425,43 @@
 
 :root,
 [data-theme="dark"] {
-  --fin-bg: var(--surface-0);                                          /* page = the canvas it replaces  */
-  --fin-ink: var(--text-strong);
-  --fin-ink-soft: color-mix(in srgb, var(--text-strong) 74%, var(--text-muted)); /* resting segment ink */
-  --fin-ink-muted: var(--text-muted);                                  /* periods, "Metrics", legends    */
-  --fin-ink-faint: color-mix(in srgb, var(--text-muted) 45%, var(--surface-0)); /* help glyph, locked */
-  --fin-rule: var(--border-subtle);                                    /* row rules, grid lines          */
-  --fin-rule-strong: var(--border-strong);                             /* header rules, search ring      */
-  --fin-fill: var(--surface-2);                                        /* pill rest, segment track, skeleton */
-  --fin-fill-hover: var(--surface-3);
+  --fin-bg: #000000;                                                   /* page                           */
+  --fin-ink: #b8b8b8;
+  --fin-ink-soft: #b8b8b8;                                             /* resting segment ink            */
+  --fin-ink-muted: #8c8c8c;                                            /* periods, "Metrics", legends    */
+  --fin-ink-faint: #555555;                                            /* help glyph, locked             */
+  --fin-rule: #2b2b2b;                                                 /* row rules, grid lines          */
+  --fin-rule-strong: #464646;                                          /* search ring, divider, pagers, menu and holdings rules */
+  --fin-fill: #1a1a1a;                                                 /* pill rest, segment track, skeleton */
+  --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
   --fin-pill-active-bg: #f2f2f2;                                       /* inverted pill (TradingView grammar) */
   --fin-pill-active-ink: #000000;
   /* One rung above the hover fill: track < hover < thumb, as TradingView steps them. */
-  --fin-segment-thumb: color-mix(in srgb, var(--surface-3) 82%, var(--text-strong));
-  --fin-segment-shadow: none;
-  --fin-row-hover: var(--surface-1);
-  /* Frozen-column seam: a shade, so on dark it darkens (TradingView: black 6px shade). */
-  --fin-seam: color-mix(in srgb, #000000 70%, transparent);
-  --fin-row-highlight: color-mix(in srgb, var(--viz-series-1) 16%, var(--surface-0)); /* charted row */
-  --fin-card-quiet: var(--surface-1);                                  /* "No dividends" inline card     */
-  --fin-hover-band: color-mix(in srgb, var(--text-strong) 4%, var(--surface-0)); /* chart column hover */
+  --fin-segment-thumb: #464646;
+  --fin-segment-shadow: 0 0 6px #000000;
+  --fin-row-hover: #1a1a1a;                                            /* holdings rows                  */
+  /* Frozen-column seam: TradingView's 6px shade, black in dark. */
+  --fin-seam: #000000;
+  --fin-row-highlight: #132042;                                        /* charted row                    */
+  --fin-row-highlight-rule: #131313;                                   /* under a charted row and the row above one */
+  --fin-card-quiet: #131313;                                           /* "No dividends" inline card     */
+  --fin-hover-band: rgba(26, 26, 26, 0.5);                             /* chart column hover             */
+  /* TradingView's edge tone: the legend's total rule and the FORECAST chip's and definition
+     sheet's shadows. */
+  --fin-edge: #2b2b2b;
   /* TradingView's chart tooltip and fund AUM / Fund Flows tooltip, one value in both themes. */
   --fin-tooltip-bg: #2b2b2b;
   --fin-tooltip-ink: #ffffff;
   --fin-tooltip-list-ink: #dbdbdb;                                     /* the Earnings list tooltip   */
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);             /* fund series tooltip only    */
   --fin-series-tip-date: #b8b8b8;
-  --fin-crosshair: color-mix(in srgb, var(--text-strong) 24%, var(--surface-0)); /* fund chart hover line */
-  --fin-up: var(--positive-dense);                                     /* YoY / surprise / returns up    */
-  --fin-down: var(--negative-dense);
-  --fin-link: var(--accent);                                           /* Show more, link labels         */
-  --fin-scroll-thumb: var(--surface-3);
+  --fin-crosshair: #464646;                                            /* fund chart hover line          */
+  --fin-up: #089981;                                                   /* YoY / surprise / returns up    */
+  --fin-down: #f23645;
+  --fin-link: #2962ff;                                                 /* Show more, link labels         */
+  --fin-fund-link: #5b9cf6;                                            /* the fund About's Show more     */
+  --fin-scroll-thumb: #555555;
   /* TradingView's values (measured 2026-10-26), declared before the groups that read them. */
   --fin-ink-strong: #ffffff;                                           /* hovered pill, segment thumb */
   --fin-back-hover-ink: #ffffff;                                       /* Back to chart on hover      */
@@ -475,6 +478,7 @@
   --fin-menu-bg: #131313;                                              /* Metrics and More menus      */
   --fin-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
   --fin-menu-title: #808080;                                           /* More menu title, both themes */
+  --fin-overflow-hover-ink: #c9c9c9;                                   /* hovered More menu row       */
   --fin-session-before-open: #fb8c00;                                  /* report-time sun and moon    */
   --fin-session-after-close: #2962ff;
   /* Breakdown by region buckets: 0, under 30, under 70, 70 and over. */
@@ -531,9 +535,10 @@
   --viz-summary-income-negative: #f23645;
   --viz-summary-revenue-negative: #ffb74d;
   --viz-summary-market-cap: #9c9c9c;
-  /* Estimate bars, forecast hatch and hollow estimate rings re-declare in light. */
-  --viz-estimate: var(--surface-3);
-  --viz-estimate-mark: var(--text-muted);
+  /* Estimate bars and their swatch and accent (TradingView's #464646 and #a8a8a8 in dark); the
+     bar re-declares in light. */
+  --viz-estimate: #464646;
+  --viz-estimate-mark: #a8a8a8;
   /* Dividend summary: the retained share re-declares in light; its legend dot does not. */
   --viz-dividend-retained: #464646;
   --viz-dividend-retained-mark: #a8a8a8;
@@ -556,13 +561,16 @@
   --fin-row-hover: #f2f2f2;
   --fin-seam: #ebebeb;
   --fin-row-highlight: #e3effd;
+  --fin-row-highlight-rule: #ffffff;
   --fin-card-quiet: #f9f9f9;
   --fin-hover-band: #f8f8f8;
+  --fin-edge: #ebebeb;
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-crosshair: #dbdbdb;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;
+  --fin-fund-link: #2962ff;
   --fin-scroll-thumb: #dbdbdb;
   --fin-ink-strong: #000000;
   --fin-back-hover-ink: #000000;
@@ -576,13 +584,13 @@
   --fin-table-row-hover: #f2f2f2;
   --fin-menu-bg: #ffffff;
   --fin-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+  --fin-overflow-hover-ink: #000000;
   --fin-region-0: #ebebeb;
   --fin-region-1: #ce93d8;
   --fin-region-2: #9c27b0;
   --fin-region-3: #6a1b9a;
 
   --viz-estimate: #ebebeb;
-  --viz-estimate-mark: #a8a8a8;
   --viz-dividend-retained: #ebebeb;
 }
 

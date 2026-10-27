@@ -400,6 +400,22 @@ test.describe('signed in', () => {
     }
   });
 
+  // TradingView (re-measured 2026-10-27 at 1301 and 1916): a donut's centre figure is black in light
+  // and white in dark; the legend's total rule is #ebebeb in light and #2b2b2b in dark.
+  test('a donut centre takes the strong ink and the total rule the edge tone, in both themes', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const centre = overviewCard(page, 'Ownership').locator('.fin-donut-center');
+    const total = overviewCard(page, 'Capital structure').locator('.fin-side-row.is-total');
+    await expect(centre).toHaveCSS('fill', 'rgb(0, 0, 0)');
+    await expect(total).toHaveCSS('border-top-color', 'rgb(235, 235, 235)');
+    await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'dark'));
+    await expect(centre).toHaveCSS('fill', 'rgb(255, 255, 255)');
+    await expect(total).toHaveCSS('border-top-color', 'rgb(43, 43, 43)');
+  });
+
   test('AAPL pays a dividend: the summary donut and the dividend history', async ({ page }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAPL');

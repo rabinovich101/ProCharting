@@ -86,6 +86,30 @@ test.describe('signed in', () => {
     await expect(sharesHeader).toHaveAttribute('aria-sort', 'ascending');
   });
 
+  // TradingView (SPY, re-measured 2026-10-27 at 1301): the About's Show more #2962ff in light and
+  // #5b9cf6 in dark; the payout history's Show more button black (white in dark) in a #ebebeb
+  // (#464646) ring, whose hover fills it and its ring #f2f2f2 (#1a1a1a).
+  test("SPY: the Show more controls take TradingView's inks in both themes", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const about = financialsView(page).locator('.fin-about.is-fund .fin-more');
+    const button = financialsView(page).locator('.fin-more-btn');
+    const terminal = page.locator('.chart-terminal');
+    for (const [theme, link, ink, ring, fill] of [
+      ['light', 'rgb(41, 98, 255)', 'rgb(0, 0, 0)', 'rgb(235, 235, 235)', 'rgb(242, 242, 242)'],
+      ['dark', 'rgb(91, 156, 246)', 'rgb(255, 255, 255)', 'rgb(70, 70, 70)', 'rgb(26, 26, 26)'],
+    ] as const) {
+      await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      await expect(about).toHaveCSS('color', link);
+      await page.mouse.move(0, 0);
+      await expect(button).toHaveCSS('color', ink);
+      await expect(button).toHaveCSS('border-top-color', ring);
+      await button.hover();
+      await expect(button).toHaveCSS('background-color', fill);
+      await expect(button).toHaveCSS('border-top-color', fill);
+    }
+  });
+
   test('SPY: AUM and Fund Flows hover, step by keyboard and switch range', async ({ page }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');
@@ -263,6 +287,14 @@ test.describe('signed in', () => {
     await copyIsin.hover();
     await expect(copyIsin).toHaveCSS('color', 'rgb(0, 0, 0)');
     await expect(copyIsin).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // Dark (TradingView, 2026-10-27): white under the pointer, #8c8c8c at rest.
+    const terminal = page.locator('.chart-terminal');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'dark'));
+    await expect(copyIsin).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await page.mouse.move(0, 0);
+    await expect(copyIsin).toHaveCSS('color', 'rgb(140, 140, 140)');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'light'));
+    await copyIsin.hover();
     const tag = financialsView(page).getByRole('button', { name: '+2 more' });
     // Its hit area reaches 3px past the painted box (24 × 24, WCAG 2.5.8) and stops short of the
     // "+2 more" tag, 8px to its right. Both boxes are read after the hover, which scrolled.

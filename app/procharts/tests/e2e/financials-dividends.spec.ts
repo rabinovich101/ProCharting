@@ -197,7 +197,10 @@ test.describe('signed in', () => {
     const readFill = () => row.evaluate((element) => getComputedStyle(element).backgroundColor);
     expect(await readFill()).toBe('rgba(0, 0, 0, 0)');
     await row.hover();
-    await expect.poll(readFill).not.toBe('rgba(0, 0, 0, 0)');
+    await expect.poll(readFill).toBe('rgb(242, 242, 242)');
+    // Dark: no band, as TradingView's payout rows (KO, 2026-10-27): the row takes the page tone.
+    await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'dark'));
+    await expect.poll(readFill).toBe('rgb(0, 0, 0)');
   });
 
   test('Yahoo rows when the quote websocket has none: the source note and — columns', async ({

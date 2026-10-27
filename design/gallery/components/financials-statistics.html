@@ -508,7 +508,7 @@
         </div>
       </div>
     </div>
-    <p class="spec-note fs-note">Show definition: 22×22 button, radius 4, 2px after the label, 18px help glyph in --fin-ink-faint (TradingView: 219 light, 87 dark; ours is 184 in light). It shows on row hover (the pointer can be anywhere in the row) and on keyboard focus. Focus is an inset 2px ring, so it does not cover the label. Its own hover darkens the glyph to --fin-ink-muted with no fill and shows a "Show definition" tooltip (TradingView, 2026-10-10: 219 → 112 in light, 87 → 140 in dark); the definition sheet it opens is drawn in the next sections. Plain-row hover fills --fin-row-hover; a charted row keeps its highlight and accent.</p>
+    <p class="spec-note fs-note">Show definition: 22×22 button, radius 4, 2px after the label, 18px help glyph in --fin-define-ink (TradingView's #dbdbdb in light, #555 in dark; re-measured 2026-10-27). It shows on row hover (the pointer can be anywhere in the row) and on keyboard focus. Focus is an inset 2px ring, so it does not cover the label. Its own hover darkens the glyph to --fin-define-ink-hover with no fill and shows a "Show definition" tooltip (TradingView, re-measured 2026-10-27: #dbdbdb → #707070 in light, #555 → #8c8c8c in dark); the definition sheet it opens is drawn in the next sections. Plain-row hover fills --fin-table-row-hover: #f2f2f2 in light, the page tone in dark, where TradingView paints no band; a charted row keeps its highlight and accent.</p>
   </section>
 
   <!-- ============================================================ -->
@@ -647,7 +647,7 @@
         <div class="fs-state"><span class="tone">close · focus</span><button class="pc-fin-icon-btn is-focus" type="button" aria-label="Close definition"><svg viewBox="0 0 28 28" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.4" d="m8.5 8.5 11 11M19.5 8.5l-11 11"/></svg></button></div>
       </div>
     </div>
-    <p class="spec-note fs-note">Hover on the button: the glyph goes from --fin-ink-faint to --fin-ink-muted with no fill, and the "Show definition" tooltip (the page's .pc-fin-tooltip, 13/18) sits centred 4px above it, as on TradingView (tv-26). Focus keeps the inset ring drawn above. Open: the button stays at full opacity in the hover ink with aria-expanded="true" until the sheet closes. The close button is the view's 34px icon button (hover --fin-fill, outer focus ring).</p>
+    <p class="spec-note fs-note">Hover on the button: the glyph goes from --fin-define-ink to --fin-define-ink-hover with no fill, and the "Show definition" tooltip (the page's .pc-fin-tooltip, 13/18) sits centred 4px above it, as on TradingView (tv-26). Focus keeps the inset ring drawn above. Open: the button stays at full opacity in the hover ink with aria-expanded="true" until the sheet closes. The close button is the view's 34px icon button (hover --fin-fill, outer focus ring).</p>
   </section>
 
   <!-- ============================================================ -->

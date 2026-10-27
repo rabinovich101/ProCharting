@@ -36,8 +36,8 @@ must leave the chart exactly as it was on Back.
   "Expenses &" / "adjustment" / "s", TradingView's lines. A Statements, Statistics or Earnings
   period label wraps at its space once its width + 10 passes the pitch: Quarterly "Q4" / "'24"
   at a 451 area, the chart 179 tall; one line at 551 and wider, and years never.
-- `financials-palette`: the light view takes TradingView's inks: the title, the resting pills and
-  the committed segment label in `rgb(0, 0, 0)`, the segment's resting label `rgb(70, 70, 70)`,
+- `financials-palette`: the view takes TradingView's inks in both themes. Light: the title, the
+  resting pills and the committed segment label in `rgb(0, 0, 0)`, the segment's resting label `rgb(70, 70, 70)`,
   pills on `rgb(242, 242, 242)` (hover `rgb(235, 235, 235)`) and the committed pill
   `rgb(26, 26, 26)` with white ink, unchanged on hover. The chart tooltip is `rgb(43, 43, 43)` with
   white ink in both themes; so is the fund AUM and Fund Flows tooltip, which adds a 0 2px 4px
@@ -45,9 +45,21 @@ must leave the chart exactly as it was on Back.
   11/14, 4px under the value (48 tall). The Overview Earnings list tooltip is `rgb(219, 219, 219)`
   on 17px lines (80 tall with four). Tooltip rows are 18 tall (30, 48, 66, 84, 102 for 1 to 5), the
   unit tracked 0.4px; the box fades in over 150ms on first show and on each new column, and leaves
-  at once. The donut and sunburst tooltips show at once, as TradingView's pie tooltip does. Dark:
-  the committed pill `rgb(242, 242, 242)` with black ink, a hovered pill's ink white; the brand
-  ladder otherwise. The segment's label line is 18px. The fund copy button is an
+  at once. The donut and sunburst tooltips show at once, as TradingView's pie tooltip does. Dark is
+  TradingView's black theme: the page `rgb(0, 0, 0)` with `rgb(184, 184, 184)` ink; pills on
+  `rgb(26, 26, 26)`, hover `rgb(43, 43, 43)` with white ink, the committed pill `rgb(242, 242, 242)`
+  with black ink; the segment's pressed label white on a `rgb(70, 70, 70)` thumb with a black
+  `0 0 6px` shadow, its resting label `rgb(184, 184, 184)`, the track `rgb(26, 26, 26)`; the search
+  ring and tab bar divider `rgb(70, 70, 70)`; charted rows `rgb(19, 32, 66)` over a
+  `rgb(19, 19, 19)` rule (the row above one too), plain rows ruled `rgb(43, 43, 43)` with no hover
+  band, as the payout history rows; holdings rows hover `rgb(26, 26, 26)`; the column band
+  `rgba(26, 26, 26, 0.5)`; a black seam; donut centre figures white; the legend's total rule
+  `rgb(43, 43, 43)` (`rgb(235, 235, 235)` in light); the define glyph `rgb(85, 85, 85)`, hover
+  `rgb(140, 140, 140)` (light `rgb(219, 219, 219)`, hover `rgb(112, 112, 112)`); a hovered More
+  menu row `rgb(201, 201, 201)` on `rgb(26, 26, 26)`; the fund About's Show more
+  `rgb(91, 156, 246)`; the fund payout Show more button white in a `rgb(70, 70, 70)` ring (black in
+  `rgb(235, 235, 235)` in light), its hover filling it and its ring `rgb(26, 26, 26)`
+  (`rgb(242, 242, 242)`). The widget bar keeps the brand ladder. The segment's label line is 18px. The fund copy button is an
   18 × 18 box (radius 4) around its 18px glyph, `rgb(112, 112, 112)`, black under the pointer with
   no fill; its hit area reaches 3px past the box (24 × 24) and stops short of "+2 more". A chart
   tooltip prints a ratio bare: AAOI's Valuation ratios reads "P/S 0.24" (83.77 × 30), while the

@@ -6435,7 +6435,7 @@ a.pc-health-control {
 }
 .pc-fin-overflow-menu .pc-menu-item:hover,
 .pc-fin-overflow-menu .pc-menu-item.is-hover,
-.pc-fin-overflow-menu .pc-menu-item:focus-visible { background: var(--fin-fill); }
+.pc-fin-overflow-menu .pc-menu-item:focus-visible { background: var(--fin-fill); color: var(--fin-overflow-hover-ink); }
 
 /* ---------- scroller and sections ---------- */
 .pc-fin-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
@@ -6577,7 +6577,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-side-row .pc-fin-dot { margin: 5px 0 0; }
 .pc-fin-side-row > .value { font-weight: var(--type-body-dense-strong-weight); text-align: right; white-space: nowrap; }
-.pc-fin-side-row.is-total { border-top: 1px solid var(--fin-rule-strong); font-weight: var(--type-body-dense-strong-weight); }
+.pc-fin-side-row.is-total { border-top: 1px solid var(--fin-edge); font-weight: var(--type-body-dense-strong-weight); }
 
 /* ---------- segmented controls ---------- */
 /* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. */
@@ -6626,7 +6626,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-segment-btn.is-active, .pc-fin-segment-btn[aria-pressed="true"] {
   background: var(--fin-segment-thumb);
   box-shadow: var(--fin-segment-shadow);
-  color: var(--fin-ink);
+  color: var(--fin-ink-strong);
 }
 .pc-fin-segment-btn:focus-visible, .pc-fin-segment-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 
@@ -6659,8 +6659,14 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-band { fill: var(--fin-hover-band); }
 .pc-fin-donut-track { fill: none; stroke: var(--fin-fill); }
 .pc-fin-donut-seg { fill: none; stroke: var(--s); }
+/* A donut's centre figure is TradingView's strong ink (white in dark); the specimens draw donuts
+   in a .pc-fin-chart svg, whose text rule would win. The sunburst's centre title (.is-strong)
+   keeps --fin-ink, as TradingView's does. */
+.pc-fin-donut-center,
+.pc-fin-chart text.pc-fin-donut-center:not(.is-strong, .is-series) {
+  fill: var(--fin-ink-strong);
+}
 .pc-fin-donut-center {
-  fill: var(--fin-ink);
   font-size: var(--type-body-lg-size) !important;
   letter-spacing: 0 !important;
 }
@@ -6673,7 +6679,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-forecast-chip {
   background: var(--fin-bg);
   border-radius: var(--radius-xs);
-  box-shadow: 0 4px 16px var(--fin-rule-strong), 0 0 2px var(--fin-rule-strong);
+  box-shadow: 0 4px 16px var(--fin-edge), 0 0 2px var(--fin-edge);
   color: var(--fin-ink);
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-heading-sm-weight);
@@ -6832,13 +6838,15 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-row { height: 40px; }
 .pc-fin-row.has-yoy { height: 56px; }
-.pc-fin-row:hover > *, .pc-fin-row.is-hover > * { background: var(--fin-row-hover); }
-/* Charted row: highlight fill, the series accent on the label cell, page-coloured
-   rules so stacked highlights stay separate. Hover does not change it. */
+/* No hover band in dark: --fin-table-row-hover is the page tone there, as TradingView's. */
+.pc-fin-row:hover > *, .pc-fin-row.is-hover > * { background: var(--fin-table-row-hover); }
+/* Charted row: highlight fill, the series accent on the label cell, and its own rule
+   (--fin-row-highlight-rule: the page tone in light, #131313 in dark) so stacked highlights
+   stay separate. Hover does not change it. */
 .pc-fin-row.is-charted > *,
-.pc-fin-row.is-charted:hover > * { background: var(--fin-row-highlight); border-bottom-color: var(--fin-bg); }
+.pc-fin-row.is-charted:hover > * { background: var(--fin-row-highlight); border-bottom-color: var(--fin-row-highlight-rule); }
 .pc-fin-row.is-charted > .lead { box-shadow: inset 4px 0 0 var(--s); }
-.pc-fin-row.before-charted > * { border-bottom-color: var(--fin-bg); }
+.pc-fin-row.before-charted > * { border-bottom-color: var(--fin-row-highlight-rule); }
 .pc-fin-yoy { display: block; font-size: var(--type-body-dense-size); line-height: 18px; }
 .pc-fin-yoy.up { color: var(--fin-up); }
 .pc-fin-yoy.down { color: var(--fin-down); }
@@ -7107,7 +7115,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  color: var(--fin-ink-faint);
+  color: var(--fin-define-ink);
   cursor: pointer;
   display: inline-flex;
   flex: none;
@@ -7124,11 +7132,12 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-row:hover .pc-fin-define,
 .pc-fin-row.is-hover .pc-fin-define,
 .pc-fin-define:focus-visible, .pc-fin-define.is-focus { opacity: 1; }
-/* Hover darkens the glyph and adds no fill, as TradingView does (219 → 112 light, 87 → 140 dark,
-   2026-10-10); the "Show definition" tooltip is the page's .pc-fin-tooltip. While its sheet is
-   open the button stays visible in the hover ink, so the reader can see which row it explains. */
-.pc-fin-define:hover, .pc-fin-define.is-hover { color: var(--fin-ink-muted); }
-.pc-fin-define[aria-expanded="true"], .pc-fin-define.is-open { color: var(--fin-ink-muted); opacity: 1; }
+/* Hover darkens the glyph and adds no fill, as TradingView does (#dbdbdb → #707070 light,
+   #555 → #8c8c8c dark, re-measured 2026-10-27); the "Show definition" tooltip is the page's
+   .pc-fin-tooltip. While its sheet is open the button stays visible in the hover ink, so the
+   reader can see which row it explains. */
+.pc-fin-define:hover, .pc-fin-define.is-hover { color: var(--fin-define-ink-hover); }
+.pc-fin-define[aria-expanded="true"], .pc-fin-define.is-open { color: var(--fin-define-ink-hover); opacity: 1; }
 /* Inset ring: the button sits 2px after the label, so an outset ring would cover its last glyph. */
 .pc-fin-define:focus-visible, .pc-fin-define.is-focus { box-shadow: inset 0 0 0 2px var(--focus-ring); outline: 0; }
 /* The definition sheet: TradingView opens its Help Center as a drawer on the right half of the
@@ -7139,7 +7148,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-sheet {
   background: var(--fin-bg);
   bottom: 0;
-  box-shadow: 0 4px 16px var(--fin-rule-strong), 0 0 2px var(--fin-rule-strong);
+  box-shadow: 0 4px 16px var(--fin-edge), 0 0 2px var(--fin-edge);
   overflow-y: auto;
   padding: 66px 40px 40px;
   position: absolute;
@@ -7189,7 +7198,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-history-row > :last-child { grid-column: 6; padding-left: 32px; }
 .pc-fin-history-row > .num { grid-column: 4; text-align: right; }
 .pc-fin-history-row.is-head { align-items: start; border-top: 1px solid var(--fin-rule); color: var(--fin-ink-muted); height: 50px; padding-top: 9px; }
-.pc-fin-history-row:not(.is-head):hover, .pc-fin-history-row.is-hover { background: var(--fin-row-hover); }
+.pc-fin-history-row:not(.is-head):hover, .pc-fin-history-row.is-hover { background: var(--fin-table-row-hover); }
 .pc-fin-history-row:last-child { border-bottom-color: transparent; }
 
 /* ---------- fund Profile (ETF / fund) ---------- */
@@ -7297,7 +7306,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-about.is-fund.is-expanded p { display: block; }
 /* The 32px Show more hit box overhangs line 3 by 3px; the block reserves it. */
-.pc-fin-about.is-fund .pc-fin-more { bottom: 1px; font-size: var(--type-title-sm-size); line-height: 28px; padding: 2px 12px; }
+.pc-fin-about.is-fund .pc-fin-more { bottom: 1px; color: var(--fin-fund-link); font-size: var(--type-title-sm-size); line-height: 28px; padding: 2px 12px; }
 .pc-fin-about.is-fund.is-expanded .pc-fin-more { display: inline-block; margin-top: 4px; padding: 0; }
 /* "As of <date>" under a section title. */
 .pc-fin-asof {
@@ -7469,7 +7478,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   background: var(--fin-bg);
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
-  color: var(--fin-ink);
+  color: var(--fin-ink-strong);
   cursor: pointer;
   display: block;
   font: inherit;
@@ -7479,7 +7488,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   line-height: 24px;
   width: 100%;
 }
-.pc-fin-more-btn:hover, .pc-fin-more-btn.is-hover { background: var(--fin-fill); }
+.pc-fin-more-btn:hover, .pc-fin-more-btn.is-hover { background: var(--fin-fill); border-color: var(--fin-fill); }
 .pc-fin-more-btn:focus-visible, .pc-fin-more-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 
 /* ---------- chart additions (fund charts) ---------- */

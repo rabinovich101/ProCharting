@@ -9310,7 +9310,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
   tabular figures too; axis widths measured in the DOM, not on canvas.
 - [x] G1b Light palette: ink, ink-soft, committed pill, tooltip `#2b2b2b`; every new palette token,
   with its native mirror.
-- [ ] G1c Dark palette: the dark `--fin-*` values to TradingView's neutrals; no dark row-hover band.
+- [x] G1c Dark palette: the dark `--fin-*` values to TradingView's neutrals; no dark row-hover band.
   The dark Metrics and More menus' row inks, eyebrows, separators and hover fills, the copy glyph's
   dark rest and `--fin-table-row-hover` read that base (G1b round 2). (The dark committed pill, the
   hovered pill's ink and the segment's 18px line shipped in G1b's verification fixes.)
@@ -11695,3 +11695,206 @@ Not verified:
 - TradingView was not loaded live; the figures are the 2026-10-27 captures'.
 - origin/main moved to 6d022508 (#695) during these checks; this branch is not merged with it, and
   merging it conflicts in todo.md.
+
+## Review — G1c-dark-palette
+
+What changed. The dark `--fin-*` block is TradingView's black theme instead of the brand ladder, in
+`app/globals.css` (`.chart-terminal`) and `design/tokens.css` (`:root`), held equal by
+`test:design-token-parity`:
+- `--fin-bg` `#000000`; `--fin-ink` and `--fin-ink-soft` `#b8b8b8`; `--fin-ink-muted` `#8c8c8c`;
+  `--fin-ink-faint` `#555555`.
+- `--fin-rule` `#2b2b2b`; `--fin-rule-strong` `#464646`; `--fin-fill` `#1a1a1a`;
+  `--fin-fill-hover` `#2b2b2b`.
+- `--fin-segment-thumb` `#464646` with `--fin-segment-shadow` `0 0 6px #000000`.
+- `--fin-row-hover` `#1a1a1a` (the holdings rows); `--fin-seam` `#000000`.
+- `--fin-row-highlight` `#132042`; `--fin-card-quiet` `#131313`; `--fin-hover-band`
+  `rgba(26, 26, 26, 0.5)`.
+- `--fin-crosshair` `#464646`; `--fin-up` `#089981`; `--fin-down` `#f23645`; `--fin-link`
+  `#2962ff`; `--fin-scroll-thumb` `#555555`.
+- The estimate neutrals `--viz-estimate` `#464646` and `--viz-estimate-mark` `#a8a8a8`. The mark is
+  now the same in both themes, so its light re-declaration is gone.
+
+Four tokens are new, in both themes:
+- `--fin-row-highlight-rule` (`#ffffff`, dark `#131313`): the rule under a charted row and under
+  the row just above one.
+- `--fin-edge` (`#ebebeb`, dark `#2b2b2b`): the legend's total rule and the FORECAST chip's and
+  definition sheet's shadows.
+- `--fin-fund-link` (`#2962ff`, dark `#5b9cf6`): the fund About's Show more.
+- `--fin-overflow-hover-ink` (`#000000`, dark `#c9c9c9`): a hovered More menu row.
+
+Consumers that now read the right token:
+- the segment's pressed label, a donut's centre figure and the fund payout Show more button's label
+  read `--fin-ink-strong`. The sunburst's centre title stays `--fin-ink` under `.fin-chart text`,
+  as TradingView's is. The gallery needed `.pc-fin-chart text.pc-fin-donut-center:not(.is-strong,
+  .is-series)` for the same result, because its donut specimens sit in a `.pc-fin-chart` svg;
+- `.fin-row:hover` and `.fin-history-row:hover` read `--fin-table-row-hover`, so the period tables
+  and the payout history have no dark hover band;
+- `.fin-define` reads `--fin-define-ink` and `-ink-hover`. This also changes light: the rest moves
+  from `#b8b8b8` to TradingView's `#dbdbdb`;
+- `.fin-more-btn` hover fills its ring too (`--fin-fill`).
+
+The widget bar and the chart canvas keep the brand ladder. Native is light-only and no light value
+it pins moved.
+
+Design and docs:
+- `preview.css` mirrors every consumer.
+- Gallery notes: `financials-view.html` (the dark theme and the More row's hover ink),
+  `financials-statistics.html` (the define glyph and row hover), `financials-earnings-dividends.html`
+  (row and payout hover), and the `financials-charts.html` palette (a "Rules and links" group with
+  the four new tokens).
+- DESIGN.md:
+  - the `colors-financials` comment and dark keys, the new keys, `colors-viz` and its comment;
+  - the recipes `financials-segment-active`, `-overflow-menu`, `-table-row-hover`,
+    `-table-row-charted`, `-forecast` and `-about`;
+  - the palette bullets, the inverted-pill paragraph (track < hover < thumb with TradingView's
+    values), the More menu bullet and the Show definition bullets;
+  - Deviations: the "Dark is the brand ladder" bullet and the "segment thumb is `rounded.md` − 3"
+    line are struck. 5px is TradingView's own thumb radius.
+- `docs/architecture/financials.md` (Styles, Palette) and the feature map's `financials-palette`
+  entry follow. ARCHITECTURE.md is unchanged: its financials row already names the palette, and
+  the architecture did not move.
+
+Live re-measurements. TradingView was logged out, in-chart, a fresh load per width, dark through
+☰ → Dark theme (`html.theme-dark`), 2026-10-27. Sources: AAOI at 1916 in both themes, KO and SPY
+dark at 1916, the More menu at 1101 in both themes, and AAPL and SPY at 1301 in both themes.
+- Page and ink:
+  - the view tone is `#000` and the body ink `rgb(184, 184, 184)`;
+  - "• Financials", legends and period dates are `#8c8c8c`;
+  - `--color-default-gray` is `#8c8c8c` and `--_1-YBFG` is `#555`.
+- Pills:
+  - rest `#1a1a1a` / `#b8b8b8`, hover `#2b2b2b` / `#fff`, committed `#f2f2f2` / `#000`;
+  - the search ring is `#000` with a `#464646` border;
+  - the tab bar divider is a 1 × 18 `#464646` line 10px after the search button (`#ebebeb` in light).
+- Segment, both widths:
+  - the track is `#1a1a1a`;
+  - the pressed thumb is `#464646` with `0 0 6px #000`, its label white, 18px line;
+  - the rest label is `#b8b8b8`; hover `#2b2b2b` with the label unchanged.
+- Statements rows (AAPL at 1301, AAOI at 1916):
+  - charted rows are `#132042` with a `#131313` bottom rule;
+  - the `beforeSelected` row above each one also has a `#131313` rule (light `#fff`);
+  - plain rows have a `#2b2b2b` rule (light `#f2f2f2`);
+  - a plain row under the pointer stays `#000` at the pixel (light `#f2f2f2`); a charted row stays
+    `#132042`;
+  - the head rules are `#2b2b2b`.
+- The column band is `color(srgb .102 .102 .102 / .5)`, sampled `13,13,13` (light `248,248,248`).
+- The scroll thumb is `#555` (light `#dbdbdb`).
+- The seam (`shrinkShadow`) is `0 0 6px #000` (light `#ebebeb`).
+- Statistics "Free float":
+  - no band, at the computed value and at the pixel;
+  - the label's hover underline is a 1px `#dbdbdb` border (light `#000`);
+  - the define glyph is `#555`, hover `#8c8c8c` (light `#dbdbdb` → `#707070`), with no fill;
+  - the "Show definition" tooltip is `#2b2b2b` / `#f2f2f2` (light `#1a1a1a`).
+- Overview:
+  - the help glyphs are `#555` (light `#b8b8b8`);
+  - donut centre figures are white 16/400 (light black); Dividend yield's is its series colour;
+  - the legend's total rule (Enterprise value) is `#2b2b2b` (light `#ebebeb`);
+  - Show more is `#2962ff`;
+  - the quiet "No dividends" card is `#131313`, radius 12.
+- Earnings (KO, AAOI):
+  - the FORECAST chip shadow is `0 4px 16px #2b2b2b, 0 0 2px #2b2b2b` (light `#ebebeb`);
+  - pagers are 28px with a `#464646` ring (light `#ebebeb`);
+  - estimate bars are `#464646` and the estimate swatch and accent `#a8a8a8`;
+  - YoY `#089981` / `#f23645`.
+- KO payout history: rows ruled `#2b2b2b`; the row under the pointer stays `#000` (light `#f2f2f2`).
+- SPY:
+  - holdings rows hover `#1a1a1a` (light `#f2f2f2`), under a `#464646` head (light `#ebebeb`);
+  - the About's Show more is `#5b9cf6` 18/600 (light `#2962ff`);
+  - the payout Show more button is white in a `#464646` ring, hover `#1a1a1a` fill and ring (light
+    black in `#ebebeb`, hover `#f2f2f2`);
+  - the sunburst's "Exposure type" is `#b8b8b8` (light black);
+  - the AUM crosshair pixel is `70,70,70` (light `219,219,219`).
+- More menu: a hovered row is `#1a1a1a` with `rgb(201, 201, 201)` ink (light `#f2f2f2` / black).
+- The Metrics menu and the copy glyph, from G1b's dark dumps (1916, 2026-10-27):
+  - the menu is `#131313`, with `#b8b8b8` rows, `#8c8c8c` eyebrows and `#464646` separators;
+  - a hovered row is `#1a1a1a`, its ink unchanged;
+  - Copy ISIN is `#8c8c8c` at rest and white under the pointer.
+  The checklist line lists these as reading the dark base. They need no rule of their own here.
+
+The app after the change (macOS Chromium, committed fixtures, AAOI):
+- Read in dark through the persisted layout and a reload, at 1916 × 1038, with a temporary spec
+  since deleted. Every value above matches:
+  - view `#000` / `#b8b8b8`; pills `#1a1a1a` / `#b8b8b8`, committed `#f2f2f2` / black;
+  - ring and divider `#464646`; help glyph `#555`; donut centre white; total rule `#2b2b2b`;
+  - segment `#1a1a1a` / `#464646` + `0 0 6px #000` / white / 18px / `#b8b8b8`;
+  - charted `#132042` over `#131313`, the row above `#131313`, plain rules `#2b2b2b`;
+  - a hovered plain row `#000`, band `rgba(26, 26, 26, 0.5)`, seam `#000`, thumb `#555`;
+  - YoY `#089981` / `#f23645`;
+  - Statistics hover `#000`, glyph `#555` → `#8c8c8c` with no fill.
+- The gallery (file://, Chromium, 1916, both themes) reads the same values on every page that
+  draws them, including the fund link `#5b9cf6`, the payout button, the More row `#c9c9c9`, the
+  holdings hover `#1a1a1a`, the crosshair `#464646` and the quiet card `#131313`. No page scrolls
+  sideways.
+
+Corrected (live numbers against the brief):
+- `--fin-row-hover` is `#1a1a1a`, not `#000000`. SPY's holdings rows hover `#1a1a1a` in dark. The
+  "no band" rule belongs to the period tables and, live, also to the payout history. So
+  `.fin-history-row` moved to `--fin-table-row-hover` with `.fin-row`. The brief had left it,
+  unmeasured.
+- `--fin-rule-strong` is `#464646`, not `#2b2b2b`. That value is the search ring, the divider, the
+  pagers, the menus' separators and the holdings head. The `#2b2b2b` pair (`#ebebeb` in light) is
+  the new `--fin-edge`, for the legend total rule and the chip and sheet shadows.
+- No segment-only ink tokens. G1b moved `.fin-copy` to `--fin-ink-muted`, so `.fin-segment-btn` is
+  the only web reader of `--fin-ink-soft`, which takes `#b8b8b8` in dark. The pressed label reads
+  `--fin-ink-strong`.
+- `--fin-seam` and `--fin-crosshair`, which the brief left unmeasured, are `#000000` and `#464646`.
+- `.fin-row.before-charted` takes the charted rule too: TradingView's `beforeSelected` row has the
+  `#131313` rule in dark and `#fff` in light.
+- Added from the live reads, beyond the brief's list: the estimate neutrals, the fund About link,
+  the payout Show more button's inks and hover ring, and the More row's hover ink. The checklist
+  gave G1c the More row's hover ink.
+- Already shipped in G1b's verification fixes and not redone: the dark committed pill, the hovered
+  pill's ink and the segment's 18px line.
+
+Dropped: none. Every item held live, the segment thumb's 5px radius included.
+
+Tests:
+- app/procharts:
+  - `npx tsc --noEmit` is clean;
+  - eslint on the five changed specs: 0 errors (the 79 warnings are the specs' existing
+    non-null assertions);
+  - `test:financials-view` 484 pass, and `test:design-token-parity` passes.
+- New e2e:
+  - financials.spec.ts: "the dark view takes TradingView's black theme" (page, ink, pills, ring,
+    divider, segment, band, charted, before-charted and plain rules, no hover band, seam); the
+    More menu test checks the dark hovered row `rgb(26, 26, 26)` / `rgb(201, 201, 201)`;
+  - financials-statistics.spec.ts: the define glyph and row hover in both themes;
+  - financials-overview.spec.ts: the donut centre and the total rule in both themes;
+  - financials-dividends.spec.ts: the payout row hover is `rgb(242, 242, 242)` in light and
+    `rgb(0, 0, 0)` in dark;
+  - financials-profile.spec.ts: SPY's About link and payout button in both themes;
+  - in dark, the Metrics menu test checks `rgb(19, 19, 19)`, the `rgb(184, 184, 184)` row, the
+    `rgb(140, 140, 140)` eyebrow, the `rgb(70, 70, 70)` separator and the `rgb(26, 26, 26)` hover;
+    the Copy ISIN test checks white under the pointer and `rgb(140, 140, 140)` at rest.
+- All eight web financials e2e specs ran under the lock, every test passing in its last run:
+  - The first run of the five changed specs failed the new dark test once (90: 89 passed). Its
+    hover hit the zero-width filler cell, and its band read came after a row hover had scrolled
+    the chart away. The test now reads value cells and checks the band first.
+  - financials.spec.ts then passed 25 of 25, and earnings, segments and phone 45 of 45.
+  - After the Metrics menu and Copy ISIN assertions were added, financials.spec.ts and
+    financials-profile.spec.ts passed 38 of 38.
+- app/mobile: typecheck and lint are clean, and 172 unit tests pass (`financials-colors.test.mts`
+  reads tokens.css; no pinned light value moved).
+- Selenium (headless Chrome) against Playwright on the dark gallery pages at 1916 (viewport
+  1916 × 895), pixels past 40 levels: statements 178, statistics 62, view 249, charts 0, overview
+  362. No 4 × 4 block differs anywhere, so it is text antialiasing.
+
+Not verified:
+- TradingView's definition drawer could not be opened logged out in headless Chromium: a real
+  click on the define glyph at 1301 and 1916 left no drawer. The sheet's dark tone (`#000`) and
+  shadow (`#2b2b2b`) are the brief's 2026-10-26 readings.
+- These dark surfaces read the new base with no TradingView reading of their own:
+  - the donut track and the forecast hatch (`--fin-fill`, `#1a1a1a`);
+  - the Valuation summary's Market Cap legend dot and track tooltip dot, and the Dividend summary's
+    retained arc and dot. They read `--viz-estimate-mark` (now `#a8a8a8`, was the brand muted)
+    and `--viz-estimate` (now `#464646`). The Market Cap dot stays a listed deviation
+    (TradingView `#9c9c9c`);
+  - the signed-out error card's dashed border, the "TV" source badge and the identifiers popover's
+    border (`--fin-rule-strong`, `#464646`). They are ours, or G3b's.
+- The Linux CI rendering. The iOS Simulator (no native change).
+
+Seen, not in this group:
+- [G3l] The hovered label's underline is `text-decoration` in the label ink. TradingView's is a
+  1px border in `--fin-term-underline` (`#dbdbdb` dark, `#000` light).
+- [G4h] The unavailable Metrics rows' glyph reads the product's `--text-muted`.
+- [G3c] The overview gallery's tooltip note still says "81% tooltip ink" for the Earnings list.
+  G1b made it `#dbdbdb`.
