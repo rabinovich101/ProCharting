@@ -110,9 +110,9 @@ test.describe('signed in', () => {
     }
   });
 
-  // TradingView (SPY, re-measured 2026-10-27 at 1916): a range button rests in the body ink, and
-  // hovered or committed takes the fill with the strong ink, the committed one unchanged under the
-  // pointer; See all holdings is #2962ff (#5b9cf6 in dark) and hovers #1e53e5 (#3179f5) on #e3effd
+  // TradingView (SPY, re-measured 2026-10-27 at 1916 and 801): a range button rests in the body ink
+  // inside a transparent 1px border, and hovered or committed takes the fill, as background and
+  // border, with the strong ink, the committed one unchanged under the pointer; See all holdings is #2962ff (#5b9cf6 in dark) and hovers #1e53e5 (#3179f5) on #e3effd
   // (#142e61) with no underline, the fill 10px past the line each side and 4px above and below; the
   // Home page link and its glyph hover #1e53e5 in both themes.
   test("SPY: the range buttons and the fund links take TradingView's inks in both themes", async ({
@@ -135,6 +135,9 @@ test.describe('signed in', () => {
     const seeAllBox = (await seeAll.boundingBox())!;
     expect(seeAllBox.height).toBe(32);
     expect(seeAllLine.x + seeAllLine.width + 10).toBeCloseTo(seeAllBox.x + seeAllBox.width, 1);
+    await expect(resting).toHaveCSS('border-left-width', '1px');
+    await expect(resting).toHaveCSS('border-right-width', '1px');
+    expect((await resting.boundingBox())!.height).toBe(40);
     for (const [theme, ink, strong, fill, link, linkHover, linkFill] of [
       ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)', 'rgb(41, 98, 255)', 'rgb(30, 83, 229)', 'rgb(227, 239, 253)'],
       ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)', 'rgb(91, 156, 246)', 'rgb(49, 121, 245)', 'rgb(20, 46, 97)'],
@@ -143,14 +146,18 @@ test.describe('signed in', () => {
       await page.mouse.move(0, 0);
       await expect(committed).toHaveAttribute('aria-pressed', 'true');
       await expect(committed).toHaveCSS('background-color', fill);
+      await expect(committed).toHaveCSS('border-top-color', fill);
       await expect(committed).toHaveCSS('color', strong);
       await expect(resting).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(resting).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
       await expect(resting).toHaveCSS('color', ink);
       await committed.hover();
       await expect(committed).toHaveCSS('background-color', fill);
+      await expect(committed).toHaveCSS('border-top-color', fill);
       await expect(committed).toHaveCSS('color', strong);
       await resting.hover();
       await expect(resting).toHaveCSS('background-color', fill);
+      await expect(resting).toHaveCSS('border-top-color', fill);
       await expect(resting).toHaveCSS('color', strong);
 
       await page.mouse.move(0, 0);

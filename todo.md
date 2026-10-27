@@ -12009,3 +12009,92 @@ Seen, not in this group:
   (light `#1e53e5`) over a background span. Ours has no hover.
 - [G3p] See all's chevron: TradingView's 18px arrow draws a smaller › (a 5 × 9.5 path) right after
   the text. Ours is a larger chevron 2px after it, so our line is 138.75 wide against 136.75.
+
+### Verification fixes, round 2 (2026-10-27)
+
+A verifier listed two differences with no group owning them. Both were re-measured live and both
+held. TradingView was logged out, in-chart, a fresh load per run, dark through ☰ → Dark theme.
+Sources: AAOI Overview at 1916 in dark, KO Overview at 801 in light, and SPY Profile at 1916 in
+light and 801 in dark. The probe is `vfix2.mjs` in the G1c scratch folder.
+
+- Card toggle width (card-toggle-bold-width). TradingView:
+  - each button (`display: flex`, column) holds its label (`tabContent`) and a hidden copy of it
+    (`tabHiddenContent`, `aria-hidden`): `display: flex; height: 0; visibility: hidden`, weight 600
+    whatever the button's weight;
+  - so a button is always the bold label's width. Annual is 62.83 × 28 and Quarterly 79.88 × 28,
+    committed or not, at 1916 in dark and 801 in light (the verifier read the same at 1301 and in
+    the other theme);
+  - after a click on Quarterly, Annual stays 62.83 at 400 and Quarterly 79.88 at 600;
+  - a resting Quarterly's label sits 9.79 in (centred over the 63.88 copy), 5 down;
+  - the pair starts at x 1379.30 in the 1566 area and 284.30 in the 451 area: 186.7 and 166.7 from
+    the area's right edge.
+
+  Ours sized each button to its current weight: a resting Quarterly was 76.27.
+
+  Fix: `CardToggle` renders the label followed by `<span class="fin-toggle-sizer"
+  aria-hidden="true">`. `.fin-toggle-btn` is an inline-flex column, centred both ways, and
+  `.fin-toggle-sizer` is 600, `height: 0`, `visibility: hidden`. The accessible name stays the
+  label. The gallery's 108 toggle specimens (overview, charts, view) take the same markup through
+  `.pc-fin-toggle-sizer`.
+- Range button border (range-btn-border-width). TradingView, SPY:
+  - every button has `border: 1px solid` and padding 8px 16px. The border is the fill colour when
+    committed or hovered (`#f2f2f2` light, `#1a1a1a` dark) and transparent at rest;
+  - 1M is 57.44 × 40, 3M starts 69.44 after 1M (gap 12), 1Y is 53.94; the same at 1916 and 801.
+
+  Ours had `border: 0`, so 1M was 55.44 and each later button sat 2px further left per button
+  before it.
+
+  Fix: `.fin-range-btn` has `border: 1px solid transparent`, and the hovered or committed rule adds
+  `border-color: var(--fin-fill)`. The global `border-box` keeps the height at 40 and the label 8
+  from the top. Mirrored in `.pc-fin-range-btn`.
+
+  The G2f brief says "the buttons themselves match ours: … 1M 57.44 wide". That was TradingView's
+  width; ours was 55.44, because the brief did not read our border. G2f should not count the range
+  buttons as matching on that line's evidence; they match only after this fix.
+
+Docs:
+- DESIGN.md: the `financials-toggle` recipe gains `width` (the bold label's, through the hidden
+  copy), and the `financials-series-chart` `ranges` line the button box (40, radius 8, padding 0 16
+  inside a 1px border, 12 apart) with the border's colours.
+- Gallery notes: the overview toggle note and the profile controls note.
+- `docs/architecture/financials.md` (Palette) and the feature map's `financials-palette` entry.
+  ARCHITECTURE.md is unchanged.
+
+The app after the change (macOS Chromium, committed fixtures, AAOI and SPY, both themes, read with
+a temporary spec since deleted):
+- every card toggle is Annual 62.83 and Quarterly 79.88, committed or not, before and after a
+  click, at windows 1916, 1301 and 801. The Earnings cards, which open on Quarterly, read the same;
+- the Valuation ratios pair starts 186.7 from the area's right edge at 1916 and 166.7 at 1301 and
+  801, as TradingView's. Our area is 1px narrower (1565 against 1566; G1e), so the absolute x is
+  1378.30 against 1379.30;
+- the ranges are 1M 57.44 × 40 at 40 (20 at 1301 and 801), 3M at +69.44, 1Y 53.94, YTD 65.31 and
+  ALL 62.02. The border is `rgb(242, 242, 242)` / `rgb(26, 26, 26)` when committed or hovered and
+  transparent at rest.
+- The gallery (file://, Chromium, 1916, both themes) reads the same widths in every specimen state
+  (rest, hover, committed, focus, disabled), the labels 9.80 and 9.25 in at rest, 8 when
+  committed, 5 down. The range row offsets are 0, 69.44, 138.88. No page scrolls sideways.
+
+Tests:
+- app/procharts:
+  - `tsc --noEmit` is clean;
+  - eslint on the changed specs and component: 0 errors;
+  - `test:financials-view` 484 pass. The Earnings cards' markup regex now reads the label and its
+    sizer copy;
+  - `test:design-token-parity` passes.
+- e2e:
+  - overview: the card toggle test also checks the sizer (600, hidden, 0 tall), that the resting
+    Quarterly is its sizer + 16, and that neither button changes width when Quarterly is chosen.
+    No pixel width is pinned, since CI renders another system font;
+  - profile: the range test checks the 1px side borders, the 40px height, and the border colour at
+    rest, committed, committed under the pointer and hovered, in both themes.
+- Under the lock: overview, profile, phone and earnings passed 77 of 77, then financials.spec.ts
+  25 of 25.
+- Selenium (headless Chrome, 1916 × 895) against Playwright, on the same text-fragment URLs of the
+  dark gallery. Pixels past 40 levels: profile controls 179, overview toggle 16, view toggle 373.
+  No 4 × 4 block differs in full, so the differences are text antialiasing.
+
+Not verified: the Linux CI rendering of the widths (the tests assert only invariants there).
+
+Seen, not in this group:
+- [G5c] The native card toggle (`native-financials-toggle`) also changes its label weight when
+  committed. Whether TradingView's phone pages hold the bold width was not measured.

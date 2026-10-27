@@ -6584,21 +6584,28 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* ---------- segmented controls ---------- */
 /* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. TradingView's
    (re-measured 2026-10-27): 14/18, the committed and the hovered label in the strong ink (white in
-   dark), the resting one in the body ink. A disabled button takes no hover. */
+   dark), the resting one in the body ink. A disabled button takes no hover. Each button holds a
+   hidden 600 copy of its label (TradingView's tabHiddenContent), so it is always the bold label's
+   width, committed or not: on macOS Annual 62.83 and Quarterly 79.88, as TradingView's. */
 .pc-fin-toggle { display: inline-flex; gap: 4px; margin-left: auto; }
 .pc-fin-toggle-btn {
+  align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--fin-ink);
   cursor: pointer;
+  display: inline-flex;
+  flex-direction: column;
   font: inherit;
   font-size: var(--type-caption-size);
   font-weight: var(--type-caption-weight);
   height: 28px;
+  justify-content: center;
   line-height: 18px;
   padding: 0 8px;
 }
+.pc-fin-toggle-sizer { font-weight: var(--type-body-strong-weight); height: 0; visibility: hidden; }
 .pc-fin-toggle-btn:hover:not(:disabled, .is-disabled), .pc-fin-toggle-btn.is-hover:not(.is-disabled) { background: var(--fin-fill); color: var(--fin-ink-strong); }
 .pc-fin-toggle-btn.is-active, .pc-fin-toggle-btn[aria-pressed="true"] { background: var(--fin-fill); color: var(--fin-ink-strong); font-weight: var(--type-body-strong-weight); }
 .pc-fin-toggle-btn:focus-visible, .pc-fin-toggle-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
@@ -7451,11 +7458,13 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 
 /* ---------- range buttons (1M · 3M · 6M · YTD · 1Y) ---------- */
 /* TradingView's (re-measured 2026-10-27): the committed and the hovered button the fill with the
-   strong ink (white in dark); the committed one keeps it under the pointer. */
+   strong ink (white in dark); the committed one keeps it under the pointer. A 1px border in the
+   fill's colour, transparent at rest, makes each button 2px wider than its padding and label: 1M
+   is 57.44 on macOS, as TradingView's. */
 .pc-fin-range { display: flex; flex-wrap: wrap; gap: 12px; }
 .pc-fin-range-btn {
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
   cursor: pointer;
@@ -7467,7 +7476,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   padding: 0 16px;
 }
 .pc-fin-range-btn:hover:not(:disabled, .is-disabled), .pc-fin-range-btn.is-hover:not(.is-disabled),
-.pc-fin-range-btn.is-active, .pc-fin-range-btn[aria-pressed="true"] { background: var(--fin-fill); color: var(--fin-ink-strong); }
+.pc-fin-range-btn.is-active, .pc-fin-range-btn[aria-pressed="true"] { background: var(--fin-fill); border-color: var(--fin-fill); color: var(--fin-ink-strong); }
 .pc-fin-range-btn:focus-visible, .pc-fin-range-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 .pc-fin-range-btn:disabled, .pc-fin-range-btn.is-disabled { cursor: default; opacity: 0.45; }
 

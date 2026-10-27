@@ -418,8 +418,11 @@ test.describe('signed in', () => {
 
   // TradingView's card toggle (AAOI and KO, re-measured 2026-10-27 at 1916): 14/18; the committed
   // and the hovered label black in light and white in dark on the fill, the resting label the body
-  // ink (#b8b8b8 in dark).
-  test("the card toggle takes TradingView's inks and 18px line in both themes", async ({ page }) => {
+  // ink (#b8b8b8 in dark). Each button holds a hidden 600 copy of its label, so it is the bold
+  // label's width committed or not, and neither button moves when the committed one changes.
+  test("the card toggle takes TradingView's inks, 18px line and fixed widths in both themes", async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
     const toggle = overviewCard(page, 'Valuation ratios');
@@ -442,6 +445,22 @@ test.describe('signed in', () => {
       await expect(resting).toHaveCSS('background-color', fill);
       await expect(resting).toHaveCSS('color', strong);
     }
+
+    await page.mouse.move(0, 0);
+    const sizer = resting.locator('.fin-toggle-sizer');
+    await expect(sizer).toHaveCSS('font-weight', '600');
+    await expect(sizer).toHaveCSS('visibility', 'hidden');
+    await expect(sizer).toHaveCSS('height', '0px');
+    const widthOf = (button: Locator) => button.evaluate((node) => node.getBoundingClientRect().width);
+    const sizerWidth = await sizer.evaluate((node) => node.getBoundingClientRect().width);
+    const before = [await widthOf(committed), await widthOf(resting)];
+    // The resting Quarterly is its bold copy plus the 8px padding each side.
+    expect(before[1]).toBeCloseTo(sizerWidth + 16, 1);
+    await resting.click();
+    await expect(resting).toHaveAttribute('aria-pressed', 'true');
+    await expect(committed).toHaveAttribute('aria-pressed', 'false');
+    expect(await widthOf(committed)).toBeCloseTo(before[0], 2);
+    expect(await widthOf(resting)).toBeCloseTo(before[1], 2);
   });
 
   test('AAPL pays a dividend: the summary donut and the dividend history', async ({ page }) => {

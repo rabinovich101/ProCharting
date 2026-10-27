@@ -62,8 +62,10 @@ must leave the chart exactly as it was on Back.
   below, with no underline); the fund Home page link and glyph hover `rgb(30, 83, 229)` in both themes, while
   Key facts' Website hovers `rgb(41, 98, 255)`; the Overview card toggle 14/18, its committed and
   hovered label white on `rgb(26, 26, 26)` (black on `rgb(242, 242, 242)` in light), the resting
-  one `rgb(184, 184, 184)`; the fund range buttons the same inks at 16/24, the committed one
-  unchanged under the pointer; the Dividend summary's series-coloured centre figure at 700; the fund payout Show more button white in a `rgb(70, 70, 70)` ring (black in
+  one `rgb(184, 184, 184)`, each button the bold label's width committed or not (a hidden 600
+  copy), so neither moves when the other is chosen; the fund range buttons the same inks at 16/24
+  inside a 1px border in the fill's colour (transparent at rest), the committed one unchanged
+  under the pointer; the Dividend summary's series-coloured centre figure at 700; the fund payout Show more button white in a `rgb(70, 70, 70)` ring (black in
   `rgb(235, 235, 235)` in light), its hover filling it and its ring `rgb(26, 26, 26)`
   (`rgb(242, 242, 242)`). The widget bar keeps the brand ladder. The segment's label line is 18px. The fund copy button is an
   18 × 18 box (radius 4) around its 18px glyph, `rgb(112, 112, 112)`, black under the pointer with

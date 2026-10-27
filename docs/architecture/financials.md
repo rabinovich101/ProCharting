@@ -2975,7 +2975,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     hovered pill's ink, the segment's pressed label, a donut's centre figure (`.fin-donut-center`;
     the sunburst's centre title stays `--fin-ink` under `.fin-chart text`), the fund Dividends
     Show more button's label, and the label of a hovered or committed card toggle
-    (`.fin-toggle-btn`, 14/18) and fund range button (`.fin-range-btn`). The period tables' rows (`.fin-row`) and the payout history
+    (`.fin-toggle-btn`, 14/18, as wide as its bold label through a hidden 600 copy,
+    `.fin-toggle-sizer`) and fund range button (`.fin-range-btn`, a 1px border in the fill's
+    colour, transparent at rest). The period tables' rows (`.fin-row`) and the payout history
     (`.fin-history-row`) hover `--fin-table-row-hover`, the page tone in dark (no band), while the
     holdings rows hover `--fin-row-hover` (`#1a1a1a`). `--fin-row-highlight-rule` (`#fff` in light,
     `#131313` in dark) rules a charted row and the row just above one. `--fin-edge` (`#ebebeb`,

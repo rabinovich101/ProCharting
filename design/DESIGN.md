@@ -2388,6 +2388,7 @@ components-admin:
     rounded: "{rounded.sm}"
     padding: "0 8px"
     typography: "{typography.caption} at leading 18px"
+    width: "the bold label's: each button holds a hidden 600 copy of its label (TradingView's tabHiddenContent), so neither button changes width when the committed one changes"
     textColor: "{colors-financials.fin-ink}"
     hover: "{colors-financials.fin-fill} with {colors-financials.fin-ink-strong}; none while disabled"
   financials-toggle-active:
@@ -2564,7 +2565,7 @@ components-admin:
     valueAxis: "the range's extremes 1% inside the plot; steps {1, 2, 2.5, 4, 5} × 10^k, the smallest 30px apart; {typography.control-light} at 400, compact without trailing zeros, 10px after the plot"
     timeAxis: "labels by weight (year, month, day), each at least 80px from every label placed; a label of a higher weight than the lowest shown is bold"
     badge: "the last value, 16px, the line colour with {colors.chart-badge-ink}, on the axis column"
-    ranges: "AUM 1M 3M 1Y 5Y ALL; Fund Flows 1M 3M 6M YTD 1Y; both open on 1M; no range is disabled; a button rests in {colors-financials.fin-ink}, and hovered or committed takes {colors-financials.fin-fill} with {colors-financials.fin-ink-strong}, the committed one unchanged under the pointer"
+    ranges: "AUM 1M 3M 1Y 5Y ALL; Fund Flows 1M 3M 6M YTD 1Y; both open on 1M; no range is disabled; a button is 40px, radius {rounded.md}, padding 0 16px inside a 1px border, 12px apart; it rests in {colors-financials.fin-ink} with a transparent border, and hovered or committed takes {colors-financials.fin-fill} as fill and border with {colors-financials.fin-ink-strong}, the committed one unchanged under the pointer"
   financials-series-hover:
     crosshair: "1px solid {colors-financials.fin-crosshair} at the hovered point's slot centre, over the bars"
     dot: "AUM only: 4.5px in the line colour, ringed 1.5px {colors-financials.fin-bg}"
