@@ -1671,7 +1671,8 @@ view does, with these differences:
   `PHONE_WINDOW_MAX_WIDTH` (in `stacked-bars.ts`), `STATISTICS_BADGE_TITLES`,
   `listStatementChartColumns`. Chart frame rows are five-tuples read through `readRuleRow`, which
   throws outside them; `wrapAxisLabel` splits after slashes without a regex lookbehind. Two
-  native-only rules live here as pure helpers the web does not call yet: `wrapPeriodLabel` and
+  native-only rules live here as pure helpers the web does not call: `wrapPeriodLabel` (a fixed
+  50px pitch; the web's large charts measure the label with `wrapMeasuredPeriodLabel`) and
   `isFundTickUnderBadge`.
 
 ### Version skew
@@ -2100,7 +2101,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - **Statement row** (`.fin-subtabs`, TradingView's in-chart row, measured 2026-10-24). The
     statement pills (`.fin-subtabs-pills`) and the period segment share a row, 40px apart at the
     least; `flex-wrap` and `justify-content: space-between` put the segment on its own row, 16
-    under the pills and at the left, when they do not fit together. A TradingView-sourced table
+    under the pills and at the left, when they do not fit together. Both thresholds are content
+    fits, as TradingView's are (measured 2026-10-26): in its font the segment wraps under a 680.68
+    area and Cash flow joins the `•••` under 455.68, here and there alike. A TradingView-sourced table
     has no pills, so `.fin-segment:only-child` keeps its segment at the right end.
     - On a desktop window a pill that does not fit joins a `More statements` overflow pill, as on
       the tab bar: `StatementsTab` observes the row and the pill row, `measureHiddenPillIds` lists
@@ -2419,6 +2422,24 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - the donuts (segments and rings) and the earnings dot plot. `DonutChart` takes `hasTrack` and
       `minArcShare` (the Segment revenue cards draw no track and no minimum arc) and an optional
       centre text.
+  - **Axis columns** (`components/charts/use-axis-width.ts`). `useAxisWidth` sizes a y label
+    column from the labels as rendered: the widest `<text>` under the axis group by
+    `getComputedTextLength`, tabular figures and tracking included, rounded up to a tenth, measured
+    again once the fonts load. Every chart uses it, Statements and Statistics included (TradingView
+    measures its large charts the same way: "−200.00 M" is 61.09 at 12px there and here).
+    `useWrappedAxisLabels` measures a category label on a hidden shallow copy of the first label's
+    `<text>`, placed beside it for one pass, so it takes the same rules. Nothing measures on a
+    canvas: a canvas has no tabular figures, and the system font's default figures are proportional.
+    A card's y labels carry `.is-value` and track 0.4px (`--fin-axis-tracking`, TradingView's);
+    every other chart text keeps `letter-spacing: normal`, so "−200.00 M" is 60.19 and Debt level
+    and coverage's plot 634.8 at a 1566 area, TradingView's.
+  - **X label insets** (`lib/chart-frame.ts`). TradingView pads an x label inside its column:
+    2px a side on a card's category labels (`CATEGORY_LABEL_INSET`; the waterfall wraps at the
+    pitch − 4) and 5px on a large chart's period labels (`PERIOD_LABEL_INSET`).
+    `useWrappedPeriodLabels` runs `wrapMeasuredPeriodLabel` on `GroupedBarChart`'s visible labels
+    (Statements, Statistics, Earnings): a label wraps at its space once its rendered width + 10
+    passes the pitch ("Q4 '24", 38.88, at a 451 area and on a 390 phone window), its lines 17
+    apart, and the SVG grows 17. Segments and the Dividends tab draw years, which never wrap.
   - Geometry is in `lib/chart-frame.ts`, `lib/scale.ts`, `lib/page-window.ts` (7 periods a page
     from the newest, the oldest page filled from the oldest period), `lib/forecast-zone.ts`,
     `lib/waterfall.ts`, `lib/stacked-bars.ts` and `lib/donut.ts`. Pattern and clip ids come from
@@ -2454,6 +2475,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   recipes. The `--fin-*` and `--viz-*` tokens on `.chart-terminal` mirror `design/tokens.css`, and
   `test:design-token-parity` asserts the mirror value for value. `--viz-series-14` to
   `--viz-series-19` complete TradingView's 19-colour segment cycle, the same in both themes.
+  - Type is TradingView's (measured 2026-10-26): `--fin-font` (its body stack, SF Pro on macOS)
+    with `font-feature-settings: "tnum", "lnum"` and `text-rendering: auto` on `.fin-view`,
+    `.fin-header` and `.fin-tip` (the tooltip portal sits outside the view). Labels take tabular
+    figures too, so the Financials block sets no `font-variant-numeric`. The app body keeps Rubik
+    with `optimizeLegibility`. On Linux the stack falls to Roboto, Ubuntu or the default sans, as
+    TradingView's does, so specs derive text-dependent widths from the rendered text.
 - **Tests.**
   - `npm run test:financials-view` covers:
     - the number format, the statement view model, the poll plan and the Metrics gating;

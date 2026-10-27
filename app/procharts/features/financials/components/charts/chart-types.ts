@@ -44,7 +44,7 @@ export interface BarLineChartProps {
   series: readonly CardChartSeries[];
   /** Tooltip unit for `money` and `per-share` ("USD"); ratios print "6.15x", percents "−8.39%". */
   currency: string | null;
-  /** Financial position: category labels opt out of tabular figures (`.is-category`). */
+  /** Financial position: the x labels name categories ("Short term"), marked `.is-category`. */
   hasCategoryColumns?: boolean;
   /**
    * Default `card`: every column on the card frame. `large`: the large frame paged seven periods

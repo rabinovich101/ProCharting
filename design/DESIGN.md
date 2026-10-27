@@ -255,6 +255,13 @@ colors-viz:
   viz-liabilities: "#26c6da"
   viz-estimate: "{colors.surface-3}"
   viz-estimate-mark: "{colors.text-muted}"
+# Financials view text (§ Financials view, Type): TradingView's body font and figures, both themes.
+typography-financials:
+  fin-font: "-apple-system, BlinkMacSystemFont, Trebuchet MS, Roboto, Ubuntu, sans-serif"
+  fontFeatureSettings: '"tnum", "lnum"'
+  textRendering: auto
+  fontSmoothing: antialiased
+  fin-axis-tracking: 0.4px # a card's y labels only; every other chart label keeps the font's spacing
 
 typography:
   display-hero:
@@ -2344,7 +2351,8 @@ components-admin:
     groupedBars: "padding gap / 2 a side; inset max(floor, slot / 24), floor 2px at a gap of 32 or 48, 1 at 24, none at 16; cap 80; bars at least 3px, a group wider than its column centred on it"
     phone: "a ≤767px window: financials-phone.groupedBars, by the window"
   financials-chart:
-    axisTypography: "{typography.label-dense} at weight 400 (card); {typography.control-light} at weight 400 (large)"
+    axisTypography: "{typography.label-dense} at weight 400 (card; its y labels at {typography-financials.fin-axis-tracking}); {typography.control-light} at weight 400 (large)"
+    xLabelInset: "2px a side on a card's category labels, 5px on a large chart's period labels; a period label wraps at its space once its width + 10 passes the pitch and the chart grows 17"
     grid: "1px {colors-financials.fin-rule}, 5 bands, rows 7/40/72/105/137 on a 130px plot"
     baseline: "1px {colors-financials.fin-ink-muted} (card only)"
     hoverBand: "{colors-financials.fin-hover-band}"
@@ -2617,6 +2625,8 @@ terminal density. Every value below is a token in `design/tokens.css` as
 
 - **UI tier — Rubik.** Every label, button, menu, panel, dialog. Loaded through
   `next/font/local` from bundled assets in `app/layout.tsx`; fallback `-apple-system, system-ui`.
+  Exception: the Financials view uses TradingView's system stack,
+  `typography-financials.fin-font` (§ Financials view, Type).
 - **Display tier — Rubik.** Sentry pairs its own proprietary display sans with
   Rubik; lacking that face, the display tier rides Rubik at 700.
 - **Mono tier — Monaco → Menlo → Ubuntu Mono → Geist Mono.** Sentry's stack,
@@ -4204,9 +4214,22 @@ fill: track < hover < thumb.
   - legends 12–13;
   - axes 11 on cards and 12 on the large charts;
   - `{typography.title-sm}` (18/600) for fund stat values and settled-fact titles.
-- Figures are Rubik with `tabular-nums` **on the value only**, never on a label. Rubik's `tnum` set
-  widens parentheses ("Dividend yield (indicated)"). Rule 5 binds numbers that tick; reported
-  financials never tick, and `symbol-details` beside the view already uses Rubik figures.
+- The font is TradingView's body font, `typography-financials.fin-font` (`--fin-font`): the
+  system UI font, SF Pro on macOS. Every text in the view takes `"tnum", "lnum"`, labels included,
+  `text-rendering: auto` and antialiased smoothing, as TradingView's in-chart view sets them
+  (measured 2026-10-26: the pills Overview 99.67, Statements 114.98, Income statement 162.58;
+  "Key facts" 84.69 at 20/600). On Linux the stack resolves to Roboto, Ubuntu or the default sans
+  (DejaVu), as TradingView's does there, so text widths differ by platform. Rule 5 binds numbers
+  that tick; reported financials never tick, so they are not mono.
+- A y label column is its widest label as rendered (`getComputedTextLength`), tabular figures and
+  tracking included, never a canvas measure: a canvas has no tabular figures. TradingView's large
+  charts measure the same way: "−200.00 M" is 61.09 at 12px on its Statements chart and here.
+- A card's y labels track 0.4px (`typography-financials.fin-axis-tracking`), as TradingView's
+  `verticalScaleValue` labels do. Every other chart label keeps the font's own spacing
+  (`letter-spacing: normal`): the card x labels, the category labels and the large charts' axes.
+  Measured 2026-10-27 at areas 451 and 1566, TradingView and here alike: "−200.00 M" 60.19,
+  "680.00 M" 52.8, "−76%" 32.83, "6.40" 27.84; "2021" 27.98, "Gross profit" 61.95. So a card plot
+  is TradingView's: Debt level and coverage 5 × 126.96 (bars 22.32) at 1566.
 - Compact figures keep two decimals (`166.00 K`, `2.13 B`), except head counts. Number of
   employees and Number of shareholders drop trailing zeros, as TradingView prints them: `166 K`,
   `108.9 K`, `4.69 K`, `58`.
@@ -4252,22 +4275,26 @@ fill: track < hover < thumb.
   - The fund Profile's Dividends chart follows TradingView's fund page instead: a container query
     on the same area at its symbol-page steps, 48 above 979, 32 at ≤979, 24 at ≤767 and 16 at
     ≤479.
-  - Examples (AAOI): at 450 (an 801 window) Performance draws 15.15 bars in a 58.3 pitch
-    (TradingView 14.61 in 57.20) and Debt level and coverage 12.51 in 67.54 (12.33 in 66.97).
-    The desktop rule's padding of 24 left 1px bars. At 750 Performance draws 39.15 in 118.3
-    (38.61 in 117.20).
+  - Examples (AAOI): at a 451 area Performance draws 14.59 bars in a 57.18 pitch (TradingView
+    14.61 in 57.20) and Debt level and coverage 12.32 in 66.96 (12.33 in 66.97); the hundredths
+    are the inset (Deviations). The desktop rule's padding of 24 left 1px bars. An 801 window
+    gives us a 450 area, a px less than TradingView's (the widget bar column): 14.49 in 56.98 and
+    12.25 in 66.76. At a 751 area Performance draws 38.59 in 117.18 (38.61 in 117.20).
   - A phone window keeps the phone rule (Phone).
-- Statement row (Statements tab; TradingView's in-chart row measured 2026-10-24, each width loaded
-  fresh):
+- Statement row (Statements tab; TradingView's in-chart row measured 2026-10-24 and 2026-10-26,
+  each width loaded fresh):
   - The statement pills (Income statement, Balance sheet, Cash flow) and the Annual | Quarterly
     segment share one row, the segment at its right end, at least 40px past the last pill
     (TradingView's two 20px column paddings).
   - When they do not fit together, the segment takes its own row 16 under the pills, at the left,
-    and the table follows 12 under it. TradingView wraps it below a 701px area.
+    and the table follows 12 under it. This is a content fit, not a breakpoint: TradingView wraps
+    it under a 680.68 area (20 + 415.68 of pills + 20, beside 20 + 185 of segment + 20; area 680
+    wrapped, 681 did not), and so does ours with the same pills.
   - A pill that does not fit the row joins a `•••` pill whole, in the tab bar's grammar: 8px after
     the last visible pill, a `menu` 6px below it with right edges aligned, the open statement
     committed, and the `•••` pill committed while it holds the open statement. A pill is never
-    clipped. TradingView moves Cash flow into its `•••` below a 456px area.
+    clipped. TradingView moves Cash flow into its `•••` under a 455.68 area (455 in the menu, 456
+    in the row), and so does ours.
   - A desktop window only: a phone window scrolls the pills sideways (Phone, statement pills).
 
 **Phone** (a window of 767px or less; drawn on the 390px frames of `financials-view.html`,
@@ -4320,21 +4347,21 @@ and 767 where a rule steps).
   under it.
 - Paged charts: the pagers leave the plot's sides for a row 8px under the x labels, ‹ at the left
   edge and › at the right, so the plot takes the content width and a page's seven columns keep a
-  pitch of about 40 (TradingView 40.4; AAOI's 39.36). The year labels no longer touch. The row is
+  pitch of about 40 (TradingView 40.4; AAOI's 38.99). The year labels no longer touch. The row is
   44 tall, the pagers' height.
 - Grouped bars, the large charts' (Statements, Statistics, Earnings, the Dividends tab) and the
   Overview cards' alike, follow TradingView's phone bars, read from its CSS: each bar stands
   between two flex spacers that shrink with it, floored at 1px at ≤767 and at none at ≤479 (a
   desktop window: Layout). So the column gap, 24 (16 at ≤479), is the padding, and the inset is max(floor,
-  slot / 24) a side. AAOI at 390: Statements 4.28 bars in 4.67 slots at a 39.36 pitch
-  (TradingView 4.2 in 4.6), Performance 13.89 in 46.3 (13.19 in 45), Debt level and coverage
-  12.08 in 55.54 (11.72 in 54.77), where the desktop rule left 1px. TradingView's inset is
+  slot / 24) a side. AAOI at 390: Statements 4.21 bars in 4.6 slots at a 38.99 pitch
+  (TradingView 4.2 in 4.6), Performance 13.28 in 44.98 (13.19 in 45), Debt level and coverage
+  11.84 in 54.76 (11.72 in 54.77), where the desktop rule left 1px. TradingView's inset is
   slot / 22, a tenth of a pixel narrower here. Financial position analysis' two bars abut at every
-  width, as TradingView's do: 63.28 each at 390 (62.31), capped at 80 wider.
+  width, as TradingView's do: 62.3 each at 390 (62.31), capped at 80 wider.
 - Revenue to profit conversion at a window of 567 or less is TradingView's five columns: Revenue,
   COGS, Gross profit, Expenses & adjustments, Net income. Expenses & adjustments is one decrease
   from the Gross profit level to the Net income level (AAOI 2025: −175.14 M); its tooltip and the
-  card's accessible name read it so. At 568 and wider it is all eight. AAOI at 390: a 55.54 pitch,
+  card's accessible name read it so. At 568 and wider it is all eight. AAOI at 390: a 54.76 pitch,
   the axis −160 M to 480 M by 160 M as TradingView's, the labels wrapped to "Expenses" / "&" /
   "adjustme" / "nts" as TradingView breaks them. A desktop window follows TradingView's in-chart
   rule on the analysis area instead (Layout).
@@ -4349,8 +4376,8 @@ and 767 where a rule steps).
 - Dividend payout history (the fund's and the stock Dividends tab's): the row keeps its grid and
   scrolls sideways at TradingView's phone minimum, 604px at a window of 567 or less (five 116.8
   tracks: Record date at 132.8, Payment date at 249.6, Amount ending at 426.3, Frequency at 499.2)
-  and 774 at 568–767. No column is frozen. "Ex-dividend date" is wider than its first track in
-  Rubik, so it wraps to two lines inside the 50px head; TradingView's font fits it on one.
+  and 774 at 568–767. No column is frozen. "Ex-dividend date" (109.33 at 14px) is wider than its
+  first cell's 96.8, so it wraps to two lines inside the 50px head; TradingView's fits it on one.
 - What's in the fund: the sunburst comes first and the exposure list follows, as TradingView's
   phone page draws them; the DOM keeps the list first, so a screen reader reads the figures before
   the image. The list starts 32 under the 200px circle (TradingView 32): the box's last 15px, the
@@ -4437,8 +4464,15 @@ and 767 where a rule steps).
     "0.35% … 0.75%". Each rule counts its decimals after rounding to two, so an axis never
     prints more than two and a rule is never shown with fewer decimals than it has.
 - Waterfalls join bars with a dashed 3/2 connector. A negative subtotal is hatched −45°. A
-  category label wraps at its column's width between words and after a slash; a word wider than
-  the column breaks inside it, as TradingView's labels do (`word-break: break-word`).
+  category label wraps at its column's width less TradingView's 2px label padding a side, between
+  words and after a slash; a word wider than that breaks inside it, as TradingView's labels do
+  (`word-break: break-word`). At a 451 area (pitch 66.96) "Expenses & adjustments" reads
+  "Expenses &" / "adjustment" / "s", as on TradingView.
+- A large chart's period label (Statements, Statistics, Earnings) sits in its column less
+  TradingView's 5px label padding a side: it wraps at its space once its rendered width + 10
+  passes the pitch, into two 17px lines, and the chart grows 17 (179). "Q4 '24" (38.88) wraps on
+  TradingView and here at areas 451 and 490 (pitches 37.41 and 42.98) and not at 551 (51.69).
+  Years have no space and never wrap; Segments and the Dividends tab draw years only.
 - Earnings has two grammars, one per surface:
   - The Earnings tab is the paged two-series bar chart (tv-22). Each period pairs a reported bar
     (`viz-reported-eps` / `viz-reported-revenue`) and an estimate bar (`viz-estimate`; its legend
@@ -4472,7 +4506,7 @@ and 767 where a rule steps).
     - Reported;
     - Estimate;
     - Surprise: no dot, `viz-beat`/`viz-miss`. A positive amount and percent are unsigned, and
-      the percent sits in brackets outside tabular figures.
+      the percent sits in brackets.
   - The Overview Earnings dot plot's tooltip is one list: Date / Actual / Estimate / Surprise.
   - An upcoming period shows its Date (when known) and its Estimate. A period with no value prints
     — with no unit.
@@ -4839,7 +4873,6 @@ revision 2: websocket fields plus the symbol-description About).
 
 **Deviations from TradingView, by rule.**
 
-- Font: Rubik, not the system stack. Text widths differ by a few px; boxes and positions match.
 - Radii stay on the scale:
   - the quiet card is `rounded.md` (TradingView: 12);
   - the segment thumb is `rounded.md` − 3 (concentric);
@@ -4907,9 +4940,9 @@ revision 2: websocket fields plus the symbol-description About).
     available".
   - The Issuer prints as text with its logo letter; TradingView links it to an issuer page this
     product does not have.
-  - The AUM and Fund Flows value axis is sized to the widest label in Rubik plus 10 a side
-    (SPY's AUM 69.7 against TradingView's 72), so the axis labels and the badge sit about 2px
-    right of TradingView's.
+  - The AUM and Fund Flows value axis is sized to the widest label plus 10 a side (SPY's AUM
+    70.94 against TradingView's 72), so the axis labels and the badge sit about 1px right of
+    TradingView's.
   - A range whose first day precedes the stored series is disabled rather than hidden; ALL is
     never disabled. TradingView signed out shows only the ranges it serves free.
   - The chart takes keyboard focus (Left, Right, Home, End move the point, with a live-region
