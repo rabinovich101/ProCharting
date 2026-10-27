@@ -187,6 +187,23 @@ order, no clock), so the worker can compare hashes.
     cell of the filers checked by name (AAPL, MSFT, WMT, NVDA and BRK among them), and over the
     wider sample it moved about four cells closer for each one it moved farther, a few of those
     once exact.
+  - Per-share figures and weighted share counts take the cutoff with two guards, because a figure
+    it holds back can be on another basis than the latest filing's:
+    - **Split basis** (`findRebasedPeriods`). In a period whose per-share figure a filing after the
+      cutoff restates by a split ratio (an exact multiple, as the [split ledger](#sec-statements)
+      reads one), every per-share and share row reads the latest filing. The ledger rescales a held
+      figure only for the splits it finds. It misses FCX's 2-for-1 of 2011, which one period shows
+      and whose rounded counts (382M to 763M) are not an exact 2, and GOOGL's 20-for-1 of 2022, as
+      GOOGL tags no company-wide count. FCX's 2008 diluted EPS is −14.86 on 763M shares
+      (TradingView −14.84), not −29.72 on 382M; GOOGL's FY2020 is 2.93 (TradingView 2.9307), not
+      58.61. The per-share figure decides, and the counts follow it, so one period keeps one basis.
+    - **Scale slips** (`findScaleSlips`, `dropScaleSlips`). A count times EPS is net income, so a
+      per-share or share figure about 1000 times off what its own filing's other two imply is
+      tagged in the wrong unit: a count in thousands, EPS in thousandths. It never wins over
+      another filing's figure for the period on the scale its own filing implies, filed earlier
+      or later. BALL's 2009 diluted shares come from its FY2011 10-K (379.96M on today's basis),
+      not from the FY2010 10-K, which tagged them in thousands (379,956). HMN's 2015 count is the
+      FY2015 10-K's 42.42M, not the FY2016 10-K's 42,424,806,000.
   - A 10-K's quarterly-data note whose four quarters do not add up (within 1%) to the same
     filing's year is not read. GE's 10-K filed in 2017 tagged segment-sized 2015 quarters.
 - **Fiscal calendar** (`period-derivation.ts`):
@@ -207,7 +224,8 @@ order, no clock), so the worker can compare hashes.
 - **Balance sheet.** Balance-sheet rows are instants at the period end.
 - **Splits.** When a later filing restates a weighted share count by a clean ratio, every earlier
   per-share and share figure is put on today's basis. Companyfacts keeps the pre-split figures for
-  periods the new filings do not repeat.
+  periods the new filings do not repeat. A split this ledger misses still sets the basis of a
+  period a later filing restates by its ratio (Restatement cutoff, Split basis, above).
 - **Trailing twelve months.** Flow rows sum the last four consecutive quarters. Balance-sheet rows
   take the latest instant. Per-share and share rows have none.
 - **Concept map** (`concept-map.ts`):
@@ -394,7 +412,8 @@ order, no clock), so the worker can compare hashes.
   - 3 adds no field. It rebuilds the stored documents for the short-term-investments change above.
   - 4 adds no field. It rebuilds the stored documents for the long-term debt change above.
   - 5 adds `instanceShareCounts` and `listed-class-shares-outstanding`. It rebuilds the stored
-    documents for the restatement cutoff, free cash flow without capex, notes payable, equity in
+    documents for the restatement cutoff (with its split-basis and scale-slip guards), free cash
+    flow without capex, notes payable, equity in
     earnings, the Pretax equity in earnings row, diluted shares from the basic count, the
     successor splice and the equity statement counts above.
 
@@ -545,6 +564,25 @@ assets, total debt and free cash flow, five years each):
     10-Q restates the nine months.
   - A quarter whose inputs a later 10-Q restated apart is derived from them as first filed (GE
     2017 Q2 capex −2,000M), so that year's quarters need not add up to it.
+  - The split-basis guard reads a ratio, not a split. A restatement whose ratio happens to be a
+    split ratio takes the latest filing: DLPN's 2010 EPS (−0.09 to −0.06, a net income
+    restatement) and EZPW's FY2019 (0.04 to 0.05, cent rounding) take the later figure, which is
+    TradingView's or nearer it (−24 on today's basis, 0.0454). NNN's 2011 Q3 (0.24 to 0.30), TWI's
+    2012 Q1 (0.68 to 0.34) and AMRC's 2014 Q1 and Q2 take the later figure too, away from the held
+    net income over the count. Requiring unchanged net income would keep those, and put DLPN at
+    −36.
+  - A split the ledger misses still leaves a held figure on the old basis when the later EPS is
+    not an exact multiple (1.75 to 0.88 for a 2-for-1), and a count restated by a compound ratio
+    with no per-share figure beside it keeps the held count (SUIG 2020: 10.87M against the later
+    4.83M, a ratio of 2.25).
+  - The ledger dates a split late when its evidence overlaps the split before. HEI's two 5-for-4
+    splits of 2018 restate overlapping filing windows, so the second is dated 2019-05-30, after
+    the FY2018 10-K (2018-12-20) that already shows it, and that 10-K's figures are divided once
+    too often. FY2017 reads the FY2019 10-K (1.37, TradingView 1.3696). FY2016 is the FY2018
+    10-K's 1.17 divided again, 0.936 against TradingView's 1.1731, as before the cutoff.
+  - A figure 1000 times off stays when no other filing of its period has it on the implied
+    scale: BALL's 2008 diluted shares are 388,076, from the one filing that tags them, in
+    thousands.
 - **Operating-line reclassification.** TradingView's statement lines are FactSet's restatement
   of the filing: total revenue, COGS, SG&A and other operating expenses are each adjusted, and
   charges FactSet judges unusual go to a Non-operating > Unusual income/expense row. Pretax income
@@ -3020,7 +3058,10 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     AAOI and AAPL captures plus NVDA, KO, MNST and Alphabet, and for revision 3 Alset and Xencor;
     the golden hashes pin the statement output and the supplementary rows). Revision 5 adds Exxon
     Mobil Corp from 2023 (`xom-corp-2023-2026`) for the successor splice, and NVDA's equity
-    statement counts;
+    statement counts. The cutoff's per-share guards: GOOGL's FY2020 EPS across the split the
+    ledger cannot see, and AAOI's FY2023 edited into FCX's shape (a split one later 10-K shows)
+    and into BALL's, ACFN's and WRB's (a count or EPS 1000 times off, alone or beside another
+    filing);
   - `sec-xbrl-instance`: the parser on excerpts of NVDA's 10-Q instances for 2026-07-26 and
     2025-10-26 (`nvda-10q-instance-excerpt.xml`, `nvda-10q-2025-10-26-instance-excerpt.xml`) and
     META's for 2026-09-30 (`meta-10q-instance-excerpt.xml`, the listed class), on constructed

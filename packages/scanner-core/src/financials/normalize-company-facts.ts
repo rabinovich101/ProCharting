@@ -278,18 +278,22 @@ const dropInconsistentQuarterNotes = (facts: readonly CompanyFact[]): CompanyFac
   return facts.filter((fact) => !dropped.has(fact));
 };
 
+const toPeriodKey = (fact: CompanyFact): string => `${fact.start ?? ''}/${fact.end}`;
+
 /**
  * A flow fact of fiscal year Y counts only from filings that report through the end of Y+1: the
  * 10-K for Y, the 10-Qs and the 10-K for Y+1, and their amendments. TradingView keeps a year as
  * the next 10-K states it. GE's total revenue for 2021-2025 is 74.17, 58.12, 35.35, 38.70 and
  * 45.85 B there, each within 0.04% of the next 10-K's figure; the 10-K for 2023 restated 2021 to
  * 56.47 B for its spin-offs. Quarters take the same cutoff, so they add up to their year. A period
- * of a concept no such filing tags keeps its later filings.
+ * of a concept no such filing tags keeps its later filings, and so does a period in `uncapped`
+ * (`findRebasedPeriods`).
  */
 const keepUntilNextYearReport = (
   facts: readonly CompanyFact[],
   filings: readonly FilingSummary[],
   calendar: FiscalCalendar,
+  uncapped: ReadonlySet<string> = new Set(),
 ): CompanyFact[] => {
   const reportEnds = new Map(filings.map((filing) => [filing.accession, filing.reportEnd]));
   const isBeforeCutoff = (fact: CompanyFact): boolean => {
@@ -297,20 +301,27 @@ const keepUntilNextYearReport = (
     const reportEnd = reportEnds.get(fact.accession);
     return cutoff === null || reportEnd === undefined || reportEnd <= cutoff;
   };
-  const toPeriodKey = (fact: CompanyFact): string => `${fact.start ?? ''}/${fact.end}`;
   const capped = new Set(facts.filter(isBeforeCutoff).map(toPeriodKey));
-  return facts.filter((fact) => isBeforeCutoff(fact) || !capped.has(toPeriodKey(fact)));
+  return facts.filter(
+    (fact) =>
+      isBeforeCutoff(fact) || !capped.has(toPeriodKey(fact)) || uncapped.has(toPeriodKey(fact)),
+  );
+};
+
+/** Each period's latest filed fact, by `start/end`. */
+const findLatestByPeriod = (facts: readonly CompanyFact[]): Map<string, CompanyFact> => {
+  const latest = new Map<string, CompanyFact>();
+  for (const fact of facts) {
+    const key = toPeriodKey(fact);
+    latest.set(key, pickLatestFiled(latest.get(key), fact));
+  }
+  return latest;
 };
 
 /** One fact per (start, end): the latest filed. */
-const keepLatestFiled = (facts: readonly CompanyFact[]): CompanyFact[] => {
-  const latest = new Map<string, CompanyFact>();
-  for (const fact of facts) {
-    const key = `${fact.start ?? ''}/${fact.end}`;
-    latest.set(key, pickLatestFiled(latest.get(key), fact));
-  }
-  return [...latest.values()];
-};
+const keepLatestFiled = (facts: readonly CompanyFact[]): CompanyFact[] => [
+  ...findLatestByPeriod(facts).values(),
+];
 
 /** The ISO currency most of the map's monetary facts are in (`USD` for every filer seen so far). */
 const detectCurrency = (facts: Record<string, unknown>): string => {
@@ -451,6 +462,122 @@ const adjustForSplits = (
       ? Math.round((fact.value / factor) * PER_SHARE_SCALE) / PER_SHARE_SCALE
       : Math.round(fact.value * factor);
   return { ...fact, value: value === 0 ? 0 : value };
+};
+
+// ---------------------------------------------------------------------------------------------
+// Per-share and share figures under the restatement cutoff
+// ---------------------------------------------------------------------------------------------
+
+/** A count tagged in thousands of shares, or EPS in thousandths, is this many times off. */
+const SCALE_SLIP = 1000;
+/** How far, in powers of ten, a figure's own filing may put it from a slip of exactly 1000. */
+const SCALE_SLIP_LOG_TOLERANCE = 0.5;
+/** How close, in powers of ten, the other filing's figure must be to 1000 times the slip. */
+const SCALE_COMPARATIVE_LOG_TOLERANCE = 0.05;
+
+const toSlipKey = (fact: CompanyFact): string =>
+  `${fact.concept}|${fact.accession}|${toPeriodKey(fact)}`;
+
+/**
+ * Per-share and share facts tagged 1000 times off, with the factor: a count times EPS is net
+ * income in the same filing, so a figure in the wrong unit is 1000 times off its own filing's other
+ * two. BALL's FY2010 10-K tagged 2009's diluted count in thousands (189,978 beside 387.9M of net
+ * income and 2.04 of EPS); ACFN's FY2011 10-K tagged 2010's diluted EPS as -1,680 (beside
+ * -25,088,000 and 14,910,000 shares). Read from the facts as filed, before any split.
+ */
+const findScaleSlips = (
+  rawFacts: ReadonlyMap<string, readonly CompanyFact[]>,
+): Map<string, number> => {
+  const figures = new Map<string, { income?: number; perShare?: number; shares?: number }>();
+  const record = (concepts: readonly string[], field: 'income' | 'perShare' | 'shares'): void => {
+    for (const concept of concepts) {
+      for (const fact of rawFacts.get(concept) ?? []) {
+        if (fact.value === 0) continue;
+        const key = `${fact.accession}|${toPeriodKey(fact)}`;
+        const entry = figures.get(key) ?? {};
+        entry[field] ??= fact.value;
+        figures.set(key, entry);
+      }
+    }
+  };
+  record(listRowConcepts('net-income'), 'income');
+  record(
+    [
+      ...listRowConcepts('earnings-per-share-diluted'),
+      ...listRowConcepts('earnings-per-share-basic'),
+    ],
+    'perShare',
+  );
+  record(listRowConcepts('diluted-shares-outstanding'), 'shares');
+  const slips = new Map<string, number>();
+  for (const [concept, use] of CONCEPT_USES) {
+    if (use.unit === 'currency' || use.measure !== 'flow') continue;
+    for (const fact of rawFacts.get(concept) ?? []) {
+      const { income, perShare, shares } =
+        figures.get(`${fact.accession}|${toPeriodKey(fact)}`) ?? {};
+      const partner = use.unit === 'per-share' ? shares : perShare;
+      if (income === undefined || partner === undefined || fact.value === 0) continue;
+      const scale = Math.abs((fact.value * partner) / income);
+      const slip = [SCALE_SLIP, 1 / SCALE_SLIP].find(
+        (factor) => Math.abs(Math.log10(scale / factor)) < SCALE_SLIP_LOG_TOLERANCE,
+      );
+      if (slip !== undefined) slips.set(toSlipKey(fact), slip);
+    }
+  }
+  return slips;
+};
+
+/**
+ * A slip never wins over another filing's figure for the period on the scale the slip's own
+ * filing implies, whichever is filed later: WRB's FY2024 10-K has 2023's diluted count as 409,948
+ * and its FY2025 10-K as 409,948,000. A slip with no such figure beside it stays.
+ */
+const dropScaleSlips = (
+  facts: readonly CompanyFact[],
+  slips: ReadonlyMap<string, number>,
+): CompanyFact[] => {
+  const byPeriod = new Map<string, CompanyFact[]>();
+  for (const fact of facts) {
+    byPeriod.set(toPeriodKey(fact), [...(byPeriod.get(toPeriodKey(fact)) ?? []), fact]);
+  }
+  return facts.filter((fact) => {
+    const slip = slips.get(toSlipKey(fact));
+    if (slip === undefined) return true;
+    return !(byPeriod.get(toPeriodKey(fact)) ?? []).some(
+      (other) =>
+        !slips.has(toSlipKey(other)) &&
+        Math.abs(Math.log10(Math.abs(fact.value / other.value) / slip)) <
+          SCALE_COMPARATIVE_LOG_TOLERANCE,
+    );
+  });
+};
+
+/**
+ * The periods whose per-share figure a filing after the restatement cutoff restates by a split
+ * ratio. The split ledger puts a figure on today's basis only for the splits it finds, in weighted
+ * counts restated by an exact ratio in two periods. It misses a split a filer shows in one period
+ * (FCX's 2-for-1 of 2011: 2008's count went from 382M to 763M, rounded to millions) or never
+ * shows in a company-wide count (GOOGL's 20-for-1 of 2022), and it dates a split late when its
+ * evidence overlaps the split before (the second of HEI's two 5-for-4 splits of 2018). A figure
+ * the cutoff holds back then stays on the old basis: GOOGL's FY2020 diluted EPS would be the
+ * FY2021 10-K's 58.61, not the FY2022 10-K's 2.93 that TradingView prints. In such a period every
+ * per-share and share row reads its latest filing, so EPS and the counts keep one basis.
+ */
+const findRebasedPeriods = (
+  perShareFacts: Iterable<readonly CompanyFact[]>,
+  keepInCutoff: (facts: readonly CompanyFact[]) => CompanyFact[],
+): Set<string> => {
+  const rebased = new Set<string>();
+  for (const facts of perShareFacts) {
+    const held = findLatestByPeriod(keepInCutoff(facts));
+    for (const [period, latest] of findLatestByPeriod(facts)) {
+      const kept = held.get(period);
+      if (kept && kept !== latest && toSplitFactor(latest.value / kept.value) !== null) {
+        rebased.add(period);
+      }
+    }
+  }
+  return rebased;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -1535,12 +1662,30 @@ export const normalizeCompanyFacts = (
   const calendar = buildCalendarFromFacts(flowFacts);
   if (calendar === null) return null;
   const filings = summarizeFilings(flowFacts);
+  const keepInCutoff = (facts: readonly CompanyFact[]): CompanyFact[] =>
+    keepUntilNextYearReport(facts, filings, calendar);
+  // Per-share and share rows read no scale slip, and the latest filing where it is a split away.
+  const slips = findScaleSlips(rawFacts);
+  const shareBasisFacts = new Map(
+    [...flowFacts]
+      .filter(([concept]) => CONCEPT_USES.get(concept)?.unit !== 'currency')
+      .map(([concept, list]) => [concept, dropScaleSlips(list, slips)]),
+  );
+  const rebased = findRebasedPeriods(
+    [...shareBasisFacts]
+      .filter(([concept]) => CONCEPT_USES.get(concept)?.unit === 'per-share')
+      .map(([, list]) => list),
+    keepInCutoff,
+  );
   // The calendar, the splits and each period's filing read every filing; the rows read capped facts.
   const readFacts = new Map(
-    [...allFacts].map(([concept, list]) => [
-      concept,
-      flowFacts.has(concept) ? keepUntilNextYearReport(list, filings, calendar) : list,
-    ]),
+    [...allFacts].map(([concept, list]) => {
+      const shareBasis = shareBasisFacts.get(concept);
+      if (shareBasis) {
+        return [concept, keepUntilNextYearReport(shareBasis, filings, calendar, rebased)];
+      }
+      return [concept, flowFacts.has(concept) ? keepInCutoff(list) : list];
+    }),
   );
 
   const ledger: Ledger = {

@@ -206,7 +206,8 @@
       "equity-in-earnings: only where the pretax income excluding it is tagged and the including one is not",
       "pretax-equity-in-earnings: a new row, the equity-method income equity-in-earnings leaves out",
       "flow facts of fiscal year Y: only filings that report through the end of Y+1",
-      "diluted-shares-outstanding: the basic weighted count in a period with no diluted count"
+      "diluted-shares-outstanding: the basic weighted count in a period with no diluted count",
+      "per-share and share rows: the latest filing in a period it restates by a split ratio, and no figure 1000 times off its own filing beside another filing's"
     ],
     "expectedDiffs": {
       "aaoi": {
@@ -405,14 +406,12 @@
         "revision4Hash": "2bd737639f6ad5b533478d9c0e4ff85c70a421e20cddb8c72fa9fc2b9540bba2"
       },
       "googl": {
-        "hash": "01b3ee21dd24d5c88069a3c2e3477e059513f4b305e0497bf78daf8020174785",
+        "hash": "65bfa82793161481c6b6d7e8377d1b6d8d7ebb9bcfb7b015d9b670b5962a1386",
         "rows": [
-          "pretax-equity-in-earnings",
-          "earnings-per-share-basic",
-          "earnings-per-share-diluted"
+          "pretax-equity-in-earnings"
         ],
         "periods": [],
-        "revision4Hash": "2fe6c0b3727107789af435bc639f514cec06095813ed625d084fe021babd9384"
+        "revision4Hash": "f7c9593e086c0e1a75ca8a737ca27e8820a2df2f989272ab98a2a9d108484157"
       },
       "googl+multi": {
         "hash": "b2be0484aab1e102531d8223578eb84a56a47dc405049440620750d545841b2e",

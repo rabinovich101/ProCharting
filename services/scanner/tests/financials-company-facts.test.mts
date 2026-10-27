@@ -615,6 +615,108 @@ test('a share count restated in one period only is a correction, not a split', (
   assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2024'), -4.5);
 });
 
+/** AAOI's 10-Ks that carry FY2023: the first two are inside its cutoff, the third is not. */
+const AAOI_10K_2023 = '0001437749-24-005367';
+const AAOI_10K_2024 = '0001437749-25-005575';
+const AAOI_10K_2025 = '0001437749-26-005875';
+
+const normalizeAaoiFiscal2023 = (
+  edits: readonly { concept: string; accession: string; value: number }[],
+): SecStatementsDocument => {
+  const body = loadFixture('aaoi-2014-2026');
+  for (const { concept, accession, value } of edits) {
+    const units = body.facts['us-gaap'][concept].units;
+    const fact = (units.shares ?? units['USD/shares']).find(
+      (candidate) =>
+        candidate.start === '2023-01-01' &&
+        candidate.end === '2023-12-31' &&
+        candidate.accn === accession,
+    );
+    assert.ok(fact, `${concept} FY2023 in ${accession}`);
+    fact.val = value;
+  }
+  const document = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(document);
+  return document;
+};
+
+test('a later filing that restates per-share figures by a split ratio gives their basis', () => {
+  // GOOGL tags no company-wide weighted count, so the split ledger never sees its 2022 20-for-1
+  // split. Inside the cutoff, FY2020 is the FY2021 10-K's 58.61; the FY2022 10-K restates it to
+  // 2.93, and TradingView prints 2.9307.
+  const googl = normalizeFixture('googl');
+  assert.equal(readAnnual(googl, 'earnings-per-share-diluted', 'FY2020'), 2.93);
+  assert.equal(readAnnual(googl, 'earnings-per-share-basic', 'FY2020'), 2.96);
+  // FCX's shape: one later 10-K shows the split for one period only, too little for the ledger.
+  // FCX's 2008 diluted EPS went from -29.72 to -14.86, and its count from 382M to 763M, which is
+  // not an exact 2 because the counts are rounded to millions. The counts follow the EPS.
+  const document = normalizeAaoiFiscal2023([
+    { concept: 'EarningsPerShareDiluted', accession: AAOI_10K_2025, value: -3.5 },
+    { concept: 'EarningsPerShareBasic', accession: AAOI_10K_2025, value: -3.5 },
+    {
+      concept: 'WeightedAverageNumberOfDilutedSharesOutstanding',
+      accession: AAOI_10K_2025,
+      value: 15_972_000,
+    },
+    {
+      concept: 'WeightedAverageNumberOfSharesOutstandingBasic',
+      accession: AAOI_10K_2025,
+      value: 15_972_000,
+    },
+  ]);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2023'), -3.5);
+  assert.equal(readAnnual(document, 'earnings-per-share-basic', 'FY2023'), -3.5);
+  assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2023'), 15_972_000);
+  assert.equal(readAnnual(document, 'average-basic-shares-outstanding', 'FY2023'), 15_972_000);
+  // The ledger found no split, so a year the later filing does not restate stays as filed.
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2022'), -2.38);
+  // A restatement by no split ratio stays held back: WMT's FY2022 is 1.6233, not the FY2024
+  // 10-K's 1.62 (the ledger's 3-for-1 split already gives the basis).
+  const wmt = normalizeFixture('wmt-2020-2025');
+  assert.equal(readAnnual(wmt, 'earnings-per-share-diluted', 'FY2022'), 1.6233);
+});
+
+test('a figure 1000 times off its own filing never wins over another filing of the period', () => {
+  // BALL's FY2010 10-K tagged 2009's diluted count in thousands (189,978 for 189,978,000): its
+  // net income over EPS (387.9M / 2.04) says the count is 1000 times larger.
+  const count = normalizeAaoiFiscal2023([
+    {
+      concept: 'WeightedAverageNumberOfDilutedSharesOutstanding',
+      accession: AAOI_10K_2024,
+      value: 31_944,
+    },
+  ]);
+  assert.equal(readAnnual(count, 'diluted-shares-outstanding', 'FY2023'), 31_944_259);
+  // ACFN's FY2011 10-K tagged 2010's diluted EPS as -1,680 beside -25,088,000 of net income and
+  // 14,910,000 shares; its FY2012 10-K has -1.68.
+  const perShare = normalizeAaoiFiscal2023([
+    { concept: 'EarningsPerShareDiluted', accession: AAOI_10K_2024, value: -1750 },
+  ]);
+  assert.equal(readAnnual(perShare, 'earnings-per-share-diluted', 'FY2023'), -1.75);
+  // WRB's FY2023 and FY2024 10-Ks both tagged 2023's count in thousands. With no figure left
+  // inside the cutoff, the FY2025 10-K's count in shares is read.
+  const thousands = [AAOI_10K_2023, AAOI_10K_2024].map((accession) => ({
+    concept: 'WeightedAverageNumberOfSharesOutstandingBasic',
+    accession,
+    value: 31_944,
+  }));
+  const everyHeldFiling = normalizeAaoiFiscal2023(thousands);
+  assert.equal(
+    readAnnual(everyHeldFiling, 'average-basic-shares-outstanding', 'FY2023'),
+    31_944_259,
+  );
+  // With no other filing's figure on the right scale, the figure stays as tagged.
+  const everyFiling = normalizeAaoiFiscal2023([
+    ...thousands,
+    {
+      concept: 'WeightedAverageNumberOfSharesOutstandingBasic',
+      accession: AAOI_10K_2025,
+      value: 31_944,
+    },
+  ]);
+  assert.equal(readAnnual(everyFiling, 'average-basic-shares-outstanding', 'FY2023'), 31_944);
+});
+
 test('TSM: a 20-F filer with ifrs-full facts only gives no document', () => {
   const body = loadFixture('tsm');
   assert.ok(body.facts['ifrs-full'].Revenue);

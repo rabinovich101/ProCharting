@@ -19,7 +19,8 @@ export const FINANCIALS_SCHEMA_VERSION = 1;
  * change (short-term investments add current equity securities filed beside the debt ones); 4 does
  * the same for long-term debt (at least the sum of the long-term notes the filer tags); 5 added
  * `instanceShareCounts` and the `listed-class-shares-outstanding` supplementary row, and rebuilds
- * the documents for the restatement cutoff, free cash flow without capex, notes payable, equity in
+ * the documents for the restatement cutoff (with its split-basis and scale-slip guards on the
+ * per-share and share rows), free cash flow without capex, notes payable, equity in
  * earnings and the Pretax equity in earnings row, diluted shares read from the basic count, a
  * successor filer's predecessor history and the 10-Q equity statement share counts.
  */

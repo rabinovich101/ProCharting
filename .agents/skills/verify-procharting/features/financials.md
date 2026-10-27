@@ -563,7 +563,11 @@ The specs cannot prove these:
   production, against TradingView's in-chart Statements: VKTX's Free cash flow equals its operating
   cash flow (2024 −87.79 M); GE's 2021 revenue is 74.20 B, not the restated 56.47 B; SNA's 2025
   total debt is 1.29 B with its notes payable; EBS's 2022 short-term debt is 963.1 M, not 1.92 B;
-  BRK.B's equity-method income is Pretax equity in earnings (TTM −4.55 B).
+  BRK.B's equity-method income is Pretax equity in earnings (TTM −4.55 B). The cutoff's per-share
+  guards: FCX's 2008 diluted EPS is −14.86 on 763.00 M diluted shares (not −29.72 on 382.00 M),
+  and BALL's 2009 diluted shares are 379.96 M (not 379.96 K). Both were read in the app from
+  answers built from their cached companyfacts; `financials-company-facts.test.mts` holds the
+  rules.
 - **Axis ticks against TradingView's pages.** Every chart follows TradingView's step rule over
   every column it holds. For example AAOI Annual EPS reads 12 / 8 / 4 / 0 / −4 on TradingView,
   AAPL Quarterly income 0–160 B by 40 B, and AAPL's Performance net margin

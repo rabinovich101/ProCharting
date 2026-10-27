@@ -10584,3 +10584,129 @@ Not verified:
   the normalizer only. VKTX, GE, SNA and EBS have no app fixture.
 - No Selenium snapshot of XOM Statements, the Statements tables, or round 2's Statistics gallery
   specimens. D1 changes no component or layout.
+
+## Review — D1 cutoff fix
+
+Two regressions from G6a's restatement cutoff, found by the third verification round, are fixed
+in the normalizer. `SEC_STATEMENTS_CONTENT_REVISION` stays 5: this branch has not shipped it.
+
+Cause:
+- Split basis. The cutoff reads year Y's per-share figures and weighted counts from filings
+  through the Y+1 10-K. When that 10-K predates a split, only the split ledger can put its figure
+  on today's basis, and the ledger finds a split only in counts restated by an exact ratio in two
+  periods. Before G6a those years read the restated post-split comparative, so a ledger miss did
+  not show. Measured on the cached bodies:
+  - FCX: the ledger finds no split. Its 2011 2-for-1 shows in one evidence period, and 382M to
+    763M is 1.997, not an exact 2, because the counts are rounded to millions.
+  - GOOGL tags no company-wide weighted count, so its 2022 20-for-1 leaves no evidence.
+  - HEI: its two 5-for-4 splits of 2018 restate overlapping filing windows, so the ledger dates
+    the second 2019-05-30, after the FY2018 10-K that already shows it.
+  - ACFN, DLPN, XBIO and EZPW are not ledger misses. ACFN's FY2011 10-K tagged 2010's EPS as
+    −1,680. DLPN restated 2010 net income (−0.09 to −0.06). XBIO changed its fiscal year and
+    restated net income across a 10x split. EZPW's FY2019 EPS moved from 0.04 to 0.05 on the same
+    net income and count (cent rounding). In each, TradingView shows the later filing's figure or
+    one nearer it.
+  - So ledger rescaling alone (option a) cannot reach FCX or GOOGL.
+- Share scale. Some filings tag the weighted count in thousands (BALL's FY2010 10-K: 189,978 for
+  189,978,000), others in thousands of thousands (HMN's FY2016 10-K: 42,424,806,000). The cutoff
+  changed which filing wins, not whether a slip can win: 55 diluted cells flipped by 1000, 23 to
+  the right scale and 32 to the wrong one.
+
+Change (`normalize-company-facts.ts`):
+- `findScaleSlips` and `dropScaleSlips`. A count times EPS is net income in the same filing. A
+  per-share or share fact about 1000 times off what its own filing's other two imply (within
+  10^0.5) is a slip. It is dropped when another filing's figure for the period is not a slip and is
+  1000 times away in that direction (within 10^0.05), whether filed earlier or later. A slip with
+  no such figure stays.
+- `findRebasedPeriods`. For a per-share concept, when the latest filing of a period restates the
+  figure held by the cutoff by a split ratio (`toSplitFactor`, the ledger's exact 0.1%), the
+  period is rebased: every per-share and share row reads its latest filing there, so EPS and the
+  counts keep one basis. `keepUntilNextYearReport` takes the rebased periods as `uncapped`.
+- Both run on the rows' facts only, after the calendar, the filings and the ledger: across the
+  544 bodies every currency row and both period lists equal HEAD's, byte for byte.
+- `toPeriodKey` and `findLatestByPeriod` are shared by the cutoff, `keepLatestFiled` and the new
+  helpers.
+
+Gate (the 544 cached companyfacts bodies; TradingView's quote capture of 2026-10-27 02:35Z for EPS
+history, 466 filers, and G6b's diluted and basic count capture for 95 symbols; net income over EPS
+of the same document as the implied count elsewhere; no SEC or TradingView request was sent):
+- Named cells, pre-G6a → HEAD → now (TradingView):
+  - FCX 2008 diluted EPS −14.86 → −29.72 → −14.86 (−14.84); diluted shares 763M → 382M → 763M.
+  - HEI FY2017 1.37 → 1.096 → 1.37 (1.3696).
+  - ACFN 2010 −26.88 → −26,880 → −26.88 (−27.49).
+  - DLPN 2010 −24 → −36 → −24 (−24).
+  - XBIO FY2012 −39.6 → −3.96 → −39.6 (−39.6).
+  - EZPW FY2019 0.05 → 0.04 → 0.05 (0.0454).
+  - GOOGL 2020 2.93 → 58.61 → 2.93 (2.9307); basic 2.96.
+  - Each is back at its pre-G6a value; none is farther from TradingView than pre-G6a.
+- The 55 scale cells: all 55 are on the implied scale now. The 32 HEAD had wrong are fixed (BALL
+  2009, WRB 2023, MVIS 2021, OHI 2014, WT 2023, HMN's 2013 and 2018 quarters and 2015, NVDA FY2010
+  and others), and the 23 the cutoff fixed stay fixed (WRB 2017, MVIS 2019, HMN 2014 and its 2010
+  and 2015 quarters, MUX's 2013 quarters and others). One differs from pre-G6a within the scale:
+  MUX 2014 Q4 is 29.00M, the FY2014 10-K's 290,009,000, against 29.90M from the later 10-Ks
+  (implied 29.97M).
+- Every diluted count 1000 times off the implied one: 71 annual and 232 quarterly pre-G6a, 81
+  and 234 at HEAD, 51 and 123 now (basic: 70/226, 79/226, 51/117). The rest have no other filing
+  on the right scale.
+- Split filers (150: a ledger split or a rebased period; all have TradingView EPS):
+  - against HEAD, 24 cells closer and 5 farther: HEI FY2016 diluted and basic (back at the
+    pre-G6a 0.936 and 0.952), CIIT FY2014 twice (TradingView −70) and XBIO's FY2012 count;
+  - against pre-G6a, 304 closer and 89 farther;
+  - exact cells 4,711 pre-G6a, 4,879 at HEAD, 4,894 now.
+  The rebased periods (17 in 15 filers): DBD, HEI (2), NNN, FCX, EZPW, TWI, IAU, DLPN, NAGE, QRHC,
+  AMRC (2), XBIO, EDVA, CIIT, GOOGL.
+- Per-share and share rows over all 466 filers with TradingView history (diluted EPS annual and
+  quarterly, basic EPS annual, diluted and basic counts annual and quarterly):
+  - against HEAD, 32 closer and 6 farther on TradingView (24 newly exact, 2 no longer: HEI
+    FY2016), and 273 closer and 6 farther on the implied count;
+  - exact 17,320 → 17,342 (pre-G6a 16,917);
+  - against pre-G6a, 599 closer and 161 farther (HEAD 590 and 179). Diluted EPS annual is 113
+    closer and 32 farther (HEAD 115 and 40), basic EPS annual 119 and 31 (HEAD 121 and 39);
+  - 45 cells exact pre-G6a are not now. Every one has HEAD's value (the cutoff's own trade, kept
+    from G6a), and none is a named filer's.
+- Options measured and not taken:
+  - (c), per-share and share rows outside the cutoff, with the scale guard: 80 closer and 267
+    farther than the fix on TradingView (diluted EPS annual 32 and 113). The cutoff still gains
+    on these rows, so they stay under it.
+  - The basis check per concept, strict for EPS and rounding-aware for counts: 3 TradingView
+    cells farther instead of 6, but HEI FY2016 diluted EPS 1.1712 beside basic 0.952 and NNN's
+    diluted above its basic. The joint check makes no new diluted-above-basic cell (18 as at
+    HEAD).
+  - A rounding-aware ratio for EPS: 30 farther, CAT 2014 (5.88 to 3.90) and MSFT FY2016 among
+    them.
+  - Requiring unchanged net income: keeps NNN, TWI and AMRC, but puts DLPN at −36.
+  - The scale check on EPS against net income over the count without the other filing's ×1000:
+    DCOM 2019 and FENC 2011 lost their right EPS beside a slipped count.
+- Coincidences the check accepts (Known limits): DLPN and EZPW pass as splits on clean ratios
+  (1.5 and 1.25), which here is TradingView's side; NNN 2011 Q3, TWI 2012 Q1 and AMRC 2014 Q1/Q2
+  move to the later figure, away from net income over the count.
+
+Tests:
+- Scanner `financials-company-facts` 64 of 64. Two new tests:
+  - a split the ledger cannot see: GOOGL FY2020 2.93 and 2.96 on its real fixture, AAOI FY2023
+    edited into FCX's shape (−3.5 and 15,972,000 from the later 10-K, FY2022 as filed), and WMT
+    FY2022 1.6233 held back;
+  - a figure 1000 times off: an AAOI count in thousands in the held 10-K, EPS −1,750, both held
+    10-Ks in thousands, and every filing in thousands (stays).
+  Both fail on HEAD's normalizer and pass now. The golden GOOGL entry lists only Pretax equity in
+  earnings again (its EPS rows equal revision 4's); hash and `revision4Hash` were recomputed, the
+  latter equal to the 1e1223b8 normalizer's output, and a change line was added.
+- The whole scanner `npm test`: 854 tests, 835 pass, 19 skipped (database suites without URLs),
+  0 fail. Scanner `tsc` clean; ESLint and prettier clean on the changed TypeScript.
+- App fixtures rebuilt through the shared loop: none changed (GOOGL's app answer is multi-class,
+  so its EPS rows are empty there). App `tsc` clean; `test:financials-view` 486 of 486,
+  `test:financials-route` 39 of 39, `test:mcp-financials` 22 of 22.
+- e2e under the lock, a temporary spec (deleted) at 1916 × 1038 on answers built from the cached
+  FCX and BALL bodies, with this normalizer and with HEAD's: FCX 2008 diluted EPS −14.86 on
+  763.00 M shares (HEAD −29.72 on 382.00 M); BALL 2009 diluted shares 379.96 M (HEAD 379.96 K).
+
+Docs: financials.md (the cutoff's two guards, Splits, Known limits under Restatements, the content
+revision line, Tests), the content revision JSDoc in `document.ts`, and the verify-procharting
+Financials map (Check by hand: FCX and BALL). ARCHITECTURE.md is unchanged: no file or flow moved.
+
+Not verified:
+- Production after the revision 5 rebuild.
+- TradingView was not loaded live for this fix; the named figures are the third round's.
+- The eight `financials*` e2e specs and the mobile suites were not rerun: no app or mobile code
+  and no app fixture changed.
+- No Selenium snapshot: no component or layout changed.
