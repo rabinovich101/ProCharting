@@ -178,6 +178,10 @@ test.describe('signed in', () => {
     );
     await expect(valuationRatios.locator('circle.fin-point')).toHaveCount(5);
     await expect(valuationRatios.locator('.fin-chip')).toHaveText(['P/S']);
+    // The chart prints a ratio bare, as TradingView's tooltip does ("0.24"); the Summary keeps "x".
+    await expect(valuationRatios.locator('svg[role="img"]').first()).toHaveAccessibleName(
+      'Valuation ratios, annual. 2021: P/S 0.65; 2022: P/S 0.24; 2023: P/S 2.84; 2024: P/S 6.14; 2025: P/S 4.60',
+    );
 
     // Segment revenue: the newest period's donut per breakdown, largest first, no track.
     const bySource = overviewCard(page, 'By source/business');
@@ -306,6 +310,13 @@ test.describe('signed in', () => {
     await expect(tooltip).toContainText('455.71 M');
     await expect(tooltip).toContainText('452.67 M');
     await expect(tooltip).toContainText('0.67%');
+    // TradingView's Earnings list (re-measured 2026-10-27, both themes): 17px lines in #dbdbdb, the
+    // unit 11/16 tracked 0.4px; four lines make an 80px box.
+    await expect(tooltip).toHaveClass(/\bis-list\b/);
+    await expect(tooltip).toHaveCSS('color', 'rgb(219, 219, 219)');
+    await expect(tooltip).toHaveCSS('line-height', '17px');
+    await expect(tooltip.locator('.fin-unit').first()).toHaveCSS('letter-spacing', '0.4px');
+    expect((await tooltip.boundingBox())!.height).toBeCloseTo(80, 1);
     await chart.locator('text', { hasText: '2026' }).hover();
     await expect(tooltip).toContainText('Feb 25, 2027');
     await expect(tooltip).toContainText('1.05 B');
@@ -957,6 +968,8 @@ test.describe('signed in', () => {
     const tooltip = page.locator('.fin-tooltip');
     await expect(tooltip).toContainText('Data Center');
     await expect(tooltip).toContainText(/195\.65\sMUSD \(42\.93%\)/);
+    // TradingView's pie tooltip shows at once (re-measured 2026-10-27): no fade.
+    await expect(page.locator('.fin-tip')).toHaveCSS('animation-name', 'none');
     await page.mouse.move(0, 0);
     await expect(tooltip).toHaveCount(0);
   });

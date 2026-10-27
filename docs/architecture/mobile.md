@@ -167,7 +167,9 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   the tab and the rest the next frame: SPY's 505 rows took 591 ms at once, 211 ms staged, in an iOS
   Release build.
 - **Primitives.** `lib/financials-layout.ts` holds the DESIGN measures and type sizes;
-  `lib/financials-colors.ts` the colours. `PeriodTable` is a frozen label column beside a
+  `lib/financials-colors.ts` the colours: the light `--fin-*` values the screens read and every
+  `--viz-*` value of `design/tokens.css`, which `tests/financials-colors.test.mts` pins (a new
+  `--viz-*` token needs its entry even before a screen reads it). `PeriodTable` is a frozen label column beside a
   horizontal `ScrollView` (React Native has no sticky cells), every row height from the model so
   the halves cannot drift; it opens on its newest columns (or its first) and again when its
   `resetKey` changes, and shows a seam once scrolled. Pills, toggles and segment buttons take

@@ -140,6 +140,7 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
         </svg>
         <ChartTooltip
           boxRef={boxRef}
+          hoverKey={hoveredSlot}
           anchor={
             hoveredSlot === null
               ? null

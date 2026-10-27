@@ -24,7 +24,7 @@ const BAND_FILL = '#f8f8f8';
 
 const AAOI_NAMES = {
   valuationRatios:
-    'Valuation ratios, annual. 2021: P/S 0.65x; 2022: P/S 0.24x; 2023: P/S 2.84x; 2024: P/S 6.14x; 2025: P/S 4.60x',
+    'Valuation ratios, annual. 2021: P/S 0.65; 2022: P/S 0.24; 2023: P/S 2.84; 2024: P/S 6.14; 2025: P/S 4.60',
   performance:
     'Performance, annual. 2021: Revenue 211.56 M USD, Net income −54.16 M USD, Net margin −25.60%; 2022: Revenue 222.82 M USD, Net income −66.40 M USD, Net margin −29.80%; 2023: Revenue 217.65 M USD, Net income −56.05 M USD, Net margin −25.75%; 2024: Revenue 249.37 M USD, Net income −186.73 M USD, Net margin −74.88%; 2025: Revenue 455.71 M USD, Net income −38.23 M USD, Net margin −8.39%',
   debtCoverage:

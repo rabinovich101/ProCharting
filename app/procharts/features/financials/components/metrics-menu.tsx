@@ -8,6 +8,7 @@ import {
 } from 'react';
 
 import { WbIcon } from '@/features/chart/components/widgetbar-icon';
+import { PHONE_WINDOW_MAX_WIDTH } from '@/features/financials/hooks/use-phone-window';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 import type { MetricsEntry } from '../types';
 import { FinancialsIcon, type FinancialsIconName } from './financials-icons';
@@ -36,7 +37,7 @@ const COMPANY_SECTIONS: readonly MetricsMenuSection[] = [
     eyebrow: 'Fundamentals',
     rows: [
       { label: 'Financials', icon: 'financials', opens: 'financials' },
-      unavailable('Documents', 'documents'),
+      unavailable('Filings', 'documents'),
     ],
   },
   {
@@ -86,8 +87,9 @@ const SECTIONS_BY_ENTRY: Record<MetricsEntry, readonly MetricsMenuSection[]> = {
 };
 
 const NO_METRICS_TOOLTIP = 'There are currently no metrics for this symbol';
-/** The menu sits 6px under the button and keeps 8px off the viewport's bottom edge. */
-const MENU_OFFSET_PX = 6;
+/** The menu keeps 8px off the viewport's bottom edge. On a desktop window it opens flush under the
+ * button, as TradingView's does; at phone width (the widget drawer) it sits 6px under it. */
+const PHONE_MENU_OFFSET_PX = 6;
 const VIEWPORT_INSET_PX = 8;
 
 export interface MetricsMenuProps {
@@ -162,12 +164,10 @@ export function MetricsMenu({
       return;
     }
     const triggerBounds = triggerRef.current?.getBoundingClientRect();
+    const menuOffset = window.innerWidth <= PHONE_WINDOW_MAX_WIDTH ? PHONE_MENU_OFFSET_PX : 0;
     setMenuMaxHeight(
       triggerBounds
-        ? Math.max(
-            0,
-            window.innerHeight - triggerBounds.bottom - MENU_OFFSET_PX - VIEWPORT_INSET_PX,
-          )
+        ? Math.max(0, window.innerHeight - triggerBounds.bottom - menuOffset - VIEWPORT_INSET_PX)
         : undefined,
     );
     setMenuOpen(true);

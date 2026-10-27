@@ -244,6 +244,7 @@ export function GroupedBarChart({
           ) : null}
           <ChartTooltip
             boxRef={plotBoxRef}
+            hoverKey={hoveredSlot}
             anchor={
               hoveredSlot !== null && hoveredColumn
                 ? { x: (hoveredSlot + 0.5) * pitch, y: RULE_ROWS[0] - TOOLTIP_OFFSET }
