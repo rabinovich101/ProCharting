@@ -9585,3 +9585,160 @@ Tests:
 
 Not verified: no Selenium snapshot was taken and mobile e2e was not run. No view code, gallery
 page or app fixture changed.
+
+## Review — G6b-sec-identity
+
+Branch `claude/fin-tv-d1-sec-rules`, after G6a. The program entry ("Financials: exactly as
+TradingView (2026-10-26)") is still only on `claude/fin-tv-g1a-font`, so its G6b box is ticked when
+the branches meet, as G6a's.
+
+What changed:
+- `SEC_STATEMENTS_CONTENT_REVISION` is 5 (orchestrator override: G6c is held, so this group bumps
+  for G6a and G6b). Every stored ready document is rebuilt once.
+- Successor filers. `findSecPredecessorCik` (`sec-identity.ts`) maps ExxonMobil Holdings Corp
+  (0002115436) to Exxon Mobil Corp (0000034088). On a rebuild the worker downloads both
+  companyfacts bodies (`buildSecDocument` in `financials-refresh.ts`). The normalizer reads them
+  as one filer (`predecessorCompanyFacts`): every successor fact, plus the predecessor's facts filed
+  before the successor's first 10-K or 10-Q, and the latest filed wins. XOM goes from two
+  quarters and no year to FY2007–FY2025 and quarters through 2026-Q2, with `statementSource` `sec`.
+- Equity statement share counts. `sec-xbrl-instance.ts` reads a 10-Q's XBRL instance, the
+  `_htm.xml` EDGAR extracts beside an inline 10-Q, for the common share count on
+  `StatementEquityComponentsAxis` = `CommonStockMember`, less the treasury column on the same date.
+  - `pickNextInstanceRead` picks the newest first-to-third quarter among the last 12 that has no
+    count and an unread 10-Q in the submissions file. `readSecFilerSummary` now lists the inline
+    10-Qs with their primary documents, so each instance costs one request
+    (`fetchQuarterlyReportInstance`).
+  - The document keeps every read (`instanceShareCounts`), and a rebuild starts from the stored
+    one, so no instance is read twice.
+  - A build stops at an instance without its own quarter's count.
+  - The counts are the last source of `common-shares-outstanding` (`EQUITY_STATEMENT_SHARES_SOURCE`
+    in the concept map). They are used only when the cover gives a company-wide count.
+
+Live re-measurements (TradingView, logged out, 2026-10-27, own headless Chromium, two in-chart
+loads):
+- XOM in-chart Financials, Statements, 1916 × 1038:
+  - The table header shows 2015–2025 and TTM (year centres x 453 to 1413, TTM 1511). The chart's
+    locked band reads "2006 – 2020", and the 2015–2020 cells are lock icons.
+  - Total revenue 280.51, 400.44, 333.71, 339.91 and 323.90 B, TTM 363.39 B.
+  - Net income 23.04, 55.74, 36.01, 33.68 and 28.84 B, TTM 32.76 B; pretax income 31.23 to
+    41.27 B, TTM 45.35 B.
+  - Operating cash flow 48.13, 76.80, 55.37, 55.02 and 51.97 B, TTM 59.73 B; capex −12.08 to
+    −28.36 B, TTM −29.17 B; free cash flow 36.05 to 23.61 B, TTM 30.55 B.
+  - Total assets 338.92, 369.07, 376.32, 453.48 and 448.98 B.
+- NVDA in-chart Statistics, Quarterly, 1916 × 1038: columns Q4 '23 to Q2 '26 and Current, with
+  values from Q3 '24 (the older ones locked).
+  - Total common shares outstanding 24.51, 24.48, 24.39, 24.35, 24.30, 24.30, 24.22 and 24.15 B,
+    Current 24.10 B.
+  - Book value per share 2.69, 3.24, 3.44, 4.11, 4.89, 6.47, 8.07 and 9.48, Current 9.48.
+- NVDA on TradingView's quote socket: `book_value_per_share_fq` 9.48292, and
+  `total_shares_outstanding_fq_h` 24,147M, 24,221M, 24,304M, 24,305M, 24,347M, 24,388M, 24,477M,
+  24,508M and 24,590M, newest first.
+- NVDA's 10-Q instance for 2026-07-26 (0001045810-26-000075): 24,147M, 24,221M, 24,347M and
+  24,388M at the four quarter ends, 24,304M and 24,477M at the two year starts. All six equal
+  TradingView's.
+- The brief's acceptance holds: 24,147M and book value per share 9.48.
+
+App (temporary Playwright spec, deleted; the committed fixtures plus an XOM answer built from the
+spliced real bodies):
+- NVDA Quarterly, the last six quarters and Current. Total common shares 24.39, 24.35, —, 24.30,
+  24.22 and 24.15 B, Current 24.15 B. Book value per share 3.44, 4.11, —, 6.47, 8.07 and 9.48,
+  Current 9.48. P/B 32.29, 42.19, —, 29.00, 25.81 and 21.81. Tangible book 3.18 to 8.48 and
+  working capital per share 2.60 to 6.39. Each quarter equals TradingView's column. Q3 '26 is —:
+  the fixture reads one instance.
+- XOM: Income statement header 2007 to 2025 and TTM. Net income 23.04 to 28.84 B, TTM 32.76 B,
+  pretax income, total assets, operating cash flow and free cash flow equal TradingView's.
+
+Corrected against the brief:
+- History depth. TradingView's XOM history starts in 2006 (the chart's locked band); the table at
+  1916 shows 2015–2025 and TTM. The brief said 2011–2025.
+- The splice condition. It runs for every mapped successor, not only while the successor has no
+  fiscal year. With that condition, its first 10-K (due about Feb 2027) would drop 2007–2023.
+- The splice cut. It is a filing-date cut (predecessor facts filed before the successor's first
+  10-K/10-Q) over the union of both bodies, not a cut at the successor's first period end. On
+  XOM's data both give the same document: all 138 facts the two bodies share are equal, and every
+  annual cell of the predecessor alone (1,425) is unchanged in the spliced document.
+- The concept. NVDA tags the count as `us-gaap:CommonStockSharesOutstanding` on the
+  CommonStockMember context, not `SharesOutstanding`; both are read.
+- One request per 10-Q instead of two: the submissions file names the primary document, so no
+  index.json is fetched.
+- The treasury column is subtracted (FCX 1,630M less 194M = 1,436M, TradingView's).
+- No counts for a filer whose cover gives no company-wide count. TradingView counts the listed
+  class only there (ABNB 434M against the statement's 623M; META, EZPW).
+- Backfill. A bounded backfill of the last 12 quarters (TradingView's widest quarterly table shows
+  11) on top of "one request per new 10-Q". It costs at most 4 instances per filer at the rebuild,
+  then one per new 10-Q.
+- The bump. The plan notes said "No bump here"; the override moved it here.
+- Files. `financials-worker.ts` needed no change; the work is in `financials-refresh.ts`,
+  `financials-db.ts` (the stored reads) and `sec-edgar.ts`. The fixtures are
+  `sec-company-facts-xom-corp-2023-2026.json`, `sec-submissions-nvda.json` and
+  `sec-submissions-xom-holdings.json`.
+
+Dropped: none.
+
+Gate (the concept-map change, `common-shares-outstanding`'s new source), using 160 filers among
+the verifier's 544 companyfacts bodies whose last 12 quarters have an empty first-to-third quarter.
+Their submissions and 159 instances were fetched with the approved contact header, 450 ms apart.
+The oracle is TradingView's `total_shares_outstanding_fq_h` (quote socket, 127 symbols, 115 with
+history).
+- The planner read 119 instances for 87 filers, at most 4 each, and 29 filers gained counts.
+- 171 cells exact and 47 within 0.5%, against 31 farther; 21 cells where TradingView has none.
+- The farther cells:
+  - ED and CNVS: TradingView's count switches between issued and outstanding shares over time;
+  - SQFT, IMA and one CRM quarter;
+  - VIVK: TradingView prints 303 shares.
+- Variants, one instance per filer:
+  - Without the treasury subtraction, raw counts gave 86 exact against 100 and 90 farther
+    against 78.
+  - Through the normalizer, the cover rule kept the same 94 cells within 0.5% and dropped 33 of
+    45 farther cells (ABNB, EZPW, and filers in their IPO year).
+- Two-dimension contexts summed across classes made it worse (267 farther cells), so a second
+  dimension is skipped.
+
+Design: the brief listed no gallery page and no token moved. DESIGN.md has no XOM or quarterly
+share-count bullet. Gallery, tokens.css, its app mirror and the native colours are unchanged.
+
+Docs:
+- financials.md: identity (successor filers), SEC statements (the splice, equity statement counts
+  with the gate), content revision 5, Known limits (successor CIKs, ratio-tab share counts,
+  Current's cover count), worker pass, SEC budget, MCP source rule and tests.
+- ARCHITECTURE.md: the financials paragraph names the instances and the predecessor.
+- The verify-procharting Financials map: Share counts, revision 5.
+
+Tests:
+- Scanner:
+  - `sec-xbrl-instance` 6 of 6 (new);
+  - `financials-company-facts` 61 of 61: new XOM splice, filing cut, NVDA counts with the split
+    and the cover rule; revision pins 5;
+  - `sec-edgar` 23 of 23: the instance URL and inline 10-Qs.
+  - The whole scanner `npm test`: 841 tests, 822 pass, 19 skipped (database suites without URLs),
+    0 fail.
+  - The two financials Postgres suites on a throwaway `postgres:15-alpine` (CI's roles): 94 of 94,
+    with the new XOM subtest. It checks the predecessor companyfacts beside the successor's, the
+    instance read once, and only the submissions request for an up-to-date filer.
+  - Scanner `tsc` clean.
+- App:
+  - Fixtures rebuilt: every SEC fixture moves only `contentRevision` 4 to 5; NVDA gains the four
+    quarterly counts and `instanceShareCounts`.
+  - `tsc` clean. `test:financials-view` 484 of 484, with a new NVDA test: quarterly shares and book
+    value per share against TradingView's four quarters, Current 9.48.
+  - `test:financials-route` 39 of 39, `test:mcp-financials` 22 of 22, `test:design-token-parity`
+    passes.
+  - ESLint clean on the eight changed sources. Prettier is clean on every changed hunk; the two
+    Postgres and worker test files carry older unrelated issues, left alone.
+  - e2e: the eight `financials*` specs, 126 of 126.
+- Mobile: `pnpm typecheck`, `pnpm lint`, `pnpm test` 172 of 172. The `financials*` e2e specs on
+  Expo web, 96 of 96.
+
+Not verified, and differences left:
+- No Selenium snapshot was taken.
+- Production after the deploy (XOM and NVDA documents rebuilt at revision 5) was not checked.
+- Left as they were:
+  - XOM total revenue (285.64 B for 2021 against TradingView's 280.51 B; the map's revenue
+    concept);
+  - XOM's Pretax equity in earnings for 2024–2025 (XOM stopped tagging the concept after 2023);
+  - NVDA's net current asset value per share (4.39 against TradingView's 0.45 at Q2 '26; the
+    year columns differed before this change too);
+  - Current total common shares (24.15 B against TradingView's cover count 24.10 B; a Known-limits
+    line).
+- Exxon Mobil Corp's 3.1 MB companyfacts body came from the verifier's cache of the same morning,
+  not a new request.

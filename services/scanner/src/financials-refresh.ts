@@ -1,6 +1,7 @@
 import {
   FINANCIALS_SCHEMA_VERSION,
   SEC_STATEMENTS_CONTENT_REVISION,
+  type SecInstanceShareCounts,
   type SecStatementsDocument,
   type TradingViewHistoryDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
@@ -8,6 +9,7 @@ import { toTradingViewTicker } from '../../../packages/scanner-core/src/financia
 import { normalizeCompanyFacts } from '../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
 import { normalizeTradingViewFundScan } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund-scan.ts';
 import { normalizeTradingViewHistory } from '../../../packages/scanner-core/src/financials/normalize-tradingview-history.ts';
+import { findSecPredecessorCik } from '../../../packages/scanner-core/src/financials/sec-identity.ts';
 
 import type { Db } from './db.ts';
 import {
@@ -47,9 +49,11 @@ import {
   SecRequestError,
   SecUnavailableError,
   type SecEdgarClient,
+  type SecFilerSummary,
   type SecPeriodicFiling,
   type SecTickerMap,
 } from './sec-edgar.ts';
+import { pickNextInstanceRead, readEquityStatementShareCounts } from './sec-xbrl-instance.ts';
 import { TradingViewRequestError } from './tradingview.ts';
 
 /**
@@ -60,7 +64,8 @@ import { TradingViewRequestError } from './tradingview.ts';
  * 2. TradingView: one request for the whole batch, one document per symbol.
  * 3. SEC: per distinct CIK, one at a time through the client's gate. The submissions file names
  *    the newest 10-K/10-Q; companyfacts is downloaded only when that filing is not the one the
- *    stored document was built from.
+ *    stored document was built from (with a successor filer's predecessor's, and the 10-Q
+ *    instances its quarter-end share counts need).
  * 4. Every claim is completed, released as a failure, or handed back for later.
  *
  * TradingView's quote websocket (after the scan write, before SEC), a fund's session of it (after
@@ -99,7 +104,12 @@ const PREWARM_PRIORITY = 3;
 
 export type FinancialsSecClient = Pick<
   SecEdgarClient,
-  'enabled' | 'requestsSent' | 'getTickerMap' | 'fetchFilerSummary' | 'fetchCompanyFacts'
+  | 'enabled'
+  | 'requestsSent'
+  | 'getTickerMap'
+  | 'fetchFilerSummary'
+  | 'fetchCompanyFacts'
+  | 'fetchQuarterlyReportInstance'
 >;
 
 export type FetchFinancialsHistory = (
@@ -480,19 +490,55 @@ const refreshTradingView = async (
 // 3. SEC
 // ---------------------------------------------------------------------------------------------
 
-/** One companyfacts body at a time: a large filer's is tens of MB once parsed. */
+/**
+ * One filer's companyfacts body at a time (a large filer's is tens of MB once parsed), with its
+ * predecessor's for a successor filer (`findSecPredecessorCik`). A quarter with no common share
+ * count then reads the 10-Q instance that reports on it (`pickNextInstanceRead`), each instance
+ * once: the document keeps every read, and the next build starts from the stored document's. A
+ * build stops at an instance without its own quarter's count: a filer whose equity statement
+ * has no such column (DE, BWA) costs one request per new 10-Q, not one per quarter.
+ */
 const buildSecDocument = async (
   context: FinancialsRefreshContext,
   filer: SecFiler,
-  entityName: string,
+  summary: SecFilerSummary,
+  storedReads: readonly SecInstanceShareCounts[],
 ): Promise<SecStatementsDocument | null> => {
   const companyFacts = await context.sec.fetchCompanyFacts(filer.cik, context.signal);
   if (companyFacts === null) return null;
-  return normalizeCompanyFacts(companyFacts, {
-    cik: filer.cik,
-    entityName: entityName || undefined,
-    multiClassIssuer: filer.multiClassIssuer,
-  });
+  const predecessorCik = findSecPredecessorCik(filer.cik);
+  const predecessorCompanyFacts =
+    predecessorCik === null
+      ? undefined
+      : await context.sec.fetchCompanyFacts(predecessorCik, context.signal);
+  const reads = [...storedReads];
+  const normalize = (): SecStatementsDocument | null =>
+    normalizeCompanyFacts(companyFacts, {
+      cik: filer.cik,
+      entityName: summary.entityName || undefined,
+      multiClassIssuer: filer.multiClassIssuer,
+      predecessorCompanyFacts: predecessorCompanyFacts ?? undefined,
+      instanceShareCounts: reads,
+    });
+  const document = normalize();
+  if (document === null) return null;
+  const readsBefore = reads.length;
+  for (
+    let report = pickNextInstanceRead(document, summary.quarterlyReports, reads);
+    report !== null;
+    report = pickNextInstanceRead(document, summary.quarterlyReports, reads)
+  ) {
+    const instance = await context.sec.fetchQuarterlyReportInstance(
+      filer.cik,
+      report,
+      context.signal,
+    );
+    const { accession, filed, reportDate } = report;
+    const counts = instance === null ? [] : readEquityStatementShareCounts(instance);
+    reads.push({ accession, filed, counts });
+    if (!counts.some((count) => count.end === reportDate)) break;
+  }
+  return reads.length === readsBefore ? document : normalize();
 };
 
 /**
@@ -547,7 +593,9 @@ const refreshSecFiler = async (
     return;
   }
   const document =
-    summary === null ? null : await buildSecDocument(context, filer, summary.entityName);
+    summary === null
+      ? null
+      : await buildSecDocument(context, filer, summary, stored.instanceShareCounts);
   if (document === null && stored.documentStatus === 'ready') {
     await confirmFinancialsFiler(context.db, cik);
     return;

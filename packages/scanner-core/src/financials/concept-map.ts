@@ -1173,12 +1173,21 @@ export const STATEMENT_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
 ];
 
 /**
+ * The source of the equity statement's common share count: `instanceShareCounts`, read from 10-Q
+ * XBRL instances, where the count is a fact on `StatementEquityComponentsAxis` =
+ * `us-gaap:CommonStockMember` that companyfacts leaves out. It names that member, so the row's
+ * `concepts` say where a value came from.
+ */
+export const EQUITY_STATEMENT_SHARES_SOURCE = 'us-gaap:CommonStockMember';
+
+/**
  * Rows the computed tabs read and no statement table renders (`supplementaryRows`). Kept out of
  * `STATEMENT_ROW_DEFINITIONS`, so their concepts never take part in the currency, the calendar, the
  * split evidence or the period list: the statements are the same with or without them.
  * - Common shares outstanding is the balance-sheet count. Issued less treasury needs a treasury
  *   figure: KO tags no outstanding count, and its treasury shares are `TreasuryStockShares` up to
  *   2023 (7,040M issued, 2,715M in treasury at 2021-12-31), so issued alone would overstate it.
+ *   Last comes the 10-Q equity statement's Common Stock column (`EQUITY_STATEMENT_SHARES_SOURCE`).
  * - Dividends per share: declared, else paid (KO tags declared only up to 2018).
  */
 export const SUPPLEMENTARY_ROW_DEFINITIONS: readonly (StatementRowDefinition & {
@@ -1195,6 +1204,7 @@ export const SUPPLEMENTARY_ROW_DEFINITIONS: readonly (StatementRowDefinition & {
       'us-gaap:CommonStockSharesOutstanding',
       { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockCommonShares'] },
       { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockShares'] },
+      EQUITY_STATEMENT_SHARES_SOURCE,
     ],
   },
   {

@@ -17,6 +17,7 @@ import {
   type StatementRow,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeCompanyFacts } from '../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
+import { readEquityStatementShareCounts } from '../src/sec-xbrl-instance.ts';
 import {
   buildFiscalCalendar,
   classifyDuration,
@@ -638,6 +639,72 @@ test('a filer with one 10-Q has quarters and no fiscal year', () => {
     derivation: 'reported',
   });
   assert.equal(findRow(document, 'total-assets').trailing, 464_482_000_000);
+});
+
+test("XOM: the holding company's 10-Q read after Exxon Mobil Corp's history", () => {
+  // Exxon Mobil Corp (CIK 34088), trimmed to the map's concepts from 2023 on. TradingView
+  // (in-chart, 2026-10-27): net income 36.01, 33.68 and 28.84 B for 2023-2025, TTM 32.76 B;
+  // operating cash flow 55.37, 55.02 and 51.97 B, TTM 59.73 B; free cash flow TTM 30.55 B.
+  const body = loadFixture('xom-holdings');
+  const predecessor = loadFixture('xom-corp-2023-2026');
+  const document = normalizeCompanyFacts(body, {
+    cik: String(body.cik),
+    predecessorCompanyFacts: predecessor,
+  });
+  assert.ok(document);
+  assert.equal(document.cik, '0002115436');
+  assert.equal(document.entityName, 'ExxonMobil Holdings Corp');
+  assert.deepEqual(
+    document.periods.annual.map((period) => [period.id, period.accession]),
+    [
+      ['FY2023', '0000034088-24-000018'],
+      ['FY2024', '0000034088-25-000010'],
+      ['FY2025', '0000034088-26-000045'],
+    ],
+  );
+  assert.deepEqual(
+    document.periods.quarterly.slice(-2).map((period) => [period.id, period.accession]),
+    [
+      ['2026-Q1', '0000034088-26-000067'],
+      ['2026-Q2', '0000034088-26-000093'],
+    ],
+  );
+  assert.deepEqual(
+    findRow(document, 'net-income').annual,
+    [36_010_000_000, 33_680_000_000, 28_844_000_000],
+  );
+  assert.equal(findRow(document, 'net-income').trailing, 32_757_000_000);
+  assert.equal(findRow(document, 'cash-from-operating-activities').trailing, 59_727_000_000);
+  assert.equal(findRow(document, 'free-cash-flow').trailing, 30_553_000_000);
+  // The successor's half year less the predecessor's first quarter.
+  assert.deepEqual(readQuarter(document, 'cash-from-operating-activities', '2026-Q2'), {
+    value: 23_555_000_000,
+    derivation: 'ytd-difference',
+  });
+});
+
+test("a predecessor's facts filed after the successor's first 10-Q are not read", () => {
+  // Were Exxon Mobil Corp to file for 2026-06-30 after the holding company's 10-Q, its figure
+  // would be a subsidiary's, not the company's.
+  const body = loadFixture('xom-holdings');
+  const predecessor = loadFixture('xom-corp-2023-2026');
+  predecessor.facts['us-gaap'].Revenues.units.USD.push({
+    start: '2026-04-01',
+    end: '2026-06-30',
+    val: 1,
+    accn: '0000034088-26-000099',
+    form: '10-Q',
+    filed: '2026-08-04',
+  });
+  const document = normalizeCompanyFacts(body, {
+    cik: String(body.cik),
+    predecessorCompanyFacts: predecessor,
+  });
+  assert.ok(document);
+  assert.deepEqual(readQuarter(document, 'total-revenue', '2026-Q2'), {
+    value: 116_017_000_000,
+    derivation: 'reported',
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1285,7 +1352,7 @@ test('AAOI 2014-2026: balance-sheet common shares at each period end, Q4 the yea
   // Recaptured 2026-10-10 from companyfacts, trimmed to the map's concepts from 2014 on.
   const aaoi = normalizeFixture('aaoi-2014-2026');
   assert.equal(aaoi.contentRevision, SEC_STATEMENTS_CONTENT_REVISION);
-  assert.equal(aaoi.contentRevision, 4);
+  assert.equal(aaoi.contentRevision, 5);
   // 10-K for 2025 (0001437749-26-005875) and the 10-Q for 2026-06-30.
   assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', 'FY2025'), 74_998_000);
   assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', '2025-Q4'), 74_998_000);
@@ -1310,6 +1377,92 @@ test('AAPL: dividends declared per share, reported quarters only', () => {
   assert.equal(readSupplementary(aapl, 'dividends-per-share-declared', '2025-Q4'), null);
   assert.equal(readSupplementary(aapl, 'common-shares-outstanding', 'FY2025'), 14_773_260_000);
   assert.equal(readSupplementary(aapl, 'common-shares-outstanding', '2026-Q3'), 14_608_963_000);
+});
+
+test("NVDA: a quarter companyfacts leaves empty takes the 10-Q equity statement's count", () => {
+  // NVDA's 10-Qs show the count only in the equity statement's Common Stock column. Its 10-Q for
+  // 2026-07-26 (0001045810-26-000075) gives 24,147M, TradingView's count; book value per share is
+  // 228,984M / 24,147M = 9.48, TradingView's `book_value_per_share_fq` 9.48292.
+  const body = loadFixture('nvda');
+  const latest = {
+    accession: '0001045810-26-000075',
+    filed: '2026-08-26',
+    counts: readEquityStatementShareCounts(
+      readFileSync(
+        new URL('./fixtures/financials/nvda-10q-instance-excerpt.xml', import.meta.url),
+        'utf8',
+      ),
+    ),
+  };
+  // Its 10-Q for 2024-04-28 (0001045810-24-000124, before the 10-for-1 split of June 2024)
+  // showed 2,459M: 24,590M on today's basis, TradingView's count.
+  const beforeSplit = {
+    accession: '0001045810-24-000124',
+    filed: '2024-05-29',
+    counts: [{ end: '2024-04-28', value: 2_459_000_000 }],
+  };
+  const without = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  const document = normalizeCompanyFacts(body, {
+    cik: String(body.cik),
+    instanceShareCounts: [latest, beforeSplit],
+  });
+  assert.ok(without && document);
+  assert.equal(readSupplementary(without, 'common-shares-outstanding', '2027-Q2'), null);
+  assert.equal(readSupplementary(document, 'common-shares-outstanding', '2027-Q2'), 24_147_000_000);
+  assert.equal(readSupplementary(document, 'common-shares-outstanding', '2027-Q1'), 24_221_000_000);
+  assert.equal(readSupplementary(document, 'common-shares-outstanding', '2026-Q2'), 24_347_000_000);
+  assert.equal(readSupplementary(document, 'common-shares-outstanding', '2025-Q1'), 24_590_000_000);
+  // No instance read covers 2025-10-26.
+  assert.equal(readSupplementary(document, 'common-shares-outstanding', '2026-Q3'), null);
+  assert.equal(
+    Math.round((readQuarter(document, 'total-equity', '2027-Q2')!.value / 24_147_000_000) * 100),
+    948,
+  );
+  assert.deepEqual(findSupplementaryRow(document, 'common-shares-outstanding').concepts, [
+    'us-gaap:CommonStockSharesOutstanding',
+    'us-gaap:CommonStockMember',
+  ]);
+  // The document keeps every read for the next build, in accession order.
+  assert.deepEqual(
+    document.instanceShareCounts?.map((read) => [read.accession, read.counts.length]),
+    [
+      ['0001045810-24-000124', 1],
+      ['0001045810-26-000075', 6],
+    ],
+  );
+  assert.equal(without.instanceShareCounts, undefined);
+  // The statements do not move.
+  assert.deepEqual(document.statements, without.statements);
+});
+
+test("a companyfacts count wins over an instance's, and a filer without a cover count takes none", () => {
+  const body = loadFixture('nvda');
+  const read = {
+    accession: '0001045810-26-000075',
+    filed: '2026-08-26',
+    counts: [
+      { end: '2026-01-25', value: 1 },
+      { end: '2026-07-26', value: 24_147_000_000 },
+    ],
+  };
+  const document = normalizeCompanyFacts(body, {
+    cik: String(body.cik),
+    instanceShareCounts: [read],
+  });
+  assert.ok(document);
+  // The FY2026 10-K's balance-sheet count.
+  assert.equal(readSupplementary(document, 'common-shares-outstanding', 'FY2026'), 24_304_000_000);
+  assert.equal(readSupplementary(document, 'common-shares-outstanding', '2026-Q4'), 24_304_000_000);
+  // A filer whose cover lists per-class counts only (none in companyfacts) has several classes;
+  // TradingView counts the listed one, the equity statement all of them (ABNB 434M against 623M).
+  delete (body.facts as Record<string, unknown>).dei;
+  const perClass = normalizeCompanyFacts(body, {
+    cik: String(body.cik),
+    instanceShareCounts: [read],
+  });
+  assert.ok(perClass);
+  assert.deepEqual(perClass.sharesOutstanding, []);
+  assert.equal(readSupplementary(perClass, 'common-shares-outstanding', '2027-Q2'), null);
 });
 
 test('KO: issued less treasury in both treasury tags, dividends paid where declared stops', () => {
@@ -1494,7 +1647,7 @@ test("a multi-class issuer's supplementary rows are all empty", () => {
   const body = loadFixture('aapl-2020-2026');
   const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer: true });
   assert.ok(document);
-  assert.equal(document.contentRevision, 4);
+  assert.equal(document.contentRevision, 5);
   for (const id of ['common-shares-outstanding', 'dividends-per-share-declared'] as const) {
     assert.ok(isAllNull(findSupplementaryRow(document, id)), `${id} is empty`);
     assert.deepEqual(findSupplementaryRow(document, id).concepts, []);

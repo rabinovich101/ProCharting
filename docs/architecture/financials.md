@@ -142,9 +142,16 @@ One stock has five spellings (`identity.ts`):
   - The SEC document itself leaves every per-share and share-count row empty and
     `sharesOutstanding` `[]`, because the filer's figures belong to one class (BRK's are Class A).
     The worker passes the flag to the normalizer (`multiClassIssuer` option).
-- **`sec-identity.ts`** holds `toHyphenClassShare` and `findSecCik`, the parser for EDGAR's entity
-  search. `app/api/stocks/stock-events.ts` imports and re-exports both. The worker resolves CIKs
-  from the ticker map, not from entity search.
+- **Successor filers.** SEC's ticker map can move a ticker to a new holding company before its
+  history moves. `findSecPredecessorCik` (`sec-identity.ts`) maps such a filer to the CIK its
+  history is filed under: XOM's ExxonMobil Holdings Corp (0002115436, one 10-Q, filed
+  2026-08-03) to Exxon Mobil Corp (0000034088). The worker downloads both companyfacts bodies and
+  the normalizer reads them as one filer ([SEC statements](#sec-statements)). The document and
+  its row keep the successor's CIK. The map is written by hand: a new holding company needs an
+  entry.
+- **`sec-identity.ts`** holds `toHyphenClassShare`, `findSecCik` (the parser for EDGAR's entity
+  search) and `findSecPredecessorCik`. `app/api/stocks/stock-events.ts` imports and re-exports
+  the first two. The worker resolves CIKs from the ticker map, not from entity search.
 
 ## SEC statements
 
@@ -155,6 +162,16 @@ order, no clock), so the worker can compare hashes.
 - It returns `null` when the filer has no us-gaap statement facts in 10-K or 10-Q filings. That
   covers 20-F and IFRS filers such as TSM, and funds. The worker stores `null` as an `empty`
   document.
+- **Successor splice** (`predecessorCompanyFacts`, content revision 5). A successor filer's body
+  is read with its predecessor's as one filer's: every successor fact, and the predecessor's facts
+  filed before the successor's first 10-K or 10-Q. Where both carry a period the latest filed
+  wins, as for any filer, so the successor's comparatives replace the predecessor's figures; for
+  XOM all 138 overlapping facts are equal. XOM then has FY2007–FY2025 and its quarters through
+  2026-Q2, whose cash flows are the successor's half year less the predecessor's first quarter.
+  As TradingView (in-chart, 2026-10-27): net income 23.04, 55.74, 36.01, 33.68 and 28.84 B for
+  2021–2025, TTM 32.76 B; operating cash flow 48.13 to 51.97 B, TTM 59.73 B; free cash flow TTM
+  30.55 B; total assets 338.92 to 448.98 B. TradingView's chart shows XOM from 2006 (2006–2020
+  locked when signed out).
 - **Forms.** Only 10-K, 10-Q, their amendments and transition reports count. A proxy statement or an
   S-1 may repeat a figure, but it is not the filer's statement.
 - **Periods.** A period is the `(start, end)` of a fact, never the filing's `fy`/`fp`. When several
@@ -303,10 +320,51 @@ order, no clock), so the worker can compare hashes.
       2026-06-30 that tag issued and outstanding counts and no treasury concept, 71 report two
       different counts (KLA 2,817M issued against 1,307M outstanding, VeriSign 355.9M against
       90.4M).
-    - A filer whose 10-Qs show the count only in the equity statement has no quarterly value
-      ([Known limits](#known-limits-of-the-ratio-tabs)).
+    - Last, the 10-Q equity statement's count (`instanceShareCounts`, content revision 5), for a
+      period no companyfacts source fills: see below.
   - `dividends-per-share-declared`: `CommonStockDividendsPerShareDeclared`, else
     `CommonStockDividendsPerShareCashPaid`; reported periods only.
+
+  - **Equity statement counts** (`sec-xbrl-instance.ts`, content revision 5). Some filers show the
+    quarter-end count in their 10-Qs only in the equity statement, as a fact on
+    `StatementEquityComponentsAxis` = `CommonStockMember`, and companyfacts keeps no fact with a
+    dimension. NVDA: 24,147M at 2026-07-26, so book value per share is 228,984M / 24,147M = 9.48,
+    TradingView's `book_value_per_share_fq` 9.48292.
+    - The worker reads such a 10-Q's XBRL instance, the `<primary document>_htm.xml` EDGAR
+      extracts beside an inline 10-Q (one request; the submissions file names the document).
+    - The count is `CommonStockSharesOutstanding` or `SharesOutstanding` on an instant whose only
+      dimension is that member, less `TreasuryStockCommonShares` or `TreasuryStockShares` on
+      `TreasuryStockCommonMember` at the same date. FCX shows issued shares there: 1,630M less
+      194M at 2026-06-30, TradingView's 1,436M. A context with a second dimension (a share class,
+      a legal entity) is skipped, and so is a count that is not positive.
+    - Which 10-Qs: `pickNextInstanceRead`, newest first, takes a first-to-third quarter among the
+      last 12 (`INSTANCE_SHARE_COUNT_QUARTERS`, so TradingView's 11 widest quarterly columns get
+      counts) that has no count, no count from an instance read before, and an unread inline 10-Q
+      reporting on it in `filings.recent`. One 10-Q's equity statement shows four quarter ends
+      (its quarter, the one before, and both a year earlier), so NVDA reads four instances at the
+      revision 5 rebuild and one per new 10-Q after it. A build stops at an instance without its
+      own quarter's count: a filer whose equity statement has no such column (DE, BWA) costs one
+      request per new 10-Q.
+    - No read, and no instance count used, for a filer whose cover lists no company-wide count
+      (`sharesOutstanding` empty, a multi-class issuer among them). Such a filer has more than one
+      class, and TradingView counts the listed class alone where the equity statement counts them
+      all: ABNB 434M there against 623M at 2024-12-31 (META, EZPW).
+    - Each instance is read once: the document keeps every read in `instanceShareCounts`
+      (accession, filing date, counts, an empty list included), and a rebuild starts from the
+      stored ready document's list (`selectSecFilerRefreshState`).
+    - A companyfacts count always wins. Instance counts take the splits the statements found (NVDA's
+      2,459M at 2024-04-28 is 24,590M, TradingView's count).
+    - Judged on 160 filers among 544 companyfacts bodies whose last 12 quarters have an empty
+      first-to-third quarter (their submissions and 159 instances, 2026-10-27), against
+      TradingView's `total_shares_outstanding_fq_h` (quote socket, the same day). The planner read
+      119 instances for 87 filers (at most 4 each); 29 filers gained counts: 171 cells exact and
+      47 within 0.5% against 31 farther, and 21 cells where TradingView has none. The farther cells
+      are ED, whose TradingView count switches between issued and outstanding shares over time,
+      CNVS (the same switch), SQFT, IMA, one CRM quarter and a VIVK value TradingView prints as
+      303 shares. With one instance per filer, the raw counts without the treasury subtraction
+      gave 86 exact against 100 and 90 farther against 78 (FCX, CRM, ED's 2025), and through the
+      normalizer the cover rule kept the same 94 cells within 0.5% and dropped 33 of 45 farther
+      ones (ABNB, EZPW and filers in their IPO year).
 
   They are built with the statement rows' slots and splits but kept out of the row list, so they
   never vote in the fiscal calendar, split detection or Statements. Both rows are all null for a
@@ -325,27 +383,26 @@ order, no clock), so the worker can compare hashes.
   and 3 steps still run on the AAOI, Alset, NVDA and Xencor fixtures: deleting their concepts
   changes the same rows, and the result without the revision 5 rows hashes as the revision 4
   normalizer's did without those concepts (`revision3Hash`, `revision2Hash`).
-- **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (4) is stamped on each document. It marks
+- **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (5) is stamped on each document. It marks
   optional fields: an older document stays valid, and the worker downloads companyfacts once more at
   the next refresh of a ready document below it ([One pass](#worker)). A schema bump would have made
   every document read as missing and rotated the app cache.
   - 2 added `supplementaryRows`.
   - 3 adds no field. It rebuilds the stored documents for the short-term-investments change above.
   - 4 adds no field. It rebuilds the stored documents for the long-term debt change above.
-  - 5 adds no field. It rebuilds the stored documents for the restatement cutoff, free cash flow
-    without capex, notes payable, equity in earnings and the Pretax equity in earnings row above.
-    The constant moves from 4 with the successor-CIK change in the same PR; a document built
-    before that keeps its revision 4 figures until then.
+  - 5 adds `instanceShareCounts`. It rebuilds the stored documents for the restatement cutoff,
+    free cash flow without capex, notes payable, equity in earnings, the Pretax equity in earnings
+    row, the successor splice and the equity statement counts above.
 
 ### Known limits
 
 Measured against TradingView's fiscal-year history for 24 filers (revenue, net income, total
 assets, total debt and free cash flow, five years each):
 
-- **Successor CIKs.** SEC's ticker map can move a ticker to a new holding company before its
-  history does. XOM points at ExxonMobil Holdings Corp (CIK 0002115436), which has filed one 10-Q,
-  while the history is under CIK 0000034088. That document has quarters and no fiscal year, so
-  `statementSource` is `tradingview` until a predecessor-CIK mapping exists.
+- **Successor CIKs.** The predecessor map is written by hand ([Identity](#identity)). A ticker
+  SEC moves to a new holding company that is not in it gets the successor's filings alone: one
+  10-Q, quarters and no fiscal year, so `statementSource` is `tradingview`, as XOM's was until
+  content revision 5.
 - **Company-extension concepts.** Figures a filer tags only in its own namespace are not in
   companyfacts. Debt is where it shows:
   - BRK's and JPM's long-term debt, so their total and net debt are `null`;
@@ -1274,6 +1331,10 @@ There is no prewarm clause and no Yahoo clause.
      `SEC_STATEMENTS_CONTENT_REVISION`. An empty document stores no body, so it is never
      re-downloaded for the revision, and a filer whose companyfacts now normalize to nothing keeps
      its ready document and is retried at most at its daily refresh;
+   - a rebuild of a successor filer downloads its predecessor's companyfacts as well, and a
+     rebuild whose last 12 quarters lack a share count reads 10-Q XBRL instances, each accession
+     once ([SEC statements](#sec-statements)). A failed instance request fails the filer's part
+     like a failed companyfacts request;
    - the accession stored with the rebuilt document is the newest filing once the document cites
      it (a period's `accession`), or once that filing is a week old
      (`SEC_COMPANY_FACTS_LAG_LIMIT_MS`). companyfacts can lag the submissions file by hours, longer
@@ -1554,6 +1615,11 @@ with daylight saving time.
     memory. A failed refresh keeps serving the old map and retries an hour later.
   - Each refresh sends one submissions request, plus companyfacts only when a new periodic filing
     appeared. A daily re-check of an unchanged filer is one request.
+  - A rebuild of a successor filer (XOM) downloads its predecessor's companyfacts too.
+  - A rebuild whose quarters lack a share count reads 10-Q XBRL instances, each once
+    ([Equity statement counts](#sec-statements)): one per new 10-Q for such a filer, and at the
+    revision 5 rebuild 119 instances for the 87 such filers of a 160-filer sample (at most 4
+    each). NVDA's is 1.4 MB.
 
 ## API contracts
 
@@ -1742,10 +1808,10 @@ with daylight saving time.
   column keeps its YoY. Statistics are built with `isPolling: false`.
 - **Source rule (decision 3, wave 1).** Nothing relayed from TradingView leaves.
   - Statements answer only when `statementSource` is `sec`. A `tradingview` source answers
-    `unavailable`, `source-not-offered`, `source: 'tradingview'`, with no data (TSM, NRDBY, XOM's
-    successor CIK).
+    `unavailable`, `source-not-offered`, `source: 'tradingview'`, with no data (TSM, NRDBY, a
+    successor filer missing from the predecessor map).
   - Statistics answer only when the built table's source is `sec`. A filer with SEC quarters only
-    (XOM) gets SEC statistics and no statements.
+    (such a successor) gets SEC statistics and no statements.
   - Rows the screen badges are dropped: a multi-class issuer's per-share statement rows, and in
     Statistics the TradingView Current rows (free float, employees, shareholders), the six forward
     rows and a multi-class issuer's weighted-share rows.
@@ -2017,22 +2083,23 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
   held cash alone. Current reads that quarter, so Current cash per share, Current EV and the
   Financial health cash bars were low. A 10-K tagged the same way repeats this until the next 10-Q.
 - Some filers show the quarter-end share count in their 10-Qs only in the equity statement, as a
-  fact with a dimension, and companyfacts keeps no dimensional facts. Total common shares
-  outstanding, P/B, book value, tangible book value, NCAV and working capital per share then show
-  "—" in Quarterly and Current. Q4 and the annual columns read the 10-K count.
-  - NVDA at 2026-07-26: 24,147M in the Common Stock column. TradingView's `book_value_per_share_fq`
-    9.48292 is 228,984M / 24,147M.
-  - No companyfacts basis is exact:
-    - the 10-Qs tag no issued count;
-    - repurchases alone roll the year-end 24,304M to 24,101M (issuance and tax withholding are
-      dimensional too);
-    - the cover count is rounded (24,100M at 2026-08-21).
+  fact with a dimension that companyfacts leaves out. Since content revision 5 the worker reads it
+  from the 10-Q's XBRL instance ([SEC statements](#sec-statements)): NVDA's 24,147M at 2026-07-26
+  gives book value per share 9.48, TradingView's 9.48292. Total common shares outstanding, P/B,
+  book value, tangible book value, NCAV and working capital per share still show "—" in a
+  quarterly column when:
+  - the filer's cover lists per-class counts only (ABNB, META, EZPW): TradingView counts the
+    listed class, the equity statement every class;
+  - the equity statement splits the Common Stock column by class or legal entity (Up-C filers,
+    ED's subsidiary), or has no share column (DE, BWA);
+  - the quarter is older than the last 12, or its 10-Q is not in the submissions file's recent
+    filings.
   - In SEC frames at 2026-06-30, about 61 of the 214 filers stored in production tag no outstanding
-    count and no issued-less-treasury pair. Among them are Meta, Visa, Walmart, Lilly and Pfizer.
-    Frames place an off-calendar quarter end in the nearest calendar quarter, so the count is an
-    estimate.
-  - Reading the dimensional fact means fetching each filing's XBRL instance: an SEC source and
-    budget the worker does not have.
+    count and no issued-less-treasury pair (Meta, Visa, Walmart, Lilly, Pfizer). Frames place an
+    off-calendar quarter end in the nearest calendar quarter, so the count is an estimate.
+- Current's Total common shares outstanding is the latest quarter's count. TradingView's Current
+  is the cover count: NVDA 24.10 B there (24,100M at 2026-08-21) against 24.15 B (2026-10-27).
+  Its Current book value per share uses the quarter's count, as ours (9.48 both).
 - Spin-off bias: SIP closes from 2020-07-27 are spin-off adjusted and SEC per-share figures are not;
   the Yahoo/SIP seam at 2020-07-27 can step a series (AMC 1.632×). History before such events reads
   low.
@@ -2838,7 +2905,12 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
   - `financials-company-facts` (trimmed real companyfacts under `fixtures/financials/`: AAOI,
     AAPL, MSFT, JPM, BRK, WMT, TSM, GE, META, BF, LEN, ExxonMobil Holdings, and for Phase 3 deeper
     AAOI and AAPL captures plus NVDA, KO, MNST and Alphabet, and for revision 3 Alset and Xencor;
-    the golden hashes pin the statement output and the supplementary rows);
+    the golden hashes pin the statement output and the supplementary rows). Revision 5 adds Exxon
+    Mobil Corp from 2023 (`xom-corp-2023-2026`) for the successor splice, and NVDA's equity
+    statement counts;
+  - `sec-xbrl-instance`: the parser on an excerpt of NVDA's 10-Q instance for 2026-07-26
+    (`nvda-10q-instance-excerpt.xml`) and on constructed FCX- and ED-shaped instances, and which
+    10-Q a build reads next (`sec-submissions-nvda.json`, trimmed);
   - `financials-closes` (the settled-close rule across both DST changes, the budget);
   - `financials-tradingview`;
   - `financials-db`;
@@ -2898,7 +2970,8 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     second spelling, 429 with `Retry-After`, the 5xx charge rule, spacing, the hourly budget, the
     12 s timeout);
   - `quiet-window` (both DST changes);
-  - `sec-edgar` (gate, circuit, User-Agent, multi-class);
+  - `sec-edgar` (gate, circuit, User-Agent, multi-class, the inline 10-Qs of a submissions file and
+    the instance URL);
   - `server`.
 
   The provider captures are in `tests/fixtures/financials/`:
@@ -2930,6 +3003,9 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
       outage, an unreadable ticker map), the companyfacts lag and the switch from SEC disabled to
       enabled. It also covers an `untyped` fund: 202 with no registry row, a claimed row parked as
       `none` with no request sent, then the fund view once the typespecs arrive.
+    - XOM's requests: the predecessor's companyfacts with the successor's, the 10-Q instance of the
+      uncounted quarter once, and neither instance nor bodies for an up-to-date filer
+      (`sec-submissions-xom-holdings.json`).
     - T-R1 to T-R18 cover the quote and Yahoo steps: a normal pass, a refused socket and the busy
       loop, a normalizer failure, the protocol canary, the quote switched off, earnings day, a stop
       mid-session, the quiet window, a poison ticker, the four Yahoo relevance cases, a

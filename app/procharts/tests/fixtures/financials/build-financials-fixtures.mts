@@ -7,6 +7,8 @@
  *   cd app/procharts && npx -y tsx tests/fixtures/financials/build-financials-fixtures.mts
  *
  * - aaoi: a 10-K/10-Q filer and loss-maker (the gallery's specimen).
+ * - nvda: its quarter-end share counts are read from the committed excerpt of its 10-Q instance
+ *   for 2026-07-26 (nvda-10q-instance-excerpt.xml), as the worker reads the instance.
  * - aapl, nvda, ko, jpm: SEC filers with 52/53-week years (AAPL), a January year end (NVDA), an
  *   SEC quarter behind TradingView (KO), and a bank with no COGS, no current split and no total
  *   debt (JPM).
@@ -80,6 +82,7 @@ import {
 } from '../../../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
 import type { TradingViewQuoteField } from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
+import { readEquityStatementShareCounts } from '../../../../../services/scanner/src/sec-xbrl-instance.ts';
 import {
   decodeQuoteFrames,
   isQuoteHeartbeat,
@@ -112,9 +115,33 @@ const buildTradingViewDocument = (ticker: string): TradingViewHistoryDocument =>
 const readCompanyFacts = (name: string) =>
   readSourceJson<{ cik: number }>(`sec-company-facts-${name}.json`);
 
-const buildSecDocument = (name: string, multiClassIssuer: boolean): SecStatementsDocument => {
+/** A 10-Q instance excerpt in the scanner's fixtures, read as the worker reads the instance. */
+interface InstanceFixture {
+  file: string;
+  accession: string;
+  filed: string;
+}
+
+const buildSecDocument = (
+  name: string,
+  multiClassIssuer: boolean,
+  instance?: InstanceFixture,
+): SecStatementsDocument => {
   const body = readCompanyFacts(name);
-  const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer });
+  const instanceShareCounts = instance && [
+    {
+      accession: instance.accession,
+      filed: instance.filed,
+      counts: readEquityStatementShareCounts(
+        readFileSync(new URL(instance.file, SOURCE_DIRECTORY), 'utf8'),
+      ),
+    },
+  ];
+  const document = normalizeCompanyFacts(body, {
+    cik: String(body.cik),
+    multiClassIssuer,
+    instanceShareCounts,
+  });
   if (!document) throw new Error(`sec-company-facts-${name}.json normalized to null`);
   return document;
 };
@@ -289,6 +316,7 @@ interface CompanyFixture {
   symbol: string;
   ticker: string;
   multiClassIssuer: boolean;
+  instance?: InstanceFixture;
 }
 
 const COMPANIES: readonly CompanyFixture[] = [
@@ -312,6 +340,11 @@ const COMPANIES: readonly CompanyFixture[] = [
     symbol: 'NVDA',
     ticker: 'NASDAQ:NVDA',
     multiClassIssuer: false,
+    instance: {
+      file: 'nvda-10q-instance-excerpt.xml',
+      accession: '0001045810-26-000075',
+      filed: '2026-08-26',
+    },
   },
   { file: 'ko', companyFacts: 'ko', symbol: 'KO', ticker: 'NYSE:KO', multiClassIssuer: false },
   { file: 'jpm', companyFacts: 'jpm', symbol: 'JPM', ticker: 'NYSE:JPM', multiClassIssuer: false },
@@ -340,7 +373,11 @@ const COMPANIES: readonly CompanyFixture[] = [
 ];
 
 const buildCompanyResponse = (company: CompanyFixture): FinancialsReady => {
-  const statements = buildSecDocument(company.companyFacts, company.multiClassIssuer);
+  const statements = buildSecDocument(
+    company.companyFacts,
+    company.multiClassIssuer,
+    company.instance,
+  );
   const tradingview = buildTradingViewDocument(company.ticker);
   return {
     status: 'ready',

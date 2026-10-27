@@ -165,6 +165,36 @@ test('NVDA (January year end) and KO reproduce TradingView `*_fy` to 1e-4', () =
   ]);
 });
 
+test("NVDA's quarterly book value rows read its 10-Q equity statement's count (content revision 5)", () => {
+  // TradingView's `total_shares_outstanding_fq_h` and `book_value_per_share_fq_h` (quote socket,
+  // 2026-10-27): 24,147M and 9.48292 at 2026-07-26, 24,221M and 8.07043 at 2026-04-26, 24,347M and
+  // 4.11266 at 2025-07-27, 24,388M and 3.43788 at 2025-04-27. The fixture reads one 10-Q instance,
+  // the one for 2026-07-26, so 2025-10-26 keeps —.
+  const nvda = loadReadyFixture('nvda');
+  const values = computeFor(nvda);
+  const read = (row: StatisticsRowId, id: string) =>
+    values.quarterly[row][columnOf(nvda, 'quarterly', id)];
+  for (const [id, shares, bookValue] of [
+    ['2027-Q2', 24_147_000_000, 9.48292],
+    ['2027-Q1', 24_221_000_000, 8.07043],
+    ['2026-Q2', 24_347_000_000, 4.11266],
+    ['2026-Q1', 24_388_000_000, 3.43788],
+  ] as const) {
+    assert.equal(read('total-common-shares-outstanding', id), shares, `${id} shares`);
+    assertClose(read('book-value-per-share', id), bookValue, 1e-4, `${id} book value per share`);
+  }
+  assert.equal(read('book-value-per-share', '2026-Q3'), null);
+  assertClose(values.current['book-value-per-share'], 9.48292, 1e-4, 'Current book value');
+  for (const row of [
+    'price-to-book',
+    'tangible-book-value-per-share',
+    'net-current-asset-value-per-share',
+    'working-capital-per-share',
+  ] as const) {
+    assert.notEqual(read(row, '2027-Q2'), null, `${row} Q2 '27`);
+  }
+});
+
 test('AAOI price to sales: annual 2021–2025, the quarterly TTM columns and Current (gallery)', () => {
   const values = computeFor(aaoi);
   const annual = ['FY2021', 'FY2022', 'FY2023', 'FY2024', 'FY2025'].map(

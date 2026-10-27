@@ -17,9 +17,11 @@ export const FINANCIALS_SCHEMA_VERSION = 1;
  * below this revision. Absent means 1. TradingView documents need none: every claim refetches them.
  * 2 added `supplementaryRows`; 3 changed no shape, it rebuilds the documents for a concept-map
  * change (short-term investments add current equity securities filed beside the debt ones); 4 does
- * the same for long-term debt (at least the sum of the long-term notes the filer tags).
+ * the same for long-term debt (at least the sum of the long-term notes the filer tags); 5 added
+ * `instanceShareCounts` and rebuilds the documents for the restatement cutoff, free cash flow
+ * without capex, notes payable, equity in earnings and a successor filer's predecessor history.
  */
-export const SEC_STATEMENTS_CONTENT_REVISION = 4;
+export const SEC_STATEMENTS_CONTENT_REVISION = 5;
 
 export const readContentRevision = (document: { contentRevision?: number }): number =>
   document.contentRevision ?? 1;
@@ -125,6 +127,25 @@ export interface SecStatementsDocument {
    * issuer. Absent below content revision 2.
    */
   supplementaryRows?: Partial<Record<SecSupplementaryRowId, StatementRow>>;
+  /**
+   * The 10-Q XBRL instances read for quarter-end share counts, one entry per instance, so none is
+   * read twice. `common-shares-outstanding` takes a quarter's count from here when companyfacts
+   * has none. Absent below content revision 5, and when no instance was read.
+   */
+  instanceShareCounts?: SecInstanceShareCounts[];
+}
+
+/**
+ * The equity statement's common share counts in one 10-Q's XBRL instance: facts with a dimension
+ * (`StatementEquityComponentsAxis` = `CommonStockMember`), which companyfacts leaves out. NVDA
+ * shows its 10-Q count only there (24,147M at 2026-07-26).
+ */
+export interface SecInstanceShareCounts {
+  accession: string;
+  /** ISO date the 10-Q was filed. */
+  filed: string;
+  /** Every instant the statement shows, oldest first; empty when it shows none. */
+  counts: { end: string; value: number }[];
 }
 
 /** Rows the computed tabs read and no statement table renders (`supplementaryRows`). */

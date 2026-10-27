@@ -5,6 +5,7 @@ import {
   type FinancialsDocument,
   type FinancialsSource,
   type QuoteGroupStatus,
+  type SecInstanceShareCounts,
   type SecStatementsDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import { isFundListing } from '../../../packages/scanner-core/src/financials/identity.ts';
@@ -847,13 +848,34 @@ export interface SecFilerRefreshState {
   documentSchemaVersion: number | null;
   /** `contentRevision` of a stored ready document (absent reads as 1); `null` with none ready. */
   documentContentRevision: number | null;
+  /** The 10-Q instances a stored ready document was built with; empty with none ready. */
+  instanceShareCounts: SecInstanceShareCounts[];
 }
+
+const isInstanceShareCount = (value: unknown): boolean =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as { end?: unknown }).end === 'string' &&
+  typeof (value as { value?: unknown }).value === 'number';
+
+/** A stored `instanceShareCounts` entry the normalizer can read; anything else is dropped. */
+const isInstanceShareCounts = (value: unknown): value is SecInstanceShareCounts => {
+  if (typeof value !== 'object' || value === null) return false;
+  const { accession, filed, counts } = value as Record<string, unknown>;
+  return (
+    typeof accession === 'string' &&
+    typeof filed === 'string' &&
+    Array.isArray(counts) &&
+    counts.every(isInstanceShareCount)
+  );
+};
 
 /**
  * What the worker compares before it downloads companyfacts: the accession the stored document was
  * built after, and whether that document is still there in the current schema and content
  * revision. A filer row without its document (a prune stopped between the two deletes) must not
- * count as up to date. The revision is read only from a ready document: an empty one stores none.
+ * count as up to date. The revision and the 10-Q instances already read come only from a ready
+ * document: an empty one stores none.
  */
 export const selectSecFilerRefreshState = async (
   db: DbQueryExecutor,
@@ -863,7 +885,9 @@ export const selectSecFilerRefreshState = async (
     `select filer.cik is not null as filer_known, filer.latest_periodic_accession,
             stored.status, stored.schema_version,
             case when stored.status = 'ready'
-              then coalesce((stored.document ->> 'contentRevision')::int, 1) end as content_revision
+              then coalesce((stored.document ->> 'contentRevision')::int, 1) end as content_revision,
+            case when stored.status = 'ready'
+              then stored.document -> 'instanceShareCounts' end as instance_share_counts
        from (select $1::text as cik) as wanted
        left join public.financials_filers as filer on filer.cik = wanted.cik
        left join public.financials_documents as stored
@@ -879,6 +903,9 @@ export const selectSecFilerRefreshState = async (
     documentStatus: row.status === 'ready' || row.status === 'empty' ? row.status : null,
     documentSchemaVersion: row.schema_version === null ? null : Number(row.schema_version),
     documentContentRevision: row.content_revision === null ? null : Number(row.content_revision),
+    instanceShareCounts: Array.isArray(row.instance_share_counts)
+      ? row.instance_share_counts.filter(isInstanceShareCounts)
+      : [],
   };
 };
 

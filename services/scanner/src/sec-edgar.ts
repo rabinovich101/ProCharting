@@ -19,6 +19,7 @@ import {
 const SEC_TICKER_MAP_URL = 'https://www.sec.gov/files/company_tickers_exchange.json';
 const SEC_SUBMISSIONS_BASE = 'https://data.sec.gov/submissions';
 const SEC_COMPANY_FACTS_BASE = 'https://data.sec.gov/api/xbrl/companyfacts';
+const SEC_ARCHIVES_BASE = 'https://www.sec.gov/Archives/edgar/data';
 
 /** The forms the statements are built from; a new one is the signal that companyfacts changed. */
 export const PERIODIC_REPORT_FORMS: ReadonlySet<string> = new Set([
@@ -54,6 +55,8 @@ const SHARE_CLASS_TICKER_PATTERN = /^[A-Z]{1,5}(?:-[A-OQ-Z])?$/;
  */
 const NASDAQ_NON_COMMON_TICKER_PATTERN = /^[A-Z]{4}[GHIMNOPRUW]$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+/** An inline XBRL primary document: a plain file name ending in `.htm`. */
+const INLINE_DOCUMENT_PATTERN = /\.htm$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -261,11 +264,24 @@ export interface SecPeriodicFiling {
   reportDate: string | null;
 }
 
+/** A 10-Q filed in inline XBRL, whose instance EDGAR extracts beside its primary document. */
+export interface SecQuarterlyReport {
+  accession: string;
+  /** ISO date the filing was accepted. */
+  filed: string;
+  /** ISO date of the quarter end it reports on. */
+  reportDate: string;
+  /** `nvda-20260726.htm`; the instance is `nvda-20260726_htm.xml`. */
+  primaryDocument: string;
+}
+
 export interface SecFilerSummary {
   cik: string;
   entityName: string;
   /** The newest 10-K/10-Q (amendments and transition reports included); `null` for a 20-F filer. */
   latestPeriodicFiling: SecPeriodicFiling | null;
+  /** The 10-Qs in `filings.recent` filed in inline XBRL, in the file's order (newest first). */
+  quarterlyReports: SecQuarterlyReport[];
 }
 
 /**
@@ -284,8 +300,13 @@ export const readSecFilerSummary = (cik: string, submissions: unknown): SecFiler
     throw new Error('SEC submissions have no filings.recent columns.');
   }
   const reportDates = isRecord(recent) && Array.isArray(recent.reportDate) ? recent.reportDate : [];
+  const primaryDocuments =
+    isRecord(recent) && Array.isArray(recent.primaryDocument) ? recent.primaryDocument : [];
+  const inlineFlags =
+    isRecord(recent) && Array.isArray(recent.isInlineXBRL) ? recent.isInlineXBRL : [];
 
   let latest: SecPeriodicFiling | null = null;
+  const quarterlyReports: SecQuarterlyReport[] = [];
   for (let index = 0; index < forms.length; index += 1) {
     const form: unknown = forms[index];
     const accession: unknown = accessions[index];
@@ -294,6 +315,17 @@ export const readSecFilerSummary = (cik: string, submissions: unknown): SecFiler
     if (typeof form !== 'string' || !PERIODIC_REPORT_FORMS.has(form)) continue;
     if (typeof accession !== 'string' || typeof filed !== 'string' || !DATE_PATTERN.test(filed)) {
       continue;
+    }
+    const primaryDocument: unknown = primaryDocuments[index];
+    if (
+      form === '10-Q' &&
+      Boolean(inlineFlags[index]) &&
+      typeof primaryDocument === 'string' &&
+      INLINE_DOCUMENT_PATTERN.test(primaryDocument) &&
+      typeof reportDate === 'string' &&
+      DATE_PATTERN.test(reportDate)
+    ) {
+      quarterlyReports.push({ accession, filed, reportDate, primaryDocument });
     }
     if (latest !== null && filed <= latest.filed) continue;
     latest = {
@@ -306,8 +338,18 @@ export const readSecFilerSummary = (cik: string, submissions: unknown): SecFiler
   }
 
   const name = isRecord(submissions) ? submissions.name : undefined;
-  return { cik, entityName: typeof name === 'string' ? name : '', latestPeriodicFiling: latest };
+  return {
+    cik,
+    entityName: typeof name === 'string' ? name : '',
+    latestPeriodicFiling: latest,
+    quarterlyReports,
+  };
 };
+
+/** Where EDGAR serves the XBRL instance it extracted from an inline 10-Q. */
+export const toQuarterlyReportInstanceUrl = (cik: string, report: SecQuarterlyReport): string =>
+  `${SEC_ARCHIVES_BASE}/${Number(cik)}/${report.accession.replaceAll('-', '')}/` +
+  report.primaryDocument.replace(INLINE_DOCUMENT_PATTERN, '_htm.xml');
 
 // ---------------------------------------------------------------------------------------------
 // Client
@@ -395,6 +437,23 @@ export class SecEdgarClient {
     return this.requestJson(`${SEC_COMPANY_FACTS_BASE}/CIK${assertCik(cik)}.json`, signal);
   }
 
+  /**
+   * The XBRL instance of one inline 10-Q, as text (a few MB for a large filer).
+   * @returns `null` when EDGAR has no such file (404).
+   */
+  async fetchQuarterlyReportInstance(
+    cik: string,
+    report: SecQuarterlyReport,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const body = await this.request(
+      toQuarterlyReportInstanceUrl(assertCik(cik), report),
+      'text',
+      signal,
+    );
+    return typeof body === 'string' ? body : null;
+  }
+
   private async refreshTickerMap(signal?: AbortSignal): Promise<SecTickerMap> {
     try {
       const payload = await this.requestJson(SEC_TICKER_MAP_URL, signal);
@@ -447,7 +506,16 @@ export class SecEdgarClient {
   }
 
   /** @returns The parsed body, or `null` on a 404. */
-  private async requestJson(url: string, signal?: AbortSignal): Promise<unknown> {
+  private requestJson(url: string, signal?: AbortSignal): Promise<unknown> {
+    return this.request(url, 'json', signal);
+  }
+
+  /** @returns The parsed JSON or the text, or `null` on a 404. */
+  private async request(
+    url: string,
+    body: 'json' | 'text',
+    signal?: AbortSignal,
+  ): Promise<unknown> {
     this.assertAvailable();
     try {
       await this.gate.waitForSlot(signal);
@@ -465,7 +533,10 @@ export class SecEdgarClient {
     this.requestsSent += 1;
     try {
       const response = await this.fetchImpl(url, {
-        headers: { 'user-agent': this.userAgent, accept: 'application/json' },
+        headers: {
+          'user-agent': this.userAgent,
+          accept: body === 'json' ? 'application/json' : 'application/xml',
+        },
         signal: requestSignal,
       });
       if (response.status === 404) {
@@ -500,6 +571,7 @@ export class SecEdgarClient {
         await response.body?.cancel();
         throw new SecRequestError(`SEC returned HTTP ${response.status}.`, response.status);
       }
+      if (body === 'text') return await response.text();
       try {
         return await response.json();
       } catch (error) {

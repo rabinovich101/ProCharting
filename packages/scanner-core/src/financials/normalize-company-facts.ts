@@ -10,6 +10,9 @@
  *   comparatives replace what they correct. A flow fact counts only up to the next fiscal year's
  *   10-K (`keepUntilNextYearReport`).
  * - Rows come from `concept-map.ts`; quarters and the fiscal calendar from `period-derivation.ts`.
+ * - A successor filer's body is read with its predecessor's (`predecessorCompanyFacts`), and the
+ *   quarter-end share counts of 10-Q equity statements come in beside the body
+ *   (`instanceShareCounts`).
  */
 import {
   FINANCIALS_SCHEMA_VERSION,
@@ -17,12 +20,14 @@ import {
   type FinancialPeriod,
   type FiscalPeriodKind,
   type PeriodDerivation,
+  type SecInstanceShareCounts,
   type SecStatementsDocument,
   type StatementKind,
   type StatementRow,
   type StatementRowUnit,
 } from './document.ts';
 import {
+  EQUITY_STATEMENT_SHARES_SOURCE,
   isConceptSource,
   parseFormulaTerm,
   SHARES_OUTSTANDING_CONCEPT,
@@ -111,6 +116,17 @@ interface NormalizeOptions {
    * them empty and the classes take theirs from TradingView.
    */
   multiClassIssuer?: boolean;
+  /**
+   * The companyfacts body of the filer this one succeeded (`findSecPredecessorCik`): its history,
+   * read as this filer's (`spliceFactsRoots`).
+   */
+  predecessorCompanyFacts?: unknown;
+  /**
+   * The 10-Q XBRL instances read so far. `common-shares-outstanding` takes a count from them only
+   * for a period no companyfacts source fills, and only when the cover gives one count for the
+   * company (`readInstanceShareFacts`). The document keeps them for the next build.
+   */
+  instanceShareCounts?: readonly SecInstanceShareCounts[];
 }
 
 const DERIVATION_RANK: Record<PeriodDerivation, number> = {
@@ -1227,6 +1243,7 @@ const readSharesOutstanding = (
  */
 const buildSupplementaryRows = (
   facts: Record<string, unknown>,
+  instanceFacts: readonly CompanyFact[],
   currency: string,
   splits: readonly StockSplit[],
   ledger: Ledger,
@@ -1237,11 +1254,11 @@ const buildSupplementaryRows = (
   const readConcept = (concept: string, row: StatementRowDefinition): Series => {
     // One class's count or dividend is not the company's (see `isClassSpecific`).
     if (multiClassIssuer) return createSeries();
-    const list = keepLatestFiled(
-      readConceptFacts(facts, concept, resolveUnitKey(row.unit, currency)).map((fact) =>
-        adjustForSplits(fact, row.unit, splits),
-      ),
-    );
+    const read =
+      concept === EQUITY_STATEMENT_SHARES_SOURCE
+        ? instanceFacts
+        : readConceptFacts(facts, concept, resolveUnitKey(row.unit, currency));
+    const list = keepLatestFiled(read.map((fact) => adjustForSplits(fact, row.unit, splits)));
     if (row.statement === 'balance') return buildInstantSeries(list, ledger);
     // A scratch ledger on the same calendar takes the quarter-end votes these facts would cast.
     const scratch: Ledger = {
@@ -1348,6 +1365,108 @@ const readFactsRoot = (companyFacts: unknown): Record<string, unknown> | null =>
   return isRecord(companyFacts.facts['us-gaap']) ? companyFacts.facts : null;
 };
 
+/** Every raw fact list of a facts root, per namespace, concept and unit. */
+const listUnitFacts = (facts: Record<string, unknown>): [string, string, string, unknown[]][] =>
+  Object.entries(facts).flatMap(([namespace, concepts]) =>
+    isRecord(concepts)
+      ? Object.entries(concepts).flatMap(([name, node]) => {
+          const units = isRecord(node) ? node.units : undefined;
+          return isRecord(units)
+            ? Object.entries(units).flatMap(
+                ([unit, list]): [string, string, string, unknown[]][] =>
+                  Array.isArray(list) ? [[namespace, name, unit, list]] : [],
+              )
+            : [];
+        })
+      : [],
+  );
+
+/** When a filer first filed a 10-K or 10-Q, or `null` if it never has. */
+const findFirstPeriodicFiling = (facts: Record<string, unknown>): string | null => {
+  let first: string | null = null;
+  for (const [, , , list] of listUnitFacts(facts)) {
+    for (const raw of list) {
+      if (!isRecord(raw) || typeof raw.form !== 'string' || !isPeriodicForm(raw.form)) continue;
+      if (isIsoDate(raw.filed) && (first === null || raw.filed < first)) first = raw.filed;
+    }
+  }
+  return first;
+};
+
+/**
+ * A successor filer's facts with its predecessor's, read as one filer's: every successor fact, and
+ * the predecessor's facts filed before the successor's first 10-K or 10-Q. Where both carry a
+ * period, the latest filed wins as for any filer, so the successor's comparatives replace the
+ * predecessor's figures. XOM: Exxon Mobil Corp's years and its 10-Q for 2026-03-31, then
+ * ExxonMobil Holdings' 10-Q for 2026-06-30, whose half-year cash flows less the first quarter's
+ * give the second quarter.
+ */
+const spliceFactsRoots = (
+  successor: Record<string, unknown>,
+  predecessor: Record<string, unknown>,
+): Record<string, unknown> => {
+  const successorSince = findFirstPeriodicFiling(successor);
+  const spliced: Record<string, Record<string, { units: Record<string, unknown[]> }>> = {};
+  const add = (facts: Record<string, unknown>, keep: (raw: unknown) => boolean): void => {
+    for (const [namespace, name, unit, list] of listUnitFacts(facts)) {
+      const concepts = (spliced[namespace] ??= {});
+      const units = (concepts[name] ??= { units: {} }).units;
+      units[unit] = (units[unit] ?? []).concat(list.filter(keep));
+    }
+  };
+  add(successor, () => true);
+  add(
+    predecessor,
+    (raw) =>
+      successorSince === null ||
+      (isRecord(raw) && isIsoDate(raw.filed) && raw.filed < successorSince),
+  );
+  return spliced;
+};
+
+/**
+ * The instance counts as 10-Q facts of `EQUITY_STATEMENT_SHARES_SOURCE`, filed with their 10-Q.
+ * None when the cover lists no company-wide count: companyfacts then holds the cover's counts per
+ * class only, so the filer has more than one class, and TradingView counts the listed class alone
+ * where the equity statement's column counts them all (ABNB 434M there against 623M at
+ * 2024-12-31; META, EZPW).
+ */
+const readInstanceShareFacts = (
+  reads: readonly SecInstanceShareCounts[],
+  coverShares: SecStatementsDocument['sharesOutstanding'],
+): CompanyFact[] =>
+  reads.flatMap((read) =>
+    coverShares.length > 0 && isIsoDate(read.filed)
+      ? read.counts
+          .filter((count) => isIsoDate(count.end) && Number.isFinite(count.value))
+          .map(
+            (count): CompanyFact => ({
+              concept: EQUITY_STATEMENT_SHARES_SOURCE,
+              start: null,
+              startDay: null,
+              end: count.end,
+              endDay: toDayNumber(count.end),
+              value: count.value,
+              accession: read.accession,
+              form: '10-Q',
+              filed: read.filed,
+            }),
+          )
+      : [],
+  );
+
+/** The reads in a fixed order, so the document hash does not depend on the order they came in. */
+const sortInstanceShareCounts = (
+  reads: readonly SecInstanceShareCounts[],
+): SecInstanceShareCounts[] =>
+  [...reads]
+    .sort((left, right) => left.accession.localeCompare(right.accession))
+    .map((read) => ({
+      accession: read.accession,
+      filed: read.filed,
+      counts: [...read.counts].sort((left, right) => left.end.localeCompare(right.end)),
+    }));
+
 const formatCik = (cik: string): string => cik.replace(/\D/g, '').padStart(10, '0');
 
 /**
@@ -1358,8 +1477,14 @@ export const normalizeCompanyFacts = (
   companyFacts: unknown,
   options: NormalizeOptions,
 ): SecStatementsDocument | null => {
-  const facts = readFactsRoot(companyFacts);
+  const ownFacts = readFactsRoot(companyFacts);
+  const predecessorFacts = readFactsRoot(options.predecessorCompanyFacts);
+  const facts =
+    ownFacts !== null && predecessorFacts !== null
+      ? spliceFactsRoots(ownFacts, predecessorFacts)
+      : (ownFacts ?? predecessorFacts);
   if (facts === null) return null;
+  const instanceShareCounts = options.instanceShareCounts ?? [];
   const currency = detectCurrency(facts);
   const rawFacts = new Map<string, CompanyFact[]>();
   for (const [concept, use] of CONCEPT_USES) {
@@ -1425,6 +1550,9 @@ export const normalizeCompanyFacts = (
       buildStatementRow(row, series, annualSlots, quarterlySlots, calendar),
     );
   }
+  // The cover lists each class's own count; their sum means nothing when a share of one class
+  // is worth 1,500 of another.
+  const coverShares = options.multiClassIssuer ? [] : readSharesOutstanding(facts, splits);
   const entityName =
     options.entityName ??
     (isRecord(companyFacts) && typeof companyFacts.entityName === 'string'
@@ -1443,11 +1571,10 @@ export const normalizeCompanyFacts = (
       quarterly: quarterlySlots.map((slot) => slot.period),
     },
     statements,
-    // The cover lists each class's own count; their sum means nothing when a share of one class
-    // is worth 1,500 of another.
-    sharesOutstanding: options.multiClassIssuer ? [] : readSharesOutstanding(facts, splits),
+    sharesOutstanding: coverShares,
     supplementaryRows: buildSupplementaryRows(
       facts,
+      readInstanceShareFacts(instanceShareCounts, coverShares),
       currency,
       splits,
       ledger,
@@ -1455,5 +1582,8 @@ export const normalizeCompanyFacts = (
       quarterlySlots,
       options.multiClassIssuer === true,
     ),
+    ...(instanceShareCounts.length > 0
+      ? { instanceShareCounts: sortInstanceShareCounts(instanceShareCounts) }
+      : {}),
   };
 };
