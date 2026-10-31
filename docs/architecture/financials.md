@@ -3200,7 +3200,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       `financials-segment-revenue` and `financials-segment-donut`;
     - G3a's readers: the revision-3 quote readers' truth table (a revision-2 document reads
       `not-stored-yet` for them and `ready` for the profile), each malformed block alone, a series
-      name the app does not know ignored, the currency rule, the committed JPM and TSM blocks;
+      name the app does not know ignored, the currency rule, the committed JPM and TSM blocks, the
+      two latest quarters' total revenue of TSM, KO, JPM and GOOGL as TradingView's page sent them
+      on 2026-10-31;
       `financials-fund-libs` the issuer listing and logo ids of the committed SPY, BND and VXX,
       `undefined` below revision 2, malformed ones failing alone.
   - **Fixtures.** The real normalizers build them (`tests/fixtures/financials/build-financials-fixtures.mts`)
@@ -3210,8 +3212,11 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       merged and settled as the client does, and normalized with `normalizeTradingViewQuote`. Its
       Phase 4 fields come from the 2026-10-11 capture, only the 6 revision-2 fields from the
       2026-10-12 capture and only the 89 revision-3 fields from the 2026-10-31 capture, so the
-      earlier pins do not move with the newer captures. A fixture ticker without an `ok` answer in
-      any capture fails the build.
+      earlier pins do not move with the newer captures. The `history` block is the 2026-10-31
+      answer normalized alone: its arrays are aligned to `fiscal_period_fy_h` / `fiscal_period_fq_h`,
+      which the merged values keep from the 2026-10-11 capture for the forward block, and KO, JPM,
+      GOOGL and TSM reported a quarter in between (their history ends at 2026-Q3, their forward
+      block at 2026-Q2). A fixture ticker without an `ok` answer in any capture fails the build.
     - The About is the ticker's text in the scanner's `tradingview-symbol-descriptions.json`, put
       in as the quote step does (`withSymbolDescription`, `aboutSource: 'symbol-description'`). The
       revision-2 capture and the descriptions capture hold length-preserving stand-ins for every
@@ -3608,8 +3613,10 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
   - `npm run test:mcp-financials` (`tests/mcp-financials.test.mts`): `get_financials` against a
     mocked route (200, 202, 304, 401, 429, 502, 503, stale), the source rule on the TSM, BRK.B
     and AAPL fixtures, values equal to the two builders, the listing gate and both protocol
-    scopes. The G3a guard fills every new TradingView field with a sentinel and finds none in any
-    statements or statistics answer of AAPL, JPM and BRK.B, or in SPY's fund answer.
+    scopes. The G3a guard fills every new TradingView field with a sentinel (all 40 history names
+    in both periods, including those the company was not sent, and all 6 capital structure keys)
+    and finds none in any statements or statistics answer of AAPL, JPM and BRK.B, or in SPY's fund
+    answer.
 - **data-quality.** `scanner-audit` and `scanner-audit-postgres` cover `financials_worker_stale`
   and `financials_source_degraded`: each of its three rules, and silence without the table, without
   a row, and for a `disabled` source.

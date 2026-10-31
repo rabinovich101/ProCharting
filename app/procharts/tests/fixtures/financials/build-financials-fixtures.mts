@@ -30,8 +30,11 @@
  * (profile and segments) from tradingview-quote-frames-revision-2.json (2026-10-12) and only the
  * 89 revision-3 fields (the annual release time, layout, capital structure and history) from
  * tradingview-quote-frames-revision-3.json (2026-10-31), so the earlier pins do not move with the
- * newer captures. Their business descriptions are length-preserving stand-ins. A fixture ticker
- * without an `ok` answer in any of the captures fails the build. The About
+ * newer captures. The `history` block is then that capture's answer normalized alone: its arrays
+ * are aligned to `fiscal_period_fy_h` / `fiscal_period_fq_h`, which the merged values keep from
+ * the 2026-10-11 capture (the forward block's labels), and KO, JPM, GOOGL and TSM reported a
+ * quarter in between. Their business descriptions are length-preserving stand-ins. A fixture
+ * ticker without an `ok` answer in any of the captures fails the build. The About
  * is the ticker's answer in tradingview-symbol-descriptions.json (also stand-ins), put in as the
  * worker's quote step does (`withSymbolDescription`, `aboutSource: 'symbol-description'`); a
  * ticker without text there fails the build.
@@ -66,6 +69,7 @@ import type {
   SecStatementsDocument,
   TradingViewHistoryDocument,
   TradingViewQuoteDocument,
+  TradingViewQuoteHistory,
   YahooDividendsDocument,
 } from '../../../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeCompanyFacts } from '../../../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
@@ -301,6 +305,19 @@ const readSymbolDescription = (ticker: string): string => {
   return text;
 };
 
+/**
+ * The ticker's `history` block from the 2026-10-31 answer alone, so its labels and arrays come
+ * from one session, as the worker stores them. The merged values carry the 2026-10-11 labels.
+ */
+const readRevisionThreeHistory = (ticker: string): TradingViewQuoteHistory => {
+  const { document } = normalizeTradingViewQuote(
+    ticker,
+    readCapturedValues(REVISION_3_QUOTE_CAPTURE, ticker),
+  );
+  if (!document?.history) throw new Error(`${ticker}'s 2026-10-31 answer has no history block`);
+  return document.history;
+};
+
 const buildQuoteDocument = (
   ticker: string,
   values: QuoteValues = readQuoteValues(ticker),
@@ -311,6 +328,7 @@ const buildQuoteDocument = (
   return {
     ...document,
     profile: withSymbolDescription(document.profile, readSymbolDescription(ticker)),
+    history: readRevisionThreeHistory(ticker),
   };
 };
 

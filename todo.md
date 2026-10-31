@@ -13742,3 +13742,46 @@ Not verified:
 - A half-year reporter's Overview series (`_fh_h`) are not stored; TradingView's cards read them.
 - A bond fund's rows past the Top 10 mostly have no logo id (BND: 18 of 1,000 resolved).
 - The mobile e2e specs were not run (no native code changed).
+
+### Verification fixes (round 1)
+
+Both differences were real, and both are fixed. Neither changes a document, a view, the scanner or
+the MCP tool.
+
+- **Fixture quarter labels.** In ko, jpm, googl and tsm the history's quarterly arrays came from
+  the 2026-10-31 capture but `quarterlyPeriods` came from the 2026-10-11 one. The builder merged
+  only the 89 revision-3 fields over the older answer, and the normalizer takes the history labels
+  from `fiscal_period_fq_h`, which stays at 10-11 for the forward block. These four companies
+  reported a quarter between the two captures, so every quarterly value sat one quarter early
+  (TSM's 46.68 B under 2026-Q2 and no 2026-Q3). Both arrays had 32 entries, so
+  `readQuoteHistoryState` still read `ready`, and the tests only checked lengths.
+  - Fix: the builder now takes the `history` block from the 2026-10-31 answer normalized alone
+    (`readRevisionThreeHistory`), so its labels and arrays come from one session, as the worker
+    stores them. The forward block keeps its 10-11 labels and arrays, so no earlier pin moves.
+  - Rebuilt fixtures: only `quote.history.quarterlyPeriods` of those four changed (2018-Q4 to
+    2026-Q3 instead of 2018-Q3 to 2026-Q2). Every history array, the annual labels, the forward
+    block and the other eleven fixtures are byte-identical.
+  - Live check, 2026-10-31: logged out, in-chart Financials at 1916 × 1038, read from
+    TradingView's own page session. TSM, KO, JPM and GOOGL all send `fiscal_period_fq_h` with
+    2026-Q3 as the newest label. Their total revenue for Q3 and Q2 is 46.68 B and 40.18 B (TSM),
+    13.44 B and 13.47 B (KO), 76.19 B and 82.55 B (JPM), 127.38 B and 119.69 B (GOOGL). JPM's
+    Statements, Income statement, Quarterly row prints Q2 '26 82.55 B and Q3 '26 76.19 B.
+  - New test in `financials-quote-document`: those exact values under 2026-Q2 and 2026-Q3 in the
+    four fixtures. It fails on the old KO fixture.
+  - Production is not affected: the worker normalizes one session's answer, in which the labels
+    and the arrays arrive together.
+- **MCP sentinel coverage.** The guard seeded only the history names present in the AAPL, JPM and
+  BRK.B fixtures: 35 of 40, because the five insurance series are in none of them. It now seeds
+  every `TRADINGVIEW_QUOTE_HISTORY_FIELDS` name in both periods and every
+  `TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS` key, and asserts that the seeded keys equal those
+  lists. `lib/mcp/financials.ts` is unchanged and reads none of them.
+- Docs: financials.md (the fixtures, the quote-document tests, the MCP guard) and the
+  verify-procharting Financials map (the history's own labels).
+- Unchanged: the gallery, DESIGN.md, the tokens, every view, the scanner code and the content
+  revisions. The fixtures moved, not the documents' shape, so there is no bump and no extra
+  refetch. The UI halves stay with G3e, G3k, G3m, G3o, G4g, G4i and G6c.
+- Tests: `test:mcp-financials` 23 of 23, `test:financials-view` 506 of 506 (one new),
+  `test:financials-route` 39 of 39, app `tsc` clean. The changed `.mts` files type-check apart
+  from the existing `registerHooks` typing lines. e2e under the lock: the eight `financials*`
+  specs 132 of 132. The screenshot and Selenium comparisons were not rerun, because no view reads
+  `history` and the e2e specs pass unchanged.

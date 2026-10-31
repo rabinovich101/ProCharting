@@ -411,7 +411,9 @@ Preconditions: `signInAsTestUser` plus the mocks in `tests/e2e/support/financial
   (`services/scanner/tests/fixtures/financials/tradingview-quote-frames.json`); its `profile` and
   `segments` blocks from the 2026-10-12 capture (`tradingview-quote-frames-revision-2.json`); its
   revision-3 `nextReport.annualExactReleasedAt`, `layout`, `capitalStructure` and `history` from
-  the 2026-10-31 capture (`tradingview-quote-frames-revision-3.json`); its About from
+  the 2026-10-31 capture (`tradingview-quote-frames-revision-3.json`), the `history` block with
+  that capture's own period labels (KO, JPM, GOOGL and TSM: history to 2026-Q3, forward block to
+  2026-Q2); its About from
   `tradingview-symbol-descriptions.json`. No view reads the revision-3 fields yet (G3a stores
   them; the screens are G3e, G3k, G3m, G3o, G4g and G6c), and the scan document's five G3a
   scalars (`dividend_payment_date_upcoming`, `ebitda_ttm`, `free_cash_flow_ttm`,

@@ -41,6 +41,9 @@ const { buildStatisticsTabModel } = await import(
 const { FIXTURE_NOW_MS, loadReadyFixture } = await import(
   './fixtures/financials/financials-fixtures.mts'
 );
+const { TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS, TRADINGVIEW_QUOTE_HISTORY_FIELDS } = await import(
+  '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts'
+);
 
 type FinancialsReady = ReturnType<typeof loadReadyFixture>;
 type Json = Record<string, unknown>;
@@ -454,14 +457,13 @@ const withG3aSentinels = (response: FinancialsReady): FinancialsReady => {
   quote.nextReport.annualExactReleasedAt = G3A_SENTINELS.releasedAt;
   quote.layout = { reportType: G3A_SENTINELS.template, viewMode: G3A_SENTINELS.mode };
   quote.capitalStructure = Object.fromEntries(
-    Object.keys(quote.capitalStructure!).map((field) => [field, G3A_SENTINELS.capital]),
+    TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS.map((field) => [field, G3A_SENTINELS.capital]),
   ) as NonNullable<typeof quote.capitalStructure>;
   const fill = (periods: readonly string[]) => periods.map(() => G3A_SENTINELS.history);
   const history = quote.history!;
-  for (const field of Object.keys(history.annual) as (keyof typeof history.annual)[]) {
+  // Every name, not only the ones this company was sent: no fixture has the insurance series.
+  for (const field of TRADINGVIEW_QUOTE_HISTORY_FIELDS) {
     history.annual[field] = fill(history.annualPeriods);
-  }
-  for (const field of Object.keys(history.quarterly) as (keyof typeof history.quarterly)[]) {
     history.quarterly[field] = fill(history.quarterlyPeriods);
   }
   const tradingview = structuredClone(response.tradingview!);
@@ -485,7 +487,15 @@ test('the G3a TradingView fields never reach get_financials, in any section or p
     ];
     for (const file of ['aapl', 'jpm', 'brk-b']) {
       const response = withG3aSentinels(loadReadyFixture(file));
-      assert.ok(response.quote?.history && Object.keys(response.quote.history.annual).length > 0);
+      const { capitalStructure, history } = response.quote!;
+      assert.deepEqual(
+        Object.keys(capitalStructure!).sort(),
+        [...TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS].sort(),
+      );
+      for (const series of [history!.annual, history!.quarterly]) {
+        assert.deepEqual(Object.keys(series).sort(), [...TRADINGVIEW_QUOTE_HISTORY_FIELDS].sort());
+      }
+      assert.ok(history!.annualPeriods.length > 0 && history!.quarterlyPeriods.length > 0);
       mockRoute(context, json(200, response));
       const requests = [
         ...['income', 'balance-sheet', 'cash-flow'].flatMap((statement) =>

@@ -699,4 +699,24 @@ describe('the revision-3 readers', () => {
       assert.equal(tsm.block.history.quarterly.total_current_assets?.length, 32);
     }
   });
+
+  test("the committed histories sit on TradingView's quarters (its page, 2026-10-31)", () => {
+    // Total revenue of the two latest quarters as TradingView's own page session sent them; its
+    // Statements table prints JPM's as 82.55 B and 76.19 B. These four reported a quarter between
+    // the 2026-10-11 and 2026-10-31 captures, which length pins alone do not see.
+    const latestQuarters: ReadonlyArray<readonly [string, readonly [number, number]]> = [
+      ['tsm', [40_184_604_298.6861, 46_683_858_269.185196]],
+      ['ko', [13_469_000_000, 13_441_000_000]],
+      ['jpm', [82_547_000_000, 76_192_000_000]],
+      ['googl', [119_690_000_000, 127_383_000_000]],
+    ];
+    for (const [name, revenue] of latestQuarters) {
+      const state = readQuoteHistoryState(loadReadyFixture(name), 'ready', false);
+      assert.equal(state.status, 'ready', name);
+      if (state.status !== 'ready') continue;
+      const { quarterlyPeriods, quarterly } = state.block.history;
+      assert.deepEqual(quarterlyPeriods.slice(-2), ['2026-Q2', '2026-Q3'], name);
+      assert.deepEqual(quarterly.total_revenue?.slice(-2), revenue, name);
+    }
+  });
 });
