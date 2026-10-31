@@ -236,16 +236,24 @@ order, no clock), so the worker can compare hashes.
   periods the new filings do not repeat. A split this ledger misses still sets the basis of a
   period a later filing restates by its ratio (Restatement cutoff, Split basis, above).
   - A split takes effect with the first filing on its new basis (`dateStockSplits`). The first
-    filing seen restating a period by the split's factor alone is the latest it can be; from the
-    split before it up to that filing, the date is the filing that the most restatements of a
-    per-share or share figure between two consecutive filings agree with, a ratio being the product
-    of the splits between them, and a tie keeps the later filing. HEI's two 5-for-4 splits of 2018
-    first showed together (×1.5625), so the second was dated 2019-05-30, after the 10-Q of
-    2018-08-31 and the FY2018 10-K that already show it. It is that 10-Q now, and FY2016 and FY2017
-    diluted EPS are 1.1712 and 1.37 (TradingView 1.1731 and 1.3696).
+    filing seen restating a period by the split's factor alone is the latest it can be. The
+    earliest is the filing after the last one that states a period it restates on the old basis,
+    and not before the split before it. Inside that window, the date is the filing that the most
+    restatements of a per-share or share figure between two consecutive filings agree with, a
+    ratio being the product of the splits between them, and a tie keeps the later filing. HEI's two
+    5-for-4 splits of 2018 first showed together (×1.5625), so the second was dated 2019-05-30,
+    after the 10-Q of 2018-08-31 and the FY2018 10-K that already show it. It is that 10-Q now, and
+    FY2016 and FY2017 diluted EPS are 1.1712 and 1.37 (TradingView 1.1731 and 1.3696).
+  - The earliest date comes from the split's own evidence. Without it, later filings that repeat
+    pre-split figures unrestated could outvote the restatements and date the split at the filer's
+    first filing, before every figure, which erased it: a synthetic 2-for-1 split whose 10-Qs of the
+    next year repeat the old year's quarters as first filed. The evidence is the restatements at
+    the first restating filing only, because a group can take in the next split of the same factor
+    (HEI's quarter to 2018-01-31 joins the first 2018 split's group).
   - Over the 544 companyfacts bodies of the G6a gate, 31 of the 142 ledgers move, each to an
-    earlier filing. Restatements the ledger explains go from 30,413 to 30,686, and those still a
-    split ratio or two apart from 902 to 630, with no filer's count going up.
+    earlier filing. Restatements the ledger explains go from 30,413 to 30,681, and those still a
+    split ratio or two apart from 902 to 635, with no filer's count going up. The bound moves one
+    ledger in the sample, CNVS's (Known limits).
 - **Trailing twelve months.** Flow rows sum the last four consecutive quarters. Balance-sheet rows
   take the latest instant. Per-share and share rows have none.
 - **Concept map** (`concept-map.ts`):
@@ -604,7 +612,18 @@ assets, total debt and free cash flow, five years each):
     10-Q of 2014-01-10 repeats the quarter to 2012-11-30 at 13.5M shares. That 10-K's cover count
     then reads 3,409 on today's basis against 34,091 around it, though its FY2012 count (2,883)
     is TradingView's (2,882.65). The cover counts of CMCT 2014-05 (a merger), NIXX 2020-05 and
-    SRTM 2026-07 (at its split) also moved away from their neighbours.
+    SRTM 2026-07 (at its split) also moved away from their neighbours. Such filings move a split
+    only inside its own evidence (Splits, above), so they cannot erase it.
+  - An amendment filed after a split repeats the amended filing's figures on the old basis, and the
+    ledger can read their next restatement as another split. CNVS's 10-Q/A of 2016-11-04 amends a
+    10-Q from before its 1-for-10 reverse split of 2016, and the 10-Q of 2017-02-14 restates two of
+    its periods by 1-for-10 again. With a 100-for-1 read from counts its FY2016 10-K tags 1000 times
+    too large, the ledger holds two splits that did not happen, and CNVS's counts before 2017 jump
+    tenfold between neighbouring quarters. The evidence bound dates the second 1-for-10 after the
+    10-Q/A (2016-11-14, not 2016-08-15): the 10-Q/A's quarter to 2014-12-31 (−6 on 384,317 shares)
+    and its cover count of 2016-02-04 (392,352) are now on today's basis, and the 10-Q of
+    2016-08-15's quarter to 2015-06-30 (−326 on 33,661) and its cover count of 2016-08-10 (42,205)
+    are ten times too small. TradingView has none of these quarters.
   - When the ledger misses a split, the split-basis and scale-slip guards do not compose: a figure
     1000 times off whose right-scale comparative is also a split away stays. A latest count in
     thousands then reaches a rebased period, and a held EPS in thousandths stays 1000 times off. No
@@ -642,7 +661,10 @@ assets, total debt and free cash flow, five years each):
     −193.2 there, the FY2017 10-K's −9.66 adjusted again for the 1-for-2 split of 2017 that 10-K
     already shows (ours −96.6, its count 4.39M against 6.05M for the first half of 2016 before the
     split). CNSP's FY2021 (ours −9,900, TradingView −495,027) and CHGA's (−16.05, −321.18) differ
-    by factors of 50 and 20.
+    by factors of 50 and 20. The split dating moved more cells away from TradingView this way:
+    GDC's FY2021 (−20.36, −2,981.25), 2021 Q3 and 2022 Q1, AUUD's FY2022 (−234.43, −1,803.02),
+    APVO's 2019 Q1 (−6,050.88, −4,477,123.76) and ABTC's 2021 Q3, 2022 Q1 and FY2021 basic (−24.44,
+    −733,065). TradingView's figures there are 7.7 to 30,000 times ours.
 - **Operating-line reclassification.** TradingView's statement lines are FactSet's restatement
   of the filing: total revenue, COGS, SG&A and other operating expenses are each adjusted, and
   charges FactSet judges unusual go to a Non-operating > Unusual income/expense row. Pretax income
@@ -3123,7 +3145,9 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     and into BALL's, ACFN's and WRB's (a count or EPS 1000 times off, alone or beside another
     filing) and PSA's (an EPS with the wrong sign, and the same with a restated net income). HEI
     from FY2016 to FY2019 (`hei-2016-2019`, trimmed to its per-share, share and net income facts)
-    for a split dated at the first filing on its basis, with AAPL's fourth quarter of FY2020;
+    for a split dated at the first filing on its basis, with AAPL's fourth quarter of FY2020. A
+    synthetic filer built in the test (2014 to 2024, its 10-Qs of 2021 repeating 2020 unrestated),
+    with one split and with a later second one, for a split dated inside its own evidence;
   - `sec-xbrl-instance`: the parser on excerpts of NVDA's 10-Q instances for 2026-07-26 and
     2025-10-26 (`nvda-10q-instance-excerpt.xml`, `nvda-10q-2025-10-26-instance-excerpt.xml`) and
     META's for 2026-09-30 (`meta-10q-instance-excerpt.xml`, the listed class), on constructed

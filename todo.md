@@ -10882,3 +10882,92 @@ scale-slip guards.
 Not verified:
 - Production after the revision 5 rebuild.
 - TradingView was not loaded live; the figures are the 2026-10-27 captures'.
+
+### Split dating bound
+
+A verifier checked dc22aedc. Each finding was re-checked on the 544 cached companyfacts bodies and
+the gate's synthetic bodies. `SEC_STATEMENTS_CONTENT_REVISION` stays 5.
+
+Findings:
+- P1 (blocking): real. `dateStockSplits` let the earliest split move back to any filing and scored
+  the dates by the number of restatements they explain. When filings after a split repeat
+  pre-split comparatives unrestated (XBIO's pattern), the repeats can outvote the restatements and
+  move the split before every filing, and `adjustForSplits` then rescales nothing. The gate's
+  synthetic H3 (one 2-for-1 split effective 2020-12-01, the three 10-Qs of 2021 repeating 2020
+  unrestated) found the split at 2021-02-24 and dated it 2014-05-10, the first filing: 100 of 176
+  per-share and share cells wrong, against 12 before the dating. H2 (the same with a 3-for-1 split
+  of 2023) failed the same way. No filer in the sample was hit.
+- P3 (doc gap): real. Known limits now names GDC, AUUD, APVO and ABTC beside DLPN, CNSP and CHGA.
+- P2 (DCOM's 2019 counts, 1,185 times the slip): already a Known limit. Left as it is.
+
+Change (`normalize-company-facts.ts`):
+- `findStockSplits` keeps each split's `lastPreSplitFiled`: of the restatements at the split's
+  first restating filing, the latest earlier filing, which still states that period on the old
+  basis.
+- `dateStockSplits` tries only filings after it, from the split before it (inclusive, as before)
+  up to the first restating filing.
+- The bound reads only the restatements at the first restating filing, not every restatement in
+  the split's group, because a group can take in the next split of the same factor: HEI's quarter
+  to 2018-01-31 (10-Q of 2018-03-01, restated by the 10-Q of 2019-02-28) joins the group of the
+  first 2018 split. Measured and not taken:
+  - the group's latest pre-split filing (2018-03-01 for HEI): puts HEI's first 2018 split back at
+    2018-05-31 and moves ABTC's 1-for-20 from 2022-11-14 to 2023-08-14;
+  - the same, inclusive: keeps HEI but still moves ABTC;
+  - the group's earliest: the same ledgers as the chosen rule on the sample, with a looser window.
+- With the bound, a split's window on the sample is at most 17.3 months long (median 12.0, WORX the
+  longest); none of the 220 splits can move 18 months or more.
+
+Gate (544 bodies; TradingView's quote capture of 2026-10-27 for EPS and G6b's count capture; no SEC
+or TradingView request was sent):
+- Ledgers against dc22aedc: one of 220 splits moves. CNVS's second 1-for-10 is 2016-11-14, not
+  2016-08-15. Its group is two periods the 10-Q/A of 2016-11-04 states on the old basis and the
+  10-Q of 2017-02-14 restates. That 10-Q/A amends a 10-Q from before CNVS's real 1-for-10 reverse
+  split of 2016, so this split did not happen, and neither did the 100-for-1 the ledger reads from
+  counts its FY2016 10-K tags 1000 times too large. dc22aedc's date lay before the 10-Q/A, outside
+  the evidence.
+- Cells against dc22aedc: only CNVS changes. Every currency row and both period lists are the same
+  in the other 543 bodies and in CNVS.
+  - The quarter to 2014-12-31 (the 10-Q/A's 76,863,408 shares and −0.03): 3,843,170 shares and
+    −0.6 become 384,317 and −6. That is today's basis: 76.9M × 0.1 × 0.05, and net income of
+    −2.275M over 384,317 is −5.92.
+  - The quarter to 2015-06-30 (the 10-Q of 2016-08-15, after the real split): 336,609 shares and
+    −32.6 become 33,661 and −326, ten times too small.
+  - Cover counts: 2016-02-04 (the 10-Q/A's 78,470,462) 3,923,523 becomes 392,352, today's basis;
+    2016-08-10 (the 10-Q of 2016-08-15) 422,047 becomes 42,205, ten times too small.
+  - None of these has a TradingView cell. Over the 466 filers with TradingView history, 0 cells
+    move closer or farther and exact stays 17,380.
+- Named cells, dc22aedc → now (TradingView), all unchanged: HEI FY2016 diluted 1.1712 (1.1731),
+  basic 1.1904 (1.1928), count 133.15M; HEI FY2017 1.37 (1.3696); FCX 2008 −14.86 (−14.84) on
+  763M shares; ACFN 2010 −26.88 (−27.49); DLPN 2010 −24 (−24); XBIO FY2012 −39.6 (−39.6), count
+  2,883 (2,882.65); EZPW FY2019 0.05 (0.0454); GOOGL 2020 2.93 (2.9307); PSA 2008 4.18 (4.19); MUX
+  2011 basic −4.2 (−4.2964); AAPL 2020 Q4 0.73 (0.7344).
+- Ledger statistics against the undated ledger: 31 of the 142 filers with splits move one or more
+  splits, as at dc22aedc. Restatements explained 30,413 → 30,681 (dc22aedc 30,686), those still a
+  split ratio or two apart 902 → 635 (dc22aedc 630); the difference is CNVS's five. No filer's
+  count goes up.
+- Synthetic bodies (27 cases): H3 and H2 go from 100 wrong cells to 12, the 2020 quarters the 2021
+  10-Qs repeat unrestated, as before the dating. H3's ledger is 2-for-1 at 2021-02-24, and H2's
+  adds 3-for-1 at 2023-08-09. Every other case is unchanged.
+
+Tests:
+- Scanner `financials-company-facts` 68 of 68. Two new tests on a synthetic filer built in the test
+  (`buildSplitFiler`: December years 2014 to 2024, 10-Qs 40 days and 10-Ks 55 days after their
+  periods, three years to a 10-K, the 10-Qs of 2021 repeating 2020 unrestated), the gate's H3 and
+  H2: FY2014 and FY2017 diluted EPS 4.53 and 4.59 and the FY2017 count 108,036,364 with one split;
+  1.51, 1.53 and 324,109,092 with the second. The generator's bodies give the same rows as the
+  gate's except 8 cells of the repeated 2020 quarters (cent rounding). Both tests fail on the
+  dc22aedc normalizer (9.06 and 3.02 for FY2014) and pass now; the other 66 pass on both.
+- The whole scanner `npm test`: 858 tests, 839 pass, 19 skipped (database suites without URLs),
+  0 fail. Scanner `tsc` clean; ESLint clean on the normalizer and prettier clean on both changed
+  files.
+- The golden did not move. App fixtures rebuilt through `build-financials-fixtures.mts`: none
+  changed. App `tsc` clean; `test:financials-view` 486 of 486.
+
+Docs: financials.md (Splits: the evidence bound and the recomputed ledger statistics; Known limits:
+unrestated repeats can no longer erase a split, CNVS's amendment, and GDC, AUUD, APVO and ABTC on
+TradingView's own split basis; Tests). ARCHITECTURE.md is unchanged: no file or flow moved.
+
+Not verified:
+- Production after the revision 5 rebuild.
+- TradingView was not loaded live; the figures are the 2026-10-27 captures'.
+- The e2e specs were not rerun: no app or mobile code and no app fixture changed.

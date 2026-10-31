@@ -771,6 +771,135 @@ test('HEI: a split takes effect with the first filing on its basis', () => {
   assert.equal(readQuarter(aapl, 'earnings-per-share-diluted', '2020-Q4').value, 0.73);
 });
 
+interface SyntheticSplit {
+  effective: string;
+  factor: number;
+}
+
+const SYNTHETIC_CONCEPTS = [
+  ['NetIncomeLoss', 'USD'],
+  ['Revenues', 'USD'],
+  ['WeightedAverageNumberOfSharesOutstandingBasic', 'shares'],
+  ['WeightedAverageNumberOfDilutedSharesOutstanding', 'shares'],
+  ['EarningsPerShareBasic', 'USD/shares'],
+  ['EarningsPerShareDiluted', 'USD/shares'],
+] as const;
+
+/**
+ * A synthetic filer with December years from 2014 to 2024. Each 10-Q, 40 days after its quarter,
+ * states the quarter and the year to date with last year's; each 10-K, 55 days after its year,
+ * states three years. Counts, and EPS in cents, are on the basis of the splits before the filing,
+ * less the latest of them where `repeatsUnrestated` holds (a period repeated as first filed).
+ */
+const buildSplitFiler = (
+  splits: readonly SyntheticSplit[],
+  repeatsUnrestated: (filed: string, end: string) => boolean,
+): CompanyFactsBody => {
+  const facts = new Map<string, RawFact[]>(SYNTHETIC_CONCEPTS.map(([concept]) => [concept, []]));
+  const toDate = (year: number, month: number, day: number) =>
+    new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
+  const addDays = (date: string, days: number) =>
+    new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+  const toQuarterIndex = (date: string) =>
+    (Number(date.slice(0, 4)) - 2014) * 4 + Math.floor((Number(date.slice(5, 7)) - 1) / 3);
+  const state = (start: string, end: string, accn: string, form: string, filed: string) => {
+    const quarters: number[] = [];
+    for (let index = toQuarterIndex(start); index <= toQuarterIndex(end); index += 1) {
+      quarters.push(index);
+    }
+    const netIncome = quarters.reduce(
+      (sum, index) => sum + 100e6 + 7e6 * ((index * 37) % 11) - (index % 5 === 3 ? 30e6 : 0),
+      0,
+    );
+    const basic = quarters.reduce((sum, index) => sum + 50e6 * 1.005 ** index, 0) / quarters.length;
+    const applied = splits.filter((split) => split.effective < filed);
+    const unrestated = repeatsUnrestated(filed, end) ? (applied.at(-1)?.factor ?? 1) : 1;
+    const basis = applied.reduce((product, split) => product * split.factor, 1) / unrestated;
+    const values = [
+      netIncome,
+      netIncome * 5,
+      Math.round(basic * basis),
+      Math.round(basic * 1.01 * basis),
+      Math.round((netIncome / (basic * basis)) * 100) / 100,
+      Math.round((netIncome / (basic * 1.01 * basis)) * 100) / 100,
+    ];
+    SYNTHETIC_CONCEPTS.forEach(([concept], index) => {
+      facts.get(concept)?.push({ start, end, val: values[index], accn, form, filed });
+    });
+  };
+  let filings = 0;
+  for (let year = 2014; year <= 2024; year += 1) {
+    for (let quarter = 0; quarter < 3; quarter += 1) {
+      const filed = addDays(toDate(year, quarter * 3 + 3, 0), 40);
+      filings += 1;
+      for (const back of year > 2014 ? [0, 1] : [0]) {
+        const end = toDate(year - back, quarter * 3 + 3, 0);
+        const accn = `0009999999-${filings}`;
+        state(toDate(year - back, quarter * 3, 1), end, accn, '10-Q', filed);
+        if (quarter > 0) state(toDate(year - back, 0, 1), end, accn, '10-Q', filed);
+      }
+    }
+    const filed = addDays(toDate(year, 12, 0), 55);
+    filings += 1;
+    for (let back = 0; back < 3 && year - back >= 2014; back += 1) {
+      const accn = `0009999999-${filings}`;
+      state(toDate(year - back, 0, 1), toDate(year - back, 12, 0), accn, '10-K', filed);
+    }
+  }
+  return {
+    cik: 9_999_999,
+    entityName: 'Synthetic',
+    facts: {
+      'us-gaap': Object.fromEntries(
+        SYNTHETIC_CONCEPTS.map(([concept, unit]) => [
+          concept,
+          { label: concept, units: { [unit]: facts.get(concept) ?? [] } },
+        ]),
+      ),
+    },
+  };
+};
+
+/** The three 10-Qs of 2021 repeat 2020's periods as first filed (XBIO's pattern). */
+const isRepeatedIn2021 = (filed: string, end: string) =>
+  filed > '2021-03-20' && filed < '2021-12-31' && end.startsWith('2020');
+
+test('a split stays inside its evidence when later 10-Qs repeat old figures unrestated', () => {
+  // A 2-for-1 split effective 2020-12-01: the FY2020 10-K (2021-02-24) restates 2018 and 2019 by
+  // 2, and the 10-Qs of 2021 repeat 2020's quarters unrestated. Their unchanged comparatives
+  // outvoted the restatements, so the split was dated at the first filing (2014-05-10), before
+  // every figure, which erased it. The FY2019 10-K is the last filing to state a period the FY2020
+  // 10-K restates on the old basis; the split takes effect after it.
+  const document = normalizeCompanyFacts(
+    buildSplitFiler([{ effective: '2020-12-01', factor: 2 }], isRepeatedIn2021),
+    { cik: '9999999' },
+  );
+  assert.ok(document);
+  // FY2014 and FY2017 as filed: 9.06, and 9.18 on 54,018,182 shares.
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2014'), 4.53);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2017'), 4.59);
+  assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2017'), 108_036_364);
+});
+
+test('a split before a later one is dated by its own evidence', () => {
+  // The same filer with a 3-for-1 split of 2023: the 2-for-1 split was erased there too, so the
+  // figures before it were divided by 3 only.
+  const document = normalizeCompanyFacts(
+    buildSplitFiler(
+      [
+        { effective: '2020-12-01', factor: 2 },
+        { effective: '2023-06-01', factor: 3 },
+      ],
+      isRepeatedIn2021,
+    ),
+    { cik: '9999999' },
+  );
+  assert.ok(document);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2014'), 1.51);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2017'), 1.53);
+  assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2017'), 324_109_092);
+});
+
 test('TSM: a 20-F filer with ifrs-full facts only gives no document', () => {
   const body = loadFixture('tsm');
   assert.ok(body.facts['ifrs-full'].Revenue);

@@ -366,6 +366,11 @@ interface StockSplit {
   factor: number;
   /** The first filing that reports split-adjusted figures. */
   effectiveFiled: string;
+  /**
+   * The last filing to state, on the old basis, a period that the first restating filing restates.
+   * The split takes effect after it.
+   */
+  lastPreSplitFiled: string;
 }
 
 interface SplitEvidence {
@@ -418,10 +423,15 @@ const collectSplitEvidence = (facts: readonly CompanyFact[]): SplitEvidence[] =>
  * Groups evidence of one split: the same factor, and filing windows that overlap (the split lies
  * between the last pre-split and the first adjusted filing). One restated period alone could be a
  * correction (its basic and diluted counts are two pieces of evidence), so a split needs the same
- * restatement in at least two periods.
+ * restatement in at least two periods. A group can take in evidence of the next split of the same
+ * factor: HEI's quarter to 2018-01-31, restated by the second 5-for-4 split of 2018, joins the first
+ * one's group. So a split's last pre-split filing comes from the evidence that dates it.
  */
 const findStockSplits = (evidence: readonly SplitEvidence[]): StockSplit[] => {
-  const clusters: (Omit<SplitEvidence, 'period'> & { periods: Set<string> })[] = [];
+  const clusters: (Omit<SplitEvidence, 'period'> & {
+    periods: Set<string>;
+    lastPreSplitFiled: string;
+  })[] = [];
   const ordered = [...evidence].sort(
     (left, right) => left.until.localeCompare(right.until) || left.after.localeCompare(right.after),
   );
@@ -433,16 +443,23 @@ const findStockSplits = (evidence: readonly SplitEvidence[]): StockSplit[] => {
         known.after < item.until,
     );
     if (cluster) {
+      if (item.until === cluster.until && item.after > cluster.lastPreSplitFiled) {
+        cluster.lastPreSplitFiled = item.after;
+      }
       cluster.after = cluster.after > item.after ? cluster.after : item.after;
       cluster.until = cluster.until < item.until ? cluster.until : item.until;
       cluster.periods.add(item.period);
     } else {
-      clusters.push({ ...item, periods: new Set([item.period]) });
+      clusters.push({ ...item, periods: new Set([item.period]), lastPreSplitFiled: item.after });
     }
   }
   return clusters
     .filter((cluster) => cluster.periods.size >= 2)
-    .map((cluster) => ({ factor: cluster.factor, effectiveFiled: cluster.until }));
+    .map(({ factor, until, lastPreSplitFiled }) => ({
+      factor,
+      effectiveFiled: until,
+      lastPreSplitFiled,
+    }));
 };
 
 /** One period of one concept as two consecutive filings state it: new-basis units per old one. */
@@ -487,10 +504,13 @@ const isExplainedBySplits = (restatement: Restatement, splits: readonly StockSpl
  * A filing before that can already be on the new basis when it restated its periods by two splits
  * at once: HEI's 5-for-4 splits of 2018 first showed together (×1.5625), so the second was dated
  * 2019-05-30, after the 10-Q of 2018-08-31 and the FY2018 10-K, and their figures were adjusted
- * once too often. Each split, the latest first, moves to the filing from the split before it up to
- * that date which the most restatements of a per-share or share figure agree with, a period's
- * ratio between two consecutive filings being the product of the splits between them. A tie keeps
- * the later filing.
+ * once too often. Each split, the latest first, moves to the filing which the most restatements of
+ * a per-share or share figure agree with, a period's ratio between two consecutive filings being
+ * the product of the splits between them; a tie keeps the later filing. The filing is no earlier
+ * than the split before it and inside the split's own evidence: after the last filing that states
+ * a restated period on the old basis, and no later than the first that restates it. Without the
+ * lower bound, later filings that repeat pre-split figures unrestated could outvote the
+ * restatements and move the split before every filing, which erases it.
  */
 const dateStockSplits = (
   splits: readonly StockSplit[],
@@ -504,9 +524,12 @@ const dateStockSplits = (
     .reverse();
   for (let index = dated.length - 1; index >= 0; index -= 1) {
     const lower = dated[index - 1]?.effectiveFiled ?? '';
-    const upper = dated[index].effectiveFiled;
+    const { effectiveFiled: upper, lastPreSplitFiled } = dated[index];
     let best = { day: upper, agreed: -1 };
-    for (const day of filingDays.filter((filed) => filed >= lower && filed <= upper)) {
+    const candidates = filingDays.filter(
+      (filed) => filed >= lower && filed > lastPreSplitFiled && filed <= upper,
+    );
+    for (const day of candidates) {
       const trial = dated.map((split, at) =>
         at === index ? { ...split, effectiveFiled: day } : split,
       );
