@@ -131,6 +131,18 @@ test.describe('signed in', () => {
     await expect(website).toHaveAttribute('target', '_blank');
     await expect(website).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(website.locator('svg.fin-ext')).toHaveCount(1);
+    // TradingView's link spans its cell (335.5 × 30 at a 1566 area, re-measured 2026-10-31): the
+    // cell is the link, so pointing past the glyph turns the host and glyph #2962ff.
+    await website.scrollIntoViewIfNeeded();
+    const websiteBox = (await website.boundingBox())!;
+    const websiteCell = (await website.locator('xpath=..').boundingBox())!;
+    expect(websiteBox.x).toBeCloseTo(websiteCell.x, 1);
+    expect(websiteBox.width).toBeCloseTo(websiteCell.width, 1);
+    expect(websiteBox.height).toBe(30);
+    await page.mouse.move(websiteBox.x + websiteBox.width - 6, websiteBox.y + websiteBox.height / 2);
+    await expect(website).toHaveCSS('color', 'rgb(41, 98, 255)');
+    await expect(website.locator('svg.fin-ext')).toHaveCSS('color', 'rgb(41, 98, 255)');
+    await page.mouse.move(0, 0);
     // About: the fixture's placeholder text, collapsed to three lines with Show more.
     await expect(keyFacts.locator('.fin-about-text')).toContainText(
       'Applied Optoelectronics, Inc. names the company in this specimen',

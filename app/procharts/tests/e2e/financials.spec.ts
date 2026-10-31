@@ -302,7 +302,8 @@ test.describe('signed in', () => {
   // TradingView's light palette (re-measured 2026-10-27 at windows 801, 1101 and 1916): black ink,
   // pills on #f2f2f2 with the committed one #1a1a1a and white, the segment's resting label #464646
   // on an 18px line, and the chart tooltip #2b2b2b with white ink in both themes. Dark: the committed
-  // pill #f2f2f2 with black ink, a hovered pill's ink white.
+  // pill #f2f2f2 with black ink, a hovered pill's ink white. The chart grid is #f2f2f2 (re-measured
+  // 2026-10-31 at 1916 and 801).
   test("the light view takes TradingView's inks and pills, and the tooltip is #2b2b2b in both themes", async ({
     page,
   }) => {
@@ -334,6 +335,7 @@ test.describe('signed in', () => {
 
     const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
     await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('line.fin-grid').first()).toHaveCSS('stroke', 'rgb(242, 242, 242)');
     const box = (await chart.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
     const tooltip = page.locator('.fin-tip .fin-tooltip');
@@ -356,7 +358,8 @@ test.describe('signed in', () => {
   // #000 page with #b8b8b8 ink; pills on #1a1a1a hovering #2b2b2b with white ink; the segment's
   // white label on a #464646 thumb with a 0 0 6px black shadow in a #1a1a1a track; the search ring
   // and divider #464646; charted rows #132042 over a #131313 rule, as is the row just above one;
-  // plain rows ruled #2b2b2b with no hover band; the column band #1a1a1a at 50%; a black seam.
+  // plain rows ruled #2b2b2b with no hover band; the column band #1a1a1a at 50%; a black seam; the
+  // chart grid #1a1a1a, not the #2b2b2b row rule (re-measured 2026-10-31 at 1916 and 801).
   test("the dark view takes TradingView's black theme", async ({ page }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
@@ -385,6 +388,7 @@ test.describe('signed in', () => {
     // The chart first: hovering a row below scrolls the chart out of the view.
     const chart = view.locator('svg.fin-chart[aria-label^="Income statement"]');
     await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('line.fin-grid').first()).toHaveCSS('stroke', 'rgb(26, 26, 26)');
     const box = (await chart.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
     await expect(chart.locator('.fin-band')).toHaveCSS('fill', 'rgba(26, 26, 26, 0.5)');

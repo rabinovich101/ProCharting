@@ -114,7 +114,10 @@ test.describe('signed in', () => {
   // inside a transparent 1px border, and hovered or committed takes the fill, as background and
   // border, with the strong ink, the committed one unchanged under the pointer; See all holdings is #2962ff (#5b9cf6 in dark) and hovers #1e53e5 (#3179f5) on #e3effd
   // (#142e61) with no underline, the fill 10px past the line each side and 4px above and below; the
-  // Home page link and its glyph hover #1e53e5 in both themes.
+  // Home page link and its glyph hover #1e53e5 in both themes, from anywhere in its box: padding 2
+  // and margin -2 (107 × 28 for ssga.com at 1916, re-measured 2026-10-31), so the host keeps its
+  // place. The letter logos are 11/700, #636363 on #1a1a1a in dark and white on #ebebeb in light,
+  // in the Issuer's 18px circle and the Top 10's 24px ones.
   test("SPY: the range buttons and the fund links take TradingView's inks in both themes", async ({
     page,
   }) => {
@@ -138,11 +141,33 @@ test.describe('signed in', () => {
     await expect(resting).toHaveCSS('border-left-width', '1px');
     await expect(resting).toHaveCSS('border-right-width', '1px');
     expect((await resting.boundingBox())!.height).toBe(40);
-    for (const [theme, ink, strong, fill, link, linkHover, linkFill] of [
-      ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)', 'rgb(41, 98, 255)', 'rgb(30, 83, 229)', 'rgb(227, 239, 253)'],
-      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)', 'rgb(91, 156, 246)', 'rgb(49, 121, 245)', 'rgb(20, 46, 97)'],
+    await expect(home).toHaveCSS('padding', '2px');
+    await expect(home).toHaveCSS('margin', '-2px');
+    const homeBox = (await home.boundingBox())!;
+    const homeValue = (await home.locator('xpath=..').boundingBox())!;
+    expect(homeBox.height).toBe(28);
+    expect(homeBox.x).toBeCloseTo(homeValue.x - 2, 1);
+    expect(homeBox.y).toBeCloseTo(homeValue.y - 2, 1);
+    const issuerLogo = view.locator('.fin-stat-value.is-issuer > .fin-logo');
+    const holdingLogo = view.locator('.fin-logo.is-md').first();
+    for (const [logo, size] of [
+      [issuerLogo, 18],
+      [holdingLogo, 24],
+    ] as const) {
+      const logoBox = (await logo.boundingBox())!;
+      expect([logoBox.width, logoBox.height]).toEqual([size, size]);
+      await expect(logo).toHaveCSS('font-size', '11px');
+      await expect(logo).toHaveCSS('font-weight', '700');
+    }
+    for (const [theme, ink, strong, fill, link, linkHover, linkFill, logoFill, logoInk] of [
+      ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)', 'rgb(41, 98, 255)', 'rgb(30, 83, 229)', 'rgb(227, 239, 253)', 'rgb(235, 235, 235)', 'rgb(255, 255, 255)'],
+      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)', 'rgb(91, 156, 246)', 'rgb(49, 121, 245)', 'rgb(20, 46, 97)', 'rgb(26, 26, 26)', 'rgb(99, 99, 99)'],
     ] as const) {
       await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      for (const logo of [issuerLogo, holdingLogo]) {
+        await expect(logo).toHaveCSS('background-color', logoFill);
+        await expect(logo).toHaveCSS('color', logoInk);
+      }
       await page.mouse.move(0, 0);
       await expect(committed).toHaveAttribute('aria-pressed', 'true');
       await expect(committed).toHaveCSS('background-color', fill);
@@ -171,6 +196,11 @@ test.describe('signed in', () => {
       await home.hover();
       await expect(home).toHaveCSS('color', 'rgb(30, 83, 229)');
       await expect(home.locator('.fin-ext')).toHaveCSS('color', 'rgb(30, 83, 229)');
+      // The 2px rim past the host is the link too.
+      await page.mouse.move(0, 0);
+      const rim = (await home.boundingBox())!;
+      await page.mouse.move(rim.x + 1, rim.y + rim.height / 2);
+      await expect(home).toHaveCSS('color', 'rgb(30, 83, 229)');
     }
   });
 

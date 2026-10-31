@@ -2995,6 +2995,14 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     (`.is-list`) reads `--fin-tooltip-list-ink` (`#dbdbdb`), native too (`FIN_COLORS`).
     `.fin-series-tip` adds `--fin-series-tip-shadow` (0 2px 4px, 20% black in light, 40% in dark),
     padding 6 12 and its date in `--fin-series-tip-date` (`#b8b8b8`) at 11/14, 4px under the value.
+    The chart grid (`.fin-grid`, every card and large chart) reads `--fin-chart-grid`, `#f2f2f2`
+    and `#1a1a1a` in dark, not the row rule (re-measured 2026-10-31). The letter logo
+    (`.fin-logo`, the Issuer's 18px and the holdings' 24px circles) is 11/700 in
+    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark. Key
+    facts' Website (`.fin-fact-value > .fin-ext-link`) is a block spanning its cell, so the
+    whole cell hovers it; the fund Home page link is an inline-block with padding 2 and margin
+    −2 that ellipsizes its own host, and its value (`.fin-stat-value:has(> .fin-ext-link)`) lets
+    the 2px rim show and take the pointer, as TradingView's do.
     The block also declares TradingView's tones that later work reads (the pager, common tooltip,
     term underline, report-time and region-map tokens, `--viz-minority-interest`,
     `--viz-preferred-stock`, `--viz-summary-*`, `--viz-dividend-retained*`).

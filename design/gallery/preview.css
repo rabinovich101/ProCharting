@@ -6248,15 +6248,17 @@ a.pc-health-control {
   min-height: 56px;
   padding: 15px 40px 7px;
 }
+/* A symbol's logo circle. The letter fallback is TradingView's (re-measured 2026-10-31): 11/700
+   in --fin-logo-ink on --fin-logo-bg at every size. */
 .pc-fin-logo {
   align-items: center;
-  background: var(--fin-fill);
+  background: var(--fin-logo-bg);
   border-radius: var(--radius-circle);
-  color: var(--fin-ink-muted);
+  color: var(--fin-logo-ink);
   display: inline-flex;
   flex: none;
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-code-strong-weight);
   height: 20px;
   justify-content: center;
   margin-right: 8px;
@@ -6656,7 +6658,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* The large Statements / Statistics / Segments / Dividends charts draw every rule in the
    grid tone and a regular 0.00 (measured); the bold zero and ink baseline are card-size only. */
 .pc-fin-chart.is-large text.is-zero { font-weight: var(--type-caption-weight); }
-.pc-fin-grid { stroke: var(--fin-rule); stroke-width: 1; shape-rendering: crispEdges; }
+.pc-fin-grid { stroke: var(--fin-chart-grid); stroke-width: 1; shape-rendering: crispEdges; }
 .pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; shape-rendering: crispEdges; }
 /* Waterfall connector: TradingView's 1px dashed border paints 3 on, 2 off. */
 .pc-fin-connector { stroke: var(--fin-ink-muted); stroke-dasharray: 3 2; stroke-width: 1; shape-rendering: crispEdges; }
@@ -6982,6 +6984,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-ext-link:focus-visible, .pc-fin-ext-link.is-focus { border-radius: var(--radius-xs); box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 /* CEO and Website wrap in their column instead of running past it (long names and hosts). */
 .pc-fin-fact-value.is-text { white-space: normal; }
+/* Website spans its cell, as TradingView's: the cell is the link, so pointing anywhere in it
+   turns the host and glyph --fin-link. The host and glyph keep their places on the value line. */
+.pc-fin-fact-value > .pc-fin-ext-link { display: block; }
 /* Profile states: "Not available yet" / "Not available right now" sit in a fact's 30px value
    line, and under the About label as the muted 14px caption line (not the 16/24 text). A loading slot is
    the 120 × 20 value skeleton (.pc-fin-fact-value > .pc-skeleton). */
@@ -7245,8 +7250,13 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   line-height: 16px;
   margin-left: 1px;
 }
-/* Home page: the Website link (.pc-fin-ext-link) with TradingView's link hover (#1e53e5 in both
+/* Home page: the Website link (.pc-fin-ext-link) in TradingView's box: padding 2 and margin -2,
+   so the 28px link leaves the host, the glyph and the 24px value line where they were. The
+   link ellipsizes a long host itself, so its value shows the 2px rim, which takes the
+   pointer as TradingView's does. Its hover is TradingView's link hover (#1e53e5 in both
    themes), where Key facts' Website turns --fin-link. */
+.pc-fin-stat-value:has(> .pc-fin-ext-link) { overflow: visible; }
+.pc-fin-stat-value > .pc-fin-ext-link { display: inline-block; margin: -2px; max-width: calc(100% + 4px); overflow: hidden; padding: 2px; text-overflow: ellipsis; vertical-align: top; }
 .pc-fin-stat-value > .pc-fin-ext-link:hover, .pc-fin-stat-value > .pc-fin-ext-link.is-hover,
 .pc-fin-stat-value > .pc-fin-ext-link:hover > .pc-fin-ext, .pc-fin-stat-value > .pc-fin-ext-link.is-hover > .pc-fin-ext { color: var(--fin-link-hover); }
 /* A code with a tooltip (CFI): dotted underline in the muted tone. */
@@ -7394,9 +7404,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   padding: 4px 8px;
   white-space: nowrap;
 }
-/* Logo circle sizes beyond the 20px header logo. */
-.pc-fin-logo.is-sm { font-size: 9px; height: 18px; margin-right: 4px; width: 18px; }
-.pc-fin-logo.is-md { font-size: var(--type-micro-cap-size); height: 24px; width: 24px; }
+/* Logo circle sizes beyond the 20px header logo: the Issuer's 18 and the holdings' 24, as
+   TradingView's. */
+.pc-fin-logo.is-sm { height: 18px; margin-right: 4px; width: 18px; }
+.pc-fin-logo.is-md { height: 24px; width: 24px; }
 
 /* ---------- breakdown lists (exposure, region) ---------- */
 .pc-fin-list { display: grid; min-width: 0; }

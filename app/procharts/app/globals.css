@@ -10180,6 +10180,10 @@ button.watchlist-advanced-row:hover {
   --fin-ink-faint: #555555;
   --fin-rule: #2b2b2b;
   --fin-rule-strong: #464646;
+  /* TradingView's chart grid and letter logo (re-measured 2026-10-31 at 1916 and 801). */
+  --fin-chart-grid: #1a1a1a;
+  --fin-logo-bg: #1a1a1a;
+  --fin-logo-ink: #636363;
   --fin-fill: #1a1a1a;
   --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
@@ -10309,6 +10313,9 @@ button.watchlist-advanced-row:hover {
   --fin-ink-faint: #b8b8b8;
   --fin-rule: #f2f2f2;
   --fin-rule-strong: #ebebeb;
+  --fin-chart-grid: #f2f2f2;
+  --fin-logo-bg: #ebebeb;
+  --fin-logo-ink: #ffffff;
   --fin-fill: #f2f2f2;
   --fin-fill-hover: #ebebeb;
   --fin-pill-active-bg: #1a1a1a;
@@ -14144,15 +14151,17 @@ button.watchlist-advanced-row:hover {
     padding: 15px 20px 7px;
   }
 }
+/* A symbol's logo circle. The letter fallback is TradingView's (re-measured 2026-10-31): 11/700
+   in --fin-logo-ink on --fin-logo-bg at every size. */
 .fin-logo {
   align-items: center;
-  background: var(--fin-fill);
+  background: var(--fin-logo-bg);
   border-radius: var(--radius-circle);
-  color: var(--fin-ink-muted);
+  color: var(--fin-logo-ink);
   display: inline-flex;
   flex: none;
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-code-strong-weight);
   height: 20px;
   justify-content: center;
   margin-right: 8px;
@@ -14757,7 +14766,7 @@ button.watchlist-advanced-row:hover {
 
 .fin-grid {
   shape-rendering: crispEdges;
-  stroke: var(--fin-rule);
+  stroke: var(--fin-chart-grid);
   stroke-width: 1;
 }
 
@@ -16978,6 +16987,12 @@ button.fin-fact-label:focus-visible {
 .fin-fact-value.is-text {
   white-space: normal;
 }
+
+/* Website spans its cell, as TradingView's: the cell is the link, so pointing anywhere in it
+   turns the host and glyph --fin-link. The host and glyph keep their places on the value line. */
+.fin-fact-value > .fin-ext-link {
+  display: block;
+}
 /* @financials-profile-end */
 
 /* ---------- Financials: Overview Segment revenue ---------- */
@@ -17072,12 +17087,23 @@ button.fin-fact-label:focus-visible {
   margin-left: 1px;
 }
 
-/* Home page: the host and the external glyph 4px after it. Its hover is TradingView's link hover
-   (#1e53e5 in both themes), where Key facts' Website turns --fin-link. */
+/* Home page: the host and the external glyph 4px after it, in TradingView's box: padding 2 and
+   margin -2, so the 28px link leaves the host, the glyph and the 24px value line where they
+   were. The link ellipsizes a long host itself, so its value shows the 2px rim, which takes the
+   pointer as TradingView's does. Its hover is TradingView's link hover (#1e53e5 in both
+   themes), where Key facts' Website turns --fin-link. */
+.fin-stat-value:has(> .fin-ext-link) {
+  overflow: visible;
+}
+
 .fin-stat-value > .fin-ext-link {
-  min-width: 0;
+  display: inline-block;
+  margin: -2px;
+  max-width: calc(100% + 4px);
   overflow: hidden;
+  padding: 2px;
   text-overflow: ellipsis;
+  vertical-align: top;
 }
 
 .fin-stat-value > .fin-ext-link:hover,
@@ -17454,16 +17480,15 @@ button.fin-fact-label:focus-visible {
   white-space: nowrap;
 }
 
-/* Logo circle sizes beyond the 20px header logo. */
+/* Logo circle sizes beyond the 20px header logo: the Issuer's 18 and the holdings' 24, as
+   TradingView's. */
 .fin-logo.is-sm {
-  font-size: 9px;
   height: 18px;
   margin-right: 4px;
   width: 18px;
 }
 
 .fin-logo.is-md {
-  font-size: var(--type-micro-cap-size);
   height: 24px;
   width: 24px;
 }

@@ -430,8 +430,12 @@
   --fin-ink-soft: #b8b8b8;                                             /* resting segment ink            */
   --fin-ink-muted: #8c8c8c;                                            /* periods, "Metrics", legends    */
   --fin-ink-faint: #555555;                                            /* help glyph, locked             */
-  --fin-rule: #2b2b2b;                                                 /* row rules, grid lines          */
+  --fin-rule: #2b2b2b;                                                 /* row rules                      */
   --fin-rule-strong: #464646;                                          /* search ring, divider, pagers, menu and holdings rules */
+  /* TradingView's chart grid and letter logo (re-measured 2026-10-31 at 1916 and 801). */
+  --fin-chart-grid: #1a1a1a;                                           /* chart grid rules               */
+  --fin-logo-bg: #1a1a1a;                                              /* letter logo circle             */
+  --fin-logo-ink: #636363;                                             /* letter logo letter             */
   --fin-fill: #1a1a1a;                                                 /* pill rest, segment track, skeleton */
   --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
@@ -554,6 +558,9 @@
   --fin-ink-faint: #b8b8b8;
   --fin-rule: #f2f2f2;
   --fin-rule-strong: #ebebeb;
+  --fin-chart-grid: #f2f2f2;
+  --fin-logo-bg: #ebebeb;
+  --fin-logo-ink: #ffffff;
   --fin-fill: #f2f2f2;
   --fin-fill-hover: #ebebeb;
   --fin-pill-active-bg: #1a1a1a;

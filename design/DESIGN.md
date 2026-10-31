@@ -152,6 +152,9 @@ colors-financials:
   fin-ink-faint: "#555555"
   fin-rule: "#2b2b2b"
   fin-rule-strong: "#464646"
+  fin-chart-grid: "#1a1a1a"
+  fin-logo-bg: "#1a1a1a"
+  fin-logo-ink: "#636363"
   fin-fill: "#1a1a1a"
   fin-fill-hover: "#2b2b2b"
   fin-pill-active-bg: "#f2f2f2"
@@ -208,6 +211,9 @@ colors-financials-light:
   fin-ink-faint: "#b8b8b8"
   fin-rule: "#f2f2f2"
   fin-rule-strong: "#ebebeb"
+  fin-chart-grid: "#f2f2f2"
+  fin-logo-bg: "#ebebeb"
+  fin-logo-ink: "#ffffff"
   fin-fill: "#f2f2f2"
   fin-fill-hover: "#ebebeb"
   fin-pill-active-bg: "#1a1a1a"
@@ -2335,7 +2341,14 @@ components-admin:
   financials-title:
     typography: "{typography.body-strong}"
     kindTextColor: "{colors-financials.fin-ink-muted}"
-    logo: "20px circle, 8px gap"
+    logo: "20px circle, 8px gap (financials-logo)"
+  # TradingView's letter logo (re-measured 2026-10-31 at 1916, SPY and AAOI, both themes).
+  financials-logo:
+    backgroundColor: "{colors-financials.fin-logo-bg}"
+    textColor: "{colors-financials.fin-logo-ink}"
+    typography: "{typography.label-dense} at weight 700: the first letter of the name"
+    rounded: "{rounded.circle}"
+    sizes: "20px in the header, 18px for the Issuer (TradingView's issuer slot), 24px in the holdings and Top 10 rows; the letter is 11/700 at every size"
   financials-back:
     height: 34px
     rounded: "{rounded.md}"
@@ -2421,7 +2434,7 @@ components-admin:
   financials-chart:
     axisTypography: "{typography.label-dense} at weight 400 (card; its y labels at {typography-financials.fin-axis-tracking}); {typography.control-light} at weight 400 (large)"
     xLabelInset: "2px a side on a card's category labels, 5px on a large chart's period labels; a period label wraps at its space once its width + 10 passes the pitch and the chart grows 17"
-    grid: "1px {colors-financials.fin-rule}, 5 bands, rows 7/40/72/105/137 on a 130px plot"
+    grid: "1px {colors-financials.fin-chart-grid}, 5 bands, rows 7/40/72/105/137 on a 130px plot; every chart, card and large"
     baseline: "1px {colors-financials.fin-ink-muted} (card only)"
     hoverBand: "{colors-financials.fin-hover-band}"
     valueAxis: "Every Financials chart: five rules over every column the chart holds, zero on a rule (a percent line's axis is floored at its lowest value instead); the step rounds up to one digit, half steps, two digits or half the second digit, the first wasting under 15% (Financials view, Value axes)"
@@ -2548,6 +2561,7 @@ components-admin:
     textColor: "{colors-financials.fin-ink}"
     glyph: "18px, {colors-financials.fin-ink-muted}, 4px after the host, inside the link"
     hover: "host and glyph {colors-financials.fin-link}, no underline; the fund Home page's {colors-financials.fin-link-hover}"
+    box: "Key facts' Website spans its cell (a block on the value line, 335.5 × 30 at a 1566 area), so the whole cell is its hover; the fund Home page is shrink-wrapped with padding 2px and margin −2px (107 × 28 for ssga.com), the host, glyph and value line where they were"
     focus: "2px {colors.focus-ring} ring"
   financials-about:
     typography: "{typography.body-lg} at leading 24px"
@@ -4536,6 +4550,8 @@ and 767 where a rule steps).
 
 **Charts are hand-built SVG.**
 
+- The grid tone is `fin-chart-grid` on every chart: `#f2f2f2`, and `#1a1a1a` in dark, one step
+  under the `#2b2b2b` row rules (TradingView, re-measured 2026-10-31 at 1916 and 801).
 - Card charts: plot about 130px, five grid rules at rows 7/40/72/105/137, an ink baseline and a
   bold `0.00` wherever zero falls, the Earnings dot plots included (tv-08: the EPS zero in the
   middle is dark and bold). Card line points are r 2.5 with a 1.5 stroke (tv-04).
@@ -4825,7 +4841,8 @@ revision 2: websocket fields plus the symbol-description About).
   only), opened in a new tab with `rel="noopener noreferrer"`. It shows the host without the
   scheme, "www." or any path ("ao-inc.com"), then the 18px external glyph 4px after the text,
   inside the link. Rest: the host in the value ink and the glyph `fin-ink-muted`; hover: both
-  `fin-link`, no underline; keyboard focus: the 2px ring.
+  `fin-link`, no underline; keyboard focus: the 2px ring. The link spans its cell, as
+  TradingView's: pointing anywhere in the cell turns the host and glyph `fin-link`.
 - About (`financials-about`): 16/24 in 664px, collapsed to three lines by height (max-height 72,
   overflow hidden, no ellipsis), as TradingView does. "Show more" is a button with `aria-expanded`
   and `aria-controls`, 16/24 600 in `fin-link`, absolute at the end of line 3 over a 50px fade in
@@ -4978,7 +4995,8 @@ revision 2: websocket fields plus the symbol-description About).
     (indicated), Discount/Premium to NAV, Shares outstanding, Expense ratio. 16/400 labels over
     `title-sm` values, 4 × 347.5 at a 32px gap.
   - **Fund info** (the fund document): Issuer, Brand, Home page (the host, external link, hovering
-    `fin-link-hover`), Inception date, Structure, Index tracked, Replication method, Management
+    `fin-link-hover` from anywhere in its 2px padding, set off by a −2px margin as TradingView's),
+    Inception date, Structure, Index tracked, Replication method, Management
     style, Dividend treatment,
     Distribution tax treatment, Income tax type, Max ST and LT capital gains rates, Primary advisor,
     Distributor, Identifiers (ISIN with copy, "+2 more" for CUSIP and FIGI), CFI code (copy). The
@@ -5011,9 +5029,10 @@ revision 2: websocket fields plus the symbol-description About).
   - **Assets under management (AUM)** and **Fund Flows** (the series document): the
     `financials-series-chart` grammar, ranges 1M 3M 1Y 5Y ALL and 1M 3M 6M YTD 1Y, opening on 1M.
 - **Holdings tab**: Fund composition with the holdings date, every stored row (up to 1,000) sorted
-  by weight, sortable by any column; Symbol is the logo, the ticker badge (the symbol after its
-  exchange, none for a row without one) and the name; Market value carries the unit. A list cut at
-  1,000 ends with "Showing the 1,000 largest of 17,397 holdings." (`financials-holdings-note`).
+  by weight, sortable by any column; Symbol is the logo (`financials-logo`), the ticker badge (the
+  symbol after its exchange, none for a row without one) and the name; Market value carries the
+  unit. A list cut at 1,000 ends with "Showing the 1,000 largest of 17,397 holdings."
+  (`financials-holdings-note`).
 - **ETN** (the socket's `legal_structure` `exchange-traded-note`, VXX): Key stats, Fund info with
   About, Returns, AUM and Fund Flows. No Classification, What's in the fund, Breakdown by region,
   Top 10 holdings or Dividends; TradingView draws Classification for VXX and we do not. Its

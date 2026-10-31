@@ -60,7 +60,13 @@ must leave the chart exactly as it was on Back.
   holdings `rgb(91, 156, 246)` (See all hovers `rgb(49, 121, 245)` on `rgb(20, 46, 97)`, light
   `rgb(30, 83, 229)` on `rgb(227, 239, 253)`, a box 10px past the line each side and 4px above and
   below, with no underline); the fund Home page link and glyph hover `rgb(30, 83, 229)` in both themes, while
-  Key facts' Website hovers `rgb(41, 98, 255)`; the Overview card toggle 14/18, its committed and
+  Key facts' Website hovers `rgb(41, 98, 255)`; the Website link spans its cell (335.5 × 30 at a
+  1566 area), so a point past its glyph turns host and glyph blue, and the Home page link has
+  padding 2 and margin −2 (107 × 28 for ssga.com, its 2px rim hovers too) with the host where it
+  was; every chart grid rule (`line.fin-grid`) is `rgb(242, 242, 242)` in light and
+  `rgb(26, 26, 26)` in dark, under the `rgb(43, 43, 43)` row rules; the letter logos (Issuer 18px,
+  holdings and Top 10 24px) are 11/700, `rgb(255, 255, 255)` on `rgb(235, 235, 235)` in light and
+  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark; the Overview card toggle 14/18, its committed and
   hovered label white on `rgb(26, 26, 26)` (black on `rgb(242, 242, 242)` in light), the resting
   one `rgb(184, 184, 184)`, each button the bold label's width committed or not (a hidden 600
   copy), so neither moves when the other is chosen; the fund range buttons the same inks at 16/24
@@ -516,7 +522,8 @@ The support helpers:
 - **Overview profile and Segment revenue** (`financials-overview.spec.ts`, AAOI):
   - Key facts' eight values in order, ending "1997", "4.69 K", "Chih Hsiang Lin", "ao-inc.com".
     The Website link has `href` `http://www.ao-inc.com/`, `target="_blank"`, the `rel` and one
-    `svg.fin-ext`.
+    `svg.fin-ext`; it is its cell's width and 30 tall, and a point 6px inside the cell's right edge
+    turns it and its glyph `rgb(41, 98, 255)`.
   - About: the text box is 72px tall. Focus "Show more" and press Enter: "Show less" is focused,
     `aria-expanded="true"`, 8px under the text; click it to collapse. An `about` of "A short
     text." has no button.

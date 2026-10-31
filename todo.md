@@ -12162,3 +12162,72 @@ Tests:
   lib changed, so the mobile Playwright specs were not run; only `financials-colors.test.mts`
   reads tokens.css.
 - e2e under the lock: the eight `tests/e2e/financials*.spec.ts` specs passed 137 of 137.
+
+### Last differences (W3, 2026-10-31)
+
+A verifier measured three differences after the review fixes. Each was re-measured live on
+TradingView (logged out, in-chart Financials, window height 1038) and fixed at the token or recipe.
+
+- Chart grid. TradingView's grid rule (`line-n6kQxu45`) is 1px `rgb(26, 26, 26)` in dark and
+  `rgb(242, 242, 242)` in light: 191 rules on AAOI's Overview cards at 1916, and every rule on its
+  Statements, Earnings and Segments charts at 1916 and 801. The bold zero rule stays
+  `rgb(140, 140, 140)` / `rgb(112, 112, 112)`. Ours drew `--fin-rule`, `rgb(43, 43, 43)` in dark.
+  The new token `--fin-chart-grid` (`#1a1a1a` dark, `#f2f2f2` light) is in tokens.css and
+  globals.css, and `.fin-grid` and `.pc-fin-grid` read it; the row rules keep `--fin-rule`. Read
+  back: the app's 32 card rules are `rgb(26, 26, 26)` / `rgb(242, 242, 242)` at 1916, 1301 and
+  801, the gallery's 166 on the charts page and 136 on Overview.
+- Letter logos. TradingView's letter logo (`logo-VCNKubWq`) is 11px/700 on a 16px line,
+  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark and white on `rgb(235, 235, 235)` in light, in a
+  20px circle in the header, 24px in the Top 10 and Holdings rows, and 18px (its xxxsmall size)
+  in the watchlist and the Issuer slot, where SPY's State Street is an image. The new tokens
+  `--fin-logo-bg` (`#1a1a1a` / `#ebebeb`) and `--fin-logo-ink` (`#636363` / `#ffffff`) fill
+  `.fin-logo` and `.pc-fin-logo`, set at `--type-label-dense-size` and
+  `--type-code-strong-weight`; `.is-sm` and `.is-md` drop their own font sizes. The Issuer keeps
+  18px: the brief said 20 and 24, but TradingView's issuer slot is 18. Read back on SPY at 1916:
+  the Issuer 18 × 18 and the ten Top 10 circles 24 × 24, all 11px/700, `rgb(99, 99, 99)` on
+  `rgb(26, 26, 26)` in dark and `rgb(255, 255, 255)` on `rgb(235, 235, 235)` in light; the
+  gallery's 18, 20 and 24px circles read the same.
+- Link boxes. TradingView's Key facts Website `<a>` is as wide as its column and one value line
+  tall: 335.5 × 30 at a 1566 area, 431.5 × 28 at 951, 411 × 28 at 451. A point past the glyph, at
+  the cell's right edge or on its bottom row turns the host and glyph `rgb(41, 98, 255)`. Ours
+  was 120.8 × 23. `.fin-fact-value > .fin-ext-link` is now a block: 335.25 × 30, 431 × 30 and
+  410 × 30, the same four points hover it, and the host and glyph did not move (the glyph 102.8
+  right of the host's start and 7 under the line top, as TradingView's). TradingView's fund Home
+  page `<a>` has padding 2px and margin −2px: 107 × 28 at x 797 for ssga.com, the host at 799, the
+  glyph at 884, and its 2px rim hovers `rgb(30, 83, 229)`. Ours was 103 × 21.
+  `.fin-stat-value > .fin-ext-link` is now an inline-block with padding 2, margin −2,
+  `max-width: calc(100% + 4px)`, its own ellipsis and `vertical-align: top`, and
+  `.fin-stat-value:has(> .fin-ext-link)` lets the rim show: 107 × 28 at x 796.5 with the host
+  still at 798.5 and the glyph at 883.5, the value line still 24, the rim hovering in both themes.
+  A host wider than the column ellipsizes inside the link (351.25 on a 347.25 value). Gallery:
+  the Website 335.5 × 30 and the Home page 107 × 28 at 1917, the rim live.
+
+No deviation in DESIGN.md recorded these three, so none was struck. G4i (the fund's image logos
+and issuer link) stays open.
+
+Still different, outside these three:
+- The app header's 20px circle is the widget bar's SymbolLogo (`.wb-details-logo`: the
+  `--symbol-color` fill with a building glyph, or the symbol's image), not a letter. TradingView
+  draws its 20px letter logo there.
+- Key facts values are 20/30 at every area. TradingView sets them 18/28 at the 951 and 451 areas
+  (ao-inc.com 90.58 wide against our 98.8), so our Website box is 30 tall there against 28.
+- The Home page glyph sits 3px under its value line's top; TradingView's sits 4px under.
+
+Files: tokens.css, globals.css, preview.css, DESIGN.md (three tokens, the `financials-logo`
+recipe, `financials-chart.grid`, `financials-external-link.box`, the grid tone, Website, Home
+page and holdings prose), the gallery notes on the charts, Overview and Profile pages,
+docs/architecture/financials.md (Palette) and the feature map (`financials-palette` and the
+Overview profile check).
+
+Tests:
+- financials.spec.ts: the Statements chart's grid rule is `rgb(242, 242, 242)` in light and
+  `rgb(26, 26, 26)` in dark.
+- financials-overview.spec.ts: the Website link is its cell's x and width and 30 tall, and a point
+  6px inside the cell's right edge turns it and its glyph `rgb(41, 98, 255)`.
+- financials-profile.spec.ts: the Home page link has padding 2px and margin −2px, is 28 tall, 2px
+  left of and above its value, and its rim hovers `rgb(30, 83, 229)` in both themes; the Issuer
+  logo is 18 × 18 and the first Top 10 logo 24 × 24, both 11px/700, with the fill and ink above in
+  both themes.
+- app/procharts: `tsc --noEmit` is clean, `test:financials-view` 484 pass,
+  `test:design-token-parity` passes, and the eight `tests/e2e/financials*.spec.ts` specs pass 137
+  of 137 under the lock.
