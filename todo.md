@@ -11100,3 +11100,25 @@ Not verified:
 - Production after the revision 5 rebuild.
 - TradingView was not loaded live; the figures are the 2026-10-27 captures'.
 - The e2e specs were not rerun: no app or mobile code and no app fixture changed.
+
+#### Final checks
+
+Checks at 1058b6f7 (no code changed):
+- Scanner `tsc` clean; `npm test` 861 tests, 842 pass, 19 skipped (database suites without URLs),
+  0 fail.
+- App `tsc` clean; `npm run lint` 0 errors and 60 warnings, none in a file this branch changes;
+  `test:financials-view` 486 of 486, `test:financials-route` 39 of 39, `test:mcp-financials` 22
+  of 22, `test:design-token-parity` passes.
+- The eight app `financials*` e2e specs under the lock: 130 passed.
+- app/mobile `pnpm typecheck` and `pnpm lint` clean, `pnpm test` 172 of 172; the twelve
+  `financials*` e2e specs under the lock (port 8087 free before the run): 96 passed.
+
+financials.md (Splits, Known limits, Tests) describes the evidence bound and the amendment rule,
+and its content revision 5 line and the JSDoc in `document.ts` name the split dating and the
+amendment rule; nothing to correct.
+
+Not verified:
+- Production after the revision 5 rebuild.
+- TradingView was not loaded live; the figures are the 2026-10-27 captures'.
+- origin/main moved to 6d022508 (#695) during these checks; this branch is not merged with it, and
+  merging it conflicts in todo.md.
