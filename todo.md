@@ -9308,12 +9308,16 @@ One commit per group; a PR merges after CI and before the next one in its stream
 
 - [x] G1a Font stack: `--fin-font` is TradingView's system stack with `tnum`/`lnum`; labels take
   tabular figures too; axis widths measured in the DOM, not on canvas.
-- [ ] G1b Light palette: ink, ink-soft, committed pill, tooltip `#2b2b2b`; every new palette token,
+- [x] G1b Light palette: ink, ink-soft, committed pill, tooltip `#2b2b2b`; every new palette token,
   with its native mirror.
 - [ ] G1c Dark palette: the dark `--fin-*` values to TradingView's neutrals; no dark row-hover band.
+  The dark Metrics and More menus' row inks, eyebrows, separators and hover fills, the copy glyph's
+  dark rest and `--fin-table-row-hover` read that base (G1b round 2). (The dark committed pill, the
+  hovered pill's ink and the segment's 18px line shipped in G1b's verification fixes.)
 - [ ] G1d Radii: quiet card 12.
 - [ ] G1e Analysis area = window − 350 (the widget bar gutter is 3px); area thresholds 548, 958, 1214,
-  1854; side gap 20/40/100.
+  1854; side gap 20/40/100. The details header's Metrics button sits 2.5px lower than
+  TradingView's (top 549.5 against 547 at 1916; found in G1b round 2).
 - [ ] G2a Back to chart is the icon-only ×; TradingView's filled glyph paths.
 - [ ] G2b Chart frame: inset slot/22, value rows, a 1px bar floor. (Its axis tracking 0.4px shipped
   in G1a's verification fixes.)
@@ -9322,11 +9326,17 @@ One commit per group; a PR merges after CI and before the next one in its stream
   shipped in G1a's verification fixes; native keeps its 50px rule until G5.)
 - [ ] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
 - [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
-- [ ] G3b Common tooltip: define, ranges, copy buttons, the identifiers menu.
-- [ ] G3c Chart tooltip fade; unit tracking; waterfall rows.
+- [ ] G3b Common tooltip: define, ranges, copy buttons, the identifiers menu. (The copy glyph's
+  tone and its 18 × 18 box shipped in G1b's verification fixes.)
+- [ ] G3c Waterfall rows. (The chart tooltip fade, the unit tracking and the bare ratio figure
+  shipped in G1b's verification fixes.)
 - [ ] G3d Donuts: pie tooltip; summary colours by sign; Ownership arcs; dividend summary ring.
+  (TradingView's pie tooltip, read in W2's review: `#1a1a1a`, beside the pointer with a swatch, no
+  fade.)
 - [ ] G3f Pager look; the chart position kept across period and statement switches.
-- [ ] G3g `•••`: the chosen pill swaps into the row; TradingView's More menu; Metrics "Filings".
+- [ ] G3g `•••`: the chosen pill swaps into the row. (TradingView's glyph, the More menu's look and
+  its flush, left-aligned placement, the open pill's colours and Metrics "Filings" shipped in G1b's
+  verification fixes.)
 - [ ] G3h Loading: page skeleton, tab frames with "—", pulse.
 - [ ] G3i States: failed in TradingView's empty frame; empty-card box; ETN Holdings; non-payer art.
 - [ ] G3j Overview omits what TradingView omits; Segments empty frames.
@@ -9342,7 +9352,8 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [ ] G4d Statements metric search.
 - [ ] G4e Period-name button and Filings sheet (no AI summary).
 - [ ] G4f Valuation ratios: P/E line with dual axes.
-- [ ] G4h Metrics menu for every venue; Share menu.
+- [ ] G4h Metrics menu for every venue; Share menu. (The menu's placement shipped in G1b's
+  verification fixes.)
 - [ ] G4j Coarse pointer: a scroll strip instead of pagers.
 - [ ] G4k Overlay vertical scrollbar.
 
@@ -9384,7 +9395,7 @@ which parts it took.
 
 ## Checklist — user
 
-- [ ] Answer the display-terms question (held groups above).
+- [x] Answer the display-terms question (held groups above). Answered yes on 2026-10-27.
 - [ ] Sign in on production and open SPY, BND and VXX (Profile, Holdings); then run the Phase 6 SQL
   ("Financials Phase 6: build", "SQL to run after deploy").
 - [ ] After G6d, run the MCP stdio check with a fresh `PROCHARTING_ACCESS_TOKEN`
@@ -9659,6 +9670,568 @@ Tests:
 - app/mobile: typecheck and lint are clean, and 172 unit tests pass.
 - Mobile e2e (`tests/financials*.spec.ts`, Expo web, under its lock): 96 passed.
 - Web e2e (`tests/e2e/financials*.spec.ts`, under the lock): 129 passed.
+
+## Review — G1b-light-palette
+
+What changed. The light `--fin-*` values are TradingView's: `--fin-ink` `#000000` (was `#0f0f0f`),
+`--fin-ink-soft` `#464646` (was `#4a4a4a`) and `--fin-pill-active-bg` `#1a1a1a` (was `#2e2e2e`).
+`--fin-tooltip-bg` is `#2b2b2b` and `--fin-tooltip-ink` `#ffffff` in both themes, declared once
+in the dark block (light was `#3d3d3d`, dark the brand ladder's surface-3 with `#fffaff`), so the
+chart tooltip and the fund AUM and Fund Flows tooltip leave the brand ladder in dark. The fund
+tooltip (`.fin-series-tip`, `.pc-fin-series-tip`) takes `--fin-series-tip-shadow` (0 2px 4px, 20%
+black in light, 40% in dark), padding 6 12 (was 7 12) and its date in `--fin-series-tip-date`
+`#b8b8b8` at 11/14, 4px under the value (was the tooltip ink at 62%, 11/16); the box stays 48
+tall. The tokens later groups read are declared in both themes with TradingView's values and no
+consumer yet: `--fin-ink-strong`, `--fin-back-hover-ink`, `--fin-link-hover`,
+`--fin-common-tip-bg` and `-ink`, `--fin-pager-ink`, `-ink-hover` and `-ink-disabled`,
+`--fin-define-ink` and `-ink-hover`, `--fin-term-underline`, `--fin-table-row-hover`,
+`--fin-menu-bg`, `--fin-session-before-open` and `-after-close`, `--fin-region-0` to `-3`,
+`--viz-minority-interest`, `--viz-preferred-stock`, `--viz-summary-income`, `-income-negative`,
+`-revenue-negative` and `-market-cap`, and `--viz-dividend-retained` and `-retained-mark`. The
+values sit in design/tokens.css and app/globals.css (the parity test holds them equal), in
+DESIGN.md's `colors-financials`, `colors-financials-light` and `colors-viz` keys, and in the
+native `FIN_COLORS` (ink, inkSoft, pillActiveBg, tooltipBg) and `VIZ_COLORS` (every new `--viz-*`
+key, which `financials-colors.test.mts` requires). DESIGN.md: the palette bullets name the light
+inks, the tooltip tone in both themes and the tokens declared ahead; the column tooltip bullet
+names `#2b2b2b`; `financials-series-tip` has the shadow, padding and date; the "Dark is the brand
+ladder" deviation names the tooltip exception; the fund-tooltip deviation (TradingView `#3d3d3d`,
+no shadow) is gone. Gallery: the charts page palette gained the new data marks and five groups
+for the tokens declared ahead (no row wider than six swatches, so the page does not scroll
+sideways), the tooltip notes name `#2b2b2b`, the profile note has the fund tooltip's shadow,
+padding and date, and the view page notes the light pill and segment colours. Docs: the
+architecture doc's Styles bullet, mobile.md's colours sentence and the feature map's new
+`financials-palette` entry.
+
+Live re-measurements (TradingView, logged out, in-chart, a fresh load per width, 2026-10-27):
+- AAOI light at windows 801, 1101 and 1916: the title 16/600/24 and the rest pills (16/400) are
+  `rgb(0, 0, 0)`, "• Financials" `rgb(112, 112, 112)`. Of the view's visible texts, 66 of 72 at
+  1916, 43 of 45 at 1101 and 32 of 34 at 801 are black; the rest are the committed pill (white),
+  Show more (`#2962ff`) and four 12px legends (`#707070`).
+- Pills: committed `rgb(26, 26, 26)` fill and border with white ink, the same under the pointer;
+  rest `rgb(242, 242, 242)` with black ink, hover `rgb(235, 235, 235)`. The statement row's
+  Income statement and the open ••• pill at 801 take the committed colours.
+- Segment: Annual white with black 14/500/18 and `0 0 6px #ebebeb`; Quarterly
+  `rgb(242, 242, 242)` with `rgb(70, 70, 70)`.
+- Menus: Metrics rows (SPY) and the ••• rows at 801 are black 14/400; eyebrows `#707070` 11/400.
+- Chart tooltip (Valuation ratios card at 801, 1101 and 1916; the Statements chart): background
+  `rgb(43, 43, 43)`, white ink, radius 4, padding 6 8, no shadow, opacity 1; the 12 x 12 arrow in
+  the same colour with TradingView's clip path; rows 13/400/16; the unit 11/400/16, 0.4px,
+  uppercase. Dark at 1916 is identical.
+- CSS variables, both themes: `--color-cold-gray-750` `#2b2b2b`, `--color-link-hover` `#1e53e5`;
+  `--color-default-gray` `#707070` light, `#8c8c8c` dark.
+- SPY Profile AUM tooltip at 1916: `rgb(43, 43, 43)` in both themes (a sampled pixel reads
+  43, 43, 43 in each), padding 6 12, radius 6, shadow `rgba(0, 0, 0, 0.2) 0px 2px 4px` in light and
+  0.4 in dark; the value 12/600/18 white, the date 11/400/14 `rgb(184, 184, 184)` 4px under it; the
+  box 80.56 x 48, 11.6 right of the pointer and centred on it.
+- Dark pills (for G1c): committed `#f2f2f2` with black ink, rest `#1a1a1a` with `#b8b8b8`, hover
+  `#2b2b2b` with white.
+
+The gallery and the app after the change (Chromium, macOS): the same values. The app at 1916
+(AAOI fixtures): title black 16/600/24, 63 black texts, 5 muted, 1 white, 1 link; committed
+`rgb(26, 26, 26)` and unchanged on hover; rest `rgb(242, 242, 242)`, hover `rgb(235, 235, 235)`;
+the segment's labels black and `rgb(70, 70, 70)`; the tooltip `rgb(43, 43, 43)` with white ink
+in light and with `data-theme="dark"`; the SPY fund tooltip 80.5625 x 48 with TradingView's
+shadow per theme, padding, value, date and 4px gap. Back to chart reads `rgb(0, 0, 0)`, and the
+search and Share glyphs take the same `--fin-ink` (`.fin-round-btn, .fin-icon-btn`). The Metrics
+menu and the ••• menu are the product's `menu` / `toolbar-menu` recipe, not `--fin-*`: rows
+`rgb(31, 22, 51)` 13/400 on about `#f7f7f7`, eyebrows `rgb(116, 103, 131)` 10/600, against
+TradingView's black 14/400 rows on white. Selenium (headless Chrome) against
+Playwright at 1916 x 895: the view (light), charts (light) and profile (dark) pages differ in 395,
+120 and 100 pixels past 40 levels (text antialiasing); both engines draw the `#1a1a1a` pills,
+`#f2f2f2` fills and `#2b2b2b` swatches.
+
+Corrected:
+- The brief names the Capital structure tokens `--fin-minority` and `--fin-preferred`. They are
+  data marks, which DESIGN.md puts in `--viz-*` beside `--viz-start` to `--viz-total`, so they are
+  `--viz-minority-interest` and `--viz-preferred-stock`, the same values.
+- No `--fin-series-tip-bg`: the fund tooltip's `#2b2b2b` is `--fin-tooltip-bg` in both themes, so
+  a second token would only repeat it. `--fin-series-tip-date` (`#b8b8b8`) is added so the CSS
+  stays token-pure.
+- The fund-tooltip deviation the brief places at DESIGN.md:4904 was at 4937.
+Dropped: none; every item held live.
+
+Left to other groups (measured here, not built): the dark committed pill and the dark rest and
+hover pills (G1c, whose plan owns every dark `--fin-*` value); the chart tooltip's 150 ms fade
+and the unit's 0.4px tracking (G3c); the `.fin-copy` glyph, which moves from `#4a4a4a` to
+`#464646` with `--fin-ink-soft` until G3b gives it TradingView's `#707070`; the native fund
+tooltip's shadow and flat date (G5d; native takes only the `tooltipBg` pin here); the segment
+buttons' line height, 18.06 here against TradingView's 18 (G1c's segment values); the ••• menu's
+rows and `--fin-menu-bg` (G3g) and the Metrics menu (G4h), which keep the product's menu recipe.
+
+Tests:
+- app/procharts: `npx tsc --noEmit` clean; eslint on the two changed specs 0 errors (the
+  non-null-assertion warnings are the specs' existing pattern); `test:financials-view` 484 pass;
+  `test:design-token-parity` passes.
+- New e2e: financials.spec.ts "the light view takes TradingView's inks and pills, and the tooltip
+  is #2b2b2b in both themes"; financials-profile.spec.ts's AUM hover test now checks the fund
+  tooltip's background, shadow, padding, date colour and line height, the 4px gap and the 48px
+  height.
+- All eight web financials e2e specs under the lock: 130 passed.
+- app/mobile: typecheck and lint clean, 172 unit tests pass (`financials-colors.test.mts`
+  included); all mobile financials e2e specs on Expo web under its lock: 96 passed, with
+  financials-fund-series.spec.ts asserting `rgb(43, 43, 43)`.
+
+Not verified:
+- The tokens declared ahead carry the 2026-10-26 research values from their groups' briefs; only
+  `--fin-link-hover` (`--color-link-hover`) was re-read live here. Their groups measure them again
+  when they first read them.
+- The iOS Simulator build (only the Expo web specs ran); the Linux CI rendering.
+
+### Verification fixes (2026-10-27)
+
+A verifier compared TradingView, the gallery and the app after the commit above and listed 10
+differences. Each was measured again live: TradingView logged out; AAOI in-chart at windows 801,
+1101 and 1916, light and dark; SPY Profile at 1916; AAOI's phone financials-overview page at
+402 × 874. All ten are real and fixed here. Two of the verifier's TradingView readings were wrong
+and are corrected below. G1b's brief listed every one of them, so the parts the plan had given to
+G1c, G3b, G3c and G3g are built here, and those checklist lines no longer list them.
+
+Live on TradingView:
+- Earnings list tooltip (Overview Earnings card at 1916, both themes, and the phone page on a tap):
+  - rows `rgb(219, 219, 219)` at 13/400/17; the unit 11/400/16, tracked 0.4px;
+  - Surprise in the beat or miss colour;
+  - four lines make an 80px box.
+- Chart tooltip rows:
+  - each row is 18 tall, its label and figure at 13/400/16;
+  - the unit is 11/400/16, tracked 0.4px; "USD" is 24.52 wide;
+  - boxes are 30 (one row), 80 (the list) and 102 (Statements, five rows).
+- Fade:
+  - the wrapper has `transition: opacity 0.15s linear`;
+  - on first show, opacity is 0 at 16ms, 0.06 at 24, 0.5 at 91 and 1 at 165;
+  - the next column restarts the same ramp on a new box;
+  - the box is gone on the first frame after leave.
+- Pills:
+  - light: rest `#f2f2f2`/black, hover `#ebebeb`/black, committed `#1a1a1a`/white, unchanged on
+    hover;
+  - dark: rest `#1a1a1a`/`#b8b8b8`, hover `#2b2b2b`/white, committed `#f2f2f2`/black, unchanged on
+    hover;
+  - the segment labels are 14/500/18 on 28px buttons in both themes.
+- The More pill (the 1101 tab bar and the 801 statement row):
+  - an aria-hidden 52 × 34 button with a 28px three-dot SVG;
+  - open, with the pointer on it or away: `#1a1a1a`/white (dark `#f2f2f2`/black).
+- The More menu:
+  - `#fff` (dark `#131313`), radius 6, shadow `0 2px 4px` at 20% black (40% in dark), padding 6 0;
+  - a "MORE" title, 11/400/16 tracked 0.4px, `#808080` in both themes, margin 6 0, padding 0 12;
+  - 32px rows, padding 2 10 2 8, label at +12, 14/400/normal, black (dark `#b8b8b8`);
+  - row hover `#f2f2f2` (dark `#1a1a1a` with `#c9c9c9` ink);
+  - 90.88 wide at 1101 (Segments + 26).
+- The Metrics menu (1916):
+  - `#fff` (dark `#131313`), radius 10, the same shadow, padding 6; 129.8 × 430;
+  - eyebrow rows are 24 tall, their text 11/400/16 tracked 0.4px, uppercase, `#707070` (dark
+    `#8c8c8c`), 14 in from the menu's edge;
+  - rows are 32 tall with radius 6: a 28px glyph at +10, the label at +42 in 14/400/18, black
+    (dark `#b8b8b8`); hover `#f2f2f2` (dark `#1a1a1a`);
+  - 1px `#ebebeb` (dark `#464646`) separators, 6 above and 6 below;
+  - with the Financials view open, its row is `#1a1a1a` with white ink.
+- The copy glyph (SPY, Copy ISIN): 18 × 18, `#707070` (dark `#8c8c8c`), black (dark white) under
+  the pointer, with no background in either state.
+
+Corrected (the verifier's readings, not TradingView's):
+- The Metrics eyebrows are uppercase: they compute `text-transform: uppercase` in both themes, as
+  ours do.
+- TradingView's More pill shows a three-dot SVG, not the word "More". "More" is a 1 × 1 clipped
+  label on an aria-hidden button. This round kept the "•••" text, reasoning that the glyph's width
+  moves the G1a statement-row thresholds. That does not hold, and round 2 below draws the glyph.
+
+Fixed:
+- **List tooltip ink (is-list-tooltip-ink-regression).**
+  - `--fin-tooltip-list-ink` (`#dbdbdb`, both themes, declared once in the dark block) replaces
+    the 81% mix in `.fin-tooltip.is-list` and `.pc-fin-tooltip.is-list`.
+  - Native: `FIN_COLORS.tooltipListInk` (`#dbdbdb`) and `FIN_COLORS.seriesTipDate` (`#b8b8b8`)
+    mirror the tokens, and `financials-colors.test.mts` pins them. `CHART_COLORS.listInk` and
+    `SERIES_TIP.dateInk` read them instead of mixing over `tooltipBg`, so `#2b2b2b` no longer dims
+    either one.
+- **Charts gallery sideways scroll (charts-gallery-sideways-scroll).** `.fc-roles` columns are
+  `minmax(0, max-content)`, so a role group wraps its swatches when two groups do not fit side by
+  side. A sweep from 1280 to 1916 in both themes:
+  - no scroll from 1590 to 1916;
+  - at 1280, 1366 and 1440 the page is 1590 wide, exactly as on the base branch.
+- **Copy glyph (copy-glyph-tone).** `.fin-copy` and `.pc-fin-copy` rest in `--fin-ink-muted` and
+  turn `--fin-ink-strong` under the pointer, with no hover fill. G3b keeps the copy buttons'
+  tooltip. (This round kept a 22px box for the focus ring; round 2 gives it TradingView's 18.)
+- **Metrics menu (metrics-menu-recipe).** `.metrics-menu` keeps `.toolbar-menu`'s behaviour
+  (placement, max height, focus and keys) and takes TradingView's look:
+  - `--fin-menu-bg`, the new `--fin-menu-shadow`, radius 10, padding 6, `--fin-font`, width
+    max-content;
+  - eyebrows 11/400/16, tracked 0.4px, `--fin-ink-muted`, padding 4 8;
+  - rows 32 tall, radius 6, padding 2 8 2 4, gap 4, 14/400/18 in `--fin-ink`, hovering
+    `--fin-fill`;
+  - separators in `--fin-rule-strong`, margin 6 0;
+  - the open view's row in `--fin-pill-active-bg` / `-ink`, as TradingView's.
+  - The gallery mirrors it as `.pc-fin-metrics-menu` on the four financials-view.html specimens.
+- **More menu (more-menu-recipe).** `.fin-overflow-menu` keeps the same placement and the ≤560
+  restatement:
+  - `--fin-menu-bg`, `--fin-menu-shadow`, radius 6, padding 6 0, width max-content, no border;
+  - an aria-hidden "More" title (`.fin-overflow-title`) in the new `--fin-menu-title` (`#808080`);
+  - rows 32 tall, padding 2 14 2 12, 14/400/normal in `--fin-ink`, no radius, hovering
+    `--fin-fill`;
+  - the menu row of the open tab is no longer accent-filled. It keeps `aria-current`, and the
+    `•••` pill still shows that it holds the open tab.
+  - The gallery mirrors it as `.pc-fin-overflow-menu` with `.pc-fin-overflow-title` on the view
+    and statements specimens; the 198 minimum is gone.
+- **Open More pill (open-overflow-pill).** `.fin-pill.is-overflow[aria-expanded='true']` (and
+  `.pc-fin-pill`'s) joins the committed rule, which comes after `:hover`. The open pill keeps the
+  committed colours under the pointer.
+- **Fade (chart-tooltip-fade).**
+  - `ChartTooltip` takes `hoverKey`: the column or slot for the grouped, stacked, waterfall,
+    dot-plot and bar-line charts and the fund Dividends bars, the arc (or the track) for donuts,
+    and the member for the sunburst.
+  - The `.fin-tip` layer is keyed on it and carries `is-fading`: `fin-tip-in`, 150ms linear, opacity
+    0 to 1. Leaving still unmounts it at once, and `prefers-reduced-motion` drops the animation.
+  - The Statistics "Show definition" tooltip is TradingView's common tooltip (G3b), not
+    measured here, so it passes no key and shows at once.
+- **Tooltip text metrics (tooltip-unit-tracking-and-line-heights).**
+  - `.fin-tooltip` rows are `grid-auto-rows: 18px`, centred; the label and value lines are 16.
+  - The unit is tracked 0.4px on a 16px line.
+  - The list keeps its 17px rows.
+  - The gallery mirrors it.
+- **Dark pills (dark-committed-and-hover-pill).** Dark `--fin-pill-active-bg` is `#f2f2f2` and
+  `--fin-pill-active-ink` `#000000` (globals.css, tokens.css, DESIGN.md). `.fin-pill:hover` and
+  `.pc-fin-pill:hover` take `--fin-ink-strong`, black in light and white in dark.
+- **Segment line height (segment-line-height).** `.fin-segment-btn` and `.pc-fin-segment-btn` are
+  `line-height: 18px`; they were 1.29, which is 18.06.
+- Docs:
+  - DESIGN.md: the new keys `fin-tooltip-list-ink`, `fin-menu-shadow` and `fin-menu-title`, and
+    the dark committed pill; `financials-pill-hover`/`-active`, `financials-segment` and
+    `financials-tooltip`; the new `financials-metrics-menu` and `financials-overflow-menu`.
+  - DESIGN.md prose: the palette, inverted-pill and Entry bullets, the ≤750 and statement-row
+    menus, the tooltip bullet and the dark deviation (the menus' surface, shadow and More title
+    are TradingView's in dark; their inks wait for G1c).
+  - DESIGN.md's Font Family and WORKFLOW.md rule 5 name the Metrics menu beside the view: it now
+    sets `--fin-font`.
+  - The architecture doc's Styles bullets and the feature map's `financials-palette` and new
+    `financials-menus` entries.
+
+The app after the fixes (macOS Chromium, committed fixtures, a temp probe spec since deleted):
+- The Metrics menu at 1916:
+  - 129.8 × 430 with 32px rows and 24px eyebrows, 56.2 wider than its longest label
+    (TradingView 129.8 × 430);
+  - light: `#fff`, black rows, `#707070` eyebrows and `#ebebeb` separators;
+  - dark: `#131313` with the 40% shadow;
+  - with the view open, the Financials row is `#1a1a1a`/white (dark `#f2f2f2`/black).
+- The More menu is 90.88 wide (TradingView 90.88).
+  - At 1101 it holds Segments and is 72 tall, as TradingView's is.
+  - At 801 it holds four rows and is 168 tall. TradingView's has five, with Estimates, which this
+    product does not draw: 200.
+  - The open pill under the pointer is `#1a1a1a`/white (dark `#f2f2f2`/black).
+- The fade:
+  - first show: 0 at 17ms, 0.06 at 25, 0.5 at 93, 1 at 175;
+  - next column: 0 at 21ms, 1 at 170;
+  - TradingView: 0 at 16, 1 at 165.
+- The Statements tooltip is 102 tall with five rows, and its unit 24.52 wide, as TradingView's.
+- The Earnings list is `rgb(219, 219, 219)` on 17px lines, 80 tall.
+- The gallery (file://, Chromium, 1916, both themes):
+  - the Metrics specimen is 129.8 wide, with 32px rows and 24px eyebrows; the More specimen 90.88;
+  - tooltips are 30, 48, 66, 84 and 102 tall for one to five rows;
+  - the list is `#dbdbdb`, 80 tall;
+  - the copy glyph is `#707070`, black under the pointer;
+  - the segment is 14/500/18;
+  - the dark committed and open pills are `#f2f2f2`/black.
+- Selenium (headless Chrome) against Playwright at 1916 × 752, pixels past 40 levels (text
+  antialiasing):
+  - financials-view.html (light): 96;
+  - financials-charts.html palette (dark): 0, and its tooltip parts (light): 12;
+  - financials-statements.html (light): 143.
+
+Not changed:
+- Unavailable Metrics rows stay at 45% with no hover. TradingView's rows all open pages; ours open
+  nothing, and G4h keeps that grammar.
+- The dark menu inks and the dark rest and hover pill fills read `--fin-ink`, `--fin-ink-muted`,
+  `--fin-fill`, `--fin-fill-hover` and `--fin-rule-strong`. Every dark surface reads that base,
+  and G1c sets it to TradingView's neutrals. So does the dark More row's hover ink, `#c9c9c9`.
+- Native: the tooltip unit's 0.25 tracking (TradingView's phone pages track it 0.4) and the fund
+  tip's padding and shadow, for G5.
+- Seen, not in this group (all three built in round 2 below):
+  - TradingView's Metrics menu sits with its left edge on the button's (x1750, top 585 at 1916);
+    ours is right-aligned 6 under it (x1656.2, top 593.5). For G4h.
+  - TradingView's Metrics row reads "Filings" (G3g).
+  - The More menu is left-aligned and flush on TradingView (G3g).
+
+Tests:
+- app/procharts:
+  - `npx tsc --noEmit` is clean; eslint on the changed sources and specs: 0 errors.
+  - `test:financials-view` 484 pass, and `test:design-token-parity` passes.
+  - New e2e assertions:
+    - financials.spec.ts: the Metrics menu's look, rows, eyebrows, separator and width, and the
+      More menu's look, title and rows; the open pill under the pointer; the rest pill's hover;
+      the segment's 18px line; the dark committed pill and hover ink.
+    - financials.spec.ts, a new test: the fade, recorded per frame, the 18/16 rows, the unit
+      tracking, the box height, the restart on a new column and the instant leave (it and the
+      palette test then passed three runs in a row).
+    - financials-overview.spec.ts: the list ink, its 17px lines, the unit tracking and the 80px box.
+  - All eight web financials e2e specs, under the lock: 131 passed.
+- app/mobile:
+  - typecheck and lint are clean, and 172 unit tests pass (the colour pin with the two new keys).
+  - financials-fund-series.spec.ts asserts the date's `rgb(184, 184, 184)`.
+  - All mobile financials e2e specs on Expo web, under its lock: 96 passed.
+
+### Verification fixes, round 2 (2026-10-27)
+
+A second verifier pass listed 10 differences. Each was measured again live: TradingView logged
+out; AAOI in-chart at windows 801, 1101, 1301 and 1916, light and dark; SPY Profile at 1916;
+AAOI's phone financials-overview page at 402 × 874. All ten are real. Six are fixed here. The
+unavailable Metrics rows keep the product's grammar, and the three dark ones wait for G1c, which
+sets the base they read.
+
+Live on TradingView:
+- The Metrics menu:
+  - the grid button is [1748, 547, 38, 38] at 1916 ([1133, 547] at 1301);
+  - the menu is [1750, 585, 129.8, 430]: its left edge 2px in from the button's, its top on the
+    button's bottom, 36.2 from the window's right edge (1135, 585 at 1301);
+  - all 10 stock rows are at opacity 1, black (dark `#b8b8b8`), with the 28px glyph at +10;
+    Technicals, Filings and ETFs hover `#f2f2f2` (dark `#1a1a1a`);
+  - eyebrows `#707070` (dark `#8c8c8c`), separators `#ebebeb` (dark `#464646`);
+  - the second row reads "Filings".
+- The More pill: an aria-hidden 52 × 34 button, padding 0 11, with a 28 × 28 SVG at (12, 3) of
+  three r 3 dots at x 6, 14 and 22. The menu sits at (0, 0) from the pill on the tab bar at 1101
+  and 801 and on the statement row at 801.
+- Copy ISIN (SPY): an 18 × 18 button, radius 4, with an 18 × 18 SVG; `#707070` at rest (dark
+  `#8c8c8c`). My hover read caught another copy button, so the hover inks are the verifier's r3
+  reading: black (dark white), no fill.
+- Valuation ratios tooltip (AAOI Overview, 1916): "P/S" and "0.65" (28.13 wide), box 83.77 × 30.
+  The Summary's side row keeps "9.24x". A tap on the phone page's chart reads "P/S 0.65" too.
+- The dark Statistics row under the pointer: my probe sampled outside the window; the
+  verifier's reading (the view's `rgb(0, 0, 0)`) stands.
+
+Fixed:
+- **Filings (metrics-menu-row-label-filings).** metrics-menu.tsx, the three Metrics specimens in
+  financials-view.html, DESIGN.md's FUNDAMENTALS line, chart-widget-bar.md and the e2e list.
+- **Metrics menu placement (metrics-menu-placement).**
+  - `.metrics-menu` takes `left: 2px; right: auto; top: 100%` under `@media (min-width: 768px)`,
+    so the ≤560 fixed sheet and the phone drawer's right-aligned menu 6px under the button are
+    unchanged.
+  - The max height subtracts no offset on a desktop window and 6 at phone width
+    (`PHONE_WINDOW_MAX_WIDTH`).
+- **The More pill's glyph (more-pill-glyph-size).**
+  - `FinancialsIcon` gained `more`: three r 3 circles at TradingView's positions, drawn as our own
+    markup, 28px, aria-hidden. The pill keeps its aria-label and its tab stop; it is 52 × 34.
+  - The gallery's eight sprites gained `i-more`, and the `•••` pills on the view, statements,
+    overview, earnings-dividends and segments pages use it.
+  - Round 1's reason for leaving it did not hold: `measureHiddenPillIds` reads first without the
+    `•••` pill, so the 455.68 Cash flow threshold is unchanged. Only the next fold (Balance sheet
+    joining the menu) moves, by 6.3, toward TradingView's.
+- **More menu placement (more-menu-placement).**
+  - `.fin-overflow > .fin-overflow-menu` is `left: 0; right: auto; top: 100%`, in both rows.
+  - Sweep: in the tab bar, areas 421 to 450 in steps of 1 and 451 to 751 in steps of 3, the menu
+    stays at least 15.69 inside the view's right edge (at area 631), because Share holds the
+    Financials bar's end; a fund's two pills never overflow. At areas 417 to 420 the view was
+    still loading after the resize, but the pill's x (305.66) does not change there, so the menu
+    ends 20 inside.
+  - The overflow test's inside-the-view check now rests on the menu's width from the pill's left
+    edge (the longest label + 26). At the tested 451 and 751 areas the margin is 54.47 and 32.83
+    on macOS; wider fallback fonts on the Linux runner would have to eat that.
+  - In the statement row, areas 417 to 455 in steps of 1, it crosses the view's edge by 4.89 to
+    0.89 at areas 417 to 421 (windows 768 to 772). The view clips that strip, the menu's padding
+    past "Cash flow". TradingView's menu is a page-level layer and is not clipped. DESIGN.md's
+    Deviations records it.
+- **Copy box (copy-glyph-box).** `.fin-copy` and `.pc-fin-copy` are 18 × 18 with no margin. The old
+  22px box with −2px margins had the same footprint, so nothing moves. The focus ring (a 2px box
+  shadow) draws outside the box.
+- **Ratio tooltip (valuation-tooltip-value-format).**
+  - `formatChartValue('ratio')` prints the bare figure. `formatMultiple` (the Summary's "14.49x")
+    is unchanged. Only the Valuation ratios card produces `'ratio'`.
+  - Native reads the same formatter (`readSeriesFigure`), so its tooltip and accessible name lose
+    the x too, as TradingView's phone page shows.
+  - native-financials.html's two aria-labels and financials-charts.html's P/S specimen follow.
+
+Not changed:
+- **Unavailable Metrics rows (metrics-menu-unavailable-rows).** Real, kept.
+  - TradingView has no inert row: every row opens a page. Ours open nothing.
+  - G4h's plan keeps the product's `menu-item-unavailable` grammar for them (`data-unavailable`,
+    `aria-disabled`, 45%, no hover). The decisions copy TradingView where it has its own way of
+    showing the same state, and it has none for this one.
+  - A full-ink row with a hover fill that does nothing on click would be a dead control.
+- **The dark menus and copy glyph (dark-menu-inks, dark-copy-glyph-rest,
+  dark-table-row-hover-token).** Real, with one cause: the dark `--fin-*` base (`--fin-ink`,
+  `-ink-muted`, `-fill`, `-rule-strong`, `-bg`) is still the brand ladder.
+  - G1c, next in this stream, sets it to TradingView's `#b8b8b8`, `#8c8c8c`, `#1a1a1a`, `#464646`
+    and `#000`. Menu-only dark tokens would be deleted by it.
+  - `--fin-table-row-hover` has no consumer and is `var(--fin-bg)`, which is TradingView's `#000`
+    once G1c lands.
+  - The G1c checklist line lists them.
+- The Metrics menu now sits flush on its button, at (2, 0) from it as TradingView's. What remains
+  of the verifier's 8.5px is the button's own top: 549.5 against TradingView's 547, so the menu's
+  top is 587.5 against 585. That belongs to the widget bar's details header, not the menu; the
+  checklist gives it to G1e.
+
+The app after the fixes (macOS Chromium, committed fixtures, a temp probe spec since deleted):
+- Metrics at windows 1917, 1302, 1102 and 802:
+  - the button is [W − 168, 549.5, 38, 38]; the menu sits at (2, 0) from it, 129.8 × 430, 36.2
+    from the window's right edge (TradingView 36.2);
+  - its right edge paints and no ancestor clips it;
+  - Financials is at opacity 1 and the nine unavailable rows at 0.45.
+- The More pill is 52 × 34 with its glyph 28 × 28 at (12, 3), as TradingView's. The menu sits at
+  (0, 0) in both rows; at a 451 area the tab bar's is 90.88 × 168 at x 305.66 (TradingView's is
+  90.88 × 200 at 305.66, with Estimates).
+- Copy ISIN: 18 × 18 at x 1362.34 (TradingView 1362.36), radius 4, no margin, `#707070`, black
+  under the pointer, no fill. Reached with Tab it matches `:focus-visible` and draws the 2px ring
+  outside the box, unclipped (a screenshot).
+- The P/S tooltip reads "P/S" and "0.24", 83.77 × 30 (TradingView 83.77 × 30). The chart's name
+  reads "… 2022: P/S 0.24; …".
+- The gallery (file://, Chromium, 1916, both themes):
+  - every `•••` pill is 52 × 34 with its glyph at (12, 3);
+  - the More specimens sit at (0, 0), 90.88 and 89.34 wide;
+  - the Metrics specimens read Filings;
+  - the copy box is 18 × 18, radius 4, `#707070` in light;
+  - the P/S specimen reads "6.15", 83.77 × 30;
+  - no page scrolls sideways.
+- Selenium (headless Chrome) against Playwright on full-height viewports (1916 × 4457, the
+  statements page 1916 × 11057), pixels past 40 levels: view light 1250, view dark 1219, profile
+  226, charts 199, statements 1065. No 4 × 4 block differs anywhere: it is text antialiasing.
+
+Tests:
+- app/procharts:
+  - `npx tsc --noEmit` is clean; eslint on the changed sources and specs: 0 errors.
+  - `test:financials-view` 484 pass (the geometry test's ratio is now "6.15");
+    `test:design-token-parity` passes.
+  - e2e:
+    - financials.spec.ts: Filings in the unavailable list; the Metrics menu 2px in from the
+      button and flush under it; the overflow test asserts the left edge on the pill's, no gap,
+      the 52 × 34 pill and the 28px aria-hidden glyph, and keeps the inside-the-view and
+      painted-right-edge checks; the statement-row test asserts its menu flush at the pill's
+      left edge.
+    - financials-profile.spec.ts: the Copy ISIN box, radius, inks and no fill.
+    - financials-overview.spec.ts: the Valuation ratios name with bare ratios.
+  - All eight web financials e2e specs, under the lock: 131 passed.
+- app/mobile: typecheck and lint are clean and 172 unit tests pass;
+  financials-overview-charts.spec.ts's Valuation ratios name drops the x; all mobile financials
+  e2e specs on Expo web, under its lock: 96 passed.
+
+Not verified: the iOS Simulator build; the Linux CI rendering.
+
+### W2 review fixes (2026-10-27)
+
+A three-lens review of the branch listed seven findings. Each was judged against the code. All seven
+are real and fixed here.
+
+Live on TradingView (logged out, window 1916, a fresh load each): the AAOI Overview Summary donut
+and SPY's Profile sunburst.
+- Their tooltip is not the column tooltip. It is `#1a1a1a`, sits beside the pointer and has a
+  swatch and two lines.
+- It is at opacity 1 on the first frame it exists. The same holds when the pointer moves to
+  another arc: the same node takes the new content.
+- It is gone on the first frame after leave. There is no fade.
+
+Corrected: round 1 above gave the donut and the sunburst the column fade (per arc, per member).
+TradingView's pie tooltip does not fade, so that part is undone.
+
+Fixed:
+- **Copy button hit area (`.fin-copy`).**
+  - Round 2's 18 × 18 box cut the hit area from 22 (the old box with −2px margins) to 18.
+  - `.fin-copy::before` and `.pc-fin-copy::before` now reach 3px past the box: 24 × 24, the WCAG
+    2.5.8 minimum. They stay inside the 8px gap before "+2 more".
+  - The painted box, its radius and the focus ring are unchanged.
+  - A 44px target would overlap the tag. A bounding box cannot see a pseudo-element, so
+    financials-profile.spec.ts probes `elementFromPoint` instead:
+    - 2.5px outside each edge hits Copy ISIN;
+    - 3.5px outside does not;
+    - the tag's centre is the tag.
+  - DESIGN.md's Fund info bullet names the hit area.
+- **Pie tooltip fade.**
+  - `DonutChart` and `FundSunburst` pass no `hoverKey` again, so their tooltip shows at once.
+  - financials-overview.spec.ts (Segment revenue) and financials-profile.spec.ts (the sunburst)
+    assert `animation-name: none`.
+  - These now say the same: DESIGN.md's tooltip `motion` key and its tooltip bullet, the charts
+    gallery note, the `ChartTooltip` JSDoc, the globals.css comment and the architecture doc.
+  - The pie tooltip's look is G3d's. Its checklist line names what was measured.
+- **Fade test (financials.spec.ts).**
+  - The per-frame `first < 0.5` and `partial` checks could miss the ramp on a loaded runner. They
+    are gone.
+  - The test reads the live layer's animation instead (`getAnimations()`): one animation,
+    keyframes opacity 0 to 1, 150ms, and the computed `fin-tip-in 0.15s linear`.
+  - The next column marks the old layer first, then asserts it is gone, so the fade must come
+    from a new layer.
+  - Frames are still recorded for two checks: one layer on first show, and no fading-out frame on
+    leave.
+- **Feature map:** `financials-entry` says Filings, not Documents.
+- **Radii.**
+  - The Metrics menu keeps TradingView's 10.
+  - DESIGN.md's Deviations bullet and the `financials-metrics-menu` key name it as the one
+    Financials radius off the scale. WORKFLOW rule 5 names it too.
+  - The inverted-pill paragraph names the Metrics menu's committed row, and WORKFLOW rule 3 points
+    to that exception.
+  - The 6px literals are now `var(--radius-sm)` (`{rounded.sm}` in the frontmatter): the More menu
+    and the Metrics rows, in globals.css and preview.css.
+- **iOS Simulator.**
+  - Setup: a Release build on the iPhone 17 Pro Simulator (iOS 26.4). A temporary probe entry,
+    since deleted, rendered the real `FinancialsPage` over the committed AAOI and SPY fixtures.
+  - Hermes prints `formatChartValue(0.65, 'ratio')` as "0.65".
+  - Pixels read from the screenshots:
+    - the committed Overview pill is `rgb(26, 26, 26)`;
+    - a tap on Valuation ratios shows "P/S 0.24" on `rgb(43, 43, 43)`, while the Summary keeps
+      "15.01x";
+    - the Earnings list tooltip's ink is `rgb(219, 219, 219)`;
+    - SPY's AUM tooltip is `rgb(43, 43, 43)`, with a white value and its date in
+      `rgb(184, 184, 184)`.
+  - The UI snapshot lists no chart labels, so the Valuation ratios accessible name was not read on
+    iOS. The Expo web spec asserts it.
+  - Afterwards a Release build of the real entry was installed over the probe build. It opens on
+    the signed-out Watchlist, so the Simulator does not keep the probe.
+- **ARCHITECTURE.md:** the financials row names the palette and tooltip tones, the tooltip fade and
+  the Metrics and More menus.
+- **The native fund tip (fund-series-chart.tsx).**
+  - `SERIES_TIP`'s comment states native's own values until G5d.
+  - Round 1's deferral ("the fund tip's padding and shadow, for G5") was short. In full, native
+    keeps padding 7 12, an 11/16 date, no gap and no shadow. The web has 6 12, an 11/14 date 4px
+    under the value and a 0 2px 4px shadow. G5d (`native-fund-series-tip-style`) takes all four.
+
+Also: the feature map's `financials-palette` entry says the donut and sunburst tooltips show at
+once, and names the copy button's hit area.
+
+Checked, nothing to change:
+- No e2e spec outside `financials*` touches the Metrics menu. A grep for Documents, Filings,
+  `metrics-menu` and the Metrics button name finds none, so the Filings label and the menu's new
+  desktop placement are covered by the financials specs alone.
+- The copy buttons in the "Other identifiers" popover get the same 3px hit area. Their rows are
+  8px apart (`.fin-id-popover` gap), more than the 6px that two hit areas need, so the areas do
+  not overlap.
+
+Tests:
+- app/procharts:
+  - `npx tsc --noEmit` is clean. `npm run lint`: 0 errors. The changed specs warn only on non-null
+    assertions, the specs' existing pattern.
+  - `test:financials-view` 484 pass, `test:financials-route` 39, `test:mcp-financials` 22, and
+    `test:design-token-parity` passes.
+  - Web e2e: all eight financials specs, under the lock, 131 passed. The first run failed one case,
+    the new copy hit area check. It had read the button's box before `hover()` scrolled the page,
+    and a point 3.5px out still hit, because hit testing snaps a fractional point by up to half a
+    pixel (a temporary probe spec, since deleted, scanned it). The check now reads both boxes after
+    the hover and probes 4.5px out. The profile spec passed alone, then the full rerun passed.
+- app/mobile: typecheck and lint are clean, and 172 unit tests pass. Mobile e2e
+  (`tests/financials*.spec.ts`, Expo web, under its lock): 96 passed.
+- The gallery, over file:// in Chromium at 1916, both themes:
+  - the copy boxes are 18 × 18; 2.5px outside each side hits the button, and 4.5px outside does
+    not;
+  - the Metrics menu's radius is 10, and its rows and the More menus are 6;
+  - no page scrolls sideways.
+- Selenium (headless Chrome) against Playwright on financials-profile.html and financials-view.html
+  (light): 73 and 490 pixels differ past 40 levels. No 4 × 4 block differs, so it is text
+  antialiasing.
+
+Not verified: the Linux CI rendering.
+
+## Decision update — TradingView display (2026-10-27)
+
+On 2026-10-27 the user answered the display-terms question: the product may show more TradingView
+data on screen. The held groups are no longer held. G3a, and the TradingView parts of G3e, G3k,
+G3m, G3o, G4g, G4i and G6c, are built.
+
+Machine-readable output is unchanged. `get_financials` stays SEC and lake only, and G6d still
+answers TradingView sections with `source-not-offered`.
+
+New order:
+- **Data:**
+  1. D1: G6a and G6b, with the SEC content revision bump 4 to 5.
+  2. D2: G3a, the TradingView field additions, one bump per document kind.
+  3. D3: G6c, the bank template, with its own SEC content revision bump 5 to 6, because D1 has
+     already used 4 to 5.
+  4. D4: G6d.
+- **Web:** the formerly held groups ride their planned PRs and start only after D2 has merged:
+  - G3e in W8;
+  - G3k in W9;
+  - G3m and G3o in W10;
+  - G4g in W12;
+  - G4i in W13.
 
 ## Review — G6a-sec-rules
 

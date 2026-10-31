@@ -282,6 +282,7 @@ export function BarLineChart({
       </svg>
       <ChartTooltip
         boxRef={plotBoxRef}
+        hoverKey={hoveredSlot}
         anchor={
           hoveredOffset === null
             ? null

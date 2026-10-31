@@ -38,6 +38,7 @@ export type FinancialsIconName =
   | 'after-close'
   | 'copy'
   | 'check'
+  | 'more'
   | 'sort-down'
   | 'sort-up';
 
@@ -419,6 +420,17 @@ const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: Reac
         strokeWidth="1.4"
         d="m4.5 9.5 3 3 6-7"
       />
+    ),
+  },
+  // The ••• pill's three dots, TradingView's 28px geometry: r 3 at x 6, 14 and 22.
+  more: {
+    viewBox: '0 0 28 28',
+    body: (
+      <>
+        <circle cx="6" cy="14" r="3" fill="currentColor" />
+        <circle cx="14" cy="14" r="3" fill="currentColor" />
+        <circle cx="22" cy="14" r="3" fill="currentColor" />
+      </>
     ),
   },
   'sort-down': {

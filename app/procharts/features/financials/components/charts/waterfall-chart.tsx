@@ -215,6 +215,7 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
       </svg>
       <ChartTooltip
         boxRef={plotBoxRef}
+        hoverKey={hoveredSlot}
         anchor={
           hoveredSlot === null || hoveredSteps.length === 0
             ? null

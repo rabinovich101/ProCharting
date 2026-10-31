@@ -6356,16 +6356,86 @@ a.pc-health-control {
   padding: 0 15px;
   white-space: nowrap;
 }
-.pc-fin-pill:hover, .pc-fin-pill.is-hover { background: var(--fin-fill-hover); border-color: var(--fin-fill-hover); }
-/* Committed: the inverted pill. Hover never changes it. */
+.pc-fin-pill:hover, .pc-fin-pill.is-hover { background: var(--fin-fill-hover); border-color: var(--fin-fill-hover); color: var(--fin-ink-strong); }
+/* Committed: the inverted pill, and the ••• pill while its menu is open. Hover never changes it. */
 .pc-fin-pill.is-active,
-.pc-fin-pill[aria-selected="true"] {
+.pc-fin-pill[aria-selected="true"],
+.pc-fin-pill.is-overflow[aria-expanded="true"] {
   background: var(--fin-pill-active-bg);
   border-color: var(--fin-pill-active-bg);
   color: var(--fin-pill-active-ink);
 }
 .pc-fin-pill:focus-visible, .pc-fin-pill.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 .pc-fin-pill.is-overflow { padding: 0 11px; }
+/* TradingView's 28px three-dot glyph: with the 11px sides and the border the pill is 52 wide. */
+.pc-fin-pill.is-overflow > svg { display: block; height: 28px; width: 28px; }
+/* TradingView's menus (re-measured 2026-10-27, both themes). They keep the `menu` recipe's
+   behaviour and take TradingView's look: the details header's Metrics menu (.pc-fin-metrics-menu:
+   radius 10, padding 6, 24px eyebrows, 32px rows with a 28px glyph, the open view's row in the
+   inverted pill's colours) and the ••• pill's More menu (.pc-fin-overflow-menu: radius 6,
+   padding 6 0, a "More" title, 32px rows). Both are --fin-menu-bg with --fin-menu-shadow and as
+   wide as their longest label. */
+.pc-menu.pc-fin-metrics-menu,
+.pc-menu.pc-fin-overflow-menu {
+  background: var(--fin-menu-bg);
+  border: 0;
+  box-shadow: var(--fin-menu-shadow);
+  font-family: var(--fin-font);
+  font-feature-settings: "tnum", "lnum";
+  gap: 0;
+  min-width: 0;
+  text-rendering: auto;
+}
+.pc-menu.pc-fin-metrics-menu { border-radius: 10px; padding: 6px; }
+.pc-fin-metrics-menu .pc-menu-eyebrow {
+  color: var(--fin-ink-muted);
+  font-size: var(--type-label-dense-size);
+  font-weight: 400;
+  letter-spacing: 0.4px;
+  line-height: 16px;
+  padding: 4px 8px;
+}
+.pc-fin-metrics-menu .pc-menu-item {
+  border-radius: var(--radius-sm);
+  color: var(--fin-ink);
+  font-size: var(--type-caption-size);
+  font-weight: 400;
+  gap: 4px;
+  line-height: 18px;
+  min-height: 32px;
+  padding: 2px 8px 2px 4px;
+}
+.pc-fin-metrics-menu .pc-menu-item svg { flex: none; height: 28px; width: 28px; }
+.pc-fin-metrics-menu .pc-menu-item:hover,
+.pc-fin-metrics-menu .pc-menu-item.is-hover,
+.pc-fin-metrics-menu .pc-menu-item:focus-visible { background: var(--fin-fill); }
+.pc-fin-metrics-menu .pc-menu-item.is-unavailable:hover,
+.pc-fin-metrics-menu .pc-menu-item.is-unavailable.is-hover,
+.pc-fin-metrics-menu .pc-menu-item.is-unavailable:focus-visible { background: transparent; }
+.pc-fin-metrics-menu .pc-menu-item.is-active { background: var(--fin-pill-active-bg); color: var(--fin-pill-active-ink); }
+.pc-fin-metrics-menu .pc-menu-sep { background: var(--fin-rule-strong); margin: 6px 0; }
+.pc-menu.pc-fin-overflow-menu { border-radius: var(--radius-sm); padding: 6px 0; }
+.pc-fin-overflow-title {
+  color: var(--fin-menu-title);
+  font-size: var(--type-label-dense-size);
+  letter-spacing: 0.4px;
+  line-height: 16px;
+  margin: 6px 0;
+  padding: 0 12px;
+  text-transform: uppercase;
+}
+.pc-fin-overflow-menu .pc-menu-item {
+  border-radius: 0;
+  color: var(--fin-ink);
+  font-size: var(--type-caption-size);
+  font-weight: 400;
+  line-height: normal;
+  min-height: 32px;
+  padding: 2px 14px 2px 12px;
+}
+.pc-fin-overflow-menu .pc-menu-item:hover,
+.pc-fin-overflow-menu .pc-menu-item.is-hover,
+.pc-fin-overflow-menu .pc-menu-item:focus-visible { background: var(--fin-fill); }
 
 /* ---------- scroller and sections ---------- */
 .pc-fin-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
@@ -6549,7 +6619,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   font-size: var(--type-caption-size);
   font-weight: var(--type-button-cap-light-weight);
   height: 28px;
-  line-height: var(--type-input-leading);
+  line-height: 18px;
   padding: 0; /* the app's base layer zeroes button padding; the 88px track sets the width */
 }
 .pc-fin-segment-btn:hover, .pc-fin-segment-btn.is-hover { background: var(--fin-fill-hover); }
@@ -6632,22 +6702,26 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-pager:disabled, .pc-fin-pager.is-disabled { color: var(--fin-ink-faint); cursor: default; }
 .pc-fin-pager:disabled:hover, .pc-fin-pager.is-disabled:hover { background: var(--fin-bg); }
 
-/* Tooltip: the one floating layer on this page. */
+/* Tooltip: the one floating layer on this page. TradingView's: 18px rows whose label and figure
+   lines are 16, centred in them. In the app it fades in over 150ms, linear, on first show and on
+   each new column, and leaves at once. */
 .pc-fin-tooltip {
+  align-items: center;
   background: var(--fin-tooltip-bg);
   border-radius: var(--radius-xs);
   color: var(--fin-tooltip-ink);
   display: inline-grid;
   font-size: var(--type-body-dense-size);
   gap: 0 8px;
+  grid-auto-rows: 18px;
   grid-template-columns: auto auto;
   line-height: 18px;
   padding: 6px 8px;
   white-space: nowrap;
 }
-.pc-fin-tooltip > .label { align-items: center; display: inline-flex; gap: 4px; }
+.pc-fin-tooltip > .label { align-items: center; display: inline-flex; gap: 4px; line-height: 16px; }
 .pc-fin-tooltip > .label > .pc-fin-dot { margin-right: 0; } /* the label gap is the whole dot-to-label gap */
-.pc-fin-tooltip > .value { text-align: right; }
+.pc-fin-tooltip > .value { line-height: 16px; text-align: right; }
 .pc-fin-tooltip .up { color: var(--viz-beat); }
 .pc-fin-tooltip .down { color: var(--viz-miss); }
 /* Notch: 12 × 4 under the box, pointing at the hovered mark (measured on TradingView's
@@ -6665,11 +6739,12 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   position: absolute;
   width: 12px;
 }
-/* Earnings tooltip: one column of "Key value" lines, 17px apart, in a dimmer ink than the
-   series tooltip (TradingView: 219 on 61 in both themes); Surprise keeps its own colour. */
-.pc-fin-tooltip.is-list { color: color-mix(in srgb, var(--fin-tooltip-ink) 81%, var(--fin-tooltip-bg)); grid-template-columns: auto; line-height: 17px; }
-/* Unit inside a tooltip: 3px off the figure; line-height 1 so it never grows a 17/18px row. */
-.pc-fin-tooltip .pc-fin-unit { line-height: 1; margin-left: 3px; }
+/* Earnings tooltip: one column of "Key value" lines, 17px apart, in TradingView's dimmer #dbdbdb
+   (re-measured 2026-10-27, both themes); Surprise keeps its own colour. */
+.pc-fin-tooltip.is-list { color: var(--fin-tooltip-list-ink); grid-auto-rows: 17px; grid-template-columns: auto; line-height: 17px; }
+/* Unit inside a tooltip: TradingView's 11/16 tracked 0.4px, 3px off the figure. Its 16px line sits
+   inside the row's line box, so it never grows a row. */
+.pc-fin-tooltip .pc-fin-unit { letter-spacing: 0.4px; line-height: 16px; margin-left: 3px; }
 
 /* ---------- statement table ---------- */
 .pc-fin-table-wrap { overflow-x: auto; position: relative; scrollbar-width: none; }
@@ -7166,24 +7241,28 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-value-link:focus-visible, .pc-fin-value-link.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 /* A code with a tooltip (CFI): dotted underline in the muted tone. */
 .pc-fin-dotted { text-decoration: underline dotted var(--fin-ink-muted); text-underline-offset: 3px; }
-/* Copy-to-clipboard glyph button. */
+/* Copy-to-clipboard glyph button: TradingView's 18 × 18 box (radius 4) around its 18px glyph. The
+   focus ring draws outside the box; the hit area reaches 3px past it (24 × 24), inside the 8px gap
+   before the tag. */
 .pc-fin-copy {
   align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  color: var(--fin-ink-soft);
+  color: var(--fin-ink-muted);
   cursor: pointer;
   display: inline-flex;
   flex: none;
-  height: 22px;
+  height: 18px;
   justify-content: center;
-  margin: -2px;
   padding: 0;
-  width: 22px;
+  position: relative;
+  width: 18px;
 }
+.pc-fin-copy::before { content: ""; inset: -3px; position: absolute; }
 .pc-fin-copy svg { display: block; height: 18px; width: 18px; }
-.pc-fin-copy:hover, .pc-fin-copy.is-hover { background: var(--fin-fill); color: var(--fin-ink); }
+/* TradingView's glyph only darkens under the pointer: #707070 to black (dark #8c8c8c to white). */
+.pc-fin-copy:hover, .pc-fin-copy.is-hover { color: var(--fin-ink-strong); }
 .pc-fin-copy:focus-visible, .pc-fin-copy.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 .pc-fin-copy.is-done { color: var(--fin-up); }
 /* "+2 more" tag: opens the remaining identifiers. */
@@ -7429,7 +7508,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    closes at or above where it opened, else --chart-bear; flows in the same pair by sign. Axis and
    time labels are 12px. Hover: a 1px solid crosshair at the point's slot centre, the AUM point as
    a 4.5px dot ringed 1.5px in the page tone, and the two-line tooltip 12px right of the pointer,
-   centred on it vertically (flipped to the left near the right edge). */
+   centred on it vertically (flipped to the left near the right edge). The tooltip is TradingView's
+   (re-measured 2026-10-27): #2b2b2b in both themes with a 0 2px 4px shadow (20% black in light,
+   40% in dark), padding 6 12, the value 12/18 over the #b8b8b8 date 11/14, 4px apart: 48 tall. */
 .pc-fin-series { position: relative; }
 .pc-fin-series-chart text { font-size: var(--type-control-light-size); letter-spacing: 0; }
 .pc-fin-series-line { fill: none; stroke: var(--s); stroke-linejoin: round; stroke-width: 2; }
@@ -7438,10 +7519,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-series-tip {
   background: var(--fin-tooltip-bg);
   border-radius: var(--radius-sm);
+  box-shadow: var(--fin-series-tip-shadow);
   color: var(--fin-tooltip-ink);
   display: inline-grid;
   justify-items: center;
-  padding: 7px 12px;
+  padding: 6px 12px;
   pointer-events: none;
   white-space: nowrap;
 }
@@ -7451,9 +7533,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   line-height: 18px;
 }
 .pc-fin-series-tip > .date {
-  color: color-mix(in srgb, var(--fin-tooltip-ink) 62%, var(--fin-tooltip-bg));
+  color: var(--fin-series-tip-date);
   font-size: var(--type-label-dense-size);
-  line-height: 16px;
+  line-height: 14px;
+  margin-top: 4px;
 }
 /* Sunburst: inner ring = group in a tint of its colour, outer ring = members in
    the full colour. Gaps between arcs show the page tone. */

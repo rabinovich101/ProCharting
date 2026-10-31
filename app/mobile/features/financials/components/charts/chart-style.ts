@@ -4,7 +4,7 @@
  * `.pc-fin-chart`, `.pc-fin-legend`, `.pc-fin-tooltip`, `.pc-native-fin-pager`; the web's
  * globals.css `.fin-forecast*`). Layout gaps between blocks are `finLayout`.
  */
-import { FIN_COLORS, mixColors } from '../../lib/financials-colors';
+import { FIN_COLORS } from '../../lib/financials-colors';
 import { TOOLTIP_NOTCH } from '../../lib/chart-slots';
 
 /**
@@ -54,8 +54,8 @@ export const CHART_COLORS = {
   connector: FIN_COLORS.inkMuted,
   tooltipBg: FIN_COLORS.tooltipBg,
   tooltipInk: FIN_COLORS.tooltipInk,
-  /** The Earnings list's dimmer ink: the tooltip ink at 81% on its background. */
-  listInk: mixColors(FIN_COLORS.tooltipInk, FIN_COLORS.tooltipBg, 0.81),
+  /** The Earnings list's dimmer ink: TradingView's flat #dbdbdb. */
+  listInk: FIN_COLORS.tooltipListInk,
 } as const;
 
 /**

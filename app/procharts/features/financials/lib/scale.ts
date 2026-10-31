@@ -192,14 +192,14 @@ export const resolveAxisValueKind = (kind: ChartValueKind | undefined): AxisValu
 };
 
 /**
- * A tooltip figure: money "455.71 M", per-share "0.94", ratio "6.15x", percent "−8.39%" (no plus
- * sign: the tooltip reads a level, not a change). Missing values print "—".
+ * A tooltip figure: money "455.71 M", per-share "0.94", ratio "6.15" (TradingView's chart tooltip
+ * prints a ratio bare; the Valuation summary's "6.15x" is another formatter), percent "−8.39%" (no
+ * plus sign: the tooltip reads a level, not a change). Missing values print "—".
  */
 export const formatChartValue = (value: number | null, kind: ChartValueKind): string => {
   if (value === null || !Number.isFinite(value)) return NO_VALUE;
   if (kind === 'money') return formatCompactFigure(value, { fixedSmallFigures: true });
   const digits = formatPerShareFigure(value);
-  if (kind === 'ratio') return `${digits}x`;
   return kind === 'percent' ? `${digits}%` : digits;
 };
 

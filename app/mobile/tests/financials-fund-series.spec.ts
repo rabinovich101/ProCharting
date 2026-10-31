@@ -245,11 +245,16 @@ test('a tap shows the crosshair and the tip; the same session again drops it; Fl
   await expect(tip).toBeVisible();
   await expect(tip.getByText(formatFundSeriesValue(point.value), { exact: true })).toBeVisible();
   await expect(tip.getByText(formatFundSeriesDate(point.day), { exact: true })).toBeVisible();
+  // TradingView's phone pages print the date in a flat #b8b8b8.
+  await expect(tip.getByText(formatFundSeriesDate(point.day), { exact: true })).toHaveCSS(
+    'color',
+    'rgb(184, 184, 184)',
+  );
   // 12 right of the tap, centred on it.
   const tipBox = await relativeBox(aum, tip);
   expect(tipBox.x).toBeCloseTo(tapX + 12, 0);
   expect(tipBox.y + tipBox.height / 2).toBeCloseTo(tapY, 0);
-  await expect(tip).toHaveCSS('background-color', 'rgb(61, 61, 61)');
+  await expect(tip).toHaveCSS('background-color', 'rgb(43, 43, 43)');
   // The 1px crosshair at the session's slot centre and the ringed dot on its value.
   const crosshair = aum.locator('svg rect[width="1"]');
   await expect(crosshair).toHaveCount(1);

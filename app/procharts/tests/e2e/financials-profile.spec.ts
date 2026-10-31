@@ -105,6 +105,21 @@ test.describe('signed in', () => {
     await expect(tip.locator('.date')).toHaveText(/^\d{2} [A-Z][a-z]{2} '\d{2}$/);
     const tipBox = (await tip.boundingBox())!;
     expect(tipBox.x).toBeGreaterThan(box.x + box.width * 0.5);
+    // TradingView's lightweight-chart tooltip (re-measured 2026-10-27): #2b2b2b in both themes with
+    // a 0 2px 4px shadow (20% black in light), padding 6 12, the date #b8b8b8 11/14 4px under the
+    // value: 48 tall.
+    await expect(tip).toHaveCSS('background-color', 'rgb(43, 43, 43)');
+    await expect(tip).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.2) 0px 2px 4px 0px');
+    await expect(tip).toHaveCSS('padding', '6px 12px');
+    await expect(tip.locator('.date')).toHaveCSS('color', 'rgb(184, 184, 184)');
+    await expect(tip.locator('.date')).toHaveCSS('line-height', '14px');
+    const tipRows = await tip.evaluate((node) => {
+      const value = node.querySelector('.value')!.getBoundingClientRect();
+      const date = node.querySelector('.date')!.getBoundingClientRect();
+      return { gap: date.top - value.bottom, height: node.getBoundingClientRect().height };
+    });
+    expect(tipRows.gap).toBeCloseTo(4, 1);
+    expect(tipRows.height).toBeCloseTo(48, 1);
     // A click focuses the chart without moving the point to the last day.
     const hoveredDate = await tip.locator('.date').textContent();
     await page.mouse.down();
@@ -222,6 +237,8 @@ test.describe('signed in', () => {
     await page.mouse.move(points.member.x, points.member.y);
     await expect(tip).toHaveCount(1);
     await expect(hovered).toHaveCount(1);
+    // TradingView's sunburst tooltip shows at once (re-measured 2026-10-27): no fade.
+    await expect(tip).toHaveCSS('animation-name', 'none');
     // Onto the group ring, then the centre: the member's tooltip and darkening go.
     await page.mouse.move(points.inner.x, points.inner.y);
     await expect(tip).toHaveCount(0);
@@ -236,7 +253,46 @@ test.describe('signed in', () => {
   test('SPY: Escape in the identifiers popover returns focus to its tag', async ({ page }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');
+    // TradingView's copy button (re-measured 2026-10-27): an 18 × 18 box with radius 4 around its
+    // 18px glyph, #707070 at rest and black under the pointer, with no fill.
+    const copyIsin = financialsView(page).getByRole('button', { name: 'Copy ISIN' });
+    const copyBox = (await copyIsin.boundingBox())!;
+    expect([copyBox.width, copyBox.height]).toEqual([18, 18]);
+    await expect(copyIsin).toHaveCSS('border-radius', '4px');
+    await expect(copyIsin).toHaveCSS('color', 'rgb(112, 112, 112)');
+    await copyIsin.hover();
+    await expect(copyIsin).toHaveCSS('color', 'rgb(0, 0, 0)');
+    await expect(copyIsin).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     const tag = financialsView(page).getByRole('button', { name: '+2 more' });
+    // Its hit area reaches 3px past the painted box (24 × 24, WCAG 2.5.8) and stops short of the
+    // "+2 more" tag, 8px to its right. Both boxes are read after the hover, which scrolled.
+    const hitBox = (await copyIsin.boundingBox())!;
+    const tagBox = (await tag.boundingBox())!;
+    const hits = await page.evaluate(
+      ({ copy, tag }) => {
+        const nameAt = (x: number, y: number) =>
+          document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ??
+          document.elementFromPoint(x, y)?.closest('button')?.textContent ??
+          null;
+        const midX = copy.x + copy.width / 2;
+        const midY = copy.y + copy.height / 2;
+        return {
+          inside: [
+            nameAt(copy.x - 2.5, midY),
+            nameAt(copy.x + copy.width + 2.5, midY),
+            nameAt(midX, copy.y - 2.5),
+            nameAt(midX, copy.y + copy.height + 2.5),
+          ],
+          // 4.5, not 3.5: hit testing snaps a fractional point by up to half a pixel.
+          outside: [nameAt(copy.x - 4.5, midY), nameAt(copy.x + copy.width + 4.5, midY)],
+          tag: nameAt(tag.x + tag.width / 2, tag.y + tag.height / 2),
+        };
+      },
+      { copy: hitBox, tag: tagBox },
+    );
+    expect(hits.inside).toEqual(['Copy ISIN', 'Copy ISIN', 'Copy ISIN', 'Copy ISIN']);
+    expect(hits.outside).not.toContain('Copy ISIN');
+    expect(hits.tag).toBe('+2 more');
     const popover = financialsView(page).getByRole('group', { name: 'Other identifiers' });
     await tag.focus();
     await page.keyboard.press('Enter');
