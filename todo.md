@@ -12345,7 +12345,8 @@ What changed. The Overview's "No dividends" quiet card has TradingView's 12px ra
     10, the quiet card's 12 and the segment thumb's 5 (`rounded.md` − 3). It also says the 34px
     pills' `rounded.pill` draws TradingView's 17;
   - the "No dividends" bullet gives the card's look;
-  - the Deviations radii bullet is struck, because no radius deviates from TradingView any more.
+  - the Deviations radii bullet's quiet-card and pills lines are struck. The view's square frame
+    still deviates; the verification fixes below give it a Deviations line of its own.
 - WORKFLOW rule 5 points to § Shapes for the off-scale radii instead of naming only the Metrics
   menu.
 - The overview gallery's geometry note describes the quiet card. `docs/architecture/financials.md`
@@ -12360,14 +12361,16 @@ theme, dark through ☰ → Dark theme, 2026-10-31.
 - The 44px icon sits 16 in. The text block sits at +72, so 12 after the icon. The title is
   14/600/18 and the message 14/400/18, 4 under it, in `#707070` (dark `#8c8c8c`).
 - The tab pills are 34 tall and compute 17px. The card toggles are 28 tall at 6px.
-- Every other radius in the view, surveyed through the whole Overview (`tv-radii.mjs`), matches
-  ours as drawn:
+- Every other radius of the view's content, surveyed through the whole Overview
+  (`tv-radii.mjs`), matches ours as drawn:
   - the bars' 2px tops;
   - the 34px icon buttons and Back to chart at 8;
   - the 8 × 8 legend swatch at 4, a circle like our `fin-dot`;
   - the donut centres at 50%;
   - the Overview's 4px-wide overlay scrollbar thumb at 2 (G4k adds ours).
-  The quiet card was the only radius that differed.
+  Inside the view, the quiet card was the only radius that differed. The view's frame differs
+  too: TradingView's is `0 4px 0 0` and ours is square. The survey listed it, but this review
+  missed it (see the verification fixes).
 
 The app after the change. It was measured with a temporary spec, since deleted, under the lock,
 on the committed fixtures at window 1917, so the area is 1566 as on TradingView:
@@ -12422,3 +12425,74 @@ Not verified, or still different outside this item:
   14.00.
 - Native's quiet card keeps its chip radius until G5c.
 - Linux CI rendering was not checked. The new assertions are computed CSS, not text widths.
+
+### Verification fixes (2026-10-31)
+
+A verifier listed one difference, view-frame-top-right-radius, and it held. It was re-measured
+live: TradingView logged out, AAOI in-chart at 1916 × 1038, a fresh load per theme, dark through
+☰ → Dark theme. The probes are `tv-frame.mjs` and `tv-circle.mjs` in the G1d-radii-fix2 scratch
+folder, and the view survey is `tv-radii-view.mjs` in G1d-radii-fix.
+
+- View frame (view-frame-top-right-radius). TradingView:
+  - `container-SegVezaB` is the view's root, 1566 × 996 at y 42, white in light and black in
+    dark. It computes `0px 4px 0px 0px` in both themes.
+  - Its top-right corner shows against the widget-bar gap. In light, (1564, 42) is `#f8f8f8`,
+    (1565, 42) is `#ebebeb` and (1565, 43) is `#f8f8f8`. In dark they are `#090909`, `#1a1a1a`
+    and `#080808`.
+  - The chart container (`chart-container-border`, 1510 × 957 at x 56) computes
+    `4px 4px 0px 0px`. Both radii are TradingView's app-wide panel chrome.
+  - Above the container are TradingView's 38px top toolbar and a 4px gap (`#ebebeb`, dark
+    `#1a1a1a`). Its Financials header sits inside the container, at y 42.
+
+  Ours: no rule on `.chart-terminal`, `.chart-stage`, `.fin-view` or `.fin-header` sets a
+  radius, and every chart pane is square. That is the docked-chrome rule (DESIGN.md § Do's and
+  Don'ts, WORKFLOW rule 5).
+
+  Fix, docs only:
+  - DESIGN.md gains a Deviations line: the view's frame is square, while TradingView rounds the
+    top corners of its panels 4. It names both reasons: docked chrome is square, and the
+    Financials styles stay in the `.fin-*` classes, with the widget bar column (G1e) as the only
+    app-wide change. The § Shapes paragraph says the frame stays square.
+  - docs/architecture/financials.md (Styles) names the frame as the exception to "Radii are
+    TradingView's".
+  - This review's two claims that no radius deviates are corrected above.
+
+  No CSS changed:
+  - `0 4px 0 0` on `.fin-view` would draw nothing. Its top 7px sits under the `.fin-header`
+    overlay, which fills the toolbar row.
+  - Rounding `.fin-header` would not match TradingView either. TradingView's corner sits at
+    y 42, below its toolbar and the gap. Our header overlays the toolbar row, so a round corner
+    there would cut a notch at y 0, where TradingView's toolbar is unbroken.
+  - Rounding every chart pane would be app-wide chrome. The program's only app-wide change is
+    the widget bar column (G1e), and rounding would break the docked-chrome rule.
+- A view-scoped survey re-checked the "every other radius" claim. It read only descendants of
+  `container-SegVezaB`, scrolled through the Overview, and found:
+  - the frame;
+  - the bars' 2px tops, and 2px bottoms below zero;
+  - the 34px icon buttons and Back to chart at 8, and the card toggles at 6;
+  - the pills at 17 and the quiet card at 12;
+  - the legend swatch at 4, the donut centres at 50%, and the scrollbar thumb at 2;
+  - a 16px circle at 100%, which `tv-circle.mjs` names: the Earnings cards' dots
+    (`circle-V_En3Xtx`).
+
+  Apart from the frame and the scrollbar thumb, which ours lacks until G4k, each matches ours as
+  drawn. A bar below zero rounds its bottom, as `buildBarPath` rounds the end away from zero. Our
+  Earnings dots are 16px circles.
+
+  The first survey's other entries are chart nodes under the view, not the view's own: Buy and
+  Sell at 6, the price-axis labels at 4, a `0 4px 4px 0` "More", 3px rows and a 9px 40 × 18
+  button.
+
+Tests: no CSS, markup, token or test changed, and no test reads DESIGN.md, so no unit or e2e
+suite was rerun. The gallery's `.pc-fin-frame` is square too, so no gallery page changed.
+
+Seen, not in this group:
+- TradingView keeps its top toolbar while the view is open, and its view starts 42 below the
+  window top. Ours covers the toolbar row with the header, and the view starts at 0 (DESIGN.md
+  § Financials view: the view "hides the command bar's controls"). By the CSS geometry (not
+  measured live here), our tab bar starts at y 65 against TradingView's 107, so the view's
+  content sits 42px higher. No group lists this.
+- The widget bar's pages box rounds its top-left corner on TradingView: `widgetbar-pages`
+  (302 × 996 at x 1569) and the watchlist widget compute `4px 0px 0px`. Against the gap, (1570,
+  42) is `#ededed` and (1570, 43) is `#f6f6f6` in light, `#171717` and `#090909` in dark. Ours
+  (`.wb-pages`) is square. This is app-wide widget-bar chrome, for G1e's column.

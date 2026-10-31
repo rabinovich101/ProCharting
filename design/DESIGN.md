@@ -2950,7 +2950,8 @@ The Financials view keeps TradingView's radii where they fall off this scale (re
 2026-10-27 and 2026-10-31): the Metrics menu's 10, the "No dividends" quiet card's 12
 (`{rounded-financials.fin-radius-card}`) and the segment thumb's 5 (`{rounded.md}` − 3,
 concentric in its 3px track). Its 34px pills are `{rounded.pill}`, which a 34px box clamps to
-TradingView's 17.
+TradingView's 17. The view's own frame is docked chrome and stays square, while TradingView rounds
+its top-right corner 4 (§ Financials view, Deviations).
 
 ## Components
 
@@ -5079,6 +5080,17 @@ revision 2: websocket fields plus the symbol-description About).
 
 **Deviations from TradingView, by rule.**
 
+- The view's frame is square. TradingView rounds the top corners of its panels 4px as app-wide
+  chrome (re-measured 2026-10-31 at 1916 on AAOI, both themes):
+  - the Financials container is `0 4px 0 0`, and its top-right corner shows against the 3px
+    widget-bar gap;
+  - the chart container is `4px 4px 0 0`.
+
+  Ours keeps every chart pane square: docked chrome is not rounded (§ Do's and Don'ts), and the
+  Financials styles stay inside the `.fin-*` classes, with the widget bar column as the only
+  app-wide change. No `.fin-*` box can carry the corner either. The view's box starts under the
+  header, and the header overlays the toolbar row, where TradingView's toolbar is unbroken. Every
+  radius inside the view is TradingView's (§ Shapes).
 - A grouped bar's inset is slot / 24 a side. TradingView's spacers (4 against an 80 bar,
   shrinking together) make it slot / 22, so once the floor no longer holds its bars are narrower
   than ours (measured 2026-10-24):
