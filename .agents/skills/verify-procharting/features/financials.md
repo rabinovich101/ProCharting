@@ -93,6 +93,14 @@ must leave the chart exactly as it was on Back.
   Dividends summary and history, or the non-payer quiet card ("AAOI paid no dividends in fiscal
   years 2013 to 2025 and has not announced one."); card and section unavailable lines, including
   the split-window line on Valuation ratios (MNST) and Dividend history.
+  - **SEC rules of content revision 5.** In the specs: JPM has no current assets, so its free
+    cash flow stays empty when it tags no capex and its Financial health stays one line
+    (`financials-overview.spec.ts`); KO's equity-method income is the Pretax equity in earnings
+    row, two levels under Non-operating income (total), 1.44 to 2.03 B for 2021–2025, and its
+    Equity in earnings row is all empty and hidden, as TradingView prints — (`financials.spec.ts`).
+    VKTX, GE, SNA and EBS have no app fixture; the scanner's `financials-company-facts.test.mts`
+    proves their rules on real or crafted companyfacts, and their production figures are under
+    [Check by hand](#check-by-hand). BRK.B's Pretax equity in earnings is in the same unit test.
   - **Profile facts** from the quote document: Founded in slot 5 ("1997"), CEO in slot 7 as sent
     ("Chih Hsiang Lin") and Website in slot 8, one link to the stored URL in a new tab
     (`rel="noopener noreferrer"`) printing the host ("ao-inc.com") with the external glyph inside
@@ -525,8 +533,32 @@ The support helpers:
   - Statistics: "Cash per share" reads 2.55 for 2026 and 4.09 for Current.
   - Overview: the Debt level and coverage chart's `img` name lists "Cash & equivalents 62.56 B USD"
     for 2026.
-  - Quarterly book-value rows stay "—" outside Q4: NVDA's 10-Qs have no share count in
-    companyfacts.
+  - Quarterly book-value rows: see Share counts (SEC content revision 5) below.
+- **Share counts (SEC content revision 5):** NVDA's 10-Qs show the quarter-end count only in the
+  equity statement, which the worker reads from the 10-Q's XBRL instance; the fixture reads the
+  committed excerpts of the two 10-Qs the worker picks from the trimmed submissions file
+  (2026-07-26, then 2025-10-26).
+  - Statistics → Quarterly: "Total common shares outstanding" reads 24.15 B for Q2 '27, 24.22 B
+    for Q1 '27, 24.30 B for Q3 '26 and 24.51 B for Q3 '25; "Book value per share" reads 9.48,
+    8.07, 4.89 and 2.69, TradingView's figures (its labels Q2 '26, Q1 '26, Q3 '25 and Q3 '24).
+    Q1 '25 stays "—": its 10-Q is older than the trimmed submissions file.
+  - "Net current asset value per share" reads 4.39 for Q2 '27 where TradingView prints 0.45: its
+    quarterly NCAV is not its annual formula and is not reproducible (financials.md, Known limits
+    of the ratio tabs).
+  - Current: "Book value per share" 9.48. "Total common shares outstanding" reads 24.10 B, the
+    10-Q cover's count, as TradingView's Current. AAOI's Current reads 84.57 M, its cover
+    (TradingView's own 84.91 M).
+  - META has no app fixture. In production its cover counts Class A and Class B: "Total common
+    shares outstanding" reads the Class A count (2.19 B for Q4 '24 to 2.21 B for Q3 '26), and the
+    per-share rows divide by both classes (book value per share 72.07 to 106.57), TradingView's
+    figures (its 106.56 at Q3 '26 divides by the cover's classes). ABNB and EZPW the same.
+  - XOM has no app fixture. In production its Statements read Exxon Mobil Corp's years and the
+    holding company's 10-Q (FY2007–FY2025, quarters through Q2 '26) with `statementSource` `sec`;
+    TradingView's net income for 2021–2025 is 23.04, 55.74, 36.01, 33.68 and 28.84 B, TTM
+    32.76 B. "Diluted shares outstanding" reads XOM's basic count (4.31 B for 2025), as
+    TradingView, and the weighted per-share Statistics rows have values. Total revenue (285.64 B
+    for 2021 against 280.51 B), total debt and some balance rows differ, and gross profit and
+    EBITDA are hidden: financials.md, Known limits (XOM on the SEC statements).
 - **Debt (SEC content revision 4):** AAOI's fixture counts its convertible notes as long-term
   debt, as TradingView does.
   - Overview (an 801 × 1038 window): the Debt level and coverage chart's `img` name lists "2025:
@@ -553,6 +585,18 @@ The support helpers:
 
 The specs cannot prove these:
 
+- **SEC content revision 5 on filers without an app fixture**, after the revision 5 rebuild in
+  production, against TradingView's in-chart Statements: VKTX's Free cash flow equals its operating
+  cash flow (2024 −87.79 M); GE's 2021 revenue is 74.20 B, not the restated 56.47 B; SNA's 2025
+  total debt is 1.29 B with its notes payable; EBS's 2022 short-term debt is 963.1 M, not 1.92 B;
+  BRK.B's equity-method income is Pretax equity in earnings (TTM −4.55 B). The cutoff's per-share
+  guards: FCX's 2008 diluted EPS is −14.86 on 763.00 M diluted shares (not −29.72 on 382.00 M),
+  and BALL's 2009 diluted shares are 379.96 M (not 379.96 K). Both were read in the app from
+  answers built from their cached companyfacts; `financials-company-facts.test.mts` holds the
+  rules. HEI's FY2016 and FY2017 diluted EPS are 1.17 and 1.37 (TradingView 1.1731 and 1.3696),
+  its FY2017 quarters 0.30, 0.34, 0.34 and 0.39; PSA's 2008 diluted EPS is 4.18, not −0.04.
+  Amendments repeating a filing from before a split: YYAI's FY2022 diluted EPS is −10,768 (not
+  −269.2) and GNLN's 2022 Q2 diluted shares are 66,750 (not 6,675).
 - **Axis ticks against TradingView's pages.** Every chart follows TradingView's step rule over
   every column it holds. For example AAOI Annual EPS reads 12 / 8 / 4 / 0 / −4 on TradingView,
   AAPL Quarterly income 0–160 B by 40 B, and AAPL's Performance net margin

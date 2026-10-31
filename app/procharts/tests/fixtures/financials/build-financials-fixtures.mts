@@ -7,6 +7,9 @@
  *   cd app/procharts && npx -y tsx tests/fixtures/financials/build-financials-fixtures.mts
  *
  * - aaoi: a 10-K/10-Q filer and loss-maker (the gallery's specimen).
+ * - nvda: its quarter-end share counts are read as the worker reads them: each 10-Q the planner
+ *   picks from sec-submissions-nvda.json (2026-07-26, then 2025-10-26), from the committed excerpt
+ *   of its instance (nvda-10q-instance-excerpt.xml, nvda-10q-2025-10-26-instance-excerpt.xml).
  * - aapl, nvda, ko, jpm: SEC filers with 52/53-week years (AAPL), a January year end (NVDA), an
  *   SEC quarter behind TradingView (KO), and a bank with no COGS, no current split and no total
  *   debt (JPM).
@@ -54,6 +57,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import type {
+  SecInstanceShareCounts,
   SecStatementsDocument,
   TradingViewHistoryDocument,
   TradingViewQuoteDocument,
@@ -80,6 +84,8 @@ import {
 } from '../../../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
 import type { TradingViewQuoteField } from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
+import { readSecFilerSummary } from '../../../../../services/scanner/src/sec-edgar.ts';
+import { collectInstanceShareCounts } from '../../../../../services/scanner/src/sec-xbrl-instance.ts';
 import {
   decodeQuoteFrames,
   isQuoteHeartbeat,
@@ -112,11 +118,54 @@ const buildTradingViewDocument = (ticker: string): TradingViewHistoryDocument =>
 const readCompanyFacts = (name: string) =>
   readSourceJson<{ cik: number }>(`sec-company-facts-${name}.json`);
 
-const buildSecDocument = (name: string, multiClassIssuer: boolean): SecStatementsDocument => {
+/** The scanner's fixtures a filer's 10-Q instances are read from: excerpts by accession. */
+interface InstanceFixtures {
+  submissions: string;
+  excerpts: Readonly<Record<string, string>>;
+}
+
+/**
+ * The instance reads of `buildSecDocument` in services/scanner/src/financials-refresh.ts, through
+ * the same `collectInstanceShareCounts`: each 10-Q it picks from the submissions file is read from
+ * its committed excerpt. A pick without an excerpt fails the build.
+ */
+const listInstanceReads = async (
+  document: SecStatementsDocument,
+  cik: string,
+  multiClassIssuer: boolean,
+  fixtures: InstanceFixtures,
+): Promise<SecInstanceShareCounts[]> => {
+  const reports = readSecFilerSummary(cik, readSourceJson(fixtures.submissions)).quarterlyReports;
+  const { reads, failure } = await collectInstanceShareCounts(document, reports, [], {
+    multiClassIssuer,
+    fetchInstance: async (report) => {
+      const file = fixtures.excerpts[report.accession];
+      if (file === undefined) throw new Error(`no instance excerpt for ${report.accession}`);
+      return readFileSync(new URL(file, SOURCE_DIRECTORY), 'utf8');
+    },
+  });
+  if (failure !== null) throw failure.error;
+  return reads;
+};
+
+const buildSecDocument = async (
+  name: string,
+  multiClassIssuer: boolean,
+  instances?: InstanceFixtures,
+): Promise<SecStatementsDocument> => {
   const body = readCompanyFacts(name);
-  const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer });
-  if (!document) throw new Error(`sec-company-facts-${name}.json normalized to null`);
-  return document;
+  const cik = String(body.cik).padStart(10, '0');
+  const normalize = (instanceShareCounts?: readonly SecInstanceShareCounts[]) => {
+    const document = normalizeCompanyFacts(body, {
+      cik: String(body.cik),
+      multiClassIssuer,
+      instanceShareCounts,
+    });
+    if (!document) throw new Error(`sec-company-facts-${name}.json normalized to null`);
+    return document;
+  };
+  if (instances === undefined) return normalize();
+  return normalize(await listInstanceReads(normalize([]), cik, multiClassIssuer, instances));
 };
 
 type QuoteValues = Record<string, unknown>;
@@ -289,6 +338,7 @@ interface CompanyFixture {
   symbol: string;
   ticker: string;
   multiClassIssuer: boolean;
+  instances?: InstanceFixtures;
 }
 
 const COMPANIES: readonly CompanyFixture[] = [
@@ -312,6 +362,13 @@ const COMPANIES: readonly CompanyFixture[] = [
     symbol: 'NVDA',
     ticker: 'NASDAQ:NVDA',
     multiClassIssuer: false,
+    instances: {
+      submissions: 'sec-submissions-nvda.json',
+      excerpts: {
+        '0001045810-26-000075': 'nvda-10q-instance-excerpt.xml',
+        '0001045810-25-000230': 'nvda-10q-2025-10-26-instance-excerpt.xml',
+      },
+    },
   },
   { file: 'ko', companyFacts: 'ko', symbol: 'KO', ticker: 'NYSE:KO', multiClassIssuer: false },
   { file: 'jpm', companyFacts: 'jpm', symbol: 'JPM', ticker: 'NYSE:JPM', multiClassIssuer: false },
@@ -339,8 +396,12 @@ const COMPANIES: readonly CompanyFixture[] = [
   },
 ];
 
-const buildCompanyResponse = (company: CompanyFixture): FinancialsReady => {
-  const statements = buildSecDocument(company.companyFacts, company.multiClassIssuer);
+const buildCompanyResponse = async (company: CompanyFixture): Promise<FinancialsReady> => {
+  const statements = await buildSecDocument(
+    company.companyFacts,
+    company.multiClassIssuer,
+    company.instances,
+  );
   const tradingview = buildTradingViewDocument(company.ticker);
   return {
     status: 'ready',
@@ -368,9 +429,9 @@ const buildCompanyResponse = (company: CompanyFixture): FinancialsReady => {
 
 const failures: string[] = [];
 const written: string[] = [];
-const attempt = (file: string, build: () => void) => {
+const attempt = async (file: string, build: () => void | Promise<void>) => {
   try {
-    build();
+    await build();
     written.push(file);
   } catch (error) {
     failures.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
@@ -378,8 +439,8 @@ const attempt = (file: string, build: () => void) => {
 };
 
 for (const company of COMPANIES) {
-  attempt(company.file, () => {
-    const response = buildCompanyResponse(company);
+  await attempt(company.file, async () => {
+    const response = await buildCompanyResponse(company);
     writeResponse(company.file, response);
     if (company.file !== 'aaoi') return;
     // AAOI as stored before content revision 2: no supplementary rows, no revision stamp.
@@ -398,7 +459,7 @@ for (const company of COMPANIES) {
   });
 }
 
-attempt('tsm', () => {
+await attempt('tsm', () => {
   // The TSM companyfacts body is ifrs-full only, so the SEC normalizer has nothing to store.
   const tsmCompanyFacts = readCompanyFacts('tsm');
   if (normalizeCompanyFacts(tsmCompanyFacts, { cik: String(tsmCompanyFacts.cik) }) !== null) {
@@ -431,10 +492,10 @@ attempt('tsm', () => {
   });
 });
 
-attempt('aapl-yahoo-dividends', () => {
+await attempt('aapl-yahoo-dividends', async () => {
   const aapl = COMPANIES.find((company) => company.file === 'aapl');
   if (!aapl) throw new Error('COMPANIES has no aapl');
-  const response = buildCompanyResponse(aapl);
+  const response = await buildCompanyResponse(aapl);
   // AAPL's answer without its payout fields, as TradingView would send it if it stopped
   // publishing them: the scanner then splices Yahoo's payouts for this payer.
   const values: QuoteValues = Object.assign(Object.create(null), readQuoteValues(aapl.ticker));
@@ -563,7 +624,7 @@ const buildFundResponse = (fund: FundFixture): FinancialsReady => {
 };
 
 for (const fund of FUNDS) {
-  attempt(fund.file, () => writeResponse(fund.file, buildFundResponse(fund)));
+  await attempt(fund.file, () => writeResponse(fund.file, buildFundResponse(fund)));
 }
 
 console.log(`wrote ${written.join(', ')}`);

@@ -50,6 +50,7 @@ const disabledSec = (): FinancialsSecClient => ({
   getTickerMap: async () => assert.fail('SEC is disabled'),
   fetchFilerSummary: async () => assert.fail('SEC is disabled'),
   fetchCompanyFacts: async () => assert.fail('SEC is disabled'),
+  fetchQuarterlyReportInstance: async () => assert.fail('SEC is disabled'),
 });
 
 interface FakeDbOptions {

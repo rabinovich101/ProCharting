@@ -7,8 +7,12 @@
  *   an S-1 may repeat a figure, but it is not the filer's statement.
  * - A period is the (start, end) of a fact, never the filing's `fy`/`fp`. When several filings
  *   carry the same concept and period, the latest filed wins: amendments and restated
- *   comparatives replace what they correct.
+ *   comparatives replace what they correct. A flow fact counts only up to the next fiscal year's
+ *   10-K (`keepUntilNextYearReport`).
  * - Rows come from `concept-map.ts`; quarters and the fiscal calendar from `period-derivation.ts`.
+ * - A successor filer's body is read with its predecessor's (`predecessorCompanyFacts`), and the
+ *   quarter-end share counts of 10-Q equity statements come in beside the body
+ *   (`instanceShareCounts`).
  */
 import {
   FINANCIALS_SCHEMA_VERSION,
@@ -16,13 +20,16 @@ import {
   type FinancialPeriod,
   type FiscalPeriodKind,
   type PeriodDerivation,
+  type SecInstanceShareCounts,
   type SecStatementsDocument,
   type StatementKind,
   type StatementRow,
   type StatementRowUnit,
 } from './document.ts';
 import {
+  EQUITY_STATEMENT_SHARES_SOURCE,
   isConceptSource,
+  LISTED_CLASS_SHARES_SOURCE,
   parseFormulaTerm,
   SHARES_OUTSTANDING_CONCEPT,
   STATEMENT_ROW_DEFINITIONS,
@@ -38,6 +45,7 @@ import {
   findFiscalYearNumber,
   findFiscalYearStart,
   findQuarterOrdinal,
+  findRestatementCutoff,
   isIsoDate,
   locateFiscalQuarter,
   toDayNumber,
@@ -109,6 +117,18 @@ interface NormalizeOptions {
    * them empty and the classes take theirs from TradingView.
    */
   multiClassIssuer?: boolean;
+  /**
+   * The companyfacts body of the filer this one succeeded (`findSecPredecessorCik`): its history,
+   * read as this filer's (`spliceFactsRoots`).
+   */
+  predecessorCompanyFacts?: unknown;
+  /**
+   * The 10-Q XBRL instances read so far. `common-shares-outstanding` takes a count from them only
+   * for a period no companyfacts source fills, and only when the cover gives one count for the
+   * company or the instance names the listed class (`readInstanceShareFacts`), whose counts are
+   * `listed-class-shares-outstanding`. The document keeps them for the next build.
+   */
+  instanceShareCounts?: readonly SecInstanceShareCounts[];
 }
 
 const DERIVATION_RANK: Record<PeriodDerivation, number> = {
@@ -258,15 +278,50 @@ const dropInconsistentQuarterNotes = (facts: readonly CompanyFact[]): CompanyFac
   return facts.filter((fact) => !dropped.has(fact));
 };
 
-/** One fact per (start, end): the latest filed. */
-const keepLatestFiled = (facts: readonly CompanyFact[]): CompanyFact[] => {
+const toPeriodKey = (fact: CompanyFact): string => `${fact.start ?? ''}/${fact.end}`;
+
+/**
+ * A flow fact of fiscal year Y counts only from filings that report through the end of Y+1: the
+ * 10-K for Y, the 10-Qs and the 10-K for Y+1, and their amendments. TradingView keeps a year as
+ * the next 10-K states it. GE's total revenue for 2021-2025 is 74.17, 58.12, 35.35, 38.70 and
+ * 45.85 B there, each within 0.04% of the next 10-K's figure; the 10-K for 2023 restated 2021 to
+ * 56.47 B for its spin-offs. Quarters take the same cutoff, so they add up to their year. A period
+ * of a concept no such filing tags keeps its later filings, and so does a period in `uncapped`
+ * (`findRebasedPeriods`).
+ */
+const keepUntilNextYearReport = (
+  facts: readonly CompanyFact[],
+  filings: readonly FilingSummary[],
+  calendar: FiscalCalendar,
+  uncapped: ReadonlySet<string> = new Set(),
+): CompanyFact[] => {
+  const reportEnds = new Map(filings.map((filing) => [filing.accession, filing.reportEnd]));
+  const isBeforeCutoff = (fact: CompanyFact): boolean => {
+    const cutoff = findRestatementCutoff(calendar, fact.endDay);
+    const reportEnd = reportEnds.get(fact.accession);
+    return cutoff === null || reportEnd === undefined || reportEnd <= cutoff;
+  };
+  const capped = new Set(facts.filter(isBeforeCutoff).map(toPeriodKey));
+  return facts.filter(
+    (fact) =>
+      isBeforeCutoff(fact) || !capped.has(toPeriodKey(fact)) || uncapped.has(toPeriodKey(fact)),
+  );
+};
+
+/** Each period's latest filed fact, by `start/end`. */
+const findLatestByPeriod = (facts: readonly CompanyFact[]): Map<string, CompanyFact> => {
   const latest = new Map<string, CompanyFact>();
   for (const fact of facts) {
-    const key = `${fact.start ?? ''}/${fact.end}`;
+    const key = toPeriodKey(fact);
     latest.set(key, pickLatestFiled(latest.get(key), fact));
   }
-  return [...latest.values()];
+  return latest;
 };
+
+/** One fact per (start, end): the latest filed. */
+const keepLatestFiled = (facts: readonly CompanyFact[]): CompanyFact[] => [
+  ...findLatestByPeriod(facts).values(),
+];
 
 /** The ISO currency most of the map's monetary facts are in (`USD` for every filer seen so far). */
 const detectCurrency = (facts: Record<string, unknown>): string => {
@@ -303,20 +358,31 @@ const resolveUnitKey = (unit: StatementRowUnit, currency: string): string => {
  * new filings repeat (two or three years). Older periods keep their pre-split figures in
  * companyfacts: WMT's FY2021 diluted EPS is still 4.75 from before its 3-for-1 split of 2024,
  * against 1.62 for FY2022. Splits are found where a later filing restates a weighted share count
- * by a clean ratio, and every earlier per-share and share figure is put on today's basis.
+ * by a clean ratio, dated at the first filing on the new basis (`dateStockSplits`), and every
+ * earlier per-share and share figure is put on today's basis.
  */
 interface StockSplit {
   /** New shares per old share: 3 for a 3-for-1 split, 0.125 for GE's 1-for-8 reverse split. */
   factor: number;
   /** The first filing that reports split-adjusted figures. */
   effectiveFiled: string;
+  /**
+   * The last filing to state, on the old basis, a period that the first restating filing restates.
+   * The split takes effect after it.
+   */
+  lastPreSplitFiled: string;
 }
 
 interface SplitEvidence {
   factor: number;
   /** The restated period, `start/end`. */
   period: string;
-  /** The last filing seen with pre-split figures and the first with adjusted ones. */
+  /**
+   * The first filing with the pre-split figure, the last filing seen with it and the first with the
+   * adjusted one. A filing after the split can repeat the pre-split figure (an amendment of an
+   * earlier filing, or a comparative left unrestated), so only the first is known to predate it.
+   */
+  since: string;
   after: string;
   until: string;
 }
@@ -345,13 +411,17 @@ const collectSplitEvidence = (facts: readonly CompanyFact[]): SplitEvidence[] =>
   const evidence: SplitEvidence[] = [];
   for (const [period, list] of byPeriod) {
     const ordered = [...list].sort(compareFiling);
-    for (let index = 1; index < ordered.length; index += 1) {
+    const firstFiled = new Map<number, string>();
+    for (const [index, later] of ordered.entries()) {
       const earlier = ordered[index - 1];
-      const later = ordered[index];
-      if (earlier.filed === later.filed || earlier.value <= 0) continue;
+      // A figure an earlier filing already stated is a repeat, not a restatement.
+      const repeated = firstFiled.has(later.value);
+      if (!repeated) firstFiled.set(later.value, later.filed);
+      if (!earlier || repeated || earlier.filed === later.filed || earlier.value <= 0) continue;
       const factor = toSplitFactor(later.value / earlier.value);
       if (factor !== null) {
-        evidence.push({ factor, period, after: earlier.filed, until: later.filed });
+        const since = firstFiled.get(earlier.value) ?? earlier.filed;
+        evidence.push({ factor, period, since, after: earlier.filed, until: later.filed });
       }
     }
   }
@@ -360,12 +430,21 @@ const collectSplitEvidence = (facts: readonly CompanyFact[]): SplitEvidence[] =>
 
 /**
  * Groups evidence of one split: the same factor, and filing windows that overlap (the split lies
- * between the last pre-split and the first adjusted filing). One restated period alone could be a
- * correction (its basic and diluted counts are two pieces of evidence), so a split needs the same
- * restatement in at least two periods.
+ * between the first filing with the pre-split figure and the first adjusted one). One restated
+ * period alone could be a correction (its basic and diluted counts are two pieces of evidence), so
+ * a split needs the same restatement in at least two periods. A window starts at the first filing
+ * with the pre-split figure because a later one can repeat it after the split: CNVS's 10-Q/A of
+ * 2016-11-04 repeats, on the old basis, a 10-Q from before its 1-for-10 reverse split of 2016, and
+ * the next 10-Q restates two of its periods. Dated from the 10-Q/A, they were a second 1-for-10
+ * split. A group can take in evidence of the next split of the same factor: HEI's quarter to
+ * 2018-01-31, restated by the second 5-for-4 split of 2018, joins the first one's group. So a
+ * split's last pre-split filing comes from the evidence that dates it.
  */
 const findStockSplits = (evidence: readonly SplitEvidence[]): StockSplit[] => {
-  const clusters: (Omit<SplitEvidence, 'period'> & { periods: Set<string> })[] = [];
+  const clusters: (Omit<SplitEvidence, 'period' | 'after'> & {
+    periods: Set<string>;
+    lastPreSplitFiled: string;
+  })[] = [];
   const ordered = [...evidence].sort(
     (left, right) => left.until.localeCompare(right.until) || left.after.localeCompare(right.after),
   );
@@ -373,20 +452,145 @@ const findStockSplits = (evidence: readonly SplitEvidence[]): StockSplit[] => {
     const cluster = clusters.find(
       (known) =>
         Math.abs(Math.log(known.factor / item.factor)) < SPLIT_TOLERANCE &&
-        item.after < known.until &&
-        known.after < item.until,
+        item.since < known.until &&
+        known.since < item.until,
     );
     if (cluster) {
-      cluster.after = cluster.after > item.after ? cluster.after : item.after;
+      if (item.until === cluster.until && item.after > cluster.lastPreSplitFiled) {
+        cluster.lastPreSplitFiled = item.after;
+      }
+      cluster.since = cluster.since > item.since ? cluster.since : item.since;
       cluster.until = cluster.until < item.until ? cluster.until : item.until;
       cluster.periods.add(item.period);
     } else {
-      clusters.push({ ...item, periods: new Set([item.period]) });
+      const { factor, period, since, after, until } = item;
+      clusters.push({ factor, since, until, periods: new Set([period]), lastPreSplitFiled: after });
     }
   }
   return clusters
     .filter((cluster) => cluster.periods.size >= 2)
-    .map((cluster) => ({ factor: cluster.factor, effectiveFiled: cluster.until }));
+    .map(({ factor, until, lastPreSplitFiled }) => ({
+      factor,
+      effectiveFiled: until,
+      lastPreSplitFiled,
+    }));
+};
+
+const toFilingPeriodKey = (fact: CompanyFact): string => `${fact.accession}|${toPeriodKey(fact)}`;
+
+/**
+ * An amendment repeats the figures of the filing it amends, on that filing's basis, even when it
+ * is filed after a split: GNLN's 10-K/A of 2024-01-05 repeats its FY2022 10-K's counts from before
+ * the 1-for-10 reverse split of 2023. Keyed by accession and period, for each amendment period
+ * whose share counts all repeat earlier filings' figures: the day those figures were first filed
+ * (the latest of those days). The counts stand for the period's per-share figures too, because a
+ * per-share figure can equal one on another basis after rounding: AGIG's -0.01 for the third
+ * quarter of 2024 is on 10.9M shares in its 10-Q, and on 31.8M in a later 10-Q and its amendment.
+ */
+const findAmendmentRepeats = (counts: readonly CompanyFact[]): Map<string, string> => {
+  const firstFiled = new Map<string, string>();
+  const basisByFiling = new Map<string, string | null>();
+  for (const fact of [...counts].sort(compareFiling)) {
+    const valueKey = `${fact.concept}|${toPeriodKey(fact)}|${fact.value}`;
+    const first = firstFiled.get(valueKey) ?? fact.filed;
+    firstFiled.set(valueKey, first);
+    if (!fact.form.endsWith('/A')) continue;
+    const key = toFilingPeriodKey(fact);
+    const known = basisByFiling.get(key);
+    if (first === fact.filed || known === null) {
+      basisByFiling.set(key, null);
+    } else if (known === undefined || first > known) {
+      basisByFiling.set(key, first);
+    }
+  }
+  return new Map(
+    [...basisByFiling].filter((entry): entry is [string, string] => entry[1] !== null),
+  );
+};
+
+/** One period of one concept as two consecutive filings state it: new-basis units per old one. */
+interface Restatement {
+  earlier: string;
+  later: string;
+  ratio: number;
+}
+
+/** An amendment's repeat of an earlier filing tells nothing of the basis on its own filing day. */
+const listRestatements = (
+  facts: readonly CompanyFact[],
+  unit: StatementRowUnit,
+  amendmentRepeats: ReadonlyMap<string, string>,
+): Restatement[] => {
+  const byPeriod = new Map<string, CompanyFact[]>();
+  for (const fact of facts) {
+    if (amendmentRepeats.has(toFilingPeriodKey(fact))) continue;
+    byPeriod.set(toPeriodKey(fact), [...(byPeriod.get(toPeriodKey(fact)) ?? []), fact]);
+  }
+  const restatements: Restatement[] = [];
+  for (const list of byPeriod.values()) {
+    const ordered = [...list].sort(compareFiling);
+    for (let index = 1; index < ordered.length; index += 1) {
+      const earlier = ordered[index - 1];
+      const later = ordered[index];
+      if (earlier.filed === later.filed || earlier.value === 0 || later.value === 0) continue;
+      const ratio =
+        unit === 'per-share' ? earlier.value / later.value : later.value / earlier.value;
+      if (ratio > 0) restatements.push({ earlier: earlier.filed, later: later.filed, ratio });
+    }
+  }
+  return restatements;
+};
+
+const isExplainedBySplits = (restatement: Restatement, splits: readonly StockSplit[]): boolean => {
+  const expected = splits
+    .filter(
+      (split) =>
+        split.effectiveFiled > restatement.earlier && split.effectiveFiled <= restatement.later,
+    )
+    .reduce((product, split) => product * split.factor, 1);
+  return Math.abs(Math.log(restatement.ratio / expected)) < SPLIT_TOLERANCE;
+};
+
+/**
+ * `findStockSplits` dates a split by the first filing seen restating a period by its factor alone.
+ * A filing before that can already be on the new basis when it restated its periods by two splits
+ * at once: HEI's 5-for-4 splits of 2018 first showed together (×1.5625), so the second was dated
+ * 2019-05-30, after the 10-Q of 2018-08-31 and the FY2018 10-K, and their figures were adjusted
+ * once too often. Each split, the latest first, moves to the filing which the most restatements of
+ * a per-share or share figure agree with, a period's ratio between two consecutive filings being
+ * the product of the splits between them; a tie keeps the later filing. The filing is no earlier
+ * than the split before it and inside the split's own evidence: after the last filing that states
+ * a restated period on the old basis, and no later than the first that restates it. Without the
+ * lower bound, later filings that repeat pre-split figures unrestated could outvote the
+ * restatements and move the split before every filing, which erases it.
+ */
+const dateStockSplits = (
+  splits: readonly StockSplit[],
+  restatements: readonly Restatement[],
+): StockSplit[] => {
+  const dated = [...splits].sort((left, right) =>
+    left.effectiveFiled.localeCompare(right.effectiveFiled),
+  );
+  const filingDays = [...new Set(restatements.flatMap(({ earlier, later }) => [earlier, later]))]
+    .sort()
+    .reverse();
+  for (let index = dated.length - 1; index >= 0; index -= 1) {
+    const lower = dated[index - 1]?.effectiveFiled ?? '';
+    const { effectiveFiled: upper, lastPreSplitFiled } = dated[index];
+    let best = { day: upper, agreed: -1 };
+    const candidates = filingDays.filter(
+      (filed) => filed >= lower && filed > lastPreSplitFiled && filed <= upper,
+    );
+    for (const day of candidates) {
+      const trial = dated.map((split, at) =>
+        at === index ? { ...split, effectiveFiled: day } : split,
+      );
+      const agreed = restatements.filter((item) => isExplainedBySplits(item, trial)).length;
+      if (agreed > best.agreed) best = { day, agreed };
+    }
+    dated[index] = { ...dated[index], effectiveFiled: best.day };
+  }
+  return dated;
 };
 
 /** Four decimals for per-share amounts (TradingView's precision), whole shares for counts. */
@@ -397,9 +601,11 @@ const adjustForSplits = (
   fact: CompanyFact,
   unit: StatementRowUnit,
   splits: readonly StockSplit[],
+  amendmentRepeats: ReadonlyMap<string, string>,
 ): CompanyFact => {
+  const basisFiled = amendmentRepeats.get(toFilingPeriodKey(fact)) ?? fact.filed;
   const factor = splits
-    .filter((split) => fact.filed < split.effectiveFiled)
+    .filter((split) => basisFiled < split.effectiveFiled)
     .reduce((product, split) => product * split.factor, 1);
   if (factor === 1 || unit === 'currency') return fact;
   const value =
@@ -407,6 +613,158 @@ const adjustForSplits = (
       ? Math.round((fact.value / factor) * PER_SHARE_SCALE) / PER_SHARE_SCALE
       : Math.round(fact.value * factor);
   return { ...fact, value: value === 0 ? 0 : value };
+};
+
+// ---------------------------------------------------------------------------------------------
+// Per-share and share figures under the restatement cutoff
+// ---------------------------------------------------------------------------------------------
+
+/** A count tagged in thousands of shares, or EPS in thousandths, is this many times off. */
+const SCALE_SLIP = 1000;
+/** How far, in powers of ten, a figure's own filing may put it from a slip of exactly 1000. */
+const SCALE_SLIP_LOG_TOLERANCE = 0.5;
+/** How close, in powers of ten, the other filing's figure must be to 1000 times the slip. */
+const SCALE_COMPARATIVE_LOG_TOLERANCE = 0.05;
+/** The factor recorded for a per-share figure tagged with the wrong sign. */
+const SIGN_SLIP = -1;
+/** Below half a cent a per-share sign is rounding. */
+const PER_SHARE_ROUNDING = 0.005;
+
+const toSlipKey = (fact: CompanyFact): string =>
+  `${fact.concept}|${fact.accession}|${toPeriodKey(fact)}`;
+
+const hasSignOf = (value: number, reference: number): boolean =>
+  Math.sign(value) === Math.sign(reference) && Math.abs(value) >= PER_SHARE_ROUNDING;
+
+/**
+ * Per-share and share facts tagged 1000 times off, with the factor: a count times EPS is net
+ * income in the same filing, so a figure in the wrong unit is 1000 times off its own filing's other
+ * two. BALL's FY2010 10-K tagged 2009's diluted count in thousands (189,978 beside 387.9M of net
+ * income and 2.04 of EPS); ACFN's FY2011 10-K tagged 2010's diluted EPS as -1,680 (beside
+ * -25,088,000 and 14,910,000 shares). A per-share fact whose sign its own filing's net income
+ * contradicts, and which another filing on that net income corrects, gets `SIGN_SLIP`. Read from
+ * the facts as filed, before any split.
+ */
+const findScaleSlips = (
+  rawFacts: ReadonlyMap<string, readonly CompanyFact[]>,
+): Map<string, number> => {
+  const figures = new Map<string, { income?: number; perShare?: number; shares?: number }>();
+  const record = (concepts: readonly string[], field: 'income' | 'perShare' | 'shares'): void => {
+    for (const concept of concepts) {
+      for (const fact of rawFacts.get(concept) ?? []) {
+        if (fact.value === 0) continue;
+        const key = toFilingPeriodKey(fact);
+        const entry = figures.get(key) ?? {};
+        entry[field] ??= fact.value;
+        figures.set(key, entry);
+      }
+    }
+  };
+  record(listRowConcepts('net-income'), 'income');
+  record(
+    [
+      ...listRowConcepts('earnings-per-share-diluted'),
+      ...listRowConcepts('earnings-per-share-basic'),
+    ],
+    'perShare',
+  );
+  record(listRowConcepts('diluted-shares-outstanding'), 'shares');
+  // A sign slip is corrected by another filing on the same net income: PSA's FY2009 10-K tagged
+  // 2008's diluted EPS as -0.04 beside 935.2M of net income, its FY2010 10-K as 4.18. A filing
+  // with another net income restated the period, and a diluted figure may differ in sign from net
+  // income by its own adjustments (DLPN's 2022 Q2: -0.01 on 178,687), so neither is a correction.
+  const isSignCorrected = (
+    fact: CompanyFact,
+    income: number,
+    list: readonly CompanyFact[],
+  ): boolean =>
+    list.some(
+      (other) =>
+        other.accession !== fact.accession &&
+        toPeriodKey(other) === toPeriodKey(fact) &&
+        figures.get(toFilingPeriodKey(other))?.income === income &&
+        hasSignOf(other.value, income),
+    );
+  const slips = new Map<string, number>();
+  for (const [concept, use] of CONCEPT_USES) {
+    if (use.unit === 'currency' || use.measure !== 'flow') continue;
+    const list = rawFacts.get(concept) ?? [];
+    for (const fact of list) {
+      const { income, perShare, shares } = figures.get(toFilingPeriodKey(fact)) ?? {};
+      const partner = use.unit === 'per-share' ? shares : perShare;
+      if (income === undefined || partner === undefined || fact.value === 0) continue;
+      if (
+        use.unit === 'per-share' &&
+        !hasSignOf(fact.value, income) &&
+        Math.abs(fact.value) >= PER_SHARE_ROUNDING &&
+        Math.abs(income / partner) >= PER_SHARE_ROUNDING &&
+        isSignCorrected(fact, income, list)
+      ) {
+        slips.set(toSlipKey(fact), SIGN_SLIP);
+        continue;
+      }
+      const scale = Math.abs((fact.value * partner) / income);
+      const slip = [SCALE_SLIP, 1 / SCALE_SLIP].find(
+        (factor) => Math.abs(Math.log10(scale / factor)) < SCALE_SLIP_LOG_TOLERANCE,
+      );
+      if (slip !== undefined) slips.set(toSlipKey(fact), slip);
+    }
+  }
+  return slips;
+};
+
+/**
+ * A slip never wins over another filing's figure for the period on the scale the slip's own
+ * filing implies, whichever is filed later: WRB's FY2024 10-K has 2023's diluted count as 409,948
+ * and its FY2025 10-K as 409,948,000. A slip with no such figure beside it stays. A sign slip is
+ * always dropped: its correction was found with it.
+ */
+const dropScaleSlips = (
+  facts: readonly CompanyFact[],
+  slips: ReadonlyMap<string, number>,
+): CompanyFact[] => {
+  const byPeriod = new Map<string, CompanyFact[]>();
+  for (const fact of facts) {
+    byPeriod.set(toPeriodKey(fact), [...(byPeriod.get(toPeriodKey(fact)) ?? []), fact]);
+  }
+  return facts.filter((fact) => {
+    const slip = slips.get(toSlipKey(fact));
+    if (slip === undefined) return true;
+    if (slip === SIGN_SLIP) return false;
+    return !(byPeriod.get(toPeriodKey(fact)) ?? []).some(
+      (other) =>
+        !slips.has(toSlipKey(other)) &&
+        Math.abs(Math.log10(Math.abs(fact.value / other.value) / slip)) <
+          SCALE_COMPARATIVE_LOG_TOLERANCE,
+    );
+  });
+};
+
+/**
+ * The periods whose per-share figure a filing after the restatement cutoff restates by a split
+ * ratio. The split ledger puts a figure on today's basis only for the splits it finds, in weighted
+ * counts restated by an exact ratio in two periods. It misses a split a filer shows in one period
+ * (FCX's 2-for-1 of 2011: 2008's count went from 382M to 763M, rounded to millions) or never
+ * shows in a company-wide count (GOOGL's 20-for-1 of 2022). A figure the cutoff holds back then
+ * stays on the old basis: GOOGL's FY2020 diluted EPS would be the FY2021 10-K's 58.61, not the
+ * FY2022 10-K's 2.93 that TradingView prints. In such a period every per-share and share row reads
+ * its latest filing, so EPS and the counts keep one basis.
+ */
+const findRebasedPeriods = (
+  perShareFacts: Iterable<readonly CompanyFact[]>,
+  keepInCutoff: (facts: readonly CompanyFact[]) => CompanyFact[],
+): Set<string> => {
+  const rebased = new Set<string>();
+  for (const facts of perShareFacts) {
+    const held = findLatestByPeriod(keepInCutoff(facts));
+    for (const [period, latest] of findLatestByPeriod(facts)) {
+      const kept = held.get(period);
+      if (kept && kept !== latest && toSplitFactor(latest.value / kept.value) !== null) {
+        rebased.add(period);
+      }
+    }
+  }
+  return rebased;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -797,12 +1155,37 @@ const mergeFirstAvailable = (candidates: readonly Series[]): Series => {
   return merged;
 };
 
+const hasAnyPeriod = (series: Series): boolean =>
+  series.annual.size > 0 || series.quarterly.size > 0;
+
 const keepRequiredPeriods = (series: Series, required: readonly Series[]): Series => ({
   annual: new Map(
     [...series.annual].filter(([key]) => required.every((other) => other.annual.has(key))),
   ),
   quarterly: new Map(
     [...series.quarterly].filter(([key]) => required.every((other) => other.quarterly.has(key))),
+  ),
+});
+
+const dropExcludedPeriods = (series: Series, excluded: readonly Series[]): Series => ({
+  annual: new Map(
+    [...series.annual].filter(([key]) => excluded.every((other) => !other.annual.has(key))),
+  ),
+  quarterly: new Map(
+    [...series.quarterly].filter(([key]) => excluded.every((other) => !other.quarterly.has(key))),
+  ),
+});
+
+const dropEqualPeriods = (series: Series, others: readonly Series[]): Series => ({
+  annual: new Map(
+    [...series.annual].filter(([key, cell]) =>
+      others.every((other) => other.annual.get(key)?.value !== cell.value),
+    ),
+  ),
+  quarterly: new Map(
+    [...series.quarterly].filter(([key, cell]) =>
+      others.every((other) => other.quarterly.get(key)?.value !== cell.value),
+    ),
   ),
 });
 
@@ -821,8 +1204,14 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
   const rows = new Map<string, Series>();
   const resolving = new Set<string>();
 
-  const resolveFormula = (formula: RowFormula, statement: StatementKind): Series =>
-    combineSeries(
+  const resolveFormula = (formula: RowFormula, statement: StatementKind): Series => {
+    if (formula.whenRowEmpty !== undefined && hasAnyPeriod(resolveRow(formula.whenRowEmpty))) {
+      return createSeries();
+    }
+    if (formula.whenRowFilled !== undefined && !hasAnyPeriod(resolveRow(formula.whenRowFilled))) {
+      return createSeries();
+    }
+    return combineSeries(
       formula.formula.map((term): FormulaInput => {
         const { source, factor, required } = parseFormulaTerm(term);
         const series = isConceptSource(source)
@@ -832,6 +1221,7 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
       }),
       formula.sameFiling === true,
     );
+  };
 
   /**
    * The row's candidates in source order. A run of concepts is followed by the same run read as
@@ -876,9 +1266,15 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
     if (!row || resolving.has(rowId)) return createSeries();
     resolving.add(rowId);
     const merged = mergeFirstAvailable(listCandidates(row));
-    const series = keepRequiredPeriods(
-      merged,
-      (row.requires ?? []).map((id) => resolveRow(id)),
+    const series = dropEqualPeriods(
+      dropExcludedPeriods(
+        keepRequiredPeriods(
+          merged,
+          (row.requires ?? []).map((id) => resolveRow(id)),
+        ),
+        (row.excludes ?? []).map((id) => resolveRow(id)),
+      ),
+      (row.distinctFrom ?? []).map((id) => resolveRow(id)),
     );
     resolving.delete(rowId);
     rows.set(rowId, series);
@@ -1131,7 +1527,10 @@ const readSharesOutstanding = (
     { end: string; filed: string; accession: string; value: number }
   >();
   const covers = readConceptFacts(facts, SHARES_OUTSTANDING_CONCEPT, 'shares');
-  for (const fact of covers.map((cover) => adjustForSplits(cover, 'shares', splits))) {
+  const amendmentRepeats = findAmendmentRepeats(covers);
+  for (const fact of covers.map((cover) =>
+    adjustForSplits(cover, 'shares', splits, amendmentRepeats),
+  )) {
     const key = `${fact.accession}/${fact.end}`;
     const entry = byFiling.get(key) ?? { ...fact, value: 0 };
     entry.value += fact.value;
@@ -1163,8 +1562,10 @@ const readSharesOutstanding = (
  */
 const buildSupplementaryRows = (
   facts: Record<string, unknown>,
+  instanceFacts: Record<string, readonly CompanyFact[]>,
   currency: string,
   splits: readonly StockSplit[],
+  amendmentRepeats: ReadonlyMap<string, string>,
   ledger: Ledger,
   annualSlots: readonly AnnualSlot[],
   quarterlySlots: readonly QuarterSlot[],
@@ -1173,10 +1574,13 @@ const buildSupplementaryRows = (
   const readConcept = (concept: string, row: StatementRowDefinition): Series => {
     // One class's count or dividend is not the company's (see `isClassSpecific`).
     if (multiClassIssuer) return createSeries();
+    const read =
+      instanceFacts[concept] ??
+      readConceptFacts(facts, concept, resolveUnitKey(row.unit, currency));
+    // A count row's instants have their own repeats; a per-share row reads the weighted counts'.
+    const repeats = row.unit === 'shares' ? findAmendmentRepeats(read) : amendmentRepeats;
     const list = keepLatestFiled(
-      readConceptFacts(facts, concept, resolveUnitKey(row.unit, currency)).map((fact) =>
-        adjustForSplits(fact, row.unit, splits),
-      ),
+      read.map((fact) => adjustForSplits(fact, row.unit, splits, repeats)),
     );
     if (row.statement === 'balance') return buildInstantSeries(list, ledger);
     // A scratch ledger on the same calendar takes the quarter-end votes these facts would cast.
@@ -1213,6 +1617,10 @@ const buildSupplementaryRows = (
     const used = new Set<string>();
     for (const cell of [...series.annual.values(), ...series.quarterly.values()]) {
       cell.concepts.forEach((concept) => used.add(concept));
+    }
+    // Most filers have no listed-class count: the row is written only where an instance gave one.
+    if (row.id === 'listed-class-shares-outstanding' && !used.has(LISTED_CLASS_SHARES_SOURCE)) {
+      continue;
     }
     rows[row.id] = {
       ...buildStatementRow(row, series, annualSlots, quarterlySlots, ledger.calendar),
@@ -1284,6 +1692,128 @@ const readFactsRoot = (companyFacts: unknown): Record<string, unknown> | null =>
   return isRecord(companyFacts.facts['us-gaap']) ? companyFacts.facts : null;
 };
 
+/** Every raw fact list of a facts root, per namespace, concept and unit. */
+const listUnitFacts = (facts: Record<string, unknown>): [string, string, string, unknown[]][] =>
+  Object.entries(facts).flatMap(([namespace, concepts]) =>
+    isRecord(concepts)
+      ? Object.entries(concepts).flatMap(([name, node]) => {
+          const units = isRecord(node) ? node.units : undefined;
+          return isRecord(units)
+            ? Object.entries(units).flatMap(
+                ([unit, list]): [string, string, string, unknown[]][] =>
+                  Array.isArray(list) ? [[namespace, name, unit, list]] : [],
+              )
+            : [];
+        })
+      : [],
+  );
+
+/** When a filer first filed a 10-K or 10-Q, or `null` if it never has. */
+const findFirstPeriodicFiling = (facts: Record<string, unknown>): string | null => {
+  let first: string | null = null;
+  for (const [, , , list] of listUnitFacts(facts)) {
+    for (const raw of list) {
+      if (!isRecord(raw) || typeof raw.form !== 'string' || !isPeriodicForm(raw.form)) continue;
+      if (isIsoDate(raw.filed) && (first === null || raw.filed < first)) first = raw.filed;
+    }
+  }
+  return first;
+};
+
+/**
+ * A successor filer's facts with its predecessor's, read as one filer's: every successor fact, and
+ * the predecessor's facts filed before the successor's first 10-K or 10-Q. Where both carry a
+ * period, the latest filed wins as for any filer, so the successor's comparatives replace the
+ * predecessor's figures. XOM: Exxon Mobil Corp's years and its 10-Q for 2026-03-31, then
+ * ExxonMobil Holdings' 10-Q for 2026-06-30, whose half-year cash flows less the first quarter's
+ * give the second quarter.
+ */
+const spliceFactsRoots = (
+  successor: Record<string, unknown>,
+  predecessor: Record<string, unknown>,
+): Record<string, unknown> => {
+  const successorSince = findFirstPeriodicFiling(successor);
+  const spliced: Record<string, Record<string, { units: Record<string, unknown[]> }>> = {};
+  const add = (facts: Record<string, unknown>, keep: (raw: unknown) => boolean): void => {
+    for (const [namespace, name, unit, list] of listUnitFacts(facts)) {
+      const concepts = (spliced[namespace] ??= {});
+      const units = (concepts[name] ??= { units: {} }).units;
+      units[unit] = (units[unit] ?? []).concat(list.filter(keep));
+    }
+  };
+  add(successor, () => true);
+  add(
+    predecessor,
+    (raw) =>
+      successorSince === null ||
+      (isRecord(raw) && isIsoDate(raw.filed) && raw.filed < successorSince),
+  );
+  return spliced;
+};
+
+/** One instance's counts as 10-Q facts of `concept`, filed with their 10-Q. */
+const toInstanceFacts = (
+  read: SecInstanceShareCounts,
+  counts: SecInstanceShareCounts['counts'],
+  concept: string,
+): CompanyFact[] =>
+  isIsoDate(read.filed)
+    ? counts
+        .filter((count) => isIsoDate(count.end) && Number.isFinite(count.value))
+        .map(
+          (count): CompanyFact => ({
+            concept,
+            start: null,
+            startDay: null,
+            end: count.end,
+            endDay: toDayNumber(count.end),
+            value: count.value,
+            accession: read.accession,
+            form: '10-Q',
+            filed: read.filed,
+          }),
+        )
+    : [];
+
+/**
+ * The instance counts as facts of their sources: the company's (`EQUITY_STATEMENT_SHARES_SOURCE`)
+ * and the listed class's (`LISTED_CLASS_SHARES_SOURCE`). The company's only where the cover gives
+ * a company-wide count or the instance names the listed class. A cover that counts each class
+ * without naming the listed one gives none: TradingView counts the listed class alone there.
+ */
+const readInstanceShareFacts = (
+  reads: readonly SecInstanceShareCounts[],
+  coverShares: SecStatementsDocument['sharesOutstanding'],
+): Record<string, CompanyFact[]> => ({
+  [EQUITY_STATEMENT_SHARES_SOURCE]: reads.flatMap((read) =>
+    coverShares.length > 0 || read.listedClassCounts !== undefined
+      ? toInstanceFacts(read, read.counts, EQUITY_STATEMENT_SHARES_SOURCE)
+      : [],
+  ),
+  [LISTED_CLASS_SHARES_SOURCE]: reads.flatMap((read) =>
+    toInstanceFacts(read, read.listedClassCounts ?? [], LISTED_CLASS_SHARES_SOURCE),
+  ),
+});
+
+/** The reads in a fixed order, so the document hash does not depend on the order they came in. */
+const sortInstanceShareCounts = (
+  reads: readonly SecInstanceShareCounts[],
+): SecInstanceShareCounts[] =>
+  [...reads]
+    .sort((left, right) => left.accession.localeCompare(right.accession))
+    .map((read) => ({
+      accession: read.accession,
+      filed: read.filed,
+      counts: [...read.counts].sort((left, right) => left.end.localeCompare(right.end)),
+      ...(read.listedClassCounts === undefined
+        ? {}
+        : {
+            listedClassCounts: [...read.listedClassCounts].sort((left, right) =>
+              left.end.localeCompare(right.end),
+            ),
+          }),
+    }));
+
 const formatCik = (cik: string): string => cik.replace(/\D/g, '').padStart(10, '0');
 
 /**
@@ -1294,17 +1824,31 @@ export const normalizeCompanyFacts = (
   companyFacts: unknown,
   options: NormalizeOptions,
 ): SecStatementsDocument | null => {
-  const facts = readFactsRoot(companyFacts);
+  const ownFacts = readFactsRoot(companyFacts);
+  const predecessorFacts = readFactsRoot(options.predecessorCompanyFacts);
+  const facts =
+    ownFacts !== null && predecessorFacts !== null
+      ? spliceFactsRoots(ownFacts, predecessorFacts)
+      : (ownFacts ?? predecessorFacts);
   if (facts === null) return null;
+  const instanceShareCounts = options.instanceShareCounts ?? [];
   const currency = detectCurrency(facts);
   const rawFacts = new Map<string, CompanyFact[]>();
   for (const [concept, use] of CONCEPT_USES) {
     rawFacts.set(concept, readConceptFacts(facts, concept, resolveUnitKey(use.unit, currency)));
   }
-  const splits = findStockSplits(
-    [...rawFacts]
-      .filter(([concept]) => CONCEPT_USES.get(concept)?.unit === 'shares')
-      .flatMap(([, list]) => collectSplitEvidence(list)),
+  const shareCounts = [...rawFacts].filter(
+    ([concept]) => CONCEPT_USES.get(concept)?.unit === 'shares',
+  );
+  const amendmentRepeats = findAmendmentRepeats(shareCounts.flatMap(([, list]) => list));
+  const splits = dateStockSplits(
+    findStockSplits(shareCounts.flatMap(([, list]) => collectSplitEvidence(list))),
+    [...rawFacts].flatMap(([concept, list]) => {
+      const use = CONCEPT_USES.get(concept);
+      return use && use.unit !== 'currency' && use.measure === 'flow'
+        ? listRestatements(list, use.unit, amendmentRepeats)
+        : [];
+    }),
   );
   const allFacts = new Map(
     [...rawFacts].map(([concept, list]) => {
@@ -1312,7 +1856,12 @@ export const normalizeCompanyFacts = (
       if (use?.unit === 'currency' && use.measure === 'flow') {
         return [concept, dropInconsistentQuarterNotes(list)];
       }
-      return [concept, list.map((fact) => adjustForSplits(fact, use?.unit ?? 'currency', splits))];
+      return [
+        concept,
+        list.map((fact) =>
+          adjustForSplits(fact, use?.unit ?? 'currency', splits, amendmentRepeats),
+        ),
+      ];
     }),
   );
   const flowFacts = new Map(
@@ -1320,6 +1869,32 @@ export const normalizeCompanyFacts = (
   );
   const calendar = buildCalendarFromFacts(flowFacts);
   if (calendar === null) return null;
+  const filings = summarizeFilings(flowFacts);
+  const keepInCutoff = (facts: readonly CompanyFact[]): CompanyFact[] =>
+    keepUntilNextYearReport(facts, filings, calendar);
+  // Per-share and share rows read no scale slip, and the latest filing where it is a split away.
+  const slips = findScaleSlips(rawFacts);
+  const shareBasisFacts = new Map(
+    [...flowFacts]
+      .filter(([concept]) => CONCEPT_USES.get(concept)?.unit !== 'currency')
+      .map(([concept, list]) => [concept, dropScaleSlips(list, slips)]),
+  );
+  const rebased = findRebasedPeriods(
+    [...shareBasisFacts]
+      .filter(([concept]) => CONCEPT_USES.get(concept)?.unit === 'per-share')
+      .map(([, list]) => list),
+    keepInCutoff,
+  );
+  // The calendar, the splits and each period's filing read every filing; the rows read capped facts.
+  const readFacts = new Map(
+    [...allFacts].map(([concept, list]) => {
+      const shareBasis = shareBasisFacts.get(concept);
+      if (shareBasis) {
+        return [concept, keepUntilNextYearReport(shareBasis, filings, calendar, rebased)];
+      }
+      return [concept, flowFacts.has(concept) ? keepInCutoff(list) : list];
+    }),
+  );
 
   const ledger: Ledger = {
     calendar,
@@ -1327,7 +1902,7 @@ export const normalizeCompanyFacts = (
     quarterKeysByEnd: new Map(),
     yearStartVotes: new Map(),
   };
-  const resolver = createSeriesResolver(createConceptReader(allFacts, ledger));
+  const resolver = createSeriesResolver(createConceptReader(readFacts, ledger));
   const isClassSpecific = (row: StatementRowDefinition): boolean =>
     options.multiClassIssuer === true && row.unit !== 'currency';
   const visible = STATEMENT_ROW_DEFINITIONS.filter((row) => !row.hidden).map((row) => ({
@@ -1339,7 +1914,6 @@ export const normalizeCompanyFacts = (
     .filter(({ row }) => row.statement !== 'balance')
     .map(({ series }) => series);
 
-  const filings = summarizeFilings(flowFacts);
   const annualSlots = buildAnnualPeriods(ledger, visibleSeries, filings);
   const quarterlySlots = buildQuarterlyPeriods(ledger, flowSeries, visibleSeries, filings);
   if (annualSlots.length === 0 && quarterlySlots.length === 0) return null;
@@ -1354,6 +1928,9 @@ export const normalizeCompanyFacts = (
       buildStatementRow(row, series, annualSlots, quarterlySlots, calendar),
     );
   }
+  // The cover lists each class's own count; their sum means nothing when a share of one class
+  // is worth 1,500 of another.
+  const coverShares = options.multiClassIssuer ? [] : readSharesOutstanding(facts, splits);
   const entityName =
     options.entityName ??
     (isRecord(companyFacts) && typeof companyFacts.entityName === 'string'
@@ -1372,17 +1949,20 @@ export const normalizeCompanyFacts = (
       quarterly: quarterlySlots.map((slot) => slot.period),
     },
     statements,
-    // The cover lists each class's own count; their sum means nothing when a share of one class
-    // is worth 1,500 of another.
-    sharesOutstanding: options.multiClassIssuer ? [] : readSharesOutstanding(facts, splits),
+    sharesOutstanding: coverShares,
     supplementaryRows: buildSupplementaryRows(
       facts,
+      readInstanceShareFacts(instanceShareCounts, coverShares),
       currency,
       splits,
+      amendmentRepeats,
       ledger,
       annualSlots,
       quarterlySlots,
       options.multiClassIssuer === true,
     ),
+    ...(instanceShareCounts.length > 0
+      ? { instanceShareCounts: sortInstanceShareCounts(instanceShareCounts) }
+      : {}),
   };
 };

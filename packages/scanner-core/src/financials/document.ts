@@ -17,9 +17,16 @@ export const FINANCIALS_SCHEMA_VERSION = 1;
  * below this revision. Absent means 1. TradingView documents need none: every claim refetches them.
  * 2 added `supplementaryRows`; 3 changed no shape, it rebuilds the documents for a concept-map
  * change (short-term investments add current equity securities filed beside the debt ones); 4 does
- * the same for long-term debt (at least the sum of the long-term notes the filer tags).
+ * the same for long-term debt (at least the sum of the long-term notes the filer tags); 5 added
+ * `instanceShareCounts` and the `listed-class-shares-outstanding` supplementary row, and rebuilds
+ * the documents for the restatement cutoff (with its split-basis, scale-slip and sign-slip guards
+ * on the per-share and share rows, each split dated at the first filing on its basis, and an
+ * amendment's repeats on the basis of the filing it amends), free cash flow without capex, notes
+ * payable, equity in
+ * earnings and the Pretax equity in earnings row, diluted shares read from the basic count, a
+ * successor filer's predecessor history and the 10-Q equity statement share counts.
  */
-export const SEC_STATEMENTS_CONTENT_REVISION = 4;
+export const SEC_STATEMENTS_CONTENT_REVISION = 5;
 
 export const readContentRevision = (document: { contentRevision?: number }): number =>
   document.contentRevision ?? 1;
@@ -119,16 +126,45 @@ export interface SecStatementsDocument {
    * - `common-shares-outstanding`: the balance-sheet count at each period end (Q4 = the FY
    *   instant);
    * - `dividends-per-share-declared`: FY and reported quarters (Q4 null; per-share rows are never
-   *   derived).
+   *   derived);
+   * - `listed-class-shares-outstanding`: the listed class's count, for a filer whose cover counts
+   *   each class (META's Class A); written only when it has a value.
    *
    * Never part of `statements`, so an older app never renders them. All null for a multi-class
    * issuer. Absent below content revision 2.
    */
   supplementaryRows?: Partial<Record<SecSupplementaryRowId, StatementRow>>;
+  /**
+   * The 10-Q XBRL instances read for quarter-end share counts, one entry per instance, so none is
+   * read twice. `common-shares-outstanding` takes a quarter's count from here when companyfacts
+   * has none. Absent below content revision 5, and when no instance was read.
+   */
+  instanceShareCounts?: SecInstanceShareCounts[];
+}
+
+/**
+ * The common share counts in one 10-Q's XBRL instance: facts with a dimension, which companyfacts
+ * leaves out. NVDA shows its 10-Q count only in the equity statement
+ * (`StatementEquityComponentsAxis` = `CommonStockMember`, 24,147M at 2026-07-26).
+ */
+export interface SecInstanceShareCounts {
+  accession: string;
+  /** ISO date the 10-Q was filed. */
+  filed: string;
+  /** The company's count at every instant the 10-Q shows, oldest first; empty when none. */
+  counts: { end: string; value: number }[];
+  /**
+   * The listed class's balance-sheet count, oldest first, when the cover counts each class and
+   * names one listed class (META's Class A: 2,214M at 2026-09-30, of 2,556M). Absent otherwise.
+   */
+  listedClassCounts?: { end: string; value: number }[];
 }
 
 /** Rows the computed tabs read and no statement table renders (`supplementaryRows`). */
-export type SecSupplementaryRowId = 'common-shares-outstanding' | 'dividends-per-share-declared';
+export type SecSupplementaryRowId =
+  | 'common-shares-outstanding'
+  | 'dividends-per-share-declared'
+  | 'listed-class-shares-outstanding';
 
 // ---------------------------------------------------------------------------------------------
 // TradingView history (keyed by symbol: per-share figures differ between BRK.A and BRK.B)

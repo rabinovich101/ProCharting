@@ -11,6 +11,7 @@ import {
   TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
   TRADINGVIEW_QUOTE_CONTENT_REVISION,
   type QuoteGroupStatus,
+  type SecStatementsDocument,
   type TradingViewQuoteDocument,
   type TradingViewQuoteGroup,
 } from '../../../packages/scanner-core/src/financials/document.ts';
@@ -1339,12 +1340,12 @@ await test(
                 [APPLE_CIK],
               )
             ).rows[0] as { revision: string | null; has_rows: boolean };
-          assert.deepEqual(await readRevision(), { revision: '4', has_rows: true });
-          // A document written by the revision 3 release, with the filer's accession current: the
-          // state of every ready document on the revision 4 deploy.
+          assert.deepEqual(await readRevision(), { revision: '5', has_rows: true });
+          // A document written by the revision 4 release, with the filer's accession current: the
+          // state of every ready document on the revision 5 deploy.
           await db.query(
             `update public.financials_documents
-                set document = jsonb_set(document, '{contentRevision}', '3'),
+                set document = jsonb_set(document, '{contentRevision}', '4'),
                     content_hash = repeat('0', 64)
               where source = 'sec-statements' and entity_key = $1`,
             [APPLE_CIK],
@@ -1353,7 +1354,7 @@ await test(
           sec.requests.length = 0;
           await runPass();
           assert.deepEqual(sec.requests, [submissions, companyFacts]);
-          assert.deepEqual(await readRevision(), { revision: '4', has_rows: true });
+          assert.deepEqual(await readRevision(), { revision: '5', has_rows: true });
 
           // A document written before revision 2 (its own text, so its own hash).
           const downgrade = `update public.financials_documents
@@ -1365,7 +1366,7 @@ await test(
           sec.requests.length = 0;
           await runPass();
           assert.deepEqual(sec.requests, [submissions, companyFacts]);
-          assert.deepEqual(await readRevision(), { revision: '4', has_rows: true });
+          assert.deepEqual(await readRevision(), { revision: '5', has_rows: true });
 
           await requestRefresh('AAPL', 'NASDAQ');
           sec.requests.length = 0;
@@ -1385,7 +1386,138 @@ await test(
           // Restore the current document for the tests after this one.
           await requestRefresh('AAPL', 'NASDAQ');
           await runPass();
-          assert.deepEqual(await readRevision(), { revision: '4', has_rows: true });
+          assert.deepEqual(await readRevision(), { revision: '5', has_rows: true });
+        },
+      );
+
+      await t.test(
+        "a successor filer reads its predecessor's companyfacts, and an uncounted quarter its 10-Q instance once, after a failed request at the next rebuild",
+        async () => {
+          const holdingsCik = '0002115436';
+          const tickerMapUrl = 'https://www.sec.gov/files/company_tickers_exchange.json';
+          const submissions = `https://data.sec.gov/submissions/CIK${holdingsCik}.json`;
+          const companyFacts = `https://data.sec.gov/api/xbrl/companyfacts/CIK${holdingsCik}.json`;
+          const predecessorFacts = 'https://data.sec.gov/api/xbrl/companyfacts/CIK0000034088.json';
+          const instance =
+            'https://www.sec.gov/Archives/edgar/data/2115436/000003408826000093/xom-20260630_htm.xml';
+          const tickerMap = JSON.parse(readFixtureText('sec-company-tickers-exchange.json')) as {
+            data: unknown[][];
+          };
+          tickerMap.data.push([2115436, 'ExxonMobil Holdings Corp', 'XOM', 'NYSE']);
+          sec.textOverrides.set(tickerMapUrl, JSON.stringify(tickerMap));
+          sec.bodyOverrides.set(submissions, 'sec-submissions-xom-holdings.json');
+          sec.bodyOverrides.set(companyFacts, 'sec-company-facts-xom-holdings.json');
+          sec.bodyOverrides.set(predecessorFacts, 'sec-company-facts-xom-corp-2023-2026.json');
+          // The trimmed fixture keeps no balance-sheet count, so 2026-Q2 asks the 10-Q's equity
+          // statement. Constructed: XOM's real instance tags 4,112M without a dimension.
+          sec.textOverrides.set(
+            instance,
+            '<xbrl><context id="c-1"><entity><segment><xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:CommonStockMember</xbrldi:explicitMember></segment></entity><period><instant>2026-06-30</instant></period></context>' +
+              '<us-gaap:CommonStockSharesOutstanding contextRef="c-1" unitRef="shares">4112000000</us-gaap:CommonStockSharesOutstanding></xbrl>',
+          );
+          await db.query(
+            `insert into public.symbol_directory
+               (symbol, name, exchange, instrument_type, instrument_typespecs, source_version)
+             values ('XOM', 'XOM', 'NYSE', 'stock', '{common}', 'test')`,
+          );
+          // A client of its own reads the map with XOM in it.
+          const holdingsSec = { sec: sec.createClient(CONTACT_USER_AGENT) };
+          const readStored = async () =>
+            (
+              await db.query(
+                `select document from public.financials_documents
+                  where source = 'sec-statements' and entity_key = $1`,
+                [holdingsCik],
+              )
+            ).rows[0]?.document as SecStatementsDocument | undefined;
+          try {
+            // A failed instance request (HTTP 400 opens no circuit) keeps the document and
+            // completes the claim; the 10-Q is not recorded as read.
+            sec.statusOverrides.set(instance, 400);
+            await requestRefresh('XOM', 'NYSE');
+            sec.requests.length = 0;
+            const { summary } = await runPass(holdingsSec);
+            sec.statusOverrides.clear();
+            assert.deepEqual(sec.requests, [
+              tickerMapUrl,
+              submissions,
+              companyFacts,
+              predecessorFacts,
+              instance,
+            ]);
+            assert.deepEqual(
+              [summary.completed, summary.failed, summary.sourceFailures],
+              [1, 0, 1],
+            );
+            assert.match(
+              summary.firstSourceError ?? '',
+              /^SEC 10-Q instance 0000034088-26-000093:/,
+            );
+            const withoutCounts = await readStored();
+            assert.deepEqual(
+              withoutCounts?.periods.annual.map((period) => period.id),
+              ['FY2023', 'FY2024', 'FY2025'],
+            );
+            assert.equal(withoutCounts?.instanceShareCounts, undefined);
+
+            // Its next 10-Q rebuilds the document and reads the instance.
+            await db.query(
+              `update public.financials_filers set latest_periodic_accession = 'earlier'
+                where cik = $1`,
+              [holdingsCik],
+            );
+            await requestRefresh('XOM', 'NYSE');
+            sec.requests.length = 0;
+            await runPass(holdingsSec);
+            assert.deepEqual(sec.requests, [submissions, companyFacts, predecessorFacts, instance]);
+            const stored = await readStored();
+            assert.ok(stored);
+            assert.deepEqual(
+              stored.periods.annual.map((period) => period.id),
+              ['FY2023', 'FY2024', 'FY2025'],
+            );
+            assert.deepEqual(stored.instanceShareCounts, [
+              {
+                accession: '0000034088-26-000093',
+                filed: '2026-08-03',
+                counts: [{ end: '2026-06-30', value: 4_112_000_000 }],
+              },
+            ]);
+            assert.equal(
+              stored.supplementaryRows?.['common-shares-outstanding']?.quarterly.at(-1),
+              4_112_000_000,
+            );
+
+            // Up to date: one submissions request.
+            await requestRefresh('XOM', 'NYSE');
+            sec.requests.length = 0;
+            await runPass(holdingsSec);
+            assert.deepEqual(sec.requests, [submissions]);
+
+            // A new 10-Q rebuilds from both bodies; the instance already read is not read again.
+            await db.query(
+              `update public.financials_filers set latest_periodic_accession = 'earlier'
+                where cik = $1`,
+              [holdingsCik],
+            );
+            await requestRefresh('XOM', 'NYSE');
+            sec.requests.length = 0;
+            await runPass(holdingsSec);
+            assert.deepEqual(sec.requests, [submissions, companyFacts, predecessorFacts]);
+            assert.deepEqual((await readStored())?.instanceShareCounts, stored.instanceShareCounts);
+          } finally {
+            sec.textOverrides.clear();
+            sec.bodyOverrides.clear();
+            await db.query(
+              `delete from public.financials_documents
+                where (entity_kind = 'cik' and entity_key = $1)
+                   or (entity_kind = 'symbol' and entity_key = 'XOM')`,
+              [holdingsCik],
+            );
+            await db.query('delete from public.financials_filers where cik = $1', [holdingsCik]);
+            await db.query("delete from public.financials_symbols where symbol = 'XOM'");
+            await db.query("delete from public.symbol_directory where symbol = 'XOM'");
+          }
         },
       );
 

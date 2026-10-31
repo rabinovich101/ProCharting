@@ -503,6 +503,8 @@ test("the latest periodic filing is AAPL's 10-Q for the quarter ended 2026-06-27
       filed: '2026-07-31',
       reportDate: '2026-06-27',
     },
+    // The fixture keeps no `primaryDocument` or `isInlineXBRL` column.
+    quarterlyReports: [],
   });
 });
 
@@ -532,6 +534,41 @@ test('the latest filing is chosen by filing date, and malformed rows are skipped
     reportDate: null,
   });
   assert.throws(() => readSecFilerSummary('0000000001', { filings: {} }), /filings.recent/);
+});
+
+test("a 10-Q's instance URL is its primary document's `_htm.xml` beside it", async () => {
+  const clock = createFakeClock();
+  const report = readSecFilerSummary('0001045810', await readFixture('sec-submissions-nvda.json'))
+    .quarterlyReports[0];
+  const { client, requests } = createClient(clock, (url) =>
+    url.endsWith('nvda-20260726_htm.xml')
+      ? new Response('<xbrl/>', { headers: { 'content-type': 'application/xml' } })
+      : new Response(null, { status: 404 }),
+  );
+  assert.equal(await client.fetchQuarterlyReportInstance('0001045810', report), '<xbrl/>');
+  assert.equal(
+    await client.fetchQuarterlyReportInstance('0001045810', {
+      ...report,
+      primaryDocument: 'x.htm',
+    }),
+    null,
+  );
+  assert.deepEqual(
+    requests.map((request) => [request.url, request.userAgent]),
+    [
+      [
+        'https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/nvda-20260726_htm.xml',
+        TEST_USER_AGENT,
+      ],
+      [
+        'https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/x_htm.xml',
+        TEST_USER_AGENT,
+      ],
+    ],
+  );
+  // Through the same gate and count as every SEC request.
+  assert.equal(client.requestsSent, 2);
+  assert.deepEqual(clock.sleeps, [400]);
 });
 
 test('fetchFilerSummary reads the submissions through the client', async () => {

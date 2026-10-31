@@ -37,6 +37,10 @@ export interface RowFormula {
    * in the 10-K filed 2024. Needs a required term.
    */
   sameFiling?: true;
+  /** The formula is read only when this row has no value in any period. */
+  whenRowEmpty?: string;
+  /** The formula is read only when this row has a value in some period. */
+  whenRowFilled?: string;
 }
 
 /**
@@ -65,6 +69,10 @@ export interface StatementRowDefinition {
   sources: readonly RowSource[];
   /** The row has no value in a period where any of these rows has none. */
   requires?: readonly string[];
+  /** The row has no value in a period where any of these rows has one. */
+  excludes?: readonly string[];
+  /** The row has no value in a period where any of these rows has the same value. */
+  distinctFrom?: readonly string[];
   /** Helper rows feed formulas and are not written to the document. */
   hidden?: boolean;
 }
@@ -232,6 +240,16 @@ const INCOME_ROWS: readonly StatementRowDefinition[] = [
     1,
     [{ formula: ['+non-operating-income', '-interest-expense?'] }],
   ),
+  // The equity-method income `equity-in-earnings` leaves out: TradingView shows it here when the
+  // pretax income includes it (KO 2025: 2.03 B inside 16.00 B).
+  defineIncomeRow(
+    'pretax-equity-in-earnings',
+    'Pretax equity in earnings',
+    'non-operating-income-excluding-interest',
+    1,
+    ['us-gaap:IncomeLossFromEquityMethodInvestments'],
+    { excludes: ['equity-in-earnings'] },
+  ),
   defineIncomeRow('pretax-income', 'Pretax income', null, 1, [
     'us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
     'us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments',
@@ -242,9 +260,20 @@ const INCOME_ROWS: readonly StatementRowDefinition[] = [
       ],
     },
   ]),
-  defineIncomeRow('equity-in-earnings', 'Equity in earnings', null, 1, [
-    'us-gaap:IncomeLossFromEquityMethodInvestments',
-  ]),
+  // TradingView fills this row only below a pretax income that leaves it out (CAT 2025: 109 M
+  // after 11.54 B). Where pretax income includes it, the row is empty there (KO, BRK) and
+  // `pretax-equity-in-earnings` has the value.
+  defineIncomeRow(
+    'equity-in-earnings',
+    'Equity in earnings',
+    null,
+    1,
+    ['us-gaap:IncomeLossFromEquityMethodInvestments'],
+    {
+      requires: ['pretax-income-excluding-equity-method'],
+      excludes: ['pretax-income-including-equity-method'],
+    },
+  ),
   defineIncomeRow('taxes', 'Taxes', null, -1, [
     'us-gaap:IncomeTaxExpenseBenefit',
     {
@@ -331,6 +360,9 @@ const INCOME_ROWS: readonly StatementRowDefinition[] = [
     ],
     { unit: 'shares' },
   ),
+  // Last the basic count, for a period with no diluted count: XOM tags one weighted count from
+  // 2014 (`WeightedAverageNumberOfSharesOutstandingBasic`, 4,305M for FY2025), TradingView's
+  // diluted figure. Frames gate: financials.md, SEC statements.
   defineIncomeRow(
     'diluted-shares-outstanding',
     'Diluted shares outstanding',
@@ -339,6 +371,7 @@ const INCOME_ROWS: readonly StatementRowDefinition[] = [
     [
       'us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding',
       'us-gaap:WeightedAverageNumberOfShareOutstandingBasicAndDiluted',
+      'us-gaap:WeightedAverageNumberOfSharesOutstandingBasic',
     ],
     { unit: 'shares' },
   ),
@@ -767,14 +800,44 @@ const CASH_FLOW_ROWS: readonly StatementRowDefinition[] = [
       },
     ],
   ),
-  // Required on both sides: TradingView shows a bank's FCF as its CFO, but a missing capex here
-  // is more often an untagged one, and that would overstate free cash flow.
+  // TradingView counts the capex of a filer that never tags one as zero: VKTX's free cash flow is
+  // its operating cash flow. Only a filer with current assets gets that: TradingView rearranges
+  // the operating cash flow of a bank or a business development company (JPM 2024: 79.41 B there,
+  // −42.01 B filed), and a balance sheet without a current/non-current split marks them. A capex
+  // missing from some periods only is more often an untagged one, so those periods stay empty
+  // rather than overstate free cash flow.
   defineCashFlowRow('free-cash-flow', 'Free cash flow', null, 1, [
     { formula: ['+cash-from-operating-activities', '+capital-expenditures'] },
+    {
+      formula: ['+cash-from-operating-activities'],
+      whenRowEmpty: 'capital-expenditures',
+      whenRowFilled: 'total-current-assets',
+    },
   ]),
 ];
 
 const HELPER_ROWS: readonly StatementRowDefinition[] = [
+  // The two pretax concepts `pretax-income` reads first, for `equity-in-earnings`.
+  defineIncomeRow(
+    'pretax-income-including-equity-method',
+    'Pretax income including equity in earnings',
+    null,
+    1,
+    [
+      'us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
+    ],
+    { hidden: true },
+  ),
+  defineIncomeRow(
+    'pretax-income-excluding-equity-method',
+    'Pretax income excluding equity in earnings',
+    null,
+    1,
+    [
+      'us-gaap:IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments',
+    ],
+    { hidden: true },
+  ),
   defineBalanceRow(
     'cash-and-equivalents',
     'Cash and equivalents',
@@ -940,6 +1003,9 @@ const HELPER_ROWS: readonly StatementRowDefinition[] = [
   ),
   // `ShortTermBorrowings` is the total of the others when tagged: BF's 68M at 2026-04-30 is its
   // commercial paper, and KO's 3,307M for 2021 is 2,462M of paper plus 845M of other borrowings.
+  // `NotesPayableCurrent` comes last, never added to them: FUL tags one amount under it and
+  // `ShortTermBankLoansAndNotesPayable`. SNA tags only it (16.2M at 2026-01-03), which makes its
+  // total debt TradingView's 1,293.3M.
   defineBalanceRow(
     'short-term-borrowings',
     'Short term borrowings',
@@ -954,7 +1020,24 @@ const HELPER_ROWS: readonly StatementRowDefinition[] = [
           '+us-gaap:ShortTermBankLoansAndNotesPayable?',
         ],
       },
+      { formula: ['+notes-payable-current'] },
     ],
+    { hidden: true },
+  ),
+  // Notes payable that `short-term-debt` does not already count as `LongTermDebtCurrent`: EBS tags
+  // its 957.3M at 2022-12-31 under both, and TradingView's short term debt holds it once.
+  defineBalanceRow(
+    'notes-payable-current',
+    'Notes payable, current',
+    null,
+    ['us-gaap:NotesPayableCurrent'],
+    { hidden: true, distinctFrom: ['long-term-debt-current'] },
+  ),
+  defineBalanceRow(
+    'long-term-debt-current',
+    'Current portion of long term debt',
+    null,
+    ['us-gaap:LongTermDebtCurrent'],
     { hidden: true },
   ),
   // Only beside a known long-term debt: BRK's lease liabilities alone are not its debt.
@@ -1094,13 +1177,39 @@ export const STATEMENT_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
 ];
 
 /**
+ * The source of the equity statement's common share count: `instanceShareCounts`, read from 10-Q
+ * XBRL instances, where the count is a fact on `StatementEquityComponentsAxis` =
+ * `us-gaap:CommonStockMember` that companyfacts leaves out. It names that member, so the row's
+ * `concepts` say where a value came from.
+ */
+export const EQUITY_STATEMENT_SHARES_SOURCE = 'us-gaap:CommonStockMember';
+
+/**
+ * The source of the listed class's count: `instanceShareCounts`' `listedClassCounts`, a 10-Q
+ * balance-sheet fact on `StatementClassOfStockAxis`, for a filer whose cover counts each class.
+ */
+export const LISTED_CLASS_SHARES_SOURCE = 'us-gaap:StatementClassOfStockAxis';
+
+/** The balance-sheet count companyfacts tags: outstanding, else issued less treasury. */
+const BALANCE_SHEET_SHARE_SOURCES: readonly RowSource[] = [
+  'us-gaap:CommonStockSharesOutstanding',
+  { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockCommonShares'] },
+  { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockShares'] },
+];
+
+/**
  * Rows the computed tabs read and no statement table renders (`supplementaryRows`). Kept out of
  * `STATEMENT_ROW_DEFINITIONS`, so their concepts never take part in the currency, the calendar, the
  * split evidence or the period list: the statements are the same with or without them.
  * - Common shares outstanding is the balance-sheet count. Issued less treasury needs a treasury
  *   figure: KO tags no outstanding count, and its treasury shares are `TreasuryStockShares` up to
  *   2023 (7,040M issued, 2,715M in treasury at 2021-12-31), so issued alone would overstate it.
+ *   Last comes the 10-Q equity statement's Common Stock column (`EQUITY_STATEMENT_SHARES_SOURCE`).
  * - Dividends per share: declared, else paid (KO tags declared only up to 2018).
+ * - The listed class's count, for a filer whose cover counts each class: TradingView's Total common
+ *   shares outstanding there (META's Class A), while its per-share rows divide by every class.
+ *   Only 10-Q instances carry it (`LISTED_CLASS_SHARES_SOURCE`). A period without one takes the
+ *   balance-sheet count companyfacts tags, never the equity statement's count of every class.
  */
 export const SUPPLEMENTARY_ROW_DEFINITIONS: readonly (StatementRowDefinition & {
   id: SecSupplementaryRowId;
@@ -1112,11 +1221,7 @@ export const SUPPLEMENTARY_ROW_DEFINITIONS: readonly (StatementRowDefinition & {
     statement: 'balance',
     unit: 'shares',
     sign: 1,
-    sources: [
-      'us-gaap:CommonStockSharesOutstanding',
-      { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockCommonShares'] },
-      { formula: ['+us-gaap:CommonStockSharesIssued', '-us-gaap:TreasuryStockShares'] },
-    ],
+    sources: [...BALANCE_SHEET_SHARE_SOURCES, EQUITY_STATEMENT_SHARES_SOURCE],
   },
   {
     id: 'dividends-per-share-declared',
@@ -1129,6 +1234,15 @@ export const SUPPLEMENTARY_ROW_DEFINITIONS: readonly (StatementRowDefinition & {
       'us-gaap:CommonStockDividendsPerShareDeclared',
       'us-gaap:CommonStockDividendsPerShareCashPaid',
     ],
+  },
+  {
+    id: 'listed-class-shares-outstanding',
+    label: 'Listed class shares outstanding',
+    parentId: null,
+    statement: 'balance',
+    unit: 'shares',
+    sign: 1,
+    sources: [LISTED_CLASS_SHARES_SOURCE, ...BALANCE_SHEET_SHARE_SOURCES],
   },
 ];
 

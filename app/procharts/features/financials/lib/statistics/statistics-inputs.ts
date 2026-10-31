@@ -9,6 +9,8 @@ import {
   buildClassEps,
   buildImpliedClassShares,
   buildWeightedDilutedShares,
+  readCurrentCoverShares,
+  readListedClassShares,
   readPeriodEndShares,
   readSecRowSeries,
   type PeriodSeries,
@@ -24,6 +26,18 @@ export interface StatisticsInputs {
   readRow: (id: string) => PeriodSeries;
   weightedShares: PeriodSeries;
   periodEndShares: PeriodSeries | null;
+  /**
+   * The Current column's total common shares outstanding: SEC's newest cover count
+   * (`readCurrentCoverShares`). `null` shows the latest period's count, as for a filer with a
+   * listed class, whose cover sum counts every class. The per-share rows keep the period-end count
+   * either way.
+   */
+  currentShares: number | null;
+  /**
+   * The listed class's count where the cover counts each class (`readListedClassShares`): Total
+   * common shares outstanding shows it in place of `periodEndShares`. `null` for any other filer.
+   */
+  listedClassShares: PeriodSeries | null;
   /** Unrounded per-period diluted EPS (annual rounded at use); TV EPS for multi-class. */
   dilutedEps: PeriodSeries;
   /**
@@ -83,13 +97,20 @@ export const buildSecStatisticsInputs = (response: FinancialsReady): StatisticsI
     };
   }
 
+  const periodEndShares = isPerClass ? null : readPeriodEndShares(statements);
+  const listedClassShares = isPerClass ? null : readListedClassShares(statements);
   return {
     source: 'sec',
     currency: statements.currency,
     periods: statements.periods,
     readRow,
     weightedShares,
-    periodEndShares: isPerClass ? null : readPeriodEndShares(statements),
+    periodEndShares,
+    currentShares:
+      periodEndShares === null || listedClassShares !== null
+        ? null
+        : readCurrentCoverShares(statements),
+    listedClassShares,
     dilutedEps,
     shareBasis: isPerClass ? 'tradingview-per-class' : 'company',
     currentBalances: {},

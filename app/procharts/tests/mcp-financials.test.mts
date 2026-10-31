@@ -435,14 +435,15 @@ test('200: TSM, a depositary receipt with TradingView statements, relays nothing
 
 test('200: a successor filer with SEC quarters only gets SEC statistics but no statements', async (context) => {
   await withEnv(configured, async () => {
-    // XOM's holding company: TradingView carries the statements, SEC has its first quarters.
+    // A holding company outside the predecessor map: TradingView carries the statements, SEC has
+    // its first quarters. (XOM was this case until its predecessor's history joined it.)
     const filer: FinancialsReady = { ...loadReadyFixture('aapl'), statementSource: 'tradingview' };
     mockRoute(context, json(200, filer));
-    const statements = asRecord(await callMcpTool('get_financials', { symbol: 'XOM' }));
+    const statements = asRecord(await callMcpTool('get_financials', { symbol: 'AAPL' }));
     assert.equal(statements.reason, 'source-not-offered');
     assert.deepEqual(statements.availableSections, ['statistics']);
     const statistics = asRecord(
-      await callMcpTool('get_financials', { symbol: 'XOM', section: 'statistics' }),
+      await callMcpTool('get_financials', { symbol: 'AAPL', section: 'statistics' }),
     );
     assert.equal(statistics.status, 'ready');
     assert.equal(statistics.source, 'sec');

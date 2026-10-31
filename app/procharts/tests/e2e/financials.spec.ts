@@ -593,6 +593,28 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Net income').getByRole('img', { name: 'Source: TradingView' })).toHaveCount(0);
   });
 
+  test("KO's equity-method income is the Pretax equity in earnings row, as TradingView's", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:KO');
+
+    // KO's pretax income includes it, so Equity in earnings is all empty and hidden (TradingView
+    // prints —), and the figure sits two levels under Non-operating income: 1.44 to 2.03 B for
+    // 2021-2025 there.
+    await expect(rowByLabel(page, 'Pretax income')).toBeVisible();
+    await expect(rowByLabel(page, 'Equity in earnings')).toHaveCount(0);
+    await financialsView(page)
+      .getByRole('button', { name: 'Show Non-operating income (total) breakdown' })
+      .click();
+    await financialsView(page)
+      .getByRole('button', { name: 'Show Non-operating income, excl. interest expenses breakdown' })
+      .click();
+    const pretaxEquity = rowByLabel(page, 'Pretax equity in earnings');
+    await expect(pretaxEquity).toContainText('1.44');
+    await expect(pretaxEquity).toContainText('2.03');
+  });
+
   test("a depositary receipt reads TradingView's headline rows per ADR", async ({ page }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:TSM');

@@ -91,8 +91,9 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    [accounts-and-auth.md](docs/architecture/accounts-and-auth.md)
 8. **Financials.** The app's `/api/financials` (signed-in accounts, Bearer token) reads the
    scanner's `GET /financials`, which serves stored documents plus the lake closes the ratio tabs
-   need (one read inside the request, never a provider call). The scanner's leader-only
-   financials worker (opt-in flag, on for the VM) fetches SEC companyfacts, TradingView statement
+   need (one read inside the request, never a provider call). The scanner's leader-only financials
+   worker (opt-in flag, on for the VM) fetches SEC companyfacts (with the 10-Q XBRL instances a
+   quarter's share count needs, and a successor filer's predecessor), TradingView statement
    history, TradingView's quote websocket (paced, budgeted, outside the claim; it also carries the
    company profile and segment revenue, with About from TradingView's symbol description) and
    Yahoo's payout fallback on demand, and the first two for a prewarm list. For ETFs and ETNs it

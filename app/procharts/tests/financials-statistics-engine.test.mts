@@ -165,6 +165,78 @@ test('NVDA (January year end) and KO reproduce TradingView `*_fy` to 1e-4', () =
   ]);
 });
 
+test("NVDA's quarterly book value rows read its 10-Q equity statement's count (content revision 5)", () => {
+  // TradingView's `total_shares_outstanding_fq_h` and `book_value_per_share_fq_h` (quote socket,
+  // 2026-10-27), 2024-07-28 to 2026-07-26. The fixture reads the two 10-Q instances the worker
+  // picks from its submissions file (2026-07-26, then 2025-10-26); the 10-Ks give the Q4 counts.
+  // 2024-04-28 keeps —: its 10-Q is older than the trimmed submissions file.
+  const nvda = loadReadyFixture('nvda');
+  const values = computeFor(nvda);
+  const read = (row: StatisticsRowId, id: string) =>
+    values.quarterly[row][columnOf(nvda, 'quarterly', id)];
+  for (const [id, shares, bookValue] of [
+    ['2027-Q2', 24_147_000_000, 9.48292],
+    ['2027-Q1', 24_221_000_000, 8.07043],
+    ['2026-Q4', 24_304_000_000, 6.4719],
+    ['2026-Q3', 24_305_000_000, 4.89187],
+    ['2026-Q2', 24_347_000_000, 4.11266],
+    ['2026-Q1', 24_388_000_000, 3.43788],
+    ['2025-Q4', 24_477_000_000, 3.24088],
+    ['2025-Q3', 24_508_000_000, 2.68888],
+    ['2025-Q2', 24_562_000_000, 2.36776],
+  ] as const) {
+    assert.equal(read('total-common-shares-outstanding', id), shares, `${id} shares`);
+    assertClose(read('book-value-per-share', id), bookValue, 1e-4, `${id} book value per share`);
+  }
+  assert.equal(read('book-value-per-share', '2025-Q1'), null);
+  // Current: TradingView's `total_shares_outstanding_current` is the 10-Q cover's 24,100M
+  // (2026-08-21); its Current book value keeps the quarter-end 24,147M.
+  assert.equal(values.current['total-common-shares-outstanding'], 24_100_000_000, 'Current shares');
+  assertClose(values.current['book-value-per-share'], 9.48292, 1e-4, 'Current book value');
+  for (const row of [
+    'price-to-book',
+    'tangible-book-value-per-share',
+    'net-current-asset-value-per-share',
+    'working-capital-per-share',
+  ] as const) {
+    assert.notEqual(read(row, '2027-Q2'), null, `${row} Q2 '27`);
+  }
+});
+
+test("a cover that counts each class: the listed class's count, the per-share rows every class's", () => {
+  // META's shape on NVDA's figures: a listed-class row beside the company count. TradingView's
+  // META row is Class A (2,187M at 2025-12-31) while its book value per share divides by every
+  // class (217,243M / 2,530M = 85.8668).
+  const nvda = loadReadyFixture('nvda');
+  const statements = nvda.statements;
+  assert.ok(statements?.supplementaryRows);
+  const company = statements.supplementaryRows['common-shares-outstanding'];
+  assert.ok(company);
+  const toListed = (value: number | null) => (value === null ? null : Math.round(value * 0.86));
+  const listed = {
+    ...company,
+    id: 'listed-class-shares-outstanding',
+    annual: company.annual.map(toListed),
+    quarterly: company.quarterly.map(toListed),
+  };
+  const values = computeFor({
+    ...nvda,
+    statements: {
+      ...statements,
+      supplementaryRows: {
+        ...statements.supplementaryRows,
+        'listed-class-shares-outstanding': listed,
+      },
+    },
+  });
+  const latest = columnOf(nvda, 'quarterly', '2027-Q2');
+  assert.equal(values.quarterly['total-common-shares-outstanding'][latest], 20_766_420_000);
+  assertClose(values.quarterly['book-value-per-share'][latest], 9.48292, 1e-4, 'book value');
+  // Current: the latest listed count, not the cover's 24,100M, which would count every class.
+  assert.equal(values.current['total-common-shares-outstanding'], 20_766_420_000);
+  assertClose(values.current['book-value-per-share'], 9.48292, 1e-4, 'Current book value');
+});
+
 test('AAOI price to sales: annual 2021–2025, the quarterly TTM columns and Current (gallery)', () => {
   const values = computeFor(aaoi);
   const annual = ['FY2021', 'FY2022', 'FY2023', 'FY2024', 'FY2025'].map(
@@ -214,7 +286,8 @@ test('AAOI table figures against the gallery (TradingView 2026-10-09), FY2025 an
   const values = computeFor(aaoi);
   const fy2025 = columnOf(aaoi, 'annual', 'FY2025');
   const expected: [StatisticsRowId, number, number][] = [
-    ['total-common-shares-outstanding', 74_998_000, 84_386_000],
+    // Current: the cover's 84,569,237 at 2026-08-03 (TradingView's Current is its own 84.91 M).
+    ['total-common-shares-outstanding', 74_998_000, 84_569_237],
     ['return-on-assets', -4.46, -3.68],
     ['return-on-equity', -7.94, -5.45],
     ['operating-margin', -11.98, -12.88],

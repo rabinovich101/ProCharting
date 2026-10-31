@@ -334,7 +334,14 @@ const buildRowValues = (
     forward === null ? null : isCurrent ? forward.current[id] : (forward[mode][id][index] ?? null);
 
   return {
-    'total-common-shares-outstanding': periodEndShares,
+    // Current shows the cover's count, and a filer whose cover counts each class its listed
+    // class's; the per-share rows divide by the company's period-end count.
+    'total-common-shares-outstanding':
+      isCurrent && inputs.currentShares !== null
+        ? inputs.currentShares
+        : inputs.listedClassShares === null
+          ? periodEndShares
+          : at(inputs.listedClassShares, index),
     'free-float': scalar('float_shares_outstanding'),
     'number-of-employees': scalar('number_of_employees'),
     'number-of-shareholders': scalar('number_of_shareholders'),
