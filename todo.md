@@ -9326,13 +9326,16 @@ One commit per group; a PR merges after CI and before the next one in its stream
   shipped in G1a's verification fixes; native keeps its 50px rule until G5.)
 - [ ] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
 - [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
+  (The range buttons' inks, hover and 1px border shipped in G1c's verification fixes, round 2. The
+  brief's "1M 57.44" was TradingView's width, so ours match only after that fix.)
 - [ ] G3b Common tooltip: define, ranges, copy buttons, the identifiers menu. (The copy glyph's
   tone and its 18 × 18 box shipped in G1b's verification fixes.)
 - [ ] G3c Waterfall rows. (The chart tooltip fade, the unit tracking and the bare ratio figure
-  shipped in G1b's verification fixes.)
+  shipped in G1b's verification fixes. Also fix the Overview gallery note "81% tooltip ink" in
+  `financials-overview.html` to `--fin-tooltip-list-ink`, `#dbdbdb` in both themes; seen in G1c.)
 - [ ] G3d Donuts: pie tooltip; summary colours by sign; Ownership arcs; dividend summary ring.
   (TradingView's pie tooltip, read in W2's review: `#1a1a1a`, beside the pointer with a swatch, no
-  fade.)
+  fade. The series centre figure at 700 shipped in G1c's verification fixes.)
 - [ ] G3f Pager look; the chart position kept across period and statement switches.
 - [ ] G3g `•••`: the chosen pill swaps into the row. (TradingView's glyph, the More menu's look and
   its flush, left-aligned placement, the open pill's colours and Metrics "Filings" shipped in G1b's
@@ -9341,9 +9344,14 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [ ] G3i States: failed in TradingView's empty frame; empty-card box; ETN Holdings; non-payer art.
 - [ ] G3j Overview omits what TradingView omits; Segments empty frames.
 - [ ] G3l Statistics: TradingView's define rows; hover underline; all 43 rows on TradingView tables;
-  the overlay thumb.
+  the overlay thumb. (Seen in G1c: TradingView's hover underline is a 1px border in
+  `--fin-term-underline`, `#dbdbdb` dark and `#000` light; ours is `text-decoration` in the label
+  ink.)
 - [ ] G3n A row click toggles its chart series (Statements, Statistics, Earnings, Segments).
 - [ ] G3p Fund: TradingView's labels; ETN Classification; ranges never disabled; phone Returns seam.
+  (Also seen in G1c: the About's Show more hovers `#3179f5`, light `#1e53e5`, over a background
+  span; ours has no hover. See all's chevron is TradingView's 18px arrow drawing a 5 × 9.5 path
+  right after the text, so our line is 138.75 wide against 136.75.)
 - [ ] G3q Asset details: dot-form lookup; the instrument on a 502.
 - [ ] G3r Non-USD SEC filers: price rows through lake FX rates.
 - [ ] G4a Definition drawer: window-level, resize handle, article shapes in our words.
@@ -9353,7 +9361,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [ ] G4e Period-name button and Filings sheet (no AI summary).
 - [ ] G4f Valuation ratios: P/E line with dual axes.
 - [ ] G4h Metrics menu for every venue; Share menu. (The menu's placement shipped in G1b's
-  verification fixes.)
+  verification fixes; the unavailable rows' glyph in the row ink shipped in G1c's.)
 - [ ] G4j Coarse pointer: a scroll strip instead of pagers.
 - [ ] G4k Overlay vertical scrollbar.
 
@@ -9385,7 +9393,9 @@ which parts it took.
 - [ ] G5a Native gallery serializer with system-font metrics; the 6px price row; doc corrections;
   tabular figures on every RN text, as TradingView's phone pages set them (W1 review fixes).
 - [ ] G5b Financials gutters 20.
-- [ ] G5c Overview, Earnings and tab bar parity.
+- [ ] G5c Overview, Earnings and tab bar parity. (Also seen in G1c: the native card toggle changes
+  its label weight when committed; whether TradingView's phone pages keep the bold width was not
+  measured.)
 - [ ] G5d Fund Profile and Holdings parity.
 - [ ] G5e Charts scroll sideways and open at their end.
 - [ ] G5f Floating quote card and pinned table head.
@@ -11844,6 +11854,11 @@ Corrected (live numbers against the brief):
   gave G1c the More row's hover ink.
 - Already shipped in G1b's verification fixes and not redone: the dark committed pill, the hovered
   pill's ink and the segment's 18px line.
+- No `--fin-help-ink`. The financials-tv-ink-values brief asked for one (`#555` dark, `#b8b8b8`
+  light) for the Overview help glyph. The two define-glyph briefs (statistics-define-glyph-inks,
+  definition-help-glyph-tone) keep `.fin-help` on `--fin-ink-faint`, which is now TradingView's
+  help glyph in both themes (`#555555` / `#b8b8b8`), so it was not added. `--fin-ink-faint` also
+  colours the disabled pagers and the locked cells: a later retune of it moves the help glyph too.
 
 Dropped: none. Every item held live, the segment thumb's 5px radius included.
 
@@ -11895,8 +11910,6 @@ Not verified:
 Seen, not in this group:
 - [G3l] The hovered label's underline is `text-decoration` in the label ink. TradingView's is a
   1px border in `--fin-term-underline` (`#dbdbdb` dark, `#000` light).
-- [G4h] The unavailable Metrics rows' glyph reads the product's `--text-muted`. (Fixed in the
-  verification fixes below.)
 - [G3c] The overview gallery's tooltip note still says "81% tooltip ink" for the Earnings list.
   G1b made it `#dbdbdb`.
 
@@ -11958,7 +11971,7 @@ SPY Profile and the AAOI Metrics menu, in both themes. All seven held. The probe
 
 Docs:
 - DESIGN.md:
-  - the three new tokens in both themes;
+  - the two new tokens (`--fin-fund-link-hover` and `--fin-fund-link-hover-fill`) in both themes;
   - the `financials-toggle` and `-active` recipes;
   - the Metrics menu's row and unavailable lines, and its prose;
   - the `financials-external-link` hover;
@@ -12098,3 +12111,54 @@ Not verified: the Linux CI rendering of the widths (the tests assert only invari
 Seen, not in this group:
 - [G5c] The native card toggle (`native-financials-toggle`) also changes its label weight when
   committed. Whether TradingView's phone pages hold the bold width was not measured.
+
+### Review fixes (W3, 2026-10-31)
+
+A three-lens review of `git diff claude/fin-tv-g1b-light-palette...HEAD` listed nine findings.
+Eight were real and are fixed below; the ninth was a scope note, checked with no change. All are
+records and notes; no app code or style moved.
+
+Applied:
+- The checklist lines now record what G1c shipped or saw for their groups:
+  - G2f: the range buttons' inks, hover and 1px border, and that the brief's "1M 57.44" was
+    TradingView's width;
+  - G3c: the Overview gallery's stale "81% tooltip ink" note (it dates from #627, before this
+    program, so it is left to G3c);
+  - G3d: the series centre at 700;
+  - G3l: the hover underline as a 1px `--fin-term-underline` border (not in the review's list, but
+    the same gap);
+  - G3p: the About's Show more hover and See all's chevron;
+  - G4h: the unavailable glyph in the row ink;
+  - G5c: the native toggle's committed weight.
+- The [G4h] item is gone from the first "Seen, not in this group" list. The verification fixes
+  had already fixed it ("Metrics menu glyphs").
+- The verification fixes' Docs list said "three new tokens". There are two, `--fin-fund-link-hover`
+  and `-fill`; `--fin-link-hover` is G1b's.
+- Corrected gains the `--fin-help-ink` decision: not added, because `.fin-help` keeps
+  `--fin-ink-faint`, which is TradingView's help glyph in both themes. The brief's other new
+  tokens all exist.
+- Feature map: `financials-menus` gains the dark Metrics menu, and `financials-palette` the dark
+  Copy ISIN, with the values financials.spec.ts asserts.
+- Gallery notes:
+  - `financials-statements.html`: the rule above a charted row is `--fin-row-highlight-rule`, `#fff`
+    in light and `#131313` in dark, not the page tone;
+  - `financials-statistics.html`: the definition sheet's shadow is `--fin-edge`, `#ebebeb` /
+    `#2b2b2b`, and the dark drawer is the 2026-10-26 reading.
+
+  Read back in Chromium (file://, 1916, both themes): the rule above a charted row is
+  `rgb(255, 255, 255)` / `rgb(19, 19, 19)`, the sheet shadow `rgb(235, 235, 235)` /
+  `rgb(43, 43, 43)` at 0 4px 16px and 0 0 2px, and neither page scrolls sideways.
+
+Checked, no change: token purity. In the lines this PR adds to globals.css and preview.css, every
+hex, rgba and color() value is inside a comment or a token declaration.
+
+Tests:
+- app/procharts:
+  - `tsc --noEmit` is clean;
+  - `npm run lint` has 0 errors (warnings are the existing non-null assertions);
+  - `test:financials-view` 484 pass, `test:financials-route` 39, `test:mcp-financials` 22;
+  - `test:design-token-parity` passes.
+- app/mobile: typecheck and lint are clean, and 172 unit tests pass. No app/mobile file or shared
+  lib changed, so the mobile Playwright specs were not run; only `financials-colors.test.mts`
+  reads tokens.css.
+- e2e under the lock: the eight `tests/e2e/financials*.spec.ts` specs passed 137 of 137.

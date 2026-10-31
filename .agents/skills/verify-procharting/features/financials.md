@@ -69,7 +69,8 @@ must leave the chart exactly as it was on Back.
   `rgb(235, 235, 235)` in light), its hover filling it and its ring `rgb(26, 26, 26)`
   (`rgb(242, 242, 242)`). The widget bar keeps the brand ladder. The segment's label line is 18px. The fund copy button is an
   18 × 18 box (radius 4) around its 18px glyph, `rgb(112, 112, 112)`, black under the pointer with
-  no fill; its hit area reaches 3px past the box (24 × 24) and stops short of "+2 more". A chart
+  no fill (in dark `rgb(140, 140, 140)` at rest and white under the pointer); its hit area reaches
+  3px past the box (24 × 24) and stops short of "+2 more". A chart
   tooltip prints a ratio bare: AAOI's Valuation ratios reads "P/S 0.24" (83.77 × 30), while the
   Summary keeps "14.49x".
 - `financials-menus`: the Metrics menu is TradingView's: white (`#131313` in dark), radius 10, a
@@ -77,7 +78,10 @@ must leave the chart exactly as it was on Back.
   black 14/18 hovering `rgb(242, 242, 242)`, every glyph in the row ink (an unavailable row's too,
   at 45%), sections split by a 1px `rgb(235, 235, 235)` line,
   the open view's row `rgb(26, 26, 26)` with white ink; 129.8 wide for AAOI, its second row
-  "Filings". On a desktop window it opens flush under the Metrics button, 2px in from its left
+  "Filings". In dark its rows are `rgb(184, 184, 184)` (an unavailable row's glyph too), its
+  eyebrows `rgb(140, 140, 140)` and its separators `rgb(70, 70, 70)`; a hovered row is
+  `rgb(26, 26, 26)` with the ink unchanged. On a desktop window it opens flush under the Metrics
+  button, 2px in from its left
   edge (36.2 from the window's right edge at every width); at phone width 6px under it,
   right-aligned. The `•••` pill is 52 × 34 with a 28px three-dot glyph. Its menu: white, radius
   6, padding 6 0, a "MORE" title in `rgb(128, 128, 128)`, 32px rows of black 14px, flush under
