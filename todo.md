@@ -9429,7 +9429,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
 
 ## Checklist — held for the display-terms answer
 
-- [ ] G3a TradingView field additions (quote, scan, fund), one bump per document kind.
+- [x] G3a TradingView field additions (quote, scan, fund), one bump per document kind.
 - [ ] G3e Segmented control grammar; Earnings cards open on Annual with the mode's next date.
 - [ ] G3k Overview details: apostrophe, Show more, dividend rows, indicated yield.
 - [ ] G3m Statements: TradingView-source pills, TTM scalars, template rows.
@@ -13586,3 +13586,159 @@ free for this fix. This change removes the app image's cache. Branch
   a cache that is never written.
 - [ ] Consider pinning base images by digest, so a base update arrives through a commit rather than
   a ~210 MB service cache upload on whichever deploy runs next.
+
+## Review — G3a-tradingview-fields
+
+Branch `claude/fin-tv-d2-tv-fields` (PR D2), on top of `claude/fin-tv-d1-sec-rules`. Data halves
+only: no view reads any of the new fields yet, and no screen changed.
+
+What changed:
+- Scan columns (`tradingview-fields.ts`), appended after the Phase 3 ones because the normalizer
+  reads a row by position: `dividend_payment_date_upcoming` (also a time column),
+  `ebitda_ttm`, `free_cash_flow_ttm`, `capital_expenditures_ttm` and `net_revenue_ttm`, each a
+  scalar. The history document has no content revision and gets none: every claim refetches it,
+  and a viewed symbol's document is refetched once it is 24 h old, so the keys reach every viewed
+  symbol within a day. A document stored before that has no key for them, which a reader can tell
+  from an unpublished `null`.
+- Quote fields (`tradingview-quote-fields.ts`), 40 to 129, appended: `earnings_release_next_date_fy`,
+  `report_type`, `fund_view_modes`, the six capital structure fields
+  (`TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS`: preferred stock, minority interest and cash due
+  from banks, each `_fq` and `_fh`), and `_fy_h` / `_fq_h` of the 40
+  `TRADINGVIEW_QUOTE_HISTORY_FIELDS`. The history names are every series TradingView's in-chart
+  Overview cards read (`getChartsConfigArray` and the waterfall builder in chunk 49711, the
+  position analysis in chunk 62164): Revenue to profit conversion in the Industrial, Banking,
+  Insurance and Other modes, Debt level, Financial position analysis, Loans and customer deposits,
+  Capital adequacy analysis, Insurance reserves, claims and premiums, and Capital allocation
+  analysis. None is a group key, so the canary, I7 and the null-document rule never read them.
+- Quote document (`TRADINGVIEW_QUOTE_CONTENT_REVISION` 2 to 3): `nextReport.annualExactReleasedAt`,
+  and the `layout` (`reportType`, `viewMode`), `capitalStructure` and `history` blocks, each
+  absent below revision 3. `viewMode` is `fund_view_modes.traditional[0]`, TradingView's own
+  `extractTraditionalFundViewMode`. The history arrays are reversed to oldest first and kept only
+  when as long as their labels.
+- Fund fields: `issuer_stock_symbol` appended (39 to 40), stored as `info.issuerStockSymbol`. A
+  new logo lookup (`TradingViewSymbolLogoClient`, `services/scanner/src/tradingview-symbol-logos.ts`)
+  asks TradingView's `global/scan` for `logoid`: every holding and the issuer in one POST, then
+  the Top 10 and the issuer it left unresolved. `withFundLogoIds` writes `info.issuerLogoId` and
+  `holdings.logoIds`. `TRADINGVIEW_FUND_CONTENT_REVISION` 1 to 2. A lookup with no answer writes a
+  first document without logo ids, and keeps a stored revision-2 document (that fund fails for the
+  pass), as I7 keeps a block. After a lookup with no answer the rest of the pass asks nothing, so
+  a refusing scanner sees one more request, not one per fund; these POSTs are not counted in the
+  run's TradingView requests. The worker builds the client while the fund switch is on.
+- `QUOTE_MAX_CHARS_PER_SYMBOL` 100,000 to 170,000: NYSE:B's answer grew from 32,729 to 53,790
+  characters with the 129 fields.
+- App readers only (`quote-document.ts`, `fund/fund-document.ts`): `readQuoteAnnualExactReleaseState`,
+  `readQuoteLayoutState`, `readQuoteCapitalStructureState`, `readQuoteHistoryState`,
+  `readFundIssuerListing` and `readFundHoldingLogoIds`, each failing alone on a malformed block.
+- MCP: `get_financials` reads none of it. A new test fills every G3a field with a sentinel and
+  finds none in any statements or statistics answer of AAPL, JPM and BRK.B, in either period, or
+  in SPY's fund answer.
+- The SEC content revision stays 5.
+
+Refetch wave after the deploy: every ready quote document below 3 and fund document below 2 of a
+company or fund viewed in the last 7 days is raised at the first viewed-stale cycle, then drained
+at the clients' pace: 60 sessions and 600 symbols an hour, 9 symbols an add, sockets 30 s apart;
+each fund write adds one or two logo POSTs, 1 s apart. Unviewed documents follow on their report
+day or a first view. The views keep serving the stored text with `refreshing: true` meanwhile, and
+no view reads the new fields, so nothing waits on screen. The size of the wave is the count of
+symbols viewed in the 7 days before the deploy (9 on 2026-10-11); production was not read for it.
+Both memory notes on scanner version bumps concern `SCANNER_ALGO_VERSION` and `scanner_metrics`,
+which this PR does not touch, so the scanner brownout does not apply.
+
+Live re-measurements (2026-10-31, logged out; one in-chart load each of NYSE:JPM Financials and
+AMEX:SPY Profile at 1916 × 1038 in an own headless Chromium, worker-style quote sessions, scanner
+POSTs at least 1 s apart):
+- Scan: the five columns are in `america/metainfo` (four `fundamental_price`, one `time`). TSM:
+  EBITDA TTM 114.00 B, free cash flow TTM 49.88 B, diluted EPS TTM 15.5375 (the brief's 114.00 B,
+  49.88 B and 15.54); capex TTM −51.90 B, already negative. JPM net revenue TTM 203.21 B. Next
+  payment: MSFT Dec 10, 2026, KO Dec 15, 2026, TSM Jan 7, 2027, HSBC Dec 17, 2026 (11:59 UTC).
+- Annual release times (`earnings_release_next_date_fy`): KO Feb 16, 2027, MSFT Jul 27, 2027,
+  AAPL Nov 2, 2026 21:30Z, NUE Feb 1, 2027, AMD Feb 2, 2027: the brief's Annual dates.
+- Layout: JPM and HSBC banking/banking, TRV and PGR insurance, O and SCHW other, SPY `etf` with no
+  template, every other probed company industrial.
+- Capital structure: JPM preferred 21.04 B and cash due from banks 21.26 B; KO minority interest
+  2.16 B; O 2.38 B (the brief's figures). No quarterly reporter sends an `_fh` value.
+- History: every array is 20 annual and 32 quarterly entries long (AAOI 16 years). TSM sends every
+  Industrial series; JPM CET1 14.10 for 2025, net loans 1.70 T, deposits 2.56 T; TRV premiums
+  earned 43.91 B and policy claims 57.85 B.
+- Funds: SPY `NYSE:STT`, QQQ `NYSE:IVZ`, IBIT, AGG and TLT `NYSE:BLK`, USO `AMEX:MGLD`, VXX
+  `LSE:BARC`; BND, GLD and VXUS none. TradingView's page resolves the holdings' logos through a
+  quote session with the `logoid` field (SPY's page asked for the eight Top 10 symbols it lacked).
+- Sizes: NYSE:B 53,790 characters framed (93 of the 129 fields sent), median 36.8 KB over the 18
+  captured symbols.
+- TradingView's own page session (`page.on('websocket')`, an in-chart load each of TSM, JPM, TRV,
+  O, KO and MSFT Financials and SPY Profile, 1,320 to 1,536 fields per company): every symbol sent
+  the same set of G3a fields as the worker-style capture (TSM 53, JPM 58, TRV 52, O 53, KO 53, MSFT
+  53, SPY 1), and the normalizer stores the same `annualExactReleasedAt`, `layout`,
+  `capitalStructure` and every history array from either. SPY's page sends `issuer_stock_symbol`
+  `NYSE:STT`, the value the fund capture stores. O's page has no Financial health section (mode
+  Other), as the brief measured.
+
+Corrected against the brief:
+- `fund_view_modes` arrives as an object (`{"traditional":["banking"]}`), not as JSON text.
+- JPM sends no `minority_interest_fq` or `_fh`, no `total_current_assets_fq_h` and no
+  non-current split; TRV sends no loans; TradingView leaves out what it has nothing for.
+- O's `dividend_payment_date_upcoming` is null on 2026-10-31 although its Nov 13 payment is ahead:
+  the upcoming fields clear once the ex-date (Oct 30) passes. The brief measured it before.
+- The sixth holding element became a parallel `holdings.logoIds` array: the deployed web and native
+  `isHolding` pins a row's length at 5, so a sixth element would turn every fund Profile
+  unavailable for an older reader. Content revisions stay additive.
+- The logo lookup is `global/scan`, not the stocks path's `america/scan`: the latter leaves bonds
+  out (OTCB:91282CGH8). Without a `range` the scanner answers 10 rows, and an anonymous request
+  gets at most 10 bond rows (BND: 10 for 573 tickers), hence the second request for the Top 10.
+- The history adds `total_revenue`, `total_debt` and `free_cash_flow` to the brief's list (also in
+  the scan document) so every card's series share one label set, and the Banking, Insurance and
+  Other waterfall fields, so a non-SEC bank (HSBC) or insurer can be drawn later without a second
+  refetch wave.
+- `earnings_release_next_time` and `is_next_earnings_release_date_estimated` are not added: the
+  stored `earnings_publication_type_next_fq` carries the same signal (−1, 0, 1 against 11, 10, 12
+  on all 9 symbols probed), and the estimated flag was sent for none.
+- The quote answer cap had to rise (100,000 to 170,000).
+Dropped: none.
+
+Left for the UI groups (not done here): the Statements TTM rows (`trailingScalar` for EBITDA,
+diluted EPS, free cash flow and capex) and the TSM specimen (G3m); the Next/Last dividend labels,
+amounts and relative dates (G3o, G3k); the Earnings card's Annual meta (G3e); the Overview by view
+mode, the non-SEC cards, the Capital structure steps and their two new colour tokens (G4g, G3k);
+the holding and issuer logos, the issuer link and its click (G4i; VXX's issuer is a London
+listing); the bank statement template from `report_type` (G6c). Design: the brief lists no
+gallery page and no token moved, so the gallery, DESIGN.md, `tokens.css`, its app mirror and
+`financials-colors.ts` are unchanged.
+
+Docs: financials.md (TradingView history, the quote fields table, sizes, normalization, revision
+3, the cap, the fund logo lookup, convergence, version skew, Known limits, the MCP rule, tests and
+fixtures), the ARCHITECTURE.md index row, and the verify-procharting Financials map (fixture
+revisions).
+
+Tests:
+- Scanner: `npm test` 881 tests, 862 pass, 19 skipped (database suites without URLs), 0 fail; `tsc`
+  clean. New or moved: `tradingview-symbol-logos` (7, new), the revision-3 quote tests (layout,
+  release times, capital structure, history, hostile inputs, golden hashes; every golden hash of
+  all three captures moved with the revision), the field-list pins (129 quote, 40 fund, each
+  older capture a prefix), the five scan scalars, the fund issuer listings and logo replays, the
+  fund step's logo lookups, their failure rule and the per-pass stop, the quote revision due test. The two
+  financials Postgres suites on a throwaway `postgres:15-alpine`: 94 of 94.
+- New captures: `tradingview-quote-frames-revision-3.json` (18 tickers through the real client),
+  `tradingview-fund-frames-revision-2.json` (8 funds, holdings cut to 12 rows),
+  `tradingview-fund-logos.json`; `tradingview-history.json` and `tradingview-metainfo.json` gained
+  the five columns. Business descriptions are length-preserving stand-ins.
+- App: fixtures rebuilt; the only differences are the new keys, `contentRevision` 3 (quote) and 2
+  (fund). `tsc` clean; ESLint clean on the changed sources (the scanner files' remaining problems
+  are on lines this PR does not touch). `test:financials-view` 505 of 505, `test:financials-route`
+  39 of 39, `test:mcp-financials` 23 of 23, `test:design-token-parity` passes.
+- e2e under the lock: the eight `financials*` specs 132 of 132; after the revision-1 helper change,
+  overview and segments again 40 of 40.
+- Screens unchanged: a temporary spec (deleted) took 30 screenshots at 1916 (AAOI, JPM, TSM, KO
+  every Financials tab; SPY, BND, VXX every Profile tab) on the old and the new fixtures. 28 are
+  pixel-identical; two differ by 49 pixels in the just-clicked Segments pill (its transition frame),
+  and every view's text is identical.
+- Selenium (headless Chrome): self-contained snapshots of JPM and TSM Financials and SPY Profile,
+  old and new fixtures, differ only in Next's cache-busting query. JPM and SPY render
+  pixel-identical; TSM differs by 916 pixels in the watchlist's remote crypto icons (their load
+  timing), outside the view.
+- app/mobile: `pnpm typecheck`, `pnpm lint` clean, `pnpm test` 172 of 172.
+
+Not verified:
+- Production: the refetch wave and the logo lookups after the deploy.
+- A half-year reporter's Overview series (`_fh_h`) are not stored; TradingView's cards read them.
+- A bond fund's rows past the Top 10 mostly have no logo id (BND: 18 of 1,000 resolved).
+- The mobile e2e specs were not run (no native code changed).

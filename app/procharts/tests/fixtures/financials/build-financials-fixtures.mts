@@ -19,17 +19,19 @@
  * - tsm: a 20-F ADR; SEC has no us-gaap statements, so its tables are TradingView's.
  * - aaoi-revision-1: AAOI as stored before content revision 2 (no supplementary rows).
  * - aaoi-quote-revision-1: AAOI whose quote document is as stored before quote content revision 2
- *   (no `profile` or `segments` block, `contentRevision: 1`).
+ *   (no `profile`, `segments` or revision-3 block, `contentRevision: 1`).
  * - aapl-yahoo-dividends: AAPL whose quote answer has no payout fields (`groups.dividends`
  *   `absent`), so its payout history comes from Yahoo's document, as the scanner splices it.
  *
  * Every response carries the quote document (`sections.quote: 'ready'`): the ticker's answers in
  * the two quote websocket captures, decoded with the scanner's frame codec, merged and settled as
  * `TradingViewQuoteClient` does, and normalized with `normalizeTradingViewQuote`. The Phase 4
- * fields come from tradingview-quote-frames.json (2026-10-11) and only the 6 revision-2 fields
- * (profile and segments) from tradingview-quote-frames-revision-2.json (2026-10-12), so the Phase 4
- * pins do not move with the newer capture. Its business descriptions are length-preserving
- * stand-ins. A fixture ticker without an `ok` answer in either capture fails the build. The About
+ * fields come from tradingview-quote-frames.json (2026-10-11), only the 6 revision-2 fields
+ * (profile and segments) from tradingview-quote-frames-revision-2.json (2026-10-12) and only the
+ * 89 revision-3 fields (the annual release time, layout, capital structure and history) from
+ * tradingview-quote-frames-revision-3.json (2026-10-31), so the earlier pins do not move with the
+ * newer captures. Their business descriptions are length-preserving stand-ins. A fixture ticker
+ * without an `ok` answer in any of the captures fails the build. The About
  * is the ticker's answer in tradingview-symbol-descriptions.json (also stand-ins), put in as the
  * worker's quote step does (`withSymbolDescription`, `aboutSource: 'symbol-description'`); a
  * ticker without text there fails the build.
@@ -40,8 +42,11 @@
  * - spy, bnd: ETFs (BND's holdings cut at 1,000 of its 17,397); vxx: an exchange-traded note.
  * - `fundScan` is the ticker's row in tradingview-fund-scan.json (2026-10-17) through
  *   `normalizeTradingViewFundScan`; `fund` its answer in tradingview-fund-frames.json (2026-10-17,
- *   descriptions already stand-ins) through `normalizeTradingViewFund`, with the socket's About
- *   (`aboutSource: 'quote'`, as the worker writes it when the symbol description has no text).
+ *   descriptions already stand-ins) with `issuer_stock_symbol` from
+ *   tradingview-fund-frames-revision-2.json (2026-10-31) through `normalizeTradingViewFund`, with
+ *   the socket's About (`aboutSource: 'quote'`, as the worker writes it when the symbol description
+ *   has no text), and the logo ids of the worker's lookups recorded in tradingview-fund-logos.json
+ *   (2026-10-31) through `withFundLogoIds`. A fund without a recorded lookup fails the build.
  * - `fundSeries` (SPY, VXX) is the two series of tradingview-fund-series-frames.json (300 sessions
  *   each, 2026-10-17) through `normalizeTradingViewFundSeries`; BND has none recorded, so its
  *   section reads `unavailable`.
@@ -64,7 +69,10 @@ import type {
   YahooDividendsDocument,
 } from '../../../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeCompanyFacts } from '../../../../../packages/scanner-core/src/financials/normalize-company-facts.ts';
-import { normalizeTradingViewFund } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
+import {
+  normalizeTradingViewFund,
+  withFundLogoIds,
+} from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
 import { normalizeTradingViewFundScan } from '../../../../../packages/scanner-core/src/financials/normalize-tradingview-fund-scan.ts';
 import {
   normalizeTradingViewFundSeries,
@@ -82,7 +90,10 @@ import {
   FUND_SCAN_COLUMNS,
   toFundSeriesSymbol,
 } from '../../../../../packages/scanner-core/src/financials/tradingview-fund-fields.ts';
-import type { TradingViewQuoteField } from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
+import {
+  TRADINGVIEW_QUOTE_FIELDS,
+  type TradingViewQuoteField,
+} from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
 import { readSecFilerSummary } from '../../../../../services/scanner/src/sec-edgar.ts';
 import { collectInstanceShareCounts } from '../../../../../services/scanner/src/sec-xbrl-instance.ts';
@@ -90,6 +101,7 @@ import {
   decodeQuoteFrames,
   isQuoteHeartbeat,
 } from '../../../../../services/scanner/src/tradingview-quote-frames.ts';
+import { readSymbolLogoAnswer } from '../../../../../services/scanner/src/tradingview-symbol-logos.ts';
 import type { FinancialsPrices, FinancialsReady } from '../../../types/financials.ts';
 
 const SOURCE_DIRECTORY = new URL(
@@ -174,6 +186,7 @@ type CapturedQuoteAnswer = { kind: 'ok'; values: QuoteValues } | { kind: 'error'
 
 const PHASE_4_QUOTE_CAPTURE = 'tradingview-quote-frames.json';
 const REVISION_2_QUOTE_CAPTURE = 'tradingview-quote-frames-revision-2.json';
+const REVISION_3_QUOTE_CAPTURE = 'tradingview-quote-frames-revision-3.json';
 
 /** The fields quote content revision 2 added: the `profile` and `segments` blocks. */
 const REVISION_2_QUOTE_FIELDS: readonly TradingViewQuoteField[] = [
@@ -184,6 +197,14 @@ const REVISION_2_QUOTE_FIELDS: readonly TradingViewQuoteField[] = [
   'revenue_seg_by_business_h',
   'revenue_seg_by_region_h',
 ];
+
+/**
+ * The fields quote content revision 3 added: the annual release time, `layout`,
+ * `capitalStructure` and `history`, every name after the revision-2 list.
+ */
+const REVISION_3_QUOTE_FIELDS: readonly TradingViewQuoteField[] = TRADINGVIEW_QUOTE_FIELDS.slice(
+  TRADINGVIEW_QUOTE_FIELDS.indexOf('revenue_seg_by_region_h') + 1,
+);
 
 /**
  * Every ticker's answer in one quote capture. Each received message goes through the frame codec
@@ -226,12 +247,16 @@ const readQuoteAnswers = (file: string): Map<string, CapturedQuoteAnswer> => {
 };
 
 const FUND_QUOTE_CAPTURE = 'tradingview-fund-frames.json';
+const REVISION_2_FUND_QUOTE_CAPTURE = 'tradingview-fund-frames-revision-2.json';
 
 const quoteAnswersByCapture = new Map(
-  [PHASE_4_QUOTE_CAPTURE, REVISION_2_QUOTE_CAPTURE, FUND_QUOTE_CAPTURE].map((file) => [
-    file,
-    readQuoteAnswers(file),
-  ]),
+  [
+    PHASE_4_QUOTE_CAPTURE,
+    REVISION_2_QUOTE_CAPTURE,
+    REVISION_3_QUOTE_CAPTURE,
+    FUND_QUOTE_CAPTURE,
+    REVISION_2_FUND_QUOTE_CAPTURE,
+  ].map((file) => [file, readQuoteAnswers(file)]),
 );
 
 const readCapturedValues = (file: string, ticker: string): QuoteValues => {
@@ -241,15 +266,23 @@ const readCapturedValues = (file: string, ticker: string): QuoteValues => {
   return answer.values;
 };
 
-/** The ticker's 2026-10-11 values with only the revision-2 fields of the 2026-10-12 capture. */
+/**
+ * The ticker's 2026-10-11 values with only the revision-2 fields of the 2026-10-12 capture and
+ * only the revision-3 fields of the 2026-10-31 one.
+ */
 const readQuoteValues = (ticker: string): QuoteValues => {
   const values: QuoteValues = Object.assign(
     Object.create(null),
     readCapturedValues(PHASE_4_QUOTE_CAPTURE, ticker),
   );
-  const revisionTwo = readCapturedValues(REVISION_2_QUOTE_CAPTURE, ticker);
-  for (const field of REVISION_2_QUOTE_FIELDS) {
-    if (Object.hasOwn(revisionTwo, field)) values[field] = revisionTwo[field];
+  for (const [file, fields] of [
+    [REVISION_2_QUOTE_CAPTURE, REVISION_2_QUOTE_FIELDS],
+    [REVISION_3_QUOTE_CAPTURE, REVISION_3_QUOTE_FIELDS],
+  ] as const) {
+    const later = readCapturedValues(file, ticker);
+    for (const field of fields) {
+      if (Object.hasOwn(later, field)) values[field] = later[field];
+    }
   }
   return values;
 };
@@ -448,13 +481,17 @@ for (const company of COMPANIES) {
     delete revisionOne.contentRevision;
     delete revisionOne.supplementaryRows;
     writeResponse('aaoi-revision-1', { ...response, statements: revisionOne });
-    // AAOI's quote as a Phase 4 worker stored it: no profile or segments block, revision 1.
-    const quoteRevisionOne = {
-      ...(response.quote as TradingViewQuoteDocument),
-      contentRevision: 1,
-    };
+    // AAOI's quote as a Phase 4 worker stored it: no profile, segments or revision-3 block,
+    // revision 1.
+    const quote = response.quote as TradingViewQuoteDocument;
+    const phase4NextReport = { ...quote.nextReport };
+    delete phase4NextReport.annualExactReleasedAt;
+    const quoteRevisionOne = { ...quote, contentRevision: 1, nextReport: phase4NextReport };
     delete quoteRevisionOne.profile;
     delete quoteRevisionOne.segments;
+    delete quoteRevisionOne.layout;
+    delete quoteRevisionOne.capitalStructure;
+    delete quoteRevisionOne.history;
     writeResponse('aaoi-quote-revision-1', { ...response, quote: quoteRevisionOne });
   });
 }
@@ -582,14 +619,32 @@ const FUNDS: readonly FundFixture[] = [
   { file: 'vxx', symbol: 'VXX', ticker: 'CBOE:VXX' },
 ];
 
+const fundLogoLookups = readSourceJson<{ lookups: Record<string, { body: unknown }[]> }>(
+  'tradingview-fund-logos.json',
+).lookups;
+
+/** Every logo id the fund's recorded lookups answered, as the worker's fund step merges them. */
+const readFundLogoIds = (ticker: string): Map<string, string> => {
+  const lookups = fundLogoLookups[ticker];
+  if (!lookups) throw new Error(`${ticker} has no lookup in tradingview-fund-logos.json`);
+  const logoIds = new Map<string, string>();
+  for (const { body } of lookups) {
+    for (const [symbol, logoId] of readSymbolLogoAnswer(body)) logoIds.set(symbol, logoId);
+  }
+  return logoIds;
+};
+
 const buildFundResponse = (fund: FundFixture): FinancialsReady => {
   const row = fundScanRows[fund.ticker];
   if (!row) throw new Error(`${fund.ticker} is not in tradingview-fund-scan.json`);
-  const { document } = normalizeTradingViewFund(
-    fund.ticker,
-    readCapturedValues(FUND_QUOTE_CAPTURE, fund.ticker),
-  );
-  if (!document) throw new Error(`${fund.ticker}'s fund answer normalized to null`);
+  const values = readCapturedValues(FUND_QUOTE_CAPTURE, fund.ticker);
+  const revisionTwo = readCapturedValues(REVISION_2_FUND_QUOTE_CAPTURE, fund.ticker);
+  const { document: normalized } = normalizeTradingViewFund(fund.ticker, {
+    ...values,
+    issuer_stock_symbol: revisionTwo.issuer_stock_symbol,
+  });
+  if (!normalized) throw new Error(`${fund.ticker}'s fund answer normalized to null`);
+  const document = withFundLogoIds(normalized, readFundLogoIds(fund.ticker));
   const fundSeries = buildFundSeriesDocument(fund.ticker);
   return {
     status: 'ready',

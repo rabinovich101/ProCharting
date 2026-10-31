@@ -406,15 +406,23 @@ Preconditions: `signInAsTestUser` plus the mocks in `tests/e2e/support/financial
 (`build-financials-fixtures.mts`).
 
 - **The quote document.** Every fixture carries its ticker's quote document at content revision
-  2, with `sections.quote: 'ready'`, `yahooDividends: null` and `sections.yahooDividends:
+  3, with `sections.quote: 'ready'`, `yahooDividends: null` and `sections.yahooDividends:
   'unavailable'`. Its Phase 4 fields come from the 2026-10-11 websocket capture
   (`services/scanner/tests/fixtures/financials/tradingview-quote-frames.json`); its `profile` and
   `segments` blocks from the 2026-10-12 capture (`tradingview-quote-frames-revision-2.json`); its
-  About from `tradingview-symbol-descriptions.json`. Every description in those captures is a
+  revision-3 `nextReport.annualExactReleasedAt`, `layout`, `capitalStructure` and `history` from
+  the 2026-10-31 capture (`tradingview-quote-frames-revision-3.json`); its About from
+  `tradingview-symbol-descriptions.json`. No view reads the revision-3 fields yet (G3a stores
+  them; the screens are G3e, G3k, G3m, G3o, G4g and G6c), and the scan document's five G3a
+  scalars (`dividend_payment_date_upcoming`, `ebitda_ttm`, `free_cash_flow_ttm`,
+  `capital_expenditures_ttm`, `net_revenue_ttm`) likewise. The fund fixtures are at fund content
+  revision 2: `info.issuerStockSymbol` (SPY `NYSE:STT`, BND `null`, VXX `LSE:BARC`),
+  `info.issuerLogoId` and `holdings.logoIds`, read by no view yet (G4i). Every description in those captures is a
   stand-in of the same length (AAOI's starts "Applied Optoelectronics, Inc. names the company in
   this specimen"), never TradingView's text.
 - **The revision-1 variant.** `aaoi-quote-revision-1-ready.json` is AAOI whose quote document is
-  as a Phase 4 worker stored it: no `profile` or `segments` block, `contentRevision: 1`. The unit
+  as a Phase 4 worker stored it: no `profile`, `segments` or revision-3 block,
+  `contentRevision: 1`. The unit
   suites load it; the e2e specs build the same body with `readQuoteRevisionOneFixture('aaoi')`.
 - **The Yahoo variant.** `aapl-yahoo-dividends-ready.json` is AAPL whose quote answer has no payout
   fields (`groups.dividends: 'absent'`), with Yahoo's document from `yahoo-dividends-aapl.json`
@@ -427,7 +435,7 @@ The support helpers:
 | `readPrePhase4FinancialsFixture(name)` | A scanner older than Phase 4, or a body cached before its deploy: no `quote`, `yahooDividends` or their sections |
 | `readOldScannerFinancialsFixture(name)` | A scanner older than Phase 3: no `prices` and no Phase 4 keys either |
 | `readPendingFinancialsFixture(name, section)` | Takes `'tradingview' \| 'prices' \| 'quote' \| 'yahooDividends'`. For `quote` and `yahooDividends` it also sets `refreshing: true`, as the scanner only reports those pending while the symbol refreshes |
-| `readQuoteRevisionOneFixture(name)` | A quote document as a Phase 4 worker stored it: no `profile` or `segments` block, `contentRevision: 1`. Spread `refreshing: true` over it for the answer the worker is refetching at revision 2 |
+| `readQuoteRevisionOneFixture(name)` | A quote document as a Phase 4 worker stored it: no `profile`, `segments` or revision-3 block, `contentRevision: 1`. Spread `refreshing: true` over it for the answer the worker is refetching at the current revision |
 | `readQuoteWithoutSegmentsFixture(name, breakdown)` | Takes `'bySource' \| 'byCountry' \| 'both'`: that breakdown reads `absent` with no periods or series, as when TradingView does not send the field |
 
 - **Run.** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/financials.spec.ts --trace on`

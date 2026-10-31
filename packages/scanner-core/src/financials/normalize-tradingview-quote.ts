@@ -14,12 +14,21 @@ import type {
   TradingViewPayout,
   TradingViewQuoteDocument,
   TradingViewQuoteGroup,
+  TradingViewQuoteHistory,
+  TradingViewQuoteLayout,
   TradingViewQuoteProfile,
   TradingViewReportDate,
   TradingViewSegmentBreakdown,
 } from './document.ts';
-import { TRADINGVIEW_QUOTE_GROUP_KEYS } from './tradingview-quote-fields.ts';
-import type { TradingViewQuoteField } from './tradingview-quote-fields.ts';
+import {
+  TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS,
+  TRADINGVIEW_QUOTE_GROUP_KEYS,
+  TRADINGVIEW_QUOTE_HISTORY_FIELDS,
+} from './tradingview-quote-fields.ts';
+import type {
+  TradingViewCapitalStructureField,
+  TradingViewQuoteField,
+} from './tradingview-quote-fields.ts';
 
 /** One ticker's merged `v`, keyed by field name. */
 export type TradingViewQuoteValues = Readonly<Record<string, unknown>>;
@@ -342,6 +351,54 @@ const readSegmentBreakdown = (value: unknown): TradingViewSegmentBreakdown => {
   };
 };
 
+/** A template or view mode name as TradingView sends it: lowercase words joined by `-` or `_`. */
+const LAYOUT_NAME = /^[a-z]+(?:[-_][a-z]+)*$/;
+
+const readLayoutName = (value: unknown): string | null =>
+  typeof value === 'string' && LAYOUT_NAME.test(value) ? value : null;
+
+/**
+ * `report_type` as sent (`banking`), and `fund_view_modes`, sent as `{ traditional: ['banking'] }`,
+ * read as TradingView's `extractTraditionalFundViewMode` reads it: the first `traditional` entry.
+ */
+const readLayout = (values: TradingViewQuoteValues): TradingViewQuoteLayout => {
+  const viewModes = readField(values, 'fund_view_modes');
+  const traditional =
+    isRecord(viewModes) && Object.hasOwn(viewModes, 'traditional')
+      ? viewModes.traditional
+      : undefined;
+  return {
+    reportType: readLayoutName(readField(values, 'report_type')),
+    viewMode: Array.isArray(traditional) ? readLayoutName(traditional[0]) : null,
+  };
+};
+
+/** Every capital structure field, in list order, `null` when not sent. */
+const readCapitalStructure = (
+  values: TradingViewQuoteValues,
+): Record<TradingViewCapitalStructureField, number | null> =>
+  Object.fromEntries(
+    TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS.map((field) => [
+      field,
+      toFiniteNumber(readField(values, field)),
+    ]),
+  ) as Record<TradingViewCapitalStructureField, number | null>;
+
+/** The history arrays whose length equals their labels', oldest first, in list order. */
+const readHistorySeries = (
+  values: TradingViewQuoteValues,
+  period: 'fy' | 'fq',
+  length: number,
+): TradingViewQuoteHistory['annual'] => {
+  const series: TradingViewQuoteHistory['annual'] = {};
+  for (const field of TRADINGVIEW_QUOTE_HISTORY_FIELDS) {
+    const raw = readField(values, `${field}_${period}_h`);
+    if (!Array.isArray(raw) || raw.length !== length) continue;
+    series[field] = raw.map((entry: unknown) => toFiniteNumber(entry)).reverse();
+  }
+  return series;
+};
+
 /**
  * One ticker's quote answer as a document, and each group's status.
  * @throws when the payout arrays are misaligned (a per-symbol failure: the stored document stays).
@@ -390,6 +447,9 @@ export const normalizeTradingViewQuote = (
       annualReleasedAt: toEpochMilliseconds(
         readField(values, 'earnings_release_next_trading_date_fy'),
       ),
+      annualExactReleasedAt: toEpochMilliseconds(
+        readField(values, 'earnings_release_next_date_fy'),
+      ),
     },
     forward: {
       annualPeriods,
@@ -411,6 +471,15 @@ export const normalizeTradingViewQuote = (
     segments: {
       bySource: readSegmentBreakdown(readField(values, 'revenue_seg_by_business_h')),
       byCountry: readSegmentBreakdown(readField(values, 'revenue_seg_by_region_h')),
+    },
+    layout: readLayout(values),
+    capitalStructure: readCapitalStructure(values),
+    // The `_fy_h` / `_fq_h` arrays share the forward ratios' labels.
+    history: {
+      annualPeriods,
+      quarterlyPeriods,
+      annual: readHistorySeries(values, 'fy', annualPeriods.length),
+      quarterly: readHistorySeries(values, 'fq', quarterlyPeriods.length),
     },
   };
   return { document, groups };

@@ -757,6 +757,13 @@ assets, total debt and free cash flow, five years each):
     frequency), `dividends_yield_current`, `dividend_payout_ratio_ttm` and
     `dividend_payment_date_recent`. They need no schema bump: every claim refetches TradingView and
     the hash-driven write stores the new content.
+  - G3a (appended the same way, checked against `metainfo` on 2026-10-31):
+    `dividend_payment_date_upcoming` (a `time` column, the Dividends "Next payment date"),
+    `ebitda_ttm`, `free_cash_flow_ttm`, `capital_expenditures_ttm` (already negative, the twin of
+    `neg_capital_expenditures_ttm`) and `net_revenue_ttm` (a bank's Summary "Net revenue"). No
+    revision either: a viewed symbol's document is refetched once it is 24 h old, so the keys
+    reach every viewed symbol within a day. Until then a stored document has no key for them,
+    which readers can tell from an unpublished `null`. No view reads them yet (G3m, G3o, G4g).
 
   Every name was checked against TradingView's `metainfo`. A name the scanner does not know comes
   back `null` for every symbol, so a renamed column fails silently.
@@ -806,7 +813,8 @@ never opens a socket.
 - **One socket per pass** (`fetchQuotes`):
   1. Open. One 10 s timer covers the open and the greeting, which is the first message.
   2. Send `set_auth_token ["unauthorized_user_token"]`, then `quote_create_session ["qs_<12 hex>"]`,
-     then one `quote_set_fields` with the 40 fields below (never empty), 1,059 characters.
+     then one `quote_set_fields` with the 129 fields below (never empty), 3,357 characters (1,059
+     with the 40 fields of revision 2).
   3. Send `quote_add_symbols` with at most 9 plain `EXCHANGE:SYMBOL` tickers and arm a 15 s timer
      for that chunk. Before the next chunk: a heartbeat write, then `quote_remove_symbols` of the
      previous chunk.
@@ -839,8 +847,8 @@ never opens a socket.
   socket already opened counts toward the hour's budget.
 
 **Fields, groups and blocks** (`TRADINGVIEW_QUOTE_FIELDS`). The list is appended to, never
-reordered: its order is the request text, and tests pin it. It holds 40 names: the 34 of content
-revision 1, then the 6 of revision 2.
+reordered: its order is the request text, and tests pin it. It holds 129 names: the 34 of content
+revision 1, the 6 of revision 2, then the 89 of revision 3 (G3a).
 
 | Group | Fields | Feeds |
 | --- | --- | --- |
@@ -853,6 +861,10 @@ revision 1, then the 6 of revision 2.
 | `dividends` | `dividend_ex_date_h`, `dividend_record_date_h`, `dividend_payment_date_h`, `dividend_amount_h`, `dividend_type_h` | Payout history |
 | `profile` block, not a group (revision 2) | `ceo`, `founded`, `web_site_url`, `business_description` | Key facts Founded, CEO and Website; About when the symbol description has no text |
 | `segments` block, not a group (revision 2) | `revenue_seg_by_business_h`, `revenue_seg_by_region_h` | The Segments tab and the Overview Segment revenue cards |
+| `nextReport.annualExactReleasedAt`, not a group (revision 3) | `earnings_release_next_date_fy` | The Earnings card's Annual "Next:" date (G3e) |
+| `layout` block, not a group (revision 3) | `report_type`, `fund_view_modes` | The statement template (G6c) and the Overview branch: Banking, Insurance, Other, Industrial (G4g) |
+| `capitalStructure` block, not a group (revision 3) | `TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS`: `preferred_stock_carrying_value`, `minority_interest`, `cash_n_due_f_banks`, each `_fq` and `_fh` | Capital structure's preferred stock, minority interest and a bank's cash (G4g) |
+| `history` block, not a group (revision 3) | `<name>_fy_h` and `<name>_fq_h` for the 40 `TRADINGVIEW_QUOTE_HISTORY_FIELDS` | Every series TradingView's in-chart Overview cards read (chunks 49711 and 62164): Revenue to profit conversion in every view mode, Financial health's Industrial, Banking and Insurance cards (G3k, G4g) |
 
 - **Group status.** Each group is judged on its key fields (`TRADINGVIEW_QUOTE_GROUP_KEYS`):
   `earnings_fy_h` or `revenues_fy_h` for `earnings`, `earnings_release_date_fq_h` for
@@ -871,7 +883,12 @@ revision 1, then the 6 of revision 2.
 - **Not requested on purpose.**
   - `earnings_fq_h`, `revenues_fq_h` and `earnings_release_date` repeat the scan document.
     Quarterly stays on the scan document, so a socket outage leaves it whole.
-  - The `*_fh_h` pairs: RIO's `earnings_fq_h` already equals `earnings_fh_h`, with H labels.
+  - The `*_fh_h` pairs: RIO's `earnings_fq_h` already equals `earnings_fh_h`, with H labels. The
+    revision-3 history holds the `_fy_h` and `_fq_h` arrays only, so a half-year reporter's
+    Overview cards have no half-year series ([Known limits](#known-limits-of-the-quote-and-yahoo-sources)).
+  - `earnings_release_next_time` and `is_next_earnings_release_date_estimated`: the stored
+    `earnings_publication_type_next_fq` carries the same signal (−1/0/1 against 11/10/12 for all
+    9 symbols probed on 2026-10-31; the estimated flag was sent for none).
   - `eps_estimates_*` and `revenue_estimates_*`: their average is the Estimate in `*_fy_h`.
   - `*_fwd_current`: a second price clock, and the hash would change every day. Current is
     re-priced instead ([Forward rows](#forward-rows)).
@@ -882,6 +899,11 @@ revision 1, then the 6 of revision 2.
   10.4 KB of it at the median and 19.8 KB at most. In the app fixtures' documents the profile
   takes 0.6–1.8 KB (mostly About) and the segments 1.7–4.9 KB; AAPL's whole document is about
   19 KB.
+  - With the 129 fields (the revision-3 capture's 18 symbols, 2026-10-31) an answer is 36.8 KB at
+    the median and 53.8 KB at most (NYSE:B framed, 93 of the fields sent); TradingView leaves out a
+    field it has nothing for (JPM sends no COGS, TRV no loans). In the fixtures' documents the
+    history takes 13.8–20.5 KB and the capital structure about 0.2 KB; JPM's whole document is
+    33.9 KB.
 
 **Normalization and hashing.** `normalizeTradingViewQuote(ticker, values)` returns
 `{ document, groups }`. It is pure, and the app's fixture builder runs it too.
@@ -903,7 +925,26 @@ revision 1, then the 6 of revision 2.
   - The result sorts oldest first. Readers join by label, never by index.
 - **Next report.** `releasedAt` and `annualReleasedAt` (a 00:00 UTC day stamp) in ms;
   `publicationType` as sent: 10 is a date not confirmed, 11 before the open, 12 after the close,
-  13 a confirmed date with no time.
+  13 a confirmed date with no time. From revision 3, `annualExactReleasedAt` is
+  `earnings_release_next_date_fy` in ms, the next fiscal-year report to the minute (AAPL
+  2026-11-02T21:30Z, MSFT 2027-07-27T12:00Z), `null` when not sent.
+- **Layout** (revision 3). `reportType` is `report_type` and `viewMode` is
+  `fund_view_modes.traditional[0]`, TradingView's `extractTraditionalFundViewMode`
+  (`fund_view_modes` arrives as an object, `{"traditional":["banking"]}`). Each is kept as sent
+  when it is lowercase words joined by `-` or `_` (`banking`, `etf`, `crypto-derivative-metrics`),
+  else `null`. Measured: JPM and HSBC banking, TRV and PGR insurance, O and SCHW other, SPY a
+  `null` template and the `etf` mode, every other fixture company industrial.
+- **Capital structure** (revision 3). Every `TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS` key,
+  in list order, a finite number as sent, else `null`. JPM: preferred 21.04 B, cash due from banks
+  21.26 B, no minority interest sent; KO minority interest 2.16 B, O 2.38 B. No quarterly reporter
+  sends the `_fh` values.
+- **History** (revision 3). `annualPeriods` and `quarterlyPeriods` are the forward block's labels
+  (`fiscal_period_fy_h`, `fiscal_period_fq_h`, oldest first). Each `<name>_fy_h` / `<name>_fq_h`
+  array is kept, reversed to oldest first, only when its length equals its labels' (20 and 32 on
+  2026-10-31; AAOI's years are 16); elements are a finite number as published, else `null`. A name
+  not sent is absent; one sent with no value (JPM's `gross_profit_fq_h`) is all `null`. Keys are
+  TradingView's names without the suffix, in list order. Signs are TradingView's (expenses
+  negative), ratios in percent.
 - **Forward ratios.**
   - Labels and ratio arrays are reversed to oldest first. A label array with a non-label entry
     reads `[]`.
@@ -967,12 +1008,19 @@ revision 1, then the 6 of revision 2.
   storage; the `jsonb` column reorders keys on the wire.
 - **`as_of`.** The UTC day of the newest quarterly report date, else the newest annual one, else
   `null`.
-- **`contentRevision`.** `TRADINGVIEW_QUOTE_CONTENT_REVISION` (2); absent reads as 1. A ready
+- **`contentRevision`.** `TRADINGVIEW_QUOTE_CONTENT_REVISION` (3); absent reads as 1. A ready
   document below the writer's revision is due
   ([Convergence after deploy](#convergence-after-deploy)).
   - 2 added the optional `profile` and `segments` blocks. The normalizer always writes both at
     revision 2. Revision-1 bodies keep arriving from the app's 7-day cache, from an older worker
     and after a rollback, so readers treat a missing block as "not stored yet", never as an error.
+  - 3 (G3a) added `nextReport.annualExactReleasedAt` and the `layout`, `capitalStructure` and
+    `history` blocks, written at revision 3 and above, by the same rule. The app reads them only
+    through `readQuoteAnnualExactReleaseState`, `readQuoteLayoutState`,
+    `readQuoteCapitalStructureState` and `readQuoteHistoryState` (`quote-document.ts`), each
+    `loading`, `not-stored-yet`, `source-unavailable` (malformed, or no currency for the two
+    figure blocks) or `ready` by the profile's rule. No view reads them yet: the UI halves are
+    G3e, G3k, G3m, G3o, G4g and G6c.
 
 **Pacing, budget and circuit.** These are constants, not environment variables.
 
@@ -984,7 +1032,7 @@ revision 1, then the 6 of revision 2.
 | `QUOTE_SESSION_SPACING_MS` | 30 000 | The floor between socket opens |
 | `QUOTE_SESSIONS_PER_HOUR` | 60, rolling | One page view is one pass and one socket; at 20, one person reading 20 company pages in an hour would pause the source |
 | `QUOTE_SYMBOLS_PER_HOUR` | 600, rolling | Above the earnings-season peak (about 80 symbols a day) |
-| `QUOTE_MAX_CHARS_PER_SYMBOL` | 100 000 | About 3× the largest real answer (NYSE:B, 32,729 characters with the 40 fields). A session that ignored the field list (276 KB for one symbol) fails as `protocol` |
+| `QUOTE_MAX_CHARS_PER_SYMBOL` | 170 000 | About 3× the largest real answer (NYSE:B, 53,790 characters framed with the 129 fields of revision 3; 32,729 with the 40 fields). A session that ignored the field list (276 KB for one symbol) fails as `protocol` |
 | `QUOTE_REFUSED_PAUSE_MS` | 30 min, doubling | 30, 60, 120, 240, then 360 min |
 | `QUOTE_FAILURE_PAUSE_MS` | 5 min, doubling | `timeout` and `closed` |
 | `QUOTE_PROTOCOL_PAUSE_MS` | 6 h, fixed | Logged with `console.error` |
@@ -1232,6 +1280,17 @@ the scanner image cannot import the app.
 - **More than 13 labels.** 113 registry symbols have more than 13 labels By source and 87 By
   country, at most 38. Colours follow TradingView's 19-colour cycle, in which 15 and 19 repeat 2
   and 3, and series 20 takes colour 1 again.
+- **Half-year reporters' Overview series (G3a).** The revision-3 history stores `_fy_h` and
+  `_fq_h` arrays only. TradingView's cards also read `_fh_h` with `fiscal_period_fh_h` for a
+  half-year reporter (its period helpers in chunk 66727), so such a company's cards will have
+  Annual series and no half-year ones.
+- **Fund logos past the Top 10 (G3a).** TradingView's scanner answers an anonymous request at most
+  10 bond rows, so a bond fund's rows past its Top 10 mostly have no logo id (BND: 18 of 1,000
+  rows resolved). Stock holdings resolve whole (SPY 501 of 503 listings). TradingView's own
+  Holdings tab resolves each drawn row through its quote session.
+- **The upcoming dividend fields clear at the ex-date (G3a).** On 2026-10-31 O's
+  `dividend_payment_date_upcoming` was null, with its 2026-11-13 payment still ahead, because its
+  ex-date (2026-10-30) had passed; MSFT and KO, before their ex-dates, sent theirs.
 - **Negative values.** 249 symbols carry a negative segment value By source and 95 By country. The
   document keeps them as published. The views treat a negative as no value, as TradingView does,
   except in the Overview donut's percent, whose base is the sum of every value of the period
@@ -1269,7 +1328,7 @@ under the TradingView source label (no vendor text):
 | Document | Source and request | Stored as | Freshness |
 | --- | --- | --- | --- |
 | Fund scan: Key stats (AUM, fund flows 1Y, indicated yield, NAV discount, shares outstanding, expense ratio) and Returns (price and NAV total return, 1M to 5Y) | `america/scan` with `FUND_SCAN_COLUMNS` (19 columns), a request of its own after the companies' | `tradingview`, `document.kind = 'fund-scan'` (`TradingViewFundScanDocument`) | The claim's, like a company's scan document |
-| Fund document: info, classification codes, exposure, regions, holdings (the 1,000 largest, `total`, `truncated`), payouts, About | The quote websocket's fund session (`FUND_QUOTE_SESSION`: the 39 `TRADINGVIEW_FUND_FIELDS`) | `tradingview-fund` (`TradingViewFundDocument`) | 24 h, or below `TRADINGVIEW_FUND_CONTENT_REVISION` |
+| Fund document: info (with the issuer's listing), classification codes, exposure, regions, holdings (the 1,000 largest, `total`, `truncated`, their logo ids), payouts, About | The quote websocket's fund session (`FUND_QUOTE_SESSION`: the 40 `TRADINGVIEW_FUND_FIELDS`), then the logo lookup (`global/scan`) | `tradingview-fund` (`TradingViewFundDocument`) | 24 h, or below `TRADINGVIEW_FUND_CONTENT_REVISION` (2) |
 | Series document: AUM (every session) and flows (the last 400 days) | The chart websocket: `FUND:{EX};{SYM};AUM_D` and `FUND_FLOWS_D` | `tradingview-fund-series` (`TradingViewFundSeriesDocument`: parallel `days` and `values`) | 24 h, or below `TRADINGVIEW_FUND_SERIES_CONTENT_REVISION` |
 
 - **A pre-Phase-6 fund row.** A fund's `tradingview` row written before Phase 6 is `empty` (the
@@ -1289,6 +1348,27 @@ under the TradingView source label (no vendor text):
   canary pauses the fund client only: two answered funds with no fund field (`fund fields absent`)
   or three refusals (`every symbol refused`). The About is TradingView's symbol description, the
   socket's `business_description` when it has no text (`withFundSymbolDescription`).
+- **The issuer's listing and the logo ids** (content revision 2, G3a). `issuer_stock_symbol` is
+  the last fund field: `info.issuerStockSymbol`, an `EXCHANGE:SYMBOL` (SPY `NYSE:STT`, QQQ
+  `NYSE:IVZ`, VXX `LSE:BARC`) or `null` (BND's Vanguard, GLD's World Gold Council). The socket's
+  `top_holdings` carry no logo; TradingView's page resolves each drawn row's `logoid` through a
+  quote session of its own. The worker asks TradingView's scanner instead
+  (`TradingViewSymbolLogoClient`, `tradingview-symbol-logos.ts`): one POST to `global/scan` with
+  `columns: ['logoid']` and `range: [0, n]` (without a range the scanner answers 10 rows) for every
+  holding, largest first, then the issuer (`listFundLogoSymbols`). The scanner answers at most 10
+  bond rows to an anonymous request (BND: 10 rows for 573 tickers, 2026-10-31; SPY's 503 stock
+  rows come back whole), so a second POST asks the Top 10 holdings and the issuer the first left
+  unresolved (`listUnresolvedTopLogoSymbols`). `withFundLogoIds` stores `info.issuerLogoId` and
+  `holdings.logoIds`, a parallel array aligned to `rows` (the deployed web and native readers pin
+  a row's length at 5, so no sixth tuple element); an id that is not a CDN path
+  (`^[a-z0-9/_-]+$`, the stocks path's rule) or a listing not answered is `null`. The client keeps
+  1 s between calls, a 10 s timeout and a 500,000-character cap, and no pause; after a lookup with
+  no answer the rest of the pass asks nothing (logged once), so a refusing scanner sees one more
+  request, not one per fund. These POSTs are not counted in the run's TradingView requests. A
+  lookup with no answer (or none asked) writes the document without logo ids, unless the stored document is ready at revision 2
+  or later: then that fund fails for the pass and its stored document (with its logos) stays, as I7
+  keeps a block. The app reads them through `readFundIssuerListing` (`undefined` below revision 2)
+  and `readFundHoldingLogoIds` (`fund-document.ts`). No view reads them yet (G4i).
 - **The chart websocket.** `TradingViewFundSeriesClient` (`tradingview-fund-series.ts`): one socket
   per pass; an anonymous chart session takes one series, so each series gets its own
   (`chart_create_session`, `resolve_symbol` with `adjustment: 'splits'`, `create_series` 1D, 10,000
@@ -1785,6 +1865,18 @@ poll ends first:
   ([Known limits](#known-limits-of-the-quote-and-yahoo-sources));
 - a stale copy (`x-financials-stale`), which never polls.
 
+**Quote content revision 3 and fund content revision 2** (G3a). The same mechanism, with no SQL,
+endpoint, route or poll change: every ready quote document below 3 and every ready fund document
+below 2 becomes due, and a view answers with the stored text and `refreshing: true` while the pass
+refetches it. The refetch wave is every company and every fund viewed in the last 7 days, raised
+at the first viewed-stale cycle after the deploy, and paced by each client's hour: 60 sessions and
+600 symbols, 9 symbols an add, sockets 30 s apart across the three socket clients. Each fund write
+adds one or two logo lookup POSTs, 1 s apart, none after a failed one in the same pass. Unviewed documents follow on their report day or a
+first view. The scan document's five new columns need no bump (TradingView history above). The
+scanner's `SCANNER_ALGO_VERSION` and `scanner_metrics` are not involved, so none of the scanner
+version-bump brownout applies. No view reads the new fields yet, so nothing on screen waits for
+the wave.
+
 ## Quiet window
 
 `quiet-window.ts`: from 07:55 to 08:50 Asia/Jerusalem, computed with `Intl` in that zone so it moves
@@ -2032,6 +2124,11 @@ with daylight saving time.
     rows and a multi-class issuer's weighted-share rows.
   - The guards still read TradingView's document (the split window blanks share-based cells; the
     SEC lag adds a note). No TradingView figure is sent.
+  - The G3a fields (the quote's `annualExactReleasedAt`, `layout`, `capitalStructure` and
+    `history`, the scan's five new scalars, a fund's issuer listing and logo ids) are never read:
+    `mcp-financials.test.mts` fills each with a value found nowhere else and checks that no
+    statements or statistics answer of AAPL, JPM or BRK.B, in either period, and no fund answer
+    carries one. A later `report_type` statement template (G6c) is a classification, not a figure.
   - `overview`, `earnings`, `dividends`, `segments` and `holdings` answer `section-not-offered`
     without a request. A fund answers `not-applicable`.
 - **Outcomes.**
@@ -2130,6 +2227,7 @@ The Phase 4 sections and the quote's content revision 2 hold in each case:
 | Worker rolled back below revision 2 | The row goes back to 1, so revision-2 documents are not due. Their next ordinary rewrite (24 h stale, or a report) drops the blocks, and the app reads `not-stored-yet`. A redeploy makes revision-1 documents due again. The older I7 reads four groups, so nothing fails |
 | A malformed `profile` or `segments` block | The route never validates `quote`, so the answer is a 200. Only that block reads `source-unavailable`; every Phase 4 view keeps the document |
 | Deploy order for revision 2 | Scanner first is preferred. App first is safe, with up to 10 minutes of `not-stored-yet` |
+| Quote revision 3 and fund revision 2 (G3a), an older app, web or native | The new blocks and keys are extra keys every older reader ignores; the logo ids are a parallel `holdings.logoIds` array, never a sixth holding element, because the deployed `isHolding` pins a row's length at 5. No view changes on either side of the deploy |
 
 ## Ratio data
 
@@ -3099,27 +3197,35 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       readiness, block presence, `refreshing` and polling, an isolated malformed block, a null
       currency, `readWebsiteHost`), `financials-segment-series`, `financials-stacked-bars`,
       `financials-segments-view-model`, `financials-segments-ui`, `financials-profile`,
-      `financials-segment-revenue` and `financials-segment-donut`.
+      `financials-segment-revenue` and `financials-segment-donut`;
+    - G3a's readers: the revision-3 quote readers' truth table (a revision-2 document reads
+      `not-stored-yet` for them and `ready` for the profile), each malformed block alone, a series
+      name the app does not know ignored, the currency rule, the committed JPM and TSM blocks;
+      `financials-fund-libs` the issuer listing and logo ids of the committed SPY, BND and VXX,
+      `undefined` below revision 2, malformed ones failing alone.
   - **Fixtures.** The real normalizers build them (`tests/fixtures/financials/build-financials-fixtures.mts`)
     from public provider captures: AAOI (FY2014 on), AAPL, NVDA, KO, MNST, GOOGL, JPM, BRK.B, TSM,
     plus a revision-1 AAOI.
     - Every fixture carries the ticker's quote document, decoded with the scanner's frame codec,
       merged and settled as the client does, and normalized with `normalizeTradingViewQuote`. Its
-      Phase 4 fields come from the 2026-10-11 capture and only the 6 revision-2 fields from the
-      2026-10-12 capture, so the Phase 4 pins do not move with the newer capture. A fixture ticker
-      without an `ok` answer in either capture fails the build.
+      Phase 4 fields come from the 2026-10-11 capture, only the 6 revision-2 fields from the
+      2026-10-12 capture and only the 89 revision-3 fields from the 2026-10-31 capture, so the
+      earlier pins do not move with the newer captures. A fixture ticker without an `ok` answer in
+      any capture fails the build.
     - The About is the ticker's text in the scanner's `tradingview-symbol-descriptions.json`, put
       in as the quote step does (`withSymbolDescription`, `aboutSource: 'symbol-description'`). The
       revision-2 capture and the descriptions capture hold length-preserving stand-ins for every
       description, never TradingView's text.
     - `aaoi-quote-revision-1` is AAOI with its quote document as a Phase 4 worker stored it: no
-      `profile` or `segments` block and `contentRevision: 1`.
+      `profile`, `segments` or revision-3 block and `contentRevision: 1`.
     - `aapl-yahoo-dividends` is AAPL's answer without the payout fields
       (`groups.dividends: 'absent'`), with Yahoo's document from `yahoo-dividends-aapl.json`.
     - `prices/<symbol>.json` holds Yahoo's public daily closes (the lake's basis) in the wire shape.
     - `spy`, `bnd` and `vxx` are fund answers in `buildFundReadyBody`'s shape: the fund scan row of
-      `tradingview-fund-scan.json`, the fund session of `tradingview-fund-frames.json` and, for SPY
-      and VXX, the 300 recorded sessions of `tradingview-fund-series-frames.json`.
+      `tradingview-fund-scan.json`, the fund session of `tradingview-fund-frames.json` with
+      `issuer_stock_symbol` from `tradingview-fund-frames-revision-2.json` and the logo ids of
+      `tradingview-fund-logos.json` (`withFundLogoIds`) and, for SPY and VXX, the 300 recorded
+      sessions of `tradingview-fund-series-frames.json`.
   - **e2e.** `tests/e2e/financials.spec.ts` (the Metrics menu, the gates, Statements with KO's
     Pretax equity in earnings, the data states, Profile, the crypto button),
     `financials-statistics.spec.ts`,
@@ -3366,6 +3472,10 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     the About step (one call per written document after a beat, the stored text kept on no answer,
     the websocket text on an answer without text, the stop after 2 failures in a row or the 60 s
     budget logged once, the kill switch, a stop during a call);
+  - `tradingview-symbol-logos` (G3a): the captured lookups (SPY's 503 rows, BND's 10 of 573 and
+    the drawn rows' second answer, VXX's issuer), the reader's hostile rows, the request (the
+    global scanner, `logoid`, the full range), the 1 s spacing, no request for no tickers, the
+    1,001 limit, failures, the timeout through the body and abort;
   - `tradingview-symbol-description`: every captured answer flattens to its page's length, nested
     nodes, empty and hostile answers, `withSymbolDescription`, the request's headers, the 250 ms
     spacing, the timeout through the body, a 404 or an empty root as no text, other statuses, a
@@ -3375,7 +3485,11 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
   - Phase 6: `financials-tradingview-fund` (the fund session capture: SPY's every holding, BND cut at
     1,000 of 17,397, VXX's note, the fund scan document, the series document's 400-day flows);
     `financials-fund-sources` (the fund canary, every `storeFundAnswer` row with I7, the session
-    gating, a closed session's charges, the About); `financials-fund-series` (the chart socket
+    gating, a closed session's charges, the About; G3a: the two logo lookups and the ids they
+    write, a lookup with no answer keeping a stored revision-2 document, writing a first one
+    without ids, and a revision-1 one replaced, and no lookup after a failed one in the pass); `financials-tradingview-fund` also pins the field
+    list (the revision-2 capture asked for all 40, the 2026-10-17 one the first 39), every
+    captured issuer listing, and the logo lookups replayed from `tradingview-fund-logos.json`; `financials-fund-series` (the chart socket
     replayed from `tradingview-fund-series-frames.json`: two sessions a fund, an unknown ticker
     missing, a silent fund, refused and oversized sessions, the shared spacing and own budget; the
     series store table and step); `financials-endpoint` (a fund pending until its fund scan
@@ -3389,14 +3503,21 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     `no_such_symbol`, SPY with no `qsd`, refused (30 then 60 minutes), timeout, closed, a silent
     ticker, `critical_error`, the size cap, 9 per add with remove and add, the 30 s spacing wait,
     the hourly budgets, reset on success, `restore()` and abort. The sequence test and a size-cap
-    test (NYSE:B with the 40 fields) replay the revision-2 capture;
+    test (NYSE:B with the 129 fields, 93 of them sent) replay the revision-3 capture, and
+    `no_such_symbol` the revision-2 one;
   - `financials-tradingview-quote`: the normalizer over both captures. It covers:
     - the 48 AAOI Earnings cells, 8 + 8 report dates, NVDA's labels, RIO's H labels;
     - AAPL's payouts, O monthly, TM's null payment date, MSFT's declared row;
     - the AAOI forward cells and AAPL's 37.210823;
     - the group statuses, misaligned payout arrays, determinism and golden hashes;
-    - the field-list pins (the revision-2 capture asked for all 40, the 2026-10-11 capture for the
-      first 34) and `groups` always holding the four Phase 4 groups;
+    - the field-list pins (the revision-3 capture asked for all 129, the revision-2 capture for
+      the first 40, the 2026-10-11 capture for the first 34; no revision-3 field is a group key)
+      and `groups` always holding the four Phase 4 groups;
+    - revision 3: every capture company's layout, the annual release times beside their days, the
+      capital structure keys (JPM's preferred stock and bank cash, KO's and O's minority
+      interest), TSM's industrial and JPM's, HSBC's and TRV's mode series aligned to their labels,
+      a fund's empty history, hostile layout and history inputs, and the revision-3 golden
+      hashes (content revision 3 moved every hash of all three captures);
     - the AAOI profile, AAOI By source (16 years, 5 series) and By country 2015, AAPL's 13 series
       and 91 cells, the series order with negative-only labels last, JPM's negatives, NVDA's
       "2025", TSM's fractions, MFG's old years, IDCBF's gap and empty year, XOM's and ORCL's
@@ -3424,6 +3545,17 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     stand-in of the same UTF-16 length (AAOI's is the gallery's stand-in text), with each changed
     frame's `~m~<length>~m~` prefix recomputed, so the capture still decodes. No other value was
     changed, and its `provenance` says so.
+  - `tradingview-quote-frames-revision-3.json` (673,581 bytes): one live session on 2026-10-31
+    with all 129 fields, recorded the same way: the 9 app fixture tickers, then TRV, O, MSFT,
+    HSBC, PGR, SCHW, NYSE:B, SPY and NUE, all 18 `ok`, with the same description stand-ins.
+  - `tradingview-fund-frames-revision-2.json`: one live fund session on 2026-10-31 with the 40 fund
+    fields for the 2026-10-17 capture's 8 tickers, each `top_holdings` cut to 12 rows and the
+    descriptions stand-ins (`provenance` in the file); the app fixtures read only its
+    `issuer_stock_symbol`.
+  - `tradingview-fund-logos.json`: the fund step's logo lookups on 2026-10-31 for SPY, BND, VXX,
+    QQQ, TLT and GLD, each request's tickers and its answer as received.
+  - `tradingview-history.json` gained the five G3a columns from one scan on 2026-10-31, and
+    `tradingview-metainfo.json` their types.
   - `tradingview-symbol-descriptions.json`: one GET per ticker on 2026-10-12 for the same 17
     tickers plus TVC:DXY, kept for its nested nodes. Status and tree shape are as sent; every text
     is a length-preserving stand-in with line breaks in place and link URLs unchanged, and each
@@ -3476,7 +3608,8 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
   - `npm run test:mcp-financials` (`tests/mcp-financials.test.mts`): `get_financials` against a
     mocked route (200, 202, 304, 401, 429, 502, 503, stale), the source rule on the TSM, BRK.B
     and AAPL fixtures, values equal to the two builders, the listing gate and both protocol
-    scopes.
+    scopes. The G3a guard fills every new TradingView field with a sentinel and finds none in any
+    statements or statistics answer of AAPL, JPM and BRK.B, or in SPY's fund answer.
 - **data-quality.** `scanner-audit` and `scanner-audit-postgres` cover `financials_worker_stale`
   and `financials_source_degraded`: each of its three rules, and silence without the table, without
   a row, and for a `disabled` source.

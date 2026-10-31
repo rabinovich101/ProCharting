@@ -12,14 +12,15 @@ import {
 import { fetchFinancialsHistory, TradingViewRequestError } from '../src/tradingview.ts';
 
 /**
- * Live `america/scan` rows captured on 2026-10-09 for the columns in `FINANCIALS_HISTORY_COLUMNS`,
- * stored by column name so a reordered column list cannot misread them.
+ * Live `america/scan` rows captured on 2026-10-09 for the columns in `FINANCIALS_HISTORY_COLUMNS`
+ * (the later columns on 2026-10-10 and 2026-10-31: `provenance` in the file), stored by column
+ * name so a reordered column list cannot misread them.
  */
 const history = JSON.parse(
   readFileSync(new URL('./fixtures/financials/tradingview-history.json', import.meta.url), 'utf8'),
 ) as { rows: Record<string, Record<string, unknown>> };
 
-/** `america/metainfo` on 2026-10-09, trimmed to the requested columns: name -> type. */
+/** `america/metainfo` on 2026-10-09 (the G3a columns 2026-10-31), trimmed to the requested columns. */
 const metainfo = JSON.parse(
   readFileSync(new URL('./fixtures/financials/tradingview-metainfo.json', import.meta.url), 'utf8'),
 ) as { fields: Record<string, string> };
@@ -287,13 +288,43 @@ test('a column TradingView does not publish is absent, not an all-null series', 
 test('a row with the wrong number of values throws instead of misreading every column', () => {
   assert.throws(
     () => normalizeTradingViewHistory('NASDAQ:AAOI', rowValues('NASDAQ:AAOI').slice(1)),
-    /Expected 58 TradingView values for NASDAQ:AAOI, got 57/,
+    /Expected 63 TradingView values for NASDAQ:AAOI, got 62/,
   );
-  // The Phase 3 columns are appended: a row in the 49-column order still fails loudly.
+  // The Phase 3 and G3a columns are appended: a row in an older order still fails loudly.
   assert.throws(
     () => normalizeTradingViewHistory('NASDAQ:AAOI', rowValues('NASDAQ:AAOI').slice(0, 49)),
-    /Expected 58 TradingView values for NASDAQ:AAOI, got 49/,
+    /Expected 63 TradingView values for NASDAQ:AAOI, got 49/,
   );
+  assert.throws(
+    () => normalizeTradingViewHistory('NASDAQ:AAOI', rowValues('NASDAQ:AAOI').slice(0, 58)),
+    /Expected 63 TradingView values for NASDAQ:AAOI, got 58/,
+  );
+});
+
+test('the G3a scalars: TTM EBITDA, free cash flow, capex and net revenue, the next payment date', () => {
+  // Appended after the Phase 3 columns, in this order.
+  assert.deepEqual(FINANCIALS_HISTORY_COLUMNS.slice(58), [
+    'dividend_payment_date_upcoming',
+    'ebitda_ttm',
+    'free_cash_flow_ttm',
+    'capital_expenditures_ttm',
+    'net_revenue_ttm',
+  ]);
+  assert.deepEqual(TRADINGVIEW_SCALAR_COLUMNS.slice(-5), FINANCIALS_HISTORY_COLUMNS.slice(58));
+  const tsm = normalizeFixture('NYSE:TSM').scalars;
+  // TradingView's Statements TTM column on 2026-10-26: EBITDA 114.00 B, free cash flow 49.88 B.
+  assert.equal(tsm.ebitda_ttm, 114_000_310_860);
+  assert.equal(tsm.free_cash_flow_ttm, 49_876_899_580);
+  // Already an outflow, unlike the positive `capital_expenditures_unchanged_*` history.
+  assert.equal(tsm.capital_expenditures_ttm, -51_897_368_495.9673);
+  // A time column: KO's next payment, 2026-12-15 11:59 UTC, in milliseconds.
+  const ko = normalizeFixture('NYSE:KO').scalars;
+  assert.equal(new Date(ko.dividend_payment_date_upcoming!).toISOString(), '2026-12-15T11:59:00.000Z');
+  // AAPL has no upcoming payment on 2026-10-31.
+  assert.equal(normalizeFixture('NASDAQ:AAPL').scalars.dividend_payment_date_upcoming, null);
+  // Net revenue is a bank's (JPM 203.21 B); an industrial company has none.
+  assert.equal(normalizeFixture('NYSE:JPM').scalars.net_revenue_ttm, 203_213_000_000);
+  assert.equal(normalizeFixture('NYSE:KO').scalars.net_revenue_ttm, null);
 });
 
 test('AAPL: the Phase 3 price scalars, as TradingView stored them on 2026-10-10', () => {

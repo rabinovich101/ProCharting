@@ -12,6 +12,8 @@ import {
 } from '../features/financials/lib/fund/fund-classification.ts';
 import {
   readFundDocumentState,
+  readFundHoldingLogoIds,
+  readFundIssuerListing,
   readFundScanState,
   readFundSeriesState,
 } from '../features/financials/lib/fund/fund-document.ts';
@@ -341,6 +343,55 @@ test('the readers: ready only with a ready section and a sound document; loading
   assert.equal(readFundDocumentState(broken, true).status, 'unavailable');
   const olderScanner = { ...response, sections: { statements: 'unavailable', tradingview: 'ready' } } as FinancialsReady;
   assert.equal(readFundDocumentState(olderScanner, false).status, 'unavailable');
+});
+
+test('content revision 2: the issuer listing and the logo ids, each read alone', () => {
+  const ready = (file: string): TradingViewFundDocument => {
+    const state = readFundDocumentState(loadReadyFixture(file), false);
+    assert.equal(state.status, 'ready', file);
+    return (state as { document: TradingViewFundDocument }).document;
+  };
+  const committedSpy = ready('spy');
+  assert.equal(committedSpy.contentRevision, 2);
+  assert.deepEqual(readFundIssuerListing(committedSpy), { symbol: 'NYSE:STT', logoId: 'state-street' });
+  const spyLogos = readFundHoldingLogoIds(committedSpy);
+  assert.equal(spyLogos?.length, committedSpy.holdings.rows.length);
+  assert.deepEqual(spyLogos?.slice(0, 3), ['nvidia', 'apple', 'microsoft']);
+  // BND's issuer has no listing; its cash row has no logo, its largest Treasury has one.
+  const committedBnd = ready('bnd');
+  assert.equal(readFundIssuerListing(committedBnd), null);
+  assert.deepEqual(readFundHoldingLogoIds(committedBnd)?.slice(0, 2), [
+    null,
+    'the-united-states-of-america',
+  ]);
+  // An ETN: a foreign issuer listing, no rows.
+  const committedVxx = ready('vxx');
+  assert.deepEqual(readFundIssuerListing(committedVxx), { symbol: 'LSE:BARC', logoId: 'barclays' });
+  assert.deepEqual(readFundHoldingLogoIds(committedVxx), []);
+
+  // A revision-1 document (the 2026-10-17 capture as normalized then): not stored yet.
+  const revisionOne: TradingViewFundDocument = structuredClone(spy);
+  delete revisionOne.info.issuerStockSymbol;
+  assert.equal(readFundIssuerListing(revisionOne), undefined);
+  assert.equal(readFundHoldingLogoIds(revisionOne), null);
+  // A malformed listing or logo array fails alone: the document stays ready.
+  const malformed = structuredClone(committedSpy) as unknown as {
+    info: Record<string, unknown>;
+    holdings: Record<string, unknown>;
+  };
+  malformed.info.issuerStockSymbol = 7;
+  malformed.info.issuerLogoId = ['state-street'];
+  malformed.holdings.logoIds = ['nvidia'];
+  const response = { ...loadReadyFixture('spy'), fund: malformed } as unknown as FinancialsReady;
+  const state = readFundDocumentState(response, false);
+  assert.equal(state.status, 'ready');
+  const document = (state as { document: TradingViewFundDocument }).document;
+  assert.equal(readFundIssuerListing(document), null);
+  assert.equal(readFundHoldingLogoIds(document), null);
+  // A listing without a logo id reads with `null`.
+  const noLogo = structuredClone(committedSpy);
+  noLogo.info.issuerLogoId = null;
+  assert.deepEqual(readFundIssuerListing(noLogo), { symbol: 'NYSE:STT', logoId: null });
 });
 
 /** A figure as the formatter prints it: a narrow no-break space before the magnitude. */

@@ -157,12 +157,13 @@ export const readPrePhase4FinancialsFixture = (name: string): FixtureBody => {
  */
 export const readQuoteRevisionOneFixture = (name: string): FixtureBody => {
   const body = readFixtureBody(name);
-  const quote: Record<string, unknown> = {
-    ...(body.quote as Record<string, unknown>),
-    contentRevision: 1,
-  };
-  delete quote.profile;
-  delete quote.segments;
+  const stored = body.quote as Record<string, unknown> & { nextReport: Record<string, unknown> };
+  const nextReport = { ...stored.nextReport };
+  delete nextReport.annualExactReleasedAt;
+  const quote: Record<string, unknown> = { ...stored, contentRevision: 1, nextReport };
+  for (const block of ['profile', 'segments', 'layout', 'capitalStructure', 'history']) {
+    delete quote[block];
+  }
   return { ...body, quote };
 };
 

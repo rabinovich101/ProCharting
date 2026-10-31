@@ -98,8 +98,17 @@ const readWeight = (value: unknown): TradingViewFundWeight | null => {
   return name === null ? null : { name, weight: roundWeight(toFiniteNumber(readOwn(value, 'weight'))) };
 };
 
+/** `EXCHANGE:SYMBOL` with no blank (`NYSE:STT`, `LSE:BARC`). */
+const LISTED_SYMBOL = /^[A-Z0-9_]+:\S+$/;
+
+const readListedSymbol = (value: unknown): string | null => {
+  const text = readText(value);
+  return text !== null && LISTED_SYMBOL.test(text) ? text : null;
+};
+
 const readInfo = (values: TradingViewFundValues): TradingViewFundInfo => ({
   issuer: readText(readField(values, 'issuer')),
+  issuerStockSymbol: readListedSymbol(readField(values, 'issuer_stock_symbol')),
   brand: readText(readField(values, 'brand')),
   homepage: readTradingViewWebsite(readField(values, 'homepage')),
   launchDate: readUtcDay(readField(values, 'launch_date')),
@@ -278,6 +287,60 @@ export const normalizeTradingViewFund = (
     profile,
   };
   return { document, blocks };
+};
+
+/** A TradingView logo id, a path on its CDN (`nvidia`, `country/US`): the stocks path's rule. */
+const LOGO_ID = /^[a-z0-9/_-]+$/i;
+
+/** How many holdings the Overview's Top 10 holdings card draws. */
+export const FUND_TOP_HOLDINGS_COUNT = 10;
+
+/**
+ * The listings a fund document's logo lookup asks for, each once: every holding's symbol, largest
+ * weight first, then the issuer's.
+ */
+export const listFundLogoSymbols = (document: TradingViewFundDocument): string[] => [
+  ...new Set([
+    ...document.holdings.rows.flatMap(([symbol]) => (symbol === null ? [] : [symbol])),
+    ...(document.info.issuerStockSymbol ? [document.info.issuerStockSymbol] : []),
+  ]),
+];
+
+/**
+ * The listings of the Top 10 holdings card and the issuer that `answered` (a first lookup's ids)
+ * left unresolved. TradingView's scanner answers at most 10 bond rows to an anonymous request
+ * (BND: 10 of 573 on 2026-10-31), so the drawn rows get a lookup of their own.
+ */
+export const listUnresolvedTopLogoSymbols = (
+  document: TradingViewFundDocument,
+  answered: ReadonlyMap<string, string>,
+): string[] => {
+  const rows = document.holdings.rows.slice(0, FUND_TOP_HOLDINGS_COUNT);
+  const top = listFundLogoSymbols({ ...document, holdings: { ...document.holdings, rows } });
+  return top.filter((symbol) => !answered.has(symbol));
+};
+
+/**
+ * The document with each holding's and the issuer's TradingView logo id from the lookup's answers
+ * (`logoid` by `EXCHANGE:SYMBOL`). A listing the lookup did not answer, or answered with an id
+ * that is not a CDN path, gets `null`. Pure.
+ */
+export const withFundLogoIds = (
+  document: TradingViewFundDocument,
+  logoIds: ReadonlyMap<string, string>,
+): TradingViewFundDocument => {
+  const readLogoId = (symbol: string | null | undefined): string | null => {
+    const logoId = symbol ? logoIds.get(symbol) : undefined;
+    return logoId !== undefined && LOGO_ID.test(logoId) ? logoId : null;
+  };
+  return {
+    ...document,
+    info: { ...document.info, issuerLogoId: readLogoId(document.info.issuerStockSymbol) },
+    holdings: {
+      ...document.holdings,
+      logoIds: document.holdings.rows.map(([symbol]) => readLogoId(symbol)),
+    },
+  };
 };
 
 /** The document's `as_of`: its holdings date, else `null`. */

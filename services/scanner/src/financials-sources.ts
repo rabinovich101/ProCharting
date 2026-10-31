@@ -259,6 +259,20 @@ export interface FinancialsSymbolDescriptionClient {
   fetchDescription(ticker: string, signal: AbortSignal): Promise<string | null>;
 }
 
+/**
+ * TradingView's global scanner asked for listings' `logoid` (`TradingViewSymbolLogoClient`): the
+ * fund step's logos for a fund's holdings and issuer.
+ */
+export interface FinancialsSymbolLogoClient {
+  /**
+   * One request through the client's 1 s spacing, for at most 1,001 tickers.
+   * @returns each answered ticker's logo id as sent; a ticker the scanner left out is absent.
+   * @throws on more tickers, another status than 200, a timeout, a network error or an
+   *   unreadable answer; `signal.reason` when the signal aborts.
+   */
+  fetchLogoIds(tickers: readonly string[], signal: AbortSignal): Promise<Map<string, string>>;
+}
+
 /** A Yahoo chart answer for one symbol. */
 export interface YahooChartAnswer {
   /** The spelling that answered (`BRK-B`), stored as `YahooDividendsDocument.yahooSymbol`. */
@@ -706,6 +720,11 @@ export interface FinancialsSourcesContext {
    */
   fund?: FinancialsQuoteClient | null;
   normalizeFund?: NormalizeTradingViewFund;
+  /**
+   * The fund step's logo lookup. Absent or `null`: no call, and every fund document is written
+   * without logo ids.
+   */
+  symbolLogos?: FinancialsSymbolLogoClient | null;
   /** The chart websocket's client for a fund's AUM and flows; absent or `null` as `fund`. */
   fundSeries?: FinancialsFundSeriesClient | null;
   /** Every error a source statement threw: 42P01 or 42703 turns the sources off. */

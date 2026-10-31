@@ -1,8 +1,15 @@
 /**
  * The TradingView scanner columns the financials worker requests, and the document field each one
  * fills. Every name was checked against `POST https://scanner.tradingview.com/america/metainfo` on
- * 2026-10-09. A name the scanner does not know is not an error: it comes back `null` for every
- * symbol, which would read as "not published", so a renamed column fails silently.
+ * 2026-10-09, and the five G3a columns on 2026-10-31. A name the scanner does not know is not an
+ * error: it comes back `null` for every symbol, which would read as "not published", so a renamed
+ * column fails silently.
+ *
+ * The history document has no content revision: every claim refetches it, and a viewed symbol's
+ * document is refetched once it is 24 hours old, so an appended column reaches every viewed
+ * symbol within a day without a bump. A document written before a column was appended has no key
+ * for it in `scalars` until then, so a reader can tell not stored yet (no key) from unpublished
+ * (`null`).
  *
  * Plain `*_fy_h` / `*_fq_h` arrays are newest first. `earnings_fq_h` and `revenues_fq_h` are oldest
  * first and carry their own fiscal labels. There is no `fiscal_period_fq_h`, so the quarterly arrays
@@ -70,6 +77,14 @@ export const FINANCIALS_HISTORY_COLUMNS = [
   'dividends_yield_current',
   'dividend_payout_ratio_ttm',
   'dividend_payment_date_recent',
+  // G3a (2026-10-31): the Dividends "Next payment date", the Statements TTM column of EBITDA,
+  // free cash flow and capital expenditures (`capital_expenditures_ttm` is already negative, the
+  // twin of `neg_capital_expenditures_ttm`), and a bank's Summary "Net revenue". Appended.
+  'dividend_payment_date_upcoming',
+  'ebitda_ttm',
+  'free_cash_flow_ttm',
+  'capital_expenditures_ttm',
+  'net_revenue_ttm',
 ] as const;
 
 export type FinancialsHistoryColumn = (typeof FINANCIALS_HISTORY_COLUMNS)[number];
@@ -142,6 +157,11 @@ export const TRADINGVIEW_SCALAR_COLUMNS: readonly FinancialsHistoryColumn[] = [
   'dividends_yield_current',
   'dividend_payout_ratio_ttm',
   'dividend_payment_date_recent',
+  'dividend_payment_date_upcoming',
+  'ebitda_ttm',
+  'free_cash_flow_ttm',
+  'capital_expenditures_ttm',
+  'net_revenue_ttm',
 ];
 
 /**
@@ -157,4 +177,5 @@ export const TRADINGVIEW_TIME_COLUMNS: ReadonlySet<FinancialsHistoryColumn> = ne
   'earnings_release_date',
   'earnings_release_next_date',
   'dividend_payment_date_recent',
+  'dividend_payment_date_upcoming',
 ]);

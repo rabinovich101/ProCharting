@@ -53,10 +53,11 @@ export const QUOTE_SESSIONS_PER_HOUR = 60;
 /** Rolling hour, above the earnings-season peak (about 80 symbols a day). */
 export const QUOTE_SYMBOLS_PER_HOUR = 600;
 /**
- * About 3 times the largest real answer (NYSE:B, 32,729 characters with the 40 fields,
- * 2026-10-12). A session that ignored the field list (276 KB for one symbol) fails as `protocol`.
+ * About 3 times the largest real answer (NYSE:B, 53,790 characters framed with the 129 fields of
+ * content revision 3, 2026-10-31; 32,729 with the 40 fields of revision 2). A session that
+ * ignored the field list (276 KB for one symbol) fails as `protocol`.
  */
-export const QUOTE_MAX_CHARS_PER_SYMBOL = 100_000;
+export const QUOTE_MAX_CHARS_PER_SYMBOL = 170_000;
 /**
  * A fund session's cap: about 3 times the largest fund answer with the fund fields (AMEX:AGG,
  * 344,361 characters with its 1,000 holdings, 2026-10-17; 386 K unfiltered). Funds have their own

@@ -614,10 +614,11 @@ test('a fresh ready document below the revision the worker writes is due; one at
       ),
       gate,
     );
-  assert.equal(TRADINGVIEW_QUOTE_CONTENT_REVISION, 2);
+  assert.equal(TRADINGVIEW_QUOTE_CONTENT_REVISION, 3);
   assert.equal(due(1), true, 'a Phase 4 document is refetched for the blocks');
+  assert.equal(due(2), true, 'a Phase 5 document is refetched for the G3a blocks');
   assert.equal(due(TRADINGVIEW_QUOTE_CONTENT_REVISION), false);
-  // A worker rolled back to revision 1 leaves revision-2 documents alone.
+  // A worker rolled back to revision 1 leaves newer documents alone.
   assert.equal(
     isQuoteDue(
       buildSourceRefreshState(
