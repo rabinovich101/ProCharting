@@ -131,14 +131,15 @@ test.describe('signed in', () => {
     await expect(website).toHaveAttribute('target', '_blank');
     await expect(website).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(website.locator('svg.fin-ext')).toHaveCount(1);
-    // TradingView's link spans its cell (335.5 × 30 at a 1566 area, re-measured 2026-10-31): the
-    // cell is the link, so pointing past the glyph turns the host and glyph #2962ff.
+    // TradingView's link spans its cell and is one value line tall (335.5 × 30 at a 1566 area,
+    // 431.5 × 28 at 951, re-measured 2026-10-31): the cell is the link, so pointing past the glyph
+    // turns the host and glyph #2962ff. The default 1280 window leaves a 929 area: the 28px line.
     await website.scrollIntoViewIfNeeded();
     const websiteBox = (await website.boundingBox())!;
     const websiteCell = (await website.locator('xpath=..').boundingBox())!;
     expect(websiteBox.x).toBeCloseTo(websiteCell.x, 1);
     expect(websiteBox.width).toBeCloseTo(websiteCell.width, 1);
-    expect(websiteBox.height).toBe(30);
+    expect(websiteBox.height).toBe(28);
     await page.mouse.move(websiteBox.x + websiteBox.width - 6, websiteBox.y + websiteBox.height / 2);
     await expect(website).toHaveCSS('color', 'rgb(41, 98, 255)');
     await expect(website.locator('svg.fin-ext')).toHaveCSS('color', 'rgb(41, 98, 255)');
@@ -752,6 +753,52 @@ test.describe('signed in', () => {
     );
     expect(Math.round(second!.y)).toBe(Math.round(first!.y));
     expect(third!.y).toBeGreaterThan(first!.y);
+  });
+
+  // TradingView's Key facts breakpoint classes (re-measured 2026-10-31, AAOI and KO, at areas 547,
+  // 548, 957 and 958): four per row from 958, the label 16/24 over the value 20/30; under 958 two
+  // per row, the label 14/18 over the value 18/28, so an item is 46 tall and the Website link 28
+  // with its glyph 6 under the link's top (7 on the 30 line); under 548 one per row. About keeps
+  // its 16/24 label. The widget bar takes 351px of a desktop window.
+  test("Key facts step where TradingView's in-chart view does", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const keyFacts = overviewSection(page, 'Key facts');
+    await expect(keyFacts.getByRole('link', { name: 'ao-inc.com' })).toBeVisible();
+    const narrow = { label: '14px/18px', value: '18px/28px', item: 46, link: 28, glyph: 6 };
+    const areas = [
+      { windowWidth: 898, areaWidth: 547, columns: 1, ...narrow },
+      { windowWidth: 899, areaWidth: 548, columns: 2, ...narrow },
+      { windowWidth: 1308, areaWidth: 957, columns: 2, ...narrow },
+      { windowWidth: 1309, areaWidth: 958, columns: 4, label: '16px/24px', value: '20px/30px', item: 54, link: 30, glyph: 7 },
+    ];
+    for (const { windowWidth, areaWidth, ...expected } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      const read = await keyFacts.locator('.fin-facts').evaluate((grid) => {
+        const items = [...grid.children];
+        const type = (node: Element) => {
+          const style = getComputedStyle(node);
+          return `${style.fontSize}/${style.lineHeight}`;
+        };
+        const link = grid.querySelector('.fin-ext-link')!;
+        const linkBox = link.getBoundingClientRect();
+        return {
+          columns: new Set(items.map((item) => Math.round(item.getBoundingClientRect().x))).size,
+          label: type(items[0].firstElementChild!),
+          value: type(items[0].lastElementChild!),
+          // The Website item: its label stays on one line at every area.
+          item: link.parentElement!.parentElement!.getBoundingClientRect().height,
+          link: linkBox.height,
+          glyph: link.querySelector('svg')!.getBoundingClientRect().y - linkBox.y,
+        };
+      });
+      expect(read, `area ${areaWidth}`).toEqual(expected);
+      await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('font-size', '16px');
+      await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('line-height', '24px');
+    }
   });
 
   // TradingView's in-chart rule (DESIGN.md § Financials view, Layout), a container query on its

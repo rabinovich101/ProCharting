@@ -152,6 +152,7 @@ colors-financials:
   fin-ink-faint: "#555555"
   fin-rule: "#2b2b2b"
   fin-rule-strong: "#464646"
+  fin-rule-soft: "#1a1a1a"
   fin-chart-grid: "#1a1a1a"
   fin-logo-bg: "#1a1a1a"
   fin-logo-ink: "#636363"
@@ -211,6 +212,7 @@ colors-financials-light:
   fin-ink-faint: "#b8b8b8"
   fin-rule: "#f2f2f2"
   fin-rule-strong: "#ebebeb"
+  fin-rule-soft: "#f2f2f2"
   fin-chart-grid: "#f2f2f2"
   fin-logo-bg: "#ebebeb"
   fin-logo-ink: "#ffffff"
@@ -2349,6 +2351,7 @@ components-admin:
     typography: "{typography.label-dense} at weight 700: the first letter of the name"
     rounded: "{rounded.circle}"
     sizes: "20px in the header, 18px for the Issuer (TradingView's issuer slot), 24px in the holdings and Top 10 rows; the letter is 11/700 at every size"
+    header: "the letter always, with the symbol's image (the widget bar's SymbolLogo, its own fallback hidden) laid over it; a symbol without an image, or whose image fails, shows the letter"
   financials-back:
     height: 34px
     rounded: "{rounded.md}"
@@ -2389,6 +2392,7 @@ components-admin:
     valueTypography: "{typography.heading-sm} at weight 400, leading 1.5"
     unit: "{typography.label-dense} caps, 4px after the value"
     grid: "4 columns, gap 16px × 48px"
+    narrow: "under a 958 analysis area: 2 columns, the label {typography.cell-label} at leading 18px, the value 18px at leading 28px (an item 46 tall); under 548: 1 column. About keeps its {typography.body-strong} label"
     tabInset: "padding 0 20px 24px; the first block of an Earnings or Dividends tab, 24px under the tab bar"
     soon: "{colors-financials.fin-down} for a Next report date fewer than 7 days out"
     session: "18px glyph in {colors-financials.fin-ink-muted}, 4px after the value (sun before the open, moon after the close)"
@@ -2561,7 +2565,8 @@ components-admin:
     textColor: "{colors-financials.fin-ink}"
     glyph: "18px, {colors-financials.fin-ink-muted}, 4px after the host, inside the link"
     hover: "host and glyph {colors-financials.fin-link}, no underline; the fund Home page's {colors-financials.fin-link-hover}"
-    box: "Key facts' Website spans its cell (a block on the value line, 335.5 × 30 at a 1566 area), so the whole cell is its hover; the fund Home page is shrink-wrapped with padding 2px and margin −2px (107 × 28 for ssga.com), the host, glyph and value line where they were"
+    box: "Key facts' Website spans its cell (a block on the value line, 335.5 × 30 at a 1566 area, 411 × 28 at 451), so the whole cell is its hover; the fund Home page is shrink-wrapped with padding 2px and margin −2px (107 × 28 for ssga.com, 98.95 × 28 at the 16px value under a 702 area), the host, glyph and value line where they were"
+    glyphTop: "Website 7 under its 30px line's top (6 on the 28px line); Home page 4 under the 24px value line's top at 16 and 18px alike"
     focus: "2px {colors.focus-ring} ring"
   financials-about:
     typography: "{typography.body-lg} at leading 24px"
@@ -4400,7 +4405,11 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
 - Key facts: four columns, gap 16 × 48.
 - Breakpoints by analysis-area width:
   - ≤1150: header padding 20 and content padding 0.
-  - ≤950: one card column and two facts per row.
+  - ≤950: one card column.
+  - Under 958, TradingView's Key facts breakpoint class (re-measured 2026-10-31 at areas 547, 548,
+    957 and 958, the Earnings and Dividends facts included): two facts per row, the label 14/600/18
+    and the value 18/400/28, so an item is 46 tall and the Website link 28. Under 548: one fact per
+    row. About keeps its 16/24 label.
   - ≤750: Segments goes into a `•••` overflow pill, TradingView's 52 × 34 with a 28px three-dot
     glyph. Below that, any pill that no longer fits joins it whole; a pill is never clipped. The
     `•••` pill opens a menu of the hidden tabs flush under it, its left edge on the pill's; the
@@ -4413,7 +4422,7 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
     holds the Financials bar's trailing end (a fund's two pills never overflow), so the menu stays
     inside the analysis area at every desktop width (swept at areas 417 to 751).
     A desktop window only: a phone window has no `•••` pill (Phone, tab pills).
-  - ≤450: one fact per row, and a donut card wraps its legend under the donut at full width.
+  - ≤450: a donut card wraps its legend under the donut at full width.
   - Below about 1000px of window: Back to chart becomes icon-only.
   - A window of 767px or less: the phone rules below.
 - Revenue to profit conversion follows TradingView's in-chart rule, a container query on its
@@ -4464,8 +4473,9 @@ and 767 where a rule steps).
 
 - The rules follow the window, as TradingView's phone pages do, not the analysis area: a 750px area
   on a desktop window keeps the desktop ones, whose bar spacing and Revenue to profit conversion
-  follow the area (Layout). At phone width the ≤1150, ≤950 and ≤450 area rules
-  also apply. The ≤750 `•••` pill does not: the tab pills scroll sideways instead.
+  follow the area (Layout). At phone width the ≤1150, ≤950 and ≤450 area rules, the Key facts
+  steps (under 958 and 548) and the fund stat steps (under 702: one per row at 16px) also apply.
+  The ≤750 `•••` pill does not: the tab pills scroll sideways instead.
 - The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
   a row closes the drawer and the view fills the window under the 56px header.
 - Touch targets: Back to chart is 44 × 44 around its 28px glyph (7px a side), overhanging the 34px
@@ -4552,6 +4562,10 @@ and 767 where a rule steps).
 
 - The grid tone is `fin-chart-grid` on every chart: `#f2f2f2`, and `#1a1a1a` in dark, one step
   under the `#2b2b2b` row rules (TradingView, re-measured 2026-10-31 at 1916 and 801).
+- Row rules come in two tones in dark, as TradingView's: the statement tables and the payout
+  history keep `fin-rule` (`#2b2b2b`), and the fund's Returns, Top 10, What's in the fund,
+  Breakdown by region and Holdings rows take `fin-rule-soft` (`#1a1a1a`; re-measured 2026-10-31
+  on SPY at 1916). Both are `#f2f2f2` in light. The Holdings head keeps `fin-rule-strong`.
 - Card charts: plot about 130px, five grid rules at rows 7/40/72/105/137, an ink baseline and a
   bold `0.00` wherever zero falls, the Earnings dot plots included (tv-08: the EPS zero in the
   middle is dark and bold). Card line points are r 2.5 with a 1.5 stroke (tv-04).
@@ -4993,7 +5007,10 @@ revision 2: websocket fields plus the symbol-description About).
 - Two tabs, Overview and Holdings. Overview, in TradingView's order:
   - **Key stats** (the scan document): AUM and Fund flows (1Y) with the USD unit, Dividend yield
     (indicated), Discount/Premium to NAV, Shares outstanding, Expense ratio. 16/400 labels over
-    `title-sm` values, 4 × 347.5 at a 32px gap.
+    `title-sm` values, 4 × 347.5 at a 32px gap. Key stats, Fund info and Classification take
+    TradingView's container steps (re-measured 2026-10-31 at areas 701, 702, 957, 958, 1213, 1214
+    and 1854): five per row from 1854, four from 1214, three from 958, two from 702; under 702 one
+    per row, 20 apart, with the values at 16/600/24 (labels and units keep their size).
   - **Fund info** (the fund document): Issuer, Brand, Home page (the host, external link, hovering
     `fin-link-hover` from anywhere in its 2px padding, set off by a −2px margin as TradingView's),
     Inception date, Structure, Index tracked, Replication method, Management

@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 
+import { GUEST_LAYOUT_STORAGE_KEY, TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './chart-layout-storage';
+
 /**
  * Market and account mocks for the Financials view (design/DESIGN.md § Financials view), in the
  * shape `symbol-performance.spec.ts` uses. `/api/financials` answers from the committed
@@ -471,6 +473,41 @@ export const shiftTabOntoCoveredControl = async (target: Locator, next: Locator)
   await next.evaluate((element: HTMLElement) => element.focus({ preventScroll: true }));
   await target.page().keyboard.press('Shift+Tab');
   await expect(target).toBeFocused();
+};
+
+/**
+ * Switches the theme the way the app does: rewrites `theme` on every stored layout and reloads, so
+ * the chart's palette follows too (setting `data-theme` alone switches only the CSS).
+ */
+export const setChartThemeThroughLayout = async (page: Page, theme: 'light' | 'dark') => {
+  const keys = [GUEST_LAYOUT_STORAGE_KEY, TEST_ACCOUNT_LAYOUT_STORAGE_KEY];
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (keys) =>
+          keys.some((key) => {
+            const snapshot = JSON.parse(localStorage.getItem(key) ?? '{}');
+            return Array.isArray(snapshot.layouts) && snapshot.layouts.length > 0;
+          }),
+        keys,
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(
+    ({ keys, theme }) => {
+      for (const key of keys) {
+        const snapshot = JSON.parse(localStorage.getItem(key) ?? '{}') as {
+          layouts?: Array<{ theme: string }>;
+        };
+        if (!Array.isArray(snapshot.layouts)) continue;
+        for (const layout of snapshot.layouts) layout.theme = theme;
+        localStorage.setItem(key, JSON.stringify(snapshot));
+      }
+    },
+    { keys, theme },
+  );
+  await page.reload();
+  await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', theme);
 };
 
 /** Opens the details header's Metrics menu and picks a row (Financials or Profile). */

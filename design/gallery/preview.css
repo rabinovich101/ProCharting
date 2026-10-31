@@ -6261,6 +6261,7 @@ a.pc-health-control {
   font-weight: var(--type-code-strong-weight);
   height: 20px;
   justify-content: center;
+  line-height: 16px;
   margin-right: 8px;
   overflow: hidden;
   width: 20px;
@@ -6488,7 +6489,14 @@ a.pc-health-control {
 
 /* ---------- key facts (stocks) ---------- */
 .pc-fin-facts { display: grid; gap: 16px 48px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* TradingView's in-chart steps (re-measured 2026-10-31): two per row under a 958 area (.is-two),
+   one under 548 (.is-one), both with the label 14/600/18 and the value 18/400/28 (an item 46
+   tall). About keeps its 16/24 label. */
 .pc-fin-facts.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pc-fin-facts.is-one { grid-template-columns: minmax(0, 1fr); }
+.pc-fin-facts:is(.is-two, .is-one) .pc-fin-fact-label { font-size: var(--type-cell-label-size); line-height: 18px; min-height: 18px; }
+.pc-fin-facts:is(.is-two, .is-one) .pc-fin-fact-value { font-size: var(--type-title-sm-size); line-height: 28px; }
+.pc-fin-facts:is(.is-two, .is-one) .pc-fin-fact-value > .pc-skeleton { margin: 4px 0; }
 .pc-fin-fact-label {
   align-items: center;
   display: flex;
@@ -6506,10 +6514,12 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   margin-top: 0; /* the 30px line box starts at the label's bottom: an item is 24 + 30 */
   white-space: nowrap;
 }
+/* On TradingView's 16px line, so the unit never deepens the 28px value line (.is-two, .is-one). */
 .pc-fin-unit {
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-body-lg-weight);
   letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 16px;
   margin-left: 4px;
   text-transform: uppercase;
 }
@@ -6985,8 +6995,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* CEO and Website wrap in their column instead of running past it (long names and hosts). */
 .pc-fin-fact-value.is-text { white-space: normal; }
 /* Website spans its cell, as TradingView's: the cell is the link, so pointing anywhere in it
-   turns the host and glyph --fin-link. The host and glyph keep their places on the value line. */
-.pc-fin-fact-value > .pc-fin-ext-link { display: block; }
+   turns the host and glyph --fin-link. As TradingView's, the link is a flex row and the glyph,
+   with a 2px top margin, is centred on the value line: 7 under its top on the 30px line, 6 on
+   the 28px one. */
+.pc-fin-fact-value > .pc-fin-ext-link { align-items: center; display: flex; }
+.pc-fin-fact-value > .pc-fin-ext-link > .pc-fin-ext { margin-top: 2px; }
 /* Profile states: "Not available yet" / "Not available right now" sit in a fact's 30px value
    line, and under the About label as the muted 14px caption line (not the 16/24 text). A loading slot is
    the 120 × 20 value skeleton (.pc-fin-fact-value > .pc-skeleton). */
@@ -7222,8 +7235,14 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    than the stock key facts. Label 16/24 400, value 18/24 600, unit 12/16 600 in
    sentence case. 4 per row, 347.5 items at a 32px column gap, 74px row pitch. */
 .pc-fin-stats { display: grid; gap: 24px 32px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* TradingView's container steps (re-measured 2026-10-31): five per row from a 1854 area, four
+   from 1214 (the base), three from 958, two from 702, one under 702 (20 apart, the value
+   16/600/24). */
+.pc-fin-stats.is-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pc-fin-stats.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pc-fin-stats.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.pc-fin-stats.is-one { grid-template-columns: minmax(0, 1fr); }
+.pc-fin-stats.is-one { gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.pc-fin-stats.is-one .pc-fin-stat-value { font-size: var(--type-body-strong-size); }
 .pc-fin-stat { min-width: 0; }
 .pc-fin-stat-label {
   font-size: var(--type-body-lg-size);
@@ -7259,6 +7278,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-stat-value > .pc-fin-ext-link { display: inline-block; margin: -2px; max-width: calc(100% + 4px); overflow: hidden; padding: 2px; text-overflow: ellipsis; vertical-align: top; }
 .pc-fin-stat-value > .pc-fin-ext-link:hover, .pc-fin-stat-value > .pc-fin-ext-link.is-hover,
 .pc-fin-stat-value > .pc-fin-ext-link:hover > .pc-fin-ext, .pc-fin-stat-value > .pc-fin-ext-link.is-hover > .pc-fin-ext { color: var(--fin-link-hover); }
+/* The glyph's top 4px under the value line's top at 16 and 18px alike (TradingView's 18px glyph
+   with its 2px margin, centred on the 24px line). */
+.pc-fin-stat-value > .pc-fin-ext-link > .pc-fin-ext { margin-top: 4px; vertical-align: top; }
 /* A code with a tooltip (CFI): dotted underline in the muted tone. */
 .pc-fin-dotted { text-decoration: underline dotted var(--fin-ink-muted); text-underline-offset: 3px; }
 /* Copy-to-clipboard glyph button: TradingView's 18 × 18 box (radius 4) around its 18px glyph. The
@@ -7343,9 +7365,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-dtable.is-bleed { margin: 0 -20px; }
 .pc-fin-dtable.is-compact { --cell-pad: 8px; --edge-pad: 8px; --head-h: 36px; --row-h: 49px; }
+/* Fund rows (Returns, Top 10, holdings) and the lists rule in --fin-rule-soft, TradingView's;
+   the statement and payout rows keep --fin-rule. */
 .pc-fin-drow {
   align-items: center;
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
   display: grid;
   grid-template-columns: var(--cols, minmax(0, 1fr));
   min-height: var(--row-h);
@@ -7414,7 +7438,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-list + .pc-fin-list { margin-top: 24px; }
 .pc-fin-list-row {
   align-items: center;
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
   display: grid;
   font-size: var(--type-caption-size);
   gap: 0 8px;

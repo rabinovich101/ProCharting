@@ -64,9 +64,13 @@ must leave the chart exactly as it was on Back.
   1566 area), so a point past its glyph turns host and glyph blue, and the Home page link has
   padding 2 and margin −2 (107 × 28 for ssga.com, its 2px rim hovers too) with the host where it
   was; every chart grid rule (`line.fin-grid`) is `rgb(242, 242, 242)` in light and
-  `rgb(26, 26, 26)` in dark, under the `rgb(43, 43, 43)` row rules; the letter logos (Issuer 18px,
-  holdings and Top 10 24px) are 11/700, `rgb(255, 255, 255)` on `rgb(235, 235, 235)` in light and
-  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark; the Overview card toggle 14/18, its committed and
+  `rgb(26, 26, 26)` in dark, under the `rgb(43, 43, 43)` statement and payout row rules; the fund
+  rows (Returns, Top 10, What's in the fund, Breakdown by region, Holdings) are ruled
+  `rgb(26, 26, 26)` in dark and `rgb(242, 242, 242)` in light, the Holdings head
+  `rgb(70, 70, 70)` / `rgb(235, 235, 235)`; the letter logos (header 20px, Issuer 18px, holdings
+  and Top 10 24px) are 11/700/16, `rgb(255, 255, 255)` on `rgb(235, 235, 235)` in light and
+  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark, the header's the name's first letter ("A" for
+  AAOI) under the symbol's image, with the widget bar logo's own fallback hidden; the Overview card toggle 14/18, its committed and
   hovered label white on `rgb(26, 26, 26)` (black on `rgb(242, 242, 242)` in light), the resting
   one `rgb(184, 184, 184)`, each button the bold label's width committed or not (a hidden 600
   copy), so neither moves when the other is chosen; the fund range buttons the same inks at 16/24
@@ -522,8 +526,17 @@ The support helpers:
 - **Overview profile and Segment revenue** (`financials-overview.spec.ts`, AAOI):
   - Key facts' eight values in order, ending "1997", "4.69 K", "Chih Hsiang Lin", "ao-inc.com".
     The Website link has `href` `http://www.ao-inc.com/`, `target="_blank"`, the `rel` and one
-    `svg.fin-ext`; it is its cell's width and 30 tall, and a point 6px inside the cell's right edge
-    turns it and its glyph `rgb(41, 98, 255)`.
+    `svg.fin-ext`; it is its cell's width and one value line tall (28 at the default 929 area, 30
+    from a 958 area), and a point 6px inside the cell's right edge turns it and its glyph
+    `rgb(41, 98, 255)`.
+  - Key facts' steps (TradingView's breakpoint classes): one per row at a 547 area, two at 548
+    and 957, four at 958; under 958 the label 14px/18px and the value 18px/28px, the Website item
+    46 tall, its link 28 with the glyph 6 under the link's top; at 958 16px/24px, 20px/30px, 54,
+    30 and 7. About's label stays 16px/24px.
+  - The fund stat grids (`financials-profile.spec.ts`, SPY): one per row at a 701 area (gap
+    20px, values 16px, the Home page link 98.95 wide), two at 702 and 957, three at 958 and 1213,
+    four at 1214, five at 1854 (values 18px, the link 107); the link is 28 tall and its glyph 4
+    under the value line's top at every step.
   - About: the text box is 72px tall. Focus "Show more" and press Enter: "Show less" is focused,
     `aria-expanded="true"`, 8px under the text; click it to collapse. An `about` of "A short
     text." has no button.

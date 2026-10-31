@@ -12231,3 +12231,99 @@ Tests:
 - app/procharts: `tsc --noEmit` is clean, `test:financials-view` 484 pass,
   `test:design-token-parity` passes, and the eight `tests/e2e/financials*.spec.ts` specs pass 137
   of 137 under the lock.
+
+#### Round 1 (2026-10-31)
+
+A verifier measured six differences after the entry above. Each was re-measured live on
+TradingView (logged out, in-chart Financials, window height 1038, a fresh load per width; AAOI,
+KO and SPY) and read back in the app (`section.fin-view` = window − 351) and the gallery. All six
+were real and are fixed at the rule; none is recorded as a deviation. This round also closes the
+entry above's three "Still different" bullets (the header's 20px circle, Key facts at 18/28 under
+958, the Home page glyph 3 under its line).
+
+- [x] Key facts columns. TradingView's Key facts carry JS breakpoint classes (`phoneLandscape`,
+  `tabletLandscape`), not our 950/450 container queries: one per row under a 548 area, two at
+  548–957, four from 958 (areas 547/548 and 957/958 read 1/2 and 2/4). The Earnings and
+  Dividends facts are the same block (KO's Dividends at 951: two per row). Ours stepped at 950 and
+  450. `.fin-facts` now steps at `(width < 958px)` and `(width < 548px)`; `.fin-cards` keeps 950.
+- [x] Key facts type. Under 958 TradingView sets the label 14/600/18 and the value 18/400/28
+  (an item 46 tall), from 958 16/600/24 over 20/400/30. About keeps 16/600/24 at 451. Ours was
+  16/24 over 20/30 at every area. The narrow rule is scoped to `.fin-facts`, so About keeps its
+  label; the value skeleton sits on the 28 line; the unit takes TradingView's 16px line (11/400/16),
+  which kept the line from growing to 30 under the 18px value. Read back at 451, 547, 548 and 957:
+  items 46, the Website link 411 × 28 at 451 (507, 230, 434.5 at the others), ao-inc.com 90.58
+  wide, the glyph 94.58 right of the link's start; from 958 the link is 30 tall and the host 98.8.
+- [x] Website glyph. TradingView's link is a flex row with the glyph (2px top padding) centred
+  on the value line: 6 under the link's top on the 28 line, 7 on the 30 line. Ours was
+  `vertical-align: -3px`, 5 on the 28 line. `.fin-fact-value > .fin-ext-link` is now a flex row
+  and its glyph has a 2px top margin: 6 and 7.
+- [x] Fund stat grids. TradingView's `container-aX_H8JcS` steps on its `content-container`
+  (= our `.fin-view`) at 702, 958, 1214 and 1854, not the memory note's 479/767/979, which is
+  another wrapper: one per row under 702 (gap 20 both ways, the values 16/600/24), two from 702,
+  three from 958, four from 1214, five from 1854 (gap 24 × 32, the values 18/600/24); labels
+  (16/400/24) and units (12/600/16) do not change. Ours was four, two at ≤950 and one at ≤450, at
+  18px. Read back at 701, 702, 957, 958, 1213, 1214 and 1854: 1, 2, 2, 3, 3, 4, 5 per row in all
+  three grids, ssga.com 72.95 wide at 16px (link 98.95 × 28) and 81 at 18px (107 × 28).
+- [x] Home page glyph. TradingView's glyph is 4 under the value line's top at both sizes (its
+  `newTab` has a 2px top margin in a centred flex row). Ours was 3 (`vertical-align: -3px`), and
+  a pixel offset cannot hold at both 16 and 18. `.fin-stat-value > .fin-ext-link > .fin-ext` is
+  now `vertical-align: top` with a 4px top margin: 4 at every step, the link still 28 tall.
+- [x] Header logo. TradingView's 20px header logo is the name's first letter
+  (`logo-VCNKubWq xxsmall letter`, 11/700/16) with the symbol's image laid over it when one loads.
+  Ours was the widget bar's SymbolLogo alone, whose fallback is a glyph on the symbol colour.
+  `FinancialsHeader` now draws the letter in `.fin-logo` (aria-hidden) and lays SymbolLogo over it
+  (absolute, transparent, its fallback hidden), so only a loaded image covers the letter. The
+  letter logos take TradingView's 16px line: the letter top is 3.00 in the 20px circle in the app
+  and the gallery, as TradingView's (15.73px gave 3.14). The 59 gallery header logos now show
+  one letter (A, S, T, J, B, E, I, V).
+- [x] Dark row rules. TradingView rules the fund rows `#1a1a1a` in dark (`--color-divider-secondary`
+  on Returns, `--color-border-table` on the Holdings list, and the Top 10, What's in the fund and
+  Breakdown by region rows) and keeps `#2b2b2b` on the statement tables and the payout history;
+  every row is `#f2f2f2` in light; the Holdings head is `#464646` (`#ebebeb`). This corrects the
+  entry above, which kept every row rule on `--fin-rule`. The new token `--fin-rule-soft`
+  (`#1a1a1a` dark, `#f2f2f2` light) is in tokens.css, globals.css and DESIGN.md, and rules
+  `.fin-drow`, `.fin-dtable.is-closed` and `.fin-list-row` (`.pc-fin-drow`, `.pc-fin-list-row`
+  in the gallery). Native (`.pc-native-fin-*`) is unchanged.
+
+Gallery: a Key facts specimen at 750 (`.pc-fin-facts.is-two`) and 450 (`.is-one`) areas, the
+narrow type on both modifiers, `.pc-fin-stats.is-three` / `.is-five` recipes, `.is-one` at 16px
+with a gap of 20, a Fund info excerpt (Issuer, Brand, Home page, Inception date) in the 450
+Profile frame, and the notes updated. Gallery read-back in both themes: the letters at top 3.00,
+the narrow facts 46 tall with the Website 28 and its glyph 6, the Home page 98.95 × 28 at 16px
+and 107 × 28 at 18px with the glyph 4, and the fund rows `rgb(26, 26, 26)` in dark.
+
+Still different (found while measuring, outside the six):
+- The header's image. TradingView lays the company image over its letter
+  (`applied-optoelectronics.svg`, `spdr-sandp500-etf-tr.svg` from s3-symbol-logo, natural width
+  18); ours lays SymbolLogo's image over the letter only when the symbol option carries an
+  `iconUrl` that loads, which a stock or a fund does not, so the letter shows where TradingView
+  shows the image. Image logos are G4i's (open).
+- Key facts labels at a 958–~1100 area: TradingView keeps each label on one line and ellipsizes
+  it (`apply-overflow-tooltip`), so its first row stays 54 tall at 958; ours wraps "Dividend
+  yield (indicated)" to two lines in a 193.5 column (78). The label is a flex button with its
+  chevron, so an ellipsis needs a text span; not done here.
+- The fund page's content at a 1854 area: TradingView's grid starts at x 100 and is 1654 wide
+  (columns 305.2); ours starts at x 40 and is 1774 wide (329.2). TradingView appears to cap the
+  content width at wide areas; not measured further.
+
+Files: tokens.css, globals.css, preview.css, DESIGN.md (`fin-rule-soft`, `financials-fact.narrow`,
+`financials-logo.header`, `financials-external-link` box and glyph, the Layout breakpoints, the
+fund stat steps, the row-rule tones), the gallery's overview, profile and header specimens,
+financials-header.tsx, docs/architecture/financials.md and the feature map.
+
+Tests:
+- financials-overview.spec.ts: Key facts at areas 547, 548, 957 and 958 (columns, label and value
+  type, the Website item, link and glyph), About's label at 16/24; the Website at the default 929
+  area is 28 tall.
+- financials-profile.spec.ts: the stat grids at 701, 702, 957, 958, 1213, 1214 and 1854 (columns,
+  gap, value size, the Home page link 98.95 or 107 wide, 28 tall, glyph 4); the fund rows in both
+  themes through the layout (`setChartThemeThroughLayout`, new in support/financials.ts).
+- financials.spec.ts: the header letter in both themes through the layout.
+- financials-earnings.spec.ts: the confirmed-session value line is 28 at the default 929 area.
+- Gallery: every `.pc-fin-facts` and `.pc-fin-stats` on the eight financials pages carries the
+  modifier its frame's width calls for (33 grids); the 18 and 24px letters read top 2.00 and 5.00
+  in the gallery and the app (TradingView's 24px 5.0). Selenium (Chrome) renders the new 750 and
+  450 Key facts frames and the 450 Fund info excerpt as Playwright does, in both themes.
+- app/procharts: `tsc --noEmit` is clean, `test:financials-view` 484 pass,
+  `test:design-token-parity` passes, app/mobile `financials-colors.test.mts` 4 pass, and the eight
+  `tests/e2e/financials*.spec.ts` specs pass 141 of 141 under the lock.

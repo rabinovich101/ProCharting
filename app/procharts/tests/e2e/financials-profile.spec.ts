@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
   createFinancialsSequence,
@@ -7,6 +7,7 @@ import {
   installFinancialsMocks,
   openMetricsRow,
   readFinancialsFixture,
+  setChartThemeThroughLayout,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -202,6 +203,98 @@ test.describe('signed in', () => {
       await page.mouse.move(rim.x + 1, rim.y + rim.height / 2);
       await expect(home).toHaveCSS('color', 'rgb(30, 83, 229)');
     }
+  });
+
+  // TradingView's container steps on the fund stat grids (re-measured 2026-10-31, SPY, at areas
+  // 701, 702, 957, 958, 1213, 1214 and 1854): one per row under 702, 20 apart, with the values at
+  // 16/600/24 (the Home page link 98.95 wide); two from 702, three from 958, four from 1214 and
+  // five from 1854, the values 18/600/24. The Home page link stays 28 tall and its glyph 4 under
+  // the value line's top at either size.
+  test("SPY: the stat grids step where TradingView's in-chart view does", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const view = financialsView(page);
+    await expect(view.locator('.fin-stat-value > .fin-ext-link')).toBeVisible();
+    const wide = { gap: '24px 32px', value: '18px', home: 107 };
+    const areas = [
+      { areaWidth: 701, columns: 1, gap: '20px', value: '16px', home: 98.95 },
+      { areaWidth: 702, columns: 2, ...wide },
+      { areaWidth: 957, columns: 2, ...wide },
+      { areaWidth: 958, columns: 3, ...wide },
+      { areaWidth: 1213, columns: 3, ...wide },
+      { areaWidth: 1214, columns: 4, ...wide },
+      { areaWidth: 1854, columns: 5, ...wide },
+    ];
+    for (const { areaWidth, columns, ...expected } of areas) {
+      await page.setViewportSize({ width: areaWidth + 351, height: 1038 });
+      await expect.poll(() => view.evaluate((node) => node.getBoundingClientRect().width)).toBe(areaWidth);
+      const read = await view.evaluate((node) => {
+        const grids = [...node.querySelectorAll('.fin-stats')];
+        const link = node.querySelector('.fin-stat-value > .fin-ext-link')!;
+        const value = link.parentElement!;
+        const linkBox = link.getBoundingClientRect();
+        return {
+          columns: grids.map(
+            (grid) => new Set([...grid.children].map((stat) => Math.round(stat.getBoundingClientRect().x))).size,
+          ),
+          gap: getComputedStyle(grids[0]).gap,
+          value: getComputedStyle(value).fontSize,
+          home: Math.round(linkBox.width * 100) / 100,
+          link: linkBox.height,
+          glyph: link.querySelector('svg')!.getBoundingClientRect().y - value.getBoundingClientRect().y,
+        };
+      });
+      expect(read, `area ${areaWidth}`).toEqual({
+        columns: [columns, columns, columns],
+        ...expected,
+        link: 28,
+        glyph: 4,
+      });
+    }
+  });
+
+  // TradingView's row rules (re-measured 2026-10-31 on SPY at 1916, both themes): Returns, Top 10,
+  // What's in the fund, Breakdown by region and the Holdings rows #1a1a1a in dark, a step under the
+  // payout history's #2b2b2b; every row #f2f2f2 in light; the Holdings head #464646 (#ebebeb).
+  test("SPY: the fund rows take TradingView's rules in both themes", async ({ page }) => {
+    await installFinancialsMocks(page);
+    const rule = (locator: Locator) => locator.evaluate((node) => getComputedStyle(node).borderBottomColor);
+    const read: Record<string, Record<string, string>> = {};
+    for (const theme of ['light', 'dark'] as const) {
+      await page.goto('/?symbol=STOCK:SPY');
+      await expect(page.locator('.wb-details')).toBeVisible();
+      await setChartThemeThroughLayout(page, theme);
+      await openMetricsRow(page, 'Profile');
+      const view = financialsView(page);
+      await expect(view.locator('.fin-list-row').first()).toBeVisible();
+      await expect(view.locator('.fin-history-row:not(.is-head)').first()).toBeVisible();
+      const rules: Record<string, string> = {
+        returns: await rule(view.locator('.fin-dtable.is-returns > .fin-drow').nth(1)),
+        top10: await rule(view.locator('.fin-dtable.is-top10 > .fin-drow').nth(1)),
+        top10Close: await rule(view.locator('.fin-dtable.is-closed')),
+        list: await rule(view.locator('.fin-list-row').first()),
+        history: await rule(view.locator('.fin-history-row:not(.is-head)').first()),
+      };
+      await sectionTabs(page, 'Profile').filter({ hasText: 'Holdings' }).click();
+      const holdings = view.locator('.fin-dtable.is-holdings.is-hoverable');
+      await expect(holdings.locator('.fin-drow').nth(2)).toBeVisible();
+      rules.holdingsHead = await rule(holdings.locator('.fin-dhead'));
+      rules.holdings = await rule(holdings.locator('.fin-drow:not(.fin-dhead)').first());
+      read[theme] = rules;
+    }
+    const rows = (soft: string, history: string, head: string) => ({
+      returns: soft,
+      top10: soft,
+      top10Close: soft,
+      list: soft,
+      history,
+      holdingsHead: head,
+      holdings: soft,
+    });
+    expect(read).toEqual({
+      light: rows('rgb(242, 242, 242)', 'rgb(242, 242, 242)', 'rgb(235, 235, 235)'),
+      dark: rows('rgb(26, 26, 26)', 'rgb(43, 43, 43)', 'rgb(70, 70, 70)'),
+    });
   });
 
   test('SPY: AUM and Fund Flows hover, step by keyboard and switch range', async ({ page }) => {

@@ -432,6 +432,8 @@
   --fin-ink-faint: #555555;                                            /* help glyph, locked             */
   --fin-rule: #2b2b2b;                                                 /* row rules                      */
   --fin-rule-strong: #464646;                                          /* search ring, divider, pagers, menu and holdings rules */
+  /* TradingView's fund list and table rows (re-measured 2026-10-31 at 1916). */
+  --fin-rule-soft: #1a1a1a;                                            /* Top 10, Returns, list and holdings rows */
   /* TradingView's chart grid and letter logo (re-measured 2026-10-31 at 1916 and 801). */
   --fin-chart-grid: #1a1a1a;                                           /* chart grid rules               */
   --fin-logo-bg: #1a1a1a;                                              /* letter logo circle             */
@@ -558,6 +560,7 @@
   --fin-ink-faint: #b8b8b8;
   --fin-rule: #f2f2f2;
   --fin-rule-strong: #ebebeb;
+  --fin-rule-soft: #f2f2f2;
   --fin-chart-grid: #f2f2f2;
   --fin-logo-bg: #ebebeb;
   --fin-logo-ink: #ffffff;

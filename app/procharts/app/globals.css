@@ -10180,6 +10180,9 @@ button.watchlist-advanced-row:hover {
   --fin-ink-faint: #555555;
   --fin-rule: #2b2b2b;
   --fin-rule-strong: #464646;
+  /* TradingView's fund list and table rows (re-measured 2026-10-31 at 1916): one step under the
+     statement rows' --fin-rule. */
+  --fin-rule-soft: #1a1a1a;
   /* TradingView's chart grid and letter logo (re-measured 2026-10-31 at 1916 and 801). */
   --fin-chart-grid: #1a1a1a;
   --fin-logo-bg: #1a1a1a;
@@ -10313,6 +10316,7 @@ button.watchlist-advanced-row:hover {
   --fin-ink-faint: #b8b8b8;
   --fin-rule: #f2f2f2;
   --fin-rule-strong: #ebebeb;
+  --fin-rule-soft: #f2f2f2;
   --fin-chart-grid: #f2f2f2;
   --fin-logo-bg: #ebebeb;
   --fin-logo-ink: #ffffff;
@@ -14164,14 +14168,24 @@ button.watchlist-advanced-row:hover {
   font-weight: var(--type-code-strong-weight);
   height: 20px;
   justify-content: center;
+  line-height: 16px;
   margin-right: 8px;
   overflow: hidden;
+  position: relative;
   width: 20px;
 }
-/* The widget bar's SymbolLogo (.wb-details-logo, 24px) at the header's 20px. */
+/* The header's letter takes the widget bar's SymbolLogo (.wb-details-logo, 24px) over it at 20px,
+   as TradingView layers its image: only the image shows, so a symbol without one, or whose image
+   fails, keeps the letter. */
 .fin-logo > .fin-header-logo {
+  background: transparent;
   height: 20px;
+  inset: 0;
+  position: absolute;
   width: 20px;
+}
+.fin-logo > .fin-header-logo > .symbol-logo-fallback {
+  display: none;
 }
 .fin-title {
   font-size: var(--type-body-strong-size);
@@ -16219,10 +16233,12 @@ button.fin-fact-label:focus-visible {
   white-space: nowrap;
 }
 
+/* On TradingView's 16px line, so the unit never deepens the 28px value line under a 958 area. */
 .fin-fact-value > .fin-unit {
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-body-lg-weight);
   letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 16px;
   margin-left: 4px;
   text-transform: uppercase;
 }
@@ -16327,24 +16343,47 @@ button.fin-fact-label:focus-visible {
   position: absolute;
 }
 
-/* ≤950: one card column (gap 32) and two facts per row; ≤450: one fact per row, and a donut's
-   side legend wraps under it at the full card width (beside it, its values run off the card). */
+/* ≤950: one card column (gap 32); ≤450: a donut's side legend wraps under it at the full card
+   width (beside it, its values run off the card). */
 @container fin-view (max-width: 950px) {
   .fin-cards {
     gap: 32px;
     grid-template-columns: minmax(0, 1fr);
   }
+}
 
+/* Key facts and the tabs' facts step where TradingView's in-chart breakpoint classes do
+   (re-measured 2026-10-31 at areas 547, 548, 957 and 958): under 958, two per row with the label
+   14/600/18 and the value 18/400/28 (an item 46 tall, the value skeleton on the 28 line); under
+   548, one per row. About keeps its 16/24 label. */
+@container fin-view (width < 958px) {
   .fin-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fin-facts .fin-fact-label {
+    font-size: var(--type-cell-label-size);
+    line-height: 18px;
+    min-height: 18px;
+  }
+
+  .fin-facts .fin-fact-value {
+    font-size: var(--type-title-sm-size);
+    line-height: 28px;
+  }
+
+  .fin-facts .fin-fact-value > .skeleton {
+    margin: 4px 0;
+  }
+}
+
+@container fin-view (width < 548px) {
+  .fin-facts {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @container fin-view (max-width: 450px) {
-  .fin-facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .fin-donut-row {
     flex-wrap: wrap;
   }
@@ -16989,9 +17028,16 @@ button.fin-fact-label:focus-visible {
 }
 
 /* Website spans its cell, as TradingView's: the cell is the link, so pointing anywhere in it
-   turns the host and glyph --fin-link. The host and glyph keep their places on the value line. */
+   turns the host and glyph --fin-link. As TradingView's, the link is a flex row and the glyph,
+   with a 2px top margin, is centred on the value line: 7 under its top on the 30px line, 6 on
+   the 28px one. */
 .fin-fact-value > .fin-ext-link {
-  display: block;
+  align-items: center;
+  display: flex;
+}
+
+.fin-fact-value > .fin-ext-link > .fin-ext {
+  margin-top: 2px;
 }
 /* @financials-profile-end */
 
@@ -17109,6 +17155,13 @@ button.fin-fact-label:focus-visible {
 .fin-stat-value > .fin-ext-link:hover,
 .fin-stat-value > .fin-ext-link:hover > .fin-ext {
   color: var(--fin-link-hover);
+}
+
+/* The glyph's top 4px under the value line's top at 16 and 18px alike (TradingView's 18px glyph
+   with its 2px margin, centred on the 24px line). */
+.fin-stat-value > .fin-ext-link > .fin-ext {
+  margin-top: 4px;
+  vertical-align: top;
 }
 
 /* Issuer: the 18px logo letter 4px before the name. */
@@ -17338,9 +17391,11 @@ button.fin-fact-label:focus-visible {
   --cols: minmax(0, 1fr) auto;
 }
 
+/* Fund rows (Returns, Top 10, holdings) and the lists rule in --fin-rule-soft, TradingView's;
+   the statement and payout rows keep --fin-rule. */
 .fin-drow {
   align-items: center;
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
   display: grid;
   grid-template-columns: var(--cols, minmax(0, 1fr));
   min-height: var(--row-h);
@@ -17404,7 +17459,7 @@ button.fin-fact-label:focus-visible {
 
 /* The Top 10's right table closes with a rule over the weight bar. */
 .fin-dtable.is-closed {
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
 }
 
 .fin-dunit {
@@ -17505,7 +17560,7 @@ button.fin-fact-label:focus-visible {
 
 .fin-list-row {
   align-items: center;
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
   display: grid;
   font-size: var(--type-caption-size);
   gap: 0 8px;
@@ -17867,22 +17922,43 @@ button.fin-fact-label:focus-visible {
   padding-bottom: 5px;
 }
 
-/* ≤950: one card column (.fin-cards), two stats per row, Top 10 tables stacked; ≤450: one stat
-   per row. */
+/* ≤950: one card column (.fin-cards), Top 10 tables stacked. */
 @container fin-view (max-width: 950px) {
-  .fin-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .fin-top10 {
     gap: 32px;
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@container fin-view (max-width: 450px) {
+/* The stat grids take TradingView's container steps (re-measured 2026-10-31 at areas 701, 702,
+   957, 958, 1213, 1214 and 1854): five per row from 1854, four from 1214 (the base), three
+   from 958, two from 702; under 702 one per row, 20 apart, with the value at 16/600/24. */
+@container fin-view (width >= 1854px) {
   .fin-stats {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@container fin-view (width < 1214px) {
+  .fin-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container fin-view (width < 958px) {
+  .fin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container fin-view (width < 702px) {
+  .fin-stats {
+    gap: 20px;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fin-stat-value {
+    font-size: var(--type-body-strong-size);
   }
 }
 

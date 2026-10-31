@@ -2997,12 +2997,24 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     padding 6 12 and its date in `--fin-series-tip-date` (`#b8b8b8`) at 11/14, 4px under the value.
     The chart grid (`.fin-grid`, every card and large chart) reads `--fin-chart-grid`, `#f2f2f2`
     and `#1a1a1a` in dark, not the row rule (re-measured 2026-10-31). The letter logo
-    (`.fin-logo`, the Issuer's 18px and the holdings' 24px circles) is 11/700 in
-    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark. Key
-    facts' Website (`.fin-fact-value > .fin-ext-link`) is a block spanning its cell, so the
-    whole cell hovers it; the fund Home page link is an inline-block with padding 2 and margin
-    −2 that ellipsizes its own host, and its value (`.fin-stat-value:has(> .fin-ext-link)`) lets
-    the 2px rim show and take the pointer, as TradingView's do.
+    (`.fin-logo`, the Issuer's 18px and the holdings' 24px circles) is 11/700/16 in
+    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark. The
+    header's 20px circle (`FinancialsHeader`) draws the name's first letter too, with the widget
+    bar's `SymbolLogo` laid over it (absolute, transparent, its own fallback hidden), so only a
+    loaded image covers the letter, as TradingView layers its logos. Key facts' Website
+    (`.fin-fact-value > .fin-ext-link`) is a flex row spanning its cell, so the whole cell hovers
+    it and its glyph (2px top margin) is centred on the value line; the fund Home page link is an
+    inline-block with padding 2 and margin −2 that ellipsizes its own host, its glyph top-aligned
+    4px under the line, and its value (`.fin-stat-value:has(> .fin-ext-link)`) lets the 2px rim
+    show and take the pointer, as TradingView's do. Row rules come in two dark tones, as
+    TradingView's: the statement tables and the payout history keep `--fin-rule` (`#2b2b2b`), and
+    the fund rows (`.fin-drow`, `.fin-dtable.is-closed`, `.fin-list-row`: Returns, Top 10, the
+    exposure and region lists, Holdings) take `--fin-rule-soft` (`#1a1a1a`); both are `#f2f2f2`
+    in light. Key facts (`.fin-facts`, the tabs' facts included) step on `fin-view` at TradingView's
+    breakpoint classes: two per row with the label 14/600/18 and the value 18/400/28 under 958,
+    one per row under 548. The fund stat grids (`.fin-stats`) take TradingView's container steps:
+    five per row from 1854, four from 1214, three from 958, two from 702, one under 702 (gap 20,
+    the value 16/600/24).
     The block also declares TradingView's tones that later work reads (the pager, common tooltip,
     term underline, report-time and region-map tokens, `--viz-minority-interest`,
     `--viz-preferred-stock`, `--viz-summary-*`, `--viz-dividend-retained*`).

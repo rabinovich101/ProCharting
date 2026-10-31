@@ -7,6 +7,7 @@ import {
   readFinancialsFixture,
   readGapBelowTableHead,
   readGapRightOfLabelColumn,
+  setChartThemeThroughLayout,
   shiftTabOntoCoveredControl,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
@@ -406,6 +407,45 @@ test.describe('signed in', () => {
     await expect(plainRow.locator('th.lead')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     // The table opens on its newest columns, so the frozen column shows its seam.
     await expect(plainRow.locator('th.lead')).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 6px 0px 6px -6px');
+  });
+
+  // TradingView's header logo (re-measured 2026-10-31 at 1916, AAOI and SPY, both themes): the
+  // name's first letter at 11/700/16 in a 20px circle, #636363 on #1a1a1a in dark and white on
+  // #ebebeb in light, with the symbol's image laid over it when one loads. The mocks carry no
+  // image, so the letter shows; the widget bar logo's own fallback stays hidden.
+  test("the header's logo is TradingView's letter in both themes", async ({ page }) => {
+    await installFinancialsMocks(page);
+    const read: Record<string, unknown> = {};
+    for (const theme of ['light', 'dark'] as const) {
+      await page.goto('/?symbol=STOCK:AAOI');
+      await expect(page.locator('.wb-details')).toBeVisible();
+      await setChartThemeThroughLayout(page, theme);
+      await openMetricsRow(page, 'Financials');
+      const logo = page.locator('header.chart-topbar .fin-header .fin-logo');
+      await expect(logo).toBeVisible();
+      read[theme] = await logo.evaluate((node) => {
+        const style = getComputedStyle(node);
+        const box = node.getBoundingClientRect();
+        const fallback = node.querySelector('.symbol-logo-fallback');
+        return {
+          letter: [...node.childNodes]
+            .filter((child) => child.nodeType === Node.TEXT_NODE)
+            .map((child) => child.textContent)
+            .join(''),
+          size: [box.width, box.height],
+          type: `${style.fontSize}/${style.fontWeight}/${style.lineHeight}`,
+          fill: style.backgroundColor,
+          ink: style.color,
+          hidden: node.getAttribute('aria-hidden'),
+          fallback: fallback ? getComputedStyle(fallback).display : null,
+        };
+      });
+    }
+    const letter = { letter: 'A', size: [20, 20], type: '11px/700/16px', hidden: 'true', fallback: 'none' };
+    expect(read).toEqual({
+      light: { ...letter, fill: 'rgb(235, 235, 235)', ink: 'rgb(255, 255, 255)' },
+      dark: { ...letter, fill: 'rgb(26, 26, 26)', ink: 'rgb(99, 99, 99)' },
+    });
   });
 
   // TradingView's chart tooltip (re-measured 2026-10-27 at 1916, both themes): 18px rows whose label

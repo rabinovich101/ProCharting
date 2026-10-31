@@ -576,10 +576,11 @@ test.describe('signed in', () => {
         glyphGap: glyphBox.left - text.getBoundingClientRect().right,
       };
     });
-    // One 30px line, as the facts beside it; the glyph 4px after the text, inside that line.
-    expect(geometry.height).toBe(30);
+    // One value line, as the facts beside it: 28px under a 958 area (TradingView's breakpoint
+    // class; the default 1280 window leaves 929); the glyph 4px after the text, inside that line.
+    expect(geometry.height).toBe(28);
     expect(geometry.glyphTop).toBeGreaterThanOrEqual(0);
-    expect(geometry.glyphTop + 18).toBeLessThanOrEqual(30);
+    expect(geometry.glyphTop + 18).toBeLessThanOrEqual(28);
     expect(geometry.glyphGap).toBeCloseTo(4, 0);
   });
 
