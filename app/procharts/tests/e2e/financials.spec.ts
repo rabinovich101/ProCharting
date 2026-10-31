@@ -146,6 +146,10 @@ test.describe('signed in', () => {
     await expect(header.getByRole('heading', { level: 1 })).toHaveText(
       'Applied Optoelectronics, Inc.• Financials',
     );
+    // TradingView's view frame rounds its top-right corner 4 against the widget bar's gutter
+    // (re-measured 2026-10-31); the header overlay carries the frame's top, so it draws it.
+    await expect(header).toHaveCSS('border-radius', '0px 4px 0px 0px');
+    await expect(financialsView(page)).toHaveCSS('border-radius', '0px 4px 0px 0px');
     await expect(page.getByRole('button', { name: 'Back to chart' })).toBeFocused();
     await expect(sectionTabs(page)).toHaveText([
       'Overview',

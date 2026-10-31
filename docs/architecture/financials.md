@@ -3038,10 +3038,11 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     under its pill at the pill's left edge.
   - The fund Profile's copy button (`.fin-copy`) is TradingView's 18 × 18 box (radius 4, no fill)
     around its 18px glyph; the focus ring draws outside it.
-  - Radii are TradingView's (re-measured 2026-10-31), except the view's frame. `.fin-view` and
-    `.fin-header` are square, as every chart pane is (docked chrome). TradingView rounds its
-    Financials container `0 4px 0 0` and its chart container `4px 4px 0 0` (DESIGN.md
-    § Financials view, Deviations). The Overview's "No dividends" quiet card
+  - Radii are TradingView's (re-measured 2026-10-31). The frame rounds its top-right corner as
+    TradingView's view container does (`0 4px 0 0`, `--radius-xs`). `.fin-view` and `.fin-header`
+    both carry it, and the header overlay draws it, since the view's top 7px lies under the
+    header. Under 768px both are square: the view fills the window, so the corner meets its edge
+    (DESIGN.md § Shapes). The chart panes stay square. The Overview's "No dividends" quiet card
     (`.fin-quiet-card`) reads `--fin-radius-card` (12, declared once for both themes and mirrored
     by `test:design-token-parity`); with the Metrics menu's 10 and the segment thumb's 5
     (`--radius-md` − 3) it is off the 4/6/8 scale. The 34px pills read `--radius-pill`, which a

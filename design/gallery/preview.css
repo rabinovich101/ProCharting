@@ -6224,6 +6224,9 @@ a.pc-health-control {
   --skeleton-base: var(--fin-fill);
   --skeleton-sheen: var(--fin-fill-hover);
   background: var(--fin-bg);
+  /* TradingView's view frame rounds its top-right corner 4 against the widget bar's gutter
+     (re-measured 2026-10-31); square at phone width, where the corner meets the window edge. */
+  border-radius: 0 var(--radius-xs) 0 0;
   color: var(--fin-ink);
   display: flex;
   flex-direction: column;
@@ -6243,6 +6246,8 @@ a.pc-health-control {
 /* ---------- header: logo · title • kind ······ Back to chart ---------- */
 .pc-fin-header {
   align-items: center;
+  /* The frame's top carries its corner, as the app's header overlay does. */
+  border-radius: 0 var(--radius-xs) 0 0;
   display: flex;
   flex: none;
   min-height: 56px;
@@ -7661,6 +7666,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    by window, as TradingView's phone pages do (measured 2026-10-19, iPhone 13). At that width the
    ≤1150 area rules (header, tab bar and sections pad 20, content 0) already apply, and the compact
    Back is icon-only. */
+.pc-fin-frame.is-phone,
+.pc-fin-frame.is-phone .pc-fin-header { border-radius: 0; }
 .pc-fin-frame.is-phone .pc-fin-header { padding: 15px 20px 7px; }
 .pc-fin-frame.is-phone .pc-fin-tabbar { padding: 0 20px; }
 /* Tab pills: every pill in one row that scrolls sideways to the window's right edge, with no •••

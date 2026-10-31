@@ -97,6 +97,9 @@ test('the drawer path opens the view over the whole window, with no sideways pag
   await expect(page.locator('.wb-mobile-drawer-header')).toBeHidden();
   const header = await readBox(page.locator('header.chart-topbar .fin-header'));
   expect(header).toMatchObject({ x: 0, y: 0, width: VIEWPORT.width, height: 56 });
+  // The frame's corner meets the window edge here, with no gutter beside it: square.
+  await expect(page.locator('header.chart-topbar .fin-header')).toHaveCSS('border-radius', '0px');
+  await expect(financialsView(page)).toHaveCSS('border-radius', '0px');
   const view = await readBox(financialsView(page));
   expect(view.width).toBe(VIEWPORT.width);
   expect(view.y + view.height).toBe(VIEWPORT.height);

@@ -9314,7 +9314,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
   The dark Metrics and More menus' row inks, eyebrows, separators and hover fills, the copy glyph's
   dark rest and `--fin-table-row-hover` read that base (G1b round 2). (The dark committed pill, the
   hovered pill's ink and the segment's 18px line shipped in G1b's verification fixes.)
-- [x] G1d Radii: quiet card 12.
+- [x] G1d Radii: quiet card 12; the view frame's top-right corner 4 (`0 4px 0 0`).
 - [ ] G1e Analysis area = window − 350 (the widget bar gutter is 3px); area thresholds 548, 958, 1214,
   1854; side gap 20/40/100. The details header's Metrics button sits 2.5px lower than
   TradingView's (top 549.5 against 547 at 1916; found in G1b round 2).
@@ -12345,8 +12345,9 @@ What changed. The Overview's "No dividends" quiet card has TradingView's 12px ra
     10, the quiet card's 12 and the segment thumb's 5 (`rounded.md` − 3). It also says the 34px
     pills' `rounded.pill` draws TradingView's 17;
   - the "No dividends" bullet gives the card's look;
-  - the Deviations radii bullet's quiet-card and pills lines are struck. The view's square frame
-    still deviates; the verification fixes below give it a Deviations line of its own.
+  - the Deviations radii bullet's quiet-card and pills lines are struck. Round 1 of the
+    verification fixes gave the square frame a Deviations line; round 2 gives the frame
+    TradingView's corner and removes that line.
 - WORKFLOW rule 5 points to § Shapes for the off-scale radii instead of naming only the Metrics
   menu.
 - The overview gallery's geometry note describes the quiet card. `docs/architecture/financials.md`
@@ -12430,8 +12431,8 @@ Not verified, or still different outside this item:
 
 A verifier listed one difference, view-frame-top-right-radius, and it held. It was re-measured
 live: TradingView logged out, AAOI in-chart at 1916 × 1038, a fresh load per theme, dark through
-☰ → Dark theme. The probes are `tv-frame.mjs` and `tv-circle.mjs` in the G1d-radii-fix2 scratch
-folder, and the view survey is `tv-radii-view.mjs` in G1d-radii-fix.
+☰ → Dark theme. The probes are `tv-frame.mjs` in the G1d-radii-fix scratch folder and
+`tv-circle.mjs` in G1d-radii-fix2, and the view survey is `tv-radii-view.mjs` in G1d-radii-fix.
 
 - View frame (view-frame-top-right-radius). TradingView:
   - `container-SegVezaB` is the view's root, 1566 × 996 at y 42, white in light and black in
@@ -12448,7 +12449,7 @@ folder, and the view survey is `tv-radii-view.mjs` in G1d-radii-fix.
   radius, and every chart pane is square. That is the docked-chrome rule (DESIGN.md § Do's and
   Don'ts, WORKFLOW rule 5).
 
-  Fix, docs only:
+  Fix, docs only (withdrawn in round 2 below):
   - DESIGN.md gains a Deviations line: the view's frame is square, while TradingView rounds the
     top corners of its panels 4. It names both reasons: docked chrome is square, and the
     Financials styles stay in the `.fin-*` classes, with the widget bar column (G1e) as the only
@@ -12457,7 +12458,7 @@ folder, and the view survey is `tv-radii-view.mjs` in G1d-radii-fix.
     TradingView's".
   - This review's two claims that no radius deviates are corrected above.
 
-  No CSS changed:
+  No CSS changed (withdrawn in round 2, which rounds `.fin-header` at y 0):
   - `0 4px 0 0` on `.fin-view` would draw nothing. Its top 7px sits under the `.fin-header`
     overlay, which fills the toolbar row.
   - Rounding `.fin-header` would not match TradingView either. TradingView's corner sits at
@@ -12496,3 +12497,94 @@ Seen, not in this group:
   (302 × 996 at x 1569) and the watchlist widget compute `4px 0px 0px`. Against the gap, (1570,
   42) is `#ededed` and (1570, 43) is `#f6f6f6` in light, `#171717` and `#090909` in dark. Ours
   (`.wb-pages`) is square. This is app-wide widget-bar chrome, for G1e's column.
+
+### Verification fixes, round 2 (2026-10-31)
+
+The verifier raised view-frame-top-right-radius again, against round 1's documented deviation.
+The difference is real. Round 1's conclusion ("Fix, docs only", "No CSS changed") is withdrawn,
+and the frame now takes TradingView's corner.
+
+Live re-measurement. TradingView was logged out, AAOI in-chart, a fresh load per run, dark through
+☰ → Dark theme. The probes are `tv-corner.mjs`, `tv-corner-who.mjs` and `tv-corner-layers.mjs` in
+the G1d-radii-fix3 scratch folder.
+- `container-SegVezaB` computes `0px 4px 0px 0px` at windows 1916 (both themes), 1000 and 700
+  (light). It is [0, 42, W − 350, 996] each time. At 700 the widget bar is still beside it (pages
+  300, rail 45).
+- The 3px gap right of it is `#ebebeb` (dark `#1a1a1a`). The corner pixels are those the verifier
+  read: light (1564, 42) `#f8f8f8`, (1565, 42) `#ebebeb`, (1565, 43) `#f8f8f8`; dark `#090909`,
+  `#1a1a1a`, `#080808`.
+- Those pixels are three layers, each with the same 4px corner:
+  - the view container;
+  - the chart container under it (`chart-container-border`, `4px 4px 0 0`, overflow hidden,
+    position relative);
+  - the chart canvas that container clips.
+
+  Hiding the canvases live turns (1564, 42) into `#f5f5f5`. Hiding the chart container too turns it
+  into `#f1f1f1`, with (1563, 42) `#fafafa` and (1565, 44) `#fbfbfb`. That is one 4px corner:
+  coverage 0.30 on the pixel beside the corner and 0.75 to 0.80 on the next one in. Three layers
+  composite to 1 − 0.7³ = 0.66, which is the `#f8f8f8` seen.
+
+The fix:
+- globals.css: `.fin-view` and `.fin-header` take `border-radius: 0 var(--radius-xs) 0 0`. The
+  header overlay draws the corner, since the view's top 7px lies under it.
+- In the phone block (767px or less) both are 0. There the view fills the window, and the corner
+  meets the window edge with no gutter beside it. TradingView has no counterpart at that width:
+  at 700 its widget bar still stands beside the view. Its container is square at its top-left
+  corner, where it meets the window's left edge, and the phone rule follows that.
+- preview.css: `.pc-fin-frame` and `.pc-fin-header` take the same corner. The frame's
+  `overflow: hidden` clips the header, including the statistics sheet frame's header
+  (`position: relative`, z-index 5). `.pc-fin-frame.is-phone` and its header are 0. The state
+  boxes that reuse `.pc-fin-frame` (`fo-pad`, `fed-pad`, `fs-mini` and the charts page's frames)
+  round their top-right corner too.
+- No new token: 4 is `--radius-xs`, on the scale.
+- DESIGN.md:
+  - `financials-frame` gains `rounded: "0 {rounded.xs} 0 0"`;
+  - § Shapes states the frame's corner as the one exception to "docked chrome is square", with
+    the phone rule;
+  - round 1's Deviations bullet is removed;
+  - § Do's and Don'ts' "Don't round docked chrome" names the exception.
+- WORKFLOW rule 5 names the exception. docs/architecture/financials.md (Styles) and the feature
+  map's `financials-gates` describe the corner. ARCHITECTURE.md is unchanged.
+- The chart panes stay square. TradingView's chart container (`4px 4px 0 0`) and its widget bar's
+  pages box (`4px 0 0`) are app-wide chrome, outside this item.
+
+The app after the fix, measured with a temporary spec (since deleted) under the app-e2e lock, on
+the committed fixtures, AAOI, windows 1917 and 1001, both themes:
+- `section.fin-view` [0, 49, 1566, 989] and `.fin-header` [0, 0, 1566, 56] compute
+  `0px 4px 0px 0px`. At 1001 the area is 650, with the same values.
+- The corner pixels at 1917, light, against the top bar's `#f5f5f5`: (1563, 0) `#fdfdfd`, (1564, 0)
+  `#f8f8f8`, (1565, 0) `#f5f5f5`, (1565, 1) `#f8f8f8`, (1565, 2) `#fdfdfd`. That is coverage 0.80,
+  0.30, 0, 0.30, 0.80: TradingView's view corner on its own. Dark, against `#1e1531`: 0.78, 0.31,
+  0, 0.33, 0.80. The 1001 window draws the same pixels.
+- Ours does not show TradingView's three-layer pixels (0.65). Under our corner lies the top bar,
+  not a chart, and our panes are square and hidden under the view.
+
+Gallery (file://, Chromium, 1916, both themes):
+- every `.pc-fin-frame` on the eight Financials pages computes `0px 4px 0px 0px`, and every phone
+  frame `0px`, their headers alike;
+- no page scrolls sideways;
+- the fo-frame's outline and the fv-frame's border follow the corner, and the statistics sheet
+  frame's header is clipped to it.
+
+Selenium (headless Chrome, 1916 × 895) against Playwright, on financials-view.html's first frame:
+0 pixels past 40 levels in the corner's 30 × 40 region, in both themes. Over the whole viewport
+382 (light) and 247 (dark) differ, with no full 4 × 4 block: text antialiasing.
+
+Tests:
+- financials.spec.ts's first test asserts `0px 4px 0px 0px` on the header and the view at the
+  desktop window. financials-phone.spec.ts's drawer test asserts `0px` on both at 390.
+- Under the app-e2e lock, financials.spec.ts, financials-phone.spec.ts and
+  financials-overview.spec.ts: 76 of 76 pass (plus the probe).
+- `npx tsc --noEmit` is clean. eslint on the two specs: 0 errors, and only the existing
+  non-null-assertion warnings (35 and 8), none on the new lines. `test:design-token-parity`
+  passes.
+- Native is untouched.
+
+Not verified, or seen and not in this group:
+- The corner sits at y 0 against our top bar (`#f5f5f5`, dark `#1e1531`). TradingView's sits at
+  y 42, under its toolbar and a 4px gap (`#ebebeb`, dark `#1a1a1a`). Round 1 recorded the 42px
+  offset; the neighbour colour follows from it.
+- Our widget bar gutter (`.wb-resizer`) is `#ebebeb` in light, TradingView's gap colour. In dark
+  it is `rgba(207, 207, 219, 0.16)` (`#383149` on screen), against TradingView's `#1a1a1a`. This
+  is app-wide widget-bar chrome, and no group lists it.
+- Linux CI rendering was not checked. The assertions are computed CSS.

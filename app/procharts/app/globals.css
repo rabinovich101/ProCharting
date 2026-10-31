@@ -14108,6 +14108,9 @@ button.watchlist-advanced-row:hover {
   --skeleton-base: var(--fin-fill);
   --skeleton-sheen: var(--fin-fill-hover);
   background: var(--fin-bg);
+  /* TradingView's view frame rounds its top-right corner 4 against the widget bar's gutter
+     (re-measured 2026-10-31). This corner lies under the header overlay, which draws it. */
+  border-radius: 0 var(--radius-xs) 0 0;
   color: var(--fin-ink);
   /* The breakpoints are by analysis-area width, which is this box. */
   container: fin-view / inline-size;
@@ -14134,6 +14137,8 @@ button.watchlist-advanced-row:hover {
    is as wide as the analysis area and its own container query is the ≤1150 breakpoint. */
 .fin-header {
   background: var(--fin-bg);
+  /* The frame's top, so the frame's corner: TradingView's 0 4px 0 0 (see .fin-view). */
+  border-radius: 0 var(--radius-xs) 0 0;
   color: var(--fin-ink);
   container: fin-header / inline-size;
   font-family: var(--fin-font);
@@ -16589,13 +16594,16 @@ button.fin-fact-label:focus-visible {
 }
 
 @media (max-width: 767px) {
-  /* One track at phone width: the rail floats and the widget bar is a drawer. */
+  /* One track at phone width: the rail floats and the widget bar is a drawer. The frame's
+     corner meets the window edge, with no gutter beside it, so it is square. */
   .chart-stage > .fin-view {
+    border-radius: 0;
     grid-column: 1 / -1;
   }
 
   /* No widget bar column to leave room for. Overrides the inline right inset. */
   .chart-topbar[data-workspace-view='financials'] > .fin-header {
+    border-radius: 0;
     right: 0 !important;
   }
 

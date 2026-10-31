@@ -2336,6 +2336,7 @@ components-admin:
   financials-frame:
     backgroundColor: "{colors-financials.fin-bg}"
     textColor: "{colors-financials.fin-ink}"
+    rounded: "0 {rounded.xs} 0 0"  # TradingView's; square at phone width (§ Shapes)
     headerPadding: "15px 40px 7px"
     headerMinHeight: 56px
     tabbarHeight: 34px
@@ -2950,8 +2951,14 @@ The Financials view keeps TradingView's radii where they fall off this scale (re
 2026-10-27 and 2026-10-31): the Metrics menu's 10, the "No dividends" quiet card's 12
 (`{rounded-financials.fin-radius-card}`) and the segment thumb's 5 (`{rounded.md}` − 3,
 concentric in its 3px track). Its 34px pills are `{rounded.pill}`, which a 34px box clamps to
-TradingView's 17. The view's own frame is docked chrome and stays square, while TradingView rounds
-its top-right corner 4 (§ Financials view, Deviations).
+TradingView's 17.
+
+**The Financials view's frame rounds one corner.** This is the exception to "docked chrome is
+square". The frame's top-right corner is `{rounded.xs}` (`0 4px 0 0`) where it meets the widget
+bar's gutter, as TradingView's view container is (re-measured 2026-10-31 at windows 700, 1000 and
+1916, and in dark at 1916). The header overlay carries the frame's top, so it carries the corner
+too. At phone width the corner meets the window edge with no gutter beside it, so it is square.
+TradingView's container is square at its top-left corner, which meets the window's left edge.
 
 ## Components
 
@@ -5080,17 +5087,6 @@ revision 2: websocket fields plus the symbol-description About).
 
 **Deviations from TradingView, by rule.**
 
-- The view's frame is square. TradingView rounds the top corners of its panels 4px as app-wide
-  chrome (re-measured 2026-10-31 at 1916 on AAOI, both themes):
-  - the Financials container is `0 4px 0 0`, and its top-right corner shows against the 3px
-    widget-bar gap;
-  - the chart container is `4px 4px 0 0`.
-
-  Ours keeps every chart pane square: docked chrome is not rounded (§ Do's and Don'ts), and the
-  Financials styles stay inside the `.fin-*` classes, with the widget bar column as the only
-  app-wide change. No `.fin-*` box can carry the corner either. The view's box starts under the
-  header, and the header overlays the toolbar row, where TradingView's toolbar is unbroken. Every
-  radius inside the view is TradingView's (§ Shapes).
 - A grouped bar's inset is slot / 24 a side. TradingView's spacers (4 against an 80 bar,
   shrinking together) make it slot / 22, so once the floor no longer holds its bars are narrower
   than ours (measured 2026-10-24):
@@ -6044,7 +6040,8 @@ mono values on `{typography.price-mono}` / `{typography.mono-dense}`, the SQL ed
   third semantic color — lime and pink carry the whole system.
 - Don't use lime for body text or large fills; `{colors.accent-soft}` is the
   ceiling for washes.
-- Don't round docked chrome or shadow in-plane elements.
+- Don't round docked chrome or shadow in-plane elements. The Financials view's frame corner is
+  the one exception (§ Shapes).
 - Don't go below 11px for anything interactive; 10px is caps-badges only.
 - Don't invent radii (7px, 5px are legacy drift) or spacing off the 2/4/6/8 grid.
 - Don't dim disabled controls by remapping to grey — use opacity.

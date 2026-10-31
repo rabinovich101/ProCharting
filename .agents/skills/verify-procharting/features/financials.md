@@ -24,7 +24,10 @@ must leave the chart exactly as it was on Back.
   - the rail and panes stay mounted, `visibility: hidden` and inert (the canvases keep their
     size);
   - the paint loop and chart hotkeys stop, and replay pauses;
-  - Back to chart repaints.
+  - Back to chart repaints;
+  - the view's frame rounds its top-right corner 4 against the widget bar's gutter, as
+    TradingView's (`0px 4px 0px 0px` on `section.fin-view` and the `.fin-header` overlay, which
+    draws it); at a window of 767px or less the corner meets the window edge and is square.
 - `financials-type`: the view, its header and its chart tooltip render in TradingView's font
   (`--fin-font`, SF Pro on macOS) with tabular, lining figures on every text and
   `text-rendering: auto`; the pills match TradingView's widths (Income statement 162.58, Balance
