@@ -11,6 +11,10 @@
   /* Specimen layout only — the recipes are .pc-fin-* in preview.css. */
   .fv-frame { border: 1px solid var(--border-subtle); width: 1566px; }
   .fv-frame.is-narrow { width: 950px; }
+  /* Side-gap excerpts: a 360px slice of a frame's left or right edge (the corner is the right edge's). */
+  .fv-gaps { align-items: start; display: grid; gap: 16px 24px; grid-template-columns: repeat(2, max-content); }
+  .fv-frame.fv-edge { width: 360px; }
+  .fv-frame.fv-edge:not(.is-end), .fv-frame.fv-edge:not(.is-end) .pc-fin-header { border-radius: 0; }
   .fv-frame.is-phone { border: 0; outline: 1px solid var(--border-subtle); width: 390px; } /* a phone window: the view fills all 390 (an outline, not a border) */
   .fv-states { display: flex; flex-wrap: wrap; gap: 16px 24px; }
   .fv-state { display: grid; gap: 6px; justify-items: start; }
@@ -18,7 +22,7 @@
   .fv-pad { background: var(--fin-bg); border: 1px solid var(--border-subtle); padding: 16px; }
   .fv-entry { align-items: start; display: flex; flex-wrap: wrap; gap: 24px; }
   /* The details header the entry lives in (symbol-details.html recipe, abridged). */
-  .fv-dt-head { align-items: center; background: var(--surface-1); display: flex; gap: 0; height: 46px; padding: 0 4px 0 12px; width: 301px; }
+  .fv-dt-head { align-items: center; background: var(--surface-1); display: flex; gap: 0; height: 46px; padding: 0 4px 0 12px; width: 300px; }
   .fv-dt-head .sym { font-size: var(--type-body-strong-size); font-weight: var(--type-body-strong-weight); }
   .fv-dt-btn { align-items: center; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-strong); display: grid; height: 38px; place-items: center; width: 38px; }
   .fv-dt-btn svg { height: 28px; width: 28px; }
@@ -151,7 +155,7 @@
         <div class="fv-state"><span class="tone">pill · committed + hover (unchanged)</span><button class="pc-fin-pill is-active is-hover" type="button">Statements</button></div>
         <div class="fv-state"><span class="tone">pill · focus</span><button class="pc-fin-pill is-focus" type="button">Statements</button></div>
         <div class="fv-state"><span class="tone">pill · overflow</span><button class="pc-fin-pill is-overflow" type="button" aria-label="More sections"><svg><use href="#i-more"/></svg></button></div>
-        <div class="fv-state"><span class="tone">overflow · menu open (committed while open), flush under the pill at its left edge (≤750px)</span>
+        <div class="fv-state"><span class="tone">overflow · menu open (committed while open), flush under the pill at its left edge (Segments joins it under an 898px area)</span>
           <span style="display:inline-grid;gap:0;justify-items:start">
             <button class="pc-fin-pill is-overflow" type="button" aria-label="More sections" aria-expanded="true"><svg><use href="#i-more"/></svg></button>
             <div class="pc-menu pc-fin-overflow-menu" role="menu" aria-label="More sections">
@@ -206,7 +210,7 @@
 
   <!-- ============================================================ -->
   <section class="spec-section">
-    <h2>narrow analysis area — 950px: header and tab bar pad 20, all six pills still fit (the ••• pill starts at ≤750)</h2>
+    <h2>narrow analysis area — 950px: header and tab bar pad 20 (under 1214), all six pills fit (Segments joins the ••• pill under 898)</h2>
     <div class="pc-fin-frame fv-frame is-narrow">
       <header class="pc-fin-header" style="padding: 15px 20px 7px">
         <span class="pc-fin-logo">A</span>
@@ -229,7 +233,54 @@
         <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
       </nav>
     </div>
-    <p class="spec-note">At a 950px analysis area (a 1300px window with the widget bar) the six pills, TradingView's widths, end near x733 and Share starts at x895, so every pill fits; pills move into the ••• pill only at ≤750 (financials-earnings-dividends.html, financials-segments.html). Back to chart turns icon-only below a 1000px window, whatever the area.</p>
+    <p class="spec-note">At a 950px analysis area (a 1300px window: the widget bar column is 350) the six pills, TradingView's widths, end near x733 and Share starts at x896, so every pill fits. Segments moves into the ••• pill under an 898 area, where TradingView's own row, which carries an Estimates pill this view does not draw, stops fitting its Segments (re-measured 2026-10-31: area 897 in the menu, 898 in the row); below that any pill that no longer fits joins it whole (financials-earnings-dividends.html, financials-segments.html). Back to chart turns icon-only below a 1000px window, whatever the area.</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section class="spec-section">
+    <h2>side gap by analysis area — 20 under 1214, 40 from 1214, 100 from 1854: each frame's left and right edge</h2>
+    <div class="fv-gaps">
+      <div class="fv-state"><span class="tone">left edge · 1213 area (a 1563 window): search at 20, Overview at 75, Key facts at 20</span>
+        <div class="pc-fin-frame fv-frame fv-edge">
+          <header class="pc-fin-header" style="padding: 15px 20px 7px"><span class="pc-fin-logo">A</span><h1 class="pc-fin-title">Applied Optoelectronics, Inc.</h1></header>
+          <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Financials sections"><button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button><span class="pc-fin-tabbar-divider"></span><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button><button class="pc-fin-pill" role="tab" type="button">Statements</button></div></nav>
+          <div class="pc-fin-scroll" style="padding: 0 0 24px"><section class="pc-fin-section" style="margin-top: 24px"><div class="pc-fin-section-head"><h2 class="pc-fin-h2">Key facts</h2></div></section></div>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">right edge · Share ends at area − 20, Back to chart 8 past it</span>
+        <div class="pc-fin-frame fv-frame fv-edge is-end">
+          <header class="pc-fin-header" style="padding: 15px 20px 7px"><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+          <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Financials sections"><span class="pc-fin-spacer"></span><button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button></nav>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">left edge · 1214 area (a 1564 window): search at 40, Overview at 95, Key facts at 40</span>
+        <div class="pc-fin-frame fv-frame fv-edge">
+          <header class="pc-fin-header"><span class="pc-fin-logo">A</span><h1 class="pc-fin-title">Applied Optoelectronics, Inc.</h1></header>
+          <nav class="pc-fin-tabbar" aria-label="Financials sections"><button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button><span class="pc-fin-tabbar-divider"></span><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button><button class="pc-fin-pill" role="tab" type="button">Statements</button></div></nav>
+          <div class="pc-fin-scroll" style="padding: 0 20px 24px"><section class="pc-fin-section" style="margin-top: 24px"><div class="pc-fin-section-head"><h2 class="pc-fin-h2">Key facts</h2></div></section></div>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">right edge · Share ends at area − 40, Back to chart 8 past it</span>
+        <div class="pc-fin-frame fv-frame fv-edge is-end">
+          <header class="pc-fin-header"><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+          <nav class="pc-fin-tabbar" aria-label="Financials sections"><span class="pc-fin-spacer"></span><button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button></nav>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">left edge · 1854 area (a 2204 window): search at 100, Overview at 155, Key facts at 100</span>
+        <div class="pc-fin-frame fv-frame fv-edge">
+          <header class="pc-fin-header" style="padding: 15px 100px 7px"><span class="pc-fin-logo">A</span><h1 class="pc-fin-title">Applied Optoelectronics, Inc.</h1></header>
+          <nav class="pc-fin-tabbar" style="padding: 0 100px" aria-label="Financials sections"><button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button><span class="pc-fin-tabbar-divider"></span><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button><button class="pc-fin-pill" role="tab" type="button">Statements</button></div></nav>
+          <div class="pc-fin-scroll" style="padding: 0 80px 24px"><section class="pc-fin-section" style="margin-top: 24px"><div class="pc-fin-section-head"><h2 class="pc-fin-h2">Key facts</h2></div></section></div>
+        </div>
+      </div>
+      <div class="fv-state"><span class="tone">right edge · Share ends at area − 100, Back to chart 8 past it</span>
+        <div class="pc-fin-frame fv-frame fv-edge is-end">
+          <header class="pc-fin-header" style="padding: 15px 100px 7px"><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+          <nav class="pc-fin-tabbar" style="padding: 0 100px" aria-label="Financials sections"><span class="pc-fin-spacer"></span><button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button></nav>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">TradingView's side gap (re-measured 2026-10-31, AAOI in-chart, logged out, a fresh load per window; the analysis area is the window − 350): <code>--side-gap</code> is 20 under a 1214 area, 40 from 1214 and 100 from 1854, read at areas 451, 547, 548, 701, 702, 751, 752, 957, 958, 1213, 1214, 1566, 1853 and 1854. The header and the tab bar pad the gap on both sides, so the search button sits at the gap, Overview 55 past it (75, 95, 155), and Share and TradingView's × end at the area less the gap (1193, 1174 and 1754 for those three areas). Our Back to chart keeps its −8 margin, so it ends 8 past the gap until G2a draws the ×. The content pads the gap less the sections' 20 (0, 20, 80), so Key facts and every section heading start at the gap. Each frame here is a 360px excerpt of that area's left or right edge.</p>
   </section>
 
   <!-- ============================================================ -->
@@ -514,7 +565,7 @@
         <div class="fv-dt-head is-phone"><span class="sym">AAOI</span><span class="pc-fin-spacer"></span><button class="fv-dt-btn is-touch is-open" type="button" title="Metrics" aria-expanded="true"><svg><use href="#i-metrics"/></svg></button></div>
       </div>
     </div>
-    <p class="spec-note">Phone (a window of 767px or less). Back to chart is icon-only below a 1000px window; at phone width it is a 44 × 44 touch target around the same 28px glyph (7px a side), overhanging the 34px row 5px above and below so the header stays 56px, and its right margin (−12) keeps the glyph where the 36 × 34 compact button had it. Its hover fill and focus ring take the whole 44 × 44. In the widget drawer (☰ Menu → Watchlist), the details header is 48px and its Metrics button 44 × 44, the size of the drawer's close button; the two disabled neighbours stay 38. Tab pills (TradingView's phone row, measured 2026-10-20 with an iPhone 13 user agent at 390, 480, 600, 767 and 768): every pill sits in one row that scrolls sideways to the window's right edge, with no ••• pill and no Share. The row's padding is 4px 20px against a −4px −20px margin, and it has no scrollbar. After the search button it clips at x 63, 9px past the button, where TradingView lays a 9px strip of page colour over its scroller. At rest Overview starts at 75, and the divider at 64 shows until a pill scrolls over it. Scrolled to the end, Segments ends at 370. Choosing a pill that is not wholly in view, by tap, arrow key or a link in the content, scrolls the row to centre it between x 20 and the window's edge, so its centre is at 205: Statistics moves the row 157px. A pill already in view does not move the row. This is where TradingView's row rests after the same choice. The fund's two pills take the same row and fit, so nothing scrolls; TradingView's fund pages have no pill row to measure. From a 768px window the desktop rules apply: Share, and the ≤750 ••• pill by analysis area.</p>
+    <p class="spec-note">Phone (a window of 767px or less). Back to chart is icon-only below a 1000px window; at phone width it is a 44 × 44 touch target around the same 28px glyph (7px a side), overhanging the 34px row 5px above and below so the header stays 56px, and its right margin (−12) keeps the glyph where the 36 × 34 compact button had it. Its hover fill and focus ring take the whole 44 × 44. In the widget drawer (☰ Menu → Watchlist), the details header is 48px and its Metrics button 44 × 44, the size of the drawer's close button; the two disabled neighbours stay 38. Tab pills (TradingView's phone row, measured 2026-10-20 with an iPhone 13 user agent at 390, 480, 600, 767 and 768): every pill sits in one row that scrolls sideways to the window's right edge, with no ••• pill and no Share. The row's padding is 4px 20px against a −4px −20px margin, and it has no scrollbar. After the search button it clips at x 63, 9px past the button, where TradingView lays a 9px strip of page colour over its scroller. At rest Overview starts at 75, and the divider at 64 shows until a pill scrolls over it. Scrolled to the end, Segments ends at 370. Choosing a pill that is not wholly in view, by tap, arrow key or a link in the content, scrolls the row to centre it between x 20 and the window's edge, so its centre is at 205: Statistics moves the row 157px. A pill already in view does not move the row. This is where TradingView's row rests after the same choice. The fund's two pills take the same row and fit, so nothing scrolls; TradingView's fund pages have no pill row to measure. From a 768px window the desktop rules apply: Share, and the ••• pill by analysis area (Segments under 898).</p>
   </section>
 
   <script src="../preview.js"></script>

@@ -838,15 +838,15 @@ test.describe('signed in', () => {
 
   // TradingView's ••• pill (52 × 34, a 28px three-dot glyph) and its More menu, flush under the pill
   // at its left edge; Share holds the bar's trailing end, so the menu stays inside the view
-  // (DESIGN.md § Financials view, ≤750).
-  test('the overflow menu opens inside the analysis area at 450 and 750px', async ({ page }) => {
+  // (DESIGN.md § Financials view, Layout).
+  test('the overflow menu opens inside the analysis area at 451 and 751px', async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
     const overflowPill = financialsView(page).getByRole('button', { name: 'More sections' });
     const menu = page.getByRole('menu', { name: 'More sections' });
     const narrowAreas = [
-      { windowWidth: 801, areaWidth: 450 },
-      { windowWidth: 1101, areaWidth: 750 },
+      { windowWidth: 801, areaWidth: 451 },
+      { windowWidth: 1101, areaWidth: 751 },
     ];
     for (const { windowWidth, areaWidth } of narrowAreas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
@@ -920,7 +920,7 @@ test.describe('signed in', () => {
   });
 
   test('a narrow analysis area moves Segments into the overflow menu', async ({ page }) => {
-    // 1100px of window leaves about 749px of analysis area beside the widget bar.
+    // 1100px of window leaves a 750px analysis area beside the widget bar.
     await page.setViewportSize({ width: 1100, height: 900 });
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
@@ -967,8 +967,8 @@ test.describe('signed in', () => {
   });
 
   // The ••• pill follows the visible pills (financials-earnings-dividends.html, the 450 and 750
-  // frames). 450 comes first, so the pills the menu took there must come back at 750.
-  test('the overflow pill follows the last visible pill at 450 and 750px of analysis area', async ({
+  // frames). 451 comes first, so the pills the menu took there must come back at 751.
+  test('the overflow pill follows the last visible pill at 451 and 751px of analysis area', async ({
     page,
   }) => {
     await installFinancialsMocks(page);
@@ -981,10 +981,10 @@ test.describe('signed in', () => {
       return lastTab && overflow ? overflow.x - (lastTab.x + lastTab.width) : null;
     };
     const narrowAreas = [
-      { windowWidth: 801, areaWidth: 450, tabs: ['Overview', 'Statements'] },
+      { windowWidth: 801, areaWidth: 451, tabs: ['Overview', 'Statements'] },
       {
         windowWidth: 1101,
-        areaWidth: 750,
+        areaWidth: 751,
         tabs: ['Overview', 'Statements', 'Statistics', 'Dividends', 'Earnings'],
       },
     ];
@@ -995,6 +995,78 @@ test.describe('signed in', () => {
         .toBe(areaWidth);
       await expect(visibleTabs).toHaveText(tabs);
       await expect.poll(readGapAfterLastTab).toBeCloseTo(8, 0);
+    }
+  });
+
+  // TradingView's own row also carries an Estimates pill, which this view does not draw, so its
+  // Segments leaves the row under an 898 area (re-measured 2026-10-31: 897 in the menu, 898 in the
+  // row); ours follows that step (DESIGN.md § Financials view, Layout).
+  test('Segments joins the ••• pill under an 898px analysis area, as on TradingView', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    const visibleTabs = sectionTabs(page).filter({ visible: true });
+    const overflowPill = financialsView(page).getByRole('button', { name: 'More sections' });
+    const fivePills = ['Overview', 'Statements', 'Statistics', 'Dividends', 'Earnings'];
+    const areas = [
+      { windowWidth: 1247, areaWidth: 897, tabs: fivePills, overflowCount: 1 },
+      { windowWidth: 1248, areaWidth: 898, tabs: [...fivePills, 'Segments'], overflowCount: 0 },
+    ];
+    for (const { windowWidth, areaWidth, tabs, overflowCount } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      await expect(visibleTabs).toHaveText(tabs);
+      await expect(overflowPill).toHaveCount(overflowCount);
+    }
+  });
+
+  // TradingView's side gap (re-measured 2026-10-31; the analysis area is the window − 350): 20
+  // under a 1214 area, 40 from 1214, 100 from 1854. The header and the tab bar pad it, the search
+  // button and the first heading start at it, Overview sits 55 past it, and Share ends at the area
+  // less it (DESIGN.md § Financials view, Layout).
+  test("the side gap steps at TradingView's 1214 and 1854px analysis areas", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    // The lazy chunk's fallback has no tab bar: wait for the Overview's first heading.
+    await expect(financialsView(page).locator('.fin-scroll h2').first()).toBeVisible();
+    const areas = [
+      { windowWidth: 1563, areaWidth: 1213, gap: 20 },
+      { windowWidth: 1564, areaWidth: 1214, gap: 40 },
+      { windowWidth: 2203, areaWidth: 1853, gap: 40 },
+      { windowWidth: 2204, areaWidth: 1854, gap: 100 },
+    ];
+    for (const { windowWidth, areaWidth, gap } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      const read = await financialsView(page).evaluate((viewElement) => {
+        const view = viewElement.getBoundingClientRect();
+        const round = (value: number) => Math.round(value * 100) / 100;
+        const left = (element: Element) => round(element.getBoundingClientRect().left - view.left);
+        const tabBar = viewElement.querySelector('.fin-tabbar')!;
+        const share = tabBar.querySelector('button[aria-label="Share link"]')!;
+        const headerRow = document.querySelector('.fin-header-row')!;
+        return {
+          header: `${getComputedStyle(headerRow).paddingLeft} ${getComputedStyle(headerRow).paddingRight}`,
+          logo: left(headerRow.querySelector('.fin-logo')!),
+          search: left(tabBar.querySelector('.fin-round-btn')!),
+          overview: left(tabBar.querySelector('[role="tab"]')!),
+          shareEnd: round(view.right - share.getBoundingClientRect().right),
+          heading: left(viewElement.querySelector('.fin-scroll h2')!),
+        };
+      });
+      expect(read, `area ${areaWidth}`).toEqual({
+        header: `${gap}px ${gap}px`,
+        logo: gap,
+        search: gap,
+        overview: gap + 55,
+        shareEnd: gap,
+        heading: gap,
+      });
     }
   });
 

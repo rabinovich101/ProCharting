@@ -209,24 +209,27 @@ test.describe('signed in', () => {
   // 701, 702, 957, 958, 1213, 1214 and 1854): one per row under 702, 20 apart, with the values at
   // 16/600/24 (the Home page link 98.95 wide); two from 702, three from 958, four from 1214 and
   // five from 1854, the values 18/600/24. The Home page link stays 28 tall and its glyph 4 under
-  // the value line's top at either size.
-  test("SPY: the stat grids step where TradingView's in-chart view does", async ({ page }) => {
+  // the value line's top at either size. Top 10 holdings: one list under 1214, two tables from
+  // 1214 (re-measured 2026-10-31 at areas 957, 958, 1213 and 1214); ours stack the two under it.
+  test("SPY: the stat grids and Top 10 step where TradingView's in-chart view does", async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');
     const view = financialsView(page);
     await expect(view.locator('.fin-stat-value > .fin-ext-link')).toBeVisible();
     const wide = { gap: '24px 32px', value: '18px', home: 107 };
     const areas = [
-      { areaWidth: 701, columns: 1, gap: '20px', value: '16px', home: 98.95 },
-      { areaWidth: 702, columns: 2, ...wide },
-      { areaWidth: 957, columns: 2, ...wide },
-      { areaWidth: 958, columns: 3, ...wide },
-      { areaWidth: 1213, columns: 3, ...wide },
-      { areaWidth: 1214, columns: 4, ...wide },
-      { areaWidth: 1854, columns: 5, ...wide },
+      { areaWidth: 701, columns: 1, gap: '20px', value: '16px', home: 98.95, top10: 1 },
+      { areaWidth: 702, columns: 2, ...wide, top10: 1 },
+      { areaWidth: 957, columns: 2, ...wide, top10: 1 },
+      { areaWidth: 958, columns: 3, ...wide, top10: 1 },
+      { areaWidth: 1213, columns: 3, ...wide, top10: 1 },
+      { areaWidth: 1214, columns: 4, ...wide, top10: 2 },
+      { areaWidth: 1854, columns: 5, ...wide, top10: 2 },
     ];
     for (const { areaWidth, columns, ...expected } of areas) {
-      await page.setViewportSize({ width: areaWidth + 351, height: 1038 });
+      await page.setViewportSize({ width: areaWidth + 350, height: 1038 });
       await expect.poll(() => view.evaluate((node) => node.getBoundingClientRect().width)).toBe(areaWidth);
       const read = await view.evaluate((node) => {
         const grids = [...node.querySelectorAll('.fin-stats')];
@@ -242,6 +245,11 @@ test.describe('signed in', () => {
           home: Math.round(linkBox.width * 100) / 100,
           link: linkBox.height,
           glyph: link.querySelector('svg')!.getBoundingClientRect().y - value.getBoundingClientRect().y,
+          top10: new Set(
+            [...node.querySelector('.fin-top10')!.children].map((half) =>
+              Math.round(half.getBoundingClientRect().x),
+            ),
+          ).size,
         };
       });
       expect(read, `area ${areaWidth}`).toEqual({
@@ -395,12 +403,12 @@ test.describe('signed in', () => {
         return { pitch, offset: bars[0].x - plotLeft, width: bars[0].width };
       });
     const areas = [
-      { windowWidth: 801, areaWidth: 450, gap: 16, floor: 0 },
-      { windowWidth: 830, areaWidth: 479, gap: 16, floor: 0 },
-      { windowWidth: 831, areaWidth: 480, gap: 24, floor: 1 },
-      { windowWidth: 1101, areaWidth: 750, gap: 24, floor: 1 },
-      { windowWidth: 1119, areaWidth: 768, gap: 32, floor: 2 },
-      { windowWidth: 1331, areaWidth: 980, gap: 48, floor: 2 },
+      { windowWidth: 801, areaWidth: 451, gap: 16, floor: 0 },
+      { windowWidth: 829, areaWidth: 479, gap: 16, floor: 0 },
+      { windowWidth: 830, areaWidth: 480, gap: 24, floor: 1 },
+      { windowWidth: 1101, areaWidth: 751, gap: 24, floor: 1 },
+      { windowWidth: 1118, areaWidth: 768, gap: 32, floor: 2 },
+      { windowWidth: 1330, areaWidth: 980, gap: 48, floor: 2 },
     ];
     for (const { windowWidth, areaWidth, gap, floor } of areas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });

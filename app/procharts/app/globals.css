@@ -10414,16 +10414,23 @@ button.watchlist-advanced-row:hover {
   opacity: 0.3;
 }
 
+/* TradingView's pages box: a 1px border on both sides of its content (300 at the default 302).
+   Its left border sits on the resize gutter's last pixel, so the open column is 4 − 1 + 302 + 45
+   = 350 (getWidgetbarColumnWidth). That border is transparent and the gutter, positioned, paints
+   the pixel, as TradingView's gap and border share one colour; a translucent dark divider would
+   otherwise composite twice there. */
 .wb-pages {
   background: var(--wb-bg);
+  border-left: 1px solid transparent;
   border-right: 1px solid var(--wb-edge);
   display: flex;
   flex-direction: column;
+  margin-left: -1px;
   min-height: 0;
   width: 302px;
 }
 
-/* TV's 4px resize gutter on the panel's left edge */
+/* The resize gutter: TradingView's 3px gap and, under it, the pages box's left border. */
 .wb-resizer {
   background: var(--wb-divider);
   cursor: col-resize;
@@ -13629,7 +13636,9 @@ button.watchlist-advanced-row:hover {
   }
 
   .wb-container[data-wb-open='true'] .wb-pages {
+    border-left: 0;
     flex: 1 1 auto;
+    margin-left: 0;
     width: 100% !important;
   }
 
@@ -14133,8 +14142,8 @@ button.watchlist-advanced-row:hover {
 }
 
 /* ---------- header: logo · title • kind ······ Back to chart ---------- */
-/* Hosted in header.chart-topbar; `right` is set inline to the widget bar's width, so this box
-   is as wide as the analysis area and its own container query is the ≤1150 breakpoint. */
+/* Hosted in header.chart-topbar; `right` is set inline to the widget bar column's width, so this
+   box is as wide as the analysis area and its own container queries step the side gap. */
 .fin-header {
   background: var(--fin-bg);
   /* The frame's top, so the frame's corner: TradingView's 0 4px 0 0 (see .fin-view). */
@@ -14157,9 +14166,16 @@ button.watchlist-advanced-row:hover {
   height: 100%;
   padding: 15px 40px 7px;
 }
-@container fin-header (max-width: 1150px) {
+/* TradingView's side gap by analysis area (re-measured 2026-10-31 at areas 1213, 1214, 1853 and
+   1854): 20 under 1214, 40 from 1214 (the base), 100 from 1854. */
+@container fin-header (width < 1214px) {
   .fin-header-row {
     padding: 15px 20px 7px;
+  }
+}
+@container fin-header (width >= 1854px) {
+  .fin-header-row {
+    padding: 15px 100px 7px;
   }
 }
 /* A symbol's logo circle. The letter fallback is TradingView's (re-measured 2026-10-31): 11/700
@@ -14482,17 +14498,29 @@ button.watchlist-advanced-row:hover {
   margin: 4px 0 0;
 }
 
-/* Breakpoints by analysis-area width (DESIGN § Financials view, Layout). */
-@container fin-view (max-width: 1150px) {
+/* Breakpoints by analysis-area width (DESIGN § Financials view, Layout). The side gap is
+   TradingView's: 20 under 1214, 40 from 1214 (the base), 100 from 1854. The tab bar pads it; the
+   content pads it less the sections' 20. */
+@container fin-view (width < 1214px) {
   .fin-tabbar {
     padding: 0 20px;
   }
-  /* Content padding 0; sections keep their 20. */
   .fin-scroll {
     padding: 0 0 40px;
   }
 }
-@container fin-view (max-width: 750px) {
+@container fin-view (width >= 1854px) {
+  .fin-tabbar {
+    padding: 0 100px;
+  }
+  .fin-scroll {
+    padding: 0 80px 40px;
+  }
+}
+/* Segments sits in the ••• pill where TradingView's does. Its row also carries an Estimates pill,
+   which this view does not draw, so its Segments leaves the row under an 898 area (re-measured
+   2026-10-31: 897 in the menu, 898 in the row). */
+@container fin-view (width < 898px) {
   .fin-pill[data-overflow='true'] {
     display: none;
   }
@@ -16351,9 +16379,9 @@ button.fin-fact-label:focus-visible {
   position: absolute;
 }
 
-/* ≤950: one card column (gap 32); ≤450: a donut's side legend wraps under it at the full card
-   width (beside it, its values run off the card). */
-@container fin-view (max-width: 950px) {
+/* Under 958, TradingView's tabletLandscape class (re-measured 2026-10-31 at areas 957 and 958):
+   one card column, gap 32. */
+@container fin-view (width < 958px) {
   .fin-cards {
     gap: 32px;
     grid-template-columns: minmax(0, 1fr);
@@ -16385,13 +16413,24 @@ button.fin-fact-label:focus-visible {
   }
 }
 
+/* Under 548, TradingView's breakpoint class (re-measured 2026-10-31 at areas 547 and 548): one
+   fact per row; Capital structure stacks, the waterfall at the card's width and the legend 12
+   under it; a donut's side legend wraps under it at the full card width (beside it, its values
+   run off the card). */
 @container fin-view (width < 548px) {
   .fin-facts {
     grid-template-columns: minmax(0, 1fr);
   }
-}
 
-@container fin-view (max-width: 450px) {
+  .fin-chart-split {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .fin-chart-split > * {
+    flex: none;
+  }
+
   .fin-donut-row {
     flex-wrap: wrap;
   }
@@ -17933,8 +17972,9 @@ button.fin-fact-label:focus-visible {
   padding-bottom: 5px;
 }
 
-/* ≤950: one card column (.fin-cards), Top 10 tables stacked. */
-@container fin-view (max-width: 950px) {
+/* Top 10 tables stack under a 1214 area: TradingView draws one list of ten there and the two
+   tables from 1214 (re-measured 2026-10-31, SPY, at areas 957, 958, 1213 and 1214). */
+@container fin-view (width < 1214px) {
   .fin-top10 {
     gap: 32px;
     grid-template-columns: minmax(0, 1fr);

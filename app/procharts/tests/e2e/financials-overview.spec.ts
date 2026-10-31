@@ -133,7 +133,7 @@ test.describe('signed in', () => {
     await expect(website.locator('svg.fin-ext')).toHaveCount(1);
     // TradingView's link spans its cell and is one value line tall (335.5 × 30 at a 1566 area,
     // 431.5 × 28 at 951, re-measured 2026-10-31): the cell is the link, so pointing past the glyph
-    // turns the host and glyph #2962ff. The default 1280 window leaves a 929 area: the 28px line.
+    // turns the host and glyph #2962ff. The default 1280 window leaves a 930 area: the 28px line.
     await website.scrollIntoViewIfNeeded();
     const websiteBox = (await website.boundingBox())!;
     const websiteCell = (await website.locator('xpath=..').boundingBox())!;
@@ -748,7 +748,7 @@ test.describe('signed in', () => {
   });
 
   test('a narrow analysis area stacks the cards in one column', async ({ page }) => {
-    // 1100px of window leaves about 749px of analysis area beside the widget bar (≤ 950).
+    // 1100px of window leaves a 750px analysis area beside the widget bar (under 958).
     await page.setViewportSize({ width: 1100, height: 900 });
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
@@ -771,25 +771,32 @@ test.describe('signed in', () => {
   // 548, 957 and 958): four per row from 958, the label 16/24 over the value 20/30; under 958 two
   // per row, the label 14/18 over the value 18/28, so an item is 46 tall and the Website link 28
   // with its glyph 6 under the link's top (7 on the 30 line); under 548 one per row. About keeps
-  // its 16/24 label. The widget bar takes 351px of a desktop window.
-  test("Key facts step where TradingView's in-chart view does", async ({ page }) => {
+  // its 16/24 label. The cards beside them take one column under 958, and Capital structure
+  // stacks its waterfall at the card's width over the legend, 12 under it, under 548. The widget
+  // bar column takes 350px of a desktop window.
+  test("Key facts, the card columns and Capital structure step where TradingView's in-chart view does", async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
     const keyFacts = overviewSection(page, 'Key facts');
     await expect(keyFacts.getByRole('link', { name: 'ao-inc.com' })).toBeVisible();
     const narrow = { label: '14px/18px', value: '18px/28px', item: 46, link: 28, glyph: 6 };
+    const stacked = { cards: 1, capital: { isStacked: true, isFullWidth: true, gap: 12 } };
+    const beside = { isStacked: false, isFullWidth: false, gap: null };
     const areas = [
-      { windowWidth: 898, areaWidth: 547, columns: 1, ...narrow },
-      { windowWidth: 899, areaWidth: 548, columns: 2, ...narrow },
-      { windowWidth: 1308, areaWidth: 957, columns: 2, ...narrow },
-      { windowWidth: 1309, areaWidth: 958, columns: 4, label: '16px/24px', value: '20px/30px', item: 54, link: 30, glyph: 7 },
+      { windowWidth: 897, areaWidth: 547, columns: 1, ...narrow, ...stacked },
+      { windowWidth: 898, areaWidth: 548, columns: 2, ...narrow, cards: 1, capital: beside },
+      { windowWidth: 1307, areaWidth: 957, columns: 2, ...narrow, cards: 1, capital: beside },
+      { windowWidth: 1308, areaWidth: 958, columns: 4, label: '16px/24px', value: '20px/30px', item: 54, link: 30, glyph: 7, cards: 2, capital: beside },
     ];
+    const capitalSplit = overviewCard(page, 'Capital structure').locator('.fin-chart-split');
     for (const { windowWidth, areaWidth, ...expected } of areas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
       await expect
         .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
         .toBe(areaWidth);
-      const read = await keyFacts.locator('.fin-facts').evaluate((grid) => {
+      const read: Record<string, unknown> = await keyFacts.locator('.fin-facts').evaluate((grid) => {
         const items = [...grid.children];
         const type = (node: Element) => {
           const style = getComputedStyle(node);
@@ -807,6 +814,23 @@ test.describe('signed in', () => {
           glyph: link.querySelector('svg')!.getBoundingClientRect().y - linkBox.y,
         };
       });
+      read.cards = await keyFacts
+        .locator('.fin-cards')
+        .evaluate(
+          (cards) =>
+            new Set([...cards.children].map((card) => Math.round(card.getBoundingClientRect().x))).size,
+        );
+      read.capital = await capitalSplit.evaluate((split) => {
+        const plot = split.querySelector('svg.fin-chart')!.getBoundingClientRect();
+        const legend = split.querySelector('.fin-side-legend')!.getBoundingClientRect();
+        const width = split.getBoundingClientRect().width;
+        const isStacked = legend.top >= plot.bottom;
+        return {
+          isStacked,
+          isFullWidth: Math.round(plot.width) === Math.round(width) && Math.round(legend.width) === Math.round(width),
+          gap: isStacked ? Math.round(legend.top - plot.bottom) : null,
+        };
+      });
       expect(read, `area ${areaWidth}`).toEqual(expected);
       await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('font-size', '16px');
       await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('line-height', '24px');
@@ -815,7 +839,7 @@ test.describe('signed in', () => {
 
   // TradingView's in-chart rule (DESIGN.md § Financials view, Layout), a container query on its
   // analysis area: five columns under 548 and at 958-1213, eight at 548-957 and from 1214. The
-  // widget bar takes 351px of a desktop window.
+  // widget bar column takes 350px of a desktop window.
   test("Revenue to profit conversion folds where TradingView's in-chart view does", async ({
     page,
   }) => {
@@ -834,12 +858,12 @@ test.describe('signed in', () => {
       'Net income',
     ];
     const areas = [
-      { windowWidth: 801, areaWidth: 450, steps: FIVE },
-      { windowWidth: 1101, areaWidth: 750, steps: EIGHT },
-      { windowWidth: 1308, areaWidth: 957, steps: EIGHT },
-      { windowWidth: 1309, areaWidth: 958, steps: FIVE },
-      { windowWidth: 1564, areaWidth: 1213, steps: FIVE },
-      { windowWidth: 1565, areaWidth: 1214, steps: EIGHT },
+      { windowWidth: 801, areaWidth: 451, steps: FIVE },
+      { windowWidth: 1101, areaWidth: 751, steps: EIGHT },
+      { windowWidth: 1307, areaWidth: 957, steps: EIGHT },
+      { windowWidth: 1308, areaWidth: 958, steps: FIVE },
+      { windowWidth: 1563, areaWidth: 1213, steps: FIVE },
+      { windowWidth: 1564, areaWidth: 1214, steps: EIGHT },
     ];
     for (const { windowWidth, areaWidth, steps } of areas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
@@ -891,7 +915,7 @@ test.describe('signed in', () => {
     expect(axis.yearTracking).toEqual(['normal']);
     expect(axis.column).toBeCloseTo(axis.widest, 1);
 
-    // At a 450 area "Expenses & adjustments" breaks inside its 2px insets, in any font.
+    // At a 451 area "Expenses & adjustments" breaks inside its 2px insets, in any font.
     await page.setViewportSize({ width: 801, height: 1038 });
     const conversion = overviewCard(page, 'Revenue to profit conversion').locator('svg.fin-chart');
     await expect(conversion.locator('text.is-category')).toHaveCount(5);
@@ -930,12 +954,12 @@ test.describe('signed in', () => {
       { title: 'Financial position analysis', seriesCount: 2, isAbutting: true },
     ];
     const areas = [
-      { windowWidth: 801, areaWidth: 450, gap: 24, floor: 1 },
-      { windowWidth: 1052, areaWidth: 701, gap: 24, floor: 1 },
-      { windowWidth: 1053, areaWidth: 702, gap: 32, floor: 2 },
-      { windowWidth: 1101, areaWidth: 750, gap: 32, floor: 2 },
-      { windowWidth: 1308, areaWidth: 957, gap: 32, floor: 2 },
-      { windowWidth: 1309, areaWidth: 958, gap: 48, floor: 2 },
+      { windowWidth: 801, areaWidth: 451, gap: 24, floor: 1 },
+      { windowWidth: 1051, areaWidth: 701, gap: 24, floor: 1 },
+      { windowWidth: 1052, areaWidth: 702, gap: 32, floor: 2 },
+      { windowWidth: 1101, areaWidth: 751, gap: 32, floor: 2 },
+      { windowWidth: 1307, areaWidth: 957, gap: 32, floor: 2 },
+      { windowWidth: 1308, areaWidth: 958, gap: 48, floor: 2 },
     ];
     /** The plot's pitch, the leftmost bar's offset in its column, and every bar's width. */
     const readBars = (title: string) =>
@@ -983,7 +1007,7 @@ test.describe('signed in', () => {
           .toBeLessThanOrEqual(0.02);
       }
     }
-    // At 450 the bars are TradingView's size, no longer the desktop rule's 1px (TradingView 14.61).
+    // At 451 the bars are TradingView's size, no longer the desktop rule's 1px (TradingView 14.61).
     await page.setViewportSize({ width: 801, height: 1038 });
     await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
     await expect
@@ -1043,7 +1067,7 @@ test.describe('signed in', () => {
   test('About: a control dropped under focus hands focus to the text, with no ring', async ({
     page,
   }) => {
-    // Three lines or fewer at About's 664px (a 1280px window), more in a 450px analysis area (801).
+    // Three lines or fewer at About's 664px (a 1280px window), more in a 451px analysis area (801).
     const aboutText =
       'Example Optics designs lasers and optical modules for cable networks and data centres. ' +
       'This stand-in is long enough to pass three lines in a narrow analysis area and short ' +

@@ -18,7 +18,13 @@ The chart's right-hand widget bar, watchlist, asset details and tab title, under
 
 ## Shell, rail and persisted chrome
 
-- `widgetbar.tsx`: resizer, collapse toggle, open page, icon rail. Signed out, every rail button and
+- `widgetbar.tsx`: resizer, collapse toggle, open page, icon rail. The container's width is
+  `getWidgetbarColumnWidth` (`lib/workspace-ui-state.ts`), TradingView's column: open, the 4px
+  resize gutter, the pages box (`widgetbarWidth`, 302 by default) whose transparent 1px left
+  border sits on the gutter's last pixel (`margin-left: -1px`), and the 45px rail, so the chart
+  pane is the window − 350; closed, the gutter and the rail (49). The Financials header's right
+  inset reads the same function. At phone width the pages box fills the drawer with no left
+  border or margin. Signed out, every rail button and
   the collapse toggle open the auth panel. Pages with no service (Calendars, Community,
   Notifications, Products) render a named unavailable page so the previous page does not linger.
 - Help is a native `/docs` anchor: symbol URL sync uses `history.replaceState`, which can overwrite

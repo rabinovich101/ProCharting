@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 
 import type { AuthMode } from '@/features/auth/lib/authProviders';
+import { getWidgetbarColumnWidth } from '@/features/chart/lib/workspace-ui-state';
 import type { WidgetbarPageId } from '@/features/chart/state/chart-workspace-store';
 import { WbIcon } from './widgetbar-icon';
 
@@ -157,7 +158,7 @@ export function Widgetbar({
       aria-label={widgetbarPage ? WB_PAGE_LABELS[widgetbarPage] : 'Widget bar'}
       data-wb-open={widgetbarPage ? 'true' : 'false'}
       data-mobile-drawer-open={mobileDrawerOpen ? 'true' : 'false'}
-      style={{ width: `${4 + (widgetbarPage ? widgetbarWidth : 0) + 45}px` }}
+      style={{ width: `${getWidgetbarColumnWidth(widgetbarPage !== null, widgetbarWidth)}px` }}
       onKeyDown={(event) => {
         if (
           event.key !== 'Escape' ||

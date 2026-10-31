@@ -7043,6 +7043,13 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* Chart + side legend in two equal columns, the legend centred on the plot (Capital structure). */
 .pc-fin-chart-split { align-items: center; display: flex; gap: 12px 20px; }
 .pc-fin-chart-split > * { flex: 1 1 0; min-width: 0; }
+/* Under a 548 area (TradingView's breakpoint class, re-measured 2026-10-31 at areas 547 and 548):
+   the waterfall spans the card and the legend follows 12 under it; a donut card wraps its side
+   legend under the donut at the full card width. */
+.pc-fin-chart-split.is-stacked { align-items: stretch; flex-direction: column; }
+.pc-fin-chart-split.is-stacked > * { flex: none; }
+.pc-fin-donut-row.is-wrapped { flex-wrap: wrap; }
+.pc-fin-donut-row.is-wrapped > .pc-fin-side-legend { margin: 0; width: 100%; }
 
 /* ---------- chart marks ---------- */
 /* Negative subtotal in a waterfall: the series fill crossed by -45° hairlines,
@@ -7459,7 +7466,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-list-row > .value { text-align: right; white-space: nowrap; }
 
 /* ---------- Top 10 holdings ---------- */
-/* Two compact tables, 6 + 4 rows, 8px cell gutters hung outside the content box. */
+/* Two compact tables, 6 + 4 rows, 8px cell gutters hung outside the content box; stacked
+   (.is-single) under a 1214 area. */
 .pc-fin-top10 { display: grid; gap: 0 64px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 -8px; }
 .pc-fin-top10.is-single { gap: 32px; grid-template-columns: minmax(0, 1fr); }
 /* Weight bar: track in the fill tone, the share in its series colour. */
@@ -7664,7 +7672,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* ---------- Financials at phone width (a window of 767px or less) ---------- */
 /* Drawn on a 390px .pc-fin-frame.is-phone; the app applies them under @media (max-width: 767px),
    by window, as TradingView's phone pages do (measured 2026-10-19, iPhone 13). At that width the
-   ≤1150 area rules (header, tab bar and sections pad 20, content 0) already apply, and the compact
+   side gap's under-1214 rules (header, tab bar and sections pad 20, content 0) already apply, and the compact
    Back is icon-only. */
 .pc-fin-frame.is-phone,
 .pc-fin-frame.is-phone .pc-fin-header { border-radius: 0; }
@@ -8183,7 +8191,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-native-fin-ov-rows { margin-top: 12px; }
 /* Capital structure: the web's phone split (its .fin-chart-split), the 175px waterfall and its rows
  * in two equal columns 20 apart. TradingView's phone page stacks a full-width waterfall over the
- * rows; the web builder draws 175 at this width, so the split stays until the web stacks it. */
+ * rows, and the web now stacks under a 548 area (.pc-fin-chart-split.is-stacked); native keeps the
+ * split until its own group (G5c). */
 .pc-native-fin-ov-split { align-items: center; display: flex; gap: 20px; }
 .pc-native-fin-ov-split > * { flex: 1 1 0; min-width: 0; }
 /* No dividends: TradingView's phone card, the 44px illustration over the title and the copy. */
