@@ -209,8 +209,9 @@ test.describe('signed in', () => {
   // 701, 702, 957, 958, 1213, 1214 and 1854): one per row under 702, 20 apart, with the values at
   // 16/600/24 (the Home page link 98.95 wide); two from 702, three from 958, four from 1214 and
   // five from 1854, the values 18/600/24. The Home page link stays 28 tall and its glyph 4 under
-  // the value line's top at either size. Top 10 holdings: one list under 1214, two tables from
-  // 1214 (re-measured 2026-10-31 at areas 957, 958, 1213 and 1214); ours stack the two under it.
+  // the value line's top at either size. Top 10 holdings: one list of ten under 1214 (one head,
+  // rows 49 apart with a rule between each), two tables from 1214 (re-measured 2026-11-01 at areas
+  // 1213 and 1214; 2026-10-31 at 957 and 958).
   test("SPY: the stat grids and Top 10 step where TradingView's in-chart view does", async ({
     page,
   }) => {
@@ -250,13 +251,32 @@ test.describe('signed in', () => {
               Math.round(half.getBoundingClientRect().x),
             ),
           ).size,
+          top10Heads: [...node.querySelectorAll('.fin-top10 .fin-dhead')].filter(
+            (head) => head.getBoundingClientRect().height > 1,
+          ).length,
+          top10Steps: (() => {
+            const tops = [...node.querySelectorAll('.fin-top10 .fin-drow:not(.fin-dhead)')].map(
+              (row) => Math.round(row.getBoundingClientRect().top),
+            );
+            return [...new Set(tops.slice(1).map((top, index) => top - tops[index]))].sort(
+              (left, right) => left - right,
+            );
+          })(),
+          top10JoinRule:
+            getComputedStyle(node.querySelector('.fin-top10 > .fin-dtable > .fin-drow:last-child')!)
+              .borderBottomColor !== 'rgba(0, 0, 0, 0)',
         };
       });
+      const isOneList = expected.top10 === 1;
       expect(read, `area ${areaWidth}`).toEqual({
         columns: [columns, columns, columns],
         ...expected,
         link: 28,
         glyph: 4,
+        top10Heads: isOneList ? 1 : 2,
+        // One list: ten rows on a 49 pitch. Two tables: six then four, both from the same top.
+        top10Steps: isOneList ? [49] : [-245, 49],
+        top10JoinRule: isOneList,
       });
     }
   });

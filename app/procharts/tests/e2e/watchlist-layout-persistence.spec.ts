@@ -100,6 +100,39 @@ test('the panel keeps the width it was dragged to', async ({ page }) => {
   await expect.poll(async () => (await page.locator(PAGES).boundingBox())?.width).toBe(width);
 });
 
+// TradingView's widget bar column (re-measured 2026-11-01): the 3px gap and the pages box's left
+// border read as one colour (the box's background stops at its borders, so a translucent dark
+// divider composites over the same stage at all 4px), the right border is the gap's colour, and
+// the resize handle is a 5px strip from the gutter's second pixel.
+test("the widget bar's gutter and resize handle are TradingView's", async ({ page }) => {
+  await signInAsTestUser(page);
+  await page.setViewportSize({ width: 1916, height: 1038 });
+  await page.goto('/');
+  await expect(page.locator(PAGES)).toBeVisible();
+
+  const read = await page.evaluate(() => {
+    const pages = document.querySelector('.wb-pages')!;
+    const resizer = document.querySelector('.wb-resizer')!;
+    const area = resizer.getBoundingClientRect().left;
+    const pagesStyle = getComputedStyle(pages);
+    const y = pages.getBoundingClientRect().top + 250;
+    return {
+      area,
+      pagesLeft: pages.getBoundingClientRect().left - area,
+      backgroundClip: pagesStyle.backgroundClip,
+      rightBorderIsGap: pagesStyle.borderRightColor === getComputedStyle(resizer).backgroundColor,
+      handle: [0, 1, 2, 3, 4, 5, 6].map((dx) => resizer.contains(document.elementFromPoint(area + dx, y))),
+    };
+  });
+  expect(read).toEqual({
+    area: 1916 - 350,
+    pagesLeft: 3,
+    backgroundClip: 'padding-box',
+    rightBorderIsGap: true,
+    handle: [false, true, true, true, true, true, false],
+  });
+});
+
 test('switching the open page does not discard the stored geometry', async ({ page }) => {
   await signInAsTestUser(page);
   await page.goto('/');

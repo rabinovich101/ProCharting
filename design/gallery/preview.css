@@ -6448,11 +6448,15 @@ a.pc-health-control {
 .pc-fin-overflow-menu .pc-menu-item:focus-visible { background: var(--fin-fill); color: var(--fin-overflow-hover-ink); }
 
 /* ---------- scroller and sections ---------- */
-.pc-fin-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
+/* --fin-rhythm-header-3 is TradingView's --v-rhythm-header-3-space: the first content's top on
+   every tab, 24 from a 1214 area and 16 under it (a page sets it on its own narrow desktop
+   frames). Phone frames keep 24: TradingView's phone pages put the first content 32 under the
+   pill row. */
+.pc-fin-scroll { --fin-rhythm-header-3: 24px; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
 .pc-fin-scroll::-webkit-scrollbar { display: none; }
 .pc-fin-section { padding: 0 20px; }
 .pc-fin-section + .pc-fin-section { margin-top: 80px; }
-.pc-fin-scroll > .pc-fin-section:first-child { margin-top: 24px; }
+.pc-fin-scroll > .pc-fin-section:first-child { margin-top: var(--fin-rhythm-header-3); }
 .pc-fin-section-head { margin-bottom: 16px; }
 .pc-fin-h2 {
   align-items: center;
@@ -7060,9 +7064,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-chart.is-large .pc-fin-point { stroke-width: 3; }
 
 /* ---------- paged chart (Statements, Statistics, Earnings, Dividends, Segments) ---------- */
-/* The block: padding 24 20 0. On Statistics it sits 16px under the tab head, and the
-   table's header rule is 24px under its legend. */
-.pc-fin-paged-chart { padding: 24px 20px 0; }
+/* The block: padding 24 20 0 (16 on top under a 1214 area: the first-content top, 24 outside a
+   scroller). On Statistics it sits 16px under the tab head, and the table's header rule is 24px
+   under its legend. */
+.pc-fin-paged-chart { padding: var(--fin-rhythm-header-3, 24px) 20px 0; }
 .pc-fin-tab-head + .pc-fin-paged-chart { margin-top: 16px; }
 .pc-fin-paged-chart + .pc-fin-table-wrap { margin-top: 24px; }
 /* ‹ plot ›: the 28px pagers centre on the 145px band (8 + 129 plot + 8) above the
@@ -7091,7 +7096,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-tab-head { align-items: center; display: flex; padding: 0 20px 9px; }
 .pc-fin-tab-head > .pc-fin-h3 { margin-bottom: 3px; }
 .pc-fin-tab-head > .pc-fin-segment { margin-left: auto; }
-.pc-fin-scroll > .pc-fin-tab-head:first-child { margin-top: 24px; }
+.pc-fin-scroll > .pc-fin-tab-head:first-child { margin-top: var(--fin-rhythm-header-3); }
 /* Statement pills with the table segment at the row's right end: 32px under the legend, the table
    8px under it. The pills keep at least 40 before the segment (TradingView's in-chart row, its two
    20px column paddings); when the two do not fit together the segment takes its own row 16 under
@@ -7111,7 +7116,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    rx 2, so only the top corners round. With fewer than 7 columns there are no pagers and the
    columns divide the plot. */
 .pc-fin-scroll > .pc-fin-seg-block:first-child,
-.pc-fin-scroll > .pc-fin-seg-skeleton:first-child { margin-top: 24px; }
+.pc-fin-scroll > .pc-fin-seg-skeleton:first-child { margin-top: var(--fin-rhythm-header-3); }
 .pc-fin-seg-block + .pc-fin-seg-block { margin-top: 48px; }
 .pc-fin-seg-title { display: flex; padding: 0 20px; }
 .pc-fin-seg-chart { padding: 5px 20px 48px; }
@@ -7466,10 +7471,25 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-list-row > .value { text-align: right; white-space: nowrap; }
 
 /* ---------- Top 10 holdings ---------- */
-/* Two compact tables, 6 + 4 rows, 8px cell gutters hung outside the content box; stacked
-   (.is-single) under a 1214 area. */
+/* Two compact tables, 6 + 4 rows, 8px cell gutters hung outside the content box. Under a 1214
+   area (.is-single) TradingView draws one list of ten under one head: the right table follows
+   the left with no gap, its head kept for screen readers only, and the left table's last row
+   keeps its rule. */
 .pc-fin-top10 { display: grid; gap: 0 64px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 -8px; }
-.pc-fin-top10.is-single { gap: 32px; grid-template-columns: minmax(0, 1fr); }
+.pc-fin-top10.is-single { gap: 0; grid-template-columns: minmax(0, 1fr); position: relative; } /* positioned: the hidden head stays inside the scroller */
+.pc-fin-top10.is-single > .pc-fin-dtable > .pc-fin-drow:last-child { border-bottom-color: var(--fin-rule-soft); }
+.pc-fin-top10.is-single > div > .pc-fin-dtable > .pc-fin-dhead {
+  border: 0;
+  clip: rect(0, 0, 0, 0);
+  height: 1px;
+  margin: -1px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
 /* Weight bar: track in the fill tone, the share in its series colour. */
 .pc-fin-progress { background: var(--fin-fill); border-radius: var(--radius-md); height: 16px; overflow: hidden; }
 .pc-fin-progress > i { background: var(--s); display: block; height: 100%; width: var(--v); }
@@ -7621,9 +7641,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 
 /* ---------- Financials Phase 4 ---------- */
 /* Earnings and Dividends tab bodies (financials-earnings-dividends.html). The key facts open
-   the tab 24px under the tab bar, as a tab head does on Statistics, and keep 24 under them. */
+   the tab at the first-content top, as a tab head does on Statistics, and keep 24 under them. */
 .pc-fin-tab-facts { padding: 0 20px 24px; }
-.pc-fin-scroll > .pc-fin-tab-facts:first-child { margin-top: 24px; }
+.pc-fin-scroll > .pc-fin-tab-facts:first-child { margin-top: var(--fin-rhythm-header-3); }
 /* Earnings: one block per metric (tab head · chart · table), 40 apart. The chart sits 7 under
    its head; the table follows the legend 24 lower, with no margin of its own. */
 .pc-fin-metric-block + .pc-fin-metric-block { margin-top: 40px; }
@@ -7633,7 +7653,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-tab-head:has(+ .pc-fin-unavailable) { padding-bottom: 5px; }
 .pc-fin-tab-head + .pc-fin-unavailable { margin: 0; padding: 0 20px; }
 /* A tab, or a block of it, with no source: the muted line where the block would start. */
-.pc-fin-unavailable.pc-fin-tab-line { margin: 0; padding: 24px 20px 0; }
+.pc-fin-unavailable.pc-fin-tab-line { margin: 0; padding: var(--fin-rhythm-header-3, 24px) 20px 0; }
 /* Dividends: the payout history 48 under the Metrics table. Without a source the whole block
    (title, note, list) goes, and so does the gap. */
 .pc-fin-history-block { margin-top: 48px; }

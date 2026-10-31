@@ -1026,19 +1026,21 @@ test.describe('signed in', () => {
   // TradingView's side gap (re-measured 2026-10-31; the analysis area is the window − 350): 20
   // under a 1214 area, 40 from 1214, 100 from 1854. The header and the tab bar pad it, the search
   // button and the first heading start at it, Overview sits 55 past it, and Share ends at the area
-  // less it (DESIGN.md § Financials view, Layout).
+  // less it. The first heading sits 16 under the tab bar's 9px margin under a 1214 area and 24
+  // from 1214, TradingView's --v-rhythm-header-3-space (re-measured 2026-11-01; DESIGN.md §
+  // Financials view, Layout).
   test("the side gap steps at TradingView's 1214 and 1854px analysis areas", async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
     // The lazy chunk's fallback has no tab bar: wait for the Overview's first heading.
     await expect(financialsView(page).locator('.fin-scroll h2').first()).toBeVisible();
     const areas = [
-      { windowWidth: 1563, areaWidth: 1213, gap: 20 },
-      { windowWidth: 1564, areaWidth: 1214, gap: 40 },
-      { windowWidth: 2203, areaWidth: 1853, gap: 40 },
-      { windowWidth: 2204, areaWidth: 1854, gap: 100 },
+      { windowWidth: 1563, areaWidth: 1213, gap: 20, headingTop: 9 + 16 },
+      { windowWidth: 1564, areaWidth: 1214, gap: 40, headingTop: 9 + 24 },
+      { windowWidth: 2203, areaWidth: 1853, gap: 40, headingTop: 9 + 24 },
+      { windowWidth: 2204, areaWidth: 1854, gap: 100, headingTop: 9 + 24 },
     ];
-    for (const { windowWidth, areaWidth, gap } of areas) {
+    for (const { windowWidth, areaWidth, gap, headingTop } of areas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
       await expect
         .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
@@ -1057,6 +1059,10 @@ test.describe('signed in', () => {
           overview: left(tabBar.querySelector('[role="tab"]')!),
           shareEnd: round(view.right - share.getBoundingClientRect().right),
           heading: left(viewElement.querySelector('.fin-scroll h2')!),
+          headingTop: round(
+            viewElement.querySelector('.fin-scroll h2')!.getBoundingClientRect().top -
+              tabBar.getBoundingClientRect().bottom,
+          ),
         };
       });
       expect(read, `area ${areaWidth}`).toEqual({
@@ -1066,6 +1072,7 @@ test.describe('signed in', () => {
         overview: gap + 55,
         shareEnd: gap,
         heading: gap,
+        headingTop,
       });
     }
   });

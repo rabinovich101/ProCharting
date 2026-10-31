@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="../preview.css" />
 <style>
   /* Specimen layout only — the recipes are .pc-fin-* in preview.css. */
-  .fv-frame { border: 1px solid var(--border-subtle); width: 1566px; }
+  .fv-frame { border: 1px solid var(--border-subtle); box-sizing: content-box; width: 1566px; } /* the width is the analysis area; the border sits outside it */
   .fv-frame.is-narrow { width: 950px; }
   /* Side-gap excerpts: a 360px slice of a frame's left or right edge (the corner is the right edge's). */
   .fv-gaps { align-items: start; display: grid; gap: 16px 24px; grid-template-columns: repeat(2, max-content); }
@@ -240,11 +240,11 @@
   <section class="spec-section">
     <h2>side gap by analysis area — 20 under 1214, 40 from 1214, 100 from 1854: each frame's left and right edge</h2>
     <div class="fv-gaps">
-      <div class="fv-state"><span class="tone">left edge · 1213 area (a 1563 window): search at 20, Overview at 75, Key facts at 20</span>
+      <div class="fv-state"><span class="tone">left edge · 1213 area (a 1563 window): search at 20, Overview at 75, Key facts at 20, 16 under the tab bar</span>
         <div class="pc-fin-frame fv-frame fv-edge">
           <header class="pc-fin-header" style="padding: 15px 20px 7px"><span class="pc-fin-logo">A</span><h1 class="pc-fin-title">Applied Optoelectronics, Inc.</h1></header>
           <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Financials sections"><button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button><span class="pc-fin-tabbar-divider"></span><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button><button class="pc-fin-pill" role="tab" type="button">Statements</button></div></nav>
-          <div class="pc-fin-scroll" style="padding: 0 0 24px"><section class="pc-fin-section" style="margin-top: 24px"><div class="pc-fin-section-head"><h2 class="pc-fin-h2">Key facts</h2></div></section></div>
+          <div class="pc-fin-scroll" style="padding: 0 0 24px"><section class="pc-fin-section" style="margin-top: 16px"><div class="pc-fin-section-head"><h2 class="pc-fin-h2">Key facts</h2></div></section></div>
         </div>
       </div>
       <div class="fv-state"><span class="tone">right edge · Share ends at area − 20, Back to chart 8 past it</span>
@@ -253,7 +253,7 @@
           <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Financials sections"><span class="pc-fin-spacer"></span><button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button></nav>
         </div>
       </div>
-      <div class="fv-state"><span class="tone">left edge · 1214 area (a 1564 window): search at 40, Overview at 95, Key facts at 40</span>
+      <div class="fv-state"><span class="tone">left edge · 1214 area (a 1564 window): search at 40, Overview at 95, Key facts at 40, 24 under the tab bar</span>
         <div class="pc-fin-frame fv-frame fv-edge">
           <header class="pc-fin-header"><span class="pc-fin-logo">A</span><h1 class="pc-fin-title">Applied Optoelectronics, Inc.</h1></header>
           <nav class="pc-fin-tabbar" aria-label="Financials sections"><button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button><span class="pc-fin-tabbar-divider"></span><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill is-active" role="tab" aria-selected="true" type="button">Overview</button><button class="pc-fin-pill" role="tab" type="button">Statements</button></div></nav>
@@ -280,7 +280,7 @@
         </div>
       </div>
     </div>
-    <p class="spec-note">TradingView's side gap (re-measured 2026-10-31, AAOI in-chart, logged out, a fresh load per window; the analysis area is the window − 350): <code>--side-gap</code> is 20 under a 1214 area, 40 from 1214 and 100 from 1854, read at areas 451, 547, 548, 701, 702, 751, 752, 957, 958, 1213, 1214, 1566, 1853 and 1854. The header and the tab bar pad the gap on both sides, so the search button sits at the gap, Overview 55 past it (75, 95, 155), and Share and TradingView's × end at the area less the gap (1193, 1174 and 1754 for those three areas). Our Back to chart keeps its −8 margin, so it ends 8 past the gap until G2a draws the ×. The content pads the gap less the sections' 20 (0, 20, 80), so Key facts and every section heading start at the gap. Each frame here is a 360px excerpt of that area's left or right edge.</p>
+    <p class="spec-note">TradingView's side gap (re-measured 2026-10-31, AAOI in-chart, logged out, a fresh load per window; the analysis area is the window − 350): <code>--side-gap</code> is 20 under a 1214 area, 40 from 1214 and 100 from 1854, read at areas 451, 547, 548, 701, 702, 751, 752, 957, 958, 1213, 1214, 1566, 1853 and 1854. The header and the tab bar pad the gap on both sides, so the search button sits at the gap, Overview 55 past it (75, 95, 155), and Share and TradingView's × end at the area less the gap (1193, 1174 and 1754 for those three areas). Our Back to chart keeps its −8 margin, so it ends 8 past the gap until G2a draws the ×. The content pads the gap less the sections' 20 (0, 20, 80), so Key facts and every section heading start at the gap. The first content on every tab sits 16 under the tab bar (its 9px margin) under a 1214 area and 24 from 1214, TradingView's <code>--v-rhythm-header-3-space</code> (re-measured 2026-11-01 at areas 1213 and 1214 on all seven AAOI tabs and both SPY tabs; 16 at areas 451–1213 and 24 at 1214–1854 in the verification sweep). A phone window keeps 24: TradingView's phone pages put the first content 32 under the pill row. Each frame here is a 360px excerpt of that area's left or right edge.</p>
   </section>
 
   <!-- ============================================================ -->

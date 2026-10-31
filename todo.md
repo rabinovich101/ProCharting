@@ -9320,7 +9320,9 @@ One commit per group; a PR merges after CI and before the next one in its stream
   not fixed: the details header's Metrics button sits 2.5px lower than TradingView's (top 549.5
   against 547 at 1916). The cause is the top bar (our widget bar starts at y 49, TradingView's at
   42) and the list/details divider, not the column (Review — G1e-analysis-area).
-- [ ] G2a Back to chart is the icon-only ×; TradingView's filled glyph paths.
+- [ ] G2a Back to chart is the icon-only ×; TradingView's filled glyph paths. (The side-gap
+  excerpts in `financials-view.html` show our −8 margin, "Back to chart 8 past it": its box ends
+  12, 32 and 92 from the area's edge. G2a redraws them; seen in G1e's verification.)
 - [ ] G2b Chart frame: inset slot/22, value rows, a 1px bar floor. (Its axis tracking 0.4px shipped
   in G1a's verification fixes.)
 - [ ] G2c Pagers only with more than 7 columns; short histories fill the plot.
@@ -9366,6 +9368,12 @@ One commit per group; a PR merges after CI and before the next one in its stream
   verification fixes; the unavailable rows' glyph in the row ink shipped in G1c's.)
 - [ ] G4j Coarse pointer: a scroll strip instead of pagers.
 - [ ] G4k Overlay vertical scrollbar.
+- [ ] Vertical rhythm by area (found in G1e's verification, no group yet). TradingView's
+  `--v-rhythm-*` variables step at areas 702, 1214 and 1374: header-3 16/16/24/24, spacing-4
+  48/48/64/80, spacing-5 32/32/40/48. G1e built only the first-content top
+  (`--fin-rhythm-header-3`). From 1213 to 1214 TradingView's later gaps grow too: Overview's
+  Valuation +24 (8 of it the first top), Statements' Income statement +16, Segments' By country
+  +24 and its second Metrics +32. Ours keep the gaps measured at a 1566 area everywhere.
 
 ## Checklist — held for the display-terms answer
 
@@ -12765,14 +12773,156 @@ Not verified, or still different:
   - docked chrome is square (DESIGN § Shapes);
   - our top bar sits right on the pages box with no gap, so a round corner would show the stage,
     not TradingView's gap colour.
-- The pages box's right border is `--wb-edge` `#e0e0e0` in light against TradingView's `#ebebeb`.
-  The dark gutter keeps the brand ladder. These are widget-bar colours; no group lists them.
+- The pages box's right border was `--wb-edge` `#e0e0e0` in light against TradingView's `#ebebeb`
+  (fixed in the verification fixes below). The dark gutter keeps the brand ladder; no group lists
+  it.
 - Donut cards stack under 958 on TradingView, the donut centred; ours keep the row until 548
   (Deviations). No group owns overview-donut-cards-stack-below-958.
-- Ours stacks Top 10's two tables with two heads and a 32 gap. TradingView draws one list of ten
-  under 1214 (G4i).
+- Ours stacked Top 10's two tables with two heads and a 32 gap where TradingView draws one list
+  of ten under 1214 (fixed in the verification fixes below).
 - With no Estimates pill, Earnings (734–844) and Dividends (631–741) stay in our row (Deviations).
 - `.fin-sheet` keeps ≤950 for G4a's window-keyed drawer, so a 1301 window (area 951) now shows the
   half-width sheet.
 - Linux CI rendering was not checked. The new assertions are computed CSS and integer layout, not
   text widths.
+
+### Verification fixes (2026-11-01)
+
+A verifier listed 12 differences. Each was re-measured live: TradingView logged out, in-chart,
+a fresh load per window (AAOI and SPY); the app on the committed fixtures through temporary specs
+(deleted). Probes are in scratchpad `build/G1e-analysis-area/vf/`: `tv-top2.mjs`, `tv-rhythm.mjs`,
+`tv-rules.mjs`, `tv-top10c.mjs`, `tv-phone-top.mjs`, `gal-top.mjs` and `gal-check.mjs`.
+
+Fixed:
+- dark-gutter-1px-step, the one regression this PR introduced. Cause: `.wb-pages` painted its
+  background under its transparent left border, so at area+3 the translucent dark divider sat
+  over the pages box (`#3a334c`) and not over the stage (`#352f44`). `.wb-pages` now has
+  `background-clip: padding-box`.
+  - App, dark, y 600, at 801, 1564, 1916 and 2204: `#352f45 #363045 #352f44 #352f45`, then the
+    pages box. The ±1 is the stage gradient's dither. Light is still `#ebebeb` ×4, then `#ffffff`.
+  - The closed column is unchanged (49, a 4px gutter). The phone drawer resets the clip.
+- pages-right-border-light. TradingView's right border is the gap's colour (`#ebebeb` light,
+  `#1a1a1a` dark). `.wb-pages` border-right now reads `--wb-divider`: at x W − 46 in light,
+  `#e0e0e0` became `#ebebeb`. In dark the clip puts that border over the stage too, so it is the
+  gap's colour (`#352f44` at y 600, was `#3a334c`), the same structure as TradingView's.
+  `--wb-edge` is unchanged; the phone drawer keeps it.
+- widgetbar-handle-hit-zone. TradingView's `.widgetbar-handle` is 5px at area+1 (1567 at 1916).
+  - The open `.wb-resizer` takes no pointer. Its `::after` is the 5px strip at `left: 1px`,
+    z-index 1, with `col-resize`. The collapse tab has `pointer-events: auto`.
+  - `elementFromPoint` at y 60, 300, 560, 700 and 1000, at 801, 1564, 1916 and 2204:
+    - area gives `.wb-abs`;
+    - area+1 to area+5 give `.wb-resizer`;
+    - area+6 gives the page's content.
+  - A drag from area+3 by −40 takes the box from 302 to 342. The handler puts the box's left edge
+    at the pointer (`rightEdge − clientX`), so a click without a move changes the width by −2 to
+    +2 (0 to +3 with the 4px gutter).
+- first-content-top-16-under-1214. TradingView's `--v-rhythm-header-3-space` is 16/16/24/24
+  (phone/tablet/laptop/desktop); its content container takes laptop from a 1214 area. It sets
+  `.overview` margin-top, `.tabContent.withTopPadding` padding-top and `.chartContainer`
+  padding-top.
+  - Re-measured at areas 1213 and 1214: the first leaf sits 16, then 24, under the tab row's 9px
+    margin on Overview, Statements, Statistics, Estimates, Earnings and Segments (AAOI) and on
+    Overview and Holdings (SPY). Dividends (AAOI pays none) stays at 211 at both.
+  - Ours: `--fin-rhythm-header-3` on `.fin-scroll`, 24, and 16 in the under-1214 block. These read
+    it:
+    - every first-child top rule (section, status line, TradingView-sourced Statements controls,
+      tab head, Statistics skeleton, tab facts, Earnings and Dividends skeletons, Segments block
+      and skeleton, Holdings section);
+    - `.fin-paged-chart`'s top padding (TradingView's chart container);
+    - `.fin-tab-line`;
+    - the Statistics skeleton's chart offset (`calc(25px + …)`).
+  - App, first leaf under the tab bar at 1563/1564:
+    - Overview, Earnings, Segments, SPY Overview and Holdings: 25/33, as TradingView's;
+    - Statistics' title: 28.5/36.5, as TradingView's;
+    - Statements' first axis label: 26/34 against TradingView's 25/33. The 1px is the chart
+      frame's (G2b).
+  - Phone width keeps 24, in the `max-width: 767px` block. TradingView's phone pages (402 × 874,
+    iPhone UA, AAOI Overview, Earnings and Statistics) put the first content 32 under the pill row;
+    ours is 9 + 24 = 33 at 390, unchanged.
+  - Gallery: `--fin-rhythm-header-3` in `preview.css`, 24. These desktop frames set it to 16:
+    profile (950, 450), earnings-dividends (750, 450) and segments (750). An inline 16 is in the
+    1213 excerpt and the 450 and 750 Key facts frames. Every desktop gallery frame with a tab bar
+    now opens 25 under it below 1214 and 33 from 1214; phone frames stay at 33.
+  - The Dividends history chart reads the same padding. It was not re-measured: AAOI pays none.
+- top10-under-1214-two-tables. No group owns it: `research-result.json` has no Top 10 layout
+  item, and G4i lists logos and the region map.
+  - TradingView at area 1213:
+    - one header row, 40 tall, 36 under the title;
+    - ten rows 49 apart from 76, each with a 1px `#f2f2f2` top rule;
+    - the weight row's rule at 566 and its caption at 607.
+  - Under 1214 `.fin-top10` has no gap and is positioned. The left table's last row keeps its
+    rule, and the right table's head is visually hidden but still read by screen readers. Being
+    positioned keeps the hidden head inside the scroller: without it the head stayed at its
+    unscrolled place (3283 under the title after a scroll). With it the head sits at 369 at every
+    scroll position, and `section.fin-view`, `.chart-stage` and the document keep their client
+    heights at 1563 and at 390 × 844, at the top, at Top 10 and at the end.
+  - App at 1563: one visible head, rows 76 to 517 on a 49 pitch, the closing rule at 566. The
+    caption is at 609 against TradingView's 607; it is 315 against 313 at 1214 as well, a 2px
+    difference that predates this change.
+  - Gallery: `.pc-fin-top10.is-single` matches. Its closing rule now reads `--fin-rule-soft`, as
+    the app's does.
+- gallery-fv-frame-border-box. `.fv-frame` is `box-sizing: content-box`, so its widths are the
+  area:
+  - facts at 40, 423.5, 807 and 1190.5 in the 1566 frame;
+  - Share at 896 in the 950 frame;
+  - excerpts 360 wide.
+
+Not changed:
+- back-close-right-edge: real. G2a's brief removes the −8 margin, makes the box 34 × 34 and drops
+  the ≤999 rule. Until then the side-gap excerpts show our offset ("Back to chart 8 past it": 12,
+  32, 92); G2a's checklist line says so.
+- pages-and-rail-top-left-radius: real, not copied. TradingView's corner shows the 4px gap under
+  its toolbar (`#ededed` at the box's top-left pixel in light). Ours has no gap there. With
+  `.wb-pages` rounded 4px in the app, (area+4, 50) shows the stage: `#fefdfe` light, `#1d152f`
+  dark. The corner would still read square. It depends on the top bar item below. DESIGN §
+  Panels records it.
+- widgetbar-vertical-offset-carried: carried, unchanged. No group owns the top bar's height.
+- dark-widgetbar-column-palette: real. The Decisions' one app-wide exception is the column's
+  width. The `--wb-*` dark values are the app's brand ladder, so this needs a user decision.
+  DESIGN § Panels records it.
+- pill-set-without-estimates: a documented Deviation (DESIGN § Deviations), unchanged.
+- gallery-frames-not-451-751-951: not a difference. The frames are areas 450, 750 and 950,
+  labelled as windows 800, 1100 and 1300 − 350. The rules are the same on either side, and at a
+  450 area TradingView's Capital structure is 410 wide too.
+
+Found, not built (new web checklist line): TradingView's other vertical-rhythm steps.
+- Its variables step at areas 702, 1214 and 1374: header-3 16/16/24/24, spacing-4 48/48/64/80,
+  spacing-5 32/32/40/48.
+- From 1213 to 1214 its gaps below the first content grow:
+  - Overview's Valuation +24 (8 of it the first top);
+  - Statements' Income statement +16;
+  - Segments' By country +24 and its second Metrics +32.
+- Ours keep the gaps measured at a 1566 area at every width, so below 1374 our gaps are larger
+  than TradingView's.
+
+Docs: DESIGN.md (§ Panels: the clip, the right border, the handle and what is not copied;
+§ Financials view Layout: the first-content top; the fund Top 10; the tab-line and Segments
+tops), chart-widget-bar.md, financials.md, and the feature maps (financials.md: the side gap,
+the widget bar column and the Top 10 lines; watchlists.md: where to press the resize handle).
+ARCHITECTURE.md is unchanged: its index line names no numbers.
+
+Tests:
+- app/procharts: `npx tsc --noEmit` is clean. `test:design-token-parity`, `test:workspace-ui-state`
+  and `test:financials-view` (486) pass. eslint on the changed specs: 0 errors.
+- New assertions:
+  - `financials.spec.ts`, the side gap test: the first heading's top under the tab bar, 25 at
+    1213 and 33 from 1214.
+  - `financials-profile.spec.ts`, the stat grid and Top 10 test: visible heads (1, then 2), row
+    steps (`[49]`, then `[-245, 49]`) and the rule under row 6.
+  - `watchlist-layout-persistence.spec.ts`, "the widget bar's gutter and resize handle are
+    TradingView's": the clip, a right border in the gutter's colour, and the 5px strip by
+    `elementFromPoint`.
+- e2e under the app-e2e lock: the eight `financials*.spec.ts`, 144 passed. After the positioned
+  Top 10 and the phone's 24: `financials-profile`, `financials-phone` and `financials.spec.ts`,
+  63 passed.
+- e2e under the lock, the app-wide widget bar specs (watchlist-layout-persistence,
+  watchlist-recents, indicator-pane-sizes, signed-out-auth, mobile-chart-shell,
+  production-main-page-repairs, symbol-performance, chart-alerts, loading-states,
+  deep-link-symbol): 126 passed and 14 failed. The 14 are the baseline listed above: QA-03,
+  twelve signed-out-auth tests and indicator-pane-sizes :1107.
+- Statistics skeleton against the real tab (a temporary spec holding `/api/financials`, then
+  `financials-statistics.spec.ts`, 16 passed): the head at 25 and the chart at 100 under the tab
+  bar at 1563, 33 and 116 at 1564, the same in both.
+- Selenium against Playwright, under the selenium lock, both themes: the gallery's side-gap
+  section, the profile's narrow Top 10 and the overview's narrow Key facts. Pixels past 40 levels:
+  2632/3927, 73/59 and 8/0, with no full 4 × 4 block (text antialiasing).

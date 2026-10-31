@@ -23,8 +23,15 @@ The chart's right-hand widget bar, watchlist, asset details and tab title, under
   resize gutter, the pages box (`widgetbarWidth`, 302 by default) whose transparent 1px left
   border sits on the gutter's last pixel (`margin-left: -1px`), and the 45px rail, so the chart
   pane is the window − 350; closed, the gutter and the rail (49). The Financials header's right
-  inset reads the same function. At phone width the pages box fills the drawer with no left
-  border or margin. Signed out, every rail button and
+  inset reads the same function. The pages box's background stops at its borders
+  (`background-clip: padding-box`), so the gutter's last pixel lies over the stage like its other
+  three and the translucent dark divider reads as one colour; its right border is `--wb-divider`,
+  the gap's colour, as TradingView's. The open gutter takes no pointer: its `::after`, a 5px strip
+  from its second pixel over the pages box's border and first two pixels, is TradingView's
+  `.widgetbar-handle` and carries `handleWidgetbarResizeDrag`, which sets the box's left edge to
+  the pointer (`rightEdge − clientX`); the collapse tab keeps its own pointer. At phone width the
+  pages box fills the drawer with no left border or margin, its background and right border as
+  before. Signed out, every rail button and
   the collapse toggle open the auth panel. Pages with no service (Calendars, Community,
   Notifications, Products) render a named unavailable page so the previous page does not linger.
 - Help is a native `/docs` anchor: symbol URL sync uses `history.replaceState`, which can overwrite
