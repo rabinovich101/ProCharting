@@ -10947,7 +10947,8 @@ or TradingView request was sent):
   count goes up.
 - Synthetic bodies (27 cases): H3 and H2 go from 100 wrong cells to 12, the 2020 quarters the 2021
   10-Qs repeat unrestated, as before the dating. H3's ledger is 2-for-1 at 2021-02-24, and H2's
-  adds 3-for-1 at 2023-08-09. Every other case is unchanged.
+  adds 3-for-1 at 2023-08-09. Every other case is unchanged. None of the 27 has an amendment filed
+  after a split; Verification round 1 below adds them.
 
 Tests:
 - Scanner `financials-company-facts` 68 of 68. Two new tests on a synthetic filer built in the test
@@ -10966,6 +10967,134 @@ Tests:
 Docs: financials.md (Splits: the evidence bound and the recomputed ledger statistics; Known limits:
 unrestated repeats can no longer erase a split, CNVS's amendment, and GDC, AUUD, APVO and ABTC on
 TradingView's own split basis; Tests). ARCHITECTURE.md is unchanged: no file or flow moved.
+
+Not verified:
+- Production after the revision 5 rebuild.
+- TradingView was not loaded live; the figures are the 2026-10-27 captures'.
+- The e2e specs were not rerun: no app or mobile code and no app fixture changed.
+
+#### Verification round 1
+
+Two verifiers checked 890cf764. Each finding was re-checked on the 544 cached companyfacts bodies
+and on the verifiers' synthetic bodies (`D1-bound-1-0/gen.py`: 39 cases, plus X9 and M9 added
+here; 176 per-share and share cells each, plus the cover counts). Baselines: dc22aedc and 890cf764.
+`SEC_STATEMENTS_CONTENT_REVISION` stays 5.
+
+Findings:
+- amendment-phantom-now-stacks (blocking): real. `collectSplitEvidence` compared consecutive
+  filings of a period and took the later one's figure as the restatement of the earlier one's.
+  An amendment filed after a split repeats the amended filing's old-basis figures, so the next
+  filing's restatement of them read as a second split of the same factor, dated after the
+  amendment. dc22aedc's unbounded dating erased the real split and kept that one; 890cf764 kept
+  both, and every figure before the real split was scaled twice (M1: 84 cells and 28 covers
+  wrong). The same comes from 10-Qs that repeat old figures unrestated after the split's first
+  restating filing, when a 10-K's quarterly note restates them (X9, added: 92 cells and 30 covers
+  wrong at 890cf764, none at dc22aedc). Fixed.
+  With the evidence fixed alone, two more effects of the same cause remained, both present at
+  dc22aedc too. The amendment's own old-basis figures, filed after the split, stayed unadjusted
+  where the cutoff or the split-basis guard picks them (4 cells in each of M1, M1r, M4, M4b, M5,
+  M6, M7 and M8), and its unchanged figures voted the split onto an old-basis filing (M5: the
+  FY2020 10-K). On the sample this moved GNLN's 1-for-10 of 2023 to its FY2022 10-K of
+  2023-03-31 and put FY2021 and 2022 Q1 on the old basis (diluted EPS −126.8, not −1,268). Fixed
+  too.
+- compound-group-now-stacks: real, and the compound-ratio limit. Two 2-for-1 splits seven months
+  apart are misread as a third split of 4 beside them whether or not later 10-Qs repeat old
+  figures (T2, C3, C7: 76 to 80 cells wrong at dc22aedc, 890cf764 and now). In T6, dc22aedc's
+  dating erased the first split, which hid it (16 cells); with the bound the 4-for-1 is dated at
+  the first split's filing (96 cells). Not fixed: the ledger is built before the dating, and a
+  split's first restating filing can be later than its date (HEI's first 2018 split is found
+  2018-05-31 and dated 2018-03-01), so dividing an inner split out of a compound ratio by the
+  ledger's dates is not reliable. No filer in the sample has a compound group. In Known limits.
+- strict-lower-bound-can-exclude-true-date: real, covers only. N1 (a split before the filer's
+  first filing, its 10-Qs repeating the year before unrestated) is dated at the FY2016 10-K: 3
+  covers wrong against 1 at dc22aedc, no per-share or share cell. The bound reads the 10-Qs'
+  unrestated comparatives as pre-split filings; their own figures are already on the new basis,
+  so the same filing is on both bases and no date is right for both. X4, X6 to X8 and M2 (1 or 2
+  covers) are the same at all three. Not fixed; in Known limits.
+- doc-gap-amendment-stacking: real. The Splits bullets and the Known limits are rewritten for the
+  change below; the amendment paragraph described the phantom that is now gone.
+
+Change (`normalize-company-facts.ts`):
+- `collectSplitEvidence`: a figure an earlier filing of the period already stated is a repeat,
+  never a restatement, and each piece of evidence carries `since`, the first filing with the
+  pre-split figure.
+- `findStockSplits` groups evidence by the window from `since`. The bound is unchanged: the last
+  filing with the old figure among the restatements at the first restating filing.
+- `findAmendmentRepeats`: per amendment accession and period whose share counts all repeat
+  earlier filings' figures, the day those were first filed. `listRestatements` skips those facts,
+  and `adjustForSplits` reads them on that day's basis, in the statement rows, the cover counts
+  and the supplementary rows (a supplementary count row from its own instants). The counts stand
+  for the period's per-share figures: matched by value, AGIG's −0.01 for 2024 Q3 in a 10-Q/A of a
+  post-split 10-Q equals the pre-split 10-Q's −0.01 on 10.9M shares, and turned into −0.1.
+
+Gate (no SEC or TradingView request was sent):
+- Synthetic, cells/covers wrong at dc22aedc → 890cf764 → now: M1 4/2 → 84/28 → 0/0; M1r 4/2 →
+  76/25 → 0/0; M4 4/1 → 4/1 → 0/0; M4b 92/29 → 92/29 → 0/0; M5 4/2 → 92/29 → 0/0; M6 4/0 → 4/0
+  → 0/0; M7 8/3 → 48/18 → 0/0; M8 4/2 → 84/28 → 0/0; M9 (CNVS's order: the amendment after the
+  split's first restating filing) 0/1 → 76/25 → 0/0; X9 0/0 → 92/30 → 0/0; X1, X3, X5 100/27 →
+  12/0 → 12/0; T6 16/2 → 96/26 → 96/26; N1 0/1 → 0/3 → 0/3. The other 26 cases are the same at
+  all three. Totals 1,320/401 → 1,664/517 → 1,012/304. Every case is at or below dc22aedc except
+  T6 and N1 (findings 2 and 3).
+- The 544 bodies against 890cf764: three filers move (CNVS, GNLN, YYAI); every currency row and
+  both period lists are the same, in them too.
+  - CNVS: the second 1-for-10 is gone. FY2015 and FY2016 diluted and basic shares are now
+    TradingView's (383,927 and 323,399) and their EPS nearer it (−82.4 and −130.2, TradingView
+    −73.90 and −130.17); the 10-Q of 2016-08-15's quarter to 2015-06-30 is on today's basis (−32.6
+    on 336,609). FY2011 to FY2014 move 10 times farther (FY2014 diluted EPS −0.92, TradingView −92,
+    −9.2 before): the 100-for-1 the ledger reads from the FY2016 10-K's counts in thousands is no
+    longer half offset by the second 1-for-10. In Known limits.
+  - GNLN: the 1-for-10 of 2023 is found at the 10-Q of 2023-08-14 (its first new-basis filing),
+    not 2024-01-09 after the 10-K/A. 2022 Q2 is 66,750 shares and −181.6 (6,675 and −1,816
+    before; TradingView −1,499,256, on its own basis), and the covers of 2023-05-12 and
+    2023-08-14 are 199,914 and 332,026 (19,991 and 33,203). FY2021 and 2022 Q1 keep 890cf764's
+    figures.
+  - YYAI: the 1-for-40 of 2023 is dated at the 10-Q of 2023-10-05, not the FY2023 10-K of
+    2023-09-14 (its cover 24.1M against 774K 18 days later). FY2022 diluted EPS is −10,768 on
+    4,810 shares (−269.2 on 192,384; TradingView −430,585,600), the cover of 2023-09-14 30,186.
+- TradingView (466 filers with history): 12 cells closer and 16 farther, exact 17,380 → 17,386.
+  The farther are CNVS FY2011 to FY2014 (15) and GNLN 2022 Q2 diluted EPS. Named cells
+  (HEI, FCX, ACFN, DLPN, XBIO, EZPW, GOOGL, PSA, MUX, AAPL) are unchanged.
+- The dating, found ledger against dated, filers with a split (`D1-splitbound/residual-phead.mts`
+  with the amendments' repeats skipped as `listRestatements` now does): 30 of the 142 ledgers
+  move (31 at 890cf764: CNVS's phantom was one), explained 29,436 → 29,691 and a split ratio or
+  two apart 868 → 614, no filer's count up (890cf764 over its own restatements: 30,413 → 30,681
+  and 902 → 635).
+- 890cf764's dated ledgers against now's, all 544 bodies, over 890cf764's own restatements (which
+  include the amendments' repeats): explained 114,675 → 114,647 and a split ratio or two apart
+  1,586 → 1,614, all in the three filers. Over the restatements without the amendments' repeats:
+  112,280 → 112,289 and 1,573 → 1,564 (CNVS 176 → 178, YYAI 32 → 33, GNLN 60 → 66).
+- Measured and not taken:
+  - matching a per-share repeat by its own value: AGIG's 2024 Q3 −0.01 becomes −0.1 (TradingView
+    −0.0887, nearer by the rounding coincidence);
+  - reading every repeated figure, not only an amendment's, on its first filing's basis: X1, X3
+    and X5 go from 12 cells to 0, and on the sample 18 more filers move, TradingView 9 cells
+    closer and none farther (one of them AGIG's coincidence). A separate change: it reaches the
+    10-Qs' unrestated comparatives, which are not in this round's findings;
+  - the evidence rule alone, without the amendment rule: GNLN as above, 4 cells in each M case.
+
+Tests:
+- Scanner `financials-company-facts` 71 of 71. `buildSplitFiler` takes 10-K/As (the amended
+  10-K's day sets their basis) and 10-K quarterly notes. New, each on that filer:
+  - a 10-K/A after a 2-for-1 split repeating the old basis: FY2014 4.53, FY2017 4.59 on
+    108,036,364 shares;
+  - a 10-K/A after the FY2020 10-K and before a 2021 split's first restating 10-Q: FY2018 basic
+    EPS 5.125 and 110,213,350 shares, FY2014 4.53;
+  - 10-Qs repeating the first half of 2020 unrestated after the split's first restating 10-Q,
+    then the FY2021 10-K's quarterly note: FY2014 4.53, FY2017 4.59 on 108,036,364 shares.
+  All three fail on 890cf764 (FY2014 2.265); the first two also fail with the evidence rule alone
+  (9.18 and 10.25). The other 68 pass on 890cf764 and now.
+- The whole scanner `npm test`: 861 tests, 842 pass, 19 skipped (database suites without URLs),
+  0 fail. Scanner `tsc` clean; ESLint clean on the normalizer and prettier clean on both changed
+  files. The golden did not move.
+- App fixtures rebuilt through `build-financials-fixtures.mts`: none changed. App `tsc` clean;
+  `test:financials-view` 486 of 486, `test:financials-route` 39 of 39, `test:mcp-financials` 22 of
+  22, `test:design-token-parity` passes.
+
+Docs: financials.md (Splits: repeats and the amendment rule, the ledger moves and statistics;
+Known limits: the unrestated comparatives' own figures, the mixed-basis date, CNVS, GNLN and YYAI
+against TradingView, compound ratios; the content revision 5 line; Tests), the content revision
+JSDoc in `document.ts`, and the verify-procharting Financials map (Check by hand: YYAI and GNLN).
+ARCHITECTURE.md is unchanged: no file or flow moved.
 
 Not verified:
 - Production after the revision 5 rebuild.

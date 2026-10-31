@@ -377,7 +377,12 @@ interface SplitEvidence {
   factor: number;
   /** The restated period, `start/end`. */
   period: string;
-  /** The last filing seen with pre-split figures and the first with adjusted ones. */
+  /**
+   * The first filing with the pre-split figure, the last filing seen with it and the first with the
+   * adjusted one. A filing after the split can repeat the pre-split figure (an amendment of an
+   * earlier filing, or a comparative left unrestated), so only the first is known to predate it.
+   */
+  since: string;
   after: string;
   until: string;
 }
@@ -406,13 +411,17 @@ const collectSplitEvidence = (facts: readonly CompanyFact[]): SplitEvidence[] =>
   const evidence: SplitEvidence[] = [];
   for (const [period, list] of byPeriod) {
     const ordered = [...list].sort(compareFiling);
-    for (let index = 1; index < ordered.length; index += 1) {
+    const firstFiled = new Map<number, string>();
+    for (const [index, later] of ordered.entries()) {
       const earlier = ordered[index - 1];
-      const later = ordered[index];
-      if (earlier.filed === later.filed || earlier.value <= 0) continue;
+      // A figure an earlier filing already stated is a repeat, not a restatement.
+      const repeated = firstFiled.has(later.value);
+      if (!repeated) firstFiled.set(later.value, later.filed);
+      if (!earlier || repeated || earlier.filed === later.filed || earlier.value <= 0) continue;
       const factor = toSplitFactor(later.value / earlier.value);
       if (factor !== null) {
-        evidence.push({ factor, period, after: earlier.filed, until: later.filed });
+        const since = firstFiled.get(earlier.value) ?? earlier.filed;
+        evidence.push({ factor, period, since, after: earlier.filed, until: later.filed });
       }
     }
   }
@@ -421,14 +430,18 @@ const collectSplitEvidence = (facts: readonly CompanyFact[]): SplitEvidence[] =>
 
 /**
  * Groups evidence of one split: the same factor, and filing windows that overlap (the split lies
- * between the last pre-split and the first adjusted filing). One restated period alone could be a
- * correction (its basic and diluted counts are two pieces of evidence), so a split needs the same
- * restatement in at least two periods. A group can take in evidence of the next split of the same
- * factor: HEI's quarter to 2018-01-31, restated by the second 5-for-4 split of 2018, joins the first
- * one's group. So a split's last pre-split filing comes from the evidence that dates it.
+ * between the first filing with the pre-split figure and the first adjusted one). One restated
+ * period alone could be a correction (its basic and diluted counts are two pieces of evidence), so
+ * a split needs the same restatement in at least two periods. A window starts at the first filing
+ * with the pre-split figure because a later one can repeat it after the split: CNVS's 10-Q/A of
+ * 2016-11-04 repeats, on the old basis, a 10-Q from before its 1-for-10 reverse split of 2016, and
+ * the next 10-Q restates two of its periods. Dated from the 10-Q/A, they were a second 1-for-10
+ * split. A group can take in evidence of the next split of the same factor: HEI's quarter to
+ * 2018-01-31, restated by the second 5-for-4 split of 2018, joins the first one's group. So a
+ * split's last pre-split filing comes from the evidence that dates it.
  */
 const findStockSplits = (evidence: readonly SplitEvidence[]): StockSplit[] => {
-  const clusters: (Omit<SplitEvidence, 'period'> & {
+  const clusters: (Omit<SplitEvidence, 'period' | 'after'> & {
     periods: Set<string>;
     lastPreSplitFiled: string;
   })[] = [];
@@ -439,18 +452,19 @@ const findStockSplits = (evidence: readonly SplitEvidence[]): StockSplit[] => {
     const cluster = clusters.find(
       (known) =>
         Math.abs(Math.log(known.factor / item.factor)) < SPLIT_TOLERANCE &&
-        item.after < known.until &&
-        known.after < item.until,
+        item.since < known.until &&
+        known.since < item.until,
     );
     if (cluster) {
       if (item.until === cluster.until && item.after > cluster.lastPreSplitFiled) {
         cluster.lastPreSplitFiled = item.after;
       }
-      cluster.after = cluster.after > item.after ? cluster.after : item.after;
+      cluster.since = cluster.since > item.since ? cluster.since : item.since;
       cluster.until = cluster.until < item.until ? cluster.until : item.until;
       cluster.periods.add(item.period);
     } else {
-      clusters.push({ ...item, periods: new Set([item.period]), lastPreSplitFiled: item.after });
+      const { factor, period, since, after, until } = item;
+      clusters.push({ factor, since, until, periods: new Set([period]), lastPreSplitFiled: after });
     }
   }
   return clusters
@@ -462,6 +476,38 @@ const findStockSplits = (evidence: readonly SplitEvidence[]): StockSplit[] => {
     }));
 };
 
+const toFilingPeriodKey = (fact: CompanyFact): string => `${fact.accession}|${toPeriodKey(fact)}`;
+
+/**
+ * An amendment repeats the figures of the filing it amends, on that filing's basis, even when it
+ * is filed after a split: GNLN's 10-K/A of 2024-01-05 repeats its FY2022 10-K's counts from before
+ * the 1-for-10 reverse split of 2023. Keyed by accession and period, for each amendment period
+ * whose share counts all repeat earlier filings' figures: the day those figures were first filed
+ * (the latest of those days). The counts stand for the period's per-share figures too, because a
+ * per-share figure can equal one on another basis after rounding: AGIG's -0.01 for the third
+ * quarter of 2024 is on 10.9M shares in its 10-Q, and on 31.8M in a later 10-Q and its amendment.
+ */
+const findAmendmentRepeats = (counts: readonly CompanyFact[]): Map<string, string> => {
+  const firstFiled = new Map<string, string>();
+  const basisByFiling = new Map<string, string | null>();
+  for (const fact of [...counts].sort(compareFiling)) {
+    const valueKey = `${fact.concept}|${toPeriodKey(fact)}|${fact.value}`;
+    const first = firstFiled.get(valueKey) ?? fact.filed;
+    firstFiled.set(valueKey, first);
+    if (!fact.form.endsWith('/A')) continue;
+    const key = toFilingPeriodKey(fact);
+    const known = basisByFiling.get(key);
+    if (first === fact.filed || known === null) {
+      basisByFiling.set(key, null);
+    } else if (known === undefined || first > known) {
+      basisByFiling.set(key, first);
+    }
+  }
+  return new Map(
+    [...basisByFiling].filter((entry): entry is [string, string] => entry[1] !== null),
+  );
+};
+
 /** One period of one concept as two consecutive filings state it: new-basis units per old one. */
 interface Restatement {
   earlier: string;
@@ -469,9 +515,15 @@ interface Restatement {
   ratio: number;
 }
 
-const listRestatements = (facts: readonly CompanyFact[], unit: StatementRowUnit): Restatement[] => {
+/** An amendment's repeat of an earlier filing tells nothing of the basis on its own filing day. */
+const listRestatements = (
+  facts: readonly CompanyFact[],
+  unit: StatementRowUnit,
+  amendmentRepeats: ReadonlyMap<string, string>,
+): Restatement[] => {
   const byPeriod = new Map<string, CompanyFact[]>();
   for (const fact of facts) {
+    if (amendmentRepeats.has(toFilingPeriodKey(fact))) continue;
     byPeriod.set(toPeriodKey(fact), [...(byPeriod.get(toPeriodKey(fact)) ?? []), fact]);
   }
   const restatements: Restatement[] = [];
@@ -549,9 +601,11 @@ const adjustForSplits = (
   fact: CompanyFact,
   unit: StatementRowUnit,
   splits: readonly StockSplit[],
+  amendmentRepeats: ReadonlyMap<string, string>,
 ): CompanyFact => {
+  const basisFiled = amendmentRepeats.get(toFilingPeriodKey(fact)) ?? fact.filed;
   const factor = splits
-    .filter((split) => fact.filed < split.effectiveFiled)
+    .filter((split) => basisFiled < split.effectiveFiled)
     .reduce((product, split) => product * split.factor, 1);
   if (factor === 1 || unit === 'currency') return fact;
   const value =
@@ -578,8 +632,6 @@ const PER_SHARE_ROUNDING = 0.005;
 
 const toSlipKey = (fact: CompanyFact): string =>
   `${fact.concept}|${fact.accession}|${toPeriodKey(fact)}`;
-
-const toFilingPeriodKey = (fact: CompanyFact): string => `${fact.accession}|${toPeriodKey(fact)}`;
 
 const hasSignOf = (value: number, reference: number): boolean =>
   Math.sign(value) === Math.sign(reference) && Math.abs(value) >= PER_SHARE_ROUNDING;
@@ -1475,7 +1527,10 @@ const readSharesOutstanding = (
     { end: string; filed: string; accession: string; value: number }
   >();
   const covers = readConceptFacts(facts, SHARES_OUTSTANDING_CONCEPT, 'shares');
-  for (const fact of covers.map((cover) => adjustForSplits(cover, 'shares', splits))) {
+  const amendmentRepeats = findAmendmentRepeats(covers);
+  for (const fact of covers.map((cover) =>
+    adjustForSplits(cover, 'shares', splits, amendmentRepeats),
+  )) {
     const key = `${fact.accession}/${fact.end}`;
     const entry = byFiling.get(key) ?? { ...fact, value: 0 };
     entry.value += fact.value;
@@ -1510,6 +1565,7 @@ const buildSupplementaryRows = (
   instanceFacts: Record<string, readonly CompanyFact[]>,
   currency: string,
   splits: readonly StockSplit[],
+  amendmentRepeats: ReadonlyMap<string, string>,
   ledger: Ledger,
   annualSlots: readonly AnnualSlot[],
   quarterlySlots: readonly QuarterSlot[],
@@ -1521,7 +1577,11 @@ const buildSupplementaryRows = (
     const read =
       instanceFacts[concept] ??
       readConceptFacts(facts, concept, resolveUnitKey(row.unit, currency));
-    const list = keepLatestFiled(read.map((fact) => adjustForSplits(fact, row.unit, splits)));
+    // A count row's instants have their own repeats; a per-share row reads the weighted counts'.
+    const repeats = row.unit === 'shares' ? findAmendmentRepeats(read) : amendmentRepeats;
+    const list = keepLatestFiled(
+      read.map((fact) => adjustForSplits(fact, row.unit, splits, repeats)),
+    );
     if (row.statement === 'balance') return buildInstantSeries(list, ledger);
     // A scratch ledger on the same calendar takes the quarter-end votes these facts would cast.
     const scratch: Ledger = {
@@ -1777,16 +1837,16 @@ export const normalizeCompanyFacts = (
   for (const [concept, use] of CONCEPT_USES) {
     rawFacts.set(concept, readConceptFacts(facts, concept, resolveUnitKey(use.unit, currency)));
   }
+  const shareCounts = [...rawFacts].filter(
+    ([concept]) => CONCEPT_USES.get(concept)?.unit === 'shares',
+  );
+  const amendmentRepeats = findAmendmentRepeats(shareCounts.flatMap(([, list]) => list));
   const splits = dateStockSplits(
-    findStockSplits(
-      [...rawFacts]
-        .filter(([concept]) => CONCEPT_USES.get(concept)?.unit === 'shares')
-        .flatMap(([, list]) => collectSplitEvidence(list)),
-    ),
+    findStockSplits(shareCounts.flatMap(([, list]) => collectSplitEvidence(list))),
     [...rawFacts].flatMap(([concept, list]) => {
       const use = CONCEPT_USES.get(concept);
       return use && use.unit !== 'currency' && use.measure === 'flow'
-        ? listRestatements(list, use.unit)
+        ? listRestatements(list, use.unit, amendmentRepeats)
         : [];
     }),
   );
@@ -1796,7 +1856,12 @@ export const normalizeCompanyFacts = (
       if (use?.unit === 'currency' && use.measure === 'flow') {
         return [concept, dropInconsistentQuarterNotes(list)];
       }
-      return [concept, list.map((fact) => adjustForSplits(fact, use?.unit ?? 'currency', splits))];
+      return [
+        concept,
+        list.map((fact) =>
+          adjustForSplits(fact, use?.unit ?? 'currency', splits, amendmentRepeats),
+        ),
+      ];
     }),
   );
   const flowFacts = new Map(
@@ -1890,6 +1955,7 @@ export const normalizeCompanyFacts = (
       readInstanceShareFacts(instanceShareCounts, coverShares),
       currency,
       splits,
+      amendmentRepeats,
       ledger,
       annualSlots,
       quarterlySlots,

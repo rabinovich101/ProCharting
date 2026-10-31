@@ -776,6 +776,13 @@ interface SyntheticSplit {
   factor: number;
 }
 
+/** A 10-K/A restating `years` as the amended 10-K, filed `basisFiled`, stated them. */
+interface SyntheticAmendment {
+  filed: string;
+  basisFiled: string;
+  years: readonly number[];
+}
+
 const SYNTHETIC_CONCEPTS = [
   ['NetIncomeLoss', 'USD'],
   ['Revenues', 'USD'],
@@ -788,12 +795,17 @@ const SYNTHETIC_CONCEPTS = [
 /**
  * A synthetic filer with December years from 2014 to 2024. Each 10-Q, 40 days after its quarter,
  * states the quarter and the year to date with last year's; each 10-K, 55 days after its year,
- * states three years. Counts, and EPS in cents, are on the basis of the splits before the filing,
- * less the latest of them where `repeatsUnrestated` holds (a period repeated as first filed).
+ * states three years, and the quarters of its year and the year before in `quarterNotes` years.
+ * Counts, and EPS in cents, are on the basis of the splits before the filing, less the latest of
+ * them where `repeatsUnrestated` holds (a period repeated as first filed).
  */
 const buildSplitFiler = (
   splits: readonly SyntheticSplit[],
   repeatsUnrestated: (filed: string, end: string) => boolean,
+  {
+    amendments = [],
+    quarterNotes = [],
+  }: { amendments?: readonly SyntheticAmendment[]; quarterNotes?: readonly number[] } = {},
 ): CompanyFactsBody => {
   const facts = new Map<string, RawFact[]>(SYNTHETIC_CONCEPTS.map(([concept]) => [concept, []]));
   const toDate = (year: number, month: number, day: number) =>
@@ -802,7 +814,14 @@ const buildSplitFiler = (
     new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
   const toQuarterIndex = (date: string) =>
     (Number(date.slice(0, 4)) - 2014) * 4 + Math.floor((Number(date.slice(5, 7)) - 1) / 3);
-  const state = (start: string, end: string, accn: string, form: string, filed: string) => {
+  const state = (
+    start: string,
+    end: string,
+    accn: string,
+    form: string,
+    filed: string,
+    basisFiled = filed,
+  ) => {
     const quarters: number[] = [];
     for (let index = toQuarterIndex(start); index <= toQuarterIndex(end); index += 1) {
       quarters.push(index);
@@ -812,7 +831,7 @@ const buildSplitFiler = (
       0,
     );
     const basic = quarters.reduce((sum, index) => sum + 50e6 * 1.005 ** index, 0) / quarters.length;
-    const applied = splits.filter((split) => split.effective < filed);
+    const applied = splits.filter((split) => split.effective < basisFiled);
     const unrestated = repeatsUnrestated(filed, end) ? (applied.at(-1)?.factor ?? 1) : 1;
     const basis = applied.reduce((product, split) => product * split.factor, 1) / unrestated;
     const values = [
@@ -844,6 +863,18 @@ const buildSplitFiler = (
     for (let back = 0; back < 3 && year - back >= 2014; back += 1) {
       const accn = `0009999999-${filings}`;
       state(toDate(year - back, 0, 1), toDate(year - back, 12, 0), accn, '10-K', filed);
+      if (back > 1 || year - back < 2014 || !quarterNotes.includes(year)) continue;
+      for (let quarter = 0; quarter < 4; quarter += 1) {
+        const end = toDate(year - back, quarter * 3 + 3, 0);
+        state(toDate(year - back, quarter * 3, 1), end, accn, '10-K', filed);
+      }
+    }
+  }
+  for (const { filed, basisFiled, years } of amendments) {
+    filings += 1;
+    for (const year of years) {
+      const accn = `0009999999-${filings}`;
+      state(toDate(year, 0, 1), toDate(year, 12, 0), accn, '10-K/A', filed, basisFiled);
     }
   }
   return {
@@ -898,6 +929,59 @@ test('a split before a later one is dated by its own evidence', () => {
   assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2014'), 1.51);
   assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2017'), 1.53);
   assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2017'), 324_109_092);
+});
+
+test('an amendment filed after a split repeats old figures without a second split', () => {
+  // A 2-for-1 split effective 2020-10-01: the 10-Q of 2020-11-09 restates the third quarter of
+  // 2019. A 10-K/A filed 2020-12-15 repeats the FY2019 10-K's three years on the old basis, and
+  // the FY2020 10-K restates two of them. Read from the 10-K/A, that restatement was a second
+  // 2-for-1 split, which halved every figure before it again (FY2014 2.265). The 10-K/A's own
+  // FY2017 (9.18 on 54,018,182 shares) is on the FY2019 10-K's basis, before the split.
+  const document = normalizeCompanyFacts(
+    buildSplitFiler([{ effective: '2020-10-01', factor: 2 }], () => false, {
+      amendments: [{ filed: '2020-12-15', basisFiled: '2020-02-24', years: [2019, 2018, 2017] }],
+    }),
+    { cik: '9999999' },
+  );
+  assert.ok(document);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2014'), 4.53);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2017'), 4.59);
+  assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2017'), 108_036_364);
+});
+
+test('an amendment filed after a split does not date it', () => {
+  // A 2-for-1 split effective 2021-03-15, after the FY2020 10-K. A 10-K/A filed 2021-06-01
+  // repeats that 10-K's three years on the old basis. Read at its own filing day, its unchanged
+  // figures dated the split at the FY2020 10-K, and they stayed on the old basis themselves
+  // (FY2018 basic EPS 10.25).
+  const document = normalizeCompanyFacts(
+    buildSplitFiler([{ effective: '2021-03-15', factor: 2 }], () => false, {
+      amendments: [{ filed: '2021-06-01', basisFiled: '2021-02-24', years: [2020, 2019, 2018] }],
+    }),
+    { cik: '9999999' },
+  );
+  assert.ok(document);
+  assert.equal(readAnnual(document, 'earnings-per-share-basic', 'FY2018'), 5.125);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2014'), 4.53);
+  assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2018'), 110_213_350);
+});
+
+test('10-Qs repeating old figures after the first restating filing make no second split', () => {
+  // A 2-for-1 split effective 2020-10-01, restated by the 10-Q of 2020-11-09. The 10-Qs of 2021
+  // repeat the first half of 2020 unrestated, and the FY2021 10-K's quarterly note restates it.
+  // Read from those 10-Qs, that restatement was a second 2-for-1 split.
+  const document = normalizeCompanyFacts(
+    buildSplitFiler(
+      [{ effective: '2020-10-01', factor: 2 }],
+      (filed, end) => filed > '2021-03-20' && filed < '2021-12-31' && end < '2020-07-01',
+      { quarterNotes: [2021] },
+    ),
+    { cik: '9999999' },
+  );
+  assert.ok(document);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2014'), 4.53);
+  assert.equal(readAnnual(document, 'earnings-per-share-diluted', 'FY2017'), 4.59);
+  assert.equal(readAnnual(document, 'diluted-shares-outstanding', 'FY2017'), 108_036_364);
 });
 
 test('TSM: a 20-F filer with ifrs-full facts only gives no document', () => {

@@ -250,10 +250,35 @@ order, no clock), so the worker can compare hashes.
     next year repeat the old year's quarters as first filed. The evidence is the restatements at
     the first restating filing only, because a group can take in the next split of the same factor
     (HEI's quarter to 2018-01-31 joins the first 2018 split's group).
-  - Over the 544 companyfacts bodies of the G6a gate, 31 of the 142 ledgers move, each to an
-    earlier filing. Restatements the ledger explains go from 30,413 to 30,681, and those still a
-    split ratio or two apart from 902 to 635, with no filer's count going up. The bound moves one
-    ledger in the sample, CNVS's (Known limits).
+  - A later filing can repeat a pre-split figure after the split: an amendment repeats the filing
+    it amends, and a 10-Q can leave a comparative unrestated. So a figure an earlier filing of the
+    period already stated is a repeat, never a restatement, and a split's evidence window opens at
+    the first filing with the pre-split figure (`collectSplitEvidence`, `findStockSplits`). Opened
+    at the repeat, the next restatement was a second split of the same factor, which scaled every
+    earlier figure twice: CNVS's 10-Q/A of 2016-11-04 and the 10-Q of 2017-02-14 made a second
+    1-for-10, and so did a synthetic 10-K/A filed after a 2-for-1 split (FY2014 EPS 2.265, not
+    4.53) and synthetic 10-Qs of the next year repeating the first half unrestated before a 10-K's
+    quarterly note restated it.
+  - An amendment's figures are on the basis of the filing it amends (`findAmendmentRepeats`). For
+    an amendment period whose share counts all repeat earlier filings, the dating skips its facts
+    and the adjustment reads them as of the day those counts were first filed; the period's
+    per-share figures follow its counts. Without it, the evidence rule above finds GNLN's 1-for-10
+    reverse split of 2023 at the 10-Q of 2023-08-14, but the unchanged figures of its 10-K/A of
+    2024-01-05 and 10-Q/As of 2024-01-08, which repeat filings from before the split, date it at
+    the FY2022 10-K of 2023-03-31, before the 10-Q of 2023-05-15 that is still on the old basis,
+    and stay on the old basis themselves (FY2021 diluted EPS −126.8, not −1,268). Matched by value
+    alone, a per-share figure can equal one on another basis after rounding (AGIG's −0.01 for the
+    third quarter of 2024 on 10.9M and on 31.8M shares), so counts decide.
+  - Over the 544 companyfacts bodies of the G6a gate, the dating moves 30 of the 142 ledgers, each
+    to an earlier filing. Restatements the ledger explains go from 29,436 to 29,691, and those
+    still a split ratio or two apart from 868 to 614, with no filer's count going up (the
+    restatements without the amendments' repeats). At 890cf764 it moved 31, CNVS's phantom among
+    them (30,413 to 30,681 and 902 to 635 over every restatement). The repeats move three ledgers
+    against 890cf764: CNVS loses its second 1-for-10 (Known limits), GNLN's 1-for-10 of 2023 is
+    found at the 10-Q of 2023-08-14, not 2024-01-09, and YYAI's 1-for-40 of 2023 is dated at the
+    10-Q of 2023-10-05, not the FY2023 10-K of 2023-09-14, which is on the old basis. Over the
+    restatements without the amendments' repeats, those three ledgers explain 9 more and leave 9
+    fewer a split ratio or two apart.
 - **Trailing twelve months.** Flow rows sum the last four consecutive quarters. Balance-sheet rows
   take the latest instant. Per-share and share rows have none.
 - **Concept map** (`concept-map.ts`):
@@ -441,7 +466,8 @@ order, no clock), so the worker can compare hashes.
   - 4 adds no field. It rebuilds the stored documents for the long-term debt change above.
   - 5 adds `instanceShareCounts` and `listed-class-shares-outstanding`. It rebuilds the stored
     documents for the restatement cutoff (with its split-basis, scale-slip and sign-slip guards,
-    and each split dated at the first filing on its basis), free cash flow without capex, notes
+    each split dated at the first filing on its basis, and an amendment's repeats on the basis of
+    the filing it amends), free cash flow without capex, notes
     payable, equity in earnings, the Pretax equity in earnings row, diluted shares from the basic
     count, the successor splice and the equity statement counts above.
 
@@ -613,17 +639,32 @@ assets, total debt and free cash flow, five years each):
     then reads 3,409 on today's basis against 34,091 around it, though its FY2012 count (2,883)
     is TradingView's (2,882.65). The cover counts of CMCT 2014-05 (a merger), NIXX 2020-05 and
     SRTM 2026-07 (at its split) also moved away from their neighbours. Such filings move a split
-    only inside its own evidence (Splits, above), so they cannot erase it.
-  - An amendment filed after a split repeats the amended filing's figures on the old basis, and the
-    ledger can read their next restatement as another split. CNVS's 10-Q/A of 2016-11-04 amends a
-    10-Q from before its 1-for-10 reverse split of 2016, and the 10-Q of 2017-02-14 restates two of
-    its periods by 1-for-10 again. With a 100-for-1 read from counts its FY2016 10-K tags 1000 times
-    too large, the ledger holds two splits that did not happen, and CNVS's counts before 2017 jump
-    tenfold between neighbouring quarters. The evidence bound dates the second 1-for-10 after the
-    10-Q/A (2016-11-14, not 2016-08-15): the 10-Q/A's quarter to 2014-12-31 (−6 on 384,317 shares)
-    and its cover count of 2016-02-04 (392,352) are now on today's basis, and the 10-Q of
-    2016-08-15's quarter to 2015-06-30 (−326 on 33,661) and its cover count of 2016-08-10 (42,205)
-    are ten times too small. TradingView has none of these quarters.
+    only inside its own evidence (Splits, above), so they cannot erase it. A 10-Q's comparative
+    left unrestated stays on the old basis itself (only an amendment's repeats take the amended
+    filing's basis): a synthetic filer whose 10-Qs of the next year repeat the split year
+    unrestated keeps those quarters' 12 per-share and share cells on the old basis. Reading every
+    repeated figure on its first filing's basis fixes them. On the sample it moves 18 more filers
+    (TradingView 9 cells closer and none farther, one of them by AGIG's rounding coincidence), and
+    it is left for a separate change.
+  - A split is dated after the last filing that states a period its first restating filing
+    restates on the old basis. When that statement is a comparative left unrestated inside a filing
+    already on the new basis, the date is later than the split, and the cover counts of the filings
+    in between are scaled twice. A synthetic split before the filer's first filing, whose 10-Qs of
+    that year repeat the year before unrestated, is dated at the year's 10-K: 3 covers wrong, 2
+    more than before the bound, and no per-share or share cell. A first new-basis 10-Q that leaves
+    its comparative unrestated does the same to 1 or 2 covers, as before the bound. No filer in the
+    sample shows either.
+  - CNVS. Its FY2016 10-K tags counts 1000 times too large, which the ledger reads as a
+    100-for-1 split beside the real 1-for-10 of 2016 (both dated 2016-07-14). Before the repeats
+    rule, the 10-Q/A of 2016-11-04 added a second 1-for-10, which offset part of it: every CNVS
+    figure before 2016-07-14 was 10 times today's basis, and is now 100 times. TradingView's FY2011
+    to FY2014 are 10 times farther (FY2014 diluted EPS −0.92 against −92, −9.2 before). FY2015 and
+    FY2016 diluted shares are now TradingView's (383,927 and 323,399) and their EPS nearer it
+    (−82.4 and −130.2 against −73.90 and −130.17). The 10-Q of 2016-08-15's quarter to 2015-06-30
+    is on today's basis (−32.6 on 336,609 shares, ten times too small before). The FY2016 10-K's
+    cover count (2016-07-11, 74.5M, before the split its statements are restated for) is ten times
+    today's basis (on it before, through the second 1-for-10), and the 10-Q/A's quarter to
+    2014-12-31 and cover of 2016-02-04 a hundred times, like their neighbours.
   - When the ledger misses a split, the split-basis and scale-slip guards do not compose: a figure
     1000 times off whose right-scale comparative is also a split away stays. A latest count in
     thousands then reaches a rebased period, and a held EPS in thousandths stays 1000 times off. No
@@ -664,7 +705,19 @@ assets, total debt and free cash flow, five years each):
     by factors of 50 and 20. The split dating moved more cells away from TradingView this way:
     GDC's FY2021 (−20.36, −2,981.25), 2021 Q3 and 2022 Q1, AUUD's FY2022 (−234.43, −1,803.02),
     APVO's 2019 Q1 (−6,050.88, −4,477,123.76) and ABTC's 2021 Q3, 2022 Q1 and FY2021 basic (−24.44,
-    −733,065). TradingView's figures there are 7.7 to 30,000 times ours.
+    −733,065). TradingView's figures there are 7.7 to 30,000 times ours. So did the amendment
+    rule for GNLN's 2022 Q2 (diluted EPS −181.6 on 66,750 shares, today's basis by its ledger;
+    TradingView −1,499,256), while YYAI's FY2022 moved toward it (−10,768, not −269.2; TradingView
+    −430,585,600).
+  - Two splits close together whose restatements show as one compound ratio are read as a third
+    split of that ratio. A synthetic filer with 2-for-1 splits seven months apart gets a 4-for-1
+    beside them and 76 of 176 per-share and share cells wrong. With the next year's 10-Qs repeating
+    the old quarters unrestated, the 4-for-1 is dated at the first split's filing, and the figures
+    before it are scaled by 8, not 4 (96 cells). Before the evidence bound, the dating erased the
+    first split there, which hid the misread (16 cells). The ledger is built before the dating, and
+    a split's first restating filing can be later than its date (HEI's first 2018 split is found
+    2018-05-31 and dated 2018-03-01), so dividing an inner split out of a compound ratio by the
+    ledger's dates is not reliable. No filer in the sample has a compound group.
 - **Operating-line reclassification.** TradingView's statement lines are FactSet's restatement
   of the filing: total revenue, COGS, SG&A and other operating expenses are each adjusted, and
   charges FactSet judges unusual go to a Non-operating > Unusual income/expense row. Pretax income
@@ -3147,7 +3200,11 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     from FY2016 to FY2019 (`hei-2016-2019`, trimmed to its per-share, share and net income facts)
     for a split dated at the first filing on its basis, with AAPL's fourth quarter of FY2020. A
     synthetic filer built in the test (2014 to 2024, its 10-Qs of 2021 repeating 2020 unrestated),
-    with one split and with a later second one, for a split dated inside its own evidence;
+    with one split and with a later second one, for a split dated inside its own evidence; the
+    same filer with a 10-K/A after the split repeating the old basis (no second split, and its own
+    figures on the amended 10-K's basis), with a 10-K/A after the FY2020 10-K and before the split's
+    first restating 10-Q (it does not date the split), and with 10-Qs repeating the old figures
+    after the split's first restating filing (no second split);
   - `sec-xbrl-instance`: the parser on excerpts of NVDA's 10-Q instances for 2026-07-26 and
     2025-10-26 (`nvda-10q-instance-excerpt.xml`, `nvda-10q-2025-10-26-instance-excerpt.xml`) and
     META's for 2026-09-30 (`meta-10q-instance-excerpt.xml`, the listed class), on constructed

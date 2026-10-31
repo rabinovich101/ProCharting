@@ -20,8 +20,9 @@ export const FINANCIALS_SCHEMA_VERSION = 1;
  * the same for long-term debt (at least the sum of the long-term notes the filer tags); 5 added
  * `instanceShareCounts` and the `listed-class-shares-outstanding` supplementary row, and rebuilds
  * the documents for the restatement cutoff (with its split-basis, scale-slip and sign-slip guards
- * on the per-share and share rows, and each split dated at the first filing on its basis), free
- * cash flow without capex, notes payable, equity in
+ * on the per-share and share rows, each split dated at the first filing on its basis, and an
+ * amendment's repeats on the basis of the filing it amends), free cash flow without capex, notes
+ * payable, equity in
  * earnings and the Pretax equity in earnings row, diluted shares read from the basic count, a
  * successor filer's predecessor history and the 10-Q equity statement share counts.
  */

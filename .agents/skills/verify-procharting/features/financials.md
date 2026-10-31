@@ -569,6 +569,8 @@ The specs cannot prove these:
   answers built from their cached companyfacts; `financials-company-facts.test.mts` holds the
   rules. HEI's FY2016 and FY2017 diluted EPS are 1.17 and 1.37 (TradingView 1.1731 and 1.3696),
   its FY2017 quarters 0.30, 0.34, 0.34 and 0.39; PSA's 2008 diluted EPS is 4.18, not −0.04.
+  Amendments repeating a filing from before a split: YYAI's FY2022 diluted EPS is −10,768 (not
+  −269.2) and GNLN's 2022 Q2 diluted shares are 66,750 (not 6,675).
 - **Axis ticks against TradingView's pages.** Every chart follows TradingView's step rule over
   every column it holds. For example AAOI Annual EPS reads 12 / 8 / 4 / 0 / −4 on TradingView,
   AAPL Quarterly income 0–160 B by 40 B, and AAPL's Performance net margin
