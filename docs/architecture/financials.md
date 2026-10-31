@@ -3038,6 +3038,11 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     under its pill at the pill's left edge.
   - The fund Profile's copy button (`.fin-copy`) is TradingView's 18 × 18 box (radius 4, no fill)
     around its 18px glyph; the focus ring draws outside it.
+  - Radii are TradingView's (re-measured 2026-10-31). The Overview's "No dividends" quiet card
+    (`.fin-quiet-card`) reads `--fin-radius-card` (12, declared once for both themes and mirrored
+    by `test:design-token-parity`); with the Metrics menu's 10 and the segment thumb's 5
+    (`--radius-md` − 3) it is off the 4/6/8 scale. The 34px pills read `--radius-pill`, which a
+    34px box clamps to TradingView's 17.
   - A chart tooltip prints a ratio bare ("0.24"), as TradingView's does (`formatChartValue`); the
     Valuation summary's side rows keep `formatMultiple`'s "x".
 - **Tests.**

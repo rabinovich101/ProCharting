@@ -10255,6 +10255,8 @@ button.watchlist-advanced-row:hover {
   /* TradingView's card y label tracking (the Overview cards' value axes); every other chart text
      keeps the font's own spacing. */
   --fin-axis-tracking: 0.4px;
+  /* TradingView's "No dividends" quiet card radius, in both themes; off the 4/6/8 scale. */
+  --fin-radius-card: 12px;
 
   /* The canvas pair and badge ink of design/tokens.css (identical in both themes), for the fund
      Profile's AUM and Fund Flows charts, which draw in SVG and so read them as CSS. */
@@ -16253,11 +16255,12 @@ button.fin-fact-label:focus-visible {
   margin-top: 24px;
 }
 
-/* "No dividends" inline in Overview: one quiet card with a 44px illustration. */
+/* "No dividends" inline in Overview: one quiet card, radius 12 and a 44px illustration
+   (TradingView's). */
 .fin-quiet-card {
   align-items: center;
   background: var(--fin-card-quiet);
-  border-radius: var(--radius-md);
+  border-radius: var(--fin-radius-card);
   display: flex;
   gap: 12px;
   min-height: 68px;

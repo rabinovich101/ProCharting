@@ -230,9 +230,21 @@ test.describe('signed in', () => {
     );
 
     const dividends = overviewSection(page, 'Dividends');
-    await expect(dividends.locator('.fin-quiet-card')).toHaveText(
+    const quietCard = dividends.locator('.fin-quiet-card');
+    await expect(quietCard).toHaveText(
       'No dividendsAAOI paid no dividends in fiscal years 2013 to 2025 and has not announced one.',
     );
+    // TradingView's quiet card (re-measured 2026-10-31, AAOI at 1916, both themes): radius 12,
+    // padding 12 16 and a 44px illustration, #f9f9f9 in light and #131313 in dark.
+    await expect(quietCard).toHaveCSS('border-radius', '12px');
+    await expect(quietCard).toHaveCSS('padding', '12px 16px');
+    await expect(quietCard).toHaveCSS('background-color', 'rgb(249, 249, 249)');
+    await expect(quietCard.locator('svg')).toHaveCSS('width', '44px');
+    const terminal = page.locator('.chart-terminal');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'dark'));
+    await expect(quietCard).toHaveCSS('background-color', 'rgb(19, 19, 19)');
+    await expect(quietCard).toHaveCSS('border-radius', '12px');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'light'));
 
     await expect(overviewCard(page, 'Debt level and coverage').locator('.fin-chip')).toHaveText([
       'Debt',

@@ -126,7 +126,8 @@ must leave the chart exactly as it was on Back.
   waterfalls; Valuation ratios, Performance, Debt level and Financial position cards with
   Annual/Quarterly toggles (a mode without data disabled); the Segment revenue donut cards;
   Dividends summary and history, or the non-payer quiet card ("AAOI paid no dividends in fiscal
-  years 2013 to 2025 and has not announced one."); card and section unavailable lines, including
+  years 2013 to 2025 and has not announced one."; TradingView's card: radius 12, padding 12 16,
+  `#f9f9f9`, `#131313` in dark, 68 tall); card and section unavailable lines, including
   the split-window line on Valuation ratios (MNST) and Dividend history.
   - **SEC rules of content revision 5.** In the specs: JPM has no current assets, so its free
     cash flow stays empty when it tags no capex and its Financial health stays one line

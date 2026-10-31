@@ -491,6 +491,9 @@ rounded:
   md: 8px
   pill: 999px
   circle: 50%
+# Financials view radii off the scale (§ Shapes): TradingView's, both themes.
+rounded-financials:
+  fin-radius-card: 12px # the "No dividends" quiet card (TradingView, re-measured 2026-10-31)
 
 spacing:
   s1: 2px
@@ -2455,7 +2458,7 @@ components-admin:
   financials-metrics-menu:
     backgroundColor: "{colors-financials.fin-menu-bg}"
     shadow: "{colors-financials.fin-menu-shadow}"
-    rounded: 10px  # TradingView's; the one Financials radius off the scale (Deviations)
+    rounded: 10px  # TradingView's; a Financials radius off the scale (§ Shapes)
     padding: 6px
     width: "its longest label + 56"
     eyebrow: "24px row, {typography.label-dense} at weight 400, leading 16, tracked 0.4px, caps, {colors-financials.fin-ink-muted}, padding 4px 8px"
@@ -2514,7 +2517,7 @@ components-admin:
     tabOffset: 67px
   financials-quiet-card:
     backgroundColor: "{colors-financials.fin-card-quiet}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded-financials.fin-radius-card}"  # TradingView's 12; off the scale (§ Shapes)
     padding: "12px 16px"
     minHeight: 68px
   financials-forecast:
@@ -2942,6 +2945,12 @@ measured shadow is that tight.
 
 7px/5px radii found in legacy CSS are drift — normalize to this scale when
 touching those components.
+
+The Financials view keeps TradingView's radii where they fall off this scale (re-measured
+2026-10-27 and 2026-10-31): the Metrics menu's 10, the "No dividends" quiet card's 12
+(`{rounded-financials.fin-radius-card}`) and the segment thumb's 5 (`{rounded.md}` − 3,
+concentric in its 3px track). Its 34px pills are `{rounded.pill}`, which a 34px box clamps to
+TradingView's 17.
 
 ## Components
 
@@ -4989,7 +4998,9 @@ revision 2: websocket fields plus the symbol-description About).
 - Failed: `route-error` grammar inside the view, with Retry and Back to chart.
 - "No dividends" is a **settled fact**, not an empty state:
   - the tab shows the frameless centred illustration 67px below the scroller (tv-20);
-  - Overview shows a quiet card.
+  - Overview shows a quiet card: `fin-card-quiet`, radius 12, padding 12 16, a 44px
+    illustration 12 before the text (TradingView, re-measured 2026-10-31: 1486 × 68 at a 1566
+    area).
   - Both say "{SYMBOL} paid no dividends in fiscal years {first} to {last} and has not announced
     one." {first} is the first TradingView annual period with a dividends-per-share value (AAOI
     2013), {last} the newest. With no value in any year it reads "{SYMBOL} has not announced a
@@ -5068,10 +5079,6 @@ revision 2: websocket fields plus the symbol-description About).
 
 **Deviations from TradingView, by rule.**
 
-- Radii stay on the scale, except the Metrics menu's 10, which is TradingView's (re-measured
-  2026-10-27) and the one Financials radius off the 4/6/8 scale. The rest:
-  - the quiet card is `rounded.md` (TradingView: 12);
-  - the 34px pills are `rounded.pill`.
 - A grouped bar's inset is slot / 24 a side. TradingView's spacers (4 against an 80 bar,
   shrinking together) make it slot / 22, so once the floor no longer holds its bars are narrower
   than ours (measured 2026-10-24):

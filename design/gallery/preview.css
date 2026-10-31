@@ -6942,7 +6942,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-quiet-card {
   align-items: center;
   background: var(--fin-card-quiet);
-  border-radius: var(--radius-md);
+  border-radius: var(--fin-radius-card);
   display: flex;
   gap: 12px;
   min-height: 68px;

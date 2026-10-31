@@ -500,6 +500,8 @@
   /* TradingView's card y label tracking (the Overview cards' value axes); other chart text keeps
      the font's own spacing. */
   --fin-axis-tracking: 0.4px;
+  /* TradingView's "No dividends" quiet card radius, both themes; off the 4/6/8 scale. */
+  --fin-radius-card: 12px;
 
   /* Data marks — TradingView's series order, both themes. */
   --viz-series-1: #448aff;

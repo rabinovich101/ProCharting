@@ -9314,7 +9314,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
   The dark Metrics and More menus' row inks, eyebrows, separators and hover fills, the copy glyph's
   dark rest and `--fin-table-row-hover` read that base (G1b round 2). (The dark committed pill, the
   hovered pill's ink and the segment's 18px line shipped in G1b's verification fixes.)
-- [ ] G1d Radii: quiet card 12.
+- [x] G1d Radii: quiet card 12.
 - [ ] G1e Analysis area = window − 350 (the widget bar gutter is 3px); area thresholds 548, 958, 1214,
   1854; side gap 20/40/100. The details header's Metrics button sits 2.5px lower than
   TradingView's (top 549.5 against 547 at 1916; found in G1b round 2).
@@ -12327,3 +12327,98 @@ Tests:
 - app/procharts: `tsc --noEmit` is clean, `test:financials-view` 484 pass,
   `test:design-token-parity` passes, app/mobile `financials-colors.test.mts` 4 pass, and the eight
   `tests/e2e/financials*.spec.ts` specs pass 141 of 141 under the lock.
+
+## Review — G1d-radii
+
+What changed. The Overview's "No dividends" quiet card has TradingView's 12px radius instead of
+`--radius-md` (8):
+- `--fin-radius-card: 12px` is new, declared once for both themes in `design/tokens.css` and
+  mirrored on `.chart-terminal` in `app/globals.css`. `test:design-token-parity` covers it
+  through the `--fin-*` sweep.
+- `.fin-quiet-card` (globals.css) and `.pc-fin-quiet-card` (preview.css) read it. The preview.css
+  comment already said "radius 12"; it is now true.
+- DESIGN.md:
+  - a `rounded-financials` frontmatter group with `fin-radius-card`;
+  - the `financials-quiet-card` recipe reads it;
+  - the `financials-metrics-menu` comment points to § Shapes;
+  - § Shapes gains a paragraph on the Financials radii off the 4/6/8 scale: the Metrics menu's
+    10, the quiet card's 12 and the segment thumb's 5 (`rounded.md` − 3). It also says the 34px
+    pills' `rounded.pill` draws TradingView's 17;
+  - the "No dividends" bullet gives the card's look;
+  - the Deviations radii bullet is struck, because no radius deviates from TradingView any more.
+- WORKFLOW rule 5 points to § Shapes for the off-scale radii instead of naming only the Metrics
+  menu.
+- The overview gallery's geometry note describes the quiet card. `docs/architecture/financials.md`
+  (Styles) and the feature map's `financials-overview` entry describe it too.
+- ARCHITECTURE.md is unchanged: the architecture did not move. Native is untouched (W4).
+
+Live re-measurements. TradingView was logged out, AAOI in-chart at 1916 × 1038, a fresh load per
+theme, dark through ☰ → Dark theme, 2026-10-31.
+- The quiet card is `container-zxG2ZZ4L`, 1486 × 68 at x 40 in a 1566 area, with radius 12 and
+  padding 12 16. It is a flex row with `gap: normal`. Its fill is `#f9f9f9` in light and
+  `#131313` in dark. The brief's numbers hold.
+- The 44px icon sits 16 in. The text block sits at +72, so 12 after the icon. The title is
+  14/600/18 and the message 14/400/18, 4 under it, in `#707070` (dark `#8c8c8c`).
+- The tab pills are 34 tall and compute 17px. The card toggles are 28 tall at 6px.
+- Every other radius in the view, surveyed through the whole Overview (`tv-radii.mjs`), matches
+  ours as drawn:
+  - the bars' 2px tops;
+  - the 34px icon buttons and Back to chart at 8;
+  - the 8 × 8 legend swatch at 4, a circle like our `fin-dot`;
+  - the donut centres at 50%;
+  - the Overview's 4px-wide overlay scrollbar thumb at 2 (G4k adds ours).
+  The quiet card was the only radius that differed.
+
+The app after the change. It was measured with a temporary spec, since deleted, under the lock,
+on the committed fixtures at window 1917, so the area is 1566 as on TradingView:
+- the card is 1486 × 68 at x 40, radius 12 and padding 12 16 in both themes, `rgb(249, 249, 249)`
+  in light and `rgb(19, 19, 19)` in dark;
+- the 44px glyph sits at x 56 and the text at x 112, as on TradingView;
+- the card's four 14 × 14 corners match TradingView's screenshots pixel for pixel in both themes
+  (the largest channel difference is 0).
+The gallery (file://, Chromium, 1916, both themes) draws both overview specimens at 1486 × 68
+with radius 12 and the same fills and inks. Neither financials-overview.html nor
+financials-earnings-dividends.html scrolls sideways.
+
+Corrected:
+- financials-earnings-dividends.html has no quiet-card specimen. Its non-payer is the frameless
+  fact block (`.pc-fin-fact-empty.is-tab`). The brief listed it under gallery pages, test impact
+  and the Selenium check, so it was left unchanged.
+- The plan notes asked to strike the segment-thumb Deviations line, which G1c had already
+  struck.
+- The pills line was struck because `rounded.pill` on a 34px box clamps to 17, which is
+  TradingView's value. No pill CSS changed.
+
+Dropped: none.
+
+Tests:
+- app/procharts:
+  - `npx tsc --noEmit` is clean;
+  - eslint on financials-overview.spec.ts: 0 errors and 30 warnings, the same 30
+    non-null-assertion warnings as before the change;
+  - `test:financials-view` 486 pass, and `test:design-token-parity` passes.
+- financials-overview.spec.ts gains the quiet card's radius 12, padding 12 16, its 44px glyph and
+  `#f9f9f9`, then `#131313` and 12 in dark, through the `.chart-terminal` theme attribute. No width
+  is pinned, and no height that depends on the text staying on one line.
+- The spec ran under the app-e2e lock: 31 of 31 pass, plus the temporary probe. No other spec
+  reads `.fin-quiet-card`.
+- app/mobile: `pnpm test` 172 pass. Its colour test reads tokens.css; no shared lib or pinned token
+  changed, so typecheck and lint were not rerun.
+- Selenium (headless Chrome, 1916 × 895 viewport) against Playwright:
+  - the gallery overview's quiet-card viewport differs in 399 pixels past 40 levels in light and
+    521 in dark, with no full 4 × 4 block;
+  - the card's own band differs in 72 (light) and 5 (dark);
+  - the serialized app snapshot's card differs in 72, with no full 4 × 4 block. The snapshot
+    was serialized at a 1917 window and Selenium reflowed it at 1916 (area 1565, card 1485), so
+    only the card's left 708px, both left corners included, was compared; the right corners were
+    compared against TradingView in Playwright only.
+  All of it is text antialiasing.
+
+Not verified, or still different outside this item:
+- At a 1916 window the app's area is 1565 (window − 351), so the card is 1485 there. G1e makes
+  the area window − 350.
+- The non-payer glyph is lighter and thinner than TradingView's (G3i, non-payer art).
+- Our text lines are 18.06 (14 × 1.29), not 18. The title sits 13.96 under the card top against
+  14.00.
+- Native's quiet card keeps its chip radius until G5c.
+- Linux CI rendering was not checked. The new assertions are computed CSS, not text widths.
