@@ -12409,3 +12409,29 @@ free for this fix. This change removes the app image's cache. Branch
   a cache that is never written.
 - [ ] Consider pinning base images by digest, so a base update arrives through a commit rather than
   a ~210 MB service cache upload on whichever deploy runs next.
+
+# CI: systemd-analyze tests on GitHub's ubuntu-26.04 (2026-11-01)
+
+`CI_RUNNER` moved to `github-hosted` at 2026-11-01 02:04Z. After #699's bash fix the `market-data`
+job got further and failed in `github-runner-cleanup.test.sh`. Newer systemd also loads the host's
+own units as the fixture's dependencies and warns about them, for example
+`/usr/lib/systemd/system/xfs_scrub_all.service:26: Support for option CPUAccounting= has been
+removed`. Both systemd tests failed on any output. Branch `claude/ci-systemd-analyze-host-units`
+from `57d0240a`.
+
+## Checklist
+
+- [x] `github-runner-cleanup.test.sh` and `github-runner-scanner-dispatch.test.sh`: ignore output
+  lines that name another unit file by absolute path.
+- [x] VM 104 (systemd 255): the real drop-in and dispatch units pass, and a drop-in with an unknown
+  key is still rejected. These were checked with the same condition, run on the files directly
+  rather than through the test, because VM 104 is `procharts-ci` and the cleanup test runs
+  `cleanup.sh`.
+- [ ] The PR's `market-data` job passes on ubuntu-26.04.
+
+## Review
+
+- A line still fails the test when it names a fixture file, has no path (for example
+  `fx.service: Command ... is not executable`), or comes with a nonzero exit.
+- The noise is not a property of our units: the warnings name `xfs_scrub_all.service`,
+  `system-xfs_scrub.slice` and `walinuxagent.service` from the runner image.
