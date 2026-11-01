@@ -1706,14 +1706,19 @@ if ! grep -Fq "reverse_proxy 127.0.0.1:3001" "$CADDYFILE"; then
 fi
 
 # An admin-set loopback URL is still rewritten, because loopback cannot work
-# from inside the container regardless of who chose it.
-MARKET_DATA_URL="http://127.0.0.1:8080" ensure_market_data_url_env
+# from inside the container regardless of who chose it. The URL is set before
+# the call, as deploy-vm.sh sets it, not as `MARKET_DATA_URL=... fn`: bash 5.2
+# exports a function's change to a prefix variable back to the caller, and
+# GitHub's ubuntu-26.04 bash does not.
+MARKET_DATA_URL="http://127.0.0.1:8080"
+ensure_market_data_url_env
 if [[ "$MARKET_DATA_URL" != "http://market-data:8080" ]]; then
   echo "Expected a loopback MARKET_DATA_URL to be rewritten for the container network." >&2
   exit 1
 fi
 # A deliberate non-loopback host is a real choice and must be preserved.
-MARKET_DATA_URL="http://lake.internal:8080" ensure_market_data_url_env
+MARKET_DATA_URL="http://lake.internal:8080"
+ensure_market_data_url_env
 if [[ "$MARKET_DATA_URL" != "http://lake.internal:8080" ]]; then
   echo "Expected a non-loopback MARKET_DATA_URL to be preserved." >&2
   exit 1

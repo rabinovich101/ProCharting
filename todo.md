@@ -12345,6 +12345,7 @@ free for this fix. This change removes the app image's cache. Branch
 - [x] `deploy-vm.yml`: drop `cache-from` and `cache-to` from `Build and push app image`; keep the service images' caches.
 - [x] Docs: deploy-and-infra.md (CI `app-image` bullet, VM deployment), the ARCHITECTURE.md index row.
 - [x] YAML parse check; no test or script reads these lines.
+- [x] `scripts/tests/deploy-vm.test.sh`: set `MARKET_DATA_URL` before calling `ensure_market_data_url_env`, not as a `VAR=value fn` prefix (the PR's `market-data` job failed on GitHub's ubuntu-26.04 runner).
 - [ ] The push run on main: the app step log has no `exporting to GitHub Actions Cache`, `deploy` succeeds, and `/api/health` reports the new SHA.
 
 ## Review
@@ -12378,6 +12379,20 @@ free for this fix. This change removes the app image's cache. Branch
 - **Docs.** deploy-and-infra.md: the CI `app-image` bullet now states that its `ci-app` cache flags
   have no effect (no import or export in its log), plus a paragraph under VM deployment. Also the
   ARCHITECTURE.md index row.
+- **The `market-data` CI failure was the runner, not this change.**
+  - What changed: `CI_RUNNER` flipped to `github-hosted` at 2026-11-01 02:04Z (a new month's
+    minutes). This PR's `market-data` job was the first to run on GitHub's `ubuntu-26.04` image;
+    every earlier pass ran on `procharts-ci` (bash 5.2.21).
+  - What failed: `deploy-vm.test.sh:1716`, "Expected a non-loopback MARKET_DATA_URL to be
+    preserved".
+  - Why: the test passed the URL as a `MARKET_DATA_URL=... ensure_market_data_url_env` prefix.
+    That relies on bash 5.2 exporting the function's change back to the caller; on VM 104,
+    `f(){ export X="new-$X"; }; X=tmp f` leaves `X=new-tmp`. The bash-5.3-alpha CHANGES item
+    "jjjj" reworked exporting a temporary-environment variable back to the calling scope.
+  - The fix: the test now assigns first, as `deploy-vm.sh` itself does. The loopback assertion
+    before it had been passing without testing anything, because an earlier step had already left
+    `MARKET_DATA_URL` at `http://market-data:8080`.
+  - No script changed since the last pass on main (2026-10-25, run 40236619431).
 - **Not verified.** The first push run after merge is the proof. It is also the first service build
   on the new node base, so the service exports owe about 210 MB (about 25 min at 0.145 MB/s), on
   top of about 6 min for the app. That should fit the 45-minute limit, with a margin that depends
