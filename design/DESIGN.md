@@ -3778,9 +3778,10 @@ Two rules keep it a pulse rather than a strobe:
   Here the 4px resize gutter is the gap and that pixel: the pages box (302 by default, 204–520 by
   drag) sits 1px over it with its own left border, transparent, and the gutter paints the shared
   pixel, as TradingView's gap and border share one colour. The box's background stops at its
-  borders (`background-clip: padding-box`), so the gutter's 4px lie over the same stage and read
-  as one colour in dark too, where `--wb-divider` is translucent. Its right border stays
-  `--wb-edge`; in dark the clip puts it over the stage as well. Closed, the column is the gutter
+  left border (`background-clip: padding-box`), so the gutter's 4px lie over the same stage and
+  read as one colour in dark too, where `--wb-divider` is translucent. Its right border is
+  `--wb-edge` drawn as an inset shadow on a 1px padding, so it lies over the page in both themes,
+  as a border over the page's own background would. Closed, the column is the gutter
   and the rail, 49. At phone width the pages box is the drawer's full width, with no left border.
   Drawn in `gallery/components/panels.html` § column.
 - Resize handle: the 4px gutter, `col-resize`, its drag putting the box's left edge at the
@@ -4441,6 +4442,9 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
 - The recipes state TradingView's leadings in px (17, 18, 22, 24, 28). These are pixel-matched
   rows and tooltips. This is the one sanctioned exception to "leading is a token", scoped to the
   `financials` module.
+- No text selects but the company About text, the content shows the arrow, buttons keep it when
+  hovered and only links take the pointer, as TradingView's in-chart view (re-measured 2026-11-01);
+  at a window of 767 or less text selects and the pills take the pointer, as its phone pages.
 
 **Layout** (the 1566px analysis area of a 1916px window).
 

@@ -1458,9 +1458,10 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
 /* The widget bar column (DESIGN.md § Panels, Column): TradingView's, so the chart pane is the
    window − 350. Over the chart stage (the app's .chart-stage gradient): the 4px resize gutter
    (TradingView's 3px gap and, under it, the pages box's left border), the 302px pages box 1px
-   over the gutter with a transparent left border and its background stopping at its borders, and
-   the 45px rail. The gutter, positioned, paints the shared pixel. Closed: the gutter and the rail,
-   49. The stage stand-in is 120 wide. */
+   over the gutter with a transparent left border and its background stopping at that border, its
+   right border an inset shadow on a 1px padding (over the page), and the 45px rail. The gutter,
+   positioned, paints the shared pixel. Closed: the gutter and the rail, 49. The stage stand-in is
+   120 wide. */
 .pc-panel-column {
   background: linear-gradient(180deg, color-mix(in srgb, var(--surface-1) 70%, var(--surface-0)), var(--surface-0));
   display: flex;
@@ -1473,9 +1474,10 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
   background: var(--wb-bg);
   background-clip: padding-box;
   border-left: 1px solid transparent;
-  border-right: 1px solid var(--wb-edge);
+  box-shadow: inset -1px 0 var(--wb-edge);
   flex: none;
   margin-left: -1px;
+  padding-right: 1px;
   width: 302px;
 }
 .pc-panel-column-rail { background: var(--wb-bg); flex: none; width: 45px; }
@@ -6249,9 +6251,6 @@ a.pc-health-control {
   --skeleton-base: var(--fin-fill);
   --skeleton-sheen: var(--fin-fill-hover);
   background: var(--fin-bg);
-  /* TradingView's view frame rounds its top-right corner 4 against the widget bar's gutter
-     (re-measured 2026-10-31); square at phone width, where the corner meets the window edge. */
-  border-radius: 0 var(--radius-xs) 0 0;
   color: var(--fin-ink);
   display: flex;
   flex-direction: column;
@@ -6265,7 +6264,17 @@ a.pc-health-control {
   overflow: hidden;
   position: relative;
   text-rendering: auto;
+  /* TradingView's view selects no text, the company About text excepted, and its content shows
+     the arrow (re-measured 2026-11-01; the app's .fin-view). Its buttons keep the arrow when
+     hovered and only its links take the pointer. A phone frame follows its phone pages (below). */
+  -webkit-user-select: none;
+  user-select: none;
 }
+/* TradingView's view frame rounds its top-right corner 4 against the widget bar's gutter
+   (re-measured 2026-10-31). The frame that carries the view's header is that frame; a cut-out of
+   the view's interior has no corner, and a phone frame is square, where the corner meets the
+   window edge (.is-phone, below). */
+.pc-fin-frame:has(> .pc-fin-header) { border-radius: 0 var(--radius-xs) 0 0; }
 .pc-fin-spacer { flex: 1 1 auto; }
 
 /* ---------- header: logo · title • kind ······ Back to chart ---------- */
@@ -6313,7 +6322,7 @@ a.pc-health-control {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -6347,7 +6356,7 @@ a.pc-health-control {
   background: transparent;
   border: 1px solid transparent;
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 34px;
@@ -6378,7 +6387,7 @@ a.pc-health-control {
   border: 1px solid var(--fin-fill);
   border-radius: var(--radius-pill);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -6481,7 +6490,7 @@ a.pc-health-control {
    here are the widest tier's; a page sets the others on its own narrow desktop frames. Phone frames
    take the narrow spacing (48, 32) but keep the first-content top at 24: TradingView's phone pages
    put the first content 32 under the pill row. */
-.pc-fin-scroll { --fin-rhythm-header-3: 24px; --fin-rhythm-spacing-4: 80px; --fin-rhythm-spacing-5: 48px; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
+.pc-fin-scroll { --fin-rhythm-header-3: 24px; --fin-rhythm-spacing-4: 80px; --fin-rhythm-spacing-5: 48px; cursor: default; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
 .pc-fin-scroll::-webkit-scrollbar { display: none; }
 .pc-fin-section { padding: 0 20px; }
 .pc-fin-section + .pc-fin-section { margin-top: var(--fin-rhythm-spacing-4); }
@@ -6579,6 +6588,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   overflow: hidden;
 }
 .pc-fin-about.is-expanded p { max-height: none; }
+.pc-fin-about:not(.is-fund) p { -webkit-user-select: text; user-select: text; } /* the company About text selects, a fund's does not */
 /* "Show more": a button (aria-expanded, aria-controls) at the end of line 3, over a 50px fade in
    the page tone. Expanded, it reads "Show less" and is a static block 8px under the text. It is
    not rendered when the text fits in three lines. */
@@ -6588,7 +6598,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   bottom: 0;
   box-shadow: -50px 0 20px -20px var(--fin-bg);
   color: var(--fin-link);
-  cursor: pointer;
+  cursor: default;
   /* The app's button reset: without it the UA button font drops the view's tabular figures. */
   font: inherit;
   font-family: var(--fin-font);
@@ -6650,7 +6660,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex-direction: column;
   font: inherit;
@@ -6681,7 +6691,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: calc(var(--radius-md) - 3px); /* concentric inside the 3px track padding */
   color: var(--fin-ink-soft);
-  cursor: pointer;
+  cursor: default;
   font: inherit;
   font-size: var(--type-caption-size);
   font-weight: var(--type-button-cap-light-weight);
@@ -6763,7 +6773,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   height: 28px;
   justify-content: center;
@@ -6790,6 +6800,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   grid-template-columns: auto auto;
   line-height: 18px;
   padding: 6px 8px;
+  -webkit-user-select: none; /* the app's tooltip layer (.fin-tip) selects no text */
+  user-select: none;
   white-space: nowrap;
 }
 .pc-fin-tooltip > .label { align-items: center; display: inline-flex; gap: 4px; line-height: 16px; }
@@ -6927,7 +6939,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   height: 22px;
   justify-content: center;
@@ -7212,7 +7224,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-define-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 22px;
@@ -7359,7 +7371,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-ink-muted);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 18px;
@@ -7381,7 +7393,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -7473,7 +7485,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-xs);
   color: inherit;
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   font: inherit;
   gap: 4px;
@@ -7589,7 +7601,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   font: inherit;
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-lg-weight);
@@ -7608,7 +7620,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
   color: var(--fin-ink-strong);
-  cursor: pointer;
+  cursor: default;
   display: block;
   font: inherit;
   font-size: var(--type-body-md-size);
@@ -7751,6 +7763,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    Back is icon-only. */
 .pc-fin-frame.is-phone,
 .pc-fin-frame.is-phone .pc-fin-header { border-radius: 0; }
+/* TradingView's phone pages select their text, show the I-beam over it and give their pills (links)
+   the pointer (re-measured 2026-11-01 at 402); other buttons keep the arrow, as in the view. */
+.pc-fin-frame.is-phone { -webkit-user-select: auto; user-select: auto; }
+.pc-fin-frame.is-phone .pc-fin-scroll { cursor: auto; }
+.pc-fin-frame.is-phone .pc-fin-pill { cursor: pointer; }
 .pc-fin-frame.is-phone .pc-fin-header { padding: 15px 20px 7px; }
 .pc-fin-frame.is-phone .pc-fin-tabbar { padding: 0 20px; }
 /* Tab pills: every pill in one row that scrolls sideways to the window's right edge, with no •••

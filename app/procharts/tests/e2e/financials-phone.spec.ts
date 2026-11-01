@@ -106,6 +106,35 @@ test('the drawer path opens the view over the whole window, with no sideways pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(VIEWPORT.width);
 });
 
+// TradingView's phone pages (re-measured 2026-11-01 at 402): text selects with the I-beam, the
+// pills are links with the pointer, other buttons keep the arrow. The in-chart view selects none.
+test("text selects and the pills take the pointer, as TradingView's phone pages", async ({
+  page,
+}) => {
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  const style = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const computed = getComputedStyle(element);
+      return [computed.cursor, computed.userSelect];
+    });
+  const label = financialsView(page).locator('div.fin-fact-label').first();
+  await expect(label).toBeVisible();
+  expect(await style(label)).toEqual(['auto', 'auto']);
+  expect(await style(page.locator('header.chart-topbar .fin-header .fin-title'))).toEqual([
+    'auto',
+    'auto',
+  ]);
+  expect((await style(sectionPills(page).getByRole('tab', { name: 'Statements' })))[0]).toBe(
+    'pointer',
+  );
+  expect((await style(page.locator('header.chart-topbar .fin-back')))[0]).toBe('default');
+
+  await openSection(page, 'Statements');
+  const cell = financialsView(page).locator('.fin-table-body td.num').first();
+  await expect(cell).toBeVisible();
+  expect(await style(cell)).toEqual(['auto', 'auto']);
+});
+
 test('Statements: the 200px label column leaves 2025 and TTM readable', async ({ page }) => {
   await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
   await openSection(page, 'Statements');

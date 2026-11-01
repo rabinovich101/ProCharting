@@ -9389,6 +9389,13 @@ One commit per group; a PR merges after CI and before the next one in its stream
   statement row (Review — G1e-analysis-area, verification round 2). The phone takes the narrow
   values (48, 32) and keeps a 24 first-content top, as TradingView's phone pages do (re-measured
   at 402 in the same round's follow-up).
+- [x] Text cursor and selection as TradingView's (W4 last differences). In-chart no text selects but
+  the company About text, the content shows the arrow, buttons keep it when hovered and only links
+  take the pointer; at a window of 767 or less text selects and the pills take the pointer, as its
+  phone pages.
+- [ ] Phone pages' chart labels and control text (found in the W4 last differences): TradingView's
+  phone pages show the arrow over chart labels and make pill and button text unselectable; ours
+  show the I-beam over chart labels and let control text select, as before W4.
 - [ ] App-wide chrome around the analysis area (found in G1e's second verification; needs the
   user, as the Decisions name only the widget bar column app-wide). TradingView keeps its 38px
   toolbar over the Financials view, then a 4px gap, so the view and the widget bar start at y 42;
@@ -13184,7 +13191,8 @@ Taken out (findings: app-wide widget bar behaviour beyond the Decisions):
   (`elementFromPoint` at area to area+3 is the resizer, area+4 the page).
 - One consequence of the kept clip: in dark the right border now lies over the stage, `#352f45` at
   x 1870 (y 544, window 1916) where the base branch drew `#3a334c` over the pages box. Light is
-  `#e0e0e0`, as on the base branch.
+  `#e0e0e0`, as on the base branch. Resolved under Last differences below: the right border is now
+  an inset shadow over the page, the base branch's pixel in both themes.
 - `watchlist-layout-persistence.spec.ts`: the two handle tests became one column test (area 1566,
   the box 302 at area+3, a transparent 1px left border, the clip, the gutter under the pointer at
   area to area+3). `test:workspace-ui-state` lost the drag cases; the column cases stay (350, 252,
@@ -13246,3 +13254,116 @@ Tests:
   signed-out-auth tests and indicator-pane-sizes :1107).
 - app/mobile: `pnpm typecheck`, `pnpm lint` and `pnpm test` (172) pass. Native is untouched, so its
   Playwright specs were not run.
+
+### Last differences (2026-11-01)
+
+W4's build left three items open. Each was re-measured first, then fixed at its root. Two results
+go beyond the task text: TradingView's buttons do not keep the pointer, so the view's buttons take
+the arrow too; and TradingView's phone pages let text be selected, so a window of 767 or less keeps
+selection.
+
+Gallery frame corner (gallery-cutout-frames-rounded):
+- Re-measured: 115 header-less `.pc-fin-frame` cut-outs computed `0px 4px 0px 0px` (financials-view
+  3, overview 25, statements 13, statistics 15, earnings-dividends 14, charts 33, profile 4,
+  segments 8; the record said 114, overview has 25). The 55 frames that hold a `.pc-fin-header`
+  had the corner as they should, the 3 left-edge excerpts of financials-view.html were square by
+  that page's own rule and the 13 phone frames were square.
+- Fix: the corner left the `.pc-fin-frame` recipe for `.pc-fin-frame:has(> .pc-fin-header)`;
+  `.pc-fin-header` keeps its own, and `.is-phone` and the left-edge rule still win. No markup
+  changed. After: 0 of the 115 cut-outs round, the 55 header frames compute `0px 4px 0px 0px`, the
+  phone frames `0px`. In the app only `section.fin-view` and `.fin-header` round, as before.
+
+Widget bar right border in dark (dark-widgetbar-right-border):
+- Re-measured with a temporary spec under the lock, the base branch's globals.css swapped in for
+  one run and restored. At the right border (x W − 46, y 544): dark `#352f45` at 1916 and 2204 and
+  `#363045` at 801 (W4), `#3a334c` (base); at y 300 `#373047` and `#383148` against `#3a334c`.
+  Light `#e0e0e0` on both.
+- First try, not kept: a background layer of `--wb-bg` reaching 1px under the right border (a
+  `linear-gradient`, origin padding-box, `calc(100% + 1px)` wide). It fixed the border pixel, but
+  Chrome dithers gradients, so the whole dark page read `#3a324c`/`#3b334d` instead of `#3a334c`.
+- Fix: `.wb-pages` keeps `background-clip: padding-box` and its transparent left border; its right
+  border is now `box-shadow: inset -1px 0 var(--wb-edge)` on `padding-right: 1px`, so it lies
+  over the page. The border box stays 302 and the content 300. The phone drawer's
+  `background-clip: border-box` reset went: there is no right border to clip any more and its
+  left border is 0. The gallery's `.pc-panel-column-pages` is the same recipe.
+- After, against the base branch at windows 801, 1916 and 2204 in both themes: the right border
+  column (x W − 46, rows 60 to 1029) is identical in all six, `#3a334c` in dark and `#e0e0e0` in
+  light. Against W4: light is identical over the whole widget bar region, and dark differs only in
+  that column. The 4px gutter, the box's first pixels, the 350 column, the 302 box at area + 3 and
+  the pointer zones (`elementFromPoint`: the resizer at area to area + 3, the page from area + 4)
+  are unchanged.
+
+Text cursor and selection (text-cursor-and-selection):
+- Re-measured ours at 1916 light: `section.fin-view`, `.fin-header`, `.fin-scroll`, Key facts, the
+  fact labels and values, card titles, `.fin-sub`, chart text, the Statements and Statistics cells,
+  the definition sheet and the chart tooltip were all `auto`/`auto` (an I-beam over text that
+  selects); every button was `pointer`.
+- TradingView, in-chart (AAOI Overview, Statements and Statistics at 1916; AAOI at 1101 with its
+  `•••` menu; SPY Profile at 1916; logged out, a fresh load each): `body.chart-page.unselectable`
+  is `user-select: none`, so every text of the view is. The content container under the tab bar
+  (`container-lsWhLUbQ`, y 150) and everything in it compute `cursor: default`; the header and the
+  tab bar wrap compute `auto`, which over text that does not select is the arrow too. The one text
+  that selects is the company description (its own `.description-k05CoLjP { user-select: text }`,
+  cursor `default`); SPY's fund description is `none`. Every button computes `default`, hovered
+  too: the section pills, the `•••` pill, Back to chart, Symbol search, Share, the card toggles and
+  the table segment, the period header buttons, Show more, +2 more, the copy button and the 1M/3M
+  ranges; the `•••` menu's items are `default`. Links take `pointer` on hover: the fact-label
+  links, the section title links, the website, See all holdings and the holdings tickers. Its
+  statement and statistics row labels are links that stay `default`. The chart tooltip is `none`
+  with `pointer-events: none`. The symbol search dialog's field computes `auto` and `none` and
+  still takes typing. The definition drawer cannot be opened in-chart logged out: a Statistics
+  label opens the metric's page in the view, `default`/`none` throughout.
+- TradingView's phone pages (402, iPhone, AAOI Overview and Income statement): text is
+  `auto`/`auto` (it selects, with the I-beam), the company description `text`, the chart labels
+  `default`, the pills are links with `pointer` and the other buttons `default`.
+- Fix, in-chart: `.fin-view`, `.fin-header` (in the topbar) and `.fin-tip` (in `.chart-terminal`)
+  are `user-select: none` (with the `-webkit-` prefix, as `.chart-layout-cell`); `.fin-scroll` is
+  `cursor: default`; `.fin-about:not(.is-fund) .fin-about-text` is `user-select: text`. Fourteen
+  `.fin-*` button rules set `cursor: default` (`.fin-back`, `.fin-icon-btn`, `.fin-pill`,
+  `.fin-pager`, `.fin-segment-btn`, `.fin-expand`, `.fin-define`, `.fin-toggle-btn`, `.fin-more`,
+  `.fin-copy`, `.fin-tag`, `.fin-sort`, `.fin-range-btn`, `.fin-more-btn`), and so do the `•••`
+  menu's items. `button.fin-fact-label`, `.fin-h2-link`, `.fin-ext-link` and `.fin-link-line`
+  keep `pointer`. The symbol search dialog is the app's, outside the view, and is unchanged.
+- Fix, phone (a window of 767 or less): the workspace section's phone block puts `.fin-view` and
+  `.fin-header` back to `user-select: auto`, `.fin-scroll` to `cursor: auto` and `.fin-pill` to
+  `pointer`. Without it the change above would have moved the phone width away from TradingView's
+  phone pages, which it matched before.
+- The gallery recipe mirrors both (`.pc-fin-frame`, `.pc-fin-scroll`, the company
+  `.pc-fin-about p`, `.pc-fin-tooltip`, the same fourteen button rules, and the `.is-phone`
+  block). DESIGN § Financials view, Type has the one line.
+- After (temporary spec, 1916 light): the view, the header, the tab bar and the tooltip compute
+  `none`; `.fin-scroll`, Key facts, the labels, values, cells, card titles, chart text and the
+  sheet `default`/`none`; the About text `default`/`text`; the pills, search, Back, the card toggles
+  and the `•••` items `default`, hovered too; the fact-label link, the section chevron and the
+  website `pointer`. A drag across Key facts selects 0 characters, one across the About text 27.
+  The sheet sits inside `.fin-scroll`. SPY's description is `default`/`none`, its copy button
+  `default`. The search field is `text`/`auto`; it takes "AAP" and `select()` gives 0 to 3. At 390
+  (phone): a fact label, the title and a statements cell `auto`/`auto`, a pill `pointer`, Back
+  `default`.
+- Left open (checklist): on the phone pages TradingView's chart labels are `default` and its pill
+  and button text `none`; ours are `auto`, as before this change.
+
+Docs and tests:
+- `financials-overview.spec.ts`: new test "the view selects no text and shows the arrow, as
+  TradingView's; the search field types and selects" (a fact label and value, the About text, a
+  pill, a fact-label link, a Statements label and number cell, the search field's cursor,
+  selection, typing and `select()`). `financials-phone.spec.ts`: new test "text selects and the
+  pills take the pointer, as TradingView's phone pages". `watchlist-layout-persistence.spec.ts`:
+  the column test also reads the right edge (`0px 1px rgb(224, 224, 224) -1px 0px 0px 0px inset`).
+- DESIGN § Panels (the right border) and § Financials view, Type (the selection line);
+  `panels.html` § column note; `chart-widget-bar.md`; `financials.md` (Selection and cursor); the
+  feature map `financials.md` (`financials-select`, and the widget bar column's right border).
+- Selenium MCP (headless Chrome, under the selenium lock) against Playwright on excerpts of
+  panels.html § column, financials-view.html § side gap and financials-charts.html § grouped bars
+  (card), 1280 × 757, both themes: the column specimens 0 of 115,020 pixels past 2 levels (the
+  dark right border `#3a334c` in both); the square corners identical; the 4px rounded corners
+  differ by 3 to 7 levels on up to 7 pixels each (two Chrome builds' anti-aliasing); the other
+  differences are glyph anti-aliasing. Playwright on the eight Financials pages: the corners as
+  above, and the cursor and selection values of a desktop and a phone frame match the app's.
+
+Tests:
+- app/procharts: `npx tsc --noEmit` clean; `test:financials-view` (486), `test:design-token-parity`
+  and `test:workspace-ui-state` pass; eslint on the three changed specs 0 errors.
+- e2e under the app-e2e lock, the eight `financials*.spec.ts` and
+  `watchlist-layout-persistence.spec.ts`: 155 passed (154 before the phone block, the new phone
+  test being the 155th).

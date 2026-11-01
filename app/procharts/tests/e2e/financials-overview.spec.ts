@@ -425,6 +425,61 @@ test.describe('signed in', () => {
     }
   });
 
+  // TradingView (re-measured 2026-11-01, AAOI and SPY in-chart at 1101 and 1916): no text in the
+  // view selects but the company About text, the content shows the arrow, buttons keep the arrow
+  // and links take the pointer. The symbol search dialog is the app's, outside the view.
+  test("the view selects no text and shows the arrow, as TradingView's; the search field types and selects", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const style = (locator: Locator) =>
+      locator.evaluate((element) => {
+        const computed = getComputedStyle(element);
+        return [computed.cursor, computed.userSelect];
+      });
+
+    const keyFacts = overviewSection(page, 'Key facts');
+    await expect(keyFacts.locator('div.fin-fact-label').first()).toBeVisible();
+    expect(await style(keyFacts.locator('div.fin-fact-label').first())).toEqual([
+      'default',
+      'none',
+    ]);
+    expect(await style(keyFacts.locator('.fin-fact-value').first())).toEqual(['default', 'none']);
+    expect(await style(keyFacts.locator('.fin-about-text'))).toEqual(['default', 'text']);
+    expect(await style(sectionTab(page, 'Statements'))).toEqual(['default', 'none']);
+    expect(
+      await style(keyFacts.getByRole('button', { name: 'Dividend yield (indicated)' })),
+    ).toEqual(['pointer', 'none']);
+
+    await sectionTab(page, 'Statements').click();
+    const cell = financialsView(page).locator('.fin-table-body td.num').first();
+    await expect(cell).toBeVisible();
+    expect(await style(cell)).toEqual(['default', 'none']);
+    expect(await style(financialsView(page).locator('.fin-table-body th.lead').first())).toEqual([
+      'default',
+      'none',
+    ]);
+
+    await financialsView(page).getByRole('button', { name: 'Search symbol' }).click();
+    const input = page
+      .getByRole('dialog', { name: 'Symbol search' })
+      .getByRole('textbox', { name: 'Search symbols' });
+    await expect(input).toBeVisible();
+    const [cursor, userSelect] = await style(input);
+    expect(cursor).toBe('text');
+    expect(userSelect).not.toBe('none');
+    await input.fill('AAPL');
+    await input.evaluate((element: HTMLInputElement) => element.select());
+    expect(
+      await input.evaluate((element: HTMLInputElement) => [
+        element.value,
+        element.selectionStart,
+        element.selectionEnd,
+      ]),
+    ).toEqual(['AAPL', 0, 4]);
+  });
+
   // TradingView (re-measured 2026-10-27 at 1301 and 1916): a donut's centre figure is black in light
   // and white in dark; the legend's total rule is #ebebeb in light and #2b2b2b in dark.
   test('a donut centre takes the strong ink and the total rule the edge tone, in both themes', async ({

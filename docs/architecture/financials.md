@@ -3070,6 +3070,17 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     34px box clamps to TradingView's 17.
   - A chart tooltip prints a ratio bare ("0.24"), as TradingView's does (`formatChartValue`); the
     Valuation summary's side rows keep `formatMultiple`'s "x".
+  - Selection and cursor are TradingView's (re-measured 2026-11-01): its in-chart page is
+    `user-select: none`, its content container `cursor: default`, its buttons keep the arrow when
+    hovered and its links take the pointer. `.fin-view`, `.fin-header` (in the topbar) and `.fin-tip`
+    (in `.chart-terminal`) are `user-select: none`, `.fin-scroll` is `cursor: default`, and every
+    `.fin-*` button rule sets `cursor: default`; the link-like controls (`button.fin-fact-label`,
+    `.fin-h2-link`, `.fin-ext-link`, `.fin-link-line`) keep `pointer`. The company About text
+    (`.fin-about:not(.is-fund) .fin-about-text`) is `user-select: text`, as TradingView's
+    description. The symbol search dialog is shared chrome outside the view and keeps its own.
+    Under 768px the workspace section's phone block puts `.fin-view` and `.fin-header` back to
+    `user-select: auto`, `.fin-scroll` to `cursor: auto` and `.fin-pill` to `pointer`, as
+    TradingView's phone pages (their pills are links).
 - **Tests.**
   - `npm run test:financials-view` covers:
     - the number format, the statement view model, the poll plan and the Metrics gating;

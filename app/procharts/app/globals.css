@@ -10417,18 +10417,20 @@ button.watchlist-advanced-row:hover {
 /* TradingView's pages box: a 1px border on both sides of its content (300 at the default 302).
    Its left border sits on the resize gutter's last pixel, so the open column is 4 − 1 + 302 + 45
    = 350 (getWidgetbarColumnWidth). That border is transparent and the gutter, positioned, paints
-   the pixel, as TradingView's gap and border share one colour. The background stops at the
-   borders, so the gutter's last pixel lies over the same stage as its other three and the
-   translucent dark divider reads as one colour across all 4. */
+   the pixel, as TradingView's gap and border share one colour. The background stops at the left
+   border, so the gutter's last pixel lies over the same stage as its other three and the
+   translucent dark divider reads as one colour across all 4. The right border is an inset shadow
+   on a 1px padding, so it lies over the page, as a border over the page's background would. */
 .wb-pages {
   background: var(--wb-bg);
   background-clip: padding-box;
   border-left: 1px solid transparent;
-  border-right: 1px solid var(--wb-edge);
+  box-shadow: inset -1px 0 var(--wb-edge);
   display: flex;
   flex-direction: column;
   margin-left: -1px;
   min-height: 0;
+  padding-right: 1px;
   width: 302px;
 }
 
@@ -13639,7 +13641,6 @@ button.watchlist-advanced-row:hover {
   }
 
   .wb-container[data-wb-open='true'] .wb-pages {
-    background-clip: border-box;
     border-left: 0;
     flex: 1 1 auto;
     margin-left: 0;
@@ -14140,6 +14141,15 @@ button.watchlist-advanced-row:hover {
   /* The 56px header overlay reaches 7px below the 49px toolbar strip, over this box: with the
      tab bar's 9px margin the bar starts 65px below the toolbar top, as in the gallery. */
   padding-top: 7px;
+  /* TradingView's view selects no text (re-measured 2026-11-01, AAOI and SPY, windows 1101 and
+     1916): its page is user-select none, so the frame, the header overlay (.fin-header) and the
+     chart tooltip layer (.fin-tip) select nothing here, and only the company About text selects.
+     Its content shows the arrow (cursor default on .fin-scroll; the header and the tab bar compute
+     auto, the arrow over text that does not select). Its buttons keep the arrow when hovered and
+     only its links take the pointer, so every .fin-* button rule sets cursor default. At a window
+     of 767 or less the view follows TradingView's phone pages instead (the workspace section). */
+  -webkit-user-select: none;
+  user-select: none;
 }
 .fin-spacer {
   flex: 1 1 auto;
@@ -14161,6 +14171,9 @@ button.watchlist-advanced-row:hover {
   position: absolute;
   text-rendering: auto;
   top: 0;
+  /* Selects no text, as the view (see .fin-view). */
+  -webkit-user-select: none;
+  user-select: none;
   /* Above .top-command-bar (position: relative) whatever the DOM order. */
   z-index: 1;
 }
@@ -14234,7 +14247,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -14293,7 +14306,7 @@ button.watchlist-advanced-row:hover {
   background: transparent;
   border: 1px solid transparent;
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 34px;
@@ -14367,7 +14380,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid var(--fin-fill);
   border-radius: var(--radius-pill);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -14447,6 +14460,8 @@ button.watchlist-advanced-row:hover {
 .fin-overflow-menu > .toolbar-menu-item {
   border-radius: 0;
   color: var(--fin-ink);
+  /* TradingView's menu items compute cursor default (see .fin-view). */
+  cursor: default;
   font-size: var(--type-caption-size);
   font-weight: 400;
   line-height: normal;
@@ -14475,6 +14490,8 @@ button.watchlist-advanced-row:hover {
   --fin-rhythm-header-3: 24px;
   --fin-rhythm-spacing-4: 80px;
   --fin-rhythm-spacing-5: 48px;
+  /* TradingView's content container computes cursor default (see .fin-view). */
+  cursor: default;
   flex: 1 1 auto;
   min-height: 0;
   outline: 0;
@@ -14747,7 +14764,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   height: 28px;
   justify-content: center;
@@ -14862,6 +14879,9 @@ button.watchlist-advanced-row:hover {
   position: fixed;
   text-rendering: auto;
   transform: translate(-50%, -100%);
+  /* The view's layer, outside .fin-view, selects no text as the view (see .fin-view). */
+  -webkit-user-select: none;
+  user-select: none;
   z-index: 95;
 }
 
@@ -15057,7 +15077,7 @@ button.watchlist-advanced-row:hover {
   /* Concentric inside the 3px track padding. */
   border-radius: calc(var(--radius-md) - 3px);
   color: var(--fin-ink-soft);
-  cursor: pointer;
+  cursor: default;
   font: inherit;
   font-size: var(--type-caption-size);
   font-weight: var(--type-button-cap-light-weight);
@@ -15352,7 +15372,7 @@ button.watchlist-advanced-row:hover {
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   height: 22px;
   justify-content: center;
@@ -15824,7 +15844,7 @@ button.watchlist-advanced-row:hover {
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-define-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 22px;
@@ -16212,7 +16232,7 @@ button.watchlist-advanced-row:hover {
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex-direction: column;
   font: inherit;
@@ -16763,6 +16783,23 @@ button.fin-fact-label:focus-visible {
   .fin-scroll {
     --fin-rhythm-header-3: 24px;
   }
+
+  /* TradingView's phone pages select their text and show the I-beam over it, and their pills are
+     links with the pointer (re-measured 2026-11-01 at 402, AAOI Overview and Income statement);
+     their other buttons keep the arrow, as in the view. */
+  .chart-stage > .fin-view,
+  .chart-topbar[data-workspace-view='financials'] > .fin-header {
+    -webkit-user-select: auto;
+    user-select: auto;
+  }
+
+  .fin-scroll {
+    cursor: auto;
+  }
+
+  .fin-pill {
+    cursor: pointer;
+  }
 }
 /* @financials-workspace-end */
 
@@ -17104,6 +17141,13 @@ button.fin-fact-label:focus-visible {
   max-height: none;
 }
 
+/* The company About text is the one text that selects, as TradingView's description (its own
+   user-select text rule); a fund's description does not (re-measured 2026-11-01, AAOI and SPY). */
+.fin-about:not(.is-fund) .fin-about-text {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* "Show more": a button at the end of line 3 over a 50px fade in the page tone. Expanded, it reads
    "Show less" and is a static block 8px under the text. */
 .fin-more {
@@ -17112,7 +17156,7 @@ button.fin-fact-label:focus-visible {
   bottom: 0;
   box-shadow: -50px 0 20px -20px var(--fin-bg);
   color: var(--fin-link);
-  cursor: pointer;
+  cursor: default;
   font-family: var(--fin-font);
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-strong-weight);
@@ -17383,7 +17427,7 @@ button.fin-fact-label:focus-visible {
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-ink-muted);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 18px;
@@ -17433,7 +17477,7 @@ button.fin-fact-label:focus-visible {
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -17649,7 +17693,7 @@ button.fin-fact-label:focus-visible {
   border: 0;
   border-radius: var(--radius-xs);
   color: inherit;
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   font: inherit;
   gap: 4px;
@@ -17907,7 +17951,7 @@ button.fin-fact-label:focus-visible {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   font: inherit;
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-lg-weight);
@@ -17935,7 +17979,7 @@ button.fin-fact-label:focus-visible {
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
   color: var(--fin-ink-strong);
-  cursor: pointer;
+  cursor: default;
   display: block;
   font: inherit;
   font-size: var(--type-body-md-size);

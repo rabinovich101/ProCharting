@@ -39,6 +39,17 @@ must leave the chart exactly as it was on Back.
   "Expenses &" / "adjustment" / "s", TradingView's lines. A Statements, Statistics or Earnings
   period label wraps at its space once its width + 10 passes the pitch: Quarterly "Q4" / "'24"
   at a 451 area, the chart 179 tall; one line at 551 and wider, and years never.
+- `financials-select`: as TradingView's in-chart view (re-measured 2026-11-01, AAOI and SPY at
+  windows 1101 and 1916), no text in the view, its header or its chart tooltip selects, except the
+  company About text (a fund's description does not). The content shows the arrow (`cursor:
+  default` on `.fin-scroll`); every button keeps it when hovered (pills, segments, card toggles,
+  pagers, Back to chart, search, share, Show more, the `•••` menu's items) and only links take the
+  pointer (the fact-label links, the section chevrons, the website link, See all holdings). The
+  symbol search dialog the view opens is the app's: its field keeps the I-beam and takes typing
+  and selection (`financials-overview.spec.ts`). At a window of 767 or less the view follows
+  TradingView's phone pages (re-measured at 402): text, the header included, selects with the
+  I-beam (`auto`), the pills take the pointer and other buttons keep the arrow
+  (`financials-phone.spec.ts`).
 - `financials-palette`: the view takes TradingView's inks in both themes. Light: the title, the
   resting pills and the committed segment label in `rgb(0, 0, 0)`, the segment's resting label `rgb(70, 70, 70)`,
   pills on `rgb(242, 242, 242)` (hover `rgb(235, 235, 235)`) and the committed pill
@@ -482,7 +493,9 @@ The support helpers:
   `.wb-resizer` 4px at 1566, `.wb-pages` 302 at 1569 with a transparent 1px left border and
   `margin-left: -1px`, the rail at 1871; pixels 1566 to 1569 are the gutter's colour and 1570
   the page's, as TradingView's gap and border. In dark the 4 pixels are one colour too
-  (`background-clip: padding-box` on `.wb-pages`). `elementFromPoint` at x 1566 to 1569 is the
+  (`background-clip: padding-box` on `.wb-pages`). The right border at x 1870 is an inset
+  `--wb-edge` shadow on a 1px padding over the page: `#e0e0e0` in light and `#3a334c` in dark.
+  `elementFromPoint` at x 1566 to 1569 is the
   resizer and at 1570 the page (`watchlist-layout-persistence.spec.ts`). A closed bar is 49. The
   handle, its cursor and the right border's colour are not TradingView's yet (DESIGN § Panels).
 - **Narrow statement row** (`financials.spec.ts`): the spec reads the pills and the segment at

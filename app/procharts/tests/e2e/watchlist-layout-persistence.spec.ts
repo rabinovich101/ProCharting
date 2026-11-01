@@ -102,9 +102,10 @@ test('the panel keeps the width it was dragged to', async ({ page }) => {
 
 // TradingView's widget bar column (re-measured 2026-11-01): the chart pane is the window - 350.
 // The 3px gap and the pages box's left border read as one colour: the box's left border sits on
-// the 4px gutter's last pixel and its background stops at its borders, so a translucent dark
-// divider composites over the same stage at all 4px. The gutter paints over that border and
-// takes the pointer at all 4px.
+// the 4px gutter's last pixel and its background stops at that border, so a translucent dark
+// divider composites over the same stage at all 4px. The right border is an inset shadow on a 1px
+// padding, so it lies over the page, not the stage. The gutter paints over the
+// left border and takes the pointer at all 4px.
 test("the widget bar column is TradingView's 350", async ({ page }) => {
   await signInAsTestUser(page);
   await page.setViewportSize({ width: 1916, height: 1038 });
@@ -123,6 +124,7 @@ test("the widget bar column is TradingView's 350", async ({ page }) => {
       pagesWidth: pages.getBoundingClientRect().width,
       leftBorder: `${pagesStyle.borderLeftWidth} ${pagesStyle.borderLeftColor}`,
       backgroundClip: pagesStyle.backgroundClip,
+      rightEdge: `${pagesStyle.borderRightWidth} ${pagesStyle.paddingRight} ${pagesStyle.boxShadow}`,
       gutter: [0, 1, 2, 3, 4].map((dx) => resizer.contains(document.elementFromPoint(area + dx, y))),
     };
   });
@@ -132,6 +134,7 @@ test("the widget bar column is TradingView's 350", async ({ page }) => {
     pagesWidth: 302,
     leftBorder: '1px rgba(0, 0, 0, 0)',
     backgroundClip: 'padding-box',
+    rightEdge: '0px 1px rgb(224, 224, 224) -1px 0px 0px 0px inset',
     gutter: [true, true, true, true, false],
   });
 });
