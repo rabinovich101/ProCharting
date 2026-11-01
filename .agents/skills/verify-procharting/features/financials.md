@@ -464,7 +464,9 @@ The support helpers:
   button and the Key facts heading start at the gap, Overview 55 past it, and Share ends at the
   area less the gap, as TradingView's do. The Key facts heading's top is 25 under the tab bar
   (its 9px margin + 16) at 1213 and 33 (9 + 24) from 1214; every tab's first content steps the
-  same way (TradingView's `--v-rhythm-header-3-space`).
+  same way (TradingView's `--v-rhythm-header-3-space`). The gap between the first two Overview
+  sections is 48 at 1213, 64 at 1214 and 1373 (window 1723) and 80 from 1374 (window 1724), and
+  `--fin-rhythm-spacing-5` on `.fin-scroll` (the Segments gaps) 32px, 40px, 40px and 48px.
 - **Widget bar column:** on the chart at 1916×1038 the `.wb-container` is 350 wide at x 1566,
   `.wb-resizer` 4px at 1566, `.wb-pages` 302 at 1569 with a transparent 1px left border and
   `margin-left: -1px`, the rail at 1871; pixels 1566 to 1569 are the gutter's colour and 1570
@@ -472,8 +474,8 @@ The support helpers:
   (`background-clip: padding-box` on `.wb-pages`), and the pages box's right border (x 1870) is
   the gutter's colour in both themes (`#ebebeb` light). `elementFromPoint` at x 1566 is not the
   resizer, at 1567 to 1571 it is (TradingView's 5px handle), at 1572 it is the page; a drag from
-  1569 moves the box's left edge with the pointer (`watchlist-layout-persistence.spec.ts`). A
-  closed bar is 49.
+  1569 moves the box's left edge by the pointer's travel (`watchlist-layout-persistence.spec.ts`).
+  A closed bar is 49 and keeps the handle (watchlists.md, Layout).
 - **Narrow statement row** (`financials.spec.ts`): the spec reads the pills and the segment at
   1917×1038 and derives every width from them (the system font differs by platform); on macOS the
   areas are 450, 470, 680, 681 and 750. Under the pills' fit (450) Income statement and Balance
@@ -557,13 +559,18 @@ The support helpers:
     30 and 7. About's label stays 16px/24px. The cards beside them are one column at 547, 548 and
     957 and two at 958; Capital structure stacks at 547 (the waterfall at the card's width, the
     legend 12 under it, rows 24, 24, 24 and 25, the card 272 tall at 451 as TradingView's) and
-    sits beside its legend from 548 (244 + 20 + 244 there).
+    sits beside its legend from 548 (244 + 20 + 244 there). Under 958 Ownership stacks: its donut
+    centred 32 under the card's top, the list 12 under it from the card's left (the card 252
+    tall); at 958 the list is at x 200 beside the donut (192 tall). Every fact label is one line;
+    at 958 the long ones end in an ellipsis.
   - The fund stat grids (`financials-profile.spec.ts`, SPY): one per row at a 701 area (gap
     20px, values 16px, the Home page link 98.95 wide), two at 702 and 957, three at 958 and 1213,
     four at 1214, five at 1854 (values 18px, the link 107); the link is 28 tall and its glyph 4
     under the value line's top at every step. Under 1214 Top 10 is one list of ten under one
-    head, rows 49 apart with a rule between rows 6 and 7 (the right table's head is visually
-    hidden); from 1214 the two tables sit side by side, as TradingView's.
+    head, rows 49 apart (the right table's head is visually hidden); from 1214 the two tables sit
+    side by side, as TradingView's. From the title's top the 40px head is at 36, the first row at
+    76, each row's 1px rule on its top, the weight row's rule at 566 (272 with two tables) and its
+    caption 41 under it.
   - About: the text box is 72px tall. Focus "Show more" and press Enter: "Show less" is focused,
     `aria-expanded="true"`, 8px under the text; click it to collapse. An `about` of "A short
     text." has no button.

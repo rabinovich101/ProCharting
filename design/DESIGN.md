@@ -3775,7 +3775,7 @@ Two rules keep it a pulse rather than a strobe:
 - Column: TradingView's, so the chart pane is the window − 350 with a page open (re-measured
   2026-10-31 in light at windows 801 to 2204, and in dark at 1916). TradingView draws a 3px gap, the pages box (300
   of content between two 1px borders, the left one on the gap's last pixel) and the 45px tab rail.
-  Here the 4px resize gutter is the gap and that pixel: the pages box (302 by default, 204–520 by
+  Here the 4px resize gutter is the gap and that pixel: the pages box (302 by default, 202–520 by
   drag) sits 1px over it with its own left border, transparent, and the gutter paints the shared
   pixel, as TradingView's gap and border share one colour. The box's background stops at its
   borders (`background-clip: padding-box`), so the gutter's 4px lie over the same stage and read
@@ -3784,9 +3784,17 @@ Two rules keep it a pulse rather than a strobe:
   Closed, the column is the gutter and the rail, 49.
   At phone width the pages box is the drawer's full width, with no left border.
 - Resize handle: TradingView's `.widgetbar-handle`, a 5px transparent strip from the gutter's
-  second pixel over the pages box's border and its first two pixels (re-measured 2026-11-01 at
-  windows 801 to 2204). The open gutter only paints (`pointer-events: none`); its `::after` is the
-  strip, and the collapse tab keeps its own pointer.
+  second pixel over the pages box's border and its first two pixels, with the `ew-resize` cursor
+  (re-measured 2026-11-01 at windows 801 to 2204). The gutter only paints (`pointer-events:
+  none`); its `::after` is the strip, and the collapse tab keeps its own pointer. The handle
+  stays when the bar is closed, the same strip over the rail's first 2px (re-measured 2026-11-01
+  at 801 and 1101, both themes). A drag follows the pointer's travel, so a press without a move
+  changes nothing; the box stops at 202 (200 of content), and dragged under 52 (50 of content)
+  the bar closes. From closed the box starts empty: a drag under 50 leaves it closed, 50 to 200
+  opens the last open page at 202, 300 at 302 (`getDraggedWidgetbarWidth`). Signed out, a closed
+  bar has no handle, as its rail opens the sign-in panel. TradingView's widest box is the window
+  − 400 (its chart keeps 296); ours stops at 520.
+- Rail buttons keep the default cursor, as TradingView's twelve do (re-measured 2026-11-01).
 - Not copied: TradingView rounds the pages box's top-left corner 4 (the closed tab rail's too), over
   the 4px gap under its toolbar, so its corner shows the gap colour (`#ededed` at the box's top-left
   in light). Ours sits right under the top bar with no gap: the same corner would show the stage
@@ -4443,9 +4451,9 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
 
 - Header: 56px, padding `15 40 7`.
 - Tab bar: 34px with 9px above and below.
-- Content: starts at x40, with sections 80 apart. The first content on every tab (Key facts, a
-  tab head, the Statements chart's top padding, a tab's one line) sits 24 under the tab bar's 9px
-  margin.
+- Content: starts at x40, with sections 80 apart (TradingView's spacing-4 at this area, below).
+  The first content on every tab (Key facts, a tab head, the Statements chart's top padding, a
+  tab's one line) sits 24 under the tab bar's 9px margin.
 - Cards: two fluid columns with a 64 gap.
 - Key facts: four columns, gap 16 × 48.
 - Breakpoints by analysis-area width:
@@ -4454,22 +4462,33 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
     pad it on both sides and the content pads it less the sections' 20, so the search button, Key
     facts and every heading start at it, Overview sits 55 past it, and Share ends at the area less
     it.
-  - Under 1214 the first content sits 16 under the tab bar's margin, not 24: TradingView's
-    `--v-rhythm-header-3-space` (re-measured 2026-11-01 at areas 1213 and 1214 on all seven AAOI
-    tabs and both SPY tabs, +8 on each; 16 at areas 451 to 1213 and 24 at 1214 to 1854 in the
-    verification sweep). Ours is `--fin-rhythm-header-3` on `.fin-scroll`; the paged charts' top
-    padding (TradingView's chart container), the Statistics skeleton's chart and a tab's one line
-    read it too. TradingView's other rhythm steps are not built (todo.md, the Financials
-    program's web checklist): its variables step at areas 702, 1214 and 1374 (spacing-4
-    48/48/64/80, spacing-5 32/32/40/48), and from 1213 to 1214 its gaps below the first content
-    grow too (Overview's Valuation +24, Statements' Income statement +16, Segments' By country +24
-    and its second Metrics +32). Ours keep the values measured at a 1566 area at every area.
+  - The vertical rhythm is TradingView's, three variables on `.fin-scroll` (re-measured
+    2026-11-01, AAOI, SPY and KO, every tab, at areas 451, 957, 1213, 1214, 1374 and 1854; its
+    variables also name a 702 step, where none of these values changes):
+    - `--fin-rhythm-header-3` (its `--v-rhythm-header-3-space`), 16 under 1214 and 24 from it:
+      the first content's top under the tab bar's margin; the paged charts' top padding
+      (TradingView's chart container), the Statistics skeleton's chart and a tab's one line;
+      Earnings' table under its legend; the statement row sits 8 more under the chart's legend.
+    - `--fin-rhythm-spacing-4`, 48 under 1214, 64 to 1373 and 80 from 1374: the gap between
+      Overview sections, the fund Profile's included.
+    - `--fin-rhythm-spacing-5`, 32 / 40 / 48 at the same steps: the Segments blocks' gap and the
+      table under a breakdown's legend.
+    - A phone window keeps the widest values (Phone).
   - Under 958: one card column, gap 32 (TradingView's tabletLandscape class, re-measured
     2026-10-31 at areas 957 and 958).
   - Under 958, TradingView's Key facts breakpoint class (re-measured 2026-10-31 at areas 547, 548,
     957 and 958, the Earnings and Dividends facts included): two facts per row, the label 14/600/18
     and the value 18/400/28, so an item is 46 tall and the Website link 28. Under 548: one fact per
-    row. About keeps its 16/24 label.
+    row. About keeps its 16/24 label. A section's description is 14/18 under 958 and 16/24 from it
+    (re-measured 2026-11-01 at areas 701, 702, 957 and 958). A label is one line at every area and ends in an ellipsis
+    where its column is too narrow, the chevron right after the text (TradingView's, re-measured
+    2026-11-01: at 958 "Dividend yield (indic…" in 175.5 of the 193.5 column).
+  - Under 958 the donut cards stack (TradingView's, re-measured 2026-11-01, AAOI and KO, at areas
+    451, 547, 548, 957 and 958): the donut centred at the row's top, its chips centred under it
+    in one row (8 under a 160 donut, 16 under the Dividend summary's 120), the list across the
+    card 12 under them (20 in the Dividend summary). Ownership is 252 tall, Summary 276. From 958
+    the list sits beside the donut's 200px column: right after it under a 1214 area, 20 after it
+    from 1214.
   - Under 898: Segments goes into a `•••` overflow pill, TradingView's 52 × 34 with a 28px
     three-dot glyph. TradingView's row also carries an Estimates pill, which this view does not
     draw, so its Segments no longer fits under an 898 area (re-measured 2026-10-31: 897 in the
@@ -4487,9 +4506,7 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
     A desktop window only: a phone window has no `•••` pill (Phone, tab pills).
   - Under 548 (TradingView's breakpoint class on its Capital structure card, re-measured
     2026-10-31 at areas 547 and 548): Capital structure stacks, the waterfall at the card's full
-    width and the legend 12 under it; a donut card wraps its legend under the donut at full width.
-    TradingView stacks its donut cards under 958, the donut centred over its legend; ours keep the
-    row until 548 (Deviations).
+    width and the legend 12 under it.
   - Below about 1000px of window: Back to chart becomes icon-only.
   - A window of 767px or less: the phone rules below.
 - Revenue to profit conversion follows TradingView's in-chart rule, a container query on its
@@ -4546,7 +4563,9 @@ and 767 where a rule steps).
   `•••` pill's rule (Segments under 898) does not: the tab pills scroll sideways instead. Nor does
   the first-content top's 16 (under 1214): TradingView's phone pages put the first content 32
   under the pill row (re-measured 2026-11-01 at 402 on AAOI's Overview, Earnings and Statistics),
-  so ours keeps 24 under the tab bar's 9px margin (33).
+  so ours keeps 24 under the tab bar's 9px margin (33). The section gaps keep the widest rhythm
+  too (80 between Overview sections, 48 in Segments), and a section's description stays 16/24;
+  the phone pages' gaps and description were not measured.
 - The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
   a row closes the drawer and the view fills the window under the 56px header.
 - Touch targets: Back to chart is 44 × 44 around its 28px glyph (7px a side), overhanging the 34px
@@ -5111,11 +5130,13 @@ revision 2: websocket fields plus the symbol-description About).
     dropped and the rest rescaled to 100, largest first, ties in the order North America, Latin
     America, Europe, Asia, Africa, Middle East, Oceania. Our own map is a later item.
     **Top 10 holdings** as 6 + 4 rows, the Top 10 weight bar and the total count, the two tables
-    side by side from a 1214 area. Under it they are one list of ten under one head, as
-    TradingView's (re-measured 2026-11-01 at areas 1213 and 1214: rows 49 apart from 76 under the
-    title with a rule between each, the weight row's rule at 566): the right table follows the left
-    with no gap, its head kept for screen readers only, and the left table's last row keeps its
-    rule. "See all holdings"
+    side by side from a 1214 area. The head is 40 tall, 12 under the title, with no rule; each row
+    is 49 with a 1px `fin-rule-soft` rule on its top; the weight row's rule closes the list and its
+    caption sits 8 under the bar (TradingView's, re-measured 2026-11-01). Under 1214 they are one
+    list of ten under one head, as TradingView's (re-measured 2026-11-01 at areas 1213 and 1214:
+    rows 49 apart from 76 under the title, the weight row's rule at 566 and its caption at 607):
+    the right table follows the left with no gap and its head is kept for screen readers only, so
+    its first row's rule lies under the left table's last row. "See all holdings"
     opens the Holdings tab. It is `fin-fund-link` and hovers `fin-fund-link-hover` with no underline,
     over a `fin-fund-link-hover-fill` box 10px past the line on each side and 4px above and below,
     radius 4, as TradingView's text button.
@@ -5151,9 +5172,6 @@ revision 2: websocket fields plus the symbol-description About).
   than ours (measured 2026-10-24):
   - Performance at a 950 area: 56.92 there, 57.38 here;
   - Statistics at 1566: 74.67 there, 75.3 here.
-- Donut cards (Ownership, Summary, Dividend summary) keep the donut beside its legend from a 548
-  area. TradingView stacks them under 958, the donut centred over its legend (measured 2026-10-26
-  at areas 451 to 958); no group has built that yet.
 - The tab bar draws no Estimates pill, so under an 898 area our row keeps a pill that TradingView's
   moves into its `•••`: Earnings at areas 734 to 844 and Dividends at 631 to 741. TradingView's
   Earnings fits from 845 (re-measured 2026-10-31) and its Dividends from 742 by the same fit (the

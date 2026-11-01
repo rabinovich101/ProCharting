@@ -2471,11 +2471,16 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     the sections' 20); the first content 16 under the tab bar's margin under 1214 and 24 from it
     (`--fin-rhythm-header-3` on `.fin-scroll`, TradingView's `--v-rhythm-header-3-space`,
     re-measured 2026-11-01; every first-child top rule, `.fin-paged-chart`'s top padding and
-    `.fin-tab-line` read it); one card column and two facts per row under 958; Top 10 one list of
-    ten under 1214 (no gap, the right table's head visually hidden, the left table's last rule
-    kept); one fact per row, Capital structure's `.fin-chart-split` stacked (the waterfall at the
-    card's width, the legend 12 under it) and the donut rows wrapped under 548; Segments in the
-    `•••` pill under 898. The definition sheet's full width at ≤950 stays for G4a's drawer.
+    `.fin-tab-line` read it); the section rhythm (`--fin-rhythm-spacing-4` between Overview
+    sections, 48 / 64 / 80, and `--fin-rhythm-spacing-5` in Segments, 32 / 40 / 48, under 1214,
+    to 1373 and from 1374); one card column, two facts per row and the donut cards stacked under
+    958 (`.fin-donut-row` a centred column; the Summary card, whose chips follow its row, turns
+    the row into `display: contents` and orders its parts); the donut row's list right after the
+    donut under 1214; Top 10 one list of ten under 1214 (no gap, the right table's head visually
+    hidden; the rows carry their rule on top); one fact per row and Capital structure's
+    `.fin-chart-split` stacked (the waterfall at the card's width, the legend 12 under it) under
+    548; Segments in the `•••` pill under 898. The definition sheet's full width at ≤950 stays for
+    G4a's drawer.
   - **Phone width** follows the window instead, as TradingView's phone pages do: `@media
     (max-width: 767px)` in `globals.css`, and `hooks/use-phone-window.ts` where a chart needs the
     step in JS. The hook reads `window.innerWidth`, the width that media query reads, through a
@@ -2483,7 +2488,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     (design/DESIGN.md § Financials view, Phone):
     - Back to chart is 44 × 44; its 5px overhang keeps the 56px header.
     - `--fin-rhythm-header-3` is 24 again (the container rule makes it 16 under a 1214 area):
-      TradingView's phone pages put the first content 32 under the pill row.
+      TradingView's phone pages put the first content 32 under the pill row. The two spacing
+      variables keep their widest values too.
     - The frozen label column of every period table is 200px. `--fin-label-column-width` on
       `.fin-table-block` is read by `TableColGroup` and `buildTableStyle`
       (`max(100%, calc(var(--fin-label-column-width) + Npx))`), so the media query switches

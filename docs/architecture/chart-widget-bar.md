@@ -26,10 +26,14 @@ The chart's right-hand widget bar, watchlist, asset details and tab title, under
   inset reads the same function. The pages box's background stops at its borders
   (`background-clip: padding-box`), so the gutter's last pixel lies over the stage like its other
   three and the translucent dark divider reads as one colour; its right border is `--wb-divider`,
-  the gap's colour, as TradingView's. The open gutter takes no pointer: its `::after`, a 5px strip
-  from its second pixel over the pages box's border and first two pixels, is TradingView's
-  `.widgetbar-handle` and carries `handleWidgetbarResizeDrag`, which sets the box's left edge to
-  the pointer (`rightEdge − clientX`); the collapse tab keeps its own pointer. At phone width the
+  the gap's colour, as TradingView's. The gutter takes no pointer: its `::after`, a 5px `ew-resize`
+  strip from its second pixel over the pages box's border and first two pixels (closed, over the
+  rail's first two), is TradingView's `.widgetbar-handle` and carries `handleWidgetbarResizeDrag`
+  (`lib/use-widgetbar-resize-controller.ts`). The drag adds the pointer's travel to the width it
+  started from (`getDraggedWidgetbarWidth`): the box stops at 202, closes the bar under 52, and
+  from closed starts at 2, so a drag of 50 or more opens the last open page (a ref in
+  `widgetbar.tsx`). `data-wb-handle` drops the strip from a signed-out closed bar. The collapse
+  tab keeps its own pointer; the rail buttons keep the default cursor. At phone width the
   pages box fills the drawer with no left border or margin, its background and right border as
   before. Signed out, every rail button and
   the collapse toggle open the auth panel. Pages with no service (Calendars, Community,

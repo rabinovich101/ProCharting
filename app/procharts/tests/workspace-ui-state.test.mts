@@ -25,6 +25,7 @@ const {
   MIN_WATCHLIST_SPLIT,
   MIN_WIDGETBAR_WIDTH,
   WORKSPACE_UI_STORAGE_KEY,
+  getDraggedWidgetbarWidth,
   getWidgetbarColumnWidth,
   parseWorkspaceUiState,
   persistWorkspaceUiState,
@@ -141,9 +142,30 @@ assert.deepEqual(read(), {
 // TradingView's column, the window − 350 at the default width: the 4px gutter, whose last pixel
 // the pages box's left border shares, the box and the 45px rail. Closed: the gutter and the rail.
 assert.equal(getWidgetbarColumnWidth(true, DEFAULT_WIDGETBAR_WIDTH), 350);
-assert.equal(getWidgetbarColumnWidth(true, MIN_WIDGETBAR_WIDTH), 252);
+assert.equal(getWidgetbarColumnWidth(true, MIN_WIDGETBAR_WIDTH), 250);
 assert.equal(getWidgetbarColumnWidth(true, MAX_WIDGETBAR_WIDTH), 568);
 assert.equal(getWidgetbarColumnWidth(false, DEFAULT_WIDGETBAR_WIDTH), 49);
+
+// ---- the resize handle's drag --------------------------------------------------------
+
+// TradingView's handle (re-measured 2026-11-01 at windows 801 and 1101): the box follows the
+// pointer's travel; it stops at 202; under 52 (50 of content) the bar closes. From closed (the
+// two borders, no content), a 30 or 45 drag stays closed, 50 to 200 open it at 202, 250 at 252.
+assert.equal(MIN_WIDGETBAR_WIDTH, 202);
+assert.equal(getDraggedWidgetbarWidth(302, 0), 302);
+assert.equal(getDraggedWidgetbarWidth(302, 40), 342);
+assert.equal(getDraggedWidgetbarWidth(302, -100), 202);
+assert.equal(getDraggedWidgetbarWidth(302, -230), 202);
+assert.equal(getDraggedWidgetbarWidth(302, -255), null);
+assert.equal(getDraggedWidgetbarWidth(202, -245), null);
+assert.equal(getDraggedWidgetbarWidth(302, 900), MAX_WIDGETBAR_WIDTH);
+assert.equal(getDraggedWidgetbarWidth(2, 0), null);
+assert.equal(getDraggedWidgetbarWidth(2, 30), null);
+assert.equal(getDraggedWidgetbarWidth(2, 45), null);
+assert.equal(getDraggedWidgetbarWidth(2, 50), 202);
+assert.equal(getDraggedWidgetbarWidth(2, 200), 202);
+assert.equal(getDraggedWidgetbarWidth(2, 250), 252);
+assert.equal(getDraggedWidgetbarWidth(2, 300), 302);
 
 // ---- storage failures stay silent ----------------------------------------------------
 

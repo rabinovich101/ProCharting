@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 
 import type { AuthMode } from '@/features/auth/lib/authProviders';
+import type { WidgetbarResizeDragOptions } from '@/features/chart/lib/use-widgetbar-resize-controller';
 import { getWidgetbarColumnWidth } from '@/features/chart/lib/workspace-ui-state';
 import type { WidgetbarPageId } from '@/features/chart/state/chart-workspace-store';
 import { WbIcon } from './widgetbar-icon';
@@ -102,7 +103,10 @@ interface WidgetbarProps {
   ) => void;
   setStrategyLabOpen: (update: boolean | ((current: boolean) => boolean)) => void;
   openAuthPanel: (mode: AuthMode, actionLabel?: string) => void;
-  handleWidgetbarResizeDrag: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  handleWidgetbarResizeDrag: (
+    event: ReactPointerEvent<HTMLDivElement>,
+    options: WidgetbarResizeDragOptions
+  ) => void;
   /** Lazily rendered: only the open page is built, exactly as the closures did. */
   renderWatchlistPage: () => ReactNode;
   renderAlertsPage: () => ReactNode;
@@ -152,6 +156,14 @@ export function Widgetbar({
     window.requestAnimationFrame(() => mobileDrawerReturnFocusRef.current?.focus());
   };
 
+  // A drag on the closed bar's handle reopens the page that was open last, as TradingView's does.
+  const lastWidgetbarPageRef = useRef<WidgetbarPageId>('watchlist');
+  useEffect(() => {
+    if (widgetbarPage !== null) lastWidgetbarPageRef.current = widgetbarPage;
+  }, [widgetbarPage]);
+  // Signed out, the rail opens the sign-in panel, so a closed bar has no handle to open it with.
+  const hasResizeHandle = widgetbarPage !== null || isAuthenticated;
+
   return (
     <aside
       className="wb-container"
@@ -191,8 +203,17 @@ export function Widgetbar({
       )}
       <div
         className="wb-resizer"
-        onPointerDown={widgetbarPage ? handleWidgetbarResizeDrag : undefined}
+        onPointerDown={
+          hasResizeHandle
+            ? (event) =>
+                handleWidgetbarResizeDrag(event, {
+                  isOpen: widgetbarPage !== null,
+                  onOpenChange: (open) => setWidgetbarPage(open ? lastWidgetbarPageRef.current : null),
+                })
+            : undefined
+        }
         data-wb-open={widgetbarPage ? 'true' : 'false'}
+        data-wb-handle={hasResizeHandle ? 'true' : 'false'}
       >
         <button
           type="button"

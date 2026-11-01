@@ -130,7 +130,7 @@ export function KeyFacts({ model, profile, onTabSelect }: KeyFactsProps) {
                   className="fin-fact-label is-link"
                   onClick={() => onTabSelect(linkTab)}
                 >
-                  {fact.label}
+                  <span className="fin-fact-label-text">{fact.label}</span>
                   <FinancialsIcon name="chev" className="fin-chev" />
                 </button>
               )}

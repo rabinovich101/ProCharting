@@ -133,6 +133,67 @@ test("the widget bar's gutter and resize handle are TradingView's", async ({ pag
   });
 });
 
+// TradingView's handle (re-measured 2026-11-01 at windows 801 and 1101): the box follows the
+// pointer's travel, so a press without a move changes nothing, and it stops at 202. With the bar
+// closed the handle stays, the same strip over the rail's first 2px: a 30px drag leaves the bar
+// closed, a 300px one reopens the last page at 302. Dragged under 52 the bar closes.
+test("the widget bar's handle follows the pointer and opens and closes the bar", async ({ page }) => {
+  const W = 1101;
+  const y = 560;
+  await signInAsTestUser(page);
+  await page.setViewportSize({ width: W, height: 1038 });
+  await page.goto('/');
+  await expect(page.locator(PAGES)).toBeVisible();
+  const pagesWidth = async () => (await page.locator(PAGES).boundingBox())?.width ?? null;
+  const press = async (x: number, dx: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    if (dx !== 0) {
+      await page.mouse.move(x + dx / 2, y);
+      await page.mouse.move(x + dx, y);
+    }
+    await page.mouse.up();
+  };
+
+  for (const offset of [1, 3, 5]) {
+    await press(W - 350 + offset, 0);
+    expect(await pagesWidth()).toBe(302);
+  }
+  await press(W - 350 + 1, 150);
+  await expect.poll(pagesWidth).toBe(202);
+  await press(W - 202 - 48 + 3, -100);
+  await expect.poll(pagesWidth).toBe(302);
+
+  // Close from the rail, on another page than the watchlist.
+  await page.locator('button[aria-label="Alerts"]').click();
+  await page.locator('button[aria-label="Alerts"]').click();
+  await expect(page.locator(PAGES)).toHaveCount(0);
+  const closed = await page.evaluate((y) => {
+    const resizer = document.querySelector('.wb-resizer')!;
+    const area = resizer.getBoundingClientRect().left;
+    return {
+      area,
+      handle: [0, 1, 2, 3, 4, 5, 6].map((dx) => resizer.contains(document.elementFromPoint(area + dx, y))),
+      cursor: getComputedStyle(resizer, '::after').cursor,
+    };
+  }, y);
+  expect(closed).toEqual({
+    area: W - 49,
+    handle: [false, true, true, true, true, true, false],
+    cursor: 'ew-resize',
+  });
+
+  await press(W - 49 + 3, -30);
+  await expect(page.locator(PAGES)).toHaveCount(0);
+  await press(W - 49 + 3, -300);
+  await expect.poll(pagesWidth).toBe(302);
+  expect((await storedWorkspaceUi(page))?.widgetbarPage).toBe('alerts');
+
+  await press(W - 350 + 3, 260);
+  await expect(page.locator(PAGES)).toHaveCount(0);
+  expect((await storedWorkspaceUi(page))?.widgetbarPage).toBe(null);
+});
+
 test('switching the open page does not discard the stored geometry', async ({ page }) => {
   await signInAsTestUser(page);
   await page.goto('/');

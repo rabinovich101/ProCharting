@@ -771,8 +771,13 @@ test.describe('signed in', () => {
   // 548, 957 and 958): four per row from 958, the label 16/24 over the value 20/30; under 958 two
   // per row, the label 14/18 over the value 18/28, so an item is 46 tall and the Website link 28
   // with its glyph 6 under the link's top (7 on the 30 line); under 548 one per row. About keeps
-  // its 16/24 label. The cards beside them take one column under 958, and Capital structure
-  // stacks its waterfall at the card's width over the legend, 12 under it, under 548. The widget
+  // its 16/24 label. A label is one line at every area, cut with an ellipsis (re-measured
+  // 2026-11-01: at 958 "Dividend yield (indic…" in 175.5 of 193.5, the chevron after it). The cards
+  // beside them take one column under 958, and Capital structure stacks its waterfall at the card's
+  // width over the legend, 12 under it, under 548. Under 958 the donut cards stack too
+  // (re-measured 2026-11-01, AAOI and KO, at areas 451, 547, 548, 957 and 958): Ownership's donut
+  // centred 32 under the card's top, its list 12 under it across the card (the first row's text at
+  // 207, the card 252 tall); from 958 the list sits right after the donut's 200 column. The widget
   // bar column takes 350px of a desktop window.
   test("Key facts, the card columns and Capital structure step where TradingView's in-chart view does", async ({
     page,
@@ -784,12 +789,26 @@ test.describe('signed in', () => {
     const narrow = { label: '14px/18px', value: '18px/28px', item: 46, link: 28, glyph: 6 };
     const stacked = { cards: 1, capital: { isStacked: true, isFullWidth: true, gap: 12 } };
     const beside = { isStacked: false, isFullWidth: false, gap: null };
+    const ownershipStacked = { donutTop: 32, isDonutCentred: true, legend: [0, 204], height: 252 };
     const areas = [
-      { windowWidth: 897, areaWidth: 547, columns: 1, ...narrow, ...stacked },
-      { windowWidth: 898, areaWidth: 548, columns: 2, ...narrow, cards: 1, capital: beside },
-      { windowWidth: 1307, areaWidth: 957, columns: 2, ...narrow, cards: 1, capital: beside },
-      { windowWidth: 1308, areaWidth: 958, columns: 4, label: '16px/24px', value: '20px/30px', item: 54, link: 30, glyph: 7, cards: 2, capital: beside },
+      { windowWidth: 897, areaWidth: 547, columns: 1, ...narrow, ...stacked, ownership: ownershipStacked },
+      { windowWidth: 898, areaWidth: 548, columns: 2, ...narrow, cards: 1, capital: beside, ownership: ownershipStacked },
+      { windowWidth: 1307, areaWidth: 957, columns: 2, ...narrow, cards: 1, capital: beside, ownership: ownershipStacked },
+      {
+        windowWidth: 1308,
+        areaWidth: 958,
+        columns: 4,
+        label: '16px/24px',
+        value: '20px/30px',
+        item: 54,
+        link: 30,
+        glyph: 7,
+        cards: 2,
+        capital: beside,
+        ownership: { donutTop: 32, isDonutCentred: false, legend: [200, 64], height: 192 },
+      },
     ];
+    const ownershipCard = overviewCard(page, 'Ownership');
     const capitalSplit = overviewCard(page, 'Capital structure').locator('.fin-chart-split');
     for (const { windowWidth, areaWidth, ...expected } of areas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
@@ -831,7 +850,31 @@ test.describe('signed in', () => {
           gap: isStacked ? Math.round(legend.top - plot.bottom) : null,
         };
       });
+      read.ownership = await ownershipCard.evaluate((card) => {
+        const box = card.getBoundingClientRect();
+        const donut = card.querySelector('svg.fin-donut')!.getBoundingClientRect();
+        const legend = card.querySelector('.fin-side-legend')!.getBoundingClientRect();
+        return {
+          donutTop: donut.top - box.top,
+          isDonutCentred: Math.abs(donut.left + donut.width / 2 - (box.left + box.width / 2)) < 0.5,
+          legend: [legend.left - box.left, legend.top - box.top],
+          height: box.height,
+        };
+      });
       expect(read, `area ${areaWidth}`).toEqual(expected);
+      // Every fact label is one line: the long ones end in an ellipsis.
+      const labels = await keyFacts.locator('.fin-facts .fin-fact-label').evaluateAll((nodes) =>
+        nodes.map((label) => {
+          const text = label.querySelector('.fin-fact-label-text') ?? label;
+          return {
+            isOneLine: label.getBoundingClientRect().height === parseFloat(getComputedStyle(label).lineHeight),
+            isCut: text.scrollWidth > text.clientWidth,
+            ellipsis: getComputedStyle(text).textOverflow,
+          };
+        }),
+      );
+      expect(labels.every((label) => label.isOneLine && label.ellipsis === 'ellipsis'), `area ${areaWidth}`).toBe(true);
+      expect(labels.some((label) => label.isCut), `area ${areaWidth}`).toBe(areaWidth === 958);
       await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('font-size', '16px');
       await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('line-height', '24px');
     }

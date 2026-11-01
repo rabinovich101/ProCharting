@@ -1028,19 +1028,23 @@ test.describe('signed in', () => {
   // button and the first heading start at it, Overview sits 55 past it, and Share ends at the area
   // less it. The first heading sits 16 under the tab bar's 9px margin under a 1214 area and 24
   // from 1214, TradingView's --v-rhythm-header-3-space (re-measured 2026-11-01; DESIGN.md §
-  // Financials view, Layout).
+  // Financials view, Layout). Its spacing-4 sets the gap between Overview sections, 48 under 1214,
+  // 64 to 1373 and 80 from 1374, and its spacing-5 the Segments gaps, 32 / 40 / 48 (re-measured
+  // 2026-11-01 at areas 1213, 1214 and 1374).
   test("the side gap steps at TradingView's 1214 and 1854px analysis areas", async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
     // The lazy chunk's fallback has no tab bar: wait for the Overview's first heading.
     await expect(financialsView(page).locator('.fin-scroll h2').first()).toBeVisible();
     const areas = [
-      { windowWidth: 1563, areaWidth: 1213, gap: 20, headingTop: 9 + 16 },
-      { windowWidth: 1564, areaWidth: 1214, gap: 40, headingTop: 9 + 24 },
-      { windowWidth: 2203, areaWidth: 1853, gap: 40, headingTop: 9 + 24 },
-      { windowWidth: 2204, areaWidth: 1854, gap: 100, headingTop: 9 + 24 },
+      { windowWidth: 1563, areaWidth: 1213, gap: 20, headingTop: 9 + 16, sectionGap: 48, segmentsGap: '32px' },
+      { windowWidth: 1564, areaWidth: 1214, gap: 40, headingTop: 9 + 24, sectionGap: 64, segmentsGap: '40px' },
+      { windowWidth: 1723, areaWidth: 1373, gap: 40, headingTop: 9 + 24, sectionGap: 64, segmentsGap: '40px' },
+      { windowWidth: 1724, areaWidth: 1374, gap: 40, headingTop: 9 + 24, sectionGap: 80, segmentsGap: '48px' },
+      { windowWidth: 2203, areaWidth: 1853, gap: 40, headingTop: 9 + 24, sectionGap: 80, segmentsGap: '48px' },
+      { windowWidth: 2204, areaWidth: 1854, gap: 100, headingTop: 9 + 24, sectionGap: 80, segmentsGap: '48px' },
     ];
-    for (const { windowWidth, areaWidth, gap, headingTop } of areas) {
+    for (const { windowWidth, areaWidth, gap, headingTop, sectionGap, segmentsGap } of areas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
       await expect
         .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
@@ -1063,6 +1067,11 @@ test.describe('signed in', () => {
             viewElement.querySelector('.fin-scroll h2')!.getBoundingClientRect().top -
               tabBar.getBoundingClientRect().bottom,
           ),
+          sectionGap: round(
+            viewElement.querySelector('.fin-scroll > .fin-section:nth-child(2)')!.getBoundingClientRect().top -
+              viewElement.querySelector('.fin-scroll > .fin-section:first-child')!.getBoundingClientRect().bottom,
+          ),
+          segmentsGap: getComputedStyle(viewElement.querySelector('.fin-scroll')!).getPropertyValue('--fin-rhythm-spacing-5').trim(),
         };
       });
       expect(read, `area ${areaWidth}`).toEqual({
@@ -1073,6 +1082,8 @@ test.describe('signed in', () => {
         shareEnd: gap,
         heading: gap,
         headingTop,
+        sectionGap,
+        segmentsGap,
       });
     }
   });

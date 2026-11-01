@@ -211,7 +211,9 @@ test.describe('signed in', () => {
   // five from 1854, the values 18/600/24. The Home page link stays 28 tall and its glyph 4 under
   // the value line's top at either size. Top 10 holdings: one list of ten under 1214 (one head,
   // rows 49 apart with a rule between each), two tables from 1214 (re-measured 2026-11-01 at areas
-  // 1213 and 1214; 2026-10-31 at 957 and 958).
+  // 1213 and 1214; 2026-10-31 at 957 and 958). From the title's top: the 40px head at 36, the rows
+  // from 76 with their rule on top, the weight row's rule (566 one list, 272 two tables) and its
+  // caption 41 under that rule (TradingView's 607 and 313).
   test("SPY: the stat grids and Top 10 step where TradingView's in-chart view does", async ({
     page,
   }) => {
@@ -262,9 +264,24 @@ test.describe('signed in', () => {
               (left, right) => left - right,
             );
           })(),
-          top10JoinRule:
-            getComputedStyle(node.querySelector('.fin-top10 > .fin-dtable > .fin-drow:last-child')!)
-              .borderBottomColor !== 'rgba(0, 0, 0, 0)',
+          top10Box: (() => {
+            const titleTop = node.querySelector('h3.fin-subhead.is-top10')!.getBoundingClientRect().top;
+            const head = [...node.querySelectorAll('.fin-top10 .fin-dhead')].find(
+              (candidate) => candidate.getBoundingClientRect().height > 1,
+            )!;
+            const rows = [...node.querySelectorAll('.fin-top10 .fin-drow:not(.fin-dhead)')];
+            const closingRule = node.querySelector('.fin-top10 .fin-dtable.is-closed')!.getBoundingClientRect().bottom - 1;
+            return {
+              head: [head.getBoundingClientRect().top - titleTop, head.getBoundingClientRect().height],
+              firstRow: rows[0].getBoundingClientRect().top - titleTop,
+              rulesOnTop: rows.every((row) => {
+                const style = getComputedStyle(row);
+                return style.borderTopWidth === '1px' && style.borderBottomWidth === '0px';
+              }),
+              closingRule: closingRule - titleTop,
+              caption: node.querySelector('.fin-top10 .fin-progress-caption')!.getBoundingClientRect().top - closingRule,
+            };
+          })(),
         };
       });
       const isOneList = expected.top10 === 1;
@@ -276,7 +293,7 @@ test.describe('signed in', () => {
         top10Heads: isOneList ? 1 : 2,
         // One list: ten rows on a 49 pitch. Two tables: six then four, both from the same top.
         top10Steps: isOneList ? [49] : [-245, 49],
-        top10JoinRule: isOneList,
+        top10Box: { head: [36, 40], firstRow: 76, rulesOnTop: true, closingRule: isOneList ? 566 : 272, caption: 41 },
       });
     }
   });
@@ -287,6 +304,8 @@ test.describe('signed in', () => {
   test("SPY: the fund rows take TradingView's rules in both themes", async ({ page }) => {
     await installFinancialsMocks(page);
     const rule = (locator: Locator) => locator.evaluate((node) => getComputedStyle(node).borderBottomColor);
+    // Top 10 rows carry their rule on top, as TradingView's.
+    const topRule = (locator: Locator) => locator.evaluate((node) => getComputedStyle(node).borderTopColor);
     const read: Record<string, Record<string, string>> = {};
     for (const theme of ['light', 'dark'] as const) {
       await page.goto('/?symbol=STOCK:SPY');
@@ -298,7 +317,7 @@ test.describe('signed in', () => {
       await expect(view.locator('.fin-history-row:not(.is-head)').first()).toBeVisible();
       const rules: Record<string, string> = {
         returns: await rule(view.locator('.fin-dtable.is-returns > .fin-drow').nth(1)),
-        top10: await rule(view.locator('.fin-dtable.is-top10 > .fin-drow').nth(1)),
+        top10: await topRule(view.locator('.fin-dtable.is-top10 > .fin-drow').nth(1)),
         top10Close: await rule(view.locator('.fin-dtable.is-closed')),
         list: await rule(view.locator('.fin-list-row').first()),
         history: await rule(view.locator('.fin-history-row:not(.is-head)').first()),
