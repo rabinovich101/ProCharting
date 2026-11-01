@@ -57,6 +57,12 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4
 
+      # The app image has no GHA cache. Its `npm run build` layer changes on every commit, so it never
+      # hits, and its one hit (the deps stage) downloaded slower than npm ci rebuilds it. Exporting
+      # mode=max still uploaded ~135 MB per deploy, ~1.1 GB after a base-image update, from
+      # procharts-ci at ~0.14 MB/s, and the step waits for that upload after the image is in GHCR:
+      # run 41217683979 hit the 45-minute job timeout uploading it. The service images keep theirs:
+      # deploy-vm.sh reuses a running service only while its image layers are identical.
       - name: Build and push app image
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
@@ -69,8 +75,6 @@ jobs:
           build-args: |
             GIT_SHA=${{ github.sha }}
             PROCHARTS_SUPABASE_PROXY_TARGET=${{ vars.PROCHARTS_SUPABASE_PROXY_TARGET || 'http://kong:8000' }}
-          cache-from: type=gha,scope=app
-          cache-to: type=gha,mode=max,scope=app
 
       - name: Build and push market-data image
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
