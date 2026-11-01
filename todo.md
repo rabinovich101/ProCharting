@@ -13456,3 +13456,15 @@ Tests:
   `test:design-token-parity` pass; eslint on the two changed specs 0 errors.
 - e2e under the app-e2e lock, the eight `financials*.spec.ts`: 151 passed, the two new tests and
   the rewritten phone test among them.
+
+Gallery follow-up: the `.pc-fin-frame` recipe now sets `cursor: default`, so every cut-out reads the
+app's content arrow (the About cut-outs `default`/`text`), while the view's own frame and the tab
+bar stay `auto`, the sheet `default`, a phone frame `auto` and the tooltip layer `auto`, as
+`.fin-tip`; the ••• menu selects no text and its items keep the arrow at rest and on hover, the
+statements page's `.fs-area` rows take the same arrow and no selection, and the filing-linked period
+names and the section titles with a chevron take the pointer, as the app's `a.name` and
+`.fin-h2-link`. A sweep of the eight Financials pages in both themes (18,762 elements, each checked
+against the app's rule for its class) finds no other difference except the ••• menu box and title in
+the financials-view.html state board, which read `default` where the app's tab-bar menu reads
+`auto`; the screenshots and the 41 other gallery pages are unchanged and `test:design-token-parity`
+passes.

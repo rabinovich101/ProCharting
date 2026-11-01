@@ -6265,16 +6265,20 @@ a.pc-health-control {
   position: relative;
   text-rendering: auto;
   /* TradingView's view selects no text, the company About text excepted, and its content shows
-     the arrow (re-measured 2026-11-01; the app's .fin-view). Its buttons keep the arrow when
-     hovered and only its links take the pointer. A phone frame follows its phone pages (below). */
+     the arrow (re-measured 2026-11-01; the app's .fin-view and .fin-scroll). The frame carries
+     both, so a cut-out of the view's interior inherits them; the whole view's frame and its tab
+     bar compute auto, as the app's (below). Its buttons keep the arrow when hovered and only its
+     links take the pointer. A phone frame follows its phone pages (below). */
+  cursor: default;
   -webkit-user-select: none;
   user-select: none;
 }
 /* TradingView's view frame rounds its top-right corner 4 against the widget bar's gutter
    (re-measured 2026-10-31). The frame that carries the view's header is that frame; a cut-out of
    the view's interior has no corner, and a phone frame is square, where the corner meets the
-   window edge (.is-phone, below). */
-.pc-fin-frame:has(> .pc-fin-header) { border-radius: 0 var(--radius-xs) 0 0; }
+   window edge (.is-phone, below). Its cursor is auto, as the app's .fin-view: the header and the
+   tab bar inherit it and the scroller (.pc-fin-scroll) and the sheet set the arrow. */
+.pc-fin-frame:has(> .pc-fin-header) { border-radius: 0 var(--radius-xs) 0 0; cursor: auto; }
 .pc-fin-spacer { flex: 1 1 auto; }
 
 /* ---------- header: logo · title • kind ······ Back to chart ---------- */
@@ -6344,6 +6348,7 @@ a.pc-health-control {
 /* ---------- tab bar: search │ pills ······ share ---------- */
 .pc-fin-tabbar {
   align-items: center;
+  cursor: auto; /* the app's tab bar computes auto, cut out of the view too */
   display: flex;
   flex: none;
   height: 34px;
@@ -6458,7 +6463,8 @@ a.pc-health-control {
 .pc-fin-metrics-menu .pc-menu-item.is-unavailable:focus-visible { background: transparent; }
 .pc-fin-metrics-menu .pc-menu-item.is-active { background: var(--fin-pill-active-bg); color: var(--fin-pill-active-ink); }
 .pc-fin-metrics-menu .pc-menu-sep { background: var(--fin-rule-strong); margin: 6px 0; }
-.pc-menu.pc-fin-overflow-menu { border-radius: var(--radius-sm); padding: 6px 0; }
+/* Selects no text wherever it sits, as the app's menu inside the view. */
+.pc-menu.pc-fin-overflow-menu { border-radius: var(--radius-sm); padding: 6px 0; -webkit-user-select: none; user-select: none; }
 .pc-fin-overflow-title {
   color: var(--fin-menu-title);
   font-size: var(--type-label-dense-size);
@@ -6471,6 +6477,7 @@ a.pc-health-control {
 .pc-fin-overflow-menu .pc-menu-item {
   border-radius: 0;
   color: var(--fin-ink);
+  cursor: default; /* TradingView's menu items keep the arrow, hovered too (the app's .fin-overflow-menu) */
   font-size: var(--type-caption-size);
   font-weight: 400;
   line-height: normal;
@@ -6505,6 +6512,8 @@ a.pc-health-control {
   margin: 0;
 }
 .pc-fin-h2 .pc-fin-chev { height: 18px; margin-left: 4px; width: 18px; }
+/* A title with the chevron opens its tab: the app's .fin-h2-link, a button that fills the title, takes the pointer. */
+.pc-fin-h2:has(> .pc-fin-chev) { cursor: pointer; }
 .pc-fin-sub {
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-lg-weight);
@@ -6802,7 +6811,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   grid-template-columns: auto auto;
   line-height: 18px;
   padding: 6px 8px;
-  -webkit-user-select: none; /* the app's tooltip layer (.fin-tip) selects no text */
+  cursor: auto; /* the app's tooltip layer (.fin-tip) is outside the view: auto, and no text selects */
+  -webkit-user-select: none;
   user-select: none;
   white-space: nowrap;
 }
@@ -6890,12 +6900,14 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   font-weight: var(--type-caption-weight);
   justify-items: end;
 }
-/* A name with the document glyph is a 16px button whose 20px pill overhangs it: the text ends
-   at the column edge, the pill runs 3px past it, and the date starts 2px higher than under a
-   bare name (TradingView: date 468 under "2015", 470 under "2011"). */
+/* A name with the document glyph is a 16px link to the filing (the app's a.name, with the
+   pointer) whose 20px pill overhangs it: the text ends at the column edge, the pill runs 3px
+   past it, and the date starts 2px higher than under a bare name (TradingView: date 468 under
+   "2015", 470 under "2011"). */
 .pc-fin-period .name {
   align-items: center;
   border-radius: var(--radius-xs);
+  cursor: pointer;
   display: inline-flex;
   font-size: var(--type-caption-size);
   gap: 4px;
@@ -7152,7 +7164,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* ---------- tooltip anchor ---------- */
 /* left = hovered column centre, top = top rule − 4 (donut, sunburst: the pointer and
    pointer − 4); the box hangs above it. */
-.pc-fin-tip { pointer-events: none; position: absolute; transform: translate(-50%, -100%); z-index: 3; }
+/* The app's layer (.fin-tip) sits in the terminal root, outside the view, so its cursor is auto. */
+.pc-fin-tip { cursor: auto; pointer-events: none; position: absolute; transform: translate(-50%, -100%); z-index: 3; }
 
 /* ---------- tab heads ---------- */
 /* Tab head ("Statistics", "EPS (adjusted)"): 16/24 600 with the table segment on the right. */
@@ -7204,7 +7217,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    Statistics, Segments and Earnings): plain text, no hover pill. Name and date hang 9px from
    the top of the cell. */
 .pc-fin-table thead .num:has(> .pc-fin-period.is-static) { padding-top: 9px; }
-.pc-fin-period.is-static .name { margin: 0; padding: 0; }
+.pc-fin-period.is-static .name { cursor: inherit; margin: 0; padding: 0; }
 .pc-fin-period.is-static .name:hover { background: none; color: inherit; }
 /* Focus for the period name and the expand chevron. */
 .pc-fin-period .name:focus-visible, .pc-fin-period .name.is-focus,
@@ -7259,6 +7272,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   background: var(--fin-bg);
   bottom: 0;
   box-shadow: 0 4px 16px var(--fin-edge), 0 0 2px var(--fin-edge);
+  cursor: default; /* the app's sheet sits in .fin-scroll */
   overflow-y: auto;
   padding: 66px 40px 40px;
   position: absolute;
@@ -7767,7 +7781,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-frame.is-phone .pc-fin-header { border-radius: 0; }
 /* TradingView's phone pages select their text, show the I-beam over it and give their pills (links)
    the pointer (re-measured 2026-11-01 at 402); other buttons keep the arrow, as in the view. */
-.pc-fin-frame.is-phone { -webkit-user-select: auto; user-select: auto; }
+.pc-fin-frame.is-phone { cursor: auto; -webkit-user-select: auto; user-select: auto; }
 .pc-fin-frame.is-phone .pc-fin-scroll { cursor: auto; }
 .pc-fin-frame.is-phone .pc-fin-pill { cursor: pointer; }
 /* Their charts, chart legends and tables show the arrow over text that still selects (a fund's sunburst keeps the
