@@ -140,39 +140,48 @@ colors-light:
   chart-drawing-stats-bg: "rgba(242, 242, 242, 0.9)"
   chart-drawing-stats-ink: "#0f0f0f"
 
-# Financials view surface aliases (§ Financials view). Dark resolves to the brand ladder;
-# light carries TradingView's measured neutrals, the --wb-* construction. The tooltips and the
-# committed pill are TradingView's in both themes. The keys from fin-ink-strong on are TradingView's values in
-# both themes, declared before the work that reads them.
+# Financials view surface aliases (§ Financials view). Both themes carry TradingView's measured
+# neutrals: dark its black theme (re-measured 2026-10-27 at 1301 and 1916), light its white one.
+# The widget bar beside the view keeps the brand ladder in dark. The keys from fin-ink-strong on
+# are TradingView's values in both themes, some declared before the work that reads them.
 colors-financials:
-  fin-bg: "{colors.surface-0}"
-  fin-ink: "{colors.text-strong}"
-  fin-ink-soft: "color-mix(in srgb, {colors.text-strong} 74%, {colors.text-muted})"
-  fin-ink-muted: "{colors.text-muted}"
-  fin-ink-faint: "color-mix(in srgb, {colors.text-muted} 45%, {colors.surface-0})"
-  fin-rule: "{colors.border-subtle}"
-  fin-rule-strong: "{colors.border-strong}"
-  fin-fill: "{colors.surface-2}"
-  fin-fill-hover: "{colors.surface-3}"
+  fin-bg: "#000000"
+  fin-ink: "#b8b8b8"
+  fin-ink-soft: "#b8b8b8"
+  fin-ink-muted: "#8c8c8c"
+  fin-ink-faint: "#555555"
+  fin-rule: "#2b2b2b"
+  fin-rule-strong: "#464646"
+  fin-rule-soft: "#1a1a1a"
+  fin-chart-grid: "#1a1a1a"
+  fin-logo-bg: "#1a1a1a"
+  fin-logo-ink: "#636363"
+  fin-fill: "#1a1a1a"
+  fin-fill-hover: "#2b2b2b"
   fin-pill-active-bg: "#f2f2f2"
   fin-pill-active-ink: "#000000"
-  fin-segment-thumb: "color-mix(in srgb, {colors.surface-3} 82%, {colors.text-strong})"
-  fin-segment-shadow: none
-  fin-row-hover: "{colors.surface-1}"
-  fin-seam: "color-mix(in srgb, #000000 70%, transparent)"
-  fin-row-highlight: "color-mix(in srgb, {colors-viz.viz-series-1} 16%, {colors.surface-0})"
-  fin-card-quiet: "{colors.surface-1}"
-  fin-hover-band: "color-mix(in srgb, {colors.text-strong} 4%, {colors.surface-0})"
+  fin-segment-thumb: "#464646"
+  fin-segment-shadow: "0 0 6px #000000"
+  fin-row-hover: "#1a1a1a"
+  fin-seam: "#000000"
+  fin-row-highlight: "#132042"
+  fin-row-highlight-rule: "#131313"
+  fin-card-quiet: "#131313"
+  fin-hover-band: "rgba(26, 26, 26, 0.5)"
+  fin-edge: "#2b2b2b"
   fin-tooltip-bg: "#2b2b2b"
   fin-tooltip-ink: "#ffffff"
   fin-tooltip-list-ink: "#dbdbdb"
   fin-series-tip-shadow: "0 2px 4px rgba(0, 0, 0, 0.4)"
   fin-series-tip-date: "#b8b8b8"
-  fin-crosshair: "color-mix(in srgb, {colors.text-strong} 24%, {colors.surface-0})"
-  fin-up: "{colors.positive-dense}"
-  fin-down: "{colors.negative-dense}"
-  fin-link: "{colors.accent}"
-  fin-scroll-thumb: "{colors.surface-3}"
+  fin-crosshair: "#464646"
+  fin-up: "#089981"
+  fin-down: "#f23645"
+  fin-link: "#2962ff"
+  fin-fund-link: "#5b9cf6"
+  fin-fund-link-hover: "#3179f5"
+  fin-fund-link-hover-fill: "#142e61"
+  fin-scroll-thumb: "#555555"
   fin-ink-strong: "#ffffff"
   fin-back-hover-ink: "#ffffff"
   fin-link-hover: "#1e53e5"
@@ -188,6 +197,7 @@ colors-financials:
   fin-menu-bg: "#131313"
   fin-menu-shadow: "0 2px 4px rgba(0, 0, 0, 0.4)"
   fin-menu-title: "#808080"
+  fin-overflow-hover-ink: "#c9c9c9"
   fin-session-before-open: "#fb8c00"
   fin-session-after-close: "#2962ff"
   fin-region-0: "#1a1a1a"
@@ -202,6 +212,10 @@ colors-financials-light:
   fin-ink-faint: "#b8b8b8"
   fin-rule: "#f2f2f2"
   fin-rule-strong: "#ebebeb"
+  fin-rule-soft: "#f2f2f2"
+  fin-chart-grid: "#f2f2f2"
+  fin-logo-bg: "#ebebeb"
+  fin-logo-ink: "#ffffff"
   fin-fill: "#f2f2f2"
   fin-fill-hover: "#ebebeb"
   fin-pill-active-bg: "#1a1a1a"
@@ -211,13 +225,18 @@ colors-financials-light:
   fin-row-hover: "#f2f2f2"
   fin-seam: "#ebebeb"
   fin-row-highlight: "#e3effd"
+  fin-row-highlight-rule: "#ffffff"
   fin-card-quiet: "#f9f9f9"
   fin-hover-band: "#f8f8f8"
+  fin-edge: "#ebebeb"
   fin-series-tip-shadow: "0 2px 4px rgba(0, 0, 0, 0.2)"
   fin-crosshair: "#dbdbdb"
   fin-up: "#089981"
   fin-down: "#f23645"
   fin-link: "#2962ff"
+  fin-fund-link: "#2962ff"
+  fin-fund-link-hover: "#1e53e5"
+  fin-fund-link-hover-fill: "#e3effd"
   fin-scroll-thumb: "#dbdbdb"
   fin-ink-strong: "#000000"
   fin-back-hover-ink: "#000000"
@@ -231,6 +250,7 @@ colors-financials-light:
   fin-table-row-hover: "#f2f2f2"
   fin-menu-bg: "#ffffff"
   fin-menu-shadow: "0 2px 4px rgba(0, 0, 0, 0.2)"
+  fin-overflow-hover-ink: "#000000"
   fin-region-0: "#ebebeb"
   fin-region-1: "#ce93d8"
   fin-region-2: "#9c27b0"
@@ -262,8 +282,8 @@ colors-widgetbar-light:
   wb-menu-current-text: "{colors-widgetbar-light.wb-primary-text}"
   wb-menu-shadow: "0 2px 4px rgba(0, 0, 0, 0.2)"
   wb-switch-off: "#9c9c9c"
-# Financials data marks: TradingView's series palette, identical in both themes except the
-# two estimate neutrals (light: #ebebeb / #a8a8a8) and viz-dividend-retained (light: #ebebeb).
+# Financials data marks: TradingView's series palette, identical in both themes except
+# viz-estimate (light: #ebebeb) and viz-dividend-retained (light: #ebebeb).
 colors-viz:
   viz-series-1: "#448aff"
   viz-series-2: "#4dd0e1"
@@ -300,8 +320,8 @@ colors-viz:
   viz-summary-income-negative: "#f23645"
   viz-summary-revenue-negative: "#ffb74d"
   viz-summary-market-cap: "#9c9c9c"
-  viz-estimate: "{colors.surface-3}"
-  viz-estimate-mark: "{colors.text-muted}"
+  viz-estimate: "#464646"
+  viz-estimate-mark: "#a8a8a8"
   viz-dividend-retained: "#464646"
   viz-dividend-retained-mark: "#a8a8a8"
 # Financials view text (§ Financials view, Type): TradingView's body font and figures, both themes.
@@ -2323,7 +2343,15 @@ components-admin:
   financials-title:
     typography: "{typography.body-strong}"
     kindTextColor: "{colors-financials.fin-ink-muted}"
-    logo: "20px circle, 8px gap"
+    logo: "20px circle, 8px gap (financials-logo)"
+  # TradingView's letter logo (re-measured 2026-10-31 at 1916, SPY and AAOI, both themes).
+  financials-logo:
+    backgroundColor: "{colors-financials.fin-logo-bg}"
+    textColor: "{colors-financials.fin-logo-ink}"
+    typography: "{typography.label-dense} at weight 700: the first letter of the name"
+    rounded: "{rounded.circle}"
+    sizes: "20px in the header, 18px for the Issuer (TradingView's issuer slot), 24px in the holdings and Top 10 rows; the letter is 11/700 at every size"
+    header: "the letter always, with the symbol's image (the widget bar's SymbolLogo, its own fallback hidden) laid over it; a symbol without an image, or whose image fails, shows the letter"
   financials-back:
     height: 34px
     rounded: "{rounded.md}"
@@ -2364,6 +2392,7 @@ components-admin:
     valueTypography: "{typography.heading-sm} at weight 400, leading 1.5"
     unit: "{typography.label-dense} caps, 4px after the value"
     grid: "4 columns, gap 16px × 48px"
+    narrow: "under a 958 analysis area: 2 columns, the label {typography.cell-label} at leading 18px, the value 18px at leading 28px (an item 46 tall); under 548: 1 column. About keeps its {typography.body-strong} label"
     tabInset: "padding 0 20px 24px; the first block of an Earnings or Dividends tab, 24px under the tab bar"
     soon: "{colors-financials.fin-down} for a Next report date fewer than 7 days out"
     session: "18px glyph in {colors-financials.fin-ink-muted}, 4px after the value (sun before the open, moon after the close)"
@@ -2375,9 +2404,13 @@ components-admin:
     height: 28px
     rounded: "{rounded.sm}"
     padding: "0 8px"
-    typography: "{typography.caption}"
+    typography: "{typography.caption} at leading 18px"
+    width: "the bold label's: each button holds a hidden 600 copy of its label (TradingView's tabHiddenContent), so neither button changes width when the committed one changes"
+    textColor: "{colors-financials.fin-ink}"
+    hover: "{colors-financials.fin-fill} with {colors-financials.fin-ink-strong}; none while disabled"
   financials-toggle-active:
     backgroundColor: "{colors-financials.fin-fill}"
+    textColor: "{colors-financials.fin-ink-strong}"
     fontWeight: 600
   financials-segment:
     backgroundColor: "{colors-financials.fin-fill}"
@@ -2388,7 +2421,7 @@ components-admin:
   financials-segment-active:
     backgroundColor: "{colors-financials.fin-segment-thumb}"
     shadow: "{colors-financials.fin-segment-shadow}"
-    textColor: "{colors-financials.fin-ink}"
+    textColor: "{colors-financials.fin-ink-strong}"
   financials-statement-row:
     layout: "statement pills, then the period segment at the row's right end, at least 40px apart"
     wrap: "when they do not fit together, the segment takes its own row 16px under the pills, at the left; the table 12px under it"
@@ -2405,7 +2438,7 @@ components-admin:
   financials-chart:
     axisTypography: "{typography.label-dense} at weight 400 (card; its y labels at {typography-financials.fin-axis-tracking}); {typography.control-light} at weight 400 (large)"
     xLabelInset: "2px a side on a card's category labels, 5px on a large chart's period labels; a period label wraps at its space once its width + 10 passes the pitch and the chart grows 17"
-    grid: "1px {colors-financials.fin-rule}, 5 bands, rows 7/40/72/105/137 on a 130px plot"
+    grid: "1px {colors-financials.fin-chart-grid}, 5 bands, rows 7/40/72/105/137 on a 130px plot; every chart, card and large"
     baseline: "1px {colors-financials.fin-ink-muted} (card only)"
     hoverBand: "{colors-financials.fin-hover-band}"
     valueAxis: "Every Financials chart: five rules over every column the chart holds, zero on a rule (a percent line's axis is floored at its lowest value instead); the step rounds up to one digit, half steps, two digits or half the second digit, the first wasting under 15% (Financials view, Value axes)"
@@ -2426,10 +2459,10 @@ components-admin:
     padding: 6px
     width: "its longest label + 56"
     eyebrow: "24px row, {typography.label-dense} at weight 400, leading 16, tracked 0.4px, caps, {colors-financials.fin-ink-muted}, padding 4px 8px"
-    row: "32px, {rounded.sm}, padding 2px 8px 2px 4px, a 28px glyph 4px before the label, 14/18 at weight 400 in {colors-financials.fin-ink}; hover {colors-financials.fin-fill}"
+    row: "32px, {rounded.sm}, padding 2px 8px 2px 4px, a 28px glyph 4px before the label, 14/18 at weight 400, glyph and label in {colors-financials.fin-ink}; hover {colors-financials.fin-fill}"
     separator: "1px {colors-financials.fin-rule-strong}, 6px above and below"
     committed: "the open view's row: {colors-financials.fin-pill-active-bg} with {colors-financials.fin-pill-active-ink}, hover never changes it"
-    unavailable: "glyph and label at 45%, no hover (menu-item-unavailable)"
+    unavailable: "glyph and label at 45%, the glyph still in the row ink, no hover (menu-item-unavailable)"
     placement: "a desktop window: flush under the Metrics button, its left edge 2px in from the button's; a phone window (the widget drawer): 6px under the button, right edges aligned"
   financials-overflow-menu:
     backgroundColor: "{colors-financials.fin-menu-bg}"
@@ -2438,7 +2471,7 @@ components-admin:
     padding: "6px 0"
     width: "its longest label + 26"
     title: "More, {typography.label-dense} at weight 400, leading 16, tracked 0.4px, caps, {colors-financials.fin-menu-title}, padding 0 12px, margin 6px 0 (aria-hidden)"
-    row: "32px, padding 2px 14px 2px 12px, 14px at weight 400 in {colors-financials.fin-ink}, no radius; hover {colors-financials.fin-fill}; no committed row"
+    row: "32px, padding 2px 14px 2px 12px, 14px at weight 400 in {colors-financials.fin-ink}, no radius; hover {colors-financials.fin-fill} with {colors-financials.fin-overflow-hover-ink}; no committed row"
     placement: "flush under the ••• pill, its left edge on the pill's (the tab bar and the statement row)"
   financials-table-header:
     height: 50px
@@ -2452,11 +2485,12 @@ components-admin:
     typography: "{typography.caption} at leading 18px"
     rule: "1px {colors-financials.fin-rule}"
   financials-table-row-hover:
-    backgroundColor: "{colors-financials.fin-row-hover}"
+    backgroundColor: "{colors-financials.fin-table-row-hover}"
+    also: "the payout history rows; the holdings rows hover {colors-financials.fin-row-hover}"
   financials-table-row-charted:
     backgroundColor: "{colors-financials.fin-row-highlight}"
     accent: "inset 4px series colour on the label cell"
-    rule: "1px {colors-financials.fin-bg}"
+    rule: "1px {colors-financials.fin-row-highlight-rule}, also under the row just above a charted row"
   financials-yoy:
     typography: "{typography.body-dense} at leading 18px"
     up: "{colors-financials.fin-up}"
@@ -2485,7 +2519,7 @@ components-admin:
     minHeight: 68px
   financials-forecast:
     hatch: "-45°, 1px every 7px, {colors-financials.fin-fill}"
-    chip: "20px, {typography.label-dense} at 600 with 0.55px tracking, uppercase, on {colors-financials.fin-bg}, shadow 0 4px 16px + 0 0 2px {colors-financials.fin-rule-strong}"
+    chip: "20px, {typography.label-dense} at 600 with 0.55px tracking, uppercase, on {colors-financials.fin-bg}, shadow 0 4px 16px + 0 0 2px {colors-financials.fin-edge}"
   financials-history:
     title: "{typography.body-strong}, padding 9px 0 9px 20px"
     typography: "{typography.caption} at leading 18px"
@@ -2530,13 +2564,15 @@ components-admin:
   financials-external-link:
     textColor: "{colors-financials.fin-ink}"
     glyph: "18px, {colors-financials.fin-ink-muted}, 4px after the host, inside the link"
-    hover: "host and glyph {colors-financials.fin-link}, no underline"
+    hover: "host and glyph {colors-financials.fin-link}, no underline; the fund Home page's {colors-financials.fin-link-hover}"
+    box: "Key facts' Website spans its cell (a block on the value line, 335.5 × 30 at a 1566 area, 411 × 28 at 451), so the whole cell is its hover; the fund Home page is shrink-wrapped with padding 2px and margin −2px (107 × 28 for ssga.com, 98.95 × 28 at the 16px value under a 702 area), the host, glyph and value line where they were"
+    glyphTop: "Website 7 under its 30px line's top (6 on the 28px line); Home page 4 under the 24px value line's top at 16 and 18px alike"
     focus: "2px {colors.focus-ring} ring"
   financials-about:
     typography: "{typography.body-lg} at leading 24px"
     width: 664px
     collapsed: "max-height 72px, overflow hidden, no ellipsis"
-    control: "Show more button, {typography.body-strong} in {colors-financials.fin-link}, absolute at line 3's end over a 50px fade in {colors-financials.fin-bg}; not rendered when the text fits"
+    control: "Show more button, {typography.body-strong} in {colors-financials.fin-link} ({colors-financials.fin-fund-link} on a fund's About), absolute at line 3's end over a 50px fade in {colors-financials.fin-bg}; not rendered when the text fits"
   financials-about-expanded:
     control: "Show less, a static block 8px under the text"
   financials-series-chart:
@@ -2548,7 +2584,7 @@ components-admin:
     valueAxis: "the range's extremes 1% inside the plot; steps {1, 2, 2.5, 4, 5} × 10^k, the smallest 30px apart; {typography.control-light} at 400, compact without trailing zeros, 10px after the plot"
     timeAxis: "labels by weight (year, month, day), each at least 80px from every label placed; a label of a higher weight than the lowest shown is bold"
     badge: "the last value, 16px, the line colour with {colors.chart-badge-ink}, on the axis column"
-    ranges: "AUM 1M 3M 1Y 5Y ALL; Fund Flows 1M 3M 6M YTD 1Y; both open on 1M; no range is disabled"
+    ranges: "AUM 1M 3M 1Y 5Y ALL; Fund Flows 1M 3M 6M YTD 1Y; both open on 1M; no range is disabled; a button is 40px, radius {rounded.md}, padding 0 16px inside a 1px border, 12px apart; it rests in {colors-financials.fin-ink} with a transparent border, and hovered or committed takes {colors-financials.fin-fill} as fill and border with {colors-financials.fin-ink-strong}, the committed one unchanged under the pointer"
   financials-series-hover:
     crosshair: "1px solid {colors-financials.fin-crosshair} at the hovered point's slot centre, over the bars"
     dot: "AUM only: 4.5px in the line colour, ringed 1.5px {colors-financials.fin-bg}"
@@ -4241,10 +4277,10 @@ not on a route of its own.
   `financials-metrics-menu`): `fin-menu-bg` (white, `#131313` in dark), radius 10, a `0 2px 4px`
   shadow at 20% black (40% in dark), padding 6, as wide as its longest label + 56. An eyebrow is a
   24px row, 11/16 tracked 0.4px in caps, `fin-ink-muted`. A row is 32px with radius 6: a 28px glyph
-  and a 14/18 label in `fin-ink`, hovering `fin-fill`. Sections are split by a 1px
+  and a 14/18 label, both in `fin-ink`, hovering `fin-fill`. Sections are split by a 1px
   `fin-rule-strong` line 6 above and 6 below. The open view's row is committed as TradingView's
   is: the inverted pill's fill and ink. TradingView's rows all open pages; ours that open nothing
-  keep the unavailable grammar (45%, no hover). On a desktop window the menu opens flush under the
+  keep the unavailable grammar (45%, no hover), their glyphs in the row ink as TradingView's are. On a desktop window the menu opens flush under the
   button, its left edge 2px in from the button's, as TradingView's does (re-measured 2026-10-27 at
   1301 and 1916). At phone width the button sits in the widget drawer near the window's right
   edge, so the menu stays 6px under it with right edges aligned.
@@ -4258,25 +4294,45 @@ not on a route of its own.
 
 **Palette: an alias layer plus a data palette.**
 
-- `colors-financials` is the `--wb-*` construction applied to a page:
-  - dark resolves to the brand ladder, so the page is the canvas it replaces;
+- `colors-financials` is the `--wb-*` construction applied to a page, with TradingView's
+  measured neutrals in both themes:
+  - dark is TradingView's black theme (re-measured 2026-10-27 at windows 1301 and 1916, AAOI,
+    AAPL, KO and SPY): page `#000000`; ink `#b8b8b8`, muted `#8c8c8c`, faint `#555555`; rules
+    `#2b2b2b`, and `#464646` for the search ring, the tab bar divider, the pagers, the menus'
+    separators and the holdings head; fills `#1a1a1a` and `#2b2b2b`; charted rows `#132042`,
+    each with a `#131313` rule (`fin-row-highlight-rule`), as is the row just above one; the
+    quiet card `#131313`; the column band `#1a1a1a` at 50%; YoY `#089981` / `#f23645`; links
+    `#2962ff` (a fund's About Show more and See all holdings `#5b9cf6`, `fin-fund-link`; See all
+    hovers `#3179f5` over `#142e61`); the scroll thumb and help
+    glyph `#555555`; the seam a black `0 0 6px` shade; the fund chart crosshair `#464646`. The
+    widget bar beside the view keeps the brand ladder;
   - light carries TradingView's measured neutrals, so the page and the widget bar beside it
     read as one surface. Re-measured 2026-10-27 at windows 801, 1101 and 1916: ink `#000000`,
     the segment's resting label `#464646`, the committed pill `#1a1a1a` with white ink;
+  - `fin-ink-strong` (black in light, white in dark) is the segment's pressed label, a donut's
+    centre figure, the fund Dividends Show more button's label, and the label of a hovered or
+    committed card toggle and range button. A centre figure in its series colour (the Dividend
+    summary's payout ratio) is 700, as TradingView's. `fin-edge` (`#ebebeb`,
+    `#2b2b2b` in dark) is the legend's total rule and the FORECAST chip's and definition sheet's
+    shadows;
+  - a plain row of the period tables and the payout history has no hover band in dark:
+    `fin-table-row-hover` is the page tone there, `#f2f2f2` in light. The holdings rows hover
+    `fin-row-hover` (`#1a1a1a` in dark);
   - the chart tooltip and the fund AUM and Fund Flows tooltip are TradingView's `#2b2b2b` with
     white ink in both themes; the fund one alone has a `0 2px 4px` shadow, 20% black in light and
     40% in dark. The Earnings list's lines are `#dbdbdb` (`fin-tooltip-list-ink`) in both themes;
   - the committed pill is TradingView's in both themes: `#1a1a1a` with white ink in light,
     `#f2f2f2` with black ink in dark. A hovered pill's ink is `fin-ink-strong` (black in light,
     white in dark);
-  - the keys from `fin-ink-strong` on carry TradingView's values in both themes before anything
-    reads them: hover inks, pager and define glyph inks, the common tooltip, the menu, the report
-    time glyphs and the region map buckets.
+  - the keys from `fin-ink-strong` on carry TradingView's values in both themes, some of them
+    before anything reads them: hover inks, pager and define glyph inks, the common tooltip, the
+    menu, the report time glyphs and the region map buckets.
 - `colors-viz` is TradingView's series palette and is identical in both themes. This is the
   chart-canvas exception (§ Overview) extended to this page's marks. A series is the same colour
   in its table accent, its bar and its legend dot, or the table and the chart stop explaining
   each other.
-- Only the two estimate neutrals and `viz-dividend-retained` re-declare in light.
+- Only `viz-estimate` and `viz-dividend-retained` re-declare in light. An estimate bar is
+  `#464646` in dark under a `#a8a8a8` swatch and accent (KO's Earnings tab, 2026-10-27).
 - `viz-minority-interest` and `viz-preferred-stock` are Capital structure's other two steps, and
   the `viz-summary-*` and `viz-dividend-retained*` keys are the Valuation and Dividend summary
   donuts' TradingView colours. They are declared before the cards read them.
@@ -4305,7 +4361,7 @@ Hover never changes it, and the `•••` pill takes it while its menu is open
 for the open view takes it too, as TradingView's committed menu row does, in place of WORKFLOW
 rule 3's `accent-soft` committed row. Segmented controls keep their own grammar: a raised thumb on a track for
 tables, and a filled quiet button for cards. In dark the thumb sits one rung above the hover
-fill: track < hover < thumb.
+fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
 
 **Type.**
 
@@ -4349,7 +4405,11 @@ fill: track < hover < thumb.
 - Key facts: four columns, gap 16 × 48.
 - Breakpoints by analysis-area width:
   - ≤1150: header padding 20 and content padding 0.
-  - ≤950: one card column and two facts per row.
+  - ≤950: one card column.
+  - Under 958, TradingView's Key facts breakpoint class (re-measured 2026-10-31 at areas 547, 548,
+    957 and 958, the Earnings and Dividends facts included): two facts per row, the label 14/600/18
+    and the value 18/400/28, so an item is 46 tall and the Website link 28. Under 548: one fact per
+    row. About keeps its 16/24 label.
   - ≤750: Segments goes into a `•••` overflow pill, TradingView's 52 × 34 with a 28px three-dot
     glyph. Below that, any pill that no longer fits joins it whole; a pill is never clipped. The
     `•••` pill opens a menu of the hidden tabs flush under it, its left edge on the pill's; the
@@ -4357,11 +4417,12 @@ fill: track < hover < thumb.
     it holds the open tab. The menu is TradingView's (`financials-overflow-menu`,
     re-measured 2026-10-27 at 801 and 1101): `fin-menu-bg`, radius 6, a `0 2px 4px` shadow at 20%
     black (40% in dark), padding 6 0, an aria-hidden "More" title in `fin-menu-title` caps, and 32px rows of
-    14px `fin-ink` hovering `fin-fill`, as wide as the longest label + 26. No row is committed. Share
+    14px `fin-ink` hovering `fin-fill` with `fin-overflow-hover-ink` (`#c9c9c9` in dark), as wide
+    as the longest label + 26. No row is committed. Share
     holds the Financials bar's trailing end (a fund's two pills never overflow), so the menu stays
     inside the analysis area at every desktop width (swept at areas 417 to 751).
     A desktop window only: a phone window has no `•••` pill (Phone, tab pills).
-  - ≤450: one fact per row, and a donut card wraps its legend under the donut at full width.
+  - ≤450: a donut card wraps its legend under the donut at full width.
   - Below about 1000px of window: Back to chart becomes icon-only.
   - A window of 767px or less: the phone rules below.
 - Revenue to profit conversion follows TradingView's in-chart rule, a container query on its
@@ -4412,8 +4473,9 @@ and 767 where a rule steps).
 
 - The rules follow the window, as TradingView's phone pages do, not the analysis area: a 750px area
   on a desktop window keeps the desktop ones, whose bar spacing and Revenue to profit conversion
-  follow the area (Layout). At phone width the ≤1150, ≤950 and ≤450 area rules
-  also apply. The ≤750 `•••` pill does not: the tab pills scroll sideways instead.
+  follow the area (Layout). At phone width the ≤1150, ≤950 and ≤450 area rules, the Key facts
+  steps (under 958 and 548) and the fund stat steps (under 702: one per row at 16px) also apply.
+  The ≤750 `•••` pill does not: the tab pills scroll sideways instead.
 - The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
   a row closes the drawer and the view fills the window under the 56px header.
 - Touch targets: Back to chart is 44 × 44 around its 28px glyph (7px a side), overhanging the 34px
@@ -4498,6 +4560,12 @@ and 767 where a rule steps).
 
 **Charts are hand-built SVG.**
 
+- The grid tone is `fin-chart-grid` on every chart: `#f2f2f2`, and `#1a1a1a` in dark, one step
+  under the `#2b2b2b` row rules (TradingView, re-measured 2026-10-31 at 1916 and 801).
+- Row rules come in two tones in dark, as TradingView's: the statement tables and the payout
+  history keep `fin-rule` (`#2b2b2b`), and the fund's Returns, Top 10, What's in the fund,
+  Breakdown by region and Holdings rows take `fin-rule-soft` (`#1a1a1a`; re-measured 2026-10-31
+  on SPY at 1916). Both are `#f2f2f2` in light. The Holdings head keeps `fin-rule-strong`.
 - Card charts: plot about 130px, five grid rules at rows 7/40/72/105/137, an ink baseline and a
   bold `0.00` wherever zero falls, the Earnings dot plots included (tv-08: the EPS zero in the
   middle is dark and bold). Card line points are r 2.5 with a 1.5 stroke (tv-04).
@@ -4728,13 +4796,15 @@ public earnings pages):
 
 **Show definition (Statistics)** — drawn in `financials-statistics.html`.
 
-- Every label has a 22px help button, shown on row hover and on focus. Hovering the button darkens
-  the glyph to `fin-ink-muted` with no fill and shows a "Show definition" tooltip.
+- Every label has a 22px help button, shown on row hover and on focus. Its glyph rests in
+  `fin-define-ink` (TradingView's `#dbdbdb` in light, `#555555` in dark; re-measured 2026-10-27).
+  Hovering the button darkens the glyph to `fin-define-ink-hover` (`#707070`, `#8c8c8c`) with no
+  fill and shows a "Show definition" tooltip.
 - The button opens the definition sheet. It is TradingView's Help Center drawer, reduced to what
   we can fill:
   - right half of the view, from the bottom edge of the 56px header to the bottom of the view,
     no scrim, so the table stays usable beside it and Back to chart stays reachable;
-  - the page tone with a `fin-rule-strong` shadow; the header stays above the sheet, so the
+  - the page tone with a `fin-edge` shadow; the header stays above the sheet, so the
     shadow stops at its bottom edge;
   - the metric name as the title (24/28 700) and one or two sentences (16/24), inset 40 and 66
     from the sheet's top; the 34px close button 15px from its top right;
@@ -4785,7 +4855,8 @@ revision 2: websocket fields plus the symbol-description About).
   only), opened in a new tab with `rel="noopener noreferrer"`. It shows the host without the
   scheme, "www." or any path ("ao-inc.com"), then the 18px external glyph 4px after the text,
   inside the link. Rest: the host in the value ink and the glyph `fin-ink-muted`; hover: both
-  `fin-link`, no underline; keyboard focus: the 2px ring.
+  `fin-link`, no underline; keyboard focus: the 2px ring. The link spans its cell, as
+  TradingView's: pointing anywhere in the cell turns the host and glyph `fin-link`.
 - About (`financials-about`): 16/24 in 664px, collapsed to three lines by height (max-height 72,
   overflow hidden, no ellipsis), as TradingView does. "Show more" is a button with `aria-expanded`
   and `aria-controls`, 16/24 600 in `fin-link`, absolute at the end of line 3 over a 50px fade in
@@ -4936,9 +5007,14 @@ revision 2: websocket fields plus the symbol-description About).
 - Two tabs, Overview and Holdings. Overview, in TradingView's order:
   - **Key stats** (the scan document): AUM and Fund flows (1Y) with the USD unit, Dividend yield
     (indicated), Discount/Premium to NAV, Shares outstanding, Expense ratio. 16/400 labels over
-    `title-sm` values, 4 × 347.5 at a 32px gap.
-  - **Fund info** (the fund document): Issuer, Brand, Home page (the host, external link), Inception
-    date, Structure, Index tracked, Replication method, Management style, Dividend treatment,
+    `title-sm` values, 4 × 347.5 at a 32px gap. Key stats, Fund info and Classification take
+    TradingView's container steps (re-measured 2026-10-31 at areas 701, 702, 957, 958, 1213, 1214
+    and 1854): five per row from 1854, four from 1214, three from 958, two from 702; under 702 one
+    per row, 20 apart, with the values at 16/600/24 (labels and units keep their size).
+  - **Fund info** (the fund document): Issuer, Brand, Home page (the host, external link, hovering
+    `fin-link-hover` from anywhere in its 2px padding, set off by a −2px margin as TradingView's),
+    Inception date, Structure, Index tracked, Replication method, Management
+    style, Dividend treatment,
     Distribution tax treatment, Income tax type, Max ST and LT capital gains rates, Primary advisor,
     Distributor, Identifiers (ISIN with copy, "+2 more" for CUSIP and FIGI), CFI code (copy). The
     copy button is TradingView's 18 × 18 box (radius 4, no fill) around its 18px glyph,
@@ -4962,15 +5038,18 @@ revision 2: websocket fields plus the symbol-description About).
     dropped and the rest rescaled to 100, largest first, ties in the order North America, Latin
     America, Europe, Asia, Africa, Middle East, Oceania. Our own map is a later item.
     **Top 10 holdings** as 6 + 4 rows, the Top 10 weight bar and the total count; "See all holdings"
-    opens the Holdings tab.
+    opens the Holdings tab. It is `fin-fund-link` and hovers `fin-fund-link-hover` with no underline,
+    over a `fin-fund-link-hover-fill` box 10px past the line on each side and 4px above and below,
+    radius 4, as TradingView's text button.
   - **Dividends**: the amount per distribution chart and the payout history (Phase 4's table and
     "Show more"), from the fund document's payouts. A fund that pays none shows no section.
   - **Assets under management (AUM)** and **Fund Flows** (the series document): the
     `financials-series-chart` grammar, ranges 1M 3M 1Y 5Y ALL and 1M 3M 6M YTD 1Y, opening on 1M.
 - **Holdings tab**: Fund composition with the holdings date, every stored row (up to 1,000) sorted
-  by weight, sortable by any column; Symbol is the logo, the ticker badge (the symbol after its
-  exchange, none for a row without one) and the name; Market value carries the unit. A list cut at
-  1,000 ends with "Showing the 1,000 largest of 17,397 holdings." (`financials-holdings-note`).
+  by weight, sortable by any column; Symbol is the logo (`financials-logo`), the ticker badge (the
+  symbol after its exchange, none for a row without one) and the name; Market value carries the
+  unit. A list cut at 1,000 ends with "Showing the 1,000 largest of 17,397 holdings."
+  (`financials-holdings-note`).
 - **ETN** (the socket's `legal_structure` `exchange-traded-note`, VXX): Key stats, Fund info with
   About, Returns, AUM and Fund Flows. No Classification, What's in the fund, Breakdown by region,
   Top 10 holdings or Dividends; TradingView draws Classification for VXX and we do not. Its
@@ -4992,11 +5071,7 @@ revision 2: websocket fields plus the symbol-description About).
 - Radii stay on the scale, except the Metrics menu's 10, which is TradingView's (re-measured
   2026-10-27) and the one Financials radius off the 4/6/8 scale. The rest:
   - the quiet card is `rounded.md` (TradingView: 12);
-  - the segment thumb is `rounded.md` − 3 (concentric);
   - the 34px pills are `rounded.pill`.
-- Dark is the brand ladder, not TradingView's black. The exceptions take TradingView's values in
-  both themes: the tooltips, the committed pill, and the two menus' surface, shadow and More
-  title. The menus' dark inks, eyebrows and separators read the brand ladder's `--fin-*` base.
 - A grouped bar's inset is slot / 24 a side. TradingView's spacers (4 against an 80 bar,
   shrinking together) make it slot / 22, so once the floor no longer holds its bars are narrower
   than ours (measured 2026-10-24):

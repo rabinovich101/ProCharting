@@ -85,13 +85,20 @@ test('a card keeps its mode while it has it, else falls back to the one it has',
   assert.equal(resolveCardPeriod('quarterly', ['annual', 'quarterly']), 'quarterly');
 });
 
-/** Each Earnings card's toggle buttons and chart name, as rendered. */
+/**
+ * Each Earnings card's toggle buttons and chart name, as rendered. A button holds its label and the
+ * hidden bold copy that sizes it (TradingView's tabHiddenContent).
+ */
 const readEarningsCards = (model: OverviewModel) => {
   const markup = renderToStaticMarkup(
     React.createElement(EarningsCards, { revenue: model.earningsRevenue, eps: model.earningsEps }),
   );
   return {
-    buttons: [...markup.matchAll(/<button[^>]*class="fin-toggle-btn"[^>]*>(\w+)<\/button>/g)].map(
+    buttons: [
+      ...markup.matchAll(
+        /<button[^>]*class="fin-toggle-btn"[^>]*>(\w+)<span class="fin-toggle-sizer" aria-hidden="true">\1<\/span><\/button>/g,
+      ),
+    ].map(
       ([button, label]) =>
         [
           label,

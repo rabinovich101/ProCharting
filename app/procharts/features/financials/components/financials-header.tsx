@@ -10,7 +10,7 @@ export interface FinancialsHeaderProps {
   /** Company or fund name. */
   title: string;
   kind: MetricsEntry;
-  /** The symbol's logo, rendered at 20px (the widget bar's SymbolLogo). */
+  /** The symbol's image (the widget bar's SymbolLogo), laid over the name's letter at 20px. */
   logo: ReactNode;
   /** Width of the widget bar column, so Back to chart ends where the analysis area ends. */
   rightInset: number;
@@ -39,7 +39,11 @@ export function FinancialsHeader({ title, kind, logo, rightInset, onBack }: Fina
   return (
     <div className="fin-header" style={{ right: rightInset }}>
       <div className="fin-header-row">
-        <span className="fin-logo">{logo}</span>
+        {/* TradingView's letter logo: the name's first letter, the image over it once it loads. */}
+        <span className="fin-logo" aria-hidden="true">
+          {title.trim().charAt(0).toUpperCase()}
+          {logo}
+        </span>
         <h1 className="fin-title">
           {title}
           <span className="fin-title-kind">

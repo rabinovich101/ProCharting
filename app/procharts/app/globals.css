@@ -10167,33 +10167,46 @@ button.watchlist-advanced-row:hover {
 }
 
 /* Financials view palette: the --fin-* surface aliases and the --viz-* data marks, mirrored from
-   design/tokens.css (design/DESIGN.md § Financials view). Dark resolves to the brand ladder;
-   light carries TradingView's measured neutrals, like the --wb-* aliases above. The chart and fund
-   tooltips, the committed pill and the Metrics and More menus' surface are TradingView's in both
-   themes, and the tokens after --fin-scroll-thumb carry TradingView's values in both themes, most
-   of them ahead of the groups that read them. */
+   design/tokens.css (design/DESIGN.md § Financials view). Both themes carry TradingView's measured
+   neutrals: dark its black theme (re-measured 2026-10-27 at 1301 and 1916), light its white one.
+   The widget bar's --wb-* aliases above keep the brand ladder in dark. The tokens after
+   --fin-scroll-thumb carry TradingView's values in both themes, some of them ahead of the groups
+   that read them. */
 .chart-terminal {
-  --fin-bg: var(--surface-0);
-  --fin-ink: var(--text-strong);
-  --fin-ink-soft: color-mix(in srgb, var(--text-strong) 74%, var(--text-muted));
-  --fin-ink-muted: var(--text-muted);
-  --fin-ink-faint: color-mix(in srgb, var(--text-muted) 45%, var(--surface-0));
-  --fin-rule: var(--border-subtle);
-  --fin-rule-strong: var(--border-strong);
-  --fin-fill: var(--surface-2);
-  --fin-fill-hover: var(--surface-3);
+  --fin-bg: #000000;
+  --fin-ink: #b8b8b8;
+  --fin-ink-soft: #b8b8b8;
+  --fin-ink-muted: #8c8c8c;
+  --fin-ink-faint: #555555;
+  --fin-rule: #2b2b2b;
+  --fin-rule-strong: #464646;
+  /* TradingView's fund list and table rows (re-measured 2026-10-31 at 1916): one step under the
+     statement rows' --fin-rule. */
+  --fin-rule-soft: #1a1a1a;
+  /* TradingView's chart grid and letter logo (re-measured 2026-10-31 at 1916 and 801). */
+  --fin-chart-grid: #1a1a1a;
+  --fin-logo-bg: #1a1a1a;
+  --fin-logo-ink: #636363;
+  --fin-fill: #1a1a1a;
+  --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
   --fin-pill-active-bg: #f2f2f2;
   --fin-pill-active-ink: #000000;
 
-  --fin-segment-thumb: color-mix(in srgb, var(--surface-3) 82%, var(--text-strong));
-  --fin-segment-shadow: none;
-  --fin-row-hover: var(--surface-1);
+  /* One rung above the hover fill: track < hover < thumb. */
+  --fin-segment-thumb: #464646;
+  --fin-segment-shadow: 0 0 6px #000000;
+  /* The holdings rows' hover; the period tables and the payout history take --fin-table-row-hover. */
+  --fin-row-hover: #1a1a1a;
 
-  --fin-seam: color-mix(in srgb, #000000 70%, transparent);
-  --fin-row-highlight: color-mix(in srgb, var(--viz-series-1) 16%, var(--surface-0));
-  --fin-card-quiet: var(--surface-1);
-  --fin-hover-band: color-mix(in srgb, var(--text-strong) 4%, var(--surface-0));
+  --fin-seam: #000000;
+  --fin-row-highlight: #132042;
+  /* The rule under a charted row and under the row just above one. */
+  --fin-row-highlight-rule: #131313;
+  --fin-card-quiet: #131313;
+  --fin-hover-band: rgba(26, 26, 26, 0.5);
+  /* The legend's total rule and the FORECAST chip's and definition sheet's shadows. */
+  --fin-edge: #2b2b2b;
   /* TradingView's chart tooltip and fund AUM / Fund Flows tooltip, one value in both themes. */
   --fin-tooltip-bg: #2b2b2b;
   --fin-tooltip-ink: #ffffff;
@@ -10201,11 +10214,16 @@ button.watchlist-advanced-row:hover {
   --fin-tooltip-list-ink: #dbdbdb;
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
   --fin-series-tip-date: #b8b8b8;
-  --fin-crosshair: color-mix(in srgb, var(--text-strong) 24%, var(--surface-0));
-  --fin-up: var(--positive-dense);
-  --fin-down: var(--negative-dense);
-  --fin-link: var(--accent);
-  --fin-scroll-thumb: var(--surface-3);
+  --fin-crosshair: #464646;
+  --fin-up: #089981;
+  --fin-down: #f23645;
+  --fin-link: #2962ff;
+  /* The fund About's Show more and See all holdings: TradingView's #5b9cf6 in dark, #3179f5 under
+     the pointer. */
+  --fin-fund-link: #5b9cf6;
+  --fin-fund-link-hover: #3179f5;
+  --fin-fund-link-hover-fill: #142e61;
+  --fin-scroll-thumb: #555555;
   /* TradingView's values (measured 2026-10-26), declared before the groups that read them. */
   --fin-ink-strong: #ffffff;
   --fin-back-hover-ink: #ffffff;
@@ -10223,6 +10241,8 @@ button.watchlist-advanced-row:hover {
   --fin-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
   /* The More menu's title, the same grey in both themes. */
   --fin-menu-title: #808080;
+  /* A hovered More menu row's ink. */
+  --fin-overflow-hover-ink: #c9c9c9;
   --fin-session-before-open: #fb8c00;
   --fin-session-after-close: #2962ff;
   --fin-region-0: #1a1a1a;
@@ -10282,8 +10302,8 @@ button.watchlist-advanced-row:hover {
   --viz-summary-revenue-negative: #ffb74d;
   --viz-summary-market-cap: #9c9c9c;
 
-  --viz-estimate: var(--surface-3);
-  --viz-estimate-mark: var(--text-muted);
+  --viz-estimate: #464646;
+  --viz-estimate-mark: #a8a8a8;
   --viz-dividend-retained: #464646;
   --viz-dividend-retained-mark: #a8a8a8;
 }
@@ -10296,6 +10316,10 @@ button.watchlist-advanced-row:hover {
   --fin-ink-faint: #b8b8b8;
   --fin-rule: #f2f2f2;
   --fin-rule-strong: #ebebeb;
+  --fin-rule-soft: #f2f2f2;
+  --fin-chart-grid: #f2f2f2;
+  --fin-logo-bg: #ebebeb;
+  --fin-logo-ink: #ffffff;
   --fin-fill: #f2f2f2;
   --fin-fill-hover: #ebebeb;
   --fin-pill-active-bg: #1a1a1a;
@@ -10305,13 +10329,18 @@ button.watchlist-advanced-row:hover {
   --fin-row-hover: #f2f2f2;
   --fin-seam: #ebebeb;
   --fin-row-highlight: #e3effd;
+  --fin-row-highlight-rule: #ffffff;
   --fin-card-quiet: #f9f9f9;
   --fin-hover-band: #f8f8f8;
+  --fin-edge: #ebebeb;
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-crosshair: #dbdbdb;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;
+  --fin-fund-link: #2962ff;
+  --fin-fund-link-hover: #1e53e5;
+  --fin-fund-link-hover-fill: #e3effd;
   --fin-scroll-thumb: #dbdbdb;
   --fin-ink-strong: #000000;
   --fin-back-hover-ink: #000000;
@@ -10325,13 +10354,13 @@ button.watchlist-advanced-row:hover {
   --fin-table-row-hover: #f2f2f2;
   --fin-menu-bg: #ffffff;
   --fin-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+  --fin-overflow-hover-ink: #000000;
   --fin-region-0: #ebebeb;
   --fin-region-1: #ce93d8;
   --fin-region-2: #9c27b0;
   --fin-region-3: #6a1b9a;
 
   --viz-estimate: #ebebeb;
-  --viz-estimate-mark: #a8a8a8;
   --viz-dividend-retained: #ebebeb;
 }
 
@@ -14126,25 +14155,37 @@ button.watchlist-advanced-row:hover {
     padding: 15px 20px 7px;
   }
 }
+/* A symbol's logo circle. The letter fallback is TradingView's (re-measured 2026-10-31): 11/700
+   in --fin-logo-ink on --fin-logo-bg at every size. */
 .fin-logo {
   align-items: center;
-  background: var(--fin-fill);
+  background: var(--fin-logo-bg);
   border-radius: var(--radius-circle);
-  color: var(--fin-ink-muted);
+  color: var(--fin-logo-ink);
   display: inline-flex;
   flex: none;
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-code-strong-weight);
   height: 20px;
   justify-content: center;
+  line-height: 16px;
   margin-right: 8px;
   overflow: hidden;
+  position: relative;
   width: 20px;
 }
-/* The widget bar's SymbolLogo (.wb-details-logo, 24px) at the header's 20px. */
+/* The header's letter takes the widget bar's SymbolLogo (.wb-details-logo, 24px) over it at 20px,
+   as TradingView layers its image: only the image shows, so a symbol without one, or whose image
+   fails, keeps the letter. */
 .fin-logo > .fin-header-logo {
+  background: transparent;
   height: 20px;
+  inset: 0;
+  position: absolute;
   width: 20px;
+}
+.fin-logo > .fin-header-logo > .symbol-logo-fallback {
+  display: none;
 }
 .fin-title {
   font-size: var(--type-body-strong-size);
@@ -14388,6 +14429,7 @@ button.watchlist-advanced-row:hover {
 .fin-overflow-menu > .toolbar-menu-item:hover,
 .fin-overflow-menu > .toolbar-menu-item:focus-visible {
   background: var(--fin-fill);
+  color: var(--fin-overflow-hover-ink);
 }
 
 .fin-overflow-menu > .toolbar-menu-item:focus-visible {
@@ -14738,7 +14780,7 @@ button.watchlist-advanced-row:hover {
 
 .fin-grid {
   shape-rendering: crispEdges;
-  stroke: var(--fin-rule);
+  stroke: var(--fin-chart-grid);
   stroke-width: 1;
 }
 
@@ -14969,7 +15011,7 @@ button.watchlist-advanced-row:hover {
 .fin-segment-btn[aria-pressed='true'] {
   background: var(--fin-segment-thumb);
   box-shadow: var(--fin-segment-shadow);
-  color: var(--fin-ink);
+  color: var(--fin-ink-strong);
 }
 
 .fin-segment-btn:focus-visible {
@@ -15192,16 +15234,18 @@ button.watchlist-advanced-row:hover {
   height: 56px;
 }
 
+/* TradingView's period tables paint no hover band in dark (the row stays the page tone). */
 .fin-row:hover > * {
-  background: var(--fin-row-hover);
+  background: var(--fin-table-row-hover);
 }
 
-/* Charted row: highlight fill, the series accent on the label cell, page-coloured rules so
-   stacked highlights stay separate. Hover does not change it. */
+/* Charted row: highlight fill, the series accent on the label cell, and its own rule
+   (--fin-row-highlight-rule: the page tone in light, #131313 in dark) so stacked highlights stay
+   separate. Hover does not change it. */
 .fin-row.is-charted > *,
 .fin-row.is-charted:hover > * {
   background: var(--fin-row-highlight);
-  border-bottom-color: var(--fin-bg);
+  border-bottom-color: var(--fin-row-highlight-rule);
 }
 
 .fin-row.is-charted > .lead {
@@ -15216,7 +15260,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .fin-row.before-charted > * {
-  border-bottom-color: var(--fin-bg);
+  border-bottom-color: var(--fin-row-highlight-rule);
 }
 
 .fin-yoy {
@@ -15497,16 +15541,18 @@ button.watchlist-advanced-row:hover {
   stroke: var(--s, var(--fin-ink-muted));
 }
 
+/* A donut's centre figure: TradingView's strong ink (white in dark). The sunburst's centre title
+   sits in a .fin-chart svg, whose text rule keeps it --fin-ink, as TradingView's is. */
 .fin-donut-center {
-  fill: var(--fin-ink);
+  fill: var(--fin-ink-strong);
   font-size: var(--type-body-lg-size);
   letter-spacing: 0;
 }
 
-/* A centre figure in its series colour (Dividend payout ratio): 600. */
+/* A centre figure in its series colour (Dividend payout ratio): TradingView's 700. */
 .fin-donut-center.is-series {
   fill: var(--s, var(--fin-ink-muted));
-  font-weight: var(--type-heading-sm-weight);
+  font-weight: 700;
 }
 
 /* Donut + side legend (Ownership, Valuation summary, Dividend summary): the donut inset 20, the
@@ -15601,7 +15647,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .fin-side-row.is-total {
-  border-top: 1px solid var(--fin-rule-strong);
+  border-top: 1px solid var(--fin-edge);
   font-weight: var(--type-body-dense-strong-weight);
 }
 
@@ -15708,7 +15754,7 @@ button.watchlist-advanced-row:hover {
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  color: var(--fin-ink-faint);
+  color: var(--fin-define-ink);
   cursor: pointer;
   display: inline-flex;
   flex: none;
@@ -15741,7 +15787,7 @@ button.watchlist-advanced-row:hover {
    stays visible in the hover ink, so the row the sheet explains stays marked. */
 .fin-define:hover,
 .fin-define[aria-expanded='true'] {
-  color: var(--fin-ink-muted);
+  color: var(--fin-define-ink-hover);
 }
 
 .fin-define[aria-expanded='true'] {
@@ -15768,14 +15814,14 @@ button.watchlist-advanced-row:hover {
 
 /* The definition sheet: the right half of the view, full height from the 56px header's bottom
    edge (the view's padding-top), so Back to chart stays reachable; no scrim, the page tone with a
-   rule-strong shadow. Title 24/28 700, text 16/24, inset 40 and 66 from the sheet's top; the 34px
+   --fin-edge shadow. Title 24/28 700, text 16/24, inset 40 and 66 from the sheet's top; the 34px
    close button 15px from its top right. Above the table's sticky header and scrollbar. */
 .fin-sheet {
   background: var(--fin-bg);
   bottom: 0;
   box-shadow:
-    0 4px 16px var(--fin-rule-strong),
-    0 0 2px var(--fin-rule-strong);
+    0 4px 16px var(--fin-edge),
+    0 0 2px var(--fin-edge);
   overflow-y: auto;
   padding: 66px 40px 40px;
   position: absolute;
@@ -16079,8 +16125,11 @@ button.watchlist-advanced-row:hover {
   margin-top: 5px;
 }
 
-/* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. A disabled button
-   takes no hover. */
+/* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. TradingView's
+   (re-measured 2026-10-27): 14/18, the committed and the hovered label in the strong ink (white in
+   dark), the resting one in the body ink. A disabled button takes no hover. Each button holds a
+   hidden 600 copy of its label (TradingView's tabHiddenContent), so it is always the bold label's
+   width, committed or not: on macOS Annual 62.83 and Quarterly 79.88, as TradingView's. */
 .fin-toggle {
   display: inline-flex;
   gap: 4px;
@@ -16088,25 +16137,37 @@ button.watchlist-advanced-row:hover {
 }
 
 .fin-toggle-btn {
+  align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--fin-ink);
   cursor: pointer;
+  display: inline-flex;
+  flex-direction: column;
   font: inherit;
   font-size: var(--type-caption-size);
   font-weight: var(--type-caption-weight);
   height: 28px;
-  line-height: var(--type-input-leading);
+  justify-content: center;
+  line-height: 18px;
   padding: 0 8px;
 }
 
-.fin-toggle-btn:hover {
+.fin-toggle-sizer {
+  font-weight: var(--type-body-strong-weight);
+  height: 0;
+  visibility: hidden;
+}
+
+.fin-toggle-btn:hover:not(:disabled) {
   background: var(--fin-fill);
+  color: var(--fin-ink-strong);
 }
 
 .fin-toggle-btn[aria-pressed='true'] {
   background: var(--fin-fill);
+  color: var(--fin-ink-strong);
   font-weight: var(--type-body-strong-weight);
 }
 
@@ -16118,10 +16179,6 @@ button.watchlist-advanced-row:hover {
 .fin-toggle-btn:disabled {
   cursor: default;
   opacity: 0.45;
-}
-
-.fin-toggle-btn:disabled:hover {
-  background: transparent;
 }
 
 /* Key facts: four columns, an item is the 24px label over the 30px value line. */
@@ -16176,10 +16233,12 @@ button.fin-fact-label:focus-visible {
   white-space: nowrap;
 }
 
+/* On TradingView's 16px line, so the unit never deepens the 28px value line under a 958 area. */
 .fin-fact-value > .fin-unit {
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-body-lg-weight);
   letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 16px;
   margin-left: 4px;
   text-transform: uppercase;
 }
@@ -16284,24 +16343,47 @@ button.fin-fact-label:focus-visible {
   position: absolute;
 }
 
-/* ≤950: one card column (gap 32) and two facts per row; ≤450: one fact per row, and a donut's
-   side legend wraps under it at the full card width (beside it, its values run off the card). */
+/* ≤950: one card column (gap 32); ≤450: a donut's side legend wraps under it at the full card
+   width (beside it, its values run off the card). */
 @container fin-view (max-width: 950px) {
   .fin-cards {
     gap: 32px;
     grid-template-columns: minmax(0, 1fr);
   }
+}
 
+/* Key facts and the tabs' facts step where TradingView's in-chart breakpoint classes do
+   (re-measured 2026-10-31 at areas 547, 548, 957 and 958): under 958, two per row with the label
+   14/600/18 and the value 18/400/28 (an item 46 tall, the value skeleton on the 28 line); under
+   548, one per row. About keeps its 16/24 label. */
+@container fin-view (width < 958px) {
   .fin-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fin-facts .fin-fact-label {
+    font-size: var(--type-cell-label-size);
+    line-height: 18px;
+    min-height: 18px;
+  }
+
+  .fin-facts .fin-fact-value {
+    font-size: var(--type-title-sm-size);
+    line-height: 28px;
+  }
+
+  .fin-facts .fin-fact-value > .skeleton {
+    margin: 4px 0;
+  }
+}
+
+@container fin-view (width < 548px) {
+  .fin-facts {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @container fin-view (max-width: 450px) {
-  .fin-facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .fin-donut-row {
     flex-wrap: wrap;
   }
@@ -16432,7 +16514,8 @@ button.fin-fact-label:focus-visible {
   box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 
-/* Live rows lead with an ink glyph; unavailable ones dim glyph and label to 45%. */
+/* Every row leads with a glyph in the row ink, as TradingView's; unavailable ones dim glyph and
+   label to 45%. */
 .metrics-menu-glyph {
   flex: none;
   height: 28px;
@@ -16441,10 +16524,6 @@ button.fin-fact-label:focus-visible {
 
 .metrics-menu-label {
   flex: 1;
-}
-
-.metrics-menu-item[data-unavailable='true'] .metrics-menu-glyph {
-  color: var(--text-muted);
 }
 
 .metrics-menu-item[data-unavailable='true'] .metrics-menu-glyph,
@@ -16547,8 +16626,8 @@ button.fin-fact-label:focus-visible {
   background: var(--fin-bg);
   border-radius: var(--radius-xs);
   box-shadow:
-    0 4px 16px var(--fin-rule-strong),
-    0 0 2px var(--fin-rule-strong);
+    0 4px 16px var(--fin-edge),
+    0 0 2px var(--fin-edge);
   color: var(--fin-ink);
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-heading-sm-weight);
@@ -16743,7 +16822,7 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-history-row:not(.is-head):hover {
-  background: var(--fin-row-hover);
+  background: var(--fin-table-row-hover);
 }
 
 .fin-history-row:last-child {
@@ -16947,6 +17026,19 @@ button.fin-fact-label:focus-visible {
 .fin-fact-value.is-text {
   white-space: normal;
 }
+
+/* Website spans its cell, as TradingView's: the cell is the link, so pointing anywhere in it
+   turns the host and glyph --fin-link. As TradingView's, the link is a flex row and the glyph,
+   with a 2px top margin, is centred on the value line: 7 under its top on the 30px line, 6 on
+   the 28px one. */
+.fin-fact-value > .fin-ext-link {
+  align-items: center;
+  display: flex;
+}
+
+.fin-fact-value > .fin-ext-link > .fin-ext {
+  margin-top: 2px;
+}
 /* @financials-profile-end */
 
 /* ---------- Financials: Overview Segment revenue ---------- */
@@ -17041,11 +17133,35 @@ button.fin-fact-label:focus-visible {
   margin-left: 1px;
 }
 
-/* Home page: the host and the external glyph 4px after it. */
+/* Home page: the host and the external glyph 4px after it, in TradingView's box: padding 2 and
+   margin -2, so the 28px link leaves the host, the glyph and the 24px value line where they
+   were. The link ellipsizes a long host itself, so its value shows the 2px rim, which takes the
+   pointer as TradingView's does. Its hover is TradingView's link hover (#1e53e5 in both
+   themes), where Key facts' Website turns --fin-link. */
+.fin-stat-value:has(> .fin-ext-link) {
+  overflow: visible;
+}
+
 .fin-stat-value > .fin-ext-link {
-  min-width: 0;
+  display: inline-block;
+  margin: -2px;
+  max-width: calc(100% + 4px);
   overflow: hidden;
+  padding: 2px;
   text-overflow: ellipsis;
+  vertical-align: top;
+}
+
+.fin-stat-value > .fin-ext-link:hover,
+.fin-stat-value > .fin-ext-link:hover > .fin-ext {
+  color: var(--fin-link-hover);
+}
+
+/* The glyph's top 4px under the value line's top at 16 and 18px alike (TradingView's 18px glyph
+   with its 2px margin, centred on the 24px line). */
+.fin-stat-value > .fin-ext-link > .fin-ext {
+  margin-top: 4px;
+  vertical-align: top;
 }
 
 /* Issuer: the 18px logo letter 4px before the name. */
@@ -17191,6 +17307,7 @@ button.fin-fact-label:focus-visible {
 
 .fin-about.is-fund > .fin-more {
   bottom: 1px;
+  color: var(--fin-fund-link);
   font-size: var(--type-title-sm-size);
   line-height: 28px;
   padding: 2px 12px;
@@ -17274,9 +17391,11 @@ button.fin-fact-label:focus-visible {
   --cols: minmax(0, 1fr) auto;
 }
 
+/* Fund rows (Returns, Top 10, holdings) and the lists rule in --fin-rule-soft, TradingView's;
+   the statement and payout rows keep --fin-rule. */
 .fin-drow {
   align-items: center;
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
   display: grid;
   grid-template-columns: var(--cols, minmax(0, 1fr));
   min-height: var(--row-h);
@@ -17340,7 +17459,7 @@ button.fin-fact-label:focus-visible {
 
 /* The Top 10's right table closes with a rule over the weight bar. */
 .fin-dtable.is-closed {
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
 }
 
 .fin-dunit {
@@ -17416,16 +17535,15 @@ button.fin-fact-label:focus-visible {
   white-space: nowrap;
 }
 
-/* Logo circle sizes beyond the 20px header logo. */
+/* Logo circle sizes beyond the 20px header logo: the Issuer's 18 and the holdings' 24, as
+   TradingView's. */
 .fin-logo.is-sm {
-  font-size: 9px;
   height: 18px;
   margin-right: 4px;
   width: 18px;
 }
 
 .fin-logo.is-md {
-  font-size: var(--type-micro-cap-size);
   height: 24px;
   width: 24px;
 }
@@ -17442,7 +17560,7 @@ button.fin-fact-label:focus-visible {
 
 .fin-list-row {
   align-items: center;
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
   display: grid;
   font-size: var(--type-caption-size);
   gap: 0 8px;
@@ -17564,20 +17682,23 @@ button.fin-fact-label:focus-visible {
   color: var(--s, inherit);
 }
 
-/* Trailing link line: "See all holdings ›". */
+/* Trailing link line: "See all holdings ›", in TradingView's fund link tone (#5b9cf6 in dark);
+   hover changes the tone, with no underline, over a fill 10px past the line on each side and 4px
+   above and below (padding offset by the same negative margin, so the line does not move). */
 .fin-link-line {
   align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  color: var(--fin-link);
+  color: var(--fin-fund-link);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
   font-size: var(--type-body-strong-size);
   font-weight: var(--type-body-strong-weight);
   line-height: var(--type-body-strong-leading);
-  padding: 0;
+  margin: -4px -10px;
+  padding: 4px 10px;
   text-decoration: none;
 }
 
@@ -17588,15 +17709,19 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-link-line:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  background: var(--fin-fund-link-hover-fill);
+  color: var(--fin-fund-link-hover);
 }
 
 .fin-see-all {
   margin-top: 24px;
 }
 
-/* Range buttons (1M · 3M · 6M · YTD · 1Y), 30 under the chart. */
+/* Range buttons (1M · 3M · 6M · YTD · 1Y), 30 under the chart. TradingView's (re-measured
+   2026-10-27): the committed and the hovered button the fill with the strong ink (white in dark);
+   the committed one keeps it under the pointer. A 1px border in the fill's colour, transparent at
+   rest, makes each button 2px wider than its padding and label: 1M is 57.44 on macOS, as
+   TradingView's. */
 .fin-range {
   display: flex;
   flex-wrap: wrap;
@@ -17606,7 +17731,7 @@ button.fin-fact-label:focus-visible {
 
 .fin-range-btn {
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
   cursor: pointer;
@@ -17618,13 +17743,11 @@ button.fin-fact-label:focus-visible {
   padding: 0 16px;
 }
 
-.fin-range-btn:hover,
+.fin-range-btn:hover:not(:disabled),
 .fin-range-btn[aria-pressed='true'] {
   background: var(--fin-fill);
-}
-
-.fin-range-btn[aria-pressed='true']:hover {
-  background: var(--fin-fill-hover);
+  border-color: var(--fin-fill);
+  color: var(--fin-ink-strong);
 }
 
 .fin-range-btn:disabled {
@@ -17632,16 +17755,13 @@ button.fin-fact-label:focus-visible {
   opacity: 0.45;
 }
 
-.fin-range-btn:disabled:hover {
-  background: transparent;
-}
-
-/* Full-width Show more under the payout history, 20 under its last row. */
+/* Full-width Show more under the payout history, 20 under its last row: TradingView's strong
+   ink, its rule taking the hover fill. */
 .fin-more-btn {
   background: var(--fin-bg);
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
-  color: var(--fin-ink);
+  color: var(--fin-ink-strong);
   cursor: pointer;
   display: block;
   font: inherit;
@@ -17655,6 +17775,7 @@ button.fin-fact-label:focus-visible {
 
 .fin-more-btn:hover {
   background: var(--fin-fill);
+  border-color: var(--fin-fill);
 }
 
 /* The fund Dividends section: the chart's legend, then the payout history 32 under it, the table
@@ -17801,22 +17922,43 @@ button.fin-fact-label:focus-visible {
   padding-bottom: 5px;
 }
 
-/* ≤950: one card column (.fin-cards), two stats per row, Top 10 tables stacked; ≤450: one stat
-   per row. */
+/* ≤950: one card column (.fin-cards), Top 10 tables stacked. */
 @container fin-view (max-width: 950px) {
-  .fin-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .fin-top10 {
     gap: 32px;
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@container fin-view (max-width: 450px) {
+/* The stat grids take TradingView's container steps (re-measured 2026-10-31 at areas 701, 702,
+   957, 958, 1213, 1214 and 1854): five per row from 1854, four from 1214 (the base), three
+   from 958, two from 702; under 702 one per row, 20 apart, with the value at 16/600/24. */
+@container fin-view (width >= 1854px) {
   .fin-stats {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@container fin-view (width < 1214px) {
+  .fin-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container fin-view (width < 958px) {
+  .fin-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container fin-view (width < 702px) {
+  .fin-stats {
+    gap: 20px;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fin-stat-value {
+    font-size: var(--type-body-strong-size);
   }
 }
 

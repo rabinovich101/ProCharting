@@ -32,7 +32,11 @@ interface CardToggleProps {
   onPeriodChange: (period: FinancialsPeriodMode) => void;
 }
 
-/** The card-level Annual | Quarterly: two quiet buttons, the committed one filled (.fin-toggle). */
+/**
+ * The card-level Annual | Quarterly: two quiet buttons, the committed one filled (.fin-toggle).
+ * Each button holds a hidden bold copy of its label, as TradingView's do, so a button is always
+ * the committed label's width and neither moves when the committed one changes.
+ */
 export function CardToggle({ value, availablePeriods, onPeriodChange }: CardToggleProps) {
   return (
     <div className="fin-toggle" role="group" aria-label="Period">
@@ -46,6 +50,9 @@ export function CardToggle({ value, availablePeriods, onPeriodChange }: CardTogg
           onClick={() => onPeriodChange(option.value)}
         >
           {option.label}
+          <span className="fin-toggle-sizer" aria-hidden="true">
+            {option.label}
+          </span>
         </button>
       ))}
     </div>

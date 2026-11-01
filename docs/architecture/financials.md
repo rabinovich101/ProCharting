@@ -2963,18 +2963,60 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     figures too, so the Financials block sets no `font-variant-numeric`. The app body keeps Rubik
     with `optimizeLegibility`. On Linux the stack falls to Roboto, Ubuntu or the default sans, as
     TradingView's does, so specs derive text-dependent widths from the rendered text.
-  - Palette (TradingView, re-measured 2026-10-27). Light ink is `#000000`, the segment's resting
-    label `#464646` (`--fin-ink-soft`) on an 18px line, and the committed pill `#1a1a1a` with white
-    ink; in dark the committed pill is TradingView's `#f2f2f2` with black ink, and a hovered pill's
-    ink is `--fin-ink-strong` (white in dark). The `.fin-copy` glyph is `--fin-ink-muted`, turning
+  - Palette (TradingView, re-measured 2026-10-27). Both themes are TradingView's neutrals; the
+    widget bar beside the view keeps the brand ladder in dark. Light ink is `#000000`, the
+    segment's resting label `#464646` (`--fin-ink-soft`) on an 18px line, and the committed pill
+    `#1a1a1a` with white ink. Dark is its black theme: `--fin-bg` `#000000`, ink `#b8b8b8`, muted
+    `#8c8c8c`, faint `#555555`, rules `#2b2b2b` and `#464646`, fills `#1a1a1a` / `#2b2b2b`, the
+    segment's `#464646` thumb with a black `0 0 6px` shadow, charted rows `#132042`, the quiet
+    card `#131313`, the column band `#1a1a1a` at 50%, `--fin-link` `#2962ff`, a black seam and a
+    `#464646` crosshair, and the estimate bars `#464646` under `#a8a8a8` marks; the committed
+    pill is `#f2f2f2` with black ink. `--fin-ink-strong` (black in light, white in dark) is a
+    hovered pill's ink, the segment's pressed label, a donut's centre figure (`.fin-donut-center`;
+    the sunburst's centre title stays `--fin-ink` under `.fin-chart text`), the fund Dividends
+    Show more button's label, and the label of a hovered or committed card toggle
+    (`.fin-toggle-btn`, 14/18, as wide as its bold label through a hidden 600 copy,
+    `.fin-toggle-sizer`) and fund range button (`.fin-range-btn`, a 1px border in the fill's
+    colour, transparent at rest). The period tables' rows (`.fin-row`) and the payout history
+    (`.fin-history-row`) hover `--fin-table-row-hover`, the page tone in dark (no band), while the
+    holdings rows hover `--fin-row-hover` (`#1a1a1a`). `--fin-row-highlight-rule` (`#fff` in light,
+    `#131313` in dark) rules a charted row and the row just above one. `--fin-edge` (`#ebebeb`,
+    `#2b2b2b` in dark) is the legend's total rule and the FORECAST chip's and definition sheet's
+    shadows. The define glyph (`.fin-define`) reads `--fin-define-ink` and `-ink-hover`, the fund
+    About's Show more and See all holdings (`.fin-link-line`) `--fin-fund-link` (`#5b9cf6` in
+    dark; See all hovers `--fin-fund-link-hover`, `#3179f5`, on `--fin-fund-link-hover-fill`, with
+    no underline) and a hovered More
+    menu row `--fin-overflow-hover-ink` (`#c9c9c9` in dark). The fund Home page
+    (`.fin-stat-value > .fin-ext-link`) hovers `--fin-link-hover`; Key facts' Website keeps
+    `--fin-link`. Every Metrics menu glyph reads the row ink. The `.fin-copy` glyph is `--fin-ink-muted`, turning
     `--fin-ink-strong` under the pointer with no fill. `--fin-tooltip-bg` is `#2b2b2b` with white
     ink in both themes, declared once in the dark block, so the chart tooltip (`.fin-tooltip`) and
-    the fund series tooltip (`.fin-series-tip`) leave the brand ladder in dark. The Earnings list
+    the fund series tooltip (`.fin-series-tip`) share it. The Earnings list
     (`.is-list`) reads `--fin-tooltip-list-ink` (`#dbdbdb`), native too (`FIN_COLORS`).
     `.fin-series-tip` adds `--fin-series-tip-shadow` (0 2px 4px, 20% black in light, 40% in dark),
     padding 6 12 and its date in `--fin-series-tip-date` (`#b8b8b8`) at 11/14, 4px under the value.
-    The block also declares TradingView's tones that later work reads (the pager, define glyph,
-    common tooltip, report-time and region-map tokens, `--viz-minority-interest`,
+    The chart grid (`.fin-grid`, every card and large chart) reads `--fin-chart-grid`, `#f2f2f2`
+    and `#1a1a1a` in dark, not the row rule (re-measured 2026-10-31). The letter logo
+    (`.fin-logo`, the Issuer's 18px and the holdings' 24px circles) is 11/700/16 in
+    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark. The
+    header's 20px circle (`FinancialsHeader`) draws the name's first letter too, with the widget
+    bar's `SymbolLogo` laid over it (absolute, transparent, its own fallback hidden), so only a
+    loaded image covers the letter, as TradingView layers its logos. Key facts' Website
+    (`.fin-fact-value > .fin-ext-link`) is a flex row spanning its cell, so the whole cell hovers
+    it and its glyph (2px top margin) is centred on the value line; the fund Home page link is an
+    inline-block with padding 2 and margin −2 that ellipsizes its own host, its glyph top-aligned
+    4px under the line, and its value (`.fin-stat-value:has(> .fin-ext-link)`) lets the 2px rim
+    show and take the pointer, as TradingView's do. Row rules come in two dark tones, as
+    TradingView's: the statement tables and the payout history keep `--fin-rule` (`#2b2b2b`), and
+    the fund rows (`.fin-drow`, `.fin-dtable.is-closed`, `.fin-list-row`: Returns, Top 10, the
+    exposure and region lists, Holdings) take `--fin-rule-soft` (`#1a1a1a`); both are `#f2f2f2`
+    in light. Key facts (`.fin-facts`, the tabs' facts included) step on `fin-view` at TradingView's
+    breakpoint classes: two per row with the label 14/600/18 and the value 18/400/28 under 958,
+    one per row under 548. The fund stat grids (`.fin-stats`) take TradingView's container steps:
+    five per row from 1854, four from 1214, three from 958, two from 702, one under 702 (gap 20,
+    the value 16/600/24).
+    The block also declares TradingView's tones that later work reads (the pager, common tooltip,
+    term underline, report-time and region-map tokens, `--viz-minority-interest`,
     `--viz-preferred-stock`, `--viz-summary-*`, `--viz-dividend-retained*`).
   - Chart tooltip rows are 18 tall with their label and figure lines at 16, and the unit is 11/16
     tracked 0.4px. `ChartTooltip` takes the hovered column or slot as `hoverKey`: the `.fin-tip`
