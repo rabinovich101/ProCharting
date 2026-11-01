@@ -505,15 +505,25 @@ test.describe('signed in', () => {
             radius: style.borderRadius,
             text: button.textContent,
             glyph: paths.map((path) => [path.getAttribute('fill-rule'), path.getAttribute('d')]),
-            rest: [style.backgroundColor, style.color],
+            rest: [style.backgroundColor, style.color, style.borderTopColor],
           };
         });
       }
       await back.hover();
-      read[`${theme} hover`] = await back.evaluate((button) => [
-        getComputedStyle(button).backgroundColor,
-        getComputedStyle(button).color,
-      ]);
+      // TradingView's hovered × draws its 1px border in the fill too, so the corners are the fill's.
+      read[`${theme} hover`] = await back.evaluate((button) => {
+        const style = getComputedStyle(button);
+        return [
+          style.backgroundColor,
+          style.color,
+          [
+            style.borderTopColor,
+            style.borderRightColor,
+            style.borderBottomColor,
+            style.borderLeftColor,
+          ],
+        ];
+      });
     }
     const glyph = [
       [
@@ -521,6 +531,7 @@ test.describe('signed in', () => {
         'm21.354 7.354-.707-.708L14 13.293 7.354 6.646l-.708.708L13.293 14l-6.647 6.647.708.707L14 14.707l6.647 6.647q.352-.354.707-.707L14.707 14z',
       ],
     ];
+    const clear = 'rgba(0, 0, 0, 0)';
     const shape = {
       size: [34, 34],
       onShare: true,
@@ -530,12 +541,12 @@ test.describe('signed in', () => {
       glyph,
     };
     expect(read).toEqual({
-      'light 1916': { ...shape, endGap: 40, rest: ['rgba(0, 0, 0, 0)', 'rgb(0, 0, 0)'] },
-      'light 801': { ...shape, endGap: 20, rest: ['rgba(0, 0, 0, 0)', 'rgb(0, 0, 0)'] },
-      'light hover': ['rgb(242, 242, 242)', 'rgb(0, 0, 0)'],
-      'dark 1916': { ...shape, endGap: 40, rest: ['rgba(0, 0, 0, 0)', 'rgb(184, 184, 184)'] },
-      'dark 801': { ...shape, endGap: 20, rest: ['rgba(0, 0, 0, 0)', 'rgb(184, 184, 184)'] },
-      'dark hover': ['rgb(26, 26, 26)', 'rgb(255, 255, 255)'],
+      'light 1916': { ...shape, endGap: 40, rest: [clear, 'rgb(0, 0, 0)', clear] },
+      'light 801': { ...shape, endGap: 20, rest: [clear, 'rgb(0, 0, 0)', clear] },
+      'light hover': ['rgb(242, 242, 242)', 'rgb(0, 0, 0)', Array(4).fill('rgb(242, 242, 242)')],
+      'dark 1916': { ...shape, endGap: 40, rest: [clear, 'rgb(184, 184, 184)', clear] },
+      'dark 801': { ...shape, endGap: 20, rest: [clear, 'rgb(184, 184, 184)', clear] },
+      'dark hover': ['rgb(26, 26, 26)', 'rgb(255, 255, 255)', Array(4).fill('rgb(26, 26, 26)')],
     });
   });
 

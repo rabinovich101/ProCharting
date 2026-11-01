@@ -14247,8 +14247,8 @@ button.watchlist-advanced-row:hover {
 }
 /* Back to chart: TradingView's × (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, both
    themes), icon-only at every width: 34 × 34 (1 + 2 + 28 + 2 + 1), so its right edge sits on
-   Share's, at the area less the side gap. Hover is the fill tile with --fin-back-hover-ink (#000,
-   #fff in dark), at once. */
+   Share's, at the area less the side gap. Hover is the fill tile, its 1px border in the fill too,
+   with --fin-back-hover-ink (#000, #fff in dark), at once. */
 .fin-back {
   align-items: center;
   background: transparent;
@@ -14269,6 +14269,7 @@ button.watchlist-advanced-row:hover {
 }
 .fin-back:hover {
   background: var(--fin-fill);
+  border-color: var(--fin-fill);
   color: var(--fin-back-hover-ink);
 }
 .fin-back:focus-visible {

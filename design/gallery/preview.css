@@ -6322,7 +6322,8 @@ a.pc-health-control {
 .pc-fin-title-kind { color: var(--fin-ink-muted); margin-left: 4px; }
 /* Back to chart: TradingView's × (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916), icon-only
    at every width, 34 × 34 (1 + 2 + 28 + 2 + 1), its right edge on Share's at the area less the side gap.
-   Hover is the --fin-fill tile with --fin-back-hover-ink (#000 light, #fff dark), no transition. */
+   Hover is the --fin-fill tile, its 1px border in the fill too, with --fin-back-hover-ink (#000 light,
+   #fff dark), no transition. */
 .pc-fin-back {
   align-items: center;
   background: transparent;
@@ -6336,7 +6337,7 @@ a.pc-health-control {
   padding: 0 2px;
 }
 .pc-fin-back svg { display: block; height: 28px; width: 28px; }
-.pc-fin-back:hover, .pc-fin-back.is-hover { background: var(--fin-fill); color: var(--fin-back-hover-ink); }
+.pc-fin-back:hover, .pc-fin-back.is-hover { background: var(--fin-fill); border-color: var(--fin-fill); color: var(--fin-back-hover-ink); }
 .pc-fin-back:focus-visible, .pc-fin-back.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 
 /* ---------- tab bar: search │ pills ······ share ---------- */

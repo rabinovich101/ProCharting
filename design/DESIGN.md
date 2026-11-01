@@ -2371,6 +2371,7 @@ components-admin:
     phone: "≤767px window: 44 × 44 (padding 0 7px, margin −5px −5px −5px 0), header stays 56px"
   financials-back-hover:
     backgroundColor: "{colors-financials.fin-fill}"
+    borderColor: "{colors-financials.fin-fill}"
     textColor: "{colors-financials.fin-back-hover-ink}"
     transition: none
   financials-pill:
@@ -4464,8 +4465,8 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
 - Header: 56px, padding `15 40 7`. It ends in Back to chart, TradingView's icon-only × at every
   width (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, AAOI and VXX, both themes):
   34 × 34, padding 0 2, radius 8, a 28px glyph, its right edge on Share's at the area less the side
-  gap (431, 731 and 931 at areas 451, 751 and 951; 1526 at 1566). It hovers `fin-fill` with
-  `fin-back-hover-ink`, black in light and white in dark, at once. The header's letter is the
+  gap (431, 731 and 931 at areas 451, 751 and 951; 1526 at 1566). It hovers `fin-fill`, its 1px
+  border in `fin-fill` too, with `fin-back-hover-ink`, black in light and white in dark, at once. The header's letter is the
   ticker's first letter (KO's is K), as TradingView's.
 - Glyphs: Back to chart, the tab bar's search, the Statements table head's search (its own
   magnifier), Share, the ••• pill, the card help (its question mark cut out of the disc), the

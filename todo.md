@@ -14250,3 +14250,38 @@ Not verified:
 - The arrow's height on Linux: it follows the font's x-height there, as TradingView's does.
 - Native: untouched. Its symbol header's badge is already the ticker's first letter
   (`app/mobile/features/chart/api/search-api.ts:186`).
+
+Verification fixes (2026-11-01):
+- fin-back-hover-border-colour: real, fixed. Live TradingView, AAOI in-chart at windows 801 and
+  1916, both themes, a fresh load each (`tv-backborder.mjs` in scratchpad `build/G2a-header-glyphs/`,
+  output in `vfix/`): the hovered × draws its 1px border in the fill on all four sides, `#f2f2f2`
+  light and `#1a1a1a` dark, already 40ms after the pointer arrives and the same at 740ms; its
+  `--ui-lib-light-button-default-color-border` goes from `#0000` to the fill. At rest the border is
+  transparent, as ours. Ours kept the border transparent on hover, so the radius-8 corners blended
+  into the page instead of the fill.
+  - `globals.css` `.fin-back:hover` and `preview.css` `.pc-fin-back:hover, .pc-fin-back.is-hover`
+    add `border-color: var(--fin-fill)`. The gallery's "back × · hover" and "back · phone hover"
+    specimens take it through `.is-hover`; the phone rule sets no border, so the 44 × 44 target
+    gets it too. No new token: TradingView's border variable is its fill.
+  - DESIGN.md: `financials-back-hover` has `borderColor: fin-fill`; the Layout header line says the
+    1px border takes the fill too.
+  - financials.spec.ts "Back to chart is TradingView's icon-only × at every width" reads the four
+    hovered border colours (the fill, both themes) and the rest border (transparent).
+- App (a temporary spec under the lock, deleted): hover and rest crops of the × (the probe's clip,
+  6px around the box) at 801 and 1916, both themes. Hovered: 0 differing pixels against
+  TradingView at 1916 in both themes and at 801 dark, 9 pixels by 1 level at 801 light. At rest: 0
+  in all four.
+- Gallery (file://, 1916, both themes): the `.is-hover` specimen and a real `:hover` on the first
+  header's × compute the fill on all four sides, the rest border transparent. The specimen's crop
+  is within 1 level of TradingView's (7 pixels light, 5 dark); the real hover within 2 (35 and 45
+  pixels). TradingView's own 801 and 1916 hovers differ by 7 pixels at 1 level.
+- Selenium (headless Chrome, financials-view.html at 1916, both themes, under the selenium lock):
+  the hovered header × matches the page's `.is-hover` specimen within 4 levels at the corners (4
+  and 6 pixels), so Selenium shows the filled border too. That Chrome draws the rounded corners
+  and the × diagonals with other anti-aliasing than Playwright's Chromium (40 to 78 corner pixels,
+  up to 9 levels, against both TradingView's crop and the Playwright crop), an engine difference
+  that does not depend on the rule.
+- Tests: `test:design-token-parity` passes; `npx tsc --noEmit` clean; the eight
+  `financials*.spec.ts` under the app-e2e lock: 153 passed (with the two-test probe, 155).
+  app/mobile was not run: the change is web CSS, DESIGN.md and a web spec, with no shared lib,
+  token or native file.
