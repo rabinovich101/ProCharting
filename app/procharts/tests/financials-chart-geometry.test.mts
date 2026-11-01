@@ -13,6 +13,7 @@ import {
   readRuleRow,
   readValueRow,
   resolvePlotSpan,
+  snapRuleBox,
   spanValueToY,
   splitAfterSlashes,
   valueToY,
@@ -24,6 +25,7 @@ import {
   ceilToLayoutUnit,
   layoutBarColumns,
   layoutDashedBorder,
+  layoutPageColumns,
   readConnectorWidth,
   resolveBarColumnOptions,
   resolveWaterfallColumnOptions,
@@ -197,6 +199,55 @@ test("frames: the rules centred on TradingView's rule boxes, cards and large cha
   assert.equal(LARGE_FRAME.height, 162);
 });
 
+test("rules: TradingView's 1px rule box, each edge snapped half up to a device pixel", () => {
+  const boxes = (rows: readonly number[], ratio: number) =>
+    rows.map((row) => {
+      const { top, height } = snapRuleBox(row, ratio);
+      return [top, height];
+    });
+  // TradingView in system Chrome, AAOI at 1916 (2026-11-01): one row per rule, 7 / 40 / 72 / 105
+  // / 137 on the cards and Statements at a ratio of 1; 39.5-40.5 and 104.5-105.5 at a real 2.
+  assert.deepEqual(boxes(LARGE_FRAME.gridRows, 1), [
+    [7, 1],
+    [40, 1],
+    [72, 1],
+    [105, 1],
+    [137, 1],
+  ]);
+  assert.deepEqual(boxes(CARD_FRAME.gridRows, 2), [
+    [7, 1],
+    [39.5, 1],
+    [72, 1],
+    [104.5, 1],
+    [137, 1],
+  ]);
+  // Capital structure: rows 0 / 33 / 65 / 98 / 130; the fund chart 8 / 41 / 73 / 106 / 138.
+  assert.deepEqual(
+    boxes(SPLIT_FRAME.gridRows, 1).map(([top]) => top),
+    [0, 33, 65, 98, 130],
+  );
+  assert.deepEqual(
+    boxes(SPLIT_FRAME.gridRows, 2).map(([top]) => top),
+    [0, 32.5, 65, 97.5, 130],
+  );
+  assert.deepEqual(
+    boxes(FUND_DIVIDENDS_FRAME.gridRows, 1).map(([top]) => top),
+    [8, 41, 73, 106, 138],
+  );
+  assert.deepEqual(
+    boxes(FUND_DIVIDENDS_FRAME.gridRows, 2).map(([top]) => top),
+    [8, 40.5, 73, 105.5, 138],
+  );
+  // Any ratio: both edges on device pixels, a rule at least one device pixel tall.
+  for (const ratio of [1.25, 1.5, 3]) {
+    for (const [top, height] of boxes(LARGE_FRAME.gridRows, ratio)) {
+      assert.ok(Math.abs(top * ratio - Math.round(top * ratio)) < 1e-9);
+      assert.ok(Math.abs(height * ratio - Math.round(height * ratio)) < 1e-9);
+      assert.ok(height * ratio >= 1 - 1e-9);
+    }
+  }
+});
+
 test("value and label rows: TradingView's 129px pane between the outer rules", () => {
   const rows = (read: (index: number) => number) => [0, 1, 2, 3, 4].map(read);
   // Its pane runs from under the top rule's pixel row to the bottom rule's, 32.25 a band: AAOI's
@@ -335,6 +386,44 @@ test("large and fund columns: a share each, or sized from their bars", () => {
 
 // TradingView's filmstrip columns grow from a strip / 7 basis to fill the plot (flex 1 1 auto), so
 // a history of seven or fewer divides it: its captured boxes (no pager, 1916, 2026-11-01).
+test("paged charts: TradingView's strip, scrolled by whole device pixels", () => {
+  const options = resolveBarColumnOptions(48, 'share', 1);
+  // AAOI's Earnings at 1916 (TradingView, 2026-11-01, ten years 2019-2028): EPS on a 1364.203125
+  // plot, a 194.875 pitch and the strip scrolled 1949 - 1364 = 585, so 2022 starts at -0.375.
+  const eps = layoutPageColumns(1364.203125, 10, resolveChartWindow(10, 0), 1);
+  assert.deepEqual(eps, { left: -0.375, pitch: 194.875, width: 1364.125 });
+  // Its 2022 bars: TradingView's boxes 102.96875 and 176.390625 less the plot's 76.
+  const [first] = layoutBarColumns(eps.width, 7, 2, options);
+  assert.deepEqual(
+    first?.bars.map((bar) => [eps.left + bar.x, bar.width]),
+    [
+      [26.96875, 66.734375],
+      [100.390625, 66.765625],
+    ],
+  );
+  // Revenue on 1362.1875 scrolls 584: 2022 at -0.21875. Quarterly (14 columns) on 1344.46875
+  // scrolls 1345: Q4 '25 at -0.5625. At 1301 EPS on 789.203125 scrolls 338: 2022 at +0.203125.
+  assert.equal(layoutPageColumns(1362.1875, 10, resolveChartWindow(10, 0), 1).left, -0.21875);
+  assert.equal(layoutPageColumns(1344.46875, 14, resolveChartWindow(14, 0), 1).left, -0.5625);
+  assert.equal(layoutPageColumns(789.203125, 10, resolveChartWindow(10, 0), 1).left, 0.203125);
+  // The earlier page steps back seven columns from the end and stops at 0.
+  assert.equal(layoutPageColumns(1364.203125, 10, resolveChartWindow(10, 1), 1).left, 0);
+  // At a real ratio of 2 the scroll takes half pixels: 14 columns of 194.8828125 scroll
+  // 2728.5 - 1364 = 1364.5, and the earlier page 1364.5 - 1364.1796875, snapped to 0.5.
+  assert.deepEqual(layoutPageColumns(1364.203125, 14, resolveChartWindow(14, 0), 2), {
+    left: -0.3203125,
+    pitch: 194.8828125,
+    width: 1364.1796875,
+  });
+  assert.equal(layoutPageColumns(1364.203125, 14, resolveChartWindow(14, 1), 2).left, -0.5);
+  // Seven or fewer columns divide the plot.
+  assert.deepEqual(layoutPageColumns(1400, 7, resolveChartWindow(7, 0), 1), {
+    left: 0,
+    pitch: 200,
+    width: 1400,
+  });
+});
+
 test('a short history: n shares of the whole plot, as TradingView draws seven or fewer', () => {
   // CRWV's four Statements years on a 1426.625 plot, five bars a column.
   const statements = layoutBarColumns(1426.625, 4, 5, resolveBarColumnOptions(48, 'share', 1));

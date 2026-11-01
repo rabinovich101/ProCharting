@@ -9486,12 +9486,17 @@ which parts it took.
   waterfall bars have no 1px top padding, and the columns are float slots where the web lays out
   `layoutBarColumns`' layout units; the waterfall connectors keep crisp 3/2 dashes and the hatch a
   stroked line, where TradingView's web view uses an anti-aliased 1px dashed border and a
-  repeating gradient. Measure the phone pages before copying the web.)
+  repeating gradient. Measure the phone pages before copying the web. Seen in W5's last
+  differences: the web's rules are now TradingView's 1px rule boxes snapped to device pixels,
+  39.5-40.5 and 104.5-105.5 at a ratio of 2; native `ChartGridLines` draws whole point rows
+  (`readRuleTop`), which match at 1 only.)
 - [ ] G5d Fund Profile and Holdings parity.
 - [ ] G5e Charts scroll sideways and open at their end. (Seen in G2c: the native stacked chart
   already reads `resolveChartWindow` and drops its pagers at seven columns or fewer; the grouped
   and bar-line charts keep seven right-aligned slots through `resolveFirstSlot`, which stays
-  exported for them until this group. No native fixture has exactly seven columns.)
+  exported for them until this group. No native fixture has exactly seven columns. Seen in W5's
+  last differences: a paged web `GroupedBarChart` lays its page on TradingView's strip,
+  `layoutPageColumns`; native pages still divide the plot in sevenths.)
 - [ ] G5f Floating quote card and pinned table head.
 - [ ] G5g Metric search sheet and Statements head search.
 - [ ] G5h Loading frame instead of a spinner.
@@ -15061,3 +15066,142 @@ Tests:
 - app/mobile: `pnpm typecheck`, `pnpm lint` and `pnpm test` (172) pass. The twelve
   `tests/financials*.spec.ts` under the mobile-e2e lock: 96 passed.
 - services/scanner is unchanged and was not run.
+
+### Last differences (2026-11-01)
+
+W5's last verification left three records. Each was re-measured first: TradingView live, logged
+out, in-chart, a fresh load per width; ours under the app-e2e lock with a scratch spec and config
+outside the repo. Both ran in four modes: the headless shell (software raster, SwiftShader), system
+Chrome 156 through Playwright's `channel: 'chrome'` (GPU raster, ANGLE Metal on the M3 Max), and
+each at a ratio of 1 and at a real ratio of 2 (`--force-device-scale-factor=2`, `viewport: null`).
+Two were fixed at the root. The third was already fixed in G2c.
+
+Rules on whole rows (rules-integer-rows-gpu-raster):
+- Re-measured, ours before the fix, AAOI at 1916. System Chrome at a ratio of 1 painted every
+  rule on a whole row as two half-tone rows:
+  - cards and large charts: 39+40 and 104+105 at 248-249;
+  - the card baseline on 105: 104+105 at 183;
+  - Capital structure: 32+33 and 97+98;
+  - the SPY fund chart: 40+41 and 105+106.
+  The headless shell painted one row each. At a real ratio of 2 both painted 39.5-40.5 and
+  104.5-105.5.
+- TradingView in the same four modes, AAOI at 1916 and SPY's Profile:
+  - at a ratio of 1, one row per rule in both rasters: 7 / 40 / 72 / 105 / 137 from the frame's
+    top, 242 with the bold rule at 112; the fund chart 8 / 41 / 73 / 106 / 138;
+  - at a real ratio of 2: 7-8, 39.5-40.5, 72-73, 104.5-105.5 and 137-138; the fund chart
+    40.5-41.5 and 105.5-106.5.
+  Its rules are 1px div borders, and Chromium snaps each edge of the box to a device pixel, half
+  up.
+- Fix: `snapRuleBox(row, pixelRatio)` in `lib/chart-frame.ts` gives that box. `ChartGrid` draws
+  each rule as a `<rect>` on it, at the `useDevicePixelRatio` ratio, and `.fin-grid` /
+  `.fin-baseline` fill instead of stroke. The three loading charts (Dividends, Earnings,
+  Segments) render `ChartGrid` with `x2={null}` for a full-width rule. `gridRows` keep the box
+  centres, so the hover band, the tooltip and native are unchanged.
+- Gallery: all 570 rule lines of the seven web Financials pages became rects with the rows of a
+  ratio of 1 and a `data-rule-row` centre; `preview.js` redraws them for the window's ratio with
+  the same formula and again when the ratio changes. `native-financials.html` keeps its lines
+  (G5), so `preview.css` keeps a stroke rule for `line.pc-fin-grid` / `line.pc-fin-baseline`.
+- After, ours in all four modes: 12 charts (eight Overview cards with Capital structure,
+  Statements, both Earnings charts, the SPY fund chart) paint one row per rule, at 242 with the
+  baseline at 112: 7 / 40 / 72 / 105 / 137, Capital structure 0 / 33 / 65 / 98 / 130, the fund
+  chart 8 / 41 / 73 / 106 / 138. At 2 they paint TradingView's rows above.
+- After, the gallery: 114 specimens in each of the four modes match the formula. One specimen,
+  a hover state, has the band behind its strip; its rules are on the right rows too. Selenium
+  (system Chrome, 1916): the four charts in view paint single rows, 242 and 112 in light, 26 and
+  140 in dark.
+- Round 1's large-rules-dpr2 and split-rules-dpr2 notes: TradingView at a real ratio of 2 in
+  system Chrome paints the cards and Statements on 39.5-40.5 and 104.5-105.5, as the rects do.
+  Its Capital structure pane (345.5 wide, starting at frame row 1) paints rows 0 / 33 / 65 / 98 /
+  130 at a ratio of 1 in both rasters, and 0-1, 32.5-33.5, 65-66, 97.5-98.5 and 130-131 at 2,
+  the bold rule last. That is SPLIT_FRAME's rects in all four modes.
+
+Earnings bar x edges (earnings-tab-bar-x-edges):
+- Re-measured TradingView at 801, 901, 1101, 1301 and 1916, and at a real ratio of 2 at 1916. Its
+  Earnings charts hold every column on one strip: ten annual and fourteen quarterly. Each column
+  is floor(plot in layout units / 7): 194.875 on the 1364.203125 plot at 1916, 112.734375 on
+  789.203125 at 1301, 41.3125 on 289.203125 at 801. The `items` scroller's scrollLeft is the
+  strip's snapped width less the plot's:
+  - at 1916, EPS 1949 - 1364 = 585, Revenue 584, the quarterly Revenue 2689 - 1344 = 1345;
+  - 338 at 1301, 253 and 252 at 1101, 167 and 166 at 901, 124 and 123 at 801;
+  - 1364.5 for fourteen columns at a real ratio of 2.
+  The earlier pager steps the scroll back seven columns and stops at 0. With ten years that is 0;
+  with fourteen quarters it is 1 at 1916 and 0.5 at a ratio of 2, not 0.
+- Ours before the fix, with the fixture cut to TradingView's ten years and fourteen quarters,
+  painted bar x edges against TradingView's (EPS / Revenue, of 11 bars each):
+  - 1916: 6 / 5;
+  - 1301: 6 / 9;
+  - 1101: 5 / 6;
+  - 901: 5 / 1;
+  - 801: 1 / 0.
+  That is 44 of 110.
+- Fix: `layoutPageColumns(plotWidth, columnCount, chartWindow, pixelRatio)` in
+  `lib/column-layout.ts`:
+  - seven or fewer columns divide the plot, as before;
+  - a paged chart gets that pitch and scroll, and returns the page's first column `left` (-0.375
+    for 2022 at 1916, +0.203 at 1301), the pitch and the seven columns' width.
+  `GroupedBarChart` lays its bars on that width and adds `left` to:
+  - the bars and x labels;
+  - the hover band and the pointer slots (`useChartHover`'s `plotLeft`);
+  - the forecast hatch and chip;
+  - the tooltip anchor.
+  The page windows and pagers are unchanged.
+- After: 0 of 110 painted edges differ at the five widths, 0 of 22 at a real ratio of 2, and 0 of
+  10 on the fourteen-quarter Revenue chart at 1916. The function alone reproduces every
+  TradingView dump: 68 scroll offsets, among them the 1 and 0.5 earlier pages, and 952 bar edges.
+- Statements and Statistics share `GroupedBarChart`, so their paged charts take the strip too.
+  TradingView's Statements sits in the same `items` scroller, but its paged charts cannot be
+  measured logged out: its Quarterly opens the sign-up wall. With our fixture, AAOI's sixteen
+  Statements years page, where logged-out TradingView shows seven.
+- Gallery: the ten Earnings specimens on financials-earnings-dividends.html were moved onto the
+  strip from each one's own column count (its table: 12 years, 26 quarters, 9 with no coverage).
+  43 bars changed by a pixel, along with their labels, hatches, chips, the hover band and the
+  tooltip. The geometry table on financials-charts.html says so.
+- Not done, filed here: the paged specimens on financials-charts.html, financials-statements.html
+  and financials-statistics.html still divide the plot in sevenths. Their column counts are not
+  on the page, and the strip moves their edges by a pixel at most. `BarLineChart`'s large chart
+  (the Dividends tab) and `StackedBarChart` (Segments) keep the divided page when paged; neither
+  TradingView chart pages logged out (KO's Dividends and AAOI's Segments hold seven).
+
+Gallery Dividend history label column (gallery-dividend-history-label-column):
+- Already fixed by G2c (81e28c26). Specimens 14, 15, 16 and 18 write the left labels at x 37.34
+  and the plot at 53.34. Measured in the shell and system Chrome, both themes:
+  - the widest label, "0.75%", is 37.3438 wide, which rounds up to the layout unit 37.34375;
+  - the glyph boxes start at -0.004, inside the SVG box;
+  - the right column is 26.25, its widest label rounded up the same way.
+  The record came from the G2b round on c78a0ab7, where the labels sat at 34.44. Nothing changed.
+
+Docs: DESIGN.md:
+- the `financials-chart.grid` token;
+- a new `financials-chart.strip` token, which the `columns` token points to;
+- the card charts bullet and the columns prose;
+- the bar edges bullet, on rects against `crispEdges` and on GPU raster.
+`docs/architecture/financials.md` covers the chart frame, the pager paragraph and the columns.
+The feature map gains a `financials-rules` entry, the Earnings strip, and `rect.fin-grid`. No
+module moved, so ARCHITECTURE.md is unchanged. Native follow-ups are on the G5c and G5e
+checklist lines.
+
+Tests:
+- Unit tests in `financials-chart-geometry.test.mts`:
+  - `snapRuleBox` on every frame at 1 and 2, plus whole device pixels at 1.25, 1.5 and 3;
+  - `layoutPageColumns` against TradingView's 1916, 1301 and DPR-2 strips, its 2022 bars and its
+    earlier pages.
+- The server-markup tests read rects: Dividends, Earnings and Segments loading, the dot plot's
+  baseline at 137.
+- New e2e in `financials-earnings.spec.ts`, at 1916 with TradingView's ten years:
+  - the rule rects on 7 / 40 / 72 / 105 / 137;
+  - the labels on the strip, from 97.06;
+  - the painted bars 27-94, 100-167, 222-289 and 295-362;
+  - the hatch at 779.125;
+  - the oldest page from 97.44.
+  `financials-device-pixel-ratio.spec.ts` checks Performance's rules on 7 / 39.5 / 72 / 104.5 /
+  137 at a real ratio of 2. Seven specs moved from `line.fin-grid` to `rect.fin-grid`.
+- app/procharts:
+  - `npx tsc --noEmit` clean;
+  - eslint on the changed sources: 0 errors, and no warning on an added line;
+  - `test:financials-view` 524 pass;
+  - `test:design-token-parity` passes.
+- e2e, the nine `financials*.spec.ts` under the app-e2e lock:
+  - eight specs: 142 passed and 1 failed, a `.fin-chart.is-loading line` selector in the
+    Dividends spec, now `rect.fin-grid`;
+  - then Dividends, Earnings and Statistics: 39 passed.
+- app/mobile: `pnpm test` 172 pass; `pnpm typecheck` and `pnpm lint` clean.

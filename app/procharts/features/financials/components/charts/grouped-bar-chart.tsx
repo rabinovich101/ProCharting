@@ -30,6 +30,7 @@ import {
 } from '@/features/financials/lib/chart-frame';
 import {
   layoutBarColumns,
+  layoutPageColumns,
   resolveBarColumnOptions,
 } from '@/features/financials/lib/column-layout';
 import { resolveForecastZone } from '@/features/financials/lib/forecast-zone';
@@ -99,7 +100,8 @@ export function GroupedBarChart({
   const columnGap = useColumnGap(plotBoxRef, 'stock');
   const tooltipUnit = unit === undefined ? currency : unit;
 
-  const { pageWindow, slotCount, isPaged } = resolveChartWindow(columns.length, pageFromNewest);
+  const chartWindow = resolveChartWindow(columns.length, pageFromNewest);
+  const { pageWindow, slotCount, isPaged } = chartWindow;
   const visibleColumns = columns.slice(pageWindow.start, pageWindow.end);
   const values = series.flatMap((entry) => entry.values);
   const hasValues = values.some((value) => value !== null && Number.isFinite(value));
@@ -111,13 +113,16 @@ export function GroupedBarChart({
   // ("−200.00 M" 61.09 at 12px on its Statements chart).
   const axisWidth = useAxisWidth(axisRef, tickLabels.join('|'), hasValues && hasPlot);
   const plotWidth = hasValues ? Math.max(boxWidth - AXIS_GAP - axisWidth, 0) : boxWidth;
-  const pitch = plotWidth / slotCount;
+  // The page's columns: the plot divided, or seven of TradingView's scrolled strip, whose first
+  // column starts up to a pixel left of the plot.
+  const pageColumns = layoutPageColumns(plotWidth, columns.length, chartWindow, pixelRatio);
+  const { pitch } = pageColumns;
   // Bars of both signs start on the zero value row, as TradingView's.
   const zeroY = valueToY(FRAME, scale, 0);
-  // The page's columns as Chromium lays TradingView's out, each an equal share of the plot, with
-  // its column gap and spacer floor for the area (Layout, Phone).
+  // The page's columns as Chromium lays TradingView's out, each an equal share of their span,
+  // with its column gap and spacer floor for the area (Layout, Phone).
   const barColumns = layoutBarColumns(
-    plotWidth,
+    pageColumns.width,
     slotCount,
     series.length,
     resolveBarColumnOptions(columnGap, 'share', pixelRatio),
@@ -129,8 +134,8 @@ export function GroupedBarChart({
       : null;
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
     pitch,
-    plotLeft: 0,
-    plotWidth,
+    plotLeft: pageColumns.left,
+    plotWidth: pageColumns.width,
     firstSlot: 0,
     slotCount: visibleColumns.length,
   });
@@ -164,7 +169,7 @@ export function GroupedBarChart({
               className="fin-forecast"
               aria-hidden="true"
               style={{
-                left: roundCoordinate(forecastZone.left),
+                left: roundCoordinate(pageColumns.left + forecastZone.left),
                 width: roundCoordinate(forecastZone.width),
               }}
             />
@@ -182,7 +187,7 @@ export function GroupedBarChart({
                 {hoveredSlot !== null && hoveredColumn ? (
                   <rect
                     className="fin-band"
-                    x={roundCoordinate(hoveredSlot * pitch)}
+                    x={roundCoordinate(pageColumns.left + hoveredSlot * pitch)}
                     y={RULE_ROWS[0]}
                     width={roundCoordinate(pitch)}
                     height={RULE_ROWS[4] - RULE_ROWS[0]}
@@ -207,7 +212,7 @@ export function GroupedBarChart({
                               } as CSSProperties
                             }
                             d={buildBarPath(
-                              slot.x,
+                              pageColumns.left + slot.x,
                               slot.width,
                               zeroY,
                               valueToY(FRAME, scale, value),
@@ -234,7 +239,7 @@ export function GroupedBarChart({
                   labels={visibleColumns.map((column, offset) => ({
                     id: column.id,
                     lines: labelLines[offset] ?? [column.label],
-                    x: (offset + 0.5) * pitch,
+                    x: pageColumns.left + (offset + 0.5) * pitch,
                   }))}
                 />
               </>
@@ -244,7 +249,7 @@ export function GroupedBarChart({
             <span
               className="fin-forecast-chip"
               aria-hidden="true"
-              style={{ left: roundCoordinate(forecastZone.chipLeft) }}
+              style={{ left: roundCoordinate(pageColumns.left + forecastZone.chipLeft) }}
             >
               Forecast
             </span>
@@ -254,7 +259,10 @@ export function GroupedBarChart({
             hoverKey={hoveredSlot}
             anchor={
               hoveredSlot !== null && hoveredColumn
-                ? { x: (hoveredSlot + 0.5) * pitch, y: RULE_ROWS[0] - TOOLTIP_OFFSET }
+                ? {
+                    x: pageColumns.left + (hoveredSlot + 0.5) * pitch,
+                    y: RULE_ROWS[0] - TOOLTIP_OFFSET,
+                  }
                 : null
             }
           >

@@ -179,10 +179,13 @@ test('Annual while the quote document loads: a live segment over the loading sha
   assert.equal([...html.matchAll(/role="status"/g)].length, 1);
   assert.equal(readChartName(html), null);
   assert.match(html, /<svg class="fin-chart is-large is-loading" height="162" aria-hidden="true">/);
-  const rules = [...html.matchAll(/<line class="fin-grid" x1="0" x2="100%" y1="([\d.]+)"/g)];
+  // TradingView's rule boxes on rows 7 / 40 / 72 / 105 / 137 (a pixel ratio of 1 on the server).
+  const rules = [
+    ...html.matchAll(/<rect class="fin-grid" x="0" y="([\d.]+)" width="100%" height="1"/g),
+  ];
   assert.deepEqual(
     rules.map(([, y]) => y),
-    ['7.5', '40', '72.5', '105', '137.5'],
+    ['7', '40', '72', '105', '137'],
   );
   assert.match(html, /<\/span>Reported<\/span>.*<\/span>Estimate<\/span>/);
 });

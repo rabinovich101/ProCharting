@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
+import { ChartGrid } from '@/features/financials/components/charts/chart-axes';
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import { SeriesTooltipRow } from '@/features/financials/components/charts/chart-tooltip';
 import { GroupedBarChart } from '@/features/financials/components/charts/grouped-bar-chart';
@@ -145,9 +146,7 @@ export function EarningsMetricLoading({ metric }: { metric: EarningsMetric }) {
           height={LARGE_FRAME.height}
           aria-hidden="true"
         >
-          {LARGE_FRAME.gridRows.map((row) => (
-            <line key={row} className="fin-grid" x1="0" x2="100%" y1={row} y2={row} />
-          ))}
+          <ChartGrid frame={LARGE_FRAME} x1={0} x2={null} baselineIndex={null} />
         </svg>
         <ChartLegend
           items={rows.flatMap((row) =>

@@ -10,8 +10,8 @@ import { signInAsTestUser } from './support/session';
 
 /**
  * The Financials bar charts at a real device pixel ratio of 2 (DESIGN.md section Financials view,
- * Bar edges). `useDevicePixelRatio` reads 2, so every bar edge snaps to a half pixel and a y label
- * column rounds up to a 128th of a CSS pixel, as Chromium lays out and paints TradingView's boxes
+ * Bar edges). `useDevicePixelRatio` reads 2, so every bar edge and rule box snaps to a half pixel
+ * and a y label column rounds up to a 128th of a CSS pixel, as Chromium lays out and paints TradingView's boxes
  * on a Retina screen. Chromium starts with `--force-device-scale-factor=2` and no emulated
  * viewport: Playwright's `deviceScaleFactor` emulation lays CSS boxes out on CSS pixels while the
  * SVG rasterizes on device pixels, so it does not behave as a real ratio of 2 (todo.md, Review of
@@ -103,12 +103,29 @@ test.describe('signed in', () => {
       [69.5, 105],
     ]);
 
+    // Its rules: TradingView's 1px rule boxes, each edge on a device pixel, 39.5 and 104.5 at 2.
+    expect(
+      await performance.evaluate((svg) =>
+        Array.from(svg.querySelectorAll('rect.fin-grid, rect.fin-baseline'), (rule) => [
+          Number(rule.getAttribute('y')),
+          Number(rule.getAttribute('height')),
+        ]),
+      ),
+    ).toEqual([
+      [7, 1],
+      [39.5, 1],
+      [72, 1],
+      [104.5, 1],
+      [137, 1],
+    ]);
+
     // The y label column: its widest label rounded up to a layout unit, a 128th of a CSS pixel.
     const axis = await performance.evaluate((svg) => {
       const width = (svg as SVGSVGElement).viewBox.baseVal.width;
       const plotRight = Math.max(
-        ...Array.from(svg.querySelectorAll('line.fin-grid, line.fin-baseline'), (line) =>
-          Number(line.getAttribute('x2')),
+        ...Array.from(
+          svg.querySelectorAll('rect.fin-grid, rect.fin-baseline'),
+          (rule) => Number(rule.getAttribute('x')) + Number(rule.getAttribute('width')),
         ),
       );
       const values = Array.from(svg.querySelectorAll<SVGTextElement>('text.is-value')).filter(

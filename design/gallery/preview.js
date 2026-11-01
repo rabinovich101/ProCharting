@@ -62,4 +62,25 @@
       ev.source.postMessage({ type: "pc-theme", theme: current() }, "*");
     }
   });
+
+  // Financials chart rules (rect[data-rule-row]): TradingView's 1px rule box centred on the row,
+  // each edge snapped half up to a device pixel, as the app's snapRuleBox. The pages hold the
+  // rows for a pixel ratio of 1; this redraws them for the window's (39.5 to 40.5 at 2), again
+  // whenever the ratio changes.
+  function snapChartRules() {
+    var ratio = window.devicePixelRatio || 1;
+    var snap = function (value) {
+      return Math.round(value * ratio) / ratio;
+    };
+    document.querySelectorAll("rect[data-rule-row]").forEach(function (rect) {
+      var row = Number(rect.getAttribute("data-rule-row"));
+      var top = snap(row - 0.5);
+      rect.setAttribute("y", String(top));
+      rect.setAttribute("height", String(snap(row + 0.5) - top));
+    });
+    window
+      .matchMedia("(resolution: " + ratio + "dppx)")
+      .addEventListener("change", snapChartRules, { once: true });
+  }
+  document.addEventListener("DOMContentLoaded", snapChartRules);
 })();

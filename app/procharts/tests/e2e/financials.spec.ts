@@ -288,10 +288,10 @@ test.describe('signed in', () => {
     await expect(view.getByRole('button', { name: /^(Earlier|Later) periods$/ })).toHaveCount(0);
     const readPlacement = () =>
       chart.evaluate((svg) => {
-        const grid = svg.querySelector('line.fin-grid');
+        const grid = svg.querySelector('rect.fin-grid');
         const frame = svg.closest('.fin-paged')?.getBoundingClientRect();
         return {
-          plotWidth: Number(grid?.getAttribute('x2')),
+          plotWidth: Number(grid?.getAttribute('width')),
           labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
             Number(label.getAttribute('x')),
           ),
@@ -374,7 +374,9 @@ test.describe('signed in', () => {
     const axis = await chart.evaluate((svg) => {
       const width = (svg as SVGSVGElement).viewBox.baseVal.width;
       const plotRight = Math.max(
-        ...[...svg.querySelectorAll('line.fin-grid')].map((line) => Number(line.getAttribute('x2'))),
+        ...[...svg.querySelectorAll('rect.fin-grid')].map(
+          (rule) => Number(rule.getAttribute('x')) + Number(rule.getAttribute('width')),
+        ),
       );
       const labels = [...svg.querySelectorAll('text')].filter(
         (text) => text.getAttribute('text-anchor') === 'end',
@@ -436,7 +438,7 @@ test.describe('signed in', () => {
 
     const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
     await expect(chart.locator('path.fin-mark').first()).toBeVisible();
-    await expect(chart.locator('line.fin-grid').first()).toHaveCSS('stroke', 'rgb(242, 242, 242)');
+    await expect(chart.locator('rect.fin-grid').first()).toHaveCSS('fill', 'rgb(242, 242, 242)');
     const box = (await chart.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
     const tooltip = page.locator('.fin-tip .fin-tooltip');
@@ -489,7 +491,7 @@ test.describe('signed in', () => {
     // The chart first: hovering a row below scrolls the chart out of the view.
     const chart = view.locator('svg.fin-chart[aria-label^="Income statement"]');
     await expect(chart.locator('path.fin-mark').first()).toBeVisible();
-    await expect(chart.locator('line.fin-grid').first()).toHaveCSS('stroke', 'rgb(26, 26, 26)');
+    await expect(chart.locator('rect.fin-grid').first()).toHaveCSS('fill', 'rgb(26, 26, 26)');
     const box = (await chart.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
     await expect(chart.locator('.fin-band')).toHaveCSS('fill', 'rgba(26, 26, 26, 0.5)');

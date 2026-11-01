@@ -182,7 +182,7 @@ test('the skeleton: real titles, five rules, skeleton chips, heads and row label
     2,
   );
   assert.equal(count(markup, /<svg class="fin-chart is-large is-loading" height="162">/g), 2);
-  assert.equal(count(markup, /<line class="fin-grid"/g), 10);
+  assert.equal(count(markup, /<rect class="fin-grid"/g), 10);
   // No pagers, axes or marks.
   assert.ok(!markup.includes('fin-pager'));
   assert.ok(!markup.includes('<text'));

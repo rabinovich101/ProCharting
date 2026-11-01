@@ -517,8 +517,8 @@ test("a dot plot draws its zero as the bold ink baseline only on the bottom rule
       }),
     );
     return {
-      baselines: [...html.matchAll(/<line class="fin-baseline"[^>]*y1="([\d.]+)"/g)].map(
-        ([, y]) => Number(y),
+      baselines: [...html.matchAll(/<rect class="fin-baseline"[^>]*y="([\d.]+)"/g)].map(([, y]) =>
+        Number(y),
       ),
       boldLabels: [...html.matchAll(/<text class="is-value is-zero"[^>]*>([^<]*)<\/text>/g)].map(
         ([, label]) => label,
@@ -527,7 +527,7 @@ test("a dot plot draws its zero as the bold ink baseline only on the bottom rule
   };
   assert.deepEqual(zeroOf(modeOf(eps, 'annual')), { baselines: [], boldLabels: [] });
   assert.deepEqual(zeroOf(modeOf(eps, 'quarterly')), { baselines: [], boldLabels: [] });
-  assert.deepEqual(zeroOf(modeOf(revenue, 'annual')), { baselines: [137.5], boldLabels: ['0.00'] });
+  assert.deepEqual(zeroOf(modeOf(revenue, 'annual')), { baselines: [137], boldLabels: ['0.00'] });
 });
 
 test('Earnings Annual is disabled without the quote document, a reported year or one currency', () => {

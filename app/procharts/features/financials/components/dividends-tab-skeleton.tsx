@@ -1,3 +1,4 @@
+import { ChartGrid } from '@/features/financials/components/charts/chart-axes';
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import { DividendPayoutHistory } from '@/features/financials/components/dividend-payout-history';
 import { PeriodMetricsTableSkeleton } from '@/features/financials/components/period-metrics-table';
@@ -28,9 +29,7 @@ export function DividendHistoryLoading() {
           height={LARGE_FRAME.height}
           aria-hidden="true"
         >
-          {LARGE_FRAME.gridRows.map((row) => (
-            <line key={row} className="fin-grid" x1="0" x2="100%" y1={row} y2={row} />
-          ))}
+          <ChartGrid frame={LARGE_FRAME} x1={0} x2={null} baselineIndex={null} />
         </svg>
         <ChartLegend items={LEGEND_ITEMS} />
       </div>

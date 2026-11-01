@@ -109,10 +109,10 @@ test.describe('signed in', () => {
     // pager; re-measured 2026-11-01).
     await expect(chart.getByRole('button', { name: /^(Earlier|Later) periods$/ })).toHaveCount(0);
     const placement = await chart.locator('svg.fin-chart').evaluate((svg) => {
-      const grid = svg.querySelector('line.fin-grid');
+      const grid = svg.querySelector('rect.fin-grid');
       return {
-        left: Number(grid?.getAttribute('x1')),
-        right: Number(grid?.getAttribute('x2')),
+        left: Number(grid?.getAttribute('x')),
+        right: Number(grid?.getAttribute('x')) + Number(grid?.getAttribute('width')),
         labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
           Number(label.getAttribute('x')),
         ),
@@ -278,7 +278,7 @@ test.describe('signed in', () => {
       'Dividend amount',
       'Dividend yield TTM',
     ]);
-    await expect(frame.locator('.fin-chart.is-loading line')).toHaveCount(5);
+    await expect(frame.locator('.fin-chart.is-loading rect.fin-grid')).toHaveCount(5);
     await expect(frame.locator('.fin-history-row.is-loading')).toHaveCount(3);
     isTradingViewDone = true;
     // The poll backs off 2, 2, 3, 5, 8 s.

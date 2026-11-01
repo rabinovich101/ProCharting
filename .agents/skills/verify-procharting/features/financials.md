@@ -83,7 +83,7 @@ must leave the chart exactly as it was on Back.
   Key facts' Website hovers `rgb(41, 98, 255)`; the Website link spans its cell (335.5 × 30 at a
   1566 area), so a point past its glyph turns host and glyph blue, and the Home page link has
   padding 2 and margin −2 (107 × 28 for ssga.com, its 2px rim hovers too) with the host where it
-  was; every chart grid rule (`line.fin-grid`) is `rgb(242, 242, 242)` in light and
+  was; every chart grid rule (`rect.fin-grid`) is `rgb(242, 242, 242)` in light and
   `rgb(26, 26, 26)` in dark, under the `rgb(43, 43, 43)` statement and payout row rules; the fund
   rows (Returns, Top 10, What's in the fund, Breakdown by region, Holdings) are ruled
   `rgb(26, 26, 26)` in dark and `rgb(242, 242, 242)` in light, the Holdings head
@@ -227,6 +227,11 @@ must leave the chart exactly as it was on Back.
     - Quarterly: every reported quarter and the next 4 forecasts, from the scan document.
   - The chart pages 7 periods and opens at the newest page, under the forecast hatch and the
     FORECAST chip centred on it. The table holds every column, scrolled to the newest.
+  - A paged chart is TradingView's strip: every column a seventh of the plot floored to a layout
+    unit, the strip scrolled by whole device pixels (to its end on the newest page, back seven
+    columns a page). With TradingView's ten logged-out years (2019 to 2028) at 1916, 2022 starts
+    0.375 left of the plot and its bars paint 27–94 and 100–167 from the plot's left, as
+    TradingView's; every bar edge matches at 801, 901, 1101, 1301 and 1916 and a real DPR 2.
   - The tooltip: Date, Reported, Estimate, Surprise with its percent. A forecast year has its Date
     and Estimate; columns older than the 8 report dates have no Date.
   - Annual: loading shape while the quote document is pending (Quarterly renders), with the
@@ -238,6 +243,12 @@ must leave the chart exactly as it was on Back.
       block's mode once the figures arrive.
     - When the frame gives way with a segment button focused, the same metric's button for the
       same mode takes focus. Focus outside the frame stays.
+- `financials-rules`: every chart rule (cards, large charts, Capital structure, the fund chart)
+  paints one crisp row, as TradingView's 1px rule boxes do: 7 / 40 / 72 / 105 / 137 from the SVG
+  top (Capital structure 0 / 33 / 65 / 98 / 130, the fund chart 8 / 41 / 73 / 106 / 138),
+  39.5–40.5 and 104.5–105.5 at a real DPR 2. Check with GPU raster (Playwright `channel: 'chrome'` or Selenium's
+  system Chrome): the headless shell rasterizes in software and hid the two half-tone rows a
+  `crispEdges` line painted at a ratio of 1.
 - `financials-dividends` (the Dividends tab):
   - A non-payer gets the "No dividends" fact, 67px down, with the shared sentence.
   - A payer gets:

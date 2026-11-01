@@ -632,7 +632,7 @@ test.describe('signed in', () => {
     // The one column takes the whole plot, which the grid lines span: its label sits at half.
     const placement = await chartOf(source).evaluate((svg) => ({
       labelX: Number(svg.querySelector('text[text-anchor="middle"]')!.getAttribute('x')),
-      plotWidth: Number(svg.querySelector('line.fin-grid')!.getAttribute('x2')),
+      plotWidth: Number(svg.querySelector('rect.fin-grid')!.getAttribute('width')),
     }));
     expect(Math.abs(placement.labelX - placement.plotWidth / 2)).toBeLessThanOrEqual(0.02);
   });
@@ -661,7 +661,7 @@ test.describe('signed in', () => {
       labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
         Number(label.getAttribute('x')),
       ),
-      plotWidth: Number(svg.querySelector('line.fin-grid')?.getAttribute('x2')),
+      plotWidth: Number(svg.querySelector('rect.fin-grid')?.getAttribute('width')),
       svgWidth: svg.getBoundingClientRect().width,
       frameWidth: svg.closest('.fin-paged')?.getBoundingClientRect().width ?? 0,
     }));

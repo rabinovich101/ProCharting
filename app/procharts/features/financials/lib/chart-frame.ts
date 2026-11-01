@@ -4,7 +4,7 @@
  * (TradingView's 129px pane between the outer rules), the y label rows and the x label row. Pure,
  * so the specimens' numbers are unit-tested.
  */
-import type { SpanScale, ValueScale } from './scale.ts';
+import { snapToDevicePixel, type SpanScale, type ValueScale } from './scale.ts';
 
 /** The five rows of a frame, top first: one per rule of the value axis. */
 export type FrameRows = readonly [number, number, number, number, number];
@@ -15,10 +15,8 @@ export interface ChartFrame {
   /** The rules' centres, top first: the hover band and the tooltip notch read them. */
   ruleRows: FrameRows;
   /**
-   * Where the 1px rules are drawn: the centres of TradingView's 1px rule boxes (-1 / 31.5 / 64 /
-   * 96.5 / 129 from its pane's top). `crispEdges` snaps them to device pixels as Chromium snaps
-   * those boxes: rows 7 / 40 / 72 / 105 / 137 at a pixel ratio of 1, 39.5-40.5 and 104.5-105.5
-   * at 2.
+   * The centres of TradingView's 1px rule boxes (-1 / 31.5 / 64 / 96.5 / 129 from its pane's
+   * top). `snapRuleBox` gives the device pixels each rule paints, as Chromium snaps those boxes.
    */
   gridRows: FrameRows;
   /**
@@ -89,6 +87,23 @@ export const SPLIT_FRAME: ChartFrame = {
   xLabelLeading: 16,
   tickLabelOffset: 0,
   hasBaseline: true,
+};
+
+export interface RuleBox {
+  top: number;
+  height: number;
+}
+
+/**
+ * The box a 1px rule centred on `row` paints: TradingView's rule is a 1px div border, and
+ * Chromium snaps each edge of its box to the nearest device pixel, half up. Rows 7 / 40 / 72 /
+ * 105 / 137 at a pixel ratio of 1 (40 gives 40 to 41), 39.5 to 40.5 and 104.5 to 105.5 at 2. The
+ * charts draw it as a rect, which paints the same pixels with GPU and software raster; a
+ * `crispEdges` line on a whole row paints two half-tone rows with GPU raster at a ratio of 1.
+ */
+export const snapRuleBox = (row: number, pixelRatio: number): RuleBox => {
+  const top = snapToDevicePixel(row - 0.5, pixelRatio);
+  return { top, height: snapToDevicePixel(row + 0.5, pixelRatio) - top };
 };
 
 /**

@@ -627,7 +627,7 @@ test.describe('signed in', () => {
     const eps = metricBlock(page, 'EPS (adjusted)');
     await expect(valueAxisLabels(eps)).toHaveText(['4.80', '3.20', '1.60', '0.00', `${MINUS}1.60`]);
     const geometry = await chartOf(eps).evaluate((svg) => {
-      const rules = [...svg.querySelectorAll('line.fin-grid')].map((rule) =>
+      const rules = [...svg.querySelectorAll('rect.fin-grid')].map((rule) =>
         rule.getBoundingClientRect(),
       );
       const labels = [...svg.querySelectorAll('text[text-anchor="end"]')].map((label) =>
@@ -635,15 +635,86 @@ test.describe('signed in', () => {
       );
       return {
         gap: Math.min(...labels.map((label) => label.left)) - rules[0].right,
-        offsets: labels.map((label, index) => label.top + label.height / 2 - rules[index].top),
+        offsets: labels.map(
+          (label, index) =>
+            label.top + label.height / 2 - (rules[index].top + rules[index].height / 2),
+        ),
       };
     });
     expect(geometry.gap).toBeCloseTo(16, 0);
-    // TradingView's label rows (its value rows + 0.5, as Statements'), not the rules: 1, 0.75,
-    // 0.5, 0.25 and 0 under the rules at 7.5 / 40 / 72.5 / 105 / 137.5.
-    const underRule = [1, 0.75, 0.5, 0.25, 0];
+    // TradingView's label rows (its value rows + 0.5, as Statements'), not the rules: 1, 0.25,
+    // 0.5, -0.25 and 0 under the painted rule rows 7 / 40 / 72 / 105 / 137 (centres 7.5 / 40.5 /
+    // 72.5 / 105.5 / 137.5).
+    const underRule = [1, 0.25, 0.5, -0.25, 0];
     geometry.offsets.forEach((offset, index) =>
       expect(Math.abs(offset - underRule[index])).toBeLessThanOrEqual(0.5),
     );
+  });
+
+  test("TradingView's strip at 1916: ten years scrolled 585, the bars on its pixels, the rules on whole rows", async ({
+    page,
+  }) => {
+    // TradingView's logged-out AAOI (2026-11-01): ten Earnings years, 2019 to 2028, each a seventh
+    // of the 1364.203125 plot floored to a layout unit (194.875), on one strip scrolled
+    // 1949 - 1364 = 585, so 2022 starts 0.375 left of the plot.
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    const body = readFinancialsFixture('aaoi') as {
+      quote: Record<'annualEarnings' | 'annualRevenues', Array<{ period: string }>>;
+    };
+    body.quote.annualEarnings = body.quote.annualEarnings.filter(({ period }) => period >= '2019');
+    body.quote.annualRevenues = body.quote.annualRevenues.filter(({ period }) => period >= '2019');
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, body),
+    });
+    await openEarnings(page, 'STOCK:AAOI');
+
+    const eps = metricBlock(page, 'EPS (adjusted)');
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), annual, reported and estimate, 2022 to 2028',
+    );
+    const readChart = () =>
+      chartOf(eps).evaluate((svg) => ({
+        // Each rule is TradingView's 1px rule box on its painted row (a pixel ratio of 1).
+        rules: Array.from(svg.querySelectorAll('rect.fin-grid'), (rule) => [
+          Number(rule.getAttribute('y')),
+          Number(rule.getAttribute('height')),
+        ]),
+        labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
+          Number(label.getAttribute('x')),
+        ),
+        bars: Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) => {
+          const box = path.getBBox();
+          return [box.x, box.x + box.width];
+        }),
+      }));
+    const newest = await readChart();
+    expect(newest.rules).toEqual([
+      [7, 1],
+      [40, 1],
+      [72, 1],
+      [105, 1],
+      [137, 1],
+    ]);
+    // Every label centred on its strip column: -0.375 + (i + 0.5) * 194.875.
+    expect(newest.labels).toEqual([97.06, 291.94, 486.81, 681.69, 876.56, 1071.44, 1266.31]);
+    // TradingView's painted 2022 and 2023 bars, from the plot's left edge.
+    expect(newest.bars.slice(0, 4)).toEqual([
+      [27, 94],
+      [100, 167],
+      [222, 289],
+      [295, 362],
+    ]);
+    // The hatch starts on 2026's column: 4 * 194.875 - 0.375.
+    const hatch = await eps.locator('.fin-forecast').boundingBox();
+    const plot = await chartOf(eps).boundingBox();
+    expect(hatch).not.toBeNull();
+    expect(Math.abs((hatch?.x ?? 0) - (plot?.x ?? 0) - 779.125)).toBeLessThanOrEqual(0.02);
+
+    // The oldest page scrolls 0: 2019 starts on the plot's left edge.
+    await eps.getByRole('button', { name: 'Earlier periods' }).click();
+    await expect(chartOf(eps)).toHaveAccessibleName(
+      'EPS (adjusted), annual, reported and estimate, 2019 to 2025',
+    );
+    expect((await readChart()).labels[0]).toBe(97.44);
   });
 });

@@ -4,7 +4,8 @@
  * same unit as TradingView's DOM boxes and snaps to the same device pixel. Pure.
  */
 import { WATERFALL_SLOT } from './chart-marks.ts';
-import { GROUPED_BAR_CAP, type BarSlot } from './scale.ts';
+import type { ChartWindow } from './page-window.ts';
+import { GROUPED_BAR_CAP, snapToDevicePixel, type BarSlot } from './scale.ts';
 import { resolveBarSlotOptions } from './stacked-bars.ts';
 
 /** Layout units in a CSS px: 64 a device pixel, so 64 at a pixel ratio of 1 and 128 at 2. */
@@ -95,9 +96,9 @@ const flexLine = (available: number, items: readonly FlexItem[]): number[] => {
 
 /**
  * How TradingView sizes a chart's columns: `share`, each 1/n of the plot and the remainder spread
- * (Statements, Statistics and the Dividends tab; Earnings, whose ten shares TradingView lays on a
- * strip 10/7 of the plot, takes seven on its page); `content`, grown or shrunk from their bars'
- * widths (the Overview cards, the waterfalls, the fund Dividends chart).
+ * (Statements, Statistics, Earnings and the Dividends tab; a paged chart lays seven equal columns
+ * of its strip, `layoutPageColumns`); `content`, grown or shrunk from their bars' widths (the
+ * Overview cards, the waterfalls, the fund Dividends chart).
  */
 export type ColumnSizing = 'share' | 'content';
 
@@ -202,6 +203,41 @@ export const layoutBarColumns = (
     left += content + 2 * padding;
     return column;
   });
+};
+
+export interface PageColumns {
+  /** The page's first column's left edge, from the plot's left edge. */
+  left: number;
+  /** Column width. */
+  pitch: number;
+  /** The page's columns end to end: the plot, or seven columns of a strip. */
+  width: number;
+}
+
+/**
+ * Where a large chart's page of columns sits on its plot. Seven or fewer columns divide the plot.
+ * More are TradingView's filmstrip (`hasOverflow`): every column on one strip, each a seventh of
+ * the plot floored to a layout unit, the strip scrolled by whole device pixels (the plot's left
+ * edge sits on one): to its end on the newest page, the strip's snapped width less the plot's,
+ * and back seven columns a page from there, stopping at 0. AAOI's ten Earnings years on a
+ * 1364.203125 plot: a 194.875 pitch, the strip 1948.75 wide scrolled 1949 - 1364 = 585, so 2022
+ * starts at -0.375; its earlier page scrolls 0. Fourteen quarters on 1344.46875 scroll 1345, then
+ * 1 (0.5 at a ratio of 2).
+ */
+export const layoutPageColumns = (
+  plotWidth: number,
+  columnCount: number,
+  chartWindow: ChartWindow,
+  pixelRatio: number,
+): PageColumns => {
+  const { pageWindow, slotCount, isPaged } = chartWindow;
+  if (!isPaged) return { left: 0, pitch: plotWidth / slotCount, width: plotWidth };
+  const units = readLayoutUnits(pixelRatio);
+  const pitch = Math.floor(Math.round(plotWidth * units) / slotCount) / units;
+  const snap = (value: number) => snapToDevicePixel(value, pixelRatio);
+  const maxScroll = Math.max(snap(columnCount * pitch) - snap(plotWidth), 0);
+  const scroll = Math.max(snap(maxScroll - pageWindow.page * slotCount * pitch), 0);
+  return { left: pageWindow.start * pitch - scroll, pitch, width: slotCount * pitch };
 };
 
 /** TradingView's spacer on each side of a bar (`--details-chart-column-bars-gap` 8, halved). */

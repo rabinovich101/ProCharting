@@ -211,7 +211,7 @@ test('the loading frame: real labels and legend, skeleton figures, a grid-only c
   // Five full-width rules, no pagers, axes or marks.
   const chart = markup.match(/<svg class="fin-chart is-large is-loading"[^>]*>(.*?)<\/svg>/)?.[1];
   assert.ok(chart);
-  assert.equal(count(chart, /<line class="fin-grid" x1="0" x2="100%"/g), 5);
+  assert.equal(count(chart, /<rect class="fin-grid" x="0" y="[\d.]+" width="100%" height="1"/g), 5);
   assert.ok(!chart.includes('<text'));
   assert.ok(!markup.includes('fin-pager'));
   // Both legend chips in their series colours.

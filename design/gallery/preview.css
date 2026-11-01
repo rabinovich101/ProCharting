@@ -6734,8 +6734,12 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* The large Statements / Statistics / Segments / Dividends charts draw every rule in the
    grid tone and a regular 0.00 (measured); the bold zero and ink baseline are card-size only. */
 .pc-fin-chart.is-large text.is-zero { font-weight: var(--type-caption-weight); }
-.pc-fin-grid { stroke: var(--fin-chart-grid); stroke-width: 1; shape-rendering: crispEdges; }
-.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; shape-rendering: crispEdges; }
+/* A rule: a rect on the device pixels TradingView's 1px rule box paints (preview.js snaps it to
+   the window's pixel ratio, as the app's snapRuleBox). The native page keeps lines until G5. */
+.pc-fin-grid { fill: var(--fin-chart-grid); shape-rendering: crispEdges; }
+.pc-fin-baseline { fill: var(--fin-ink-muted); shape-rendering: crispEdges; }
+line.pc-fin-grid { stroke: var(--fin-chart-grid); stroke-width: 1; }
+line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
 /* Waterfall connector: TradingView's 1px dashed border paints 3 on, 2 off. */
 /* TradingView's 1px dashed border as Chromium paints it: anti-aliased, 3 on, the gap per line (stroke-dasharray). */
 .pc-fin-connector { stroke: var(--fin-ink-muted); stroke-width: 1; }

@@ -1,4 +1,5 @@
 import { Skeleton } from '@/components/ui/skeleton';
+import { ChartGrid } from '@/features/financials/components/charts/chart-axes';
 import { PeriodMetricsTableSkeleton } from '@/features/financials/components/period-metrics-table';
 import { LARGE_FRAME } from '@/features/financials/lib/chart-frame';
 import { SEGMENT_BLOCK_TITLES } from '@/features/financials/lib/segments-view-model';
@@ -25,9 +26,7 @@ function SegmentBlockLoading({ title }: { title: SegmentBlockTitle }) {
       <h2 className="fin-h3 fin-seg-title">{title}</h2>
       <div className="fin-seg-chart" aria-hidden="true">
         <svg className="fin-chart is-large is-loading" height={LARGE_FRAME.height}>
-          {LARGE_FRAME.gridRows.map((row) => (
-            <line key={row} className="fin-grid" x1="0" x2="100%" y1={row} y2={row} />
-          ))}
+          <ChartGrid frame={LARGE_FRAME} x1={0} x2={null} baselineIndex={null} />
         </svg>
         <div className="fin-seg-skeleton-legend">
           {LOADING_CHIP_WIDTHS.map((width, index) => (

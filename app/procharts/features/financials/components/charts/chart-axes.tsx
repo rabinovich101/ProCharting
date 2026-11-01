@@ -1,30 +1,41 @@
 import type { Ref } from 'react';
 
-import { readLabelRow, type ChartFrame } from '@/features/financials/lib/chart-frame';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
+import { readLabelRow, snapRuleBox, type ChartFrame } from '@/features/financials/lib/chart-frame';
 import { roundCoordinate } from '@/features/financials/lib/scale';
 
 interface ChartGridProps {
   frame: ChartFrame;
   x1: number;
-  x2: number;
+  /** The plot's right edge; `null` runs the rules to the SVG's right edge (a loading chart). */
+  x2: number | null;
   /** The zero rule, drawn as the ink baseline; `null` keeps every rule in the grid tone. */
   baselineIndex: number | null;
 }
 
-/** The five 1px rules across the plot. */
+/**
+ * The five 1px rules across the plot: rects on the device pixels TradingView's rule boxes paint
+ * at the window's pixel ratio (`snapRuleBox`).
+ */
 export function ChartGrid({ frame, x1, x2, baselineIndex }: ChartGridProps) {
+  const pixelRatio = useDevicePixelRatio();
+  const left = roundCoordinate(x1);
+  const width = x2 === null ? '100%' : roundCoordinate(roundCoordinate(x2) - left);
   return (
     <>
-      {frame.gridRows.map((row, index) => (
-        <line
-          key={row}
-          className={index === baselineIndex ? 'fin-baseline' : 'fin-grid'}
-          x1={roundCoordinate(x1)}
-          x2={roundCoordinate(x2)}
-          y1={row}
-          y2={row}
-        />
-      ))}
+      {frame.gridRows.map((row, index) => {
+        const box = snapRuleBox(row, pixelRatio);
+        return (
+          <rect
+            key={row}
+            className={index === baselineIndex ? 'fin-baseline' : 'fin-grid'}
+            x={left}
+            y={roundCoordinate(box.top)}
+            width={width}
+            height={roundCoordinate(box.height)}
+          />
+        );
+      })}
     </>
   );
 }

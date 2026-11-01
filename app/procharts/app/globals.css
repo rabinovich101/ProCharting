@@ -14860,10 +14860,10 @@ button.watchlist-advanced-row:hover {
   font-size: var(--type-control-light-size);
 }
 
+/* A rule: a rect on the device pixels TradingView's 1px rule box paints (`snapRuleBox`). */
 .fin-grid {
+  fill: var(--fin-chart-grid);
   shape-rendering: crispEdges;
-  stroke: var(--fin-chart-grid);
-  stroke-width: 1;
 }
 
 .fin-mark {
@@ -15564,9 +15564,8 @@ button.watchlist-advanced-row:hover {
 }
 
 .fin-baseline {
+  fill: var(--fin-ink-muted);
   shape-rendering: crispEdges;
-  stroke: var(--fin-ink-muted);
-  stroke-width: 1;
 }
 
 /* Waterfall connector: TradingView's 1px dashed border as Chromium paints it, anti-aliased, its

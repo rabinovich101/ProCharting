@@ -3081,15 +3081,31 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     read it; `ChartPager` takes `isPaged` and, when false, renders the `.fin-paged` frame with the
     plot alone, so the plot box takes the pagers' 2 × 36. Every web page starts at slot 0, its
     pitch the plot / `slotCount`, its bars `layoutBarColumns(plot, slotCount, …)` and its hover
-    over the visible columns. `resolveForecastZone` takes the chart's `firstSlot` (0 on the web), so
+    over the visible columns. A paged `GroupedBarChart` page sits on TradingView's strip instead
+    (W5's last differences): `layoutPageColumns` in `lib/column-layout.ts` gives every column a
+    seventh of the plot floored to a layout unit and scrolls the strip by whole device pixels, to
+    its end on the newest page (the strip's snapped width less the plot's) and back seven columns
+    a page from there, stopping at 0; it returns the page's first column's `left` (a fraction of a
+    pixel either side of the plot's edge), the `pitch` and the seven columns' `width`. The bars,
+    x labels, hover band and pointer slots (`useChartHover`'s `plotLeft`), forecast hatch and
+    chip, and tooltip anchor all add `left`. It reproduces TradingView's 68 measured scroll
+    offsets (the earlier page of fourteen quarters scrolls 1 at 1916, 0.5 at a real DPR 2, not
+    0) and 952 painted bar edges (AAOI at 801–1916 and a real DPR 2). `BarLineChart`'s large
+    chart and `StackedBarChart` keep the divided page (their paged TradingView charts are not
+    reachable logged out). `resolveForecastZone` takes the chart's `firstSlot` (0 on the web), so
     the Earnings hatch starts on its first forecast column in a divided plot. `resolveFirstSlot`
     (a short history at the right end of seven slots) stays for the native grouped and bar-line
     charts until G5e.
   - **Chart frame** (`lib/chart-frame.ts`, G2b; TradingView's DetailsChart re-measured 2026-11-01).
     A `ChartFrame` keeps three row sets. `ruleRows` are the rules' centres (the hover band and the
     tooltip notch read them) and `gridRows` where the 1px rules are drawn: the centres of
-    TradingView's rule boxes, the same on cards and large charts (7.5 / 40 / 72.5 / 105 / 137.5),
-    which `crispEdges` snaps to device pixels as Chromium snaps those boxes. `valueRows` are TradingView's 129px pane from under the top rule's pixel row to
+    TradingView's rule boxes, the same on cards and large charts (7.5 / 40 / 72.5 / 105 / 137.5).
+    `ChartGrid` draws each as a `<rect>` on `snapRuleBox(row, pixelRatio)`: the 1px box with each
+    edge snapped half up to a device pixel, as Chromium snaps TradingView's 1px div borders, from
+    the `useDevicePixelRatio` hook (rows 7 / 40 / 72 / 105 / 137 at 1, 39.5–40.5 at 2). A
+    `crispEdges` `<line>` on a whole row painted two half-tone rows with GPU raster at a ratio of
+    1 (system Chrome; the software-raster headless shell hid it). The loading charts pass
+    `x2={null}` for a full-width rule. `valueRows` are TradingView's 129px pane from under the top rule's pixel row to
     the bottom rule's: 8 / 40.25 / 72.5 / 104.75 / 137 on `CARD_FRAME` and `LARGE_FRAME`, 1 … 130
     on `SPLIT_FRAME`, 9 … 138 on `FUND_DIVIDENDS_FRAME`. `valueToY` and `spanValueToY` map onto
     `valueRows`, and every bar chart starts its bars on `valueToY(frame, scale, 0)`, both signs,
@@ -3118,8 +3134,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     free space left, rounded half away from zero; clamped items freeze and the rest flex again).
     A float layout lands an edge up to a 64th away, enough to paint a .5 edge on the other pixel.
     `layoutBarColumns(plotWidth, columnCount, seriesCount, options)` reproduces it: `'share'`
-    columns (Statements, Statistics, the Dividends tab, and Earnings on its seven-column page where
-    TradingView shares a 10/7-wide strip in ten) start from floor(plot / n) and
+    columns (Statements, Statistics, the Dividends tab and Earnings; a paged page lays its seven on
+    `layoutPageColumns`' width) start from floor(plot / n) and
     grow; `'content'` columns (the cards, the waterfalls, the fund Dividends chart) start from
     their bars' widths and shrink or grow; inside, spacer · bar · spacer per series shrinks by
     width or centres (the offset truncated). It returns each column's box, its content centre and

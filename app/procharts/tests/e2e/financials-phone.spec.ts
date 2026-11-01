@@ -702,8 +702,8 @@ test('Overview: Revenue to profit conversion folds to five columns at 390, its l
   );
   const labels = await chart.evaluate((svg) => {
     const plotRight = Math.max(
-      ...[...svg.querySelectorAll('line.fin-grid, line.fin-baseline')].map(
-        (line) => line.getBoundingClientRect().right,
+      ...[...svg.querySelectorAll('rect.fin-grid, rect.fin-baseline')].map(
+        (rule) => rule.getBoundingClientRect().right,
       ),
     );
     return {

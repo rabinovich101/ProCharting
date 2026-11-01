@@ -1164,8 +1164,8 @@ test.describe('signed in', () => {
     const axis = await performance.evaluate((svg) => {
       const width = (svg as SVGSVGElement).viewBox.baseVal.width;
       const plotRight = Math.max(
-        ...[...svg.querySelectorAll('line.fin-grid, line.fin-baseline')].map((line) =>
-          Number(line.getAttribute('x2')),
+        ...[...svg.querySelectorAll('rect.fin-grid, rect.fin-baseline')].map(
+          (rule) => Number(rule.getAttribute('x')) + Number(rule.getAttribute('width')),
         ),
       );
       const values = [...svg.querySelectorAll('text.is-value')].filter(
@@ -1192,9 +1192,9 @@ test.describe('signed in', () => {
     await expect
       .poll(() =>
         conversion.evaluate((svg) => {
-          const plot = [...svg.querySelectorAll('line.fin-grid, line.fin-baseline')].map((line) => [
-            Number(line.getAttribute('x1')),
-            Number(line.getAttribute('x2')),
+          const plot = [...svg.querySelectorAll('rect.fin-grid, rect.fin-baseline')].map((rule) => [
+            Number(rule.getAttribute('x')),
+            Number(rule.getAttribute('x')) + Number(rule.getAttribute('width')),
           ])[0];
           const pitch = (plot[1] - plot[0]) / 5;
           return [...svg.querySelectorAll('text.is-category')].every((text) => {
@@ -1331,8 +1331,9 @@ test.describe('signed in', () => {
               ),
             ),
           ].sort((a, b) => a - b),
-          baselines: Array.from(svg.querySelectorAll('line.fin-baseline'), (line) =>
-            Number(line.getAttribute('y1')),
+          // The baseline's 1px box: its top row at a pixel ratio of 1.
+          baselines: Array.from(svg.querySelectorAll('rect.fin-baseline'), (rule) =>
+            Number(rule.getAttribute('y')),
           ),
           boldLabels: Array.from(svg.querySelectorAll('text.is-zero'), (text) => text.textContent),
           barStarts: [
@@ -1359,7 +1360,7 @@ test.describe('signed in', () => {
     }
     expect(await readFrame('Revenue')).toEqual({
       labelRows: cardLabelRows,
-      baselines: [137.5],
+      baselines: [137],
       boldLabels: ['0.00'],
       barStarts: [],
     });
