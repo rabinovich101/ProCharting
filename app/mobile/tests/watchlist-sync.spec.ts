@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { openMenu } from './modal-slide';
 import { routeTelemetry, type TelemetryRequest } from './telemetry-route';
 
 const WEBSITE = 'https://procharts.thefiscalwire.com';
@@ -114,7 +115,7 @@ async function installMocks(page: Page): Promise<{
 }
 
 async function logIn(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Menu', exact: true }).click();
+  await openMenu(page);
   await page.getByRole('button', { name: 'Email', exact: true }).click();
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill(EMAIL);
   await page.getByLabel('Password', { exact: true }).fill('watchlist-test-password');
@@ -329,7 +330,7 @@ test('logging out removes account data and ignores a database response already i
   const previousCompleted = database.completed;
   await page.getByRole('button', { name: 'Refresh quotes' }).click();
   await expect.poll(() => requests.length).toBeGreaterThan(previousRequests);
-  await page.getByRole('tab', { name: 'Menu', exact: true }).click();
+  await openMenu(page);
   await page.getByRole('button', { name: 'Log out', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();

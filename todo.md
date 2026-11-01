@@ -13945,3 +13945,49 @@ from `57d0240a`.
   `fx.service: Command ... is not executable`), or comes with a nonzero exit.
 - The noise is not a property of our units: the warnings name `xfs_scrub_all.service`,
   `system-xfs_scrub.slice` and `walinuxagent.service` from the runner image.
+
+# Mobile e2e: wait for the Modal slide before pressing inside it (2026-11-01)
+
+Main's CI run 41283381352 (push of #697, `Mobile app` on ubuntu-latest, 1 worker) failed
+`financials-statements-chart.spec.ts:257` in the shared `logIn`: it timed out waiting for the Email
+textbox after the Email button's click succeeded. #691 failed the same way. The evidence upload
+(#693) kept the trace. Branch `claude/mobile-menu-slide-wait` from `f1fe7842`.
+
+## Checklist
+
+- [x] Read the trace, screencast frames and `error-context.md` of run 41283381352.
+- [x] One shared `waitForSlideIn` / `openMenu` (`app/mobile/tests/modal-slide.ts`).
+- [x] Use it at the four Menu openers and in `openSymbol`.
+- [x] Throwaway proof spec (deleted): sampler, lost press with a control, the wait in both paused states.
+- [x] Mobile typecheck, lint, node tests 172/172; Playwright 137/137 twice at 4 workers and at 1 worker.
+- [ ] Bottom `Sheet`s in `chart.spec.ts` (date range 305-323, chart tools 337-352 and 402-403):
+      the same race, not changed here.
+
+## Review
+
+- **Cause.** The Menu is RN `Modal animationType="slide"` (`app/mobile/app/app.tsx`).
+  react-native-web slides it up with a 300 ms CSS animation (`translateY(100%)` to `0`, ease-out).
+  In the trace, the Menu tab click ends at 318.964 s. Playwright called the Email button stable at
+  319.026 and clicked it at (201, 833.75); at rest its centre is near y = 400. The screencast
+  shows the sheet mid-slide at that moment and, at 319.237, settled with Email focused and no
+  form. The snapshot at the timeout has `dialog` > `button "Email" [active]`. Mouse-down landed
+  on the moving button and focused it, mouse-up landed elsewhere, and Pressable dropped the press.
+  Nothing presses again, so `fill` waits out the 30 s test timeout.
+- **Proof.** A throwaway spec paused the slide at 68 ms (Email centre y about 722), did mouse-down
+  on Email, finished the animation, then mouse-up: Email focused and no form. The same down/up at
+  rest opened the form. `waitForSlideIn` stayed pending for 1.5 s with the slide paused at 0 ms
+  (before it moves) and at 68 ms, and returned once it played to the end. All of it passed three
+  times.
+- **Why not the old y = 0 wait.** `account-menu.spec.ts` already waited for `account-screen` to
+  reach y = 0. A frame and mutation sampler showed that both the Menu and the symbol screen read
+  y = 0 three times before their slide exists: react-native-web's first render is `opacity: 0`
+  and not yet `position: fixed`. So `waitForSlideIn` waits until the screen is opacity-visible
+  (`checkVisibility({ opacityProperty: true })`) and no unfinished animation targets it or an
+  ancestor. In the sampler that condition first held right after the last sliding frame, at
+  y = 0. It does not assume y = 0, so it would also fit bottom `Sheet`s (not verified).
+- **Scope.** `account-menu.spec.ts` (its local `openMenu` moved to the module),
+  `financials-route.ts` (`logIn`, and `openSymbol`, whose symbol screen is the same kind of Modal),
+  `watchlist-sync.spec.ts` (`logIn` and the log-out step). No wait after Back: the closing Modal
+  has `pointer-events: none` and the row under it does not move. No retries, no timeouts changed.
+- **Cost.** Local `CI=1` suite: 50.7 s on main's specs, 48.8 s and 48.7 s with the change.
+- **Docs.** `docs/architecture/mobile.md` (CI bullet).

@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 import { routeAssetDetails, type InstrumentStub } from './asset-details-route';
+import { openMenu, waitForSlideIn } from './modal-slide';
 import { routeTelemetry } from './telemetry-route';
 
 /**
@@ -163,7 +164,7 @@ export async function installMocks(
 }
 
 export async function logIn(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Menu', exact: true }).click();
+  await openMenu(page);
   await page.getByRole('button', { name: 'Email', exact: true }).click();
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill(EMAIL);
   await page.getByLabel('Password', { exact: true }).fill('financials-test-password');
@@ -176,5 +177,5 @@ export async function openSymbol(page: Page, symbol: string, signIn = true): Pro
   await page.goto('/');
   if (signIn) await logIn(page);
   await page.getByRole('button', { name: new RegExp(`^${symbol},`) }).click();
-  await expect(page.getByTestId('symbol-screen')).toBeVisible();
+  await waitForSlideIn(page.getByTestId('symbol-screen'));
 }

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { openMenu } from './modal-slide';
 import { routeTelemetry } from './telemetry-route';
 
 const WEBSITE = 'https://procharts.thefiscalwire.com';
@@ -101,14 +102,6 @@ async function installMocks(
     }
   });
   return requests;
-}
-
-async function openMenu(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Menu', exact: true }).click();
-  await expect(page.getByTestId('account-screen')).toBeVisible();
-  await expect
-    .poll(async () => (await page.getByTestId('account-screen').boundingBox())?.y)
-    .toBe(0);
 }
 
 async function logIn(page: Page): Promise<void> {
