@@ -3019,8 +3019,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     The chart grid (`.fin-grid`, every card and large chart) reads `--fin-chart-grid`, `#f2f2f2`
     and `#1a1a1a` in dark, not the row rule (re-measured 2026-10-31). The letter logo
     (`.fin-logo`, the Issuer's 18px and the holdings' 24px circles) is 11/700/16 in
-    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark. The
-    header's 20px circle (`FinancialsHeader`) draws the name's first letter too, with the widget
+    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark.
+    Selected text paints on `--fin-selection`, `#bbd9fb` and `#143a87` in dark (re-measured
+    2026-11-01; see Selection and cursor). The header's 20px circle (`FinancialsHeader`) draws the name's first letter too, with the widget
     bar's `SymbolLogo` laid over it (absolute, transparent, its own fallback hidden), so only a
     loaded image covers the letter, as TradingView layers its logos. Key facts' Website
     (`.fin-fact-value > .fin-ext-link`) is a flex row spanning its cell, so the whole cell hovers
@@ -3080,7 +3081,14 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     description. The symbol search dialog is shared chrome outside the view and keeps its own.
     Under 768px the workspace section's phone block puts `.fin-view` and `.fin-header` back to
     `user-select: auto`, `.fin-scroll` to `cursor: auto` and `.fin-pill` to `pointer`, as
-    TradingView's phone pages (their pills are links).
+    TradingView's phone pages (their pills are links). The same block gives the charts
+    (`.fin-chart`, except a fund's sunburst), `.fin-legend`, `.fin-table-body`, `.fin-dtable`,
+    `.fin-history` and `.fin-dotted` `cursor: default`, and makes `.fin-pill`, `.fin-toggle-btn`,
+    `.fin-more`, `.fin-forecast-chip`, `.fin-range-btn`, `.fin-link-line` and the holdings
+    `.fin-dtable` `user-select: none`, as the phone pages (re-measured 2026-11-01 at 402).
+  - Selected text paints on `--fin-selection` (`#bbd9fb`, `#143a87` in dark), TradingView's
+    `::selection` fill, through `.fin-view ::selection` and `.fin-header ::selection`; the text
+    keeps its ink. It is scoped to the view, so the rest of the app keeps the browser's highlight.
 - **Tests.**
   - `npm run test:financials-view` covers:
     - the number format, the statement view model, the poll plan and the Metrics gating;

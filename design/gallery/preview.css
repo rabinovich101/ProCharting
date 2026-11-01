@@ -6588,7 +6588,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   overflow: hidden;
 }
 .pc-fin-about.is-expanded p { max-height: none; }
-.pc-fin-about:not(.is-fund) p { -webkit-user-select: text; user-select: text; } /* the company About text selects, a fund's does not */
+.pc-fin-about:not(.is-fund) p:not(.pc-fin-unavailable) { -webkit-user-select: text; user-select: text; } /* the company About text selects; a fund's and the fallback line do not */
+/* Selected text paints on TradingView's selection fill and keeps its ink (re-measured 2026-11-01), in the view only. */
+.pc-fin-frame ::selection { background: var(--fin-selection); }
 /* "Show more": a button (aria-expanded, aria-controls) at the end of line 3, over a 50px fade in
    the page tone. Expanded, it reads "Show less" and is a static block 8px under the text. It is
    not rendered when the text fits in three lines. */
@@ -7768,6 +7770,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-frame.is-phone { -webkit-user-select: auto; user-select: auto; }
 .pc-fin-frame.is-phone .pc-fin-scroll { cursor: auto; }
 .pc-fin-frame.is-phone .pc-fin-pill { cursor: pointer; }
+/* Their charts, chart legends and tables show the arrow over text that still selects (a fund's sunburst keeps the
+   I-beam); their pills, card toggles, Show more, Forecast label, range buttons, See all holdings and the holdings
+   list select no text (re-measured 2026-11-01 at 402). */
+.pc-fin-frame.is-phone :is(:not(.pc-fin-sunburst) > .pc-fin-chart, .pc-fin-legend, .pc-fin-table tbody, .pc-fin-dtable, .pc-fin-history, .pc-fin-dotted) { cursor: default; }
+.pc-fin-frame.is-phone :is(.pc-fin-pill, .pc-fin-toggle-btn, .pc-fin-more, .pc-fin-forecast-chip, .pc-fin-range-btn, .pc-fin-link-line, .pc-fin-dtable.is-holdings) { -webkit-user-select: none; user-select: none; }
 .pc-fin-frame.is-phone .pc-fin-header { padding: 15px 20px 7px; }
 .pc-fin-frame.is-phone .pc-fin-tabbar { padding: 0 20px; }
 /* Tab pills: every pill in one row that scrolls sideways to the window's right edge, with no •••

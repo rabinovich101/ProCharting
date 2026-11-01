@@ -108,31 +108,105 @@ test('the drawer path opens the view over the whole window, with no sideways pag
 
 // TradingView's phone pages (re-measured 2026-11-01 at 402): text selects with the I-beam, the
 // pills are links with the pointer, other buttons keep the arrow. The in-chart view selects none.
-test("text selects and the pills take the pointer, as TradingView's phone pages", async ({
+/** The computed cursor and user-select of an element. */
+const readCursorAndSelect = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const computed = getComputedStyle(element);
+    return [computed.cursor, computed.userSelect];
+  });
+
+// TradingView's phone pages (re-measured 2026-11-01 at 402: AAOI Overview, Income statement,
+// Statistics and Earnings): text selects with the I-beam, but charts, their legends and the table
+// bodies show the arrow; the pills (links) take the pointer; pill, card toggle, Show more and
+// Forecast text does not select; selected text paints on #bbd9fb.
+test("text selects, charts and tables show the arrow and control text does not select, as TradingView's phone pages", async ({
   page,
 }) => {
   await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
-  const style = (locator: Locator) =>
-    locator.evaluate((element) => {
-      const computed = getComputedStyle(element);
-      return [computed.cursor, computed.userSelect];
-    });
-  const label = financialsView(page).locator('div.fin-fact-label').first();
+  const style = readCursorAndSelect;
+  const view = financialsView(page);
+  const label = view.locator('div.fin-fact-label').first();
   await expect(label).toBeVisible();
   expect(await style(label)).toEqual(['auto', 'auto']);
   expect(await style(page.locator('header.chart-topbar .fin-header .fin-title'))).toEqual([
     'auto',
     'auto',
   ]);
-  expect((await style(sectionPills(page).getByRole('tab', { name: 'Statements' })))[0]).toBe(
+  expect(await style(view.locator('.fin-about-text'))).toEqual(['auto', 'text']);
+  expect(
+    await view
+      .locator('.fin-about-text')
+      .evaluate((element) => getComputedStyle(element, '::selection').backgroundColor),
+  ).toBe('rgb(187, 217, 251)');
+  expect(await style(sectionPills(page).getByRole('tab', { name: 'Statements' }))).toEqual([
     'pointer',
-  );
+    'none',
+  ]);
   expect((await style(page.locator('header.chart-topbar .fin-back')))[0]).toBe('default');
+  expect(await style(view.locator('.fin-about .fin-more'))).toEqual(['default', 'none']);
+  expect(await style(view.locator('.fin-toggle-btn').first())).toEqual(['default', 'none']);
+  expect(await style(view.locator('.fin-card svg.fin-chart text').first())).toEqual([
+    'default',
+    'auto',
+  ]);
+  expect(await style(view.locator('.fin-card .fin-legend .fin-chip').first())).toEqual([
+    'default',
+    'auto',
+  ]);
+  expect(await style(view.locator('.fin-donut-center').first())).toEqual(['auto', 'auto']);
 
   await openSection(page, 'Statements');
-  const cell = financialsView(page).locator('.fin-table-body td.num').first();
+  const cell = view.locator('.fin-table-body td.num').first();
   await expect(cell).toBeVisible();
-  expect(await style(cell)).toEqual(['auto', 'auto']);
+  expect(await style(cell)).toEqual(['default', 'auto']);
+  expect(await style(view.locator('.fin-table-head .fin-period .date').first())).toEqual([
+    'auto',
+    'auto',
+  ]);
+  expect(await style(view.locator('.fin-segment-btn').first())).toEqual(['default', 'auto']);
+
+  await openSection(page, 'Earnings');
+  const forecast = view.locator('.fin-forecast-chip').first();
+  await expect(forecast).toBeVisible();
+  expect(await style(forecast)).toEqual(['auto', 'none']);
+});
+
+// TradingView's phone fund pages (re-measured 2026-11-01 at 402, SPY Profile and Holdings): the
+// Returns table, the Top 10, the payout history and the CFI code show the arrow; the sunburst keeps
+// the I-beam; the range buttons, See all holdings and the holdings list select no text.
+test("the fund Profile's tables show the arrow and its controls and holdings select no text, as TradingView's phone pages", async ({
+  page,
+}) => {
+  await openFromDrawer(page, 'STOCK:SPY', 'Profile');
+  const style = readCursorAndSelect;
+  const view = financialsView(page);
+  const returns = view.locator('.fin-dtable.is-returns .fin-drow span.num').first();
+  await expect(returns).toBeVisible();
+  expect(await style(returns)).toEqual(['default', 'auto']);
+  expect(await style(view.locator('.fin-dtable.is-top10 .fin-symbol .name').first())).toEqual([
+    'default',
+    'auto',
+  ]);
+  expect(await style(view.locator('.fin-history-row span').first())).toEqual(['default', 'auto']);
+  expect(await style(view.locator('.fin-dotted'))).toEqual(['default', 'auto']);
+  expect(await style(view.locator('.fin-sunburst text.is-label').first())).toEqual([
+    'auto',
+    'auto',
+  ]);
+  expect(await style(view.locator('.fin-stat-label').first())).toEqual(['auto', 'auto']);
+  expect(await style(view.locator('.fin-range-btn').first())).toEqual(['default', 'none']);
+  expect(await style(view.getByRole('button', { name: 'See all holdings' }))).toEqual([
+    'pointer',
+    'none',
+  ]);
+
+  await view
+    .getByRole('navigation', { name: 'Profile sections' })
+    .getByRole('tab', { name: 'Holdings' })
+    .click();
+  const holding = view.locator('.fin-dtable.is-holdings .fin-drow:not(.fin-dhead) .name').first();
+  await expect(holding).toBeVisible();
+  expect(await style(holding)).toEqual(['default', 'none']);
 });
 
 test('Statements: the 200px label column leaves 2025 and TTM readable', async ({ page }) => {

@@ -156,6 +156,7 @@ colors-financials:
   fin-chart-grid: "#1a1a1a"
   fin-logo-bg: "#1a1a1a"
   fin-logo-ink: "#636363"
+  fin-selection: "#143a87"
   fin-fill: "#1a1a1a"
   fin-fill-hover: "#2b2b2b"
   fin-pill-active-bg: "#f2f2f2"
@@ -216,6 +217,7 @@ colors-financials-light:
   fin-chart-grid: "#f2f2f2"
   fin-logo-bg: "#ebebeb"
   fin-logo-ink: "#ffffff"
+  fin-selection: "#bbd9fb"
   fin-fill: "#f2f2f2"
   fin-fill-hover: "#ebebeb"
   fin-pill-active-bg: "#1a1a1a"
@@ -4443,8 +4445,14 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
   rows and tooltips. This is the one sanctioned exception to "leading is a token", scoped to the
   `financials` module.
 - No text selects but the company About text, the content shows the arrow, buttons keep it when
-  hovered and only links take the pointer, as TradingView's in-chart view (re-measured 2026-11-01);
-  at a window of 767 or less text selects and the pills take the pointer, as its phone pages.
+  hovered and only links take the pointer, as TradingView's in-chart view (re-measured 2026-11-01).
+  At a window of 767 or less the view follows its phone pages: text selects with the I-beam, but
+  charts, chart legends and tables show the arrow (a fund's sunburst keeps the I-beam); the pills
+  take the pointer; and the text of the pills, card toggles, Show more, the Forecast label, the
+  range buttons, See all holdings and the holdings list does not select.
+- Selected text paints on `fin-selection` (`#bbd9fb`, `#143a87` in dark) and keeps its ink, as
+  TradingView's `::selection` (re-measured 2026-11-01). The rule is scoped to the view and its
+  header; the rest of the app keeps the browser's highlight.
 
 **Layout** (the 1566px analysis area of a 1916px window).
 

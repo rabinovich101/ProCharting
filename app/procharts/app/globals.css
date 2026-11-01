@@ -10187,6 +10187,9 @@ button.watchlist-advanced-row:hover {
   --fin-chart-grid: #1a1a1a;
   --fin-logo-bg: #1a1a1a;
   --fin-logo-ink: #636363;
+  /* TradingView's ::selection fill (re-measured 2026-11-01, in-chart at 1916 and on the phone
+     pages at 402); selected text keeps its own ink. */
+  --fin-selection: #143a87;
   --fin-fill: #1a1a1a;
   --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
@@ -10322,6 +10325,7 @@ button.watchlist-advanced-row:hover {
   --fin-chart-grid: #f2f2f2;
   --fin-logo-bg: #ebebeb;
   --fin-logo-ink: #ffffff;
+  --fin-selection: #bbd9fb;
   --fin-fill: #f2f2f2;
   --fin-fill-hover: #ebebeb;
   --fin-pill-active-bg: #1a1a1a;
@@ -16797,8 +16801,33 @@ button.fin-fact-label:focus-visible {
     cursor: auto;
   }
 
+  /* Their charts, chart legends and tables show the arrow over text that still selects; a fund's
+     sunburst keeps the I-beam (re-measured 2026-11-01 at 402: AAOI Overview, Income statement,
+     Statistics and Earnings, SPY Profile and Holdings). */
+  :not(.fin-sunburst) > .fin-chart,
+  .fin-legend,
+  .fin-table-body,
+  .fin-dtable,
+  .fin-history,
+  .fin-dotted {
+    cursor: default;
+  }
+
   .fin-pill {
     cursor: pointer;
+  }
+
+  /* Their pills, card toggles, Show more, Forecast label, range buttons and See all holdings select
+     no text, nor does the holdings list (the same measure). */
+  .fin-pill,
+  .fin-toggle-btn,
+  .fin-more,
+  .fin-forecast-chip,
+  .fin-range-btn,
+  .fin-link-line,
+  .fin-dtable.is-holdings {
+    -webkit-user-select: none;
+    user-select: none;
   }
 }
 /* @financials-workspace-end */
@@ -17146,6 +17175,14 @@ button.fin-fact-label:focus-visible {
 .fin-about:not(.is-fund) .fin-about-text {
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* Selected text paints on TradingView's selection fill and keeps its ink (its ::selection rule;
+   re-measured 2026-11-01 in-chart at 1916 and on the phone pages at 402, both themes). Scoped to
+   the view: in-chart only the About text selects, at a window of 767 or less all of its text. */
+.fin-view ::selection,
+.fin-header ::selection {
+  background: var(--fin-selection);
 }
 
 /* "Show more": a button at the end of line 3 over a 50px fade in the page tone. Expanded, it reads

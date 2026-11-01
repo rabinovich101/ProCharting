@@ -11,6 +11,7 @@ import {
   readPrePhase4FinancialsFixture,
   readQuoteRevisionOneFixture,
   readQuoteWithoutSegmentsFixture,
+  setChartThemeThroughLayout,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -478,6 +479,48 @@ test.describe('signed in', () => {
         element.selectionEnd,
       ]),
     ).toEqual(['AAPL', 0, 4]);
+  });
+
+  // TradingView's ::selection (re-measured 2026-11-01, in-chart at 1916 and on the phone pages at
+  // 402): #bbd9fb in light and #143a87 in dark behind text that keeps its ink. Scoped to the view,
+  // so the page outside it keeps the browser's highlight.
+  test("selected text paints on TradingView's selection fill and keeps its ink, in both themes", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    const read: Record<string, unknown> = {};
+    for (const theme of ['light', 'dark'] as const) {
+      await page.goto('/?symbol=STOCK:AAOI');
+      await expect(page.locator('.wb-details')).toBeVisible();
+      await setChartThemeThroughLayout(page, theme);
+      await openMetricsRow(page, 'Financials');
+      const about = overviewSection(page, 'Key facts').locator('.fin-about-text');
+      await expect(about).toBeVisible();
+      read[theme] = await about.evaluate((element) => {
+        const selection = getComputedStyle(element, '::selection');
+        const header = document.querySelector('header.chart-topbar .fin-header .fin-title')!;
+        return {
+          fill: selection.backgroundColor,
+          keepsInk: selection.color === getComputedStyle(element).color,
+          header: getComputedStyle(header, '::selection').backgroundColor,
+          page: getComputedStyle(document.body, '::selection').backgroundColor,
+        };
+      });
+    }
+    expect(read).toEqual({
+      light: {
+        fill: 'rgb(187, 217, 251)',
+        keepsInk: true,
+        header: 'rgb(187, 217, 251)',
+        page: 'rgba(0, 0, 0, 0)',
+      },
+      dark: {
+        fill: 'rgb(20, 58, 135)',
+        keepsInk: true,
+        header: 'rgb(20, 58, 135)',
+        page: 'rgba(0, 0, 0, 0)',
+      },
+    });
   });
 
   // TradingView (re-measured 2026-10-27 at 1301 and 1916): a donut's centre figure is black in light

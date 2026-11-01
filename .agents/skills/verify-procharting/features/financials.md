@@ -48,8 +48,12 @@ must leave the chart exactly as it was on Back.
   symbol search dialog the view opens is the app's: its field keeps the I-beam and takes typing
   and selection (`financials-overview.spec.ts`). At a window of 767 or less the view follows
   TradingView's phone pages (re-measured at 402): text, the header included, selects with the
-  I-beam (`auto`), the pills take the pointer and other buttons keep the arrow
-  (`financials-phone.spec.ts`).
+  I-beam (`auto`), but charts, chart legends and table bodies show the arrow over text that still
+  selects (a fund's sunburst keeps the I-beam); the pills take the pointer and other buttons keep
+  the arrow; the pills, card toggles, Show more, the Forecast label, the range buttons, See all
+  holdings and the holdings list select no text (`financials-phone.spec.ts`, AAOI and SPY).
+  Selected text paints on `rgb(187, 217, 251)` in light and `rgb(20, 58, 135)` in dark and keeps
+  its ink, in the view and its header only (`financials-overview.spec.ts`).
 - `financials-palette`: the view takes TradingView's inks in both themes. Light: the title, the
   resting pills and the committed segment label in `rgb(0, 0, 0)`, the segment's resting label `rgb(70, 70, 70)`,
   pills on `rgb(242, 242, 242)` (hover `rgb(235, 235, 235)`) and the committed pill

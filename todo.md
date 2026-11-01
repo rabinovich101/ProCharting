@@ -9393,9 +9393,11 @@ One commit per group; a PR merges after CI and before the next one in its stream
   the company About text, the content shows the arrow, buttons keep it when hovered and only links
   take the pointer; at a window of 767 or less text selects and the pills take the pointer, as its
   phone pages.
-- [ ] Phone pages' chart labels and control text (found in the W4 last differences): TradingView's
+- [x] Phone pages' chart labels and control text (found in the W4 last differences): TradingView's
   phone pages show the arrow over chart labels and make pill and button text unselectable; ours
-  show the I-beam over chart labels and let control text select, as before W4.
+  show the I-beam over chart labels and let control text select, as before W4. Fixed in the W4 last
+  differences, round 1: charts, legends and tables show the arrow, and the pill, card toggle, Show
+  more, Forecast, range button, See all holdings and holdings list text does not select.
 - [ ] App-wide chrome around the analysis area (found in G1e's second verification; needs the
   user, as the Decisions name only the widget bar column app-wide). TradingView keeps its 38px
   toolbar over the Financials view, then a 4px gap, so the view and the widget bar start at y 42;
@@ -13341,7 +13343,8 @@ Text cursor and selection (text-cursor-and-selection):
   (phone): a fact label, the title and a statements cell `auto`/`auto`, a pill `pointer`, Back
   `default`.
 - Left open (checklist): on the phone pages TradingView's chart labels are `default` and its pill
-  and button text `none`; ours are `auto`, as before this change.
+  and button text `none`; ours are `auto`, as before this change. Closed in Round 1 below, which
+  also found that the phone pages' tables and chart legends are `default`, not `auto`.
 
 Docs and tests:
 - `financials-overview.spec.ts`: new test "the view selects no text and shows the arrow, as
@@ -13367,3 +13370,89 @@ Tests:
 - e2e under the app-e2e lock, the eight `financials*.spec.ts` and
   `watchlist-layout-persistence.spec.ts`: 155 passed (154 before the phone block, the new phone
   test being the 155th).
+
+#### Round 1 (2026-11-01)
+
+A verifier measured four differences after the entry above. Each was re-measured live on
+TradingView (logged out, read-only: in-chart AAOI at 1916 in both themes and at a 767 window, a
+fresh load each; the phone pages at 402 with an iPhone user agent, AAOI Overview, Income statement,
+Statistics, Earnings, Dividends and Revenue, SPY Profile and Holdings) and read back in the app (a
+temporary spec under the lock, 1916 and 390) and the gallery. Three were fixed at the rule; the
+fourth is a question and stays recorded.
+
+- [x] About text selection colour. TradingView's site CSS has one rule,
+  `::selection { background: var(--color-selection-bg) }`: `rgb(187, 217, 251)` in light and
+  `rgb(20, 58, 135)` in dark on the description, a fact label and the body alike, in-chart and on
+  the phone pages, and the selected text keeps its ink (`rgb(0, 0, 0)`, `rgb(184, 184, 184)`). Ours
+  had no rule, so Chrome painted `#b3d7fe` in light and `#4d7198` in dark behind a 41-character
+  drag. The new token `--fin-selection` (`#bbd9fb` light, `#143a87` dark) is in tokens.css,
+  globals.css and DESIGN's token list. `.fin-view ::selection` and `.fin-header ::selection` paint
+  it, and so does the gallery's `.pc-fin-frame ::selection`. There is no app-wide rule: the body's
+  `::selection` stays the browser's. After, at 1916: the drag paints `#bbd9fb` on 5,482 pixels of a
+  320 × 24 clip in light and `#143a87` on 5,500 in dark (TradingView's clip: the same two tones on
+  5,456 and 5,474), the ink unchanged; at 390 the About text reads the same fill. Gallery: the About
+  specimens and a desktop fact label read the fill in both themes. Selenium (headless Chrome, under
+  the selenium lock) and Playwright double-click the same About word on financials-overview.html:
+  1,499 pixels of `#143a87` and `#bbd9fb` in Selenium, and the selected line's band is 0 of 90,880
+  pixels past 2 levels apart in either theme.
+- [x] Gallery About fallback line. `.pc-fin-about:not(.is-fund) p` matched the
+  `p.pc-fin-unavailable` lines. It is now `p:not(.pc-fin-unavailable)`, the description paragraph
+  only, as the app's `.fin-about-text`. After: "Not available yet" and "Not available right now"
+  compute `default`/`none` in both themes; the company specimens stay `text`, the fund ones `none`.
+- [x] Phone chart labels and control text. Re-measured, TradingView's phone pages split as follows.
+  - `auto`/`auto` (the I-beam, selects): the header, page titles, Key facts, card titles, the donut
+    centres and the lists beside them, section descriptions, the statement table heads, and the
+    fund's Key stats, exposure and region lists and sunburst labels.
+  - `default`/`auto` (the arrow, selects): every chart's axis labels and legend (23 legend entries
+    on Overview, as our 23 chips), the table bodies (values, changes, group titles), and the fund's
+    Returns table, Top 10 rows, payout history and CFI code.
+  - `default`/`none`: the card toggles, Show more (company and fund), the period header buttons,
+    the fund's range buttons and the whole holdings list. `pointer`/`none`: the pills and See all
+    holdings. `auto`/`none`: the Forecast label. The page's Annual/Quarterly segmented control is
+    `default`/`auto`.
+  - So the entry above's "text is `auto`/`auto`" missed the tables and the chart legends. Ours at
+    390 (AAOI and SPY) was `auto`/`auto` everywhere but the buttons.
+  - Fix, in the workspace section's phone block only, so the in-chart view is unchanged:
+    `:not(.fin-sunburst) > .fin-chart`, `.fin-legend`, `.fin-table-body`, `.fin-dtable`,
+    `.fin-history` and `.fin-dotted` take `cursor: default`; `.fin-pill`, `.fin-toggle-btn`,
+    `.fin-more`, `.fin-forecast-chip`, `.fin-range-btn`, `.fin-link-line` and
+    `.fin-dtable.is-holdings` take `user-select: none`. The gallery's `.is-phone` block mirrors it.
+  - After, at 390: chart text, legend chips and table bodies `default`/`auto`; table heads, Key
+    facts, titles, donut centres, side legends and the sunburst `auto`/`auto`; pills
+    `pointer`/`none`; card toggles, Show more and the range buttons `default`/`none`; Forecast
+    `auto`/`none`; See all holdings `pointer`/`none`; the holdings list `default`/`none`; the
+    segment `default`/`auto`. The gallery's phone frames read the same per class in both themes.
+  - Still different on the phone pages, not changed: TradingView's statement and statistics row
+    labels and its Top 10 and holdings tickers are links with the pointer; ours are plain text and
+    show the arrow. Our period headers are SEC filing links (`pointer`/`auto`); TradingView's are
+    buttons (`default`/`none`). TradingView's Earnings table head is `default`; ours is `auto`, as
+    its Statements head. Its phone Profile has no AUM and Fund flows chart, so ours takes the chart
+    rule unmeasured. `.fin-more-btn` (the fund dividends' Show more) stays `default`/`auto`, as
+    TradingView's `showMore` button, matched by position only.
+- Narrow desktop window: recorded, not changed. Re-measured live at a 767 window: TradingView keeps
+  the in-chart view (body `chart-page unselectable`, the Key facts title and labels
+  `default`/`none`, the description `default`/`text`, the frame at x 0, 417 wide, radius
+  `0px 4px 0px 0px`). At a window of 767 or less ours takes the phone layout by the earlier
+  decision (DESIGN § Financials view, Phone), whose reference is TradingView's phone pages. Moving
+  that reference would change the layout, the corners and the widget bar drawer too, so it is the
+  user's question, not a defect fixed here.
+
+Docs and tests:
+- tokens.css, globals.css, preview.css, DESIGN.md (`fin-selection` in both themes; § Financials
+  view, Type), `docs/architecture/financials.md` (Selection and cursor), the feature map
+  `financials.md` (`financials-select`), the checklist line (checked) and the Left open line above.
+- `financials-overview.spec.ts`: new test "selected text paints on TradingView's selection fill and
+  keeps its ink, in both themes" (the About text and the header title on `rgb(187, 217, 251)` and
+  `rgb(20, 58, 135)`, the ink unchanged, the body's `::selection` still transparent; the theme set
+  through the layout).
+- `financials-phone.spec.ts`: the phone test is now "text selects, charts and tables show the arrow
+  and control text does not select, as TradingView's phone pages" (the statements cell is now
+  `default`/`auto`; it adds the About fill, Show more, a card toggle, chart text, a legend chip, the
+  donut centre, the table head, the segment and the Forecast label). New test "the fund Profile's
+  tables show the arrow and its controls and holdings select no text, as TradingView's phone pages".
+
+Tests:
+- app/procharts: `npx tsc --noEmit` clean; `test:financials-view` (486) and
+  `test:design-token-parity` pass; eslint on the two changed specs 0 errors.
+- e2e under the app-e2e lock, the eight `financials*.spec.ts`: 151 passed, the two new tests and
+  the rewritten phone test among them.
