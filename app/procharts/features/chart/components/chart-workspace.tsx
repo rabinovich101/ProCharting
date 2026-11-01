@@ -624,6 +624,7 @@ import {
   type ChartPaneStackSize,
 } from '@/lib/paneStackSizes';
 import {
+  getWidgetbarColumnWidth,
   persistWorkspaceUiState,
   readWorkspaceUiState,
 } from '@/features/chart/lib/workspace-ui-state';
@@ -16554,8 +16555,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             logo={
               <SymbolLogo option={selectedSymbolOption} className="wb-details-logo fin-header-logo" />
             }
-            // The widget bar container's width (widgetbar.tsx), so Back ends with the analysis area.
-            rightInset={4 + (widgetbarPage ? widgetbarWidth : 0) + 45}
+            // The widget bar column (widgetbar.tsx), so the header is as wide as the analysis area.
+            rightInset={getWidgetbarColumnWidth(widgetbarPage !== null, widgetbarWidth)}
             onBack={closeFinancialsView}
           />
         ) : null}

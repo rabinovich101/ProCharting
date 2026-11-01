@@ -105,7 +105,9 @@ Commit, push, clean temp screenshots.
 5. Numbers that tick are always mono (`--font-mono`); chrome speaks Rubik
    12px/700 (the Financials view and its Metrics menu speak TradingView's system
    font, `typography-financials.fin-font`); radii are 4/6/8/pill/circle (the
-   Financials Metrics menu keeps TradingView's 10); docked
-   chrome is square and flat, only floating chrome rounds and shadows.
+   Financials view keeps TradingView's radii off this scale, DESIGN.md
+   § Shapes); docked
+   chrome is square and flat, only floating chrome rounds and shadows (the
+   Financials view's frame corner aside, DESIGN.md § Shapes).
 6. Definition of done: gallery page updated · DESIGN.md updated · app matches
    gallery in Playwright in both themes · no hardcoded colors · docs synced.

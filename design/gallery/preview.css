@@ -1455,6 +1455,33 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
   text-align: center;
 }
 
+/* The widget bar column (DESIGN.md § Panels, Column): TradingView's, so the chart pane is the
+   window − 350. Over the chart stage (the app's .chart-stage gradient): the 4px resize gutter
+   (TradingView's 3px gap and, under it, the pages box's left border), the 302px pages box 1px
+   over the gutter with a transparent left border and its background stopping at that border, its
+   right border an inset shadow on a 1px padding (over the page), and the 45px rail. The gutter,
+   positioned, paints the shared pixel. Closed: the gutter and the rail, 49. The stage stand-in is
+   120 wide. */
+.pc-panel-column {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-1) 70%, var(--surface-0)), var(--surface-0));
+  display: flex;
+  height: 180px;
+  width: max-content;
+}
+.pc-panel-column-stage { flex: none; width: 120px; }
+.pc-panel-column-gutter { background: var(--wb-divider); cursor: col-resize; flex: none; position: relative; width: 4px; }
+.pc-panel-column-pages {
+  background: var(--wb-bg);
+  background-clip: padding-box;
+  border-left: 1px solid transparent;
+  box-shadow: inset -1px 0 var(--wb-edge);
+  flex: none;
+  margin-left: -1px;
+  padding-right: 1px;
+  width: 302px;
+}
+.pc-panel-column-rail { background: var(--wb-bg); flex: none; width: 45px; }
+
 /* ---------- bar + divider ---------- */
 
 .pc-bar {
@@ -6237,12 +6264,28 @@ a.pc-health-control {
   overflow: hidden;
   position: relative;
   text-rendering: auto;
+  /* TradingView's view selects no text, the company About text excepted, and its content shows
+     the arrow (re-measured 2026-11-01; the app's .fin-view and .fin-scroll). The frame carries
+     both, so a cut-out of the view's interior inherits them; the whole view's frame and its tab
+     bar compute auto, as the app's (below). Its buttons keep the arrow when hovered and only its
+     links take the pointer. A phone frame follows its phone pages (below). */
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
 }
+/* TradingView's view frame rounds its top-right corner 4 against the widget bar's gutter
+   (re-measured 2026-10-31). The frame that carries the view's header is that frame; a cut-out of
+   the view's interior has no corner, and a phone frame is square, where the corner meets the
+   window edge (.is-phone, below). Its cursor is auto, as the app's .fin-view: the header and the
+   tab bar inherit it and the scroller (.pc-fin-scroll) and the sheet set the arrow. */
+.pc-fin-frame:has(> .pc-fin-header) { border-radius: 0 var(--radius-xs) 0 0; cursor: auto; }
 .pc-fin-spacer { flex: 1 1 auto; }
 
 /* ---------- header: logo · title • kind ······ Back to chart ---------- */
 .pc-fin-header {
   align-items: center;
+  /* The frame's top carries its corner, as the app's header overlay does. */
+  border-radius: 0 var(--radius-xs) 0 0;
   display: flex;
   flex: none;
   min-height: 56px;
@@ -6283,7 +6326,7 @@ a.pc-health-control {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -6305,6 +6348,7 @@ a.pc-health-control {
 /* ---------- tab bar: search │ pills ······ share ---------- */
 .pc-fin-tabbar {
   align-items: center;
+  cursor: auto; /* the app's tab bar computes auto, cut out of the view too */
   display: flex;
   flex: none;
   height: 34px;
@@ -6317,7 +6361,7 @@ a.pc-health-control {
   background: transparent;
   border: 1px solid transparent;
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 34px;
@@ -6348,7 +6392,7 @@ a.pc-health-control {
   border: 1px solid var(--fin-fill);
   border-radius: var(--radius-pill);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -6419,7 +6463,8 @@ a.pc-health-control {
 .pc-fin-metrics-menu .pc-menu-item.is-unavailable:focus-visible { background: transparent; }
 .pc-fin-metrics-menu .pc-menu-item.is-active { background: var(--fin-pill-active-bg); color: var(--fin-pill-active-ink); }
 .pc-fin-metrics-menu .pc-menu-sep { background: var(--fin-rule-strong); margin: 6px 0; }
-.pc-menu.pc-fin-overflow-menu { border-radius: var(--radius-sm); padding: 6px 0; }
+/* Selects no text wherever it sits, as the app's menu inside the view. */
+.pc-menu.pc-fin-overflow-menu { border-radius: var(--radius-sm); padding: 6px 0; -webkit-user-select: none; user-select: none; }
 .pc-fin-overflow-title {
   color: var(--fin-menu-title);
   font-size: var(--type-label-dense-size);
@@ -6432,6 +6477,7 @@ a.pc-health-control {
 .pc-fin-overflow-menu .pc-menu-item {
   border-radius: 0;
   color: var(--fin-ink);
+  cursor: default; /* TradingView's menu items keep the arrow, hovered too (the app's .fin-overflow-menu) */
   font-size: var(--type-caption-size);
   font-weight: 400;
   line-height: normal;
@@ -6443,11 +6489,19 @@ a.pc-health-control {
 .pc-fin-overflow-menu .pc-menu-item:focus-visible { background: var(--fin-fill); color: var(--fin-overflow-hover-ink); }
 
 /* ---------- scroller and sections ---------- */
-.pc-fin-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
+/* TradingView's vertical rhythm (re-measured 2026-11-01 at areas 1213, 1214 and 1374):
+   --fin-rhythm-header-3 is its --v-rhythm-header-3-space, the first content's top on every tab,
+   16 under a 1214 area and 24 from it; --fin-rhythm-spacing-4 is its spacing-4, the gap between
+   Overview sections, 48 / 64 / 80 (under 1214, to 1373, from 1374); --fin-rhythm-spacing-5 is its
+   spacing-5, between the Segments blocks and under a breakdown's legend, 32 / 40 / 48. The values
+   here are the widest tier's; a page sets the others on its own narrow desktop frames. Phone frames
+   take the narrow spacing (48, 32) but keep the first-content top at 24: TradingView's phone pages
+   put the first content 32 under the pill row. */
+.pc-fin-scroll { --fin-rhythm-header-3: 24px; --fin-rhythm-spacing-4: 80px; --fin-rhythm-spacing-5: 48px; cursor: default; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
 .pc-fin-scroll::-webkit-scrollbar { display: none; }
 .pc-fin-section { padding: 0 20px; }
-.pc-fin-section + .pc-fin-section { margin-top: 80px; }
-.pc-fin-scroll > .pc-fin-section:first-child { margin-top: 24px; }
+.pc-fin-section + .pc-fin-section { margin-top: var(--fin-rhythm-spacing-4); }
+.pc-fin-scroll > .pc-fin-section:first-child { margin-top: var(--fin-rhythm-header-3); }
 .pc-fin-section-head { margin-bottom: 16px; }
 .pc-fin-h2 {
   align-items: center;
@@ -6458,6 +6512,8 @@ a.pc-health-control {
   margin: 0;
 }
 .pc-fin-h2 .pc-fin-chev { height: 18px; margin-left: 4px; width: 18px; }
+/* A title with the chevron opens its tab: the app's .fin-h2-link, a button that fills the title, takes the pointer. */
+.pc-fin-h2:has(> .pc-fin-chev) { cursor: pointer; }
 .pc-fin-sub {
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-lg-weight);
@@ -6497,15 +6553,21 @@ a.pc-health-control {
 .pc-fin-facts:is(.is-two, .is-one) .pc-fin-fact-label { font-size: var(--type-cell-label-size); line-height: 18px; min-height: 18px; }
 .pc-fin-facts:is(.is-two, .is-one) .pc-fin-fact-value { font-size: var(--type-title-sm-size); line-height: 28px; }
 .pc-fin-facts:is(.is-two, .is-one) .pc-fin-fact-value > .pc-skeleton { margin: 4px 0; }
+/* One line, cut with an ellipsis, at every width, as TradingView's label (re-measured 2026-11-01
+   at areas 751 and 958). A link label's text (.pc-fin-fact-label-text) takes the ellipsis, so the
+   chevron stays right after it. */
 .pc-fin-fact-label {
-  align-items: center;
-  display: flex;
+  display: block;
   font-size: var(--type-body-strong-size);
   font-weight: var(--type-body-strong-weight);
   line-height: var(--type-body-strong-leading);
   min-height: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-a.pc-fin-fact-label, .pc-fin-fact-label.is-link { color: inherit; cursor: pointer; text-decoration: none; }
+a.pc-fin-fact-label, .pc-fin-fact-label.is-link { align-items: center; color: inherit; cursor: pointer; display: flex; text-decoration: none; }
+.pc-fin-fact-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fin-link); }
 .pc-fin-fact-value {
   font-size: var(--type-heading-sm-size);
@@ -6535,6 +6597,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   overflow: hidden;
 }
 .pc-fin-about.is-expanded p { max-height: none; }
+.pc-fin-about:not(.is-fund) p:not(.pc-fin-unavailable) { -webkit-user-select: text; user-select: text; } /* the company About text selects; a fund's and the fallback line do not */
+/* Selected text paints on TradingView's selection fill and keeps its ink (re-measured 2026-11-01), in the view only. */
+.pc-fin-frame ::selection { background: var(--fin-selection); }
 /* "Show more": a button (aria-expanded, aria-controls) at the end of line 3, over a 50px fade in
    the page tone. Expanded, it reads "Show less" and is a static block 8px under the text. It is
    not rendered when the text fits in three lines. */
@@ -6544,7 +6609,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   bottom: 0;
   box-shadow: -50px 0 20px -20px var(--fin-bg);
   color: var(--fin-link);
-  cursor: pointer;
+  cursor: default;
   /* The app's button reset: without it the UA button font drops the view's tabular figures. */
   font: inherit;
   font-family: var(--fin-font);
@@ -6606,7 +6671,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex-direction: column;
   font: inherit;
@@ -6637,7 +6702,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: calc(var(--radius-md) - 3px); /* concentric inside the 3px track padding */
   color: var(--fin-ink-soft);
-  cursor: pointer;
+  cursor: default;
   font: inherit;
   font-size: var(--type-caption-size);
   font-weight: var(--type-button-cap-light-weight);
@@ -6719,7 +6784,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   height: 28px;
   justify-content: center;
@@ -6746,6 +6811,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   grid-template-columns: auto auto;
   line-height: 18px;
   padding: 6px 8px;
+  cursor: auto; /* the app's tooltip layer (.fin-tip) is outside the view: auto, and no text selects */
+  -webkit-user-select: none;
+  user-select: none;
   white-space: nowrap;
 }
 .pc-fin-tooltip > .label { align-items: center; display: inline-flex; gap: 4px; line-height: 16px; }
@@ -6832,12 +6900,14 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   font-weight: var(--type-caption-weight);
   justify-items: end;
 }
-/* A name with the document glyph is a 16px button whose 20px pill overhangs it: the text ends
-   at the column edge, the pill runs 3px past it, and the date starts 2px higher than under a
-   bare name (TradingView: date 468 under "2015", 470 under "2011"). */
+/* A name with the document glyph is a 16px link to the filing (the app's a.name, with the
+   pointer) whose 20px pill overhangs it: the text ends at the column edge, the pill runs 3px
+   past it, and the date starts 2px higher than under a bare name (TradingView: date 468 under
+   "2015", 470 under "2011"). */
 .pc-fin-period .name {
   align-items: center;
   border-radius: var(--radius-xs);
+  cursor: pointer;
   display: inline-flex;
   font-size: var(--type-caption-size);
   gap: 4px;
@@ -6883,7 +6953,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   height: 22px;
   justify-content: center;
@@ -6942,7 +7012,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-quiet-card {
   align-items: center;
   background: var(--fin-card-quiet);
-  border-radius: var(--radius-md);
+  border-radius: var(--fin-radius-card);
   display: flex;
   gap: 12px;
   min-height: 68px;
@@ -7018,7 +7088,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* A centre figure in its series colour (Dividend summary payout ratio): TradingView's 700. */
 .pc-fin-donut-center.is-series { fill: var(--s); font-weight: 700; }
 /* Donut + side list (Ownership, Summary, Dividend summary): donut inset 20, list 280
-   wide, centred on the donut 6px high. */
+   wide, centred on the donut 6px high, 20 after the donut's column from a 1214 area and right
+   after it under 1214 (TradingView's, re-measured 2026-11-01 at areas 1213 and 1214). */
 .pc-fin-donut-row { align-items: center; display: flex; gap: 20px; }
 .pc-fin-donut-row > .pc-fin-donut { margin: 0 20px; }
 .pc-fin-donut-row > .pc-fin-side-legend { margin-bottom: 12px; width: 280px; }
@@ -7038,6 +7109,26 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* Chart + side legend in two equal columns, the legend centred on the plot (Capital structure). */
 .pc-fin-chart-split { align-items: center; display: flex; gap: 12px 20px; }
 .pc-fin-chart-split > * { flex: 1 1 0; min-width: 0; }
+/* Under a 548 area (TradingView's breakpoint class, re-measured 2026-10-31 at areas 547 and 548):
+   the waterfall spans the card and the legend follows 12 under it. */
+.pc-fin-chart-split.is-stacked { align-items: stretch; flex-direction: column; }
+.pc-fin-chart-split.is-stacked > * { flex: none; }
+/* Under a 958 area (.is-narrow; TradingView's, re-measured 2026-11-01, AAOI and KO, at areas 451,
+   547, 548, 957 and 958) a donut card stacks: the donut centred at the row's top, its chips
+   centred under it in one row (8 under a 160 donut, 16 under the Dividend summary's 120), the
+   list across the card 12 under them (20 in the Dividend summary). The Summary card's chips follow
+   its row, so that card lays the row's two parts out around them. */
+.pc-fin-donut-row.is-narrow, .pc-fin-donut-row.is-narrow.is-stacked { align-items: center; flex-direction: column; gap: 0; }
+.pc-fin-donut-row.is-narrow > .pc-fin-donut { margin: 0; }
+.pc-fin-donut-row.is-narrow > .pc-fin-side-legend { align-self: stretch; margin: 12px 0 0; width: auto; }
+.pc-fin-donut-row.is-narrow.is-stacked > .pc-fin-side-legend { margin-top: 20px; }
+.pc-fin-donut-row.is-narrow .pc-fin-donut-col { padding-top: 0; width: auto; }
+.pc-fin-donut-row.is-narrow .pc-fin-donut-col > .pc-fin-legend { flex-direction: row; }
+.pc-fin-card:has(> .pc-fin-donut-row.is-narrow + .pc-fin-legend) { display: flex; flex-direction: column; }
+.pc-fin-card:has(> .pc-fin-donut-row.is-narrow + .pc-fin-legend) > .pc-fin-donut-row { display: contents; }
+.pc-fin-card:has(> .pc-fin-donut-row.is-narrow + .pc-fin-legend) > .pc-fin-donut-row > .pc-fin-donut { align-self: center; }
+.pc-fin-card:has(> .pc-fin-donut-row.is-narrow + .pc-fin-legend) > .pc-fin-legend { order: 1; width: auto; }
+.pc-fin-card:has(> .pc-fin-donut-row.is-narrow + .pc-fin-legend) > .pc-fin-donut-row > .pc-fin-side-legend { order: 2; }
 
 /* ---------- chart marks ---------- */
 /* Negative subtotal in a waterfall: the series fill crossed by -45° hairlines,
@@ -7048,9 +7139,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-chart.is-large .pc-fin-point { stroke-width: 3; }
 
 /* ---------- paged chart (Statements, Statistics, Earnings, Dividends, Segments) ---------- */
-/* The block: padding 24 20 0. On Statistics it sits 16px under the tab head, and the
-   table's header rule is 24px under its legend. */
-.pc-fin-paged-chart { padding: 24px 20px 0; }
+/* The block: padding 24 20 0 (16 on top under a 1214 area: the first-content top, 24 outside a
+   scroller). On Statistics it sits 16px under the tab head, and the table's header rule is 24px
+   under its legend. */
+.pc-fin-paged-chart { padding: var(--fin-rhythm-header-3, 24px) 20px 0; }
 .pc-fin-tab-head + .pc-fin-paged-chart { margin-top: 16px; }
 .pc-fin-paged-chart + .pc-fin-table-wrap { margin-top: 24px; }
 /* ‹ plot ›: the 28px pagers centre on the 145px band (8 + 129 plot + 8) above the
@@ -7072,20 +7164,22 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* ---------- tooltip anchor ---------- */
 /* left = hovered column centre, top = top rule − 4 (donut, sunburst: the pointer and
    pointer − 4); the box hangs above it. */
-.pc-fin-tip { pointer-events: none; position: absolute; transform: translate(-50%, -100%); z-index: 3; }
+/* The app's layer (.fin-tip) sits in the terminal root, outside the view, so its cursor is auto. */
+.pc-fin-tip { cursor: auto; pointer-events: none; position: absolute; transform: translate(-50%, -100%); z-index: 3; }
 
 /* ---------- tab heads ---------- */
 /* Tab head ("Statistics", "EPS (adjusted)"): 16/24 600 with the table segment on the right. */
 .pc-fin-tab-head { align-items: center; display: flex; padding: 0 20px 9px; }
 .pc-fin-tab-head > .pc-fin-h3 { margin-bottom: 3px; }
 .pc-fin-tab-head > .pc-fin-segment { margin-left: auto; }
-.pc-fin-scroll > .pc-fin-tab-head:first-child { margin-top: 24px; }
-/* Statement pills with the table segment at the row's right end: 32px under the legend, the table
+.pc-fin-scroll > .pc-fin-tab-head:first-child { margin-top: var(--fin-rhythm-header-3); }
+/* Statement pills with the table segment at the row's right end: 32px under the legend (24 under a
+   1214 area, --fin-rhythm-header-3 + 8), the table
    8px under it. The pills keep at least 40 before the segment (TradingView's in-chart row, its two
    20px column paddings); when the two do not fit together the segment takes its own row 16 under
    the pills, at the left. A TradingView-sourced table has no pills, and its segment keeps the
    right end. */
-.pc-fin-subtabs { align-items: center; display: flex; flex-wrap: wrap; gap: 16px 40px; justify-content: space-between; margin-top: 32px; padding: 4px 20px; }
+.pc-fin-subtabs { align-items: center; display: flex; flex-wrap: wrap; gap: 16px 40px; justify-content: space-between; margin-top: calc(var(--fin-rhythm-header-3, 24px) + 8px); padding: 4px 20px; }
 .pc-fin-subtabs > .pc-fin-segment:only-child { margin-left: auto; }
 /* The pills and the ••• pill, 8 after the last visible pill (a desktop window: a pill that does not
    fit the row joins the ••• menu whole, as on the tab bar). */
@@ -7099,10 +7193,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    rx 2, so only the top corners round. With fewer than 7 columns there are no pagers and the
    columns divide the plot. */
 .pc-fin-scroll > .pc-fin-seg-block:first-child,
-.pc-fin-scroll > .pc-fin-seg-skeleton:first-child { margin-top: 24px; }
-.pc-fin-seg-block + .pc-fin-seg-block { margin-top: 48px; }
+.pc-fin-scroll > .pc-fin-seg-skeleton:first-child { margin-top: var(--fin-rhythm-header-3); }
+.pc-fin-seg-block + .pc-fin-seg-block { margin-top: var(--fin-rhythm-spacing-5); }
 .pc-fin-seg-title { display: flex; padding: 0 20px; }
-.pc-fin-seg-chart { padding: 5px 20px 48px; }
+.pc-fin-seg-chart { padding: 5px 20px var(--fin-rhythm-spacing-5); }
 /* Loading: five skeleton chips centred 16 apart in the legend's 16px row (12 tall, 2 + 2), and
    three row-label skeletons in the table frame. */
 .pc-fin-seg-skeleton-legend { display: flex; gap: 16px; justify-content: center; margin-top: 8px; padding: 2px 0; }
@@ -7123,7 +7217,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    Statistics, Segments and Earnings): plain text, no hover pill. Name and date hang 9px from
    the top of the cell. */
 .pc-fin-table thead .num:has(> .pc-fin-period.is-static) { padding-top: 9px; }
-.pc-fin-period.is-static .name { margin: 0; padding: 0; }
+.pc-fin-period.is-static .name { cursor: inherit; margin: 0; padding: 0; }
 .pc-fin-period.is-static .name:hover { background: none; color: inherit; }
 /* Focus for the period name and the expand chevron. */
 .pc-fin-period .name:focus-visible, .pc-fin-period .name.is-focus,
@@ -7145,7 +7239,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-define-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 22px;
@@ -7178,6 +7272,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   background: var(--fin-bg);
   bottom: 0;
   box-shadow: 0 4px 16px var(--fin-edge), 0 0 2px var(--fin-edge);
+  cursor: default; /* the app's sheet sits in .fin-scroll */
   overflow-y: auto;
   padding: 66px 40px 40px;
   position: absolute;
@@ -7292,7 +7387,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-ink-muted);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 18px;
@@ -7314,7 +7409,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -7364,7 +7459,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   min-width: 0;
 }
 .pc-fin-dtable.is-bleed { margin: 0 -20px; }
-.pc-fin-dtable.is-compact { --cell-pad: 8px; --edge-pad: 8px; --head-h: 36px; --row-h: 49px; }
+.pc-fin-dtable.is-compact { --cell-pad: 8px; --edge-pad: 8px; --head-h: 40px; --row-h: 49px; }
 /* Fund rows (Returns, Top 10, holdings) and the lists rule in --fin-rule-soft, TradingView's;
    the statement and payout rows keep --fin-rule. */
 .pc-fin-drow {
@@ -7381,6 +7476,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-dhead { color: var(--fin-ink-muted); min-height: var(--head-h); }
 .pc-fin-dhead > * { align-items: center; display: flex; }
 .pc-fin-dhead > .num { justify-content: flex-end; }
+/* The Top 10's rows carry their rule on top, as TradingView's (re-measured 2026-11-01, SPY, at
+   areas 1213 and 1214): the 40px head 12 under the title has none, a row's first pixel is its
+   rule, and the weight row's rule (the closed table's border) closes the list. */
+.pc-fin-dtable.is-compact > .pc-fin-drow { border-bottom: 0; border-top: 1px solid var(--fin-rule-soft); }
+.pc-fin-dtable.is-compact > .pc-fin-dhead { border-top: 0; }
 .pc-fin-dtable.is-boxed > .pc-fin-dhead { border-top: 1px solid var(--fin-rule); }
 .pc-fin-dtable.is-strong > .pc-fin-dhead { border-color: var(--fin-rule-strong); }
 .pc-fin-drow .num { text-align: right; white-space: nowrap; }
@@ -7401,7 +7501,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 0;
   border-radius: var(--radius-xs);
   color: inherit;
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   font: inherit;
   gap: 4px;
@@ -7454,9 +7554,24 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-list-row > .value { text-align: right; white-space: nowrap; }
 
 /* ---------- Top 10 holdings ---------- */
-/* Two compact tables, 6 + 4 rows, 8px cell gutters hung outside the content box. */
+/* Two compact tables, 6 + 4 rows, 8px cell gutters hung outside the content box. Under a 1214
+   area (.is-single) TradingView draws one list of ten under one head: the right table follows
+   the left with no gap, its head kept for screen readers only, so its first row's rule lies under
+   the left table's last row. */
 .pc-fin-top10 { display: grid; gap: 0 64px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 -8px; }
-.pc-fin-top10.is-single { gap: 32px; grid-template-columns: minmax(0, 1fr); }
+.pc-fin-top10.is-single { gap: 0; grid-template-columns: minmax(0, 1fr); position: relative; } /* positioned: the hidden head stays inside the scroller */
+.pc-fin-top10.is-single > div > .pc-fin-dtable > .pc-fin-dhead {
+  border: 0;
+  clip: rect(0, 0, 0, 0);
+  height: 1px;
+  margin: -1px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
 /* Weight bar: track in the fill tone, the share in its series colour. */
 .pc-fin-progress { background: var(--fin-fill); border-radius: var(--radius-md); height: 16px; overflow: hidden; }
 .pc-fin-progress > i { background: var(--s); display: block; height: 100%; width: var(--v); }
@@ -7467,7 +7582,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   gap: 8px;
   justify-content: space-between;
   line-height: 18px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 /* The share is written in the bar's colour (set --s on the caption), as on TradingView. */
 .pc-fin-progress-caption .value { color: var(--s, inherit); }
@@ -7502,7 +7617,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   font: inherit;
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-lg-weight);
@@ -7521,7 +7636,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
   color: var(--fin-ink-strong);
-  cursor: pointer;
+  cursor: default;
   display: block;
   font: inherit;
   font-size: var(--type-body-md-size);
@@ -7608,19 +7723,20 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 
 /* ---------- Financials Phase 4 ---------- */
 /* Earnings and Dividends tab bodies (financials-earnings-dividends.html). The key facts open
-   the tab 24px under the tab bar, as a tab head does on Statistics, and keep 24 under them. */
+   the tab at the first-content top, as a tab head does on Statistics, and keep 24 under them. */
 .pc-fin-tab-facts { padding: 0 20px 24px; }
-.pc-fin-scroll > .pc-fin-tab-facts:first-child { margin-top: 24px; }
+.pc-fin-scroll > .pc-fin-tab-facts:first-child { margin-top: var(--fin-rhythm-header-3); }
 /* Earnings: one block per metric (tab head · chart · table), 40 apart. The chart sits 7 under
-   its head; the table follows the legend 24 lower, with no margin of its own. */
+   its head; the table follows the legend at the first-content top (24, 16 under a 1214 area),
+   with no margin of its own. */
 .pc-fin-metric-block + .pc-fin-metric-block { margin-top: 40px; }
-.pc-fin-metric-chart { padding: 7px 20px 24px; }
+.pc-fin-metric-chart { padding: 7px 20px var(--fin-rhythm-header-3, 24px); }
 /* A metric with no figures: the head drops its segment and the line sits 8 under the title
    (the title's 3 + 5), inset like the title. */
 .pc-fin-tab-head:has(+ .pc-fin-unavailable) { padding-bottom: 5px; }
 .pc-fin-tab-head + .pc-fin-unavailable { margin: 0; padding: 0 20px; }
 /* A tab, or a block of it, with no source: the muted line where the block would start. */
-.pc-fin-unavailable.pc-fin-tab-line { margin: 0; padding: 24px 20px 0; }
+.pc-fin-unavailable.pc-fin-tab-line { margin: 0; padding: var(--fin-rhythm-header-3, 24px) 20px 0; }
 /* Dividends: the payout history 48 under the Metrics table. Without a source the whole block
    (title, note, list) goes, and so does the gap. */
 .pc-fin-history-block { margin-top: 48px; }
@@ -7659,8 +7775,20 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* ---------- Financials at phone width (a window of 767px or less) ---------- */
 /* Drawn on a 390px .pc-fin-frame.is-phone; the app applies them under @media (max-width: 767px),
    by window, as TradingView's phone pages do (measured 2026-10-19, iPhone 13). At that width the
-   ≤1150 area rules (header, tab bar and sections pad 20, content 0) already apply, and the compact
+   side gap's under-1214 rules (header, tab bar and sections pad 20, content 0) already apply, and the compact
    Back is icon-only. */
+.pc-fin-frame.is-phone,
+.pc-fin-frame.is-phone .pc-fin-header { border-radius: 0; }
+/* TradingView's phone pages select their text, show the I-beam over it and give their pills (links)
+   the pointer (re-measured 2026-11-01 at 402); other buttons keep the arrow, as in the view. */
+.pc-fin-frame.is-phone { cursor: auto; -webkit-user-select: auto; user-select: auto; }
+.pc-fin-frame.is-phone .pc-fin-scroll { cursor: auto; }
+.pc-fin-frame.is-phone .pc-fin-pill { cursor: pointer; }
+/* Their charts, chart legends and tables show the arrow over text that still selects (a fund's sunburst keeps the
+   I-beam); their pills, card toggles, Show more, Forecast label, range buttons, See all holdings and the holdings
+   list select no text (re-measured 2026-11-01 at 402). */
+.pc-fin-frame.is-phone :is(:not(.pc-fin-sunburst) > .pc-fin-chart, .pc-fin-legend, .pc-fin-table tbody, .pc-fin-dtable, .pc-fin-history, .pc-fin-dotted) { cursor: default; }
+.pc-fin-frame.is-phone :is(.pc-fin-pill, .pc-fin-toggle-btn, .pc-fin-more, .pc-fin-forecast-chip, .pc-fin-range-btn, .pc-fin-link-line, .pc-fin-dtable.is-holdings) { -webkit-user-select: none; user-select: none; }
 .pc-fin-frame.is-phone .pc-fin-header { padding: 15px 20px 7px; }
 .pc-fin-frame.is-phone .pc-fin-tabbar { padding: 0 20px; }
 /* Tab pills: every pill in one row that scrolls sideways to the window's right edge, with no •••
@@ -8176,7 +8304,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-native-fin-ov-rows { margin-top: 12px; }
 /* Capital structure: the web's phone split (its .fin-chart-split), the 175px waterfall and its rows
  * in two equal columns 20 apart. TradingView's phone page stacks a full-width waterfall over the
- * rows; the web builder draws 175 at this width, so the split stays until the web stacks it. */
+ * rows, and the web now stacks under a 548 area (.pc-fin-chart-split.is-stacked); native keeps the
+ * split until its own group (G5c). */
 .pc-native-fin-ov-split { align-items: center; display: flex; gap: 20px; }
 .pc-native-fin-ov-split > * { flex: 1 1 0; min-width: 0; }
 /* No dividends: TradingView's phone card, the 44px illustration over the title and the copy. */

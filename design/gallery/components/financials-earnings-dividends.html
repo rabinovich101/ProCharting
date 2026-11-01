@@ -12,6 +12,7 @@
   .fed-frame { outline: 1px solid var(--border-subtle); width: 1566px; }
   .fed-frame.is-750 { width: 750px; }
   .fed-frame.is-450 { width: 450px; }
+  .fed-frame.is-750 .pc-fin-scroll, .fed-frame.is-450 .pc-fin-scroll { --fin-rhythm-header-3: 16px; --fin-rhythm-spacing-4: 48px; --fin-rhythm-spacing-5: 32px; } /* under a 1214 area */
   .fed-frame + .fed-frame { margin-top: 16px; }
   .fed-hover-room { padding-top: 48px; }                  /* room above a chart for its tooltip */
   .fed-states { display: flex; flex-wrap: wrap; gap: 16px 24px; }
@@ -715,7 +716,7 @@
         <p class="pc-fin-unavailable pc-fin-tab-line">TradingView data isn't available for this company right now.</p>
       </div>
     </div>
-    <p class="spec-note">One metric with no figures in either mode: its head keeps the title, drops the segment, and the muted line sits 8 under the title (.pc-fin-tab-head + .pc-fin-unavailable); the other block renders. No TradingView document (absent or unavailable): the tab is one line where the first block would start (.pc-fin-tab-line, 24 under the tab bar), even when the quote document is ready, because the key facts and Quarterly need the scanner document. A tab still preparing (202) keeps the loading frame with the preparing line above it, as the other tabs do.</p>
+    <p class="spec-note">One metric with no figures in either mode: its head keeps the title, drops the segment, and the muted line sits 8 under the title (.pc-fin-tab-head + .pc-fin-unavailable); the other block renders. No TradingView document (absent or unavailable): the tab is one line where the first block would start (.pc-fin-tab-line, at the first-content top: 24 under the tab bar, 16 under a 1214 area), even when the quote document is ready, because the key facts and Quarterly need the scanner document. A tab still preparing (202) keeps the loading frame with the preparing line above it, as the other tabs do.</p>
   </section>
   <!-- ============================================================ -->
   <section class="spec-section">
@@ -781,7 +782,7 @@
         </div>
       </div>
     </div>
-    <p class="spec-note">At ≤1150 the header and tab bar pad 20 and the scroller pads 0 (blocks keep their own 20); at ≤950 the facts run two per row; at ≤750 Segments moves into the ••• pill. Drawn here by hand: the gallery has no container queries. The chart stays one page of seven columns: plot 588.9 = 7 × 84.13 beside a 49.1 axis column (16 + 33.1), bars 14.1 wide on the slot rule (inset 2), the hatch over 2026–2028 with the chip at its centre. The table opens scrolled to the newest columns.</p>
+    <p class="spec-note">Under a 1214 area the header and tab bar pad 20 and the scroller pads 0 (blocks keep their own 20); under 958 the facts run two per row; under 898 Segments moves into the ••• pill. Drawn here by hand: the gallery has no container queries. The chart stays one page of seven columns: plot 588.9 = 7 × 84.13 beside a 49.1 axis column (16 + 33.1), bars 14.1 wide on the slot rule (inset 2), the hatch over 2026–2028 with the chip at its centre. The table opens scrolled to the newest columns.</p>
   </section>
   <!-- ============================================================ -->
   <section class="spec-section">

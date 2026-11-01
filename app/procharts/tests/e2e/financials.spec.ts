@@ -146,6 +146,10 @@ test.describe('signed in', () => {
     await expect(header.getByRole('heading', { level: 1 })).toHaveText(
       'Applied Optoelectronics, Inc.• Financials',
     );
+    // TradingView's view frame rounds its top-right corner 4 against the widget bar's gutter
+    // (re-measured 2026-10-31); the header overlay carries the frame's top, so it draws it.
+    await expect(header).toHaveCSS('border-radius', '0px 4px 0px 0px');
+    await expect(financialsView(page)).toHaveCSS('border-radius', '0px 4px 0px 0px');
     await expect(page.getByRole('button', { name: 'Back to chart' })).toBeFocused();
     await expect(sectionTabs(page)).toHaveText([
       'Overview',
@@ -834,15 +838,15 @@ test.describe('signed in', () => {
 
   // TradingView's ••• pill (52 × 34, a 28px three-dot glyph) and its More menu, flush under the pill
   // at its left edge; Share holds the bar's trailing end, so the menu stays inside the view
-  // (DESIGN.md § Financials view, ≤750).
-  test('the overflow menu opens inside the analysis area at 450 and 750px', async ({ page }) => {
+  // (DESIGN.md § Financials view, Layout).
+  test('the overflow menu opens inside the analysis area at 451 and 751px', async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
     const overflowPill = financialsView(page).getByRole('button', { name: 'More sections' });
     const menu = page.getByRole('menu', { name: 'More sections' });
     const narrowAreas = [
-      { windowWidth: 801, areaWidth: 450 },
-      { windowWidth: 1101, areaWidth: 750 },
+      { windowWidth: 801, areaWidth: 451 },
+      { windowWidth: 1101, areaWidth: 751 },
     ];
     for (const { windowWidth, areaWidth } of narrowAreas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
@@ -916,7 +920,7 @@ test.describe('signed in', () => {
   });
 
   test('a narrow analysis area moves Segments into the overflow menu', async ({ page }) => {
-    // 1100px of window leaves about 749px of analysis area beside the widget bar.
+    // 1100px of window leaves a 750px analysis area beside the widget bar.
     await page.setViewportSize({ width: 1100, height: 900 });
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
@@ -963,8 +967,8 @@ test.describe('signed in', () => {
   });
 
   // The ••• pill follows the visible pills (financials-earnings-dividends.html, the 450 and 750
-  // frames). 450 comes first, so the pills the menu took there must come back at 750.
-  test('the overflow pill follows the last visible pill at 450 and 750px of analysis area', async ({
+  // frames). 451 comes first, so the pills the menu took there must come back at 751.
+  test('the overflow pill follows the last visible pill at 451 and 751px of analysis area', async ({
     page,
   }) => {
     await installFinancialsMocks(page);
@@ -977,10 +981,10 @@ test.describe('signed in', () => {
       return lastTab && overflow ? overflow.x - (lastTab.x + lastTab.width) : null;
     };
     const narrowAreas = [
-      { windowWidth: 801, areaWidth: 450, tabs: ['Overview', 'Statements'] },
+      { windowWidth: 801, areaWidth: 451, tabs: ['Overview', 'Statements'] },
       {
         windowWidth: 1101,
-        areaWidth: 750,
+        areaWidth: 751,
         tabs: ['Overview', 'Statements', 'Statistics', 'Dividends', 'Earnings'],
       },
     ];
@@ -991,6 +995,175 @@ test.describe('signed in', () => {
         .toBe(areaWidth);
       await expect(visibleTabs).toHaveText(tabs);
       await expect.poll(readGapAfterLastTab).toBeCloseTo(8, 0);
+    }
+  });
+
+  // TradingView's own row also carries an Estimates pill, which this view does not draw, so its
+  // Segments leaves the row under an 898 area (re-measured 2026-10-31: 897 in the menu, 898 in the
+  // row); ours follows that step (DESIGN.md § Financials view, Layout).
+  test('Segments joins the ••• pill under an 898px analysis area, as on TradingView', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    const visibleTabs = sectionTabs(page).filter({ visible: true });
+    const overflowPill = financialsView(page).getByRole('button', { name: 'More sections' });
+    const fivePills = ['Overview', 'Statements', 'Statistics', 'Dividends', 'Earnings'];
+    const areas = [
+      { windowWidth: 1247, areaWidth: 897, tabs: fivePills, overflowCount: 1 },
+      { windowWidth: 1248, areaWidth: 898, tabs: [...fivePills, 'Segments'], overflowCount: 0 },
+    ];
+    for (const { windowWidth, areaWidth, tabs, overflowCount } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      await expect(visibleTabs).toHaveText(tabs);
+      await expect(overflowPill).toHaveCount(overflowCount);
+    }
+  });
+
+  // TradingView's side gap (re-measured 2026-10-31; the analysis area is the window − 350): 20
+  // under a 1214 area, 40 from 1214, 100 from 1854. The header and the tab bar pad it, the search
+  // button and the first heading start at it, Overview sits 55 past it, and Share ends at the area
+  // less it. The first heading sits 16 under the tab bar's 9px margin under a 1214 area and 24
+  // from 1214, TradingView's --v-rhythm-header-3-space (re-measured 2026-11-01; DESIGN.md §
+  // Financials view, Layout). Its spacing-4 sets the gap between Overview sections, 48 under 1214,
+  // 64 to 1373 and 80 from 1374 (re-measured 2026-11-01 at areas 1213, 1214 and 1374). The ×
+  // keeps our −8 offset until G2a, so the right edge is read on Share.
+  test("the side gap steps at TradingView's 1214 and 1854px analysis areas", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    // The lazy chunk's fallback has no tab bar: wait for the Overview's first heading.
+    await expect(financialsView(page).locator('.fin-scroll h2').first()).toBeVisible();
+    const areas = [
+      { windowWidth: 1563, areaWidth: 1213, gap: 20, headingTop: 9 + 16, sectionGap: 48 },
+      { windowWidth: 1564, areaWidth: 1214, gap: 40, headingTop: 9 + 24, sectionGap: 64 },
+      { windowWidth: 1723, areaWidth: 1373, gap: 40, headingTop: 9 + 24, sectionGap: 64 },
+      { windowWidth: 1724, areaWidth: 1374, gap: 40, headingTop: 9 + 24, sectionGap: 80 },
+      { windowWidth: 2203, areaWidth: 1853, gap: 40, headingTop: 9 + 24, sectionGap: 80 },
+      { windowWidth: 2204, areaWidth: 1854, gap: 100, headingTop: 9 + 24, sectionGap: 80 },
+    ];
+    for (const { windowWidth, areaWidth, gap, headingTop, sectionGap } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      const read = await financialsView(page).evaluate((viewElement) => {
+        const view = viewElement.getBoundingClientRect();
+        const round = (value: number) => Math.round(value * 100) / 100;
+        const left = (element: Element) => round(element.getBoundingClientRect().left - view.left);
+        const tabBar = viewElement.querySelector('.fin-tabbar')!;
+        const share = tabBar.querySelector('button[aria-label="Share link"]')!;
+        const headerRow = document.querySelector('.fin-header-row')!;
+        return {
+          header: `${getComputedStyle(headerRow).paddingLeft} ${getComputedStyle(headerRow).paddingRight}`,
+          logo: left(headerRow.querySelector('.fin-logo')!),
+          search: left(tabBar.querySelector('.fin-round-btn')!),
+          overview: left(tabBar.querySelector('[role="tab"]')!),
+          shareEnd: round(view.right - share.getBoundingClientRect().right),
+          heading: left(viewElement.querySelector('.fin-scroll h2')!),
+          headingTop: round(
+            viewElement.querySelector('.fin-scroll h2')!.getBoundingClientRect().top -
+              tabBar.getBoundingClientRect().bottom,
+          ),
+          sectionGap: round(
+            viewElement.querySelector('.fin-scroll > .fin-section:nth-child(2)')!.getBoundingClientRect().top -
+              viewElement.querySelector('.fin-scroll > .fin-section:first-child')!.getBoundingClientRect().bottom,
+          ),
+        };
+      });
+      expect(read, `area ${areaWidth}`).toEqual({
+        header: `${gap}px ${gap}px`,
+        logo: gap,
+        search: gap,
+        overview: gap + 55,
+        shareEnd: gap,
+        heading: gap,
+        headingTop,
+        sectionGap,
+      });
+    }
+  });
+
+  // TradingView's rhythm on the other tabs (re-measured 2026-11-01 at areas 1213, 1214 and 1374;
+  // DESIGN.md § Financials view, Layout): the first content 16 under the tab bar's 9px margin
+  // under a 1214 area and 24 from it (header-3), so Earnings' facts and Segments' first block sit
+  // 25, then 33, under the tab bar, and Statements' chart 8 lower from 1214; Earnings' table 16,
+  // then 24, under its chart legend; the Segments blocks and each table under its legend 32 under
+  // 1214, 40 to 1373 and 48 from 1374 (spacing-5).
+  test("Earnings, Segments and Statements step with TradingView's vertical rhythm", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    await expect(financialsView(page).locator('.fin-scroll h2').first()).toBeVisible();
+    const areas = [
+      { windowWidth: 1563, areaWidth: 1213, firstTop: 9 + 16, earningsTable: 16, segmentsGap: 32 },
+      { windowWidth: 1564, areaWidth: 1214, firstTop: 9 + 24, earningsTable: 24, segmentsGap: 40 },
+      { windowWidth: 1723, areaWidth: 1373, firstTop: 9 + 24, earningsTable: 24, segmentsGap: 40 },
+      { windowWidth: 1724, areaWidth: 1374, firstTop: 9 + 24, earningsTable: 24, segmentsGap: 48 },
+    ];
+    const setArea = async (windowWidth: number, areaWidth: number) => {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+    };
+    const readTab = () =>
+      financialsView(page).evaluate((viewElement) => {
+        const tabBarBottom = viewElement.querySelector('.fin-tabbar')!.getBoundingClientRect().bottom;
+        const scroll = viewElement.querySelector('.fin-scroll')!;
+        const below = (element: Element) => element.getBoundingClientRect().top - tabBarBottom;
+        const tableUnderLegend = (chart: Element | null) =>
+          chart
+            ? chart.nextElementSibling!.getBoundingClientRect().top -
+              chart.querySelector('.fin-legend')!.getBoundingClientRect().bottom
+            : null;
+        const blocks = [...scroll.querySelectorAll('.fin-seg-block')];
+        const pagedChart = scroll.querySelector('.fin-paged-chart svg');
+        return {
+          firstTop: below(scroll.firstElementChild!),
+          earningsTable: tableUnderLegend(scroll.querySelector('.fin-metric-chart')),
+          segmentsTable: tableUnderLegend(scroll.querySelector('.fin-seg-chart')),
+          segmentsGap:
+            blocks.length > 1
+              ? blocks[1].getBoundingClientRect().top - blocks[0].getBoundingClientRect().bottom
+              : null,
+          chartTop: pagedChart ? below(pagedChart) : null,
+        };
+      });
+
+    for (const tab of ['Earnings', 'Segments', 'Statements'] as const) {
+      await setArea(1916, 1566);
+      const pill = sectionTabs(page).filter({ hasText: tab });
+      await pill.click();
+      await expect(pill).toHaveAttribute('aria-selected', 'true');
+      const ready = {
+        Earnings: '.fin-metric-chart .fin-legend',
+        Segments: '.fin-seg-block + .fin-seg-block .fin-seg-chart',
+        Statements: '.fin-paged-chart svg',
+      }[tab];
+      await expect(financialsView(page).locator(ready).first()).toBeVisible();
+      let chartTopAt1213 = 0;
+      for (const { windowWidth, areaWidth, firstTop, earningsTable, segmentsGap } of areas) {
+        await setArea(windowWidth, areaWidth);
+        const read = await readTab();
+        const where = `${tab}, area ${areaWidth}`;
+        if (tab === 'Earnings') {
+          expect({ firstTop: read.firstTop, table: read.earningsTable }, where).toEqual({
+            firstTop,
+            table: earningsTable,
+          });
+        } else if (tab === 'Segments') {
+          expect(
+            { firstTop: read.firstTop, gap: read.segmentsGap, table: read.segmentsTable },
+            where,
+          ).toEqual({ firstTop, gap: segmentsGap, table: segmentsGap });
+        } else if (areaWidth === 1213) {
+          chartTopAt1213 = read.chartTop!;
+        } else {
+          expect(read.chartTop! - chartTopAt1213, where).toBe(8);
+        }
+      }
     }
   });
 

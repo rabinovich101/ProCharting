@@ -11,6 +11,7 @@
   /* ---- specimen layout only (not recipes) ---- */
   .fs-frame { border: 1px solid var(--border-subtle); width: 1568px; }
   .fs-frame.is-750 { width: 752px; }
+  .fs-frame.is-750 .pc-fin-scroll { --fin-rhythm-header-3: 16px; --fin-rhythm-spacing-4: 48px; --fin-rhythm-spacing-5: 32px; } /* under a 1214 area */
   .fs-frame + .fs-frame, .fs-frame + .spec-note + .fs-frame { margin-top: 16px; }
   .fs-states { display: flex; flex-wrap: wrap; gap: 16px 24px; }
   .fs-state { display: grid; gap: 6px; justify-items: start; }
@@ -903,7 +904,7 @@
 </section>
       </div>
     </div>
-    <p class="spec-note">A 750px analysis area is a 1100px window (the widget bar takes 350). The gap follows the analysis area, as TradingView's in-chart view does (its Revenue tab measured 2026-10-24: padding 12 at 451 and 551, 16 at 751 and 951, 24 at 1566): 48 from a 958px area, 32 at 702–957, 24 at 300–701, 16 under 300, with a 3px floor on the bar; a phone window keeps the window steps, 24 at ≤767 and 16 at ≤479. So the gap here is 32: SVG 638 (750 less the block's 2 × 20 and the pagers' 2 × 36; the scroller pads 0 at ≤1150), plot 570.8 (7 × 81.54), bars 49.54 wide at +16 (TradingView 59.64 at +16 in a 91.64 pitch). Segments sits in the ••• pill, committed while it holds the open tab. The frozen label column stays 370 and the table opens at the newest columns.</p>
+    <p class="spec-note">A 750px analysis area is a 1100px window (the widget bar takes 350). The gap follows the analysis area, as TradingView's in-chart view does (its Revenue tab measured 2026-10-24: padding 12 at 451 and 551, 16 at 751 and 951, 24 at 1566): 48 from a 958px area, 32 at 702–957, 24 at 300–701, 16 under 300, with a 3px floor on the bar; a phone window keeps the window steps, 24 at ≤767 and 16 at ≤479. So the gap here is 32: SVG 638 (750 less the block's 2 × 20 and the pagers' 2 × 36; the scroller pads 0 under a 1214 area), plot 570.8 (7 × 81.54), bars 49.54 wide at +16 (TradingView 59.64 at +16 in a 91.64 pitch). Segments sits in the ••• pill, committed while it holds the open tab. The frozen label column stays 370 and the table opens at the newest columns.</p>
   </section>
 
   <!-- ============================================================ -->
@@ -1076,7 +1077,7 @@
     </div>
       </div>
     </div>
-    <p class="spec-note">Tab lines take .pc-fin-tab-line: one muted 14/18 line 24 under the tab bar at x40, no frame and no skeleton, because nothing fills it in during the visit. A missing breakdown keeps its title and puts its line 5 under it, where the chart row would start; the other block renders. TradingView shows the titles over blank five-rule bands with no copy; DESIGN.md lists this as a deviation.</p>
+    <p class="spec-note">Tab lines take .pc-fin-tab-line: one muted 14/18 line at the first-content top (--fin-rhythm-header-3: 24 under the tab bar, 16 under a 1214 area) at x40, no frame and no skeleton, because nothing fills it in during the visit. A missing breakdown keeps its title and puts its line 5 under it, where the chart row would start; the other block renders. TradingView shows the titles over blank five-rule bands with no copy; DESIGN.md lists this as a deviation.</p>
   </section>
 
   <script src="../preview.js"></script>

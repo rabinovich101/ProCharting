@@ -58,7 +58,7 @@ describe('resolveStackedColumnGap', () => {
 
 describe('resolveColumnGap', () => {
   const desktop = (rule: 'stock' | 'fund', areaWidth: number) =>
-    resolveColumnGap({ rule, isPhoneWindow: false, windowWidth: areaWidth + 351, areaWidth });
+    resolveColumnGap({ rule, isPhoneWindow: false, windowWidth: areaWidth + 350, areaWidth });
 
   test("the stock view on a desktop window: TradingView's in-chart steps by the analysis area", () => {
     // Its Breakpoint list: 958 (Laptop and up), 702 (tabletLandscape), 300 (tabletVertical).

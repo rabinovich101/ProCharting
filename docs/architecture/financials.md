@@ -2425,8 +2425,10 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     bar (`FinancialsTabs`) and the vertical scroller `.fin-scroll`.
   - The tab bar has the search button (opens the chart's symbol search), the six pills, a
     `•••` overflow pill, and Share, disabled because the URL holds no view state.
-    - The overflow pill holds Segments at ≤750px of analysis area, plus any pill that no longer
-      fits. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
+    - The overflow pill holds Segments under an 898px analysis area, plus any pill that no
+      longer fits. TradingView's row carries an Estimates pill this view does not draw, so its
+      Segments leaves the row under 898 (re-measured 2026-10-31); the container rule on
+      `.fin-pill[data-overflow]` follows that step. The pill row wraps and clips its second line, and `financials-tabs.tsx` measures
       which pills wrapped, so a pill is shown whole or listed in the menu. This is a desktop
       window's rule; at phone width the row scrolls instead (Phone width below).
     - The measuring and the pill with its menu live in `components/pill-overflow-menu.tsx`
@@ -2445,9 +2447,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       minimum the left-aligned menu ran past the area's right edge (88.63px at 750, 59.14px at
       450), so it was right-aligned until it took TradingView's max-content width (90.88 in the
       tab bar, 89.34 in the statement row). Share holds the Financials tab bar's trailing end (a
-      fund's two pills never overflow), so that menu stays 15.69px or more inside the view at
-      every area from 417 to 751. The statement row's
-      crosses the view's edge by 1 to 5px at areas 417 to 421 (windows 768 to 772), where the
+      fund's two pills never overflow), so that menu stays 15.59px or more inside the view at
+      every area from 418 to 897 (swept 2026-10-31). The statement row's
+      crosses the view's edge by 1 to 4px at areas 418 to 421 (windows 768 to 771), where the
       view clips the strip past its label; TradingView's menu is a page-level layer.
       `.fin-overflow > .fin-overflow-menu` restates the whole placement, because the ≤560 window
       rule turns every `.toolbar-menu` into a fixed sheet under the command bar.
@@ -2462,13 +2464,32 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     what is stored and show loading per source; Statements keeps its Phase 2 rule (preparing while
     its section is pending).
   - The breakpoints follow the analysis-area width through container queries on `.fin-view` and
-    `.fin-header`.
+    `.fin-header`. The area is the window − 350, TradingView's: the widget bar column is
+    `getWidgetbarColumnWidth` (`chart-widget-bar.md`), and the header's right inset reads it.
+    The steps are TradingView's (re-measured 2026-10-31): the side gap 20 under 1214, 40 from
+    1214 and 100 from 1854 (the header row and `.fin-tabbar` pad it, `.fin-scroll` pads it less
+    the sections' 20); the first content 16 under the tab bar's margin under 1214 and 24 from it
+    (`--fin-rhythm-header-3` on `.fin-scroll`, TradingView's `--v-rhythm-header-3-space`,
+    re-measured 2026-11-01; every first-child top rule, `.fin-paged-chart`'s top padding and
+    `.fin-tab-line` read it); the section rhythm (`--fin-rhythm-spacing-4` between Overview
+    sections, 48 / 64 / 80, and `--fin-rhythm-spacing-5` in Segments, 32 / 40 / 48, under 1214,
+    to 1373 and from 1374); one card column, two facts per row and the donut cards stacked under
+    958 (`.fin-donut-row` a centred column; the Summary card, whose chips follow its row, turns
+    the row into `display: contents` and orders its parts); the donut row's list right after the
+    donut under 1214; Top 10 one list of ten under 1214 (no gap, the right table's head visually
+    hidden; the rows carry their rule on top); one fact per row and Capital structure's
+    `.fin-chart-split` stacked (the waterfall at the card's width, the legend 12 under it) under
+    548; Segments in the `•••` pill under 898. The definition sheet's full width at ≤950 stays for
+    G4a's drawer.
   - **Phone width** follows the window instead, as TradingView's phone pages do: `@media
     (max-width: 767px)` in `globals.css`, and `hooks/use-phone-window.ts` where a chart needs the
     step in JS. The hook reads `window.innerWidth`, the width that media query reads, through a
     resize subscription, so a render happens only when a step is crossed. The rules
     (design/DESIGN.md § Financials view, Phone):
     - Back to chart is 44 × 44; its 5px overhang keeps the 56px header.
+    - `--fin-rhythm-header-3` is 24 again (the container rule makes it 16 under a 1214 area):
+      TradingView's phone pages put the first content 32 under the pill row. The two spacing
+      variables take the container's narrow values, as the phone pages do.
     - The frozen label column of every period table is 200px. `--fin-label-column-width` on
       `.fin-table-block` is read by `TableColGroup` and `buildTableStyle`
       (`max(100%, calc(var(--fin-label-column-width) + Npx))`), so the media query switches
@@ -2478,7 +2499,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - The tab pills (`.fin-tabbar > .fin-pills`) are one sideways scroller to the window's right
       edge, with no overflow pill and no Share (`display: none` on `.fin-spacer` and
       `.fin-icon-btn`). `FinancialsTabs` reads `usePhoneWindow()`: it skips the ResizeObserver,
-      ignores the last measurement and sets no `data-overflow`, so the ≤750 container rule and the
+      ignores the last measurement and sets no `data-overflow`, so the under-898 container rule and the
       `data-clipped` rule match nothing. After the search button the row clips at x 63
       (`.fin-tabbar-divider + .fin-pills`: margin −12, padding 12), the pixels TradingView draws
       with a 9px page-colour strip over its scroller. An effect on `activeTab` (`revealPhonePill`)
@@ -2865,7 +2886,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - Neither breakdown with data: "Segment revenue isn't in this company's TradingView figures."
     - One breakdown not `ok`, or with only negative values: that block's title over its line
       ("Revenue by country isn't in this company's TradingView figures."), the other block as usual.
-  - At 750px of analysis area or less (a desktop window) the Segments pill sits in the `•••`
+  - Under an 898px analysis area (a desktop window) the Segments pill sits in the `•••`
     overflow menu.
 - **Value axis** (`lib/scale.ts`). Every chart follows TradingView's own rule
   (`buildBoundedValueScale`, its page bundle's `getBoundingParams`): Statements, Statistics, the
@@ -2998,8 +3019,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     The chart grid (`.fin-grid`, every card and large chart) reads `--fin-chart-grid`, `#f2f2f2`
     and `#1a1a1a` in dark, not the row rule (re-measured 2026-10-31). The letter logo
     (`.fin-logo`, the Issuer's 18px and the holdings' 24px circles) is 11/700/16 in
-    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark. The
-    header's 20px circle (`FinancialsHeader`) draws the name's first letter too, with the widget
+    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark.
+    Selected text paints on `--fin-selection`, `#bbd9fb` and `#143a87` in dark (re-measured
+    2026-11-01; see Selection and cursor). The header's 20px circle (`FinancialsHeader`) draws the name's first letter too, with the widget
     bar's `SymbolLogo` laid over it (absolute, transparent, its own fallback hidden), so only a
     loaded image covers the letter, as TradingView layers its logos. Key facts' Website
     (`.fin-fact-value > .fin-ext-link`) is a flex row spanning its cell, so the whole cell hovers
@@ -3038,8 +3060,35 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     under its pill at the pill's left edge.
   - The fund Profile's copy button (`.fin-copy`) is TradingView's 18 × 18 box (radius 4, no fill)
     around its 18px glyph; the focus ring draws outside it.
+  - Radii are TradingView's (re-measured 2026-10-31). The frame rounds its top-right corner as
+    TradingView's view container does (`0 4px 0 0`, `--radius-xs`). `.fin-view` and `.fin-header`
+    both carry it, and the header overlay draws it, since the view's top 7px lies under the
+    header. Under 768px both are square: the view fills the window, so the corner meets its edge
+    (DESIGN.md § Shapes). The chart panes stay square. The Overview's "No dividends" quiet card
+    (`.fin-quiet-card`) reads `--fin-radius-card` (12, declared once for both themes and mirrored
+    by `test:design-token-parity`); with the Metrics menu's 10 and the segment thumb's 5
+    (`--radius-md` − 3) it is off the 4/6/8 scale. The 34px pills read `--radius-pill`, which a
+    34px box clamps to TradingView's 17.
   - A chart tooltip prints a ratio bare ("0.24"), as TradingView's does (`formatChartValue`); the
     Valuation summary's side rows keep `formatMultiple`'s "x".
+  - Selection and cursor are TradingView's (re-measured 2026-11-01): its in-chart page is
+    `user-select: none`, its content container `cursor: default`, its buttons keep the arrow when
+    hovered and its links take the pointer. `.fin-view`, `.fin-header` (in the topbar) and `.fin-tip`
+    (in `.chart-terminal`) are `user-select: none`, `.fin-scroll` is `cursor: default`, and every
+    `.fin-*` button rule sets `cursor: default`; the link-like controls (`button.fin-fact-label`,
+    `.fin-h2-link`, `.fin-ext-link`, `.fin-link-line`) keep `pointer`. The company About text
+    (`.fin-about:not(.is-fund) .fin-about-text`) is `user-select: text`, as TradingView's
+    description. The symbol search dialog is shared chrome outside the view and keeps its own.
+    Under 768px the workspace section's phone block puts `.fin-view` and `.fin-header` back to
+    `user-select: auto`, `.fin-scroll` to `cursor: auto` and `.fin-pill` to `pointer`, as
+    TradingView's phone pages (their pills are links). The same block gives the charts
+    (`.fin-chart`, except a fund's sunburst), `.fin-legend`, `.fin-table-body`, `.fin-dtable`,
+    `.fin-history` and `.fin-dotted` `cursor: default`, and makes `.fin-pill`, `.fin-toggle-btn`,
+    `.fin-more`, `.fin-forecast-chip`, `.fin-range-btn`, `.fin-link-line` and the holdings
+    `.fin-dtable` `user-select: none`, as the phone pages (re-measured 2026-11-01 at 402).
+  - Selected text paints on `--fin-selection` (`#bbd9fb`, `#143a87` in dark), TradingView's
+    `::selection` fill, through `.fin-view ::selection` and `.fin-header ::selection`; the text
+    keeps its ink. It is scoped to the view, so the rest of the app keeps the browser's highlight.
 - **Tests.**
   - `npm run test:financials-view` covers:
     - the number format, the statement view model, the poll plan and the Metrics gating;

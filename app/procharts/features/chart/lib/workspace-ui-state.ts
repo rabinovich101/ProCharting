@@ -20,6 +20,15 @@ export const clampWatchlistSplit = (value: number) =>
 export const clampWidgetbarWidth = (value: number) =>
   Math.round(Math.min(MAX_WIDGETBAR_WIDTH, Math.max(MIN_WIDGETBAR_WIDTH, value)));
 
+/**
+ * The widget bar column, the chart stage's last grid track and the Financials header's right
+ * inset. Open, it is TradingView's column, 350 at the default width, so the chart pane is the
+ * window - 350: the 4px resize gutter, the pages box (`widgetbarWidth`), whose left border sits on
+ * the gutter's last pixel, and the 45px rail. Closed, the gutter and the rail.
+ */
+export const getWidgetbarColumnWidth = (isPageOpen: boolean, widgetbarWidth: number) =>
+  isPageOpen ? 4 - 1 + widgetbarWidth + 45 : 4 + 45;
+
 export interface WorkspaceUiState {
   widgetbarPage: WidgetbarPageId | null;
   /** Fraction of the watchlist page the list occupies; the details widget takes the rest. */
