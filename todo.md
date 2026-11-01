@@ -14038,9 +14038,11 @@ textbox after the Email button's click succeeded. #691 failed the same way. The 
   had the same race: the local `openSymbol` (not the financials one #702 changed), the watchlist
   Chart tab, and the AAPL row before the symbol screen's Chart tab. In `watchlist.spec.ts`:
   `Watchlist options` before the sort radio, both AAPL opens before `symbol-details`, and both
-  quote details sheets before Close. `fill` needs no wait, because focusing does not need down
-  and up on the same element. Sheets without a testID (quote details, watchlist sort) pass the
-  control about to be pressed, since the helper checks ancestors. Route changes inside the open
-  symbol/chart Modal do not slide, and a closing Modal has `pointer-events: none`, so neither
-  needs a wait. The other specs open no sheet. No retries, no timeouts changed, no app code.
+  quote details sheets before Close. Both search `fill` calls come after a wait: with the slide
+  paused, `fill` still set the input, but the trap underneath pulled focus out of it to
+  `chart-symbol`, so later typing would land elsewhere. Sheets without a testID (quote details,
+  watchlist sort) pass the control about to be pressed, since the helper checks ancestors. Route
+  changes inside the open symbol/chart Modal do not slide, and a closing Modal has
+  `pointer-events: none`, so neither needs a wait. The other specs open no sheet. No retries, no
+  timeouts changed, no app code.
 - **Docs.** `docs/architecture/mobile.md` (CI bullet).
