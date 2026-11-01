@@ -37,6 +37,10 @@ import {
 } from '@/features/financials/lib/chart-frame';
 import { CARD_POINT_RADIUS, LARGE_POINT_RADIUS } from '@/features/financials/lib/chart-marks';
 import {
+  layoutBarColumns,
+  resolveBarColumnOptions,
+} from '@/features/financials/lib/column-layout';
+import {
   describePeriodRange,
   PERIODS_PER_PAGE,
   resolveFirstSlot,
@@ -49,11 +53,9 @@ import {
   buildLinePath,
   formatScaleTick,
   formatPercentTicks,
-  layoutBarSlots,
   resolveAxisValueKind,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
-import { resolveBarSlotOptions } from '@/features/financials/lib/stacked-bars';
 
 const isFiniteValue = (value: number | null) => value !== null && Number.isFinite(value);
 
@@ -143,13 +145,21 @@ export function BarLineChart({
 
   const barSeries = valueSeries.filter((entry) => entry.mark === 'bar');
   const lineSeries = visibleSeries.filter((entry) => entry.mark === 'line');
-  // The bars, large and card, take TradingView's column gap and spacer floor for the area (Layout,
+  // The columns as Chromium lays TradingView's out: a share each on the large chart, sized from
+  // their bars on a card; the bars take its column gap and spacer floor for the area (Layout,
   // Phone). Category columns (Financial position) abut at every width, as TradingView's do.
   const columnGap = useColumnGap(plotBoxRef, 'stock');
-  const barSlots = layoutBarSlots(pitch, barSeries.length, {
-    ...resolveBarSlotOptions(columnGap),
-    isAbutting: hasCategoryColumns,
-  });
+  const barColumns = layoutBarColumns(
+    plot.width,
+    slotCount,
+    barSeries.length,
+    resolveBarColumnOptions(
+      columnGap,
+      isLarge ? 'share' : 'content',
+      pixelRatio,
+      hasCategoryColumns,
+    ),
+  );
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
     pitch,
     plotLeft: plot.left,
@@ -202,7 +212,7 @@ export function BarLineChart({
               ? visibleColumns.flatMap((column, offset) =>
                   barSeries.map((entry, seriesIndex) => {
                     const value = entry.values[offset];
-                    const slot = barSlots[seriesIndex];
+                    const slot = barColumns[firstSlot + offset]?.bars[seriesIndex];
                     if (value === null || value === undefined || !slot) return null;
                     return (
                       <path
@@ -210,7 +220,7 @@ export function BarLineChart({
                         className="fin-mark"
                         style={{ '--s': `var(${entry.colorVar})` } as CSSProperties}
                         d={buildBarPath(
-                          plot.left + (firstSlot + offset) * pitch + slot.x,
+                          plot.left + slot.x,
                           slot.width,
                           zeroY,
                           valueToY(frame, valueScale, value),

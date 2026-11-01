@@ -6737,7 +6737,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-grid { stroke: var(--fin-chart-grid); stroke-width: 1; shape-rendering: crispEdges; }
 .pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; shape-rendering: crispEdges; }
 /* Waterfall connector: TradingView's 1px dashed border paints 3 on, 2 off. */
-.pc-fin-connector { stroke: var(--fin-ink-muted); stroke-dasharray: 3 2; stroke-width: 1; shape-rendering: crispEdges; }
+/* TradingView's 1px dashed border as Chromium paints it: anti-aliased, 3 on, the gap per line (stroke-dasharray). */
+.pc-fin-connector { stroke: var(--fin-ink-muted); stroke-width: 1; }
+/* The native charts keep crisp 3/2 dashes until G5 measures the phone pages. */
+.pc-native-fin-card .pc-fin-connector { shape-rendering: crispEdges; stroke-dasharray: 3 2; }
 .pc-fin-mark { fill: var(--s); }
 .pc-fin-line { fill: none; stroke: var(--s); stroke-linejoin: round; stroke-width: 2; }
 .pc-fin-point { fill: var(--fin-bg); stroke: var(--s); stroke-width: 1.5; }
@@ -7134,7 +7137,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* ---------- chart marks ---------- */
 /* Negative subtotal in a waterfall: the series fill crossed by -45° hairlines,
    an SVG <pattern> (12px period) of a .pc-fin-mark rect and this line. */
-.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); stroke-width: 1; }
+/* A hatched subtotal: TradingView's −45° gradient on an HTML box over the bar, one crisp stripe pixel a row. */
+.pc-fin-plot { position: relative; }
+div.pc-fin-hatch { background: repeating-linear-gradient(-45deg, transparent 0 11px, var(--fin-bar-hatch) 11px 12px); pointer-events: none; position: absolute; }
+/* The native charts' hatch until G5: 1px stripes every 12px in the series colour at 30% on the page tone. */
+line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); stroke-width: 1; }
 /* Large charts: 3px line, 4.5 points with a 3px ring. */
 .pc-fin-chart.is-large .pc-fin-line { stroke-width: 3; }
 .pc-fin-chart.is-large .pc-fin-point { stroke-width: 3; }

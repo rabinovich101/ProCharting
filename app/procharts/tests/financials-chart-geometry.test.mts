@@ -21,6 +21,15 @@ import {
   wrapPeriodLabel,
 } from '../features/financials/lib/chart-frame.ts';
 import {
+  ceilToLayoutUnit,
+  layoutBarColumns,
+  layoutDashedBorder,
+  readConnectorWidth,
+  resolveBarColumnOptions,
+  resolveWaterfallColumnOptions,
+  type BarColumn,
+} from '../features/financials/lib/column-layout.ts';
+import {
   findDonutHit,
   layoutDonutArcs,
   readPointerShare,
@@ -36,6 +45,7 @@ import {
   formatScaleTick,
   hasChartValueUnit,
   layoutBarSlots,
+  readBarEnds,
   resolveAxisValueKind,
   roundCoordinate,
   snapToDevicePixel,
@@ -212,13 +222,152 @@ test("value and label rows: TradingView's 129px pane between the outer rules", (
 });
 
 test('plot span between the y label columns', () => {
-  // The AAOI cards at a 1566 area: "−200.00 M" is 60.2 wide in the view's font at 0.4 tracking
-  // (TradingView 60.19, its plot 634.81); "−76%" is 32.9 (32.83, Performance 585.98).
-  const debt = resolvePlotSpan(711, null, 60.2);
-  assert.deepEqual([debt.left, round(debt.width)], [0, 634.8]);
-  const performance = resolvePlotSpan(711, 32.9, 60.2);
-  assert.deepEqual([round(performance.left), round(performance.width)], [48.9, 585.9]);
+  // The AAOI cards at a 1566 area: "−200.00 M" is 60.1875 wide in the system font at 0.4 tracking
+  // and "−76%" 32.828125, TradingView's label columns to the layout unit; its plots 634.8125 and
+  // 585.984375 from 48.828125.
+  const debt = resolvePlotSpan(711, null, 60.1875);
+  assert.deepEqual([debt.left, debt.width], [0, 634.8125]);
+  const performance = resolvePlotSpan(711, 32.828125, 60.1875);
+  assert.deepEqual([performance.left, performance.width], [48.828125, 585.984375]);
   assert.deepEqual(resolvePlotSpan(711, null, null), { left: 0, width: 711 });
+});
+
+test("label columns round up to Chromium's layout unit, a 64th of a device pixel", () => {
+  // TradingView's columns: "−76%" 32.828125 and "−200.00 M" 60.1875 at a pixel ratio of 1,
+  // 60.1796875 at 2 (128 units a px); a width off the grid rounds up, float noise does not.
+  assert.equal(ceilToLayoutUnit(32.828125, 1), 32.828125);
+  assert.equal(ceilToLayoutUnit(60.1796875, 2), 60.1796875);
+  assert.equal(ceilToLayoutUnit(60.18, 1), 60.1875);
+  assert.equal(ceilToLayoutUnit(60.18, 2), 60.1875);
+  assert.equal(ceilToLayoutUnit(32.828125 + 1e-9, 1), 32.828125);
+});
+
+/** A column's left and width with each bar's left and width, as TradingView's DOM boxes read. */
+const readColumnBoxes = (columns: BarColumn[]) =>
+  columns.map((column) => [
+    column.left,
+    column.width,
+    column.bars.map((bar) => [bar.x, bar.width]),
+  ]);
+
+test("card columns: Chromium's flex layout of TradingView's, edge for edge", () => {
+  // AAOI Performance at 1301: a 785.984375 plot, 5 columns of 2 bars at a 32 gap.
+  // TradingView: 157.203125 / 157.1875 columns, 56.921875 / 56.90625 bars.
+  const performance = layoutBarColumns(
+    785.984375,
+    5,
+    2,
+    resolveBarColumnOptions(32, 'content', 1),
+  );
+  assert.deepEqual(readColumnBoxes(performance).slice(0, 2), [
+    [0, 157.203125, [[18.84375, 56.921875], [81.453125, 56.90625]]],
+    [157.203125, 157.1875, [[176.046875, 56.90625], [238.640625, 56.90625]]],
+  ]);
+  // AAOI Debt level and coverage at 1101: spacers on their 2px floor.
+  const debt = layoutBarColumns(634.8125, 5, 3, resolveBarColumnOptions(32, 'content', 1));
+  assert.deepEqual(readColumnBoxes(debt)[3], [
+    380.890625,
+    126.953125,
+    [[398.890625, 27.65625], [430.546875, 27.640625], [462.1875, 27.65625]],
+  ]);
+  // KO Debt level and coverage at 1301: the 641.5625 edge (511.203125 + 130.359375 on the plot)
+  // and the edges on .5 that paint up (208.5, 683.5 in the window).
+  const ko = layoutBarColumns(851.984375, 5, 3, resolveBarColumnOptions(32, 'content', 1));
+  assert.deepEqual(readColumnBoxes(ko)[1], [
+    170.40625,
+    170.390625,
+    [[188.5, 41.953125], [234.640625, 41.9375], [280.765625, 41.9375]],
+  ]);
+  assert.deepEqual(readColumnBoxes(ko)[4][2], [
+    [699.6875, 41.953125],
+    [745.828125, 41.9375],
+    [791.953125, 41.9375],
+  ]);
+  // At a pixel ratio of 2 the unit is 128 a px (AAOI Debt at 1916, a 634.8203125 plot).
+  const retina = layoutBarColumns(634.8203125, 5, 3, resolveBarColumnOptions(48, 'content', 2));
+  assert.deepEqual(readColumnBoxes(retina)[1], [
+    126.96875,
+    126.9609375,
+    [[152.96875, 22.3203125], [179.2890625, 22.3203125], [205.609375, 22.3203125]],
+  ]);
+});
+
+test("large and fund columns: a share each, or sized from their bars", () => {
+  // AAOI Statements at 1101: 7 shares of 633.90625, 5 bars a column on their 2px spacer floor.
+  const statements = layoutBarColumns(633.90625, 7, 5, resolveBarColumnOptions(32, 'share', 1));
+  assert.deepEqual(
+    statements.map((column) => column.width),
+    [90.546875, 90.5625, 90.546875, 90.5625, 90.5625, 90.5625, 90.5625],
+  );
+  assert.deepEqual(readColumnBoxes(statements)[1][2], [
+    [108.546875, 7.71875],
+    [120.265625, 7.703125],
+    [131.96875, 7.71875],
+    [143.6875, 7.703125],
+    [155.390625, 7.71875],
+  ]);
+  // KO's Dividends tab at 1301: one bar a share.
+  const dividends = layoutBarColumns(815.40625, 7, 1, resolveBarColumnOptions(32, 'share', 1));
+  assert.deepEqual(readColumnBoxes(dividends).slice(0, 2), [
+    [0, 116.484375, [[19.84375, 76.796875]]],
+    [116.484375, 116.5, [[136.328125, 76.8125]]],
+  ]);
+  // SPY's fund Dividends at 801: columns sized from their bars at a 16 gap (no spacer floor).
+  const fund = layoutBarColumns(368.75, 7, 1, resolveBarColumnOptions(16, 'content', 1));
+  assert.deepEqual(
+    readColumnBoxes(fund).map(([left, width, bars]) => [left, width, bars]),
+    [
+      [0, 52.6875, [[9.671875, 33.34375]]],
+      [52.6875, 52.671875, [[62.359375, 33.328125]]],
+      [105.359375, 52.6875, [[115.03125, 33.34375]]],
+      [158.046875, 52.671875, [[167.71875, 33.328125]]],
+      [210.71875, 52.6875, [[220.390625, 33.34375]]],
+      [263.40625, 52.671875, [[273.078125, 33.328125]]],
+      [316.078125, 52.671875, [[325.75, 33.328125]]],
+    ],
+  );
+});
+
+test("waterfall columns and connectors: TradingView's dashed border from the column centre", () => {
+  // AAOI Revenue to profit conversion at 1301: 8 columns on an 834.8125 plot, one 40px bar
+  // centred in each, the connector from the centre a 104.34375 share long.
+  const columns = layoutBarColumns(834.8125, 8, 1, resolveWaterfallColumnOptions(1));
+  assert.deepEqual(readColumnBoxes(columns).slice(0, 2), [
+    [0, 104.34375, [[32.171875, 40]]],
+    [104.34375, 104.359375, [[136.515625, 40]]],
+  ]);
+  assert.deepEqual([columns[0].center, columns[1].center], [52.171875, 156.515625]);
+  assert.equal(readConnectorWidth(834.8125, 8, 1), 104.34375);
+  // Capital structure's 33.3333% (single precision) of 445.5 truncates to 148.484375.
+  assert.equal(readConnectorWidth(445.5, 3, 1), 148.484375);
+  // TradingView's first connector box, 72.171875 + 104.34375 at 478.90625: a line from 72 to 177
+  // on row 479, 3 on and a 2.1 gap so it ends on a dash.
+  assert.deepEqual(layoutDashedBorder(72.171875, 104.34375, 478.90625, 1), {
+    x1: 72,
+    x2: 177,
+    y: 479.5,
+    dashArray: '3 2.0999999046325684',
+  });
+  // At a pixel ratio of 2 the border is 2 device px: 6 on, the gap fitted in device px.
+  assert.deepEqual(layoutDashedBorder(72.171875, 104.34375, 478.90625, 2), {
+    x1: 72,
+    x2: 176.5,
+    y: 479.5,
+    dashArray: '3 2.075000047683716',
+  });
+  // Too short for two dashes it draws solid.
+  assert.equal(layoutDashedBorder(10, 6, 20, 1).dashArray, null);
+});
+
+test("bar ends: TradingView's box before snapping, the waterfall hatch's box", () => {
+  // AAOI's hatched Op income: from the 104.75 zero row down to 115.75, no padding.
+  assert.deepEqual(readBarEnds(104.75, 115.75), { start: 104.75, stop: 115.75, isPositive: false });
+  // A level's 1px padding goes over its upper end.
+  assert.deepEqual(readBarEnds(104.75, 12.906, { topPadding: 1 }), {
+    start: 104.75,
+    stop: 11.906,
+    isPositive: true,
+  });
 });
 
 test('bar slots: card groups, capped categories and waterfall columns', () => {

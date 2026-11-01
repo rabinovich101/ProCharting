@@ -317,7 +317,8 @@ test.describe('signed in', () => {
     expect(type.ones).toBeCloseTo(type.zeros, 1);
 
     // The y label column is the widest label as rendered (tabular figures included), rounded up to
-    // a tenth, 16 off the plot: TradingView's own rule ("−200.00 M" 61.09 at 12px in its font).
+    // a layout unit (a 64th of a px), 16 off the plot: TradingView's own rule ("−200.00 M" 61.09 at
+    // 12px in its font).
     const axis = await chart.evaluate((svg) => {
       const width = (svg as SVGSVGElement).viewBox.baseVal.width;
       const plotRight = Math.max(
@@ -327,9 +328,10 @@ test.describe('signed in', () => {
         (text) => text.getAttribute('text-anchor') === 'end',
       );
       const widest = Math.max(...labels.map((text) => text.getComputedTextLength()));
-      return { column: width - 16 - plotRight, widest: Math.ceil(widest * 10) / 10 };
+      return { column: width - 16 - plotRight, widest: Math.ceil(widest * 64 - 1e-4) / 64 };
     });
-    expect(axis.column).toBeCloseTo(axis.widest, 1);
+    // The grid's end is written to two decimals.
+    expect(Math.abs(axis.column - axis.widest)).toBeLessThanOrEqual(0.005);
 
     // The chart tooltip lives outside the view and takes the same type.
     const box = (await chart.boundingBox())!;

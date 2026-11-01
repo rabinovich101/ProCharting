@@ -21,6 +21,10 @@ import {
   TOOLTIP_OFFSET,
   valueToY,
 } from '@/features/financials/lib/chart-frame';
+import {
+  layoutBarColumns,
+  resolveBarColumnOptions,
+} from '@/features/financials/lib/column-layout';
 import type { FundDocumentState } from '@/features/financials/lib/fund/fund-document';
 import {
   buildFundDividendColumns,
@@ -32,10 +36,8 @@ import {
   buildBarPath,
   buildBoundedValueScale,
   formatScaleTick,
-  layoutBarSlots,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
-import { resolveBarSlotOptions } from '@/features/financials/lib/stacked-bars';
 
 import type { TradingViewFundDocument } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -64,10 +66,15 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
   const axisWidth = useAxisWidth(axisRef, labels.join('|'), hasPlot);
   const plot = resolvePlotSpan(boxWidth, null, axisWidth);
   const pitch = columns.length > 0 ? plot.width / columns.length : 0;
-  // The bars take the column gap and spacer floor of TradingView's fund Profile for the area
-  // (Layout, Phone).
+  // The columns as Chromium lays TradingView's out, sized from their bars, with the column gap and
+  // spacer floor of its fund Profile for the area (Layout, Phone).
   const columnGap = useColumnGap(boxRef, 'fund');
-  const [slot] = layoutBarSlots(pitch, 1, resolveBarSlotOptions(columnGap));
+  const barColumns = layoutBarColumns(
+    plot.width,
+    columns.length,
+    1,
+    resolveBarColumnOptions(columnGap, 'content', pixelRatio),
+  );
   const zeroY = valueToY(frame, scale, 0);
   const columnCenter = (index: number) => plot.left + (index + 0.5) * pitch;
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
@@ -113,22 +120,23 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
                 />
               )}
               <ChartGrid frame={frame} x1={plot.left} x2={plot.left + plot.width} baselineIndex={null} />
-              {slot
-                ? columns.map((column, index) => (
-                    <path
-                      key={column.id}
-                      className="fin-mark"
-                      style={MARK_STYLE}
-                      d={buildBarPath(
-                        plot.left + index * pitch + slot.x,
-                        slot.width,
-                        zeroY,
-                        valueToY(frame, scale, column.amount),
-                        { pixelRatio },
-                      )}
-                    />
-                  ))
-                : null}
+              {columns.map((column, index) => {
+                const slot = barColumns[index]?.bars[0];
+                return slot ? (
+                  <path
+                    key={column.id}
+                    className="fin-mark"
+                    style={MARK_STYLE}
+                    d={buildBarPath(
+                      plot.left + slot.x,
+                      slot.width,
+                      zeroY,
+                      valueToY(frame, scale, column.amount),
+                      { pixelRatio },
+                    )}
+                  />
+                ) : null;
+              })}
               <g ref={axisRef}>
                 <ValueAxis frame={frame} labels={labels} x={boxWidth} boldIndex={null} />
               </g>

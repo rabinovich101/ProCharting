@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useId, useRef, type CSSProperties } from 'react';
+import { useRef, type CSSProperties } from 'react';
 
 import {
   CategoryAxis,
@@ -32,13 +32,19 @@ import {
   resolvePlotSpan,
   valueToY,
 } from '@/features/financials/lib/chart-frame';
-import { WATERFALL_HATCH_PERIOD, WATERFALL_SLOT } from '@/features/financials/lib/chart-marks';
+import {
+  layoutBarColumns,
+  layoutDashedBorder,
+  readConnectorWidth,
+  resolveWaterfallColumnOptions,
+} from '@/features/financials/lib/column-layout';
 import {
   buildBarPath,
   buildBoundedValueScale,
   formatScaleTick,
-  layoutBarSlots,
+  readBarEnds,
   roundCoordinate,
+  snapToDevicePixel,
 } from '@/features/financials/lib/scale';
 import { WATERFALL_ROLE_COLORS, buildWaterfallSteps } from '@/features/financials/lib/waterfall';
 
@@ -46,9 +52,11 @@ import { WATERFALL_ROLE_COLORS, buildWaterfallSteps } from '@/features/financial
  * The waterfall (financials-charts.html § waterfall). `card`: Revenue to profit conversion, a
  * right value axis with the bold zero baseline and category labels wrapped at the column width
  * less TradingView's 2px a side;
- * a negative subtotal is crossed by the hatch. `split`: Capital structure, no labels, Debt stacked
- * on Market cap; it fills one column of `.fin-chart-split` beside its `SideLegend`. Dashed
- * connectors carry each column's closing total to the next column, centre to centre. A card's
+ * a negative subtotal is crossed by the hatch, an HTML box over the bar with TradingView's
+ * gradient. `split`: Capital structure, no labels, Debt stacked on Market cap; it fills one column
+ * of `.fin-chart-split` beside its `SideLegend`. Dashed connectors carry each column's closing
+ * total to the next column, as TradingView's dashed border from the column's centre. The columns,
+ * bars and connectors are Chromium's layout of TradingView's (`layoutBarColumns`). A card's
  * accessible name carries every step's figure; a split's caller names its figures in `title`.
  */
 export function WaterfallChart({ title, variant, steps, currency }: WaterfallChartProps) {
@@ -56,7 +64,6 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const axisRef = useRef<SVGGElement>(null);
   const labelSampleRef = useRef<SVGTextElement>(null);
-  const hatchId = `fin-hatch-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const boxWidth = usePlotBoxWidth(plotBoxRef);
   const pixelRatio = useDevicePixelRatio();
   const hasPlot = boxWidth > 0;
@@ -70,8 +77,27 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
   const plot = resolvePlotSpan(boxWidth, null, hasAxis ? axisWidth : null);
   const pitch = layout.columnCount > 0 ? plot.width / layout.columnCount : 0;
   const columnCenter = (column: number) => plot.left + (column + 0.5) * pitch;
-  const slot = layoutBarSlots(pitch, 1, WATERFALL_SLOT)[0];
+  const barColumns = layoutBarColumns(
+    plot.width,
+    layout.columnCount,
+    1,
+    resolveWaterfallColumnOptions(pixelRatio),
+  );
+  const connectorWidth = readConnectorWidth(plot.width, layout.columnCount, pixelRatio);
   const toY = (value: number) => valueToY(frame, scale, value);
+  // Each bar's box, TradingView's: 1px taller over its upper end (`padding-top: 1px`), except a
+  // hatched subtotal's and a bar's with another stacked on it. A level stands on the zero value
+  // row; a delta hangs between running totals.
+  const barBoxes = layout.bars.map((bar, index) => {
+    const slot = barColumns[bar.column]?.bars[0];
+    if (!slot) return null;
+    const hasTopPadding = !bar.isHatched && layout.bars[index + 1]?.column !== bar.column;
+    const options = {
+      isZeroAtTop: bar.from === 0 && scale.zeroIndex === 0,
+      topPadding: hasTopPadding ? 1 : 0,
+    };
+    return { bar, x: plot.left + slot.x, width: slot.width, options };
+  });
 
   // One label per column: the column's first step names it.
   const columnSteps = Array.from({ length: layout.columnCount }, (_, column) =>
@@ -117,26 +143,6 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
       >
         {hasPlot ? (
           <>
-            {layout.bars.some((bar) => bar.isHatched) ? (
-              <defs>
-                <pattern
-                  id={hatchId}
-                  patternUnits="userSpaceOnUse"
-                  width={WATERFALL_HATCH_PERIOD}
-                  height={WATERFALL_HATCH_PERIOD}
-                  patternTransform="rotate(45)"
-                >
-                  <line
-                    className="fin-hatch"
-                    style={{ '--s': `var(${WATERFALL_ROLE_COLORS.total})` } as CSSProperties}
-                    x1={0.5}
-                    y1={0}
-                    x2={0.5}
-                    y2={WATERFALL_HATCH_PERIOD}
-                  />
-                </pattern>
-              </defs>
-            ) : null}
             {hoveredSlot === null ? null : (
               <rect
                 className="fin-band"
@@ -153,47 +159,42 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
               baselineIndex={hasValues ? scale.zeroIndex : null}
             />
             {layout.connectors.map((connector) => {
-              // TradingView's connector is a 1px border on the row just above the level.
-              const y = roundCoordinate(toY(connector.level) - 0.5);
+              const column = barColumns[connector.column];
+              if (!column) return null;
+              // TradingView's connector: a 1px dashed border on the row just above the level, from
+              // the column's centre, a column's share of the plot long.
+              const line = layoutDashedBorder(
+                plot.left + column.center,
+                connectorWidth,
+                toY(connector.level) - 1,
+                pixelRatio,
+              );
               return (
                 <line
                   key={connector.column}
                   className="fin-connector"
-                  x1={roundCoordinate(columnCenter(connector.column))}
-                  x2={roundCoordinate(columnCenter(connector.column + 1))}
-                  y1={y}
-                  y2={y}
+                  x1={line.x1}
+                  x2={line.x2}
+                  y1={line.y}
+                  y2={line.y}
+                  strokeDasharray={line.dashArray ?? undefined}
                 />
               );
             })}
-            {slot
-              ? layout.bars.map((bar, index) => {
-                  const x = plot.left + bar.column * pitch + slot.x;
-                  // TradingView's bar box is 1px taller over its upper end (`padding-top: 1px`),
-                  // except a hatched subtotal's and a bar's with another stacked on it.
-                  const hasTopPadding =
-                    !bar.isHatched && layout.bars[index + 1]?.column !== bar.column;
-                  // A level stands on the zero value row; a delta hangs between running totals.
-                  const path = buildBarPath(x, slot.width, toY(bar.from), toY(bar.to), {
+            {barBoxes.map((box) =>
+              box ? (
+                <path
+                  key={box.bar.id}
+                  className="fin-mark"
+                  style={{ '--s': `var(${WATERFALL_ROLE_COLORS[box.bar.role]})` } as CSSProperties}
+                  d={buildBarPath(box.x, box.width, toY(box.bar.from), toY(box.bar.to), {
+                    ...box.options,
                     radius: 0,
-                    isZeroAtTop: bar.from === 0 && scale.zeroIndex === 0,
-                    topPadding: hasTopPadding ? 1 : 0,
                     pixelRatio,
-                  });
-                  return (
-                    <Fragment key={bar.id}>
-                      <path
-                        className="fin-mark"
-                        style={
-                          { '--s': `var(${WATERFALL_ROLE_COLORS[bar.role]})` } as CSSProperties
-                        }
-                        d={path}
-                      />
-                      {bar.isHatched ? <path fill={`url(#${hatchId})`} d={path} /> : null}
-                    </Fragment>
-                  );
-                })
-              : null}
+                  })}
+                />
+              ) : null,
+            )}
             {hasAxis ? (
               <g ref={axisRef}>
                 <ValueAxis
@@ -217,6 +218,31 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
           </>
         ) : null}
       </svg>
+      {/* TradingView's hatch is a CSS gradient on the bar's box, which Chromium snaps to device
+          pixels before it samples the 1px stripe per row; an SVG pattern would anti-alias it. The
+          box is the painted bar's. */}
+      {hasPlot
+        ? barBoxes.map((box) => {
+            if (!box?.bar.isHatched) return null;
+            const ends = readBarEnds(toY(box.bar.from), toY(box.bar.to), box.options);
+            const snap = (value: number) => snapToDevicePixel(value, pixelRatio);
+            const left = snap(box.x);
+            const top = snap(Math.min(ends.start, ends.stop));
+            return (
+              <div
+                key={box.bar.id}
+                className="fin-hatch"
+                aria-hidden="true"
+                style={{
+                  left,
+                  top,
+                  width: snap(box.x + box.width) - left,
+                  height: snap(Math.max(ends.start, ends.stop)) - top,
+                }}
+              />
+            );
+          })
+        : null}
       <ChartTooltip
         boxRef={plotBoxRef}
         hoverKey={hoveredSlot}

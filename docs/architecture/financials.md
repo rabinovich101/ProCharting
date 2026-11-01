@@ -3045,15 +3045,18 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       centre text.
   - **Axis columns** (`components/charts/use-axis-width.ts`). `useAxisWidth` sizes a y label
     column from the labels as rendered: the widest `<text>` under the axis group by
-    `getComputedTextLength`, tabular figures and tracking included, rounded up to a tenth, measured
-    again once the fonts load. Every chart uses it, Statements and Statistics included (TradingView
+    `getComputedTextLength`, tabular figures and tracking included, rounded up to a layout unit
+    (`ceilToLayoutUnit` in `lib/column-layout.ts`: a 64th of a device pixel, as Chromium sizes
+    TradingView's max-content column; "−76%" 32.828125, not 32.9), measured again once the fonts
+    load and when the pixel ratio changes. The fund flows chart (`fund-series-section.tsx`, not a
+    DetailsChart) reads the same width for its own axis padding. Every chart uses it, Statements and Statistics included (TradingView
     measures its large charts the same way: "−200.00 M" is 61.09 at 12px there and here).
     `useWrappedAxisLabels` measures a category label on a hidden shallow copy of the first label's
     `<text>`, placed beside it for one pass, so it takes the same rules. Nothing measures on a
     canvas: a canvas has no tabular figures, and the system font's default figures are proportional.
     A card's y labels carry `.is-value` and track 0.4px (`--fin-axis-tracking`, TradingView's);
-    every other chart text keeps `letter-spacing: normal`, so "−200.00 M" is 60.19 and Debt level
-    and coverage's plot 634.8 at a 1566 area, TradingView's.
+    every other chart text keeps `letter-spacing: normal`, so "−200.00 M" is 60.1875 and Debt level
+    and coverage's plot 634.8125 at a 1566 area, TradingView's to the unit.
   - **X label insets** (`lib/chart-frame.ts`). TradingView pads an x label inside its column:
     2px a side on a card's category labels (`CATEGORY_LABEL_INSET`; the waterfall wraps at the
     pitch − 4) and 5px on a large chart's period labels (`PERIOD_LABEL_INSET`).
@@ -3092,10 +3095,36 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     query, 1 on the server). The native charts pass none and keep exact edges (G5). The snap
     relies on each chart's SVG starting on a whole pixel, as TradingView's panes do: the legend
     chip's 16px line (`.fin-chip`) keeps the charts under a legend there.
+  - **Columns** (`lib/column-layout.ts`, G2b's second verification fixes). TradingView's columns,
+    spacers and bars are flex boxes, laid out in layout units (a 64th of a device pixel) with
+    Chromium's flex rounding (`line_flexer.cc`: from the last item, each takes its share of the
+    free space left, rounded half away from zero; clamped items freeze and the rest flex again).
+    A float layout lands an edge up to a 64th away, enough to paint a .5 edge on the other pixel.
+    `layoutBarColumns(plotWidth, columnCount, seriesCount, options)` reproduces it: `'share'`
+    columns (Statements, Statistics, the Dividends tab, and Earnings on its seven-column page where
+    TradingView shares a 10/7-wide strip in ten) start from floor(plot / n) and
+    grow; `'content'` columns (the cards, the waterfalls, the fund Dividends chart) start from
+    their bars' widths and shrink or grow; inside, spacer · bar · spacer per series shrinks by
+    width or centres (the offset truncated). It returns each column's box, its content centre and
+    its bars in px. `resolveBarColumnOptions(gap, sizing, pixelRatio, isAbutting)` and
+    `resolveWaterfallColumnOptions` give the options; the unit is 64 × the pixel ratio a CSS px.
+    `GroupedBarChart`, `BarLineChart`, `WaterfallChart` and `FundDividendsChart` lay their bars
+    out with it; `StackedBarChart` keeps `layoutStackedBar` (not measured) and the native charts
+    `layoutBarSlots` (G5). Checked against 58 TradingView charts (801–1916, a real DPR 2, KO, SPY)
+    in the unit tests' captured boxes.
   - **Waterfall bars.** TradingView's waterfall boxes carry `padding-top: 1px`, so each bar is
     1px taller over its upper end (`topPadding: 1`), except a hatched subtotal and a bar with
-    another stacked on it (Market cap under Debt). Its dashed connector is the border row above
-    the level, so `WaterfallChart` draws it at level − 0.5.
+    another stacked on it (Market cap under Debt). Its connector is a `border-top: 1px dashed` box
+    from its column's content centre, `calc(100% / count)` of the plot wide
+    (`readConnectorWidth`), on the border row above the level. Chromium paints that border as a
+    line between the box's ends rounded to device pixels, 3 on and the gap
+    `SelectBestDashGap` fits to the length, anti-aliased; `layoutDashedBorder` returns that line
+    and `WaterfallChart` draws it with its `stroke-dasharray`, no `crispEdges`. A hatched subtotal
+    is the plain bar plus a `div.fin-hatch` on its snapped box over the SVG (`.fin-plot` is
+    positioned), with TradingView's `repeating-linear-gradient(-45deg, …)`: Chromium snaps the box
+    before it samples the stripe, so each row has one crisp stripe pixel, which an SVG pattern
+    could not paint. `readBarEnds` (`lib/scale.ts`) gives the bar's ends before the snap, for the
+    path and the box alike.
   - **Dot plot zero** (`DotPlotChart`). The ink baseline and the bold 0.00 only when zero is the
     bottom rule, as TradingView's dot plots: AAOI's EPS card (zero in the middle) keeps five grid
     rules.

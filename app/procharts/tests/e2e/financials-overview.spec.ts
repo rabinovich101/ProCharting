@@ -1,6 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
+  ceilToLayoutUnit,
+  layoutBarColumns,
+  resolveBarColumnOptions,
+} from '../../features/financials/lib/column-layout';
+import {
   createFinancialsSequence,
   fulfilFinancialsJson,
   installFinancialsFixtureClock,
@@ -1172,12 +1177,13 @@ test.describe('signed in', () => {
         valueTracking: [...new Set(values.map((text) => getComputedStyle(text).letterSpacing))],
         yearTracking: [...new Set(years.map((text) => getComputedStyle(text).letterSpacing))],
         column: width - 16 - plotRight,
-        widest: Math.ceil(widest * 10) / 10,
+        widest: Math.ceil(widest * 64 - 1e-4) / 64,
       };
     });
     expect(axis.valueTracking).toEqual(['0.4px']);
     expect(axis.yearTracking).toEqual(['normal']);
-    expect(axis.column).toBeCloseTo(axis.widest, 1);
+    // The label column is rounded up to a layout unit; the grid's end is written to two decimals.
+    expect(Math.abs(axis.column - axis.widest)).toBeLessThanOrEqual(0.005);
 
     // At a 451 area "Expenses & adjustments" breaks inside its 2px insets, in any font.
     await page.setViewportSize({ width: 801, height: 1038 });
@@ -1208,7 +1214,8 @@ test.describe('signed in', () => {
 
   // TradingView's in-chart bar spacing (DESIGN.md § Financials view, Layout): the column gap and
   // the spacer floor follow the analysis area, 24 and 1 at 300-701, 32 and 2 at 702-957, 48 and 2
-  // from 958. Each card's bars are checked against the rule at its own pitch.
+  // from 958. Each card's bars are checked against Chromium's layout of TradingView's columns
+  // (`layoutBarColumns`) on its own plot, the label columns rounded up to a layout unit.
   test("grouped bars take TradingView's in-chart gap for the analysis area", async ({ page }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
@@ -1225,21 +1232,27 @@ test.describe('signed in', () => {
       { windowWidth: 1307, areaWidth: 957, gap: 32, floor: 2 },
       { windowWidth: 1308, areaWidth: 958, gap: 48, floor: 2 },
     ];
-    /** The plot's left edge and pitch, and every bar's left and right edge. */
+    /** The plot box, its widest left and right y labels, its column count and each bar's edges. */
     const readBars = (title: string) =>
       overviewCard(page, title)
         .locator('svg.fin-chart')
         .evaluate((svg) => {
-          const grid = svg.querySelector('line.fin-grid')!;
-          const plotLeft = Number(grid.getAttribute('x1'));
-          const columnCount = svg.querySelectorAll('text[text-anchor="middle"]').length;
-          const pitch = (Number(grid.getAttribute('x2')) - plotLeft) / columnCount;
+          const boxWidth = svg.getBoundingClientRect().width;
+          const widest = (isLeft: boolean) =>
+            Math.max(
+              0,
+              ...Array.from(svg.querySelectorAll<SVGTextElement>('text.is-value'))
+                .filter((text) => Number(text.getAttribute('x')) < boxWidth / 2 === isLeft)
+                .map((text) => text.getComputedTextLength()),
+            );
           const boxes = Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) =>
             path.getBBox(),
           );
           return {
-            plotLeft,
-            pitch,
+            boxWidth,
+            leftLabel: widest(true),
+            rightLabel: widest(false),
+            columnCount: svg.querySelectorAll('text[text-anchor="middle"]').length,
             edges: boxes.map((box) => ({ left: box.x, right: box.x + box.width })),
           };
         });
@@ -1250,31 +1263,35 @@ test.describe('signed in', () => {
         .toBe(areaWidth);
       for (const { title, seriesCount, isAbutting } of cards) {
         await overviewCard(page, title).scrollIntoViewIfNeeded();
-        // How far the drawn bars stand from the rule: slot = (pitch − gap) / n, inset
-        // max(floor, slot / 22) a side (none when abutting), at least 3px; past 80, or wider than
-        // the column at 3px (Performance's two cards at 958), the group centres. Each edge then
-        // sits on a whole pixel, as Chromium paints TradingView's bar boxes.
+        // How far the drawn bars stand from TradingView's: the area's gap as padding, spacers 4
+        // shrinking to the floor (none when abutting), bars 80 shrinking to 3 or centred, every
+        // width a layout unit; each edge then on a whole pixel, as Chromium paints the bar boxes.
+        expect(resolveBarColumnOptions(gap, 'content', 1, isAbutting).spacerFloor).toBe(
+          isAbutting ? 0 : floor,
+        );
         await expect
           .poll(async () => {
-            const { plotLeft, pitch, edges } = await readBars(title);
-            const slot = (pitch - gap) / seriesCount;
-            const inset = isAbutting ? 0 : Math.max(floor, slot / 22);
-            const isCapped = slot - 2 * inset > 80;
-            const width = isCapped ? 80 : Math.max(slot - 2 * inset, 3);
-            const step = isCapped ? 80 : width + 2 * inset;
-            const firstLeft = (pitch - seriesCount * step) / 2 + (isCapped ? 0 : inset);
+            const { boxWidth, leftLabel, rightLabel, columnCount, edges } = await readBars(title);
+            const plotLeft = leftLabel > 0 ? ceilToLayoutUnit(leftLabel, 1) + 16 : 0;
+            const plotWidth = boxWidth - 16 - ceilToLayoutUnit(rightLabel, 1) - plotLeft;
+            const expected = layoutBarColumns(
+              plotWidth,
+              columnCount,
+              seriesCount,
+              resolveBarColumnOptions(gap, 'content', 1, isAbutting),
+            ).flatMap((column) =>
+              column.bars.map((bar) => ({
+                left: Math.round(plotLeft + bar.x),
+                right: Math.round(plotLeft + bar.x + bar.width),
+              })),
+            );
             return Math.max(
               ...edges.map(({ left, right }) => {
-                const centre = (left + right) / 2 - plotLeft;
-                const column = Math.floor(centre / pitch);
-                const series = Math.round(
-                  (centre - column * pitch - firstLeft - width / 2) / step,
-                );
-                const exactLeft = plotLeft + column * pitch + firstLeft + series * step;
-                return Math.max(
-                  Math.abs(left - Math.round(exactLeft)),
-                  Math.abs(right - Math.round(exactLeft + width)),
-                );
+                const centre = (left + right) / 2;
+                const match = expected.find((bar) => bar.left <= centre && centre <= bar.right);
+                return match
+                  ? Math.max(Math.abs(left - match.left), Math.abs(right - match.right))
+                  : Number.POSITIVE_INFINITY;
               }),
             );
           }, `${title} at a ${areaWidth}px area`)

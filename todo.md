@@ -14571,3 +14571,134 @@ Not verified:
 - A fractional zoom (a pixel ratio of 1.1 or 1.25): a whole CSS origin is not a whole device pixel
   there, so the snap inside the SVG cannot be exact.
 - Linux fonts; dark theme on TradingView (edges are geometry).
+
+### Verification fixes, round 2 (2026-11-01)
+
+The verifier's four items, re-measured live (TradingView logged out, in-chart, a fresh load per
+run: AAOI at 801, 901, 1101, 1301 and 1916 in both themes, KO at 1301, SPY's fund Profile, and a
+real device scale factor of 2; probes `tvcss.mjs`, `tvwf.mjs`, `tvp.mjs` in scratchpad
+`build/G2b-fix2/`, the verifier's round-2 dumps reused for the widths it had).
+
+What the runs showed:
+- TradingView's y label column is the label's max-content width in layout units: "−76%" 32.828125,
+  "−200.00 M" 60.1875, 60.1796875 at a real DPR 2 (Chromium lays out on a 64th of a device
+  pixel). An SVG `getComputedTextLength` returns the same unit-exact width at both ratios
+  (`local/textw*.mjs`, 114 labels), so the tenth was the only error.
+- With the label columns exact, a float layout still paints edges on the other pixel where
+  TradingView's sit on .5 (KO's Debt 208.5 and 683.501, AAOI's Debt at DPR 2, AAOI's Statements and
+  Earnings at 1301; `sim.py`). TradingView's columns, spacers and bars are flex boxes whose sizes
+  Chromium rounds to layout units (`line_flexer.cc`: from the last item each takes its share of
+  the free space left, rounded half away from zero). Large charts (Statements, Statistics,
+  Earnings, the Dividends tab) start their columns from floor(plot / n) and grow; the cards, the
+  waterfalls and SPY's fund chart start from their bars' widths and shrink or grow. A model of
+  that reproduces every column and bar box of 58 TradingView charts exactly (`lu-check.mts`) and
+  every waterfall column, bar and connector box (`lu-wf.mts`, 33).
+- Revenue to profit conversion's connector is an absolutely positioned `.line` box from its
+  column's content centre, `calc(100% / count)` of the plot wide, with `border-top` (or
+  `border-bottom`) `1px dashed`. Chromium paints it as a line between the box's ends rounded to
+  device pixels, dash 3 and the gap `SelectBestDashGap` fits to the length (2.1 on 105px, 2.0667
+  on 79), anti-aliased. Its hatched subtotal is `repeating-linear-gradient(-45deg, #0000 0 11px,
+  var(--_0-WN77) 11px 12px)` on the bar's box: `#bbd9fb` light, `#0c3299` dark; Chromium snaps the
+  box before it samples the stripe (a box moved 1/64 or 0.45px paints the same,
+  `local/hatch-shift.mjs`).
+- Statistics: TradingView's logged-out AAOI chart holds 2019–2025 with 2019–2020 under a
+  `lockButton` (its paywall) and P/E and P/CF null on 2021–2025, so no value exists anywhere and
+  no axis draws. Ours holds AAOI's 2014–2017 values, so its axis covers them, as TradingView's
+  logged-in recording does (0.00–44.00 on its own history). With no value in any column our chart
+  already draws its rules with no labels across the full width (`GroupedBarChart`'s `hasValues`).
+
+Fixed:
+- bar-x-edge-axis-column-rounding: `useAxisWidth` rounds the widest label up to a layout unit
+  (`ceilToLayoutUnit`, 64 × the pixel ratio a px, with the pixel ratio in its deps), and the new
+  `lib/column-layout.ts` lays the columns and bars out as Chromium does (`layoutBarColumns`,
+  `resolveBarColumnOptions`, `resolveWaterfallColumnOptions`). `GroupedBarChart` (share),
+  `BarLineChart` (share on the Dividends tab, content on a card, abutting on Financial position),
+  `WaterfallChart` and `FundDividendsChart` (content) draw their bars from it; `buildBarPath` then
+  snaps as before. `StackedBarChart` keeps `layoutStackedBar` (its stacks were not measured) and
+  the native charts keep `layoutBarSlots` (G5). The fund flows chart (`fund-series-section.tsx`,
+  not a DetailsChart) reads the same hook, so its label column moves from the tenth to the unit
+  (under 0.1px).
+- waterfall-connector-dash-antialias: `WaterfallChart` draws each connector from its column's
+  content centre, `readConnectorWidth` long, through `layoutDashedBorder` (the line's rounded
+  ends, its row's centre, its `stroke-dasharray`); `.fin-connector` loses `crispEdges` and the
+  fixed 3 2.
+- waterfall-hatch-stripe: the SVG pattern is gone; a hatched bar is the plain bar plus a
+  `div.fin-hatch` on its snapped box after the SVG (`.fin-plot` is positioned), with TradingView's
+  gradient in the new `--fin-bar-hatch` token (`#bbd9fb`, `#0c3299` in dark; DESIGN.md, tokens.css,
+  globals.css). `readBarEnds` (`lib/scale.ts`) gives the bar's unsnapped ends for the path and the
+  box alike.
+- Gallery: a scratch regenerator (`gal/galregen.py`, measuring the labels with `galdump.mjs`; a
+  second run changes nothing) moved the 34 card specimens of the overview and charts pages onto
+  the unit label columns (plots 48.83–634.81, not 48.9–634.8), `layoutBarColumns`' bars (the gap
+  each specimen was drawn at), their lines, points and labels onto the new column centres, the
+  waterfalls' connectors onto TradingView's geometry with their dash arrays, and the five hatched
+  bars onto `.pc-fin-hatch` boxes in `.pc-fin-plot`. A second regenerator (`gal/galregenL.py`,
+  labels measured by computed anchor with `galdumpL.mjs`; a second run changes nothing) moved the
+  19 large specimens drawn on our old rule (Statements, the charts page's grouped, fund, Segments,
+  Dividend history and Earnings specimens) onto the unit columns: share columns for the grouped
+  bars (1336.91, not 1336.9), content columns for the fund chart, `layoutStackedBar` on the new
+  pitch for the stacks, and the x labels, bands and forecast zone on the new pitch. Specimens
+  drawn from TradingView captures, whose plots no rule of ours gives (Statistics' 1364, the
+  Earnings page's 1364.9, the Segments page, the profile's fund chart), stay as captured.
+  `preview.css` keeps the old crisp 3/2 dashes and stroked hatch for the native page's cards
+  (`.pc-native-fin-card`, G5). Notes on the pages quote the new numbers.
+- DESIGN.md: `fin-bar-hatch`; `financials-chart` gains `labelColumn`, `columns`,
+  `waterfallConnector`, `waterfallHatch`; `financials-bar-spacing.groupedBars`; the type, layout
+  examples, grouped bars and waterfall bullets. `docs/architecture/financials.md` (axis columns,
+  columns, waterfall bars), ARCHITECTURE.md's index row and the feature map say the same.
+
+Not a real difference:
+- empty-chart-value-axis: TradingView's rule is ours (an axis over every column the chart holds,
+  none when no column has a value); its logged-out chart has no axis because the paywall hides
+  the years with values, and the paywall is not copied (Decisions). No code change; the gallery's
+  "no values" specimen already documents it.
+
+The app after the fix (a temporary spec under the lock, deleted; committed fixtures, macOS
+Chromium), against TradingView:
+- Painted bar x edges (`xedges.py`): every Overview card bar (Performance, Revenue to profit,
+  Debt level, Financial position, KO's Dividends card) equals TradingView's at 801, 901, 1101,
+  1301 and 1916 light, 801 and 1916 dark, KO at 1301 and a real DPR 2 at 1916: 0 of 37/38 off each;
+  SPY's fund bars at 801 and 1916: 0 of 7. The four combinations the verifier listed are among
+  them.
+- Revenue to profit conversion's whole pane (bars, hatch, connectors, rules; `wfpix.py`): 0
+  differing pixels against TradingView's at 801 light and dark, 901, 1301, 1916 light and dark,
+  and at a real DPR 2 (327,660 device pixels). The hatch's stripe pixels sit where TradingView's
+  do (14 at 801, one a row a stripe), in both themes.
+- The large charts (Statements, Statistics, Earnings, the Dividends tab) were not compared edge by
+  edge in the app: their plots still differ from TradingView's by the pagers at 1916 (G2c's). Their
+  `share` layout matches TradingView's boxes in the unit tests' captures.
+
+Tests:
+- app/procharts: `npx tsc --noEmit` clean; eslint on the changed sources clean, no warning on a
+  changed line of the three e2e specs; `test:financials-view` 496 pass (new: the label column
+  unit, card, large, fund and DPR-2 columns from TradingView's captured boxes, the waterfall
+  columns, connector widths and dashed lines, `readBarEnds`; the plot span on exact columns);
+  `test:design-token-parity` passes.
+- e2e under the app-e2e lock, the eight `financials*.spec.ts`: 155 passed. The Overview and fund
+  bar spacing tests now check the drawn bars against `layoutBarColumns` on the plot the label
+  columns leave; the two label column checks (`financials.spec.ts`, `financials-overview.spec.ts`)
+  expect the unit, not the tenth, and ran again: 68 passed. No other e2e spec reads `.fin-chart`,
+  `.fin-mark`, `.fin-connector` or `.fin-hatch`.
+- app/mobile: `pnpm typecheck`, `pnpm lint`, `pnpm test` (172) pass; its shared libs did not
+  change behaviour (`layoutBarSlots`, `buildBarPath` without a ratio).
+- Gallery (file://, 1916, both themes): the charts, overview, statements, earnings and native
+  pages render with no console error, no `NaN`, no sideways scroll; 4 + 5 hatch boxes, 18 + 23
+  connectors; the native page keeps its crisp dashes and stroked hatch. Selenium
+  (headless Chrome) against Playwright at 1916 × 895: the charts page at the waterfall and its
+  top, and the overview page, differ only on the scrollbar, the donut and theme-toggle edges and
+  the waterfall cards' zero baseline (Selenium's system Chrome spreads that crisp rule over two rows
+  at 70, Playwright's Chromium paints one at 140; not a line this change touched); no bar, hatch
+  or connector pixel.
+
+Not verified:
+- Native (G5): the phone pages' columns, connectors and hatch were not measured; native keeps its
+  float slots, crisp 3/2 dashes and stroked hatch.
+- Earnings: TradingView lays its ten columns on a strip 10/7 of the plot, scrolled to the page;
+  ours shares the plot in seven. They land on the same units where the strip divides evenly
+  (1916); elsewhere an Earnings edge can sit a unit, and rarely a pixel, from TradingView's.
+- A phone window (≤767): it runs the same column layout, but nothing compared it with
+  TradingView's phone pages (G5 measures them).
+- Segments' stack x edges, and a fractional pixel ratio (1.25): Chromium's layout unit is then a
+  64th of a device pixel too, but no run checked it.
+- Linux fonts: the label columns are measured, so the unit rule holds; the pixel checks are macOS
+  only.

@@ -1,6 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
+  ceilToLayoutUnit,
+  layoutBarColumns,
+  resolveBarColumnOptions,
+} from '../../features/financials/lib/column-layout';
+import {
   createFinancialsSequence,
   fulfilFinancialsJson,
   installFinancialsFixtureClock,
@@ -430,16 +435,23 @@ test.describe('signed in', () => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');
     const chart = financialsView(page).locator('.fin-fund-dividends svg.fin-chart');
-    /** The plot's left edge and pitch, and the first bar's edges. */
+    /** The plot box, its widest y label, its column count and the first bar's edges. */
     const readBar = () =>
       chart.evaluate((svg) => {
-        const grid = svg.querySelector('line.fin-grid')!;
-        const plotLeft = Number(grid.getAttribute('x1'));
         const bars = Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) =>
           path.getBBox(),
         );
-        const pitch = (Number(grid.getAttribute('x2')) - plotLeft) / bars.length;
-        return { plotLeft, pitch, left: bars[0].x, right: bars[0].x + bars[0].width };
+        return {
+          boxWidth: svg.getBoundingClientRect().width,
+          label: Math.max(
+            ...Array.from(svg.querySelectorAll<SVGTextElement>('text.is-value'), (text) =>
+              text.getComputedTextLength(),
+            ),
+          ),
+          columnCount: bars.length,
+          left: bars[0].x,
+          right: bars[0].x + bars[0].width,
+        };
       });
     const areas = [
       { windowWidth: 801, areaWidth: 451, gap: 16, floor: 0 },
@@ -455,19 +467,23 @@ test.describe('signed in', () => {
         .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
         .toBe(areaWidth);
       await chart.scrollIntoViewIfNeeded();
-      // One bar a column: slot = pitch − gap, inset max(floor, slot / 22) a side, cap 80; its
-      // edges on whole pixels, as Chromium paints TradingView's bar box.
+      // One bar a column, as Chromium lays TradingView's out (`layoutBarColumns`): columns sized
+      // from their bars, the gap as padding, spacers 4 shrinking to the floor, the bar 80
+      // shrinking or centred; its edges on whole pixels, as Chromium paints the bar box.
+      expect(resolveBarColumnOptions(gap, 'content', 1).spacerFloor).toBe(floor);
       await expect
         .poll(async () => {
-          const { plotLeft, pitch, left, right } = await readBar();
-          const slot = pitch - gap;
-          const inset = Math.max(floor, slot / 22);
-          const isCapped = slot - 2 * inset > 80;
-          const expectedWidth = isCapped ? 80 : slot - 2 * inset;
-          const expectedLeft = plotLeft + (isCapped ? (pitch - 80) / 2 : gap / 2 + inset);
+          const { boxWidth, label, columnCount, left, right } = await readBar();
+          const plotWidth = boxWidth - 16 - ceilToLayoutUnit(label, 1);
+          const [first] = layoutBarColumns(
+            plotWidth,
+            columnCount,
+            1,
+            resolveBarColumnOptions(gap, 'content', 1),
+          );
           return Math.max(
-            Math.abs(left - Math.round(expectedLeft)),
-            Math.abs(right - Math.round(expectedLeft + expectedWidth)),
+            Math.abs(left - Math.round(first.bars[0].x)),
+            Math.abs(right - Math.round(first.bars[0].x + first.bars[0].width)),
           );
         }, `a ${areaWidth}px area`)
         .toBeLessThanOrEqual(0.02);

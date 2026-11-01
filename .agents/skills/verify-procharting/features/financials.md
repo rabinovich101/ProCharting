@@ -34,7 +34,9 @@ must leave the chart exactly as it was on Back.
   sheet 133.97, Cash flow 103.13 on macOS). Every y label column is its widest label as rendered:
   the Statements chart's "−200.00 M" is 61.09, TradingView's. A card's y labels track 0.4px and
   its x and category labels none, as TradingView's: "−200.00 M" 60.19, "−76%" 32.83, "6.40" 27.84,
-  "680.00 M" 52.8, so Debt level and coverage's plot is 634.8 at a 1566 area (TradingView 634.81).
+  "680.00 M" 52.8. Each column is that width rounded up to a layout unit (a 64th of a device
+  pixel), as Chromium sizes TradingView's: 60.1875 and 32.828125, so Debt level and coverage's plot
+  is 634.8125 at a 1566 area and Performance's starts at 48.828125, TradingView's to the unit.
   A Revenue to profit conversion label wraps inside its column less 2px a side: at a 451 area
   "Expenses &" / "adjustment" / "s", TradingView's lines. A Statements, Statistics or Earnings
   period label wraps at its space once its width + 10 passes the pitch: Quarterly "Q4" / "'24"
@@ -184,8 +186,17 @@ must leave the chart exactly as it was on Back.
     under 548px and at 958–1213, eight at 548–957 and from 1214. A phone window: `financials-phone`.
   - Grouped bars on a desktop window take TradingView's in-chart bar spacing by analysis area:
     column gap 24 and inset floor 1 at 300–701, 32 and 2 at 702–957, 48 and 2 from 958. At 451
-    (an 802 window) Performance draws 14.59 bars in a 57.18 pitch, not the desktop rule's 1px
-    (TradingView 14.61 in 57.20).
+    (an 801 window) Performance draws 14.609 and 14.594 bars in 57.203 and 57.188 columns, not the
+    desktop rule's 1px: TradingView's boxes to the layout unit.
+  - The columns and bars are Chromium's flex layout of TradingView's in layout units
+    (`lib/column-layout.ts`), so every card bar edge paints on TradingView's pixel, edge for edge
+    at 801, 901, 1101, 1301 and 1916, KO at 1301 and a real DPR 2 (2026-11-01). Revenue to profit
+    conversion's dashed connectors and hatched subtotals equal TradingView's pane pixel for pixel
+    at the same widths, both themes: the connector is an anti-aliased dashed line from its
+    column's centre, 3 on with the gap fitted to its length (`line.fin-connector`'s
+    `stroke-dasharray`, no `crispEdges`); the hatch is a `div.fin-hatch` on the painted bar with
+    TradingView's `repeating-linear-gradient`, one crisp stripe pixel a row (`#bbd9fb` on
+    `#3179f5`, `#0c3299` in dark).
 - `financials-statistics`: six groups, Annual (43 rows) and Quarterly (40) with the quote document
   ready, 37 and 34 without it (the six forward rows are absent, never skeletons), the Current column
   over its price date (spoken "Price as of"), the six forward rows after Enterprise value to EBITDA
@@ -538,7 +549,8 @@ The support helpers:
 - **Type** (`financials.spec.ts`, "the view takes TradingView's font…"): on Statements, the view
   and its pills compute `"lnum", "tnum"` and `text-rendering: auto`; canvas text in the view's
   family measures differently from the body's Rubik; "1111" and "0000" are equally wide in a pill;
-  the chart's y label column equals its widest label as rendered (rounded up to a tenth) plus 16;
+  the chart's y label column equals its widest label as rendered (rounded up to a layout unit, a
+  64th of a px) plus 16;
   the hovered tooltip (outside the view) takes the same family and figures.
 - **Revenue to profit conversion by analysis area** (`financials-overview.spec.ts`): windows 801,
   1101, 1307, 1308, 1563 and 1564 (areas 451, 751, 957, 958, 1213 and 1214) draw 5, 8, 8, 5, 5
@@ -552,7 +564,8 @@ The support helpers:
     give gap 16, 16, 24, 24, 32, 48.
   - Segments draws pitch − 32 at 750 (a 1100 window; 49.2 on macOS) and pitch − 24 at a 900
     window (a 550 area).
-  - Read the widths from `path.fin-mark` `getBBox()` against the plot's pitch.
+  - Read the widths from `path.fin-mark` `getBBox()` against `layoutBarColumns` on the plot the
+    label columns leave (each label column its widest label rounded up to a 64th).
   - To compare against TradingView:
     - Open `https://www.tradingview.com/chart/?symbol=NASDAQ%3AAAOI` at 1916×1038, click the
       details header's grid button at (window − 150, 566), then Financials at (window − 93, 631),

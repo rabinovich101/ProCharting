@@ -28,6 +28,10 @@ import {
   TOOLTIP_OFFSET,
   valueToY,
 } from '@/features/financials/lib/chart-frame';
+import {
+  layoutBarColumns,
+  resolveBarColumnOptions,
+} from '@/features/financials/lib/column-layout';
 import { resolveForecastZone } from '@/features/financials/lib/forecast-zone';
 import {
   describePeriodRange,
@@ -39,10 +43,8 @@ import {
   buildBarPath,
   buildBoundedValueScale,
   formatScaleTick,
-  layoutBarSlots,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
-import { resolveBarSlotOptions } from '@/features/financials/lib/stacked-bars';
 import type { ChartColumn, StatementChartSeries } from '@/features/financials/types';
 import { NO_VALUE, formatCompactFigure } from '@/lib/financial-number-format';
 
@@ -116,8 +118,14 @@ export function GroupedBarChart({
   const pitch = plotWidth / PERIODS_PER_PAGE;
   // Bars of both signs start on the zero value row, as TradingView's.
   const zeroY = valueToY(FRAME, scale, 0);
-  // The bars take TradingView's column gap and spacer floor for the area (Layout, Phone).
-  const barSlots = layoutBarSlots(pitch, series.length, resolveBarSlotOptions(columnGap));
+  // The page's seven columns as Chromium lays TradingView's out, each a 1/7 share, with its column
+  // gap and spacer floor for the area (Layout, Phone).
+  const barColumns = layoutBarColumns(
+    plotWidth,
+    PERIODS_PER_PAGE,
+    series.length,
+    resolveBarColumnOptions(columnGap, 'share', pixelRatio),
+  );
   // An empty plot draws its rules alone (financials-charts.html, the empty specimen).
   const forecastZone =
     hasPlot && hasValues ? resolveForecastZone({ pageWindow, forecastFromIndex, pitch }) : null;
@@ -185,11 +193,11 @@ export function GroupedBarChart({
                 <ChartGrid frame={FRAME} x1={0} x2={plotWidth} baselineIndex={null} />
                 {hasValues
                   ? visibleColumns.flatMap((column, offset) => {
-                      const columnLeft = (firstSlot + offset) * pitch;
+                      const barColumn = barColumns[firstSlot + offset];
                       const columnIndex = pageWindow.start + offset;
                       return series.map((entry, seriesIndex) => {
                         const value = entry.values[columnIndex];
-                        const slot = barSlots[seriesIndex];
+                        const slot = barColumn?.bars[seriesIndex];
                         if (value === null || value === undefined || !slot) return null;
                         return (
                           <path
@@ -201,7 +209,7 @@ export function GroupedBarChart({
                               } as CSSProperties
                             }
                             d={buildBarPath(
-                              columnLeft + slot.x,
+                              slot.x,
                               slot.width,
                               zeroY,
                               valueToY(FRAME, scale, value),

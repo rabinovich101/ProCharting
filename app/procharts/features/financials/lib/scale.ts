@@ -340,32 +340,30 @@ export interface BarPathOptions {
   pixelRatio?: number;
 }
 
+export interface BarEnds {
+  /** The square end's row, on zero unless a drop under 1px lifts it. */
+  start: number;
+  /** The rounded end's row. */
+  stop: number;
+  isPositive: boolean;
+}
+
 /**
- * A bar from the zero row to its value, 2px rounded on the end away from zero, as TradingView's
- * DetailsChart bar: it starts on the value zero row (`valueToY(frame, scale, 0)`) and is at least
- * 1px tall (`height: max(h, 1px)`), so a 0 or a value under a pixel still draws:
+ * A bar's two end rows before any snapping, as TradingView's DetailsChart bar box: it starts on
+ * the value zero row (`valueToY(frame, scale, 0)`) and is at least 1px tall
+ * (`height: max(h, 1px)`), so a 0 or a value under a pixel still draws:
  * - above zero, or an exact 0, it rises from zero; an exact 0 on a top zero rule hangs under it;
  * - below zero it hangs from zero; a drop under 1px keeps its lower edge on the value and rises
  *   1px across the zero row, its rounded end down.
- * A waterfall step passes its running total as the zero row, with no radius. With a pixel ratio
- * the edges then snap to device pixels and the radius follows the snapped box, as a CSS radius
- * clamps: 70.641 … 104.75 at a ratio of 1 fills rows 71 to 104.
+ * `topPadding` then adds over the upper end (a waterfall bar's 1px padding).
  */
-export const buildBarPath = (
-  x: number,
-  width: number,
+export const readBarEnds = (
   zeroY: number,
   valueY: number,
-  options: BarPathOptions = {},
-): string => {
-  const {
-    radius: cornerRadius = BAR_RADIUS,
-    isZeroAtTop = false,
-    topPadding = 0,
-    pixelRatio,
-  } = options;
+  options: Pick<BarPathOptions, 'isZeroAtTop' | 'topPadding'> = {},
+): BarEnds => {
+  const { isZeroAtTop = false, topPadding = 0 } = options;
   const isPositive = valueY < zeroY || (valueY === zeroY && !isZeroAtTop);
-  // `start` is the square end, `stop` the rounded one.
   let start = zeroY;
   let stop = valueY;
   if (Math.abs(valueY - zeroY) < BAR_MIN_HEIGHT) {
@@ -376,12 +374,31 @@ export const buildBarPath = (
   // The upper end is the value's above zero and the zero row's below it.
   if (isPositive) stop -= topPadding;
   else start -= topPadding;
+  return { start, stop, isPositive };
+};
+
+/**
+ * A bar from the zero row to its value (`readBarEnds`), 2px rounded on the end away from zero, as
+ * TradingView's DetailsChart bar. A waterfall step passes its running total as the zero row, with
+ * no radius. With a pixel ratio the edges then snap to device pixels and the radius follows the
+ * snapped box, as a CSS radius clamps: 70.641 … 104.75 at a ratio of 1 fills rows 71 to 104.
+ */
+export const buildBarPath = (
+  x: number,
+  width: number,
+  zeroY: number,
+  valueY: number,
+  options: BarPathOptions = {},
+): string => {
+  const { radius: cornerRadius = BAR_RADIUS, pixelRatio } = options;
+  const ends = readBarEnds(zeroY, valueY, options);
   const snap = (value: number) =>
     pixelRatio === undefined ? value : snapToDevicePixel(value, pixelRatio);
   const leftEdge = snap(x);
   const rightEdge = snap(x + width);
-  start = snap(start);
-  stop = snap(stop);
+  const start = snap(ends.start);
+  const stop = snap(ends.stop);
+  const { isPositive } = ends;
   const radius = Math.min(cornerRadius, Math.abs(stop - start), (rightEdge - leftEdge) / 2);
   const left = roundCoordinate(leftEdge);
   const right = roundCoordinate(rightEdge);
