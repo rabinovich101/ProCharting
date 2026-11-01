@@ -287,9 +287,12 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   error about 200 ms later, which races the specs' `errors` checks. A spec that presses inside a
   `Modal` right after opening it must first wait for the slide (`waitForSlideIn` in
   `tests/modal-slide.ts`; `openMenu` and `openSymbol` do): react-native-web slides a Modal in with
-  a 300 ms CSS animation, and a press that starts on a still-moving control is lost (the control
+  a 250 ms CSS animation, and a press that starts on a still-moving control is lost (the control
   only takes focus). The wait is on the animation, not on y = 0: the Modal's first render is
-  transparent and already reads y = 0.
+  transparent and already reads its resting y (0 for a full screen). Bottom `Sheet`s are the same
+  kind of Modal and `chart.spec.ts` / `watchlist.spec.ts` wait the same way after every sheet
+  trigger; a sheet with no testID passes the control about to be pressed. Until its slide ends a
+  Modal is not the active one, so the screen under it keeps the focus trap.
 - Open (todo.md): `production-main-page-repairs.spec.ts` QA-03 (palette-opened phone drawer) is red
   on main; the "Mobile app" section (Android, device OAuth/email, native gestures, history paging);
   the production mobile Menu sign-in check; `expo install --check` / `pnpm export` in CI.

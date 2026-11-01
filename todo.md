@@ -13960,8 +13960,8 @@ textbox after the Email button's click succeeded. #691 failed the same way. The 
 - [x] Use it at the four Menu openers and in `openSymbol`.
 - [x] Throwaway proof spec (deleted): sampler, lost press with a control, the wait in both paused states.
 - [x] Mobile typecheck, lint, node tests 172/172; Playwright 137/137 twice at 4 workers and at 1 worker.
-- [ ] Bottom `Sheet`s in `chart.spec.ts` (date range 305-323, chart tools 337-352 and 402-403):
-      the same race, not changed here.
+- [x] Bottom `Sheet`s in `chart.spec.ts` (date range 305-323, chart tools 337-352 and 402-403):
+      the same race, not changed here. Done in "Mobile e2e: wait for bottom sheets to slide in".
 
 ## Review
 
@@ -13990,4 +13990,59 @@ textbox after the Email button's click succeeded. #691 failed the same way. The 
   `watchlist-sync.spec.ts` (`logIn` and the log-out step). No wait after Back: the closing Modal
   has `pointer-events: none` and the row under it does not move. No retries, no timeouts changed.
 - **Cost.** Local `CI=1` suite: 50.7 s on main's specs, 48.8 s and 48.7 s with the change.
+- **Docs.** `docs/architecture/mobile.md` (CI bullet).
+
+# Mobile e2e: wait for bottom sheets to slide in (2026-11-01)
+
+#702 added `waitForSlideIn` (`app/mobile/tests/modal-slide.ts`) for the Menu and the financials
+`openSymbol`, and left its bottom `Sheet` item open. Branch `claude/mobile-sheet-slide-wait` from
+`eee48692`.
+
+## Checklist
+
+- [x] Throwaway proof spec (deleted): frame and mutation sampler on five sheets, the wait while
+      the slide is paused, the lost press with an at-rest control.
+- [x] `chart.spec.ts`: wait after every sheet trigger and in the local `openSymbol`.
+- [x] `watchlist.spec.ts`: the sort sheet, both quote details sheets, both symbol-screen opens.
+- [x] Helper doc: 250 ms, and the resting y of a sheet.
+- [x] Mobile typecheck, lint, node tests 172/172; Playwright 137/137 twice at 4 workers and once
+      at 1 worker; `chart.spec.ts` + `watchlist.spec.ts` 90/90 at `--repeat-each=3`.
+
+## Review
+
+- **The helper fits bottom sheets unchanged.** `Sheet` (`components/sheet.tsx`) is a transparent
+  `Modal animationType="slide"`. react-native-web 0.21.2 slides the whole fixed container, scrim
+  included, from `translateY(100%)` in 250 ms (`ANIMATION_DURATION = 250` in
+  `ModalAnimation.js`; #702's docs said 300). A sampler recorded each frame and mutation
+  (`getBoundingClientRect().y`, `checkVisibility({ opacityProperty: true })`, unfinished
+  animations on the sheet or an ancestor). The sheets were chart tools (rest y 540), date range
+  (454), symbol search (full, 0), quote details opened from chart tools (494) and watchlist sort
+  (688). On all five, in three runs, the at-rest condition first held one frame (17-26 ms) after
+  the last moving sample and held for every sample after it. The transparent first render read
+  the resting y on 1-6 samples, so a y-based wait fails for sheets as it did for the Menu. On
+  quote details the chart tools sheet's slide-out ran alongside (two animations in the document,
+  one on the sheet's ancestors), and the ancestor filter ignored it.
+- **The lost press.** With the chart tools slide paused at 125 ms, the Line tile's centre was at
+  y 794 against 685 at rest: a 109 px shift on an 84 px tile. Mouse-down there hit the tile;
+  after `finish()`, mouse-up left the chart on candles, the sheet open on Candles and no other
+  sheet open. The same down/up at rest switched to the line chart. A down/up on the same spot
+  while still paused also worked, so the loss is the movement. `waitForSlideIn` stayed pending
+  for 1.5 s with the slide paused at 0 ms and at 125 ms, and returned after it played out.
+- **Focus during the slide.** A Modal joins react-native-web's active-modal stack only in
+  `onShow`, which runs on `animationend`. Until then the Modal underneath stays active: its
+  focus trap moved focus from the Line tile to the chart screen's first control (`chart-symbol`),
+  and the sheet has no `role="dialog"`. That does not lose a press, since `onPress` comes from
+  the native `click`.
+- **Sites.** In `chart.spec.ts`: both date range opens, the four chart tools opens, both quote
+  details sheets (each before Close), and both symbol search opens. The full-screen symbol Modal
+  had the same race: the local `openSymbol` (not the financials one #702 changed), the watchlist
+  Chart tab, and the AAPL row before the symbol screen's Chart tab. In `watchlist.spec.ts`:
+  `Watchlist options` before the sort radio, both AAPL opens before `symbol-details`, and both
+  quote details sheets before Close. Both search `fill` calls come after a wait: with the slide
+  paused, `fill` still set the input, but the trap underneath pulled focus out of it to
+  `chart-symbol`, so later typing would land elsewhere. Sheets without a testID (quote details,
+  watchlist sort) pass the control about to be pressed, since the helper checks ancestors. Route
+  changes inside the open symbol/chart Modal do not slide, and a closing Modal has
+  `pointer-events: none`, so neither needs a wait. The other specs open no sheet. No retries, no
+  timeouts changed, no app code.
 - **Docs.** `docs/architecture/mobile.md` (CI bullet).

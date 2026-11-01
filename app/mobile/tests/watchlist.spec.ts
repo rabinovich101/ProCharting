@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { routeAssetDetails } from './asset-details-route';
+import { waitForSlideIn } from './modal-slide';
 
 test.beforeEach(async ({ page }) => {
   // Two tests open AAPL's symbol page, which names its tabs from /api/asset-details.
@@ -113,18 +114,20 @@ test('the one collection carries every market, and sorting and quote details wor
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   }
   await page.getByRole('button', { name: 'Watchlist options' }).click();
+  await waitForSlideIn(page.getByRole('radio', { name: 'Symbol A–Z' }));
   await page.getByRole('radio', { name: 'Symbol A–Z' }).click();
   // Sorting reorders within each group, so the market group still leads the collection.
   await expect(page.getByTestId('quote-row').first()).toHaveAttribute('aria-label', /^DJI,/);
   await expect(page.getByRole('button', { name: /^MSFT,/ })).toBeVisible();
   // A row opens the symbol page; its quote details sit behind the page's overflow control.
   await page.getByRole('button', { name: /^AAPL,/ }).click();
-  await expect(page.getByTestId('symbol-screen')).toBeVisible();
+  await waitForSlideIn(page.getByTestId('symbol-screen'));
   await expect(page.getByTestId('symbol-ticker')).toHaveText('AAPL');
   await page.getByTestId('symbol-details').click();
   await expect(page.getByText('212.34', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Yahoo Finance via ProCharting')).toBeVisible();
   await expect(page.getByText('Prices may be delayed.', { exact: true })).toBeVisible();
+  await waitForSlideIn(page.getByRole('button', { name: 'Close quote details' }));
   await page.getByRole('button', { name: 'Close quote details' }).click();
   await page.getByTestId('symbol-back').click();
   await expect(page.getByTestId('watchlist-screen')).toBeVisible();
@@ -202,9 +205,11 @@ test('keeps successful prices marked stale on failure and updates the open chart
   await expect(page.getByRole('button', { name: /^AAPL,/ })).toContainText('Stale');
   await expect(page.getByRole('button', { name: /^AAPL,/ })).toContainText('212.34');
   await page.getByRole('button', { name: /^AAPL,/ }).click();
+  await waitForSlideIn(page.getByTestId('symbol-screen'));
   await expect(page.getByTestId('symbol-price')).toHaveText('212.34');
   await page.getByTestId('symbol-details').click();
   await expect(page.getByText('Last received quote · Stale')).toBeVisible();
+  await waitForSlideIn(page.getByRole('button', { name: 'Close quote details' }));
   await page.getByRole('button', { name: 'Close quote details' }).click();
   await page.route('**/api/stocks/snapshots?**', (route) =>
     route.fulfill({

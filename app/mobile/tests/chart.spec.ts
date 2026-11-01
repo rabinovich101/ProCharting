@@ -3,6 +3,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 
 import { routeAssetDetails } from './asset-details-route';
 import { installMocks, openSymbol as openAccountSymbol } from './financials-route';
+import { waitForSlideIn } from './modal-slide';
 
 const HISTORY = /\/api\/(stocks|binance)\?/;
 
@@ -71,7 +72,7 @@ async function stubQuotes(page: Page): Promise<void> {
 async function openSymbol(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByRole('button', { name: /^AAPL,/ }).click();
-  await expect(page.getByTestId('symbol-screen')).toBeVisible();
+  await waitForSlideIn(page.getByTestId('symbol-screen'));
   await expect(page.getByTestId('symbol-tab-overview')).toBeVisible();
 }
 
@@ -303,7 +304,7 @@ test('the interval sheet changes the interval, or a date range, and the toolbar 
   await openChart(page);
   await page.getByTestId('chart-interval').click();
   const sheet = page.getByTestId('interval-sheet');
-  await expect(sheet).toBeVisible();
+  await waitForSlideIn(sheet);
   for (const title of ['Minutes', 'Hours', 'Days']) {
     await expect(sheet.getByRole('heading', { name: title })).toBeVisible();
   }
@@ -315,6 +316,7 @@ test('the interval sheet changes the interval, or a date range, and the toolbar 
   await expect(page.getByTestId('chart-legend-title')).toHaveText('AAPL · 4H');
 
   await page.getByTestId('chart-interval').click();
+  await waitForSlideIn(sheet);
   await expect(
     page.getByTestId('interval-sheet').getByRole('radio', { name: '4H' }),
   ).toHaveAttribute('aria-checked', 'true');
@@ -336,7 +338,7 @@ test('chart tools switch the chart type and reach the quote details', async ({ p
 
   await page.getByTestId('chart-tools').click();
   const tools = page.getByTestId('chart-tools-sheet');
-  await expect(tools).toBeVisible();
+  await waitForSlideIn(tools);
   await expect(tools.getByRole('radio', { name: 'Candles' })).toHaveAttribute('aria-checked', 'true');
   await tools.getByRole('radio', { name: 'Line' }).click();
   await expect(tools).toHaveCount(0);
@@ -345,12 +347,15 @@ test('chart tools switch the chart type and reach the quote details', async ({ p
   await expect(chart.locator('svg rect')).toHaveCount(1);
 
   await page.getByTestId('chart-tools').click();
+  await waitForSlideIn(tools);
   await page.getByTestId('chart-tools-sheet').getByRole('radio', { name: 'Area' }).click();
   await expect(chart.locator('svg path')).toHaveCount(2);
 
   await page.getByTestId('chart-tools').click();
+  await waitForSlideIn(tools);
   await page.getByTestId('chart-tools-details').click();
   await expect(page.getByText('Yahoo Finance via ProCharting')).toBeVisible();
+  await waitForSlideIn(page.getByRole('button', { name: 'Close quote details' }));
   await page.getByRole('button', { name: 'Close quote details' }).click();
   await expect(page.getByText('Yahoo Finance via ProCharting')).toHaveCount(0);
 });
@@ -369,7 +374,7 @@ test('searching charts a symbol the watchlist does not carry, and quotes it', as
   await openChart(page);
   await page.getByTestId('chart-symbol').click();
   const sheet = page.getByTestId('symbol-search-sheet');
-  await expect(sheet).toBeVisible();
+  await waitForSlideIn(sheet);
   await expect(page.getByTestId('search-message')).toHaveText('Type a symbol or company name.');
 
   await page.getByTestId('symbol-search-input').fill('bab');
@@ -393,6 +398,7 @@ test('searching charts a symbol the watchlist does not carry, and quotes it', as
 
   // SHOP is not: it is quoted on its own, and its details name the search result.
   await page.getByTestId('chart-symbol').click();
+  await waitForSlideIn(sheet);
   await page.getByTestId('symbol-search-input').fill('shop');
   await page.getByTestId('symbol-search-sheet').getByRole('button', { name: /^SHOP, Shopify/ }).click();
   await expect(page.getByTestId('chart-legend-title')).toHaveText('SHOP · 1D');
@@ -400,8 +406,10 @@ test('searching charts a symbol the watchlist does not carry, and quotes it', as
   await expect.poll(() => snapshots.some((symbols) => symbols === 'SHOP')).toBe(true);
   await expect(page.getByTestId('chart-legend-value')).toHaveText(/212\.34/);
   await page.getByTestId('chart-tools').click();
+  await waitForSlideIn(page.getByTestId('chart-tools-sheet'));
   await page.getByTestId('chart-tools-details').click();
   await expect(page.getByText('Shopify Inc.')).toBeVisible();
+  await waitForSlideIn(page.getByRole('button', { name: 'Close quote details' }));
   await page.getByRole('button', { name: 'Close quote details' }).click();
   // Back on the watchlist, the Chart cell reopens the searched symbol.
   await page.getByTestId('chart-screen').getByRole('tab', { name: 'Watchlist', exact: true }).click();
@@ -430,13 +438,13 @@ test('the Chart cell is live from the start, and always reopens the last charted
   await expect(watchlist.getByRole('tab', { name: 'Chart, coming later' })).toHaveCount(0);
   // Nothing charted yet: the first row of the collection opens.
   await watchlist.getByRole('tab', { name: 'Chart', exact: true }).click();
-  await expect(page.getByTestId('chart-screen')).toBeVisible();
+  await waitForSlideIn(page.getByTestId('chart-screen'));
   await expect(page.getByTestId('chart-legend-title')).toHaveText('SPX · 1D');
   await page.getByTestId('chart-screen').getByRole('tab', { name: 'Watchlist', exact: true }).click();
   await expect(page.getByTestId('chart-screen')).toHaveCount(0);
 
   await page.getByRole('button', { name: /^AAPL,/ }).click();
-  await expect(page.getByTestId('symbol-screen')).toBeVisible();
+  await waitForSlideIn(page.getByTestId('symbol-screen'));
   await expect(
     page.getByTestId('symbol-screen').getByRole('tab', { name: 'Watchlist', exact: true }),
   ).toHaveAttribute('aria-selected', 'true');
