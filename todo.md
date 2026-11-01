@@ -12346,7 +12346,10 @@ free for this fix. This change removes the app image's cache. Branch
 - [x] Docs: deploy-and-infra.md (CI `app-image` bullet, VM deployment), the ARCHITECTURE.md index row.
 - [x] YAML parse check; no test or script reads these lines.
 - [x] `scripts/tests/deploy-vm.test.sh`: set `MARKET_DATA_URL` before calling `ensure_market_data_url_env`, not as a `VAR=value fn` prefix (the PR's `market-data` job failed on GitHub's ubuntu-26.04 runner).
-- [ ] The push run on main: the app step log has no `exporting to GitHub Actions Cache`, `deploy` succeeds, and `/api/health` reports the new SHA.
+- [x] The push run on main (run 41284942357, `57d0240a`): no `exporting to GitHub Actions Cache` in the app step, `deploy` succeeded, and `/api/health` reported `57d0240a`, started 08:01:26Z. It released #696 and #697.
+  - Build job 07:29-07:59. The app step took 4m38s (07:29:12-07:33:50).
+  - Service exports on the new node base totalled 1414 s: market-data 865 s, python-runner 294 s, scanner 105 s, data-quality 81 s, observability 68 s.
+  - Release step 07:59:54-08:03:43.
 
 ## Review
 
