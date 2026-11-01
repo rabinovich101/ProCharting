@@ -16774,18 +16774,10 @@ button.fin-fact-label:focus-visible {
   /* The first-content top follows the window here, as TradingView's phone pages do: their first
      content sits 32 under the pill row (re-measured 2026-11-01 at 402 on AAOI's Overview,
      Earnings and Statistics), so ours keeps 24 under the tab bar's 9px margin. The section gaps
-     keep the widest tier's: the phone pages' were not measured. */
+     and the section description take the narrow area's values, as the phone pages do (48 between
+     Overview sections, 32 in Segments, the description 14/18; re-measured 2026-11-01 at 402). */
   .fin-scroll {
     --fin-rhythm-header-3: 24px;
-    --fin-rhythm-spacing-4: 80px;
-    --fin-rhythm-spacing-5: 48px;
-  }
-
-  /* The phone keeps the section description's 16/24 (TradingView's phone pages were not
-     measured for it). */
-  .fin-sub {
-    font-size: var(--type-body-lg-size);
-    line-height: var(--type-body-strong-leading);
   }
 }
 /* @financials-workspace-end */

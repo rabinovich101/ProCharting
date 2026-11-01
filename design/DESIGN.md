@@ -2344,7 +2344,7 @@ components-admin:
     contentInset: 40px
     sideGap: "TradingView's, by analysis area: 20px under 1214, 40px from 1214, 100px from 1854; the header and the tab bar pad it, the content starts at it"
     firstContentTop: "TradingView's --v-rhythm-header-3-space: the first content on every tab 24px under the tab bar's margin from a 1214 analysis area, 16px under it (--fin-rhythm-header-3)"
-    sectionGap: 80px
+    sectionGap: "TradingView's spacing-4 (--fin-rhythm-spacing-4): 80px from a 1374 analysis area, 64px from 1214, 48px under 1214 and at phone width"
     cardGap: 64px
   financials-title:
     typography: "{typography.body-strong}"
@@ -2384,7 +2384,7 @@ components-admin:
     also: "the ••• pill while its menu is open; hover never changes it"
   financials-section-title:
     typography: "{typography.heading-sm} at leading 1.2"
-    subtitle: "{typography.body-lg} at leading 1.5, 4px below"
+    subtitle: "{typography.body-lg} at leading 1.5, 4px below; under a 958 analysis area and at phone width {typography.cell-label} at leading 18px"
     meta: "{typography.body-dense}, key {colors-financials.fin-ink-muted}, value {colors-financials.fin-ink}; right edge, 5px down (Key facts: Price as of)"
     marginBottom: 16px
   financials-card-head:
@@ -2398,7 +2398,7 @@ components-admin:
     valueTypography: "{typography.heading-sm} at weight 400, leading 1.5"
     unit: "{typography.label-dense} caps, 4px after the value"
     grid: "4 columns, gap 16px × 48px"
-    narrow: "under a 958 analysis area: 2 columns, the label {typography.cell-label} at leading 18px, the value 18px at leading 28px (an item 46 tall); under 548: 1 column. About keeps its {typography.body-strong} label"
+    narrow: "under a 958 analysis area: 2 columns, the label {typography.cell-label} at leading 18px, the value 18px at leading 28px (an item 46 tall); under 548: 1 column. About keeps its {typography.body-strong} label. A label is one line at every area, cut with an ellipsis, the chevron after its text"
     tabInset: "padding 0 20px 24px; the first block of an Earnings or Dividends tab, at the first-content top"
     soon: "{colors-financials.fin-down} for a Next report date fewer than 7 days out"
     session: "18px glyph in {colors-financials.fin-ink-muted}, 4px after the value (sun before the open, moon after the close)"
@@ -2557,9 +2557,9 @@ components-admin:
     fewColumns: "under 7 columns: no pagers, the plot takes their space, pitch = plot / count"
   financials-segment-block:
     title: "{typography.body-strong}, padding 0 20px"
-    chart: "padding 5px 20px 48px; legend 8px under the 162px band"
+    chart: "padding 5px 20px var(--fin-rhythm-spacing-5) (48; 40 under a 1374 area, 32 under 1214); legend 8px under the 162px band"
     table: "flush at x20; every fiscal year held, opened at the newest; drawn 4px thumb"
-    gap: "48px between blocks; the first at the first-content top"
+    gap: "var(--fin-rhythm-spacing-5) between blocks (48; 40 under a 1374 area, 32 under 1214); the first at the first-content top"
     palette: "series n takes viz-series-((n − 1) mod 19 + 1)"
     unavailable: "{typography.caption}, {colors-financials.fin-ink-muted}, 5px under the title"
   financials-donut-stack:
@@ -3550,7 +3550,7 @@ ellipsis treatment already shipped in this widget bar). Label and value separate
 26px rhythm, expressed as a **`min-height`**, so a future change to the label or the leading
 can only make the row taller and never make it overprint. That last point is not
 hypothetical: the previous rule combined a fixed `height: 24px` with a label free to wrap,
-and at the column's 204px minimum eight of ten crypto labels took two lines and painted over
+and at the column's minimum (then 204px) eight of ten crypto labels took two lines and painted over
 the row beneath.
 
 Truncation is therefore the **normal** case below roughly 270px, not the edge case. It is
@@ -3686,18 +3686,20 @@ no sweep. Only venues whose details route can return performance draw the skelet
 
 **Narrow rule: drop a column, never a size.**
 - **Why not TradingView's rule:** TradingView drops the value to 12px under a 240px widget. In
-  Rubik 13/600 tabular, `1,746.78%` is 68.25px and `99,999.99%` is 76.72px. At the 204px
-  minimum a third of the grid is about 51.7px, and even at 11px `1,746.78%` is 57.75px, so no
-  whole-px size fits.
+  Rubik 13/600 tabular, `1,746.78%` is 68.25px and `99,999.99%` is 76.72px. At the 202px
+  minimum the grid is 168px and a third of it about 50.7px, and even at 11px `1,746.78%` is
+  57.75px, so no whole-px size fits.
 - **Our rule:** the block root is an `inline-size` container. The grid goes to 2 columns below
   248px (3 × 77.33 + 16): the narrowest grid whose tile still holds the widest value under
-  100,000%. At 204px two columns give 81.5px tiles.
+  100,000%. At 202px two columns give 80px tiles.
 - **Why a container query:** a classic scrollbar in `.wb-details-body` takes width that
   `widgetbarWidth` does not see.
 - **Verified:** a 1px sweep of 204–520px in Playwright and Selenium has no clipped value, no
-  value outside its tile and no overlapping tiles, with the column change at 248px.
+  value outside its tile and no overlapping tiles, with the column change at 248px. Re-checked
+  at the 202 and 203 minimum (2026-11-01, AAPL with `1,746.78%`): 80 and 80.5px tiles, nothing
+  clipped or outside its tile, and the watchlist rows' cells neither clip nor overlap.
 - **What still clips:** only a value of 10,000% or more on a grid under 162px (its 76.72px of
-  text in a 2-column tile narrower than that), which means a 204–210px widget with a classic
+  text in a 2-column tile narrower than that), which means a 202–210px widget with a classic
   scrollbar, and anything of 100,000% or more. Those take the ellipsis guard rather than
   overprinting.
 
@@ -3791,7 +3793,9 @@ Two rules keep it a pulse rather than a strobe:
   at 801 and 1101, both themes). A drag follows the pointer's travel, so a press without a move
   changes nothing; the box stops at 202 (200 of content), and dragged under 52 (50 of content)
   the bar closes. From closed the box starts empty: a drag under 50 leaves it closed, 50 to 200
-  opens the last open page at 202, 300 at 302 (`getDraggedWidgetbarWidth`). Signed out, a closed
+  opens the last open page at 202, 300 at 302 (`getDraggedWidgetbarWidth`). A drag that ends
+  closed keeps the stored width, so the rail reopens the box at the width it had before that drag
+  (TradingView not measured on this). Signed out, a closed
   bar has no handle, as its rail opens the sign-in panel. TradingView's widest box is the window
   − 400 (its chart keeps 296); ours stops at 520.
 - Rail buttons keep the default cursor, as TradingView's twelve do (re-measured 2026-11-01).
@@ -4473,7 +4477,8 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
       Overview sections, the fund Profile's included.
     - `--fin-rhythm-spacing-5`, 32 / 40 / 48 at the same steps: the Segments blocks' gap and the
       table under a breakdown's legend.
-    - A phone window keeps the widest values (Phone).
+    - A phone window takes the narrow values, except the first-content top, which stays 24
+      (Phone).
   - Under 958: one card column, gap 32 (TradingView's tabletLandscape class, re-measured
     2026-10-31 at areas 957 and 958).
   - Under 958, TradingView's Key facts breakpoint class (re-measured 2026-10-31 at areas 547, 548,
@@ -4563,9 +4568,11 @@ and 767 where a rule steps).
   `•••` pill's rule (Segments under 898) does not: the tab pills scroll sideways instead. Nor does
   the first-content top's 16 (under 1214): TradingView's phone pages put the first content 32
   under the pill row (re-measured 2026-11-01 at 402 on AAOI's Overview, Earnings and Statistics),
-  so ours keeps 24 under the tab bar's 9px margin (33). The section gaps keep the widest rhythm
-  too (80 between Overview sections, 48 in Segments), and a section's description stays 16/24;
-  the phone pages' gaps and description were not measured.
+  so ours keeps 24 under the tab bar's 9px margin (33). The section gaps and a section's
+  description take the narrow area's values, as TradingView's phone pages do (re-measured
+  2026-11-01 at 402 on AAOI: 48 between Overview sections, 32 in Segments, the description
+  14/18), and the donut cards stack as under a 958 area (Ownership, Summary and KO's Dividend
+  summary at the same places in the 362 card).
 - The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
   a row closes the drawer and the view fills the window under the 56px header.
 - Touch targets: Back to chart is 44 × 44 around its 28px glyph (7px a side), overhanging the 34px
@@ -4795,6 +4802,8 @@ the quote websocket).
 - Two blocks, "By source" and "By country", 48 apart, the first at the first-content top. A block is
   its title (16/24/600 at x40), the paged stacked chart 5 under it (chart padding 5 20 48), the
   chip legend 8 under the band, and the table 48 under the legend. Each block pages on its own.
+  The 48s are TradingView's spacing-5 at a 1374 area or more: 40 under it, 32 under 1214 and at
+  phone width (Layout).
 - Data: `revenue_seg_by_business_h` and `revenue_seg_by_region_h`, values as published, every
   fiscal year the document holds (AAOI 16 years, 2010–2025; AAPL, KO, JPM, NVDA and TSM 20).
 - Series order is TradingView's: scan the years newest first, entries in the order sent within a

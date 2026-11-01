@@ -32,7 +32,8 @@ The chart's right-hand widget bar, watchlist, asset details and tab title, under
   (`lib/use-widgetbar-resize-controller.ts`). The drag adds the pointer's travel to the width it
   started from (`getDraggedWidgetbarWidth`): the box stops at 202, closes the bar under 52, and
   from closed starts at 2, so a drag of 50 or more opens the last open page (a ref in
-  `widgetbar.tsx`). `data-wb-handle` drops the strip from a signed-out closed bar. The collapse
+  `widgetbar.tsx`); a drag that ends closed restores the width it started from, so the rail
+  reopens the box at the stored width. `data-wb-handle` drops the strip from a signed-out closed bar. The collapse
   tab keeps its own pointer; the rail buttons keep the default cursor. At phone width the
   pages box fills the drawer with no left border or margin, its background and right border as
   before. Signed out, every rail button and

@@ -136,7 +136,8 @@ test("the widget bar's gutter and resize handle are TradingView's", async ({ pag
 // TradingView's handle (re-measured 2026-11-01 at windows 801 and 1101): the box follows the
 // pointer's travel, so a press without a move changes nothing, and it stops at 202. With the bar
 // closed the handle stays, the same strip over the rail's first 2px: a 30px drag leaves the bar
-// closed, a 300px one reopens the last page at 302. Dragged under 52 the bar closes.
+// closed, a 300px one reopens the last page at 302. Dragged under 52 the bar closes, and the rail
+// reopens it at the width it had before that drag.
 test("the widget bar's handle follows the pointer and opens and closes the bar", async ({ page }) => {
   const W = 1101;
   const y = 560;
@@ -189,9 +190,13 @@ test("the widget bar's handle follows the pointer and opens and closes the bar",
   await expect.poll(pagesWidth).toBe(302);
   expect((await storedWorkspaceUi(page))?.widgetbarPage).toBe('alerts');
 
-  await press(W - 350 + 3, 260);
+  await press(W - 350 + 3, -40);
+  await expect.poll(pagesWidth).toBe(342);
+  await press(W - 390 + 3, 300);
   await expect(page.locator(PAGES)).toHaveCount(0);
-  expect((await storedWorkspaceUi(page))?.widgetbarPage).toBe(null);
+  expect(await storedWorkspaceUi(page)).toMatchObject({ widgetbarPage: null, widgetbarWidth: 342 });
+  await page.locator('button[aria-label="Alerts"]').click();
+  await expect.poll(pagesWidth).toBe(342);
 });
 
 test('switching the open page does not discard the stored geometry', async ({ page }) => {

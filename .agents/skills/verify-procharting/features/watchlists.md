@@ -43,7 +43,8 @@ Symbol-add tests use the bundled catalog and stub remote search responses.
   resizer), so press inside x + 1 to x + 5 of its box. The drag follows the pointer's travel: a
   press without a move keeps the width, the box stops at 202, and under 52 the bar closes. Closed
   (signed in), the same strip sits at window − 48 to − 44: a 30px drag left leaves the bar closed,
-  300 reopens the last page at 302 (`watchlist-layout-persistence.spec.ts`).
+  300 reopens the last page at 302; a bar closed by a drag reopens from the rail at the width it
+  had before that drag (`watchlist-layout-persistence.spec.ts`).
 - **Proof:** capture the action, visible rows, unchanged chart, and post-reload result.
   Use the suite's `watchlistSymbols` read as corroborating storage evidence.
 

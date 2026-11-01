@@ -15,6 +15,8 @@
   .fv-gaps { align-items: start; display: grid; gap: 16px 24px; grid-template-columns: repeat(2, max-content); }
   .fv-frame.fv-edge { width: 360px; }
   .fv-frame.fv-edge:not(.is-end), .fv-frame.fv-edge:not(.is-end) .pc-fin-header { border-radius: 0; }
+  .fv-frame.is-phone .pc-fin-scroll { --fin-rhythm-spacing-4: 48px; --fin-rhythm-spacing-5: 32px; } /* the phone pages' section gaps */
+  .fv-frame.is-phone .pc-fin-sub { font-size: var(--type-cell-label-size); line-height: 18px; }
   .fv-frame.is-phone { border: 0; outline: 1px solid var(--border-subtle); width: 390px; } /* a phone window: the view fills all 390 (an outline, not a border) */
   .fv-states { display: flex; flex-wrap: wrap; gap: 16px 24px; }
   .fv-state { display: grid; gap: 6px; justify-items: start; }

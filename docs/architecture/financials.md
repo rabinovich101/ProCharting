@@ -2489,7 +2489,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - Back to chart is 44 × 44; its 5px overhang keeps the 56px header.
     - `--fin-rhythm-header-3` is 24 again (the container rule makes it 16 under a 1214 area):
       TradingView's phone pages put the first content 32 under the pill row. The two spacing
-      variables keep their widest values too.
+      variables take the container's narrow values, as the phone pages do.
     - The frozen label column of every period table is 200px. `--fin-label-column-width` on
       `.fin-table-block` is read by `TableColGroup` and `buildTableStyle`
       (`max(100%, calc(var(--fin-label-column-width) + Npx))`), so the media query switches

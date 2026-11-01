@@ -6454,7 +6454,8 @@ a.pc-health-control {
    Overview sections, 48 / 64 / 80 (under 1214, to 1373, from 1374); --fin-rhythm-spacing-5 is its
    spacing-5, between the Segments blocks and under a breakdown's legend, 32 / 40 / 48. The values
    here are the widest tier's; a page sets the others on its own narrow desktop frames. Phone frames
-   keep these: TradingView's phone pages put the first content 32 under the pill row. */
+   take the narrow spacing (48, 32) but keep the first-content top at 24: TradingView's phone pages
+   put the first content 32 under the pill row. */
 .pc-fin-scroll { --fin-rhythm-header-3: 24px; --fin-rhythm-spacing-4: 80px; --fin-rhythm-spacing-5: 48px; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
 .pc-fin-scroll::-webkit-scrollbar { display: none; }
 .pc-fin-section { padding: 0 20px; }
@@ -7120,7 +7121,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-tab-head > .pc-fin-h3 { margin-bottom: 3px; }
 .pc-fin-tab-head > .pc-fin-segment { margin-left: auto; }
 .pc-fin-scroll > .pc-fin-tab-head:first-child { margin-top: var(--fin-rhythm-header-3); }
-/* Statement pills with the table segment at the row's right end: 32px under the legend, the table
+/* Statement pills with the table segment at the row's right end: 32px under the legend (24 under a
+   1214 area, --fin-rhythm-header-3 + 8), the table
    8px under it. The pills keep at least 40 before the segment (TradingView's in-chart row, its two
    20px column paddings); when the two do not fit together the segment takes its own row 16 under
    the pills, at the left. A TradingView-sourced table has no pills, and its segment keeps the
@@ -7672,7 +7674,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-tab-facts { padding: 0 20px 24px; }
 .pc-fin-scroll > .pc-fin-tab-facts:first-child { margin-top: var(--fin-rhythm-header-3); }
 /* Earnings: one block per metric (tab head · chart · table), 40 apart. The chart sits 7 under
-   its head; the table follows the legend 24 lower, with no margin of its own. */
+   its head; the table follows the legend at the first-content top (24, 16 under a 1214 area),
+   with no margin of its own. */
 .pc-fin-metric-block + .pc-fin-metric-block { margin-top: 40px; }
 .pc-fin-metric-chart { padding: 7px 20px var(--fin-rhythm-header-3, 24px); }
 /* A metric with no figures: the head drops its segment and the line sits 8 under the title

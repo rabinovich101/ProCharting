@@ -13008,8 +13008,9 @@ Fixed:
   Ours: `--fin-rhythm-spacing-4` and `--fin-rhythm-spacing-5` on `.fin-scroll` (80 and 48, 64 and
   40 under a 1374 area, 48 and 32 under 1214). `.fin-section + .fin-section`, `.fin-seg-block +
   .fin-seg-block` and `.fin-seg-chart`'s bottom padding read them; `.fin-metric-chart`'s bottom
-  padding reads `--fin-rhythm-header-3`; `.fin-subtabs` is `header-3 + 8`. The phone block keeps
-  80 and 48 (TradingView's phone pages' gaps were not measured). After the change, every leaf the
+  padding reads `--fin-rhythm-header-3`; `.fin-subtabs` is `header-3 + 8`. The phone takes the
+  narrow values (48 and 32), as TradingView's phone pages do (re-measured at 402 on AAOI's
+  Overview and Revenue pages); only its first-content top stays 24. After the change, every leaf the
   two sides share sits at TradingView's y on Overview, Statements, Statistics, Earnings and
   Segments at 1213, 1214 and 1374 (AAOI), and the fund Overview's sections step the same (SPY).
   The residuals are data or other items: the Statements pill row 5 high at every area (G2b's
@@ -13031,7 +13032,8 @@ Fixed:
   - Found while measuring: a section's description (Valuation's "Fundamental metrics…") is
     14/18 under a 958 area and 16/24 from it (TradingView's, re-measured at areas 701, 702, 957
     and 958). Ours was 16/24 everywhere, so at 451 "Revenue streams and regions…" wrapped to two
-    lines. `.fin-sub` takes 14/18 under 958; the phone keeps 16/24.
+    lines. `.fin-sub` takes 14/18 under 958, the phone included (its pages' description is
+    14/18 too).
   - With the stack, the 48 section gap and the description, every Overview leaf the two sides
     share sits at TradingView's y at windows 801 and 1307 (areas 451 and 957) down to the
     Dividends section (the verifier's +40 at 451/547 and +63 at 957 are gone). The one residual:
@@ -13104,3 +13106,27 @@ Tests:
   10 heads at 36 (40 tall), rows from 76 with top rules, the closing rule at 566 and 272 and the
   caption at 607 and 313, as TradingView's.
 - app/mobile: not run; native is untouched in W4.
+
+Follow-up in the same round (after the advisor's review of the commit above):
+- The phone. TradingView's phone pages (402, iPhone UA; AAOI and KO) stack the donut cards as the
+  in-chart view does under 958: in the 362 card, Ownership's donut centred at 32, rows at 207 and
+  231, the card 252; Summary 276 with its chips at 200 and rows at 231; the Dividend summary 300,
+  its 120 donut at 32, chips at 168, rows from 207. Its Overview sections are 48 apart, Segments
+  32, and a section's description 14/18. Ours now takes all of these at phone width: the phone
+  block keeps only the first-content top's 24 (the earlier draft kept 80, 48 and 16/24 there).
+- The 202 minimum. A temporary spec (deleted) set the stored width to 202, 203, 204, 248 and 249
+  on AAPL (`1,746.78%`): the performance grid is 168, 169, 170, 214 and 215 wide, two columns of
+  80 to 103.5px tiles, no value clipped or outside its tile, and the watchlist rows' cells neither
+  clip nor overlap. DESIGN's performance numbers now read 202 (80px tiles, a 202–210px widget with
+  a classic scrollbar as the only clip case).
+- A drag that ends closed restores the width it started from (React state and storage agree), so
+  the rail reopens the box at that width; the handle e2e widens to 342, closes with a drag and
+  reopens at 342. TradingView was not measured on this.
+- Stale fixed values in DESIGN (the Overview `sectionGap`, the description, the Segments block
+  frontmatter and body, the fact-label line), the gallery's statement-row and Earnings comments
+  and the 1566 frame's note now name the rhythm variables and their tiers. The Segments and
+  Earnings skeletons reuse `.fin-seg-chart` and `.fin-metric-chart`, so they follow the rhythm
+  too; the Statistics skeleton's 48 stays (Statistics does not step).
+- e2e under the lock: `watchlist-layout-persistence`, `financials-phone`, `financials-overview`
+  and `symbol-performance` with the probe, 64 passed; then `financials.spec.ts`,
+  `financials-profile` and `financials-segments`, 57 passed. `npx tsc --noEmit` is clean.

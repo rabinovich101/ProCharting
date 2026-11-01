@@ -67,6 +67,7 @@ export const useWidgetbarResizeController = () => {
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = isOpen ? widgetbarWidth : CLOSED_WIDGETBAR_BOX_WIDTH;
+    const storedWidth = widgetbarWidth;
     let open = isOpen;
     let width = widgetbarWidth;
     const apply = (clientX: number) => {
@@ -82,12 +83,14 @@ export const useWidgetbarResizeController = () => {
     };
     const onMove = (moveEvent: PointerEvent) => apply(moveEvent.clientX);
     // Committed on release only, like the column-width drag: a write per pointermove
-    // would hit localStorage dozens of times a second for one gesture.
+    // would hit localStorage dozens of times a second for one gesture. A drag that ends closed
+    // keeps the stored width, so the rail reopens the box at it now and after a reload alike.
     const onUp = (upEvent: PointerEvent) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       apply(upEvent.clientX);
       if (open) persistWorkspaceUiState({ widgetbarWidth: width });
+      else setWidgetbarWidth(storedWidth);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
