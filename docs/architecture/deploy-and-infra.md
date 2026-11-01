@@ -33,9 +33,9 @@ Every `uses:` is pinned to a full commit SHA.
   `@playwright/test` in `app/mobile/package.json` and `app/procharts/package-lock.json`. The only
   web e2e spec in CI, `tests/e2e/pane-stale.spec.ts`, uses `E2E_NEXT_SERVER=production` for memory;
   local runs keep `next dev`.
-- `app-image` uses its own GHA cache scope (`ci-app`, not `deploy-vm.yml`'s `app`) because the two
-  bake different `PROCHARTS_SUPABASE_PROXY_TARGET` values. It asserts uid 1000 and a `0:0:444`
-  release contract that env overrides cannot change.
+- `app-image` names GHA cache scope `ci-app`, but its log shows no cache import or export: the
+  flags have no effect in that `run:` step, so it always builds cold (~4 min). It asserts uid 1000
+  and a `0:0:444` release contract that env overrides cannot change.
 
 ### Runner placement
 
@@ -105,6 +105,20 @@ pushes app, market-data, scanner, data-quality and python-runner images tagged `
 concurrency group `procharts-vm-deploy` (shared with `market-data-daily-tail.yml`, never
 cancelling). Dispatch with `image_tag` (`sha-` + 40 hex) skips the build and re-runs the cutover
 with migrations in `auto`, because it also retries a release that stopped before migrations.
+
+The app image builds with no GHA cache. Uploads from `procharts-ci` to the Actions cache
+have run at ~0.14 MB/s since about 2026-10-22, against 2.7-3.8 MB/s on 2026-10-21; downloads
+still run at ~3.6 MB/s. BuildKit's gha exporter uploads one layer at a time, has no deadline on
+that upload, and holds the step until it ends, even after the image is in GHCR. The app's
+`mode=max` export grew the step from 2-13 min to 19-22 min, and after the 2026-10-31 base-image
+update (~1.1 GB to upload) run 41217683979 hit the 45-minute job timeout twice; `deploy` was
+skipped both times and the old release kept serving. The cache never paid for itself: the
+`npm run build` layer changes on every commit, and the deps-stage hit took 88-104 s against
+62-69 s for npm ci. The service images keep `mode=max`, since `deploy-vm.sh` reuses a running
+service only when its image layers are identical. A service export is seconds on a normal deploy,
+but after a base-image update it uploads the new base and every service layer (~210 MB, ~25 min
+at that rate). An `image_tag` dispatch cannot rescue a build that stopped after the app image:
+every service is pulled at the same tag, and those images were never pushed.
 
 Both jobs start with `Require main`, which fails the job when `github.ref` is not `refs/heads/main`,
 before Checkout. A dispatch from another branch or a tag therefore neither builds nor deploys, and

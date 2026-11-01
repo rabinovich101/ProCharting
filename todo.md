@@ -11695,3 +11695,68 @@ Not verified:
 - TradingView was not loaded live; the figures are the 2026-10-27 captures'.
 - origin/main moved to 6d022508 (#695) during these checks; this branch is not merged with it, and
   merging it conflicts in todo.md.
+
+# Deploy VM: no GHA cache for the app image (2026-11-01)
+
+#696 merged on 2026-10-31 at 16:02Z, but its Deploy VM run 41217683979 never released. Both
+attempts ended at the build job's 45-minute timeout (16:47:21 and 17:52:24) while the app step was
+still uploading BuildKit's `mode=max` cache to the GitHub Actions cache. `deploy` was skipped both
+times and production stayed on 6d022508 (#695). This change removes the app image's cache. Branch
+`claude/fervent-heyrovsky-d8d6b1` from `8cd38676`.
+
+## Checklist
+
+- [x] Measure where the time goes, from the job logs and `gh cache list`.
+- [x] Check BuildKit's gha cache docs and code: `timeout=`, `ignore-error=`, `mode=min`, and cache-from without cache-to.
+- [x] `deploy-vm.yml`: drop `cache-from` and `cache-to` from `Build and push app image`; keep the service images' caches.
+- [x] Docs: deploy-and-infra.md (CI `app-image` bullet, VM deployment), the ARCHITECTURE.md index row.
+- [x] YAML parse check; no test or script reads these lines.
+- [ ] The push run on main: the app step log has no `exporting to GitHub Actions Cache`, `deploy` succeeds, and `/api/health` reports the new SHA.
+
+## Review
+
+- **Where the time went.**
+  - Build and GHCR push take about 5 min. The rest of the 19-22 min app step since 2026-10-24 was
+    `sending cache export` (912-1029 s).
+  - Upload rate from `procharts-ci`: 2.7-3.8 MB/s on 2026-10-21, then 0.12-0.15 MB/s from
+    2026-10-24 on. Example: the 98.5 MB `npm run build` layer took 681 s.
+  - Attempt 2 uploaded the 304 MB node_modules layer in 2101 s (0.145 MB/s).
+  - Downloads still run at about 3.6 MB/s. A Mac on the same LAN uploaded at 6-10 MB/s on
+    2026-10-31, so the ISP uplink is fine.
+- **Why it broke on 2026-10-31.** `node:22-bookworm-slim` moved from `de170b39` to `4b150b48`.
+  Every deps layer therefore missed, and the export owed about 1.1 GB.
+- **Why the export stalls the step.**
+  - In BuildKit v0.33.1, the gha exporter's v2 upload is one Azure `UploadStream` per layer, with
+    no deadline. `timeout=` bounds only the reserve and commit requests.
+  - `ignore-error=` only discards an error after the export finishes.
+  - The image push and the export run in one errgroup, so the step waits for the export even after
+    the image is in GHCR.
+- **Why no cache rather than `mode=min`.**
+  - The `npm run build` layer and the runtime layers change on every app commit, so they never hit.
+  - The deps-stage hit took 88-104 s against 62-69 s for a cold `npm ci` plus COPY.
+  - `mode=min` would still upload about 33 MB per deploy (about 4 min), plus the base layers after
+    every update, none of which can ever hit.
+  - `cache-from` was dropped too: index `index-app-1-f921bd05#375` is keyed to the old base and
+    nothing would rewrite it.
+- **Services keep `mode=max`.** `deploy-vm.sh` (`image_release_signature`) reuses a running
+  market-data, scanner or data-quality container only when its image's rootfs layers are
+  identical. Rebuilding those images without a cache would recreate them on every deploy.
+- **Docs.** deploy-and-infra.md: the CI `app-image` bullet now states that its `ci-app` cache flags
+  have no effect (no import or export in its log), plus a paragraph under VM deployment. Also the
+  ARCHITECTURE.md index row.
+- **Not verified.** The first push run after merge is the proof. It is also the first service build
+  on the new node base, so the service exports owe about 210 MB (about 25 min at 0.145 MB/s), on
+  top of about 6 min for the app. That should fit the 45-minute limit, with a margin that depends
+  on the upload rate.
+
+## Follow-ups
+
+- [ ] Find why uploads from `procharts-ci` (VM 104) fell about 25x between 2026-10-21 19:09Z and
+  2026-10-24 08:52Z. Suspects: the Proxmox host's WiFi `wlo1`, or VM 104 memory or IO starvation.
+  `preparing build cache for export` took 118-119 s on 2026-10-31 against 16 s on 2026-10-27.
+  Needs `ssh-add`, then `iw dev wlo1 link` on proxmox and an upload test from VM 104.
+- [ ] Make the `ci.yml` `app-image` cache work or remove it. Its `--cache-from` and `--cache-to
+  type=gha,scope=ci-app` do nothing in a `run:` step, and the comment at ci.yml:565-568 describes
+  a cache that is never written.
+- [ ] Consider pinning base images by digest, so a base update arrives through a commit rather than
+  a ~210 MB service cache upload on whichever deploy runs next.
