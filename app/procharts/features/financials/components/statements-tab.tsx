@@ -23,6 +23,7 @@ import {
   listPeriodModes,
   listStatementChartColumns,
   listStatementKinds,
+  readStatementTemplate,
   STATEMENT_LABELS,
 } from '@/features/financials/lib/statement-view-model';
 import type {
@@ -72,9 +73,11 @@ export function StatementsTab({ response, isDepositaryReceipt }: StatementsTabPr
   const periods = listPeriodModes(response);
   const period = periods.includes(selectedPeriod) ? selectedPeriod : periods[0];
 
+  // TradingView's banking template once the quote says so; industrial until then.
+  const template = readStatementTemplate(response);
   const model = useMemo(
-    () => buildStatementTableModel({ response, statement, period, isDepositaryReceipt }),
-    [response, statement, period, isDepositaryReceipt],
+    () => buildStatementTableModel({ response, statement, period, isDepositaryReceipt, template }),
+    [response, statement, period, isDepositaryReceipt, template],
   );
   const chartColumns = useMemo(() => listStatementChartColumns(model), [model]);
 

@@ -6,6 +6,9 @@
  * - One source per table: the SEC statements document for 10-K/10-Q filers, TradingView's headline
  *   history otherwise. The only rows from the other source are a multi-class issuer's per-share
  *   rows, which carry the "TV" badge.
+ * - An SEC table follows TradingView's template for the company (`readStatementTemplate`): a bank
+ *   whose document has the banking rows draws them, with their own charted and YoY rows; every
+ *   other filer, and a bank while its quote is not ready, the industrial rows.
  * - A row with no value in the current period mode is hidden. A missing value is never 0, and a
  *   row of dashes says nothing the reader can use.
  */
@@ -18,6 +21,7 @@ import type {
   StatementColumn,
   StatementTableModel,
   StatementTableRow,
+  StatementTemplate,
   StatementViewModelInput,
 } from '../types.ts';
 import { formatCompactFigure, formatPerShareFigure } from '../../../lib/financial-number-format.ts';
@@ -33,6 +37,8 @@ import type {
   TradingViewHistoryField,
 } from '../../../../../packages/scanner-core/src/financials/document.ts';
 import { listTradingViewPeriodEnds } from '../../../../../packages/scanner-core/src/financials/tradingview-period-ends.ts';
+import { readSourceReadiness } from './financials-poll.ts';
+import { readQuoteLayoutState } from './quote-document.ts';
 import {
   computeYoy,
   findPriorYearIndexes,
@@ -69,8 +75,22 @@ export const listPeriodModes = (response: FinancialsReady): FinancialsPeriodMode
   return modes.length > 0 ? modes : ['annual'];
 };
 
-/** Rows that carry a YoY line, per statement. */
-const SEC_YOY_ROWS: Record<StatementKind, ReadonlySet<string>> = {
+/**
+ * TradingView's template for this company's SEC statements: banking when its quote document's
+ * `report_type` is `banking` (TradingView's own rule: JPM and USB banking, SCHW other, BRK.B
+ * industrial), industrial for every other value and while the quote is pending, failed or older
+ * than revision 3. The table then reshapes when the quote arrives; it never waits for it.
+ */
+export const readStatementTemplate = (response: FinancialsReady): StatementTemplate => {
+  const quoteReadiness = readSourceReadiness(response.sections.quote, false);
+  const layout = readQuoteLayoutState(response, quoteReadiness, false);
+  return layout.status === 'ready' && layout.block.reportType === 'banking'
+    ? 'banking'
+    : 'industrial';
+};
+
+/** Rows that carry a YoY line, per template and statement. */
+const INDUSTRIAL_YOY_ROWS: Record<StatementKind, ReadonlySet<string>> = {
   income: new Set([
     'total-revenue',
     'gross-profit',
@@ -91,22 +111,74 @@ const SEC_YOY_ROWS: Record<StatementKind, ReadonlySet<string>> = {
   ]),
 };
 
+/** TradingView's banking YoY lines (NYSE:JPM, 2026-11-01: rows 56 high, the others 40). */
+const BANKING_YOY_ROWS: Record<StatementKind, ReadonlySet<string>> = {
+  income: new Set(['bank-net-revenue', 'bank-net-income']),
+  balance: new Set([
+    'bank-total-assets',
+    'bank-total-liabilities',
+    'bank-total-liabilities-and-equity',
+  ]),
+  'cash-flow': new Set([
+    'bank-cash-from-operating-activities',
+    'bank-cash-from-investing-activities',
+    'bank-cash-from-financing-activities',
+    'bank-free-cash-flow',
+  ]),
+};
+
+const SEC_YOY_ROWS: Record<StatementTemplate, Record<StatementKind, ReadonlySet<string>>> = {
+  industrial: INDUSTRIAL_YOY_ROWS,
+  banking: BANKING_YOY_ROWS,
+};
+
 /** Charted rows in series order; the n-th entry takes `--viz-series-n` wherever it is drawn. */
-const SEC_CHARTED_ROWS: Record<StatementKind, readonly string[]> = {
-  income: ['total-revenue', 'gross-profit', 'operating-income', 'pretax-income', 'net-income'],
-  balance: ['total-assets', 'total-liabilities'],
-  'cash-flow': [
-    'cash-from-operating-activities',
-    'cash-from-investing-activities',
-    'cash-from-financing-activities',
-  ],
+const SEC_CHARTED_ROWS: Record<StatementTemplate, Record<StatementKind, readonly string[]>> = {
+  industrial: {
+    income: ['total-revenue', 'gross-profit', 'operating-income', 'pretax-income', 'net-income'],
+    balance: ['total-assets', 'total-liabilities'],
+    'cash-flow': [
+      'cash-from-operating-activities',
+      'cash-from-investing-activities',
+      'cash-from-financing-activities',
+    ],
+  },
+  // TradingView's banking chart legend (NYSE:JPM, 2026-11-01).
+  banking: {
+    income: [
+      'bank-net-revenue',
+      'bank-net-revenue-after-provisions',
+      'bank-net-operating-profit',
+      'bank-pretax-income',
+      'bank-net-income',
+    ],
+    balance: ['bank-total-assets', 'bank-total-liabilities'],
+    'cash-flow': [
+      'bank-cash-from-operating-activities',
+      'bank-cash-from-investing-activities',
+      'bank-cash-from-financing-activities',
+    ],
+  },
 };
 
 /** A multi-class issuer's per-share rows, read per class from TradingView. */
 const CLASS_SPECIFIC_ROWS: ReadonlyMap<string, TradingViewHistoryField> = new Map([
   ['earnings-per-share-basic', 'eps-basic'],
   ['earnings-per-share-diluted', 'eps-diluted'],
+  ['bank-earnings-per-share-basic', 'eps-basic'],
+  ['bank-earnings-per-share-diluted', 'eps-diluted'],
 ]);
+
+/** The document's banking rows when every statement has them; else `null` (industrial). */
+const readBankStatements = (
+  document: SecStatementsDocument,
+): Record<StatementKind, StatementRow[]> | null => {
+  const bank = document.bankStatements;
+  return bank &&
+    SEC_STATEMENT_KINDS.every((kind) => Array.isArray(bank[kind]) && bank[kind].length > 0)
+    ? bank
+    : null;
+};
 
 interface TradingViewHeadlineRow {
   field: TradingViewHistoryField;
@@ -413,16 +485,20 @@ const buildSecModel = (
   document: SecStatementsDocument,
   statement: StatementKind,
   period: FinancialsPeriodMode,
+  template: StatementTemplate,
 ): StatementTableModel => {
   const periods = period === 'annual' ? document.periods.annual : document.periods.quarterly;
   const axis = buildSecAxis(document, periods, period, statement);
   const hasTrailing = statement !== 'balance';
-  const chartedRows = SEC_CHARTED_ROWS[statement];
-  const yoyRows = SEC_YOY_ROWS[statement];
+  const bankStatements = template === 'banking' ? readBankStatements(document) : null;
+  const drawn: StatementTemplate = bankStatements ? 'banking' : 'industrial';
+  const chartedRows = SEC_CHARTED_ROWS[drawn][statement];
+  const yoyRows = SEC_YOY_ROWS[drawn][statement];
   const tradingview = response.multiClassIssuer ? response.tradingview : null;
   const yearShift = tradingview ? findTradingViewYearShift(document) : 0;
 
-  const drafts = document.statements[statement].map((row: StatementRow): RowDraft => {
+  const statementRows = (bankStatements ?? document.statements)[statement];
+  const drafts = statementRows.map((row: StatementRow): RowDraft => {
     const classField = tradingview ? CLASS_SPECIFIC_ROWS.get(row.id) : undefined;
     const chartIndex = chartedRows.indexOf(row.id);
     const base = {
@@ -550,13 +626,14 @@ const buildEmptyModel = (source: FinancialsRowSource): StatementTableModel => ({
 
 /**
  * The statement table and its chart for one statement and period mode. A TradingView-sourced
- * answer has one headline table, so `statement` is ignored for it.
+ * answer has one headline table, so `statement` and `template` are ignored for it.
  */
 export const buildStatementTableModel = ({
   response,
   statement,
   period,
   isDepositaryReceipt,
+  template,
 }: StatementViewModelInput): StatementTableModel => {
   if (response.statementSource === 'tradingview') {
     return response.tradingview
@@ -564,7 +641,7 @@ export const buildStatementTableModel = ({
       : buildEmptyModel('tradingview');
   }
   return response.statements
-    ? buildSecModel(response, response.statements, statement, period)
+    ? buildSecModel(response, response.statements, statement, period, template)
     : buildEmptyModel('sec');
 };
 

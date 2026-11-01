@@ -133,6 +133,18 @@ must leave the chart exactly as it was on Back.
   - SEC period names link to the filing index; TradingView periods are plain text over the
     month-anchored period end (TSM: "2025" / "Dec 2025"). TTM has no date line.
   - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
+  - **Banking template** (SEC content revision 6). A company whose quote's `report_type` is
+    `banking` and whose SEC document has the banking rows (JPM's fixture) draws TradingView's
+    banking rows: Income statement opens on Net revenue, Net interest income (› Interest income,
+    Interest expense), Non-interest income, Provision for credit losses, Net revenue after
+    provisions, Non-interest expense, Net operating profit… down to Diluted shares outstanding (36
+    of TradingView's 50 rows with SEC figures); the chart legend is Net revenue, Net revenue after
+    provisions, Net operating profit, Pretax income, Net income, and only Net revenue and Net
+    income carry YoY. Balance sheet charts Total assets and Total liabilities (YoY on them and
+    Total liabilities & equity); Cash flow charts its three totals. JPM FY2024: Net revenue
+    177.56 B (TradingView 177.33 B, FactSet's), Net interest income 92.58 B, Total deposits 2.41 T.
+    While the quote is pending or unavailable, and for every other `report_type`, the industrial
+    rows show (Total revenue first). `financials.spec.ts` proves it on JPM.
   - Statement row (a desktop window, TradingView's in-chart row): the pills and Annual | Quarterly
     share one row, the segment at its right end, 40 or more past Cash flow; when they do not fit
     together (under a 680.68 area on macOS, TradingView's threshold: 680 wraps, 681 does not) the
@@ -770,6 +782,12 @@ The support helpers:
 
 The specs cannot prove these:
 
+- **SEC content revision 6 in production**, after each bank's rebuild: JPM, BAC, WFC, GS and USB
+  (each tags deposits, net interest income and non-interest income) show TradingView's banking
+  rows once their quote is ready; SCHW (`report_type` `other`, no non-interest income total) and
+  BRK.B stay industrial. Compare JPM's Income statement against TradingView's in-chart table (the
+  equal and the FactSet-moved rows are listed in financials.md, Known limits, Banking template
+  figures).
 - **SEC content revision 5 on filers without an app fixture**, after the revision 5 rebuild in
   production, against TradingView's in-chart Statements: VKTX's Free cash flow equals its operating
   cash flow (2024 −87.79 M); GE's 2021 revenue is 74.20 B, not the restated 56.47 B; SNA's 2025
@@ -894,7 +912,8 @@ compare its screenshot with Playwright's.
   ```
 
   Expect `ready` with `source: "sec"`, then repeat with `section=statistics`, `symbol=BRK.B` and
-  `symbol=TSM`. A symbol nobody opened recently answers `pending` first; call again after
+  `symbol=TSM`. `symbol=JPM` answers its SEC banking rows (`bank-` ids, Net revenue first), the
+  same answer whatever TradingView's `report_type` is: the tool never reads it. A symbol nobody opened recently answers `pending` first; call again after
   `retryAfterSeconds`.
 
 ## Native data layer

@@ -103,7 +103,8 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    details header's Metrics menu) reads it over the analysis area and computes Statistics and the
    Overview in the browser. All six company tabs are built (Overview, Statements, Statistics,
    Dividends, Earnings, Segments), and a fund's Profile (Overview, Holdings); the view follows the
-   answer's view kind. The native app draws them as TradingView's phone page tabs under the symbol
+   answer's view kind. Statements follow TradingView's template for the company (the quote's
+   `report_type`): a bank's SEC document also carries TradingView's banking rows. The native app draws them as TradingView's phone page tabs under the symbol
    page's quote, every pill and chart included, reusing the view models and the chart geometry by
    relative path.
    [financials.md](docs/architecture/financials.md), [mobile.md](docs/architecture/mobile.md)

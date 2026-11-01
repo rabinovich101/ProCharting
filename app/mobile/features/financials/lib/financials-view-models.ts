@@ -10,6 +10,7 @@ export {
   listDisplayedRows,
   listPeriodModes,
   listStatementKinds,
+  readStatementTemplate,
   STATEMENT_LABELS,
 } from '../../../../procharts/features/financials/lib/statement-view-model.ts';
 export { buildOverviewModel } from '../../../../procharts/features/financials/lib/overview-view-model.ts';

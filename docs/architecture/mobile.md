@@ -128,7 +128,9 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   body would say "<pill> is not available yet."). Overview: Key facts (Price as of, About,
   Ownership, Capital structure), then Valuation, Growth and Profitability, Segment revenue,
   Earnings, Dividends and Financial health with their links and per-section states. Statements:
-  the paged chart over the statement pills, segment and table. Statistics, Earnings, Dividends and
+  the paged chart over the statement pills, segment and table, in TradingView's template for the
+  company (`readStatementTemplate`, re-exported from the website's view model: a bank's banking
+  rows once its quote is ready, the industrial rows otherwise). Statistics, Earnings, Dividends and
   Segments as the website's tabs, each body routed before the Statements-only `pending` check. A
   key fact's chevron opens only a built pill. A tab, or a pill opened from the content, starts the
   page at its top; a kind a ready answer gave holds for the symbol through a retry.

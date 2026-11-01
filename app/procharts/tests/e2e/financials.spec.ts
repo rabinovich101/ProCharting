@@ -927,6 +927,102 @@ test.describe('signed in', () => {
     await expect(pretaxEquity).toContainText('2.03');
   });
 
+  test("JPM, a bank, draws TradingView's banking template: its rows, five series and two YoY lines", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:JPM');
+
+    // TradingView's banking rows (report_type banking), collapsed: the top-level rows with SEC
+    // figures, in TradingView's order (NYSE:JPM in-chart, 2026-11-01).
+    const bodyLabels = statementTable(page).locator('tbody tr.fin-row th.lead');
+    await expect(bodyLabels).toHaveText([
+      'Net revenue',
+      'Net interest income',
+      'Non-interest income',
+      'Provision for credit losses',
+      'Net revenue after provisions',
+      'Non-interest expense',
+      'Net operating profit',
+      'Non-operating income (expense)',
+      'Pretax income',
+      'Income tax expense',
+      'Net income from continuing operations',
+      'Net income',
+      'Total revenue',
+      'Dilution adjustment',
+      'Preferred dividends',
+      'Diluted net income available to common stockholders',
+      'Basic EPS',
+      'Diluted EPS',
+      'Average basic shares outstanding',
+      'Diluted shares outstanding',
+    ]);
+    await expect(
+      financialsView(page).locator('.fin-legend').first().locator('.fin-chip'),
+    ).toHaveText([
+      'Net revenue',
+      'Net revenue after provisions',
+      'Net operating profit',
+      'Pretax income',
+      'Net income',
+    ]);
+    await expect(statementTable(page).locator('tr.fin-row.has-yoy th.lead')).toHaveText([
+      'Net revenue',
+      'Net income',
+    ]);
+    await expect(statementTable(page).locator('tr.fin-row.is-charted')).toHaveCount(5);
+    // FY2024 and FY2025 from SEC (TradingView's FactSet figure is 177.33 B for 2024).
+    await expect(rowByLabel(page, 'Net revenue')).toContainText('177.56');
+    await expect(rowByLabel(page, 'Net revenue')).toContainText('182.45');
+    await financialsView(page)
+      .getByRole('button', { name: 'Show Net interest income breakdown' })
+      .click();
+    await expect(rowByLabel(page, 'Interest income')).toContainText('193.93');
+    await expect(rowByLabel(page, 'Interest expense')).toContainText(`${MINUS}101.35`);
+
+    await financialsView(page).getByRole('tab', { name: 'Balance sheet' }).click();
+    await expect(
+      financialsView(page).locator('.fin-legend').first().locator('.fin-chip'),
+    ).toHaveText(['Total assets', 'Total liabilities']);
+    await expect(statementTable(page).locator('tr.fin-row.has-yoy th.lead')).toHaveText([
+      'Total assets',
+      'Total liabilities',
+      'Total liabilities & equity',
+    ]);
+    await financialsView(page)
+      .getByRole('button', { name: 'Show Total liabilities breakdown' })
+      .click();
+    await expect(rowByLabel(page, 'Total deposits')).toContainText('2.41');
+
+    await financialsView(page).getByRole('tab', { name: 'Cash flow' }).click();
+    await expect(
+      financialsView(page).locator('.fin-legend').first().locator('.fin-chip'),
+    ).toHaveText([
+      'Cash flow from operating activities',
+      'Cash flow from investing activities',
+      'Cash flow from financing activities',
+    ]);
+    await expect(rowByLabel(page, 'Net change in cash')).toContainText(`${MINUS}154.83`);
+  });
+
+  test('a bank whose quote is not ready yet draws the industrial rows', async ({ page }) => {
+    const jpm = readFinancialsFixture('jpm') as { sections: Record<string, unknown> };
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(route, {
+          ...jpm,
+          sections: { ...jpm.sections, quote: 'unavailable' },
+        }),
+    });
+    await openStatements(page, 'STOCK:JPM');
+
+    await expect(statementTable(page).locator('tbody tr.fin-row th.lead').first()).toHaveText(
+      'Total revenue',
+    );
+    await expect(rowByLabel(page, 'Net revenue')).toHaveCount(0);
+  });
+
   test("a depositary receipt reads TradingView's headline rows per ADR", async ({ page }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:TSM');

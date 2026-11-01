@@ -203,12 +203,24 @@ export interface StatementTableModel {
   unitNote: string | null;
 }
 
+/**
+ * TradingView's statement template for an SEC table: `banking` draws the document's
+ * `bankStatements` (TradingView's banking rows, charted rows and YoY lines), `industrial` its
+ * `statements`. `readStatementTemplate` picks it from the quote's `report_type`.
+ */
+export type StatementTemplate = 'industrial' | 'banking';
+
 export interface StatementViewModelInput {
   response: FinancialsReady;
   statement: StatementKind;
   period: FinancialsPeriodMode;
   /** From `AssetDetails.instrument`: the listing is a depositary receipt (the ADR unit note). */
   isDepositaryReceipt: boolean;
+  /**
+   * The template asked for. `banking` falls back to industrial when the SEC document has no
+   * banking rows; a TradingView-sourced table ignores it.
+   */
+  template: StatementTemplate;
 }
 
 // ---------------------------------------------------------------------------------------------

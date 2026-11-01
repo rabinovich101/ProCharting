@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
+  BANK_ROW_DEFINITIONS,
+  BANK_TEMPLATE_ANCHOR_ROW_IDS,
   isConceptSource,
   parseFormulaTerm,
   STATEMENT_ROW_DEFINITIONS,
@@ -255,6 +257,416 @@ test('formula terms parse their sign, source and optional mark', () => {
     factor: 1,
     required: true,
   });
+});
+
+
+// ---------------------------------------------------------------------------------------------
+// TradingView's banking template
+// ---------------------------------------------------------------------------------------------
+
+const bankRowById = new Map(BANK_ROW_DEFINITIONS.map((row) => [row.id, row]));
+
+/** A bank row's label, two spaces per level under its parents. */
+const outlineBankRows = (statement: StatementRowDefinition['statement']) =>
+  BANK_ROW_DEFINITIONS.filter((row) => row.statement === statement).map((row) => {
+    let depth = 0;
+    for (let parentId = row.parentId; parentId !== null; depth += 1) {
+      parentId = bankRowById.get(parentId)?.parentId ?? null;
+    }
+    return `${'  '.repeat(depth)}${row.label}`;
+  });
+
+test("the banking rows are TradingView's banking statements, labels, order and parents", () => {
+  // `/financial/fundamentals_config_v2/` (fundViewMode banking, hidden fields left out) and NYSE:JPM's
+  // in-chart Statements with every row expanded, 2026-11-01: 50, 81 and 43 rows.
+  assert.deepEqual(outlineBankRows('income'), [
+    'Net revenue',
+    'Net interest income',
+    '  Interest income',
+    '    Interest Income - loans',
+    '    Interest Income - interbank & repos',
+    '    Interest Income - investment securities',
+    '    Interest Income - deposits with banks',
+    '    Other interest income',
+    '  Interest expense',
+    '    Interest expense - deposits',
+    '    Interest expense - interbank funds',
+    '    Other interest expense',
+    'Non-interest income',
+    '  Realized gains (losses) on securities',
+    '  Trading account income',
+    '  Foreign exchange income',
+    '  Trust income',
+    '  Fee & commission Income',
+    '  Investment income',
+    '  Other operating income',
+    'Provision for credit losses',
+    'Net revenue after provisions',
+    'Non-interest expense',
+    '  Labor & related expense',
+    '  Equipment expense',
+    '  Litigation & other operating provisions',
+    '  Taxes other than income taxes',
+    '  Depreciation and amortization',
+    '  Other operating expenses',
+    'Net operating profit',
+    'Non-operating income (expense)',
+    '  Miscellaneous non-operating expense',
+    '  Equity in earnings of affiliates',
+    'Unusual income/expense',
+    'Pretax income',
+    'Income tax expense',
+    'Net income from continuing operations',
+    'Discontinued operations',
+    'Equity in earnings',
+    'Non-controlling/minority interest',
+    'After tax other income/expense',
+    'Net income',
+    'Total revenue',
+    'Dilution adjustment',
+    'Preferred dividends',
+    'Diluted net income available to common stockholders',
+    'Basic EPS',
+    'Diluted EPS',
+    'Average basic shares outstanding',
+    'Diluted shares outstanding',
+  ]);
+  assert.deepEqual(outlineBankRows('balance'), [
+    'Total assets',
+    '  Total cash & due from banks',
+    '  Investment securities and trading assets',
+    '    Trading account securities',
+    '    Interbank placements & reverse repos',
+    '      Federal funds sold',
+    '      Securities bought under resale agreements',
+    '    Treasury securities',
+    '    Federal agency securities',
+    '    State & municipal securities',
+    '    Mortgage backed securities',
+    '    Other securities',
+    '    Other investments',
+    '  Net loans',
+    '    Gross loans',
+    '      Commercial & industrial loans',
+    '      Consumer loans',
+    '      Interbank loans',
+    '      Real estate mortgage loans',
+    '      Lease financing loans',
+    '      Loans to foreign borrowers',
+    '      Broker & financial institution loans',
+    '      Unspecified/Other loans',
+    '      Unearned income on loans',
+    '    Allowance for credit losses',
+    '  Investments in unconsolidated subsidiaries',
+    '  Customer liability on acceptances',
+    '  Real estate assets',
+    '  Net property/plant/equipment',
+    '  Interest receivables',
+    '  Deferred tax assets',
+    '  Other assets',
+    '    Tangible other assets',
+    '    Intangible assets',
+    '      Net goodwill',
+    '      Other intangible assets',
+    '    Deferred charges',
+    'Total liabilities',
+    '  Total deposits',
+    '    Demand deposits',
+    '    Savings/time deposits',
+    '    Foreign office deposits',
+    '    Unspecified deposits',
+    '  Total borrowings',
+    '    Short-term borrowings',
+    '      Current portion of LT debt and capital leases',
+    '      Short term debt (excl. current portion of LT debt)',
+    '        Notes payable',
+    '        Other short term debt',
+    '    Long term debt',
+    '      Long term debt (excl. lease liabilities)',
+    '      Lease liabilities',
+    '  Other provisions and liabilities',
+    '  Deferred tax liabilities',
+    '  Deferred income (non-current)',
+    '  Other liabilities (total)',
+    'Total equity',
+    "  Shareholders' equity",
+    '    Common equity (total)',
+    '      Common stock par / Carrying value',
+    '      Additional paid-in capital / Capital surplus',
+    '      Retained earnings',
+    '      ESOP debt guarantee',
+    '      Cumulative translation adjustment',
+    '      Unrealized gain/Loss marketable securities',
+    '      Revaluation reserves',
+    '      Other appropriated reserves',
+    '      Unappropriated (free) reserves',
+    '      Treasury stock (common)',
+    '    Preferred stock (carrying value)',
+    '      Redeemable preferred stock',
+    '      Non redeemable preferred stock',
+    '  Minority interest',
+    'Total liabilities & equity',
+    'Common equity tier 1',
+    'Tier 1 capital',
+    'Tier 2 capital',
+    'Risk weighted assets',
+    'Nonperforming loans (NPLs)',
+    'Loan losses (actual)',
+    'Net loan losses',
+  ]);
+  assert.deepEqual(outlineBankRows('cash-flow'), [
+    'Cash flow from operating activities',
+    '  Operating CF before asset & liability changes',
+    '  Net changes in operating assets and liabilities',
+    'Cash flow from investing activities',
+    '  Capital expenditures',
+    '    Capital expenditures (fixed assets)',
+    '    Capital expenditures (other assets)',
+    '  Purchase/sale of investments (net)',
+    '    Sale/maturity of investments',
+    '    Purchase of investments',
+    '  Change in loans',
+    '    Increase in loans',
+    '    Decrease in loans',
+    '  Purchase/sale of business (net)',
+    '    Sale of fixed assets & businesses',
+    '    Purchase/acquisition of business',
+    '  Federal home loan advances increase',
+    '  Other investing cash flow items (total)',
+    '    Investing activities (other sources)',
+    '    Investing activities (other uses)',
+    'Cash flow from financing activities',
+    '  Change in deposits',
+    '    Decrease in deposits',
+    '    Increase in deposits',
+    '  Issuance/retirement of stock (net)',
+    '    Sale of common & preferred stock',
+    '    Repurchase of common & preferred stock',
+    '  Issuance/retirement of debt (net)',
+    '    Issuance/retirement of long term debt',
+    '      Issuance of long term debt',
+    '      Reduction of long term debt',
+    '    Issuance/retirement of short term debt',
+    '    Issuance/retirement of other debt',
+    '  Total cash dividends paid',
+    '    Common dividends paid',
+    '    Preferred dividends paid',
+    '  Other financing activities (net)',
+    '    Financing activities (other sources)',
+    '    Financing activities (other uses)',
+    'Exchange rate effect',
+    'Miscellaneous funds',
+    'Net change in cash',
+    'Free cash flow',
+  ]);
+});
+
+test('the banking rows are well formed: bank ids, parents, references, no cycles', () => {
+  const industrialById = new Map(STATEMENT_ROW_DEFINITIONS.map((row) => [row.id, row]));
+  assert.equal(bankRowById.size, BANK_ROW_DEFINITIONS.length, 'row ids are unique');
+  const dependencies = new Map<string, string[]>();
+  for (const row of BANK_ROW_DEFINITIONS) {
+    assert.match(row.id, /^bank(-[a-z0-9]+)+$/, `${row.id} is a bank- id`);
+    assert.ok(!industrialById.has(row.id), `${row.id} is not an industrial id`);
+    assert.ok(!row.hidden && !row.requires && !row.excludes && !row.distinctFrom, row.id);
+    if (row.parentId !== null) {
+      const parent = bankRowById.get(row.parentId);
+      assert.ok(parent, `${row.id}: parent ${row.parentId} is a bank row`);
+      assert.equal(parent.statement, row.statement, `${row.id}: parent is on the same statement`);
+      assert.ok(BANK_ROW_DEFINITIONS.indexOf(parent) < BANK_ROW_DEFINITIONS.indexOf(row), row.id);
+    }
+    const references: string[] = [];
+    for (const source of row.sources) {
+      const entries =
+        typeof source === 'string'
+          ? [source]
+          : 'largest' in source
+            ? [...source.largest]
+            : source.formula.map((term) => parseFormulaTerm(term).source);
+      for (const entry of entries) {
+        if (isConceptSource(entry)) {
+          assert.match(entry, /^us-gaap:[A-Za-z0-9]+$/, `${row.id}: ${entry}`);
+          assert.equal(row.unit, 'currency', `${row.id} reads concepts in currency only`);
+        } else {
+          assert.ok(bankRowById.has(entry) || industrialById.has(entry), `${row.id}: ${entry}`);
+          if (bankRowById.has(entry)) references.push(entry);
+        }
+      }
+    }
+    dependencies.set(row.id, references);
+  }
+  const done = new Set<string>();
+  const visit = (id: string, path: string[]) => {
+    if (done.has(id)) return;
+    assert.ok(!path.includes(id), `cycle: ${[...path, id].join(' -> ')}`);
+    for (const next of dependencies.get(id) ?? []) visit(next, [...path, id]);
+    done.add(id);
+  };
+  for (const id of bankRowById.keys()) visit(id, []);
+  for (const id of BANK_TEMPLATE_ANCHOR_ROW_IDS) assert.ok(bankRowById.has(id), id);
+});
+
+const readBankAnnual = (document: SecStatementsDocument, id: string, periodId: string) => {
+  const index = document.periods.annual.findIndex((period) => period.id === periodId);
+  const row = Object.values(document.bankStatements ?? {})
+    .flat()
+    .find((candidate) => candidate.id === id);
+  assert.ok(index >= 0 && row, `${id} ${periodId}`);
+  return row.annual[index];
+};
+
+test("JPM: the banking template against TradingView's FY2024 column and the 10-K", () => {
+  // The JPM fixture gained the banking rows' concepts in its own filing window (2024-02-16 to
+  // 2026-08-06, from the companyfacts body fetched 2026-11-01); TradingView's figures, logged out,
+  // 2026-11-01, are in the comments.
+  const jpm = normalizeFixture('jpm');
+  assert.ok(jpm.bankStatements);
+  assert.deepEqual(
+    (['income', 'balance', 'cash-flow'] as const).map((kind) => jpm.bankStatements?.[kind].length),
+    [50, 81, 43],
+  );
+  const expected: [string, number][] = [
+    // Equal to TradingView: 92.58 B, 193.93 B, 92.35 B, 22.30 B, −101.35 B, −49.56 B, −19.15 B,
+    // −32.64 B, −1.02 B, 24.79 B, −10.68 B, −51.36 B, −5.03 B, −7.94 B, 75.08 B, 0.00, 1.26 B.
+    ['bank-net-interest-income', 92_583_000_000],
+    ['bank-interest-income', 193_933_000_000],
+    ['bank-interest-income-loans', 92_353_000_000],
+    ['bank-interest-income-deposits', 22_297_000_000],
+    ['bank-interest-expense', -101_350_000_000],
+    ['bank-interest-expense-deposits', -49_559_000_000],
+    ['bank-interest-expense-interbank', -19_149_000_000],
+    ['bank-interest-expense-other', -32_642_000_000],
+    ['bank-realized-gains', -1_021_000_000],
+    ['bank-trading-account-income', 24_787_000_000],
+    ['bank-provision', -10_678_000_000],
+    ['bank-labor-expense', -51_357_000_000],
+    ['bank-equipment-expense', -5_026_000_000],
+    ['bank-depreciation-amortization', -7_938_000_000],
+    ['bank-pretax-income', 75_081_000_000],
+    ['bank-non-operating-income', 0],
+    ['bank-preferred-dividends', 1_259_000_000],
+    // FactSet moves 223 M of unusual items out of non-interest income and 967 M out of
+    // non-interest expense: TradingView 84.75 B, 177.33 B, 166.66 B, −90.83 B, 75.82 B, 278.68 B.
+    ['bank-non-interest-income', 84_973_000_000],
+    ['bank-net-revenue', 177_556_000_000],
+    ['bank-net-revenue-after-provisions', 166_878_000_000],
+    ['bank-non-interest-expense', -91_797_000_000],
+    ['bank-net-operating-profit', 75_081_000_000],
+    ['bank-total-revenue', 278_906_000_000],
+    // TradingView 58.13 B: it takes the participating securities' 344 M out as after-tax other.
+    ['bank-net-income', 58_471_000_000],
+    // Balance sheet, 2024-12-31: TradingView 2.41 T, 592.50 B, 1.35 T, 467.62 B, 514.55 B,
+    // −24.34 B, 324.71 B, 20.05 B, −134.02 B.
+    ['bank-total-deposits', 2_406_032_000_000],
+    ['bank-demand-deposits', 592_500_000_000],
+    ['bank-savings-time-deposits', 1_345_914_000_000],
+    ['bank-foreign-office-deposits', 467_618_000_000],
+    ['bank-interbank-placements', 514_547_000_000],
+    ['bank-loan-loss-allowance', -24_345_000_000],
+    ['bank-common-equity', 324_708_000_000],
+    ['bank-preferred-stock', 20_050_000_000],
+    ['bank-treasury-stock', -134_018_000_000],
+    // Cash flow: TradingView 3.30 B, −2.15 B, −1.47 B, −12.87 B, −154.83 B.
+    ['bank-change-in-deposits', 3_299_000_000],
+    ['bank-other-investing-activities', -2_146_000_000],
+    ['bank-other-financing-activities', -1_469_000_000],
+    ['bank-exchange-rate-effect', -12_866_000_000],
+    ['bank-net-change-in-cash', -154_834_000_000],
+  ];
+  for (const [id, value] of expected) assert.equal(readBankAnnual(jpm, id, 'FY2024'), value, id);
+  assert.equal(readBankAnnual(jpm, 'bank-earnings-per-share-basic', 'FY2024'), 19.79);
+  assert.equal(readBankAnnual(jpm, 'bank-earnings-per-share-diluted', 'FY2024'), 19.75);
+  // No us-gaap concept carries these; TradingView: −740 M, −344 M, CET1 274.79 B.
+  for (const id of [
+    'bank-unusual-income-expense',
+    'bank-after-tax-other-income',
+    'bank-common-equity-tier-1',
+  ]) {
+    assert.equal(readBankAnnual(jpm, id, 'FY2024'), null, id);
+  }
+  // Rows that name an industrial row carry its figures and concepts.
+  const bankNetIncome = jpm.bankStatements.income.find((row) => row.id === 'bank-net-income');
+  assert.deepEqual(
+    { ...bankNetIncome, id: 'net-income', label: 'Net income' },
+    findRow(jpm, 'net-income'),
+  );
+});
+
+test('the banking rows are written only for a filer with deposits and net and non-interest income', () => {
+  const fixtures = [
+    'aaoi',
+    'aaoi-2014-2026',
+    'aapl',
+    'aapl-2020-2026',
+    'aei',
+    'bf-2026',
+    'brk',
+    'ge',
+    'googl',
+    'jpm-2012',
+    'ko',
+    'len-2026',
+    'meta-2025',
+    'mnst',
+    'msft',
+    'nvda',
+    'wmt-2020-2025',
+    'xncr',
+  ];
+  for (const name of fixtures) {
+    assert.equal(normalizeFixture(name).bankStatements, undefined, name);
+  }
+  // Net interest income falls back to interest income plus interest expense.
+  for (const concepts of [
+    ['Deposits'],
+    ['NoninterestIncome'],
+    ['InterestIncomeExpenseNet', 'InterestIncomeOperating'],
+  ]) {
+    const body = loadFixture('jpm');
+    for (const concept of concepts) delete body.facts['us-gaap'][concept];
+    const document = normalizeCompanyFacts(body, { cik: String(body.cik) });
+    assert.equal(document?.bankStatements, undefined, `JPM without ${concepts.join(', ')}`);
+  }
+});
+
+test('the banking rows never move the statements, the periods or the supplementary rows', () => {
+  const jpm = normalizeFixture('jpm');
+  const body = loadFixture('jpm');
+  const industrialConcepts = new Set(
+    STATEMENT_ROW_DEFINITIONS.flatMap((row) =>
+      row.sources.flatMap((source) =>
+        typeof source === 'string'
+          ? [source]
+          : 'largest' in source
+            ? [...source.largest]
+            : source.formula.map((term) => parseFormulaTerm(term).source),
+      ),
+    ),
+  );
+  for (const row of BANK_ROW_DEFINITIONS) {
+    for (const source of row.sources) {
+      if (typeof source !== 'string' || industrialConcepts.has(source)) continue;
+      delete body.facts['us-gaap'][source.slice('us-gaap:'.length)];
+    }
+  }
+  const without = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(without);
+  assert.deepEqual(without.periods, jpm.periods);
+  assert.deepEqual(without.statements, jpm.statements);
+  assert.deepEqual(without.supplementaryRows, jpm.supplementaryRows);
+  assert.deepEqual(without.sharesOutstanding, jpm.sharesOutstanding);
+});
+
+test("a multi-class bank's per-share and share rows are empty, as its industrial ones", () => {
+  const body = loadFixture('jpm');
+  const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer: true });
+  assert.ok(document?.bankStatements);
+  for (const row of document.bankStatements.income) {
+    const definition = bankRowById.get(row.id);
+    if (definition?.unit === 'currency') continue;
+    assert.ok(isAllNull(row), `${row.id} is empty`);
+  }
+  assert.equal(readBankAnnual(document, 'bank-net-income', 'FY2024'), 58_471_000_000);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1506,7 +1918,7 @@ test('cover shares sum the classes of one filing and take the latest filing per 
 });
 
 // ---------------------------------------------------------------------------------------------
-// Content revisions 2 to 5: supplementary rows and the golden statements
+// Content revisions 2 to 6: supplementary rows, the golden statements and the banking rows
 // ---------------------------------------------------------------------------------------------
 
 interface StatementsGolden {
@@ -1549,6 +1961,11 @@ interface StatementsGolden {
         revision2Hash?: string;
       }
     >;
+  };
+  revision6: {
+    changes: string[];
+    /** SHA-256 of `JSON.stringify(bankStatements)`; a fixture not listed has none. */
+    bankHashes: Record<string, string>;
   };
 }
 
@@ -1611,9 +2028,10 @@ const listChangedRows = (after: SecStatementsDocument, before: SecStatementsDocu
  * supplementary rows, and every other fixture's, do not. The revision 4 and 3 steps still run on
  * such a fixture: deleting their concepts changes the same rows, and the result, without the
  * revision 5 rows, hashes as the revision 4 normalizer's did without them (`revision3Hash`,
- * `revision2Hash`).
+ * `revision2Hash`). Revision 6 adds `bankStatements` to the bank fixtures (JPM) and nothing else:
+ * every hash above holds, and the banking rows have their own hash.
  */
-test('golden: revisions 3 to 5 change only the listed rows of the listed fixtures', () => {
+test('golden: revisions 3 to 6 change only the listed rows of the listed fixtures', () => {
   const golden = JSON.parse(
     readFileSync(
       new URL('./fixtures/financials/sec-statements-golden.json', import.meta.url),
@@ -1628,6 +2046,11 @@ test('golden: revisions 3 to 5 change only the listed rows of the listed fixture
     const body = loadFixture(name);
     const options = { cik: String(body.cik), multiClassIssuer: variant === 'multi' };
     const document = normalizeCompanyFacts(body, options);
+    assert.equal(
+      document?.bankStatements ? hashText(document.bankStatements) : null,
+      golden.revision6.bankHashes[key] ?? null,
+      `${key} banking rows`,
+    );
     const ruleDiff = golden.revision5.expectedDiffs[key];
     const changedSupplementary = ruleDiff?.supplementaryRows;
     if (changedSupplementary) {
@@ -1761,7 +2184,7 @@ test('AAOI 2014-2026: balance-sheet common shares at each period end, Q4 the yea
   // Recaptured 2026-10-10 from companyfacts, trimmed to the map's concepts from 2014 on.
   const aaoi = normalizeFixture('aaoi-2014-2026');
   assert.equal(aaoi.contentRevision, SEC_STATEMENTS_CONTENT_REVISION);
-  assert.equal(aaoi.contentRevision, 5);
+  assert.equal(aaoi.contentRevision, 6);
   // 10-K for 2025 (0001437749-26-005875) and the 10-Q for 2026-06-30.
   assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', 'FY2025'), 74_998_000);
   assert.equal(readSupplementary(aaoi, 'common-shares-outstanding', '2025-Q4'), 74_998_000);
@@ -2101,7 +2524,7 @@ test("a multi-class issuer's supplementary rows are all empty", () => {
   const body = loadFixture('aapl-2020-2026');
   const document = normalizeCompanyFacts(body, { cik: String(body.cik), multiClassIssuer: true });
   assert.ok(document);
-  assert.equal(document.contentRevision, 5);
+  assert.equal(document.contentRevision, 6);
   for (const id of ['common-shares-outstanding', 'dividends-per-share-declared'] as const) {
     assert.ok(isAllNull(findSupplementaryRow(document, id)), `${id} is empty`);
     assert.deepEqual(findSupplementaryRow(document, id).concepts, []);

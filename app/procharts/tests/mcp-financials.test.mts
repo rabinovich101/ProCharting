@@ -267,6 +267,7 @@ test('200: statements equal the Statements tab, newest periods, with the request
       statement: 'income',
       period: 'annual',
       isDepositaryReceipt: false,
+      template: 'banking',
     });
     const periodCount = model.columns.filter((column) => column.kind === 'period').length;
     assert.equal(data.statement, 'income');
@@ -312,6 +313,7 @@ test('200: the balance sheet, quarters and periods select the table and columns'
       statement: 'balance',
       period: 'quarterly',
       isDepositaryReceipt: false,
+      template: 'banking',
     });
     assert.equal(data.statement, 'balance-sheet');
     assert.equal(data.period, 'quarterly');
@@ -339,6 +341,7 @@ test('200: BRK.B statements leave out the per-class EPS rows TradingView supplie
       statement: 'income',
       period: 'annual',
       isDepositaryReceipt: false,
+      template: 'banking',
     });
     assert.deepEqual(
       ids,
@@ -530,6 +533,54 @@ test('the G3a TradingView fields never reach get_financials, in any section or p
     const text = JSON.stringify(await callMcpTool('get_financials', { symbol: 'SPY' }));
     assert.ok(text.includes('not-applicable'));
     assert.ok(!text.includes('SENTINEL') && !text.includes('sentinel-logo'));
+  });
+});
+
+test("200: JPM's statements are its SEC banking rows, whatever TradingView's report_type says", async (context) => {
+  await withEnv(configured, async () => {
+    const jpm = loadReadyFixture('jpm');
+    const withReportType = (reportType: string | null): FinancialsReady => {
+      const quote = structuredClone(jpm.quote!);
+      quote.layout = { ...quote.layout!, reportType } as typeof quote.layout;
+      return { ...jpm, quote };
+    };
+    const responses: [string, FinancialsReady][] = [
+      ['banking', jpm],
+      ...['industrial', 'other', null].map((reportType): [string, FinancialsReady] => [
+        String(reportType),
+        withReportType(reportType),
+      ]),
+      ['quote pending', { ...jpm, sections: { ...jpm.sections, quote: 'pending' } }],
+    ];
+    for (const statement of ['income', 'balance-sheet', 'cash-flow'] as const) {
+      const answers: unknown[] = [];
+      for (const [label, response] of responses) {
+        mockRoute(context, json(200, response));
+        const data = readData(await callMcpTool('get_financials', { symbol: 'JPM', statement }));
+        answers.push(data.rows);
+        assert.ok(
+          statementRows(data).every((row) => row.id.startsWith('bank-')),
+          `${statement}, ${label}`,
+        );
+      }
+      for (const answer of answers.slice(1)) assert.deepEqual(answer, answers[0], statement);
+    }
+    mockRoute(context, json(200, jpm));
+    const income = readData(await callMcpTool('get_financials', { symbol: 'JPM' }));
+    const rows = statementRows(income);
+    assert.deepEqual(
+      rows.slice(0, 2).map((row) => asRecord(row).label),
+      ['Net revenue', 'Net interest income'],
+    );
+    // FY2024 and FY2025: TradingView 92.58 B and 95.44 B.
+    assert.deepEqual(
+      rows.find((row) => row.id === 'bank-net-interest-income')?.values.slice(0, 2),
+      [92_583_000_000, 95_443_000_000],
+    );
+    assert.deepEqual(
+      rows.filter((row) => 'yoy' in row).map((row) => row.id),
+      ['bank-net-revenue', 'bank-net-income'],
+    );
   });
 });
 

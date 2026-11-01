@@ -16,6 +16,7 @@ import {
   listPeriodModes,
   listStatementChartColumns,
   listStatementKinds,
+  readStatementTemplate,
   STATEMENT_LABELS,
 } from '../lib/financials-view-models';
 import { GroupedBarChart } from './charts/grouped-bar-chart';
@@ -49,12 +50,14 @@ export function StatementsBody({
   const periods = listPeriodModes(response);
   const period = periods.includes(selectedPeriod) ? selectedPeriod : periods[0];
 
+  // TradingView's banking template once the quote says so, as on the web.
+  const template = readStatementTemplate(response);
   const model = useMemo(
     () =>
       statement === undefined || period === undefined
         ? null
-        : buildStatementTableModel({ response, statement, period, isDepositaryReceipt }),
-    [response, statement, period, isDepositaryReceipt],
+        : buildStatementTableModel({ response, statement, period, isDepositaryReceipt, template }),
+    [response, statement, period, isDepositaryReceipt, template],
   );
   const chartColumns = useMemo(() => (model === null ? [] : listStatementChartColumns(model)), [model]);
 

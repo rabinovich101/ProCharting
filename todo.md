@@ -9461,7 +9461,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [ ] G4i Fund: region map, logos, issuer link, phone fund tabs. (D2 resolves logo ids for every
   stock holding, the Top 10 and the issuer, but a bond fund's rows past its Top 10 mostly have
   none: BND 18 of 1,000. The issuer's printed name, the listing's description, is not stored.)
-- [ ] G6c Bank statement template.
+- [x] G6c Bank statement template.
 
 The parts of G3e, G3k, G3m, G3o, G4g and G4i that need no new field may ship earlier; each PR says
 which parts it took.
@@ -15547,3 +15547,249 @@ TradingView in-chart AAOI, KO and SPY): the plots match, and the final checks ar
   its y labels sit on 8.5 … 137.5. `FUND_DIVIDENDS_FRAME` gives 8/41/73/106/138, 138 and
   9.5 … 138.5. It is the shared frame, so native, the profile specimen and DESIGN.md move with it.
 - [ ] G3f: the strip scroll kept across a period switch (above).
+
+## Review — G6c-sec-bank-template
+
+Branch `claude/fin-tv-d3-bank-template` (PR D3), from main at b53ad139 (after D2, #701).
+
+What changed:
+- **Banking template rows** (`concept-map.ts`, `BANK_ROW_DEFINITIONS`). TradingView's banking
+  statements as its public `/financial/fundamentals_config_v2/` defines them (fundViewMode
+  `banking`, hidden fields left out) and NYSE:JPM's in-chart Statements draw them: 50 income, 81
+  balance sheet and 43 cash-flow rows, with TradingView's labels, order and parents. Each row has a
+  `bank-` id. A row reads a us-gaap concept, an industrial row by id (pretax income, taxes, net
+  income, EPS, shares, the cash-flow totals, goodwill, intangibles), or a formula over both. Net
+  revenue is net interest plus non-interest income. Net revenue after provisions adds the
+  provision, Net operating profit adds non-interest expense, and Non-operating income (expense) is
+  pretax income less Net operating profit. Total revenue is interest plus non-interest income.
+  Other interest income and Other interest expense are remainders. The other "other" lines read the
+  filer's own concepts. Rows no us-gaap concept carries have no source.
+- **Normalizer** (`normalize-company-facts.ts`). The banking rows are built after the statements,
+  on their periods (`createBankConceptReader`). Their concepts are read with the restatement cutoff
+  on a scratch ledger, as the supplementary rows are, so they never vote in the calendar, the
+  splits or the period list. The resolver takes a row map and a fallback, so a banking row resolves
+  industrial rows through the industrial resolver. The rows are written to a new optional
+  `bankStatements` (`document.ts`), every row included, only for a filer with a value in total
+  deposits, net interest income and non-interest income (`BANK_TEMPLATE_ANCHOR_ROW_IDS`). They are
+  kept out of `statements`, so an older web or native build never renders them. A multi-class
+  issuer's banking per-share and share rows stay empty.
+- **`SEC_STATEMENTS_CONTENT_REVISION` 5 to 6**, once.
+- **View model** (`statement-view-model.ts`, `types.ts`).
+  - `StatementViewModelInput` takes a required `template` (`industrial` | `banking`).
+  - `readStatementTemplate(response)` reads D2's stored `quote.layout.reportType` through
+    `readQuoteLayoutState`. It answers `banking` only for `banking`. Every other value (`other`,
+    `insurance`, `industrial`, null) answers `industrial`, and so does a quote that is pending,
+    failed, unavailable or older than revision 3.
+  - A `banking` template on a document without banking rows draws the industrial rows.
+  - Charted and YoY rows are now per template. Banking charts Net revenue, Net revenue after
+    provisions, Net operating profit, Pretax income and Net income, with YoY on Net revenue and
+    Net income. The balance sheet charts Total assets and Total liabilities, with YoY on those and
+    on Total liabilities & equity. The cash flow charts CFO, CFI and CFF, with YoY on those and on
+    Free cash flow.
+  - The web tab (`statements-tab.tsx`) and native (`statements-body.tsx`, the
+    `financials-view-models.ts` re-export) read the template the same way. Statements never wait
+    for the quote: the table reshapes when it arrives.
+- **MCP** (`lib/mcp/financials.ts`) passes `template: 'banking'`. It takes the banking rows
+  whenever the SEC document has them and never reads `report_type`, so JPM's answer is the same
+  whatever the quote says.
+- **Design.** The bank section was added to `financials-statements.html`. It shows JPM's income
+  statement with Net interest income › Interest income expanded, then the balance sheet and the
+  cash flow. Its rows and legends were generated from the app's view model and fixture.
+  DESIGN.md has the template rule in Statement table and Row sources, and a new Deviations bullet
+  (FactSet's moves, the hidden rows, the other and insurance templates). No token moved, so
+  tokens.css, its app mirror and `financials-colors.ts` are unchanged; the recipes are the
+  industrial ones.
+- **Docs.**
+  - financials.md: Concept map (Banking template), content revision 6, SEC budget (the rebuild
+    wave), Known limits (Bank revenue, Banking template figures, Other and insurance templates),
+    MCP, Version skew, the Statements tab, Tests; mobile.md: the native Statements' template.
+  - The ARCHITECTURE.md item 8 index line.
+  - The verify-procharting Financials map: the Banking template sub-feature, the MCP JPM line, and
+    a Check by hand for revision 6.
+
+Live re-measurements (2026-11-01, logged out, own headless Chromium):
+- **fundamentals_config_v2** (one GET, 4,319 definitions). The banking tree is 25, 11 and 7
+  top-level rows, and 50, 81 and 43 in all. `BANK_ROW_DEFINITIONS` equals it label for label and
+  depth for depth (a scratch comparison, and the scanner test pins it).
+- **NYSE:JPM in-chart Statements, 1916 × 1038, every chevron clicked by mouse** (two fresh loads:
+  income; balance sheet and cash flow). Rows: income 26 collapsed (25 plus the company line) and
+  50 expanded; balance sheet 11 and 81; cash flow 7 and 43. Labels sit at x 900, 922 and 944 for
+  depths 0, 1 and 2, and a row with a chevron 16 further right.
+- **Charted rows** (fill rgb(227, 239, 253)): Net revenue, Net revenue after provisions, Net
+  operating profit, Pretax income and Net income; Total assets and Total liabilities; the three
+  cash-flow totals.
+- **YoY rows** (56 tall, the others 40): Net revenue and Net income; Total assets, Total
+  liabilities and Total liabilities & equity (Total equity 40); the cash-flow totals and Free cash
+  flow.
+- The chart legends name the same rows. The quote session sends `report_type` `banking`.
+- **JPM 2024 on TradingView.**
+  - Net interest income 92.58 B and interest income 193.93 B.
+  - Non-interest income 84.75 B, Net revenue 177.33 B and Non-interest expense −90.83 B.
+  - Net operating profit 75.82 B, Unusual income/expense −740 M and Pretax income 75.08 B.
+  - After tax other income/expense −344 M and Net income 58.13 B.
+  - Total revenue 278.68 B and Preferred dividends 1.26 B (printed positive).
+  - Total deposits 2.41 T, Interbank placements & reverse repos 514.55 B, Exchange rate effect
+    −12.87 B and Net change in cash −154.83 B.
+  - Net revenue TTM reads 203.21 B (the brief gave no TTM for it). TTM Total revenue is
+    301.98 B, as in the brief. The annual figures equal the brief's.
+- **TradingView's scanner** (one POST). `total_revenue_fy_h` for JPM, BAC, WFC, C, GS, MS, SCHW,
+  USB and PNC. NASDAQ:FITB did not resolve: 9 rows came back. JPM 2021–2025 reads 126.05,
+  157.54, 239.25, 278.68 and 279.07 B, the brief's.
+- **The phone pages** `/symbols/NYSE-JPM/financials-income-statement/`, `-balance-sheet/` and
+  `-cash-flow/` (402 × 874, iPhone UA) show the same 25, 11 and 7 top-level rows and the same
+  legends.
+- **SEC** (14 requests, at least 450 ms apart, the approved contact in an environment variable of
+  a scratch script): companyfacts of the 10 banks and the 2024 frames of Deposits,
+  InterestIncomeExpenseNet, InterestAndDividendIncomeOperating and NoninterestIncome.
+
+JPM's banking rows against TradingView (the full body, 2021–2025):
+- **Equal in every year, at display rounding.**
+  - Income: net interest income, interest income, loans, deposits with banks, interest expense
+    and its three lines, realized gains, trading account income, the provision, labor, equipment
+    and D&A expense, pretax income, taxes, net income from continuing operations, preferred
+    dividends, EPS and shares.
+  - Balance sheet: total deposits (foreign office deposits all years; demand and savings/time
+    2022–2025), interbank placements with both lines, goodwill, total equity, shareholders'
+    equity, common equity with par, surplus, retained earnings and treasury stock, and preferred
+    stock.
+  - Cash flow: CFF, change in deposits, dividends paid, other investing, other financing, the
+    exchange rate effect and net change in cash.
+- **Differ by FactSet's moves.** Non-interest income, Net revenue, Non-interest expense, Net
+  operating profit, Net income and Total revenue.
+- **Differ by definition** (listed in financials.md Known limits). Interbank & repos interest
+  (18.30 against 27.51 B), Other interest income (60.98 against 51.78 B), Total cash & due from
+  banks (23.37 against 49.47 B), Net loans (1.32 against 1.41 T), and the rearranged operating and
+  investing cash flows.
+- JPM shows 36 of the 50 income rows, 27 of the 81 balance-sheet rows and 14 of the 43 cash-flow
+  rows. The rest have no SEC figure and stay hidden, as every all-empty row is (G3m owns
+  always-show).
+
+Corrected against the brief:
+- **Shipped in D2 (G3a), not redone.** `report_type` among the quote fields (129 now, not 41),
+  the stored `layout.reportType` typed as TradingView's 8-name view-mode enum,
+  `TRADINGVIEW_QUOTE_CONTENT_REVISION` 3, `readQuoteLayoutState`, and the quote fixtures. This PR
+  bumps no quote revision.
+- **The SEC revision goes 5 to 6**, not 4 to 5 (D1 took 4 to 5).
+- **The banking rows live in `bankStatements`, not in `statements`.** Inside `statements` every
+  deployed web and native build would render them beside the industrial rows. This also keeps
+  Statistics, the Overview, the Dividends tab and every golden hash unchanged. The brief expected
+  the jpm, jpm+multi, jpm-2012 and jpm-2012+multi hashes to move; none moved.
+- **Anchor: total deposits, net interest income and non-interest income**, not the brief's
+  deposits and net interest income. In SEC's 2024 frames, deposits plus net interest income
+  include non-financial filers (YUBO, FTAI Infrastructure, Tron, acquisition corporations). With
+  non-interest income added, all 364 filers are banks, broker-dealers or lenders. Net interest
+  income falls back to interest income plus interest expense.
+- **JPM tags `InterestIncomeOperating` and `InterestExpenseOperating`**, not
+  `InterestAndDividendIncomeOperating`. Both were added as sources. MS tags both income concepts
+  (54.13 B in total, 5.16 B as `InterestIncomeOperating`), so the total comes first.
+- **Other operating income** is the filer's `NoninterestIncomeOther`, not the remainder (JPM 2024:
+  12.46 B against TradingView's 11.99 B; the remainder would be 61.21 B). Other investing and Other
+  financing likewise read `PaymentsForProceedsFromOtherInvestingActivities` and
+  `ProceedsFromPaymentsForOtherFinancingActivities`: JPM's −2.15 B and −1.47 B, TradingView's in
+  every year. The industrial remainder would hold the deposit and borrowing flows (87.12 B).
+- **New sources TradingView's JPM figures confirmed:**
+  - Trust income `FeesAndCommissionsFiduciaryAndTrustActivities` (the brief had none).
+  - Trading account income `PrincipalTransactionsRevenue` first (24.79 B; `TradingGainsLosses`
+    24.72 B).
+  - Interbank placements = resale agreements plus securities borrowed (514.55 B).
+  - Demand and savings/time deposits from the domestic deposit concepts.
+  - Preferred stock `PreferredStockIncludingAdditionalPaidInCapitalNetOfDiscount` (20.05 B).
+  - The provision falls back to `FinancingReceivableExcludingAccruedInterestCreditLossExpenseReversal`
+    (BAC, C and PNC tag nothing else).
+- **MCP.** The brief said answers could differ before and after the quote is ready, and that
+  financials.md should say so. Under this PR's rule (MCP never reads `report_type`; G6d's plan
+  takes the template from the SEC rows present) the answer never changes. financials.md says that
+  instead.
+
+Dropped:
+- **bank-revenue-net** (industrial Total revenue as interest income plus non-interest income).
+  Its merge gate failed. On JPM, BAC, WFC, C, GS, MS, SCHW, USB, PNC and FITB for 2021–2025,
+  against TradingView's `total_revenue_fy_h`, 1 of 45 cells matched at display rounding (USB
+  2022):
+  - JPM tags no `InterestAndDividendIncomeOperating`, and SCHW no `NoninterestIncome`;
+  - BAC 2021 reads 93.85 against 98.51 B, WFC 2022 83.44 against 77.83 B, and JPM 2024 (with
+    its `InterestIncomeOperating`) 278.91 against 278.68 B;
+  - TradingView's FITB did not resolve.
+  The industrial row stays as filed: it feeds Statistics and the Overview of every filer. On
+  screen a bank's Net revenue and Total revenue come from the banking template.
+
+SEC refetch wave:
+- Every ready SEC document is below 6 after the deploy, so each downloads companyfacts once more
+  at its next refresh. That is the submissions request it sends anyway, one body (0.1 to 9 MB;
+  JPM's 8.0 MB), and XOM's predecessor body too. No 10-Q instance is read: the stored counts carry
+  over.
+- Production last counted 216 SEC documents (2026-10-11, three weeks old; not read again), so the
+  wave is about 217 downloads. They spread over the filers' next refreshes: a viewed filer's daily
+  re-check, an unviewed one's report day or first view.
+- At the 400 ms gate that is at most about 90 s of SEC time even if every filer came due in one
+  pass, a quarter of SEC's fair-access rate. It stays inside the SEC budget.
+- A normalize takes about 40 ms (JPM, BAC and SCHW full bodies, on a laptop). A bank's document
+  grows (JPM's full history from about 140 to 410 KB); every other filer's is unchanged.
+
+Fixtures:
+- `sec-company-facts-jpm.json` gained the banking rows' 38 concepts, cut to its own filing window
+  (10-K and 10-Q filed 2024-02-16 to 2026-08-06) from the body fetched 2026-11-01. Its 44 earlier
+  concepts and the dei block are byte for byte the same. The contact header is not in the fixture.
+- `sec-statements-golden.json` has a `revision6` block with JPM's banking hashes.
+- The app fixtures were rebuilt. Every SEC fixture moved only `contentRevision` 5 to 6, and JPM
+  gained `bankStatements` (151 KB of answer).
+
+Tests:
+- **Scanner.**
+  - `npm test`: 891 tests, 872 pass, 19 skipped (database suites without URLs), 0 fail.
+    `npm run build` (tsc) is clean.
+  - `financials-company-facts`: 77 of 77. New: the banking row set against TradingView's tree,
+    the banking map's ids, parents, references and cycles, JPM's FY2024 banking figures, the
+    anchor (18 other fixtures without banking rows, and JPM without each anchor concept), the
+    statements, periods and supplementary rows unchanged with the banking concepts deleted, and a
+    multi-class bank's empty per-share rows. The golden test checks the revision 6 banking hashes,
+    and the two revision pins moved 5 to 6.
+- **App.**
+  - `tsc` is clean. ESLint is clean on the changed sources (the scanner-core files linted from
+    the repo root). Prettier was applied to the changed hunks only.
+  - `test:financials-view`: 512 of 512. New: the template from `report_type` and the quote's
+    readiness, JPM's banking income rows with the five series and two YoY lines, the balance
+    sheet and cash flow, and the industrial fallback.
+  - `test:mcp-financials`: 24 of 24. New: JPM's banking answer, the same for every
+    `report_type` and with the quote pending. The G3a sentinel guard still passes with JPM's
+    banking rows.
+  - `test:financials-route` 39 of 39; `test:design-token-parity` passes.
+  - The production path. The scanner endpoint splices the stored document text (its
+    `financials-endpoint` test). `test:financials-route` T-A1 passes `jpm-ready.json`,
+    `bankStatements` included, byte for byte and from cache. No size cap sits on an SEC document
+    in the worker, the endpoint, the route or its caches (searched).
+- **e2e under the lock.**
+  - `financials.spec.ts`: 32 of 32. New: JPM's banking rows, legends and YoY rows on the three
+    statements, and the industrial rows while the quote is unavailable.
+  - Then all nine `financials*` specs: 153 of 153.
+- **App against the gallery.** A temporary spec (deleted) read JPM's Statements with Net interest
+  income › Interest income expanded, against the gallery's bank section, in both themes. All 26
+  rows were equal: labels, heights, YoY and charted classes, label-cell fills, padding, weight and
+  values. The legends were equal too. The first light run caught the pointer's hover fill on the
+  row just clicked; it passed with the pointer moved away.
+- **app/mobile.**
+  - `pnpm typecheck` and `pnpm lint` are clean; `pnpm test` 173 of 173 (new: JPM's banking
+    template through the native re-exports).
+  - Under the mobile lock, the twelve `financials*` specs: 96 of 96.
+- **iOS Simulator.** iPhone 17 Pro, Release build, a temporary `index.ts` probe (reverted) over
+  the committed JPM fixture.
+  - Statements opens on Net revenue, with the five-series chart and legend and the +2.75% YoY.
+  - A toggle to the quote unavailable redraws Total revenue, Pretax income and Net income, then
+    back to banking.
+  - Balance sheet charts Total assets and Total liabilities, with YoY on them and on Total
+    liabilities & equity.
+  - The generated `ios/` folder and the 3 GB of derived data were removed.
+
+Not verified:
+- **Production.** The revision 6 rebuild wave, and JPM's, BAC's, WFC's, GS's and USB's banking
+  Statements on production (a Check by hand in the feature map).
+- **The Postgres suites** (`financials-refresh-postgres`, `financials-sources-postgres`) were not
+  run on a throwaway Postgres. The change touches no SQL; the due rule reads the revision
+  constant, as for revisions 2 to 5.
+- **No Selenium snapshot** of JPM's Statements was taken.
+- **Banking values** were checked against TradingView for JPM only. BAC, WFC, GS and USB only
+  showed that they get banking rows and SCHW does not.
+- **FITB** did not resolve on TradingView's scanner, so the dropped gate's FITB cells have no
+  TradingView side.
+- **G3m (template rows always shown) and the other and insurance templates** are not built. JPM
+  hides 14 income, 54 balance-sheet and 29 cash-flow rows that TradingView prints.
