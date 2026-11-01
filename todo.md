@@ -13497,3 +13497,10 @@ financials-view.html; preview.css is unchanged.
 - Not changed: on symbol-details.html the disabled Customize and More options buttons (`.dt-btn`)
   compute `pointer` where the app's read `default`. That page is outside the Financials pages and
   outside this finding.
+- The column specimen's gutter (`.pc-panel-column-gutter` in panels.html) now has the app's
+  `col-resize` cursor, as its note and DESIGN § Panels say. It had `auto`.
+- Kept: the shared `.pc-fin-tooltip` recipe's `user-select: none` also reaches the selection tooltip
+  on native-financials.html (21 elements per theme went from `auto` to `none`). No native
+  Financials Text sets `selectable` (app/mobile/features/financials; the one `selectable` Text is the
+  watchlist's quote sheet price), and React Native text cannot be selected by default, so `none`
+  describes the native page correctly.

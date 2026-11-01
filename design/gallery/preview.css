@@ -1469,7 +1469,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
   width: max-content;
 }
 .pc-panel-column-stage { flex: none; width: 120px; }
-.pc-panel-column-gutter { background: var(--wb-divider); flex: none; position: relative; width: 4px; }
+.pc-panel-column-gutter { background: var(--wb-divider); cursor: col-resize; flex: none; position: relative; width: 4px; }
 .pc-panel-column-pages {
   background: var(--wb-bg);
   background-clip: padding-box;
