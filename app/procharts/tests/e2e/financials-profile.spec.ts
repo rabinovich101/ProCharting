@@ -430,7 +430,7 @@ test.describe('signed in', () => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');
     const chart = financialsView(page).locator('.fin-fund-dividends svg.fin-chart');
-    /** The pitch, the first bar's offset in its column, and its width. */
+    /** The plot's left edge and pitch, and the first bar's edges. */
     const readBar = () =>
       chart.evaluate((svg) => {
         const grid = svg.querySelector('line.fin-grid')!;
@@ -439,7 +439,7 @@ test.describe('signed in', () => {
           path.getBBox(),
         );
         const pitch = (Number(grid.getAttribute('x2')) - plotLeft) / bars.length;
-        return { pitch, offset: bars[0].x - plotLeft, width: bars[0].width };
+        return { plotLeft, pitch, left: bars[0].x, right: bars[0].x + bars[0].width };
       });
     const areas = [
       { windowWidth: 801, areaWidth: 451, gap: 16, floor: 0 },
@@ -455,16 +455,20 @@ test.describe('signed in', () => {
         .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
         .toBe(areaWidth);
       await chart.scrollIntoViewIfNeeded();
-      // One bar a column: slot = pitch − gap, inset max(floor, slot / 22) a side, cap 80.
+      // One bar a column: slot = pitch − gap, inset max(floor, slot / 22) a side, cap 80; its
+      // edges on whole pixels, as Chromium paints TradingView's bar box.
       await expect
         .poll(async () => {
-          const { pitch, offset, width } = await readBar();
+          const { plotLeft, pitch, left, right } = await readBar();
           const slot = pitch - gap;
           const inset = Math.max(floor, slot / 22);
           const isCapped = slot - 2 * inset > 80;
           const expectedWidth = isCapped ? 80 : slot - 2 * inset;
-          const expectedOffset = isCapped ? (pitch - 80) / 2 : gap / 2 + inset;
-          return Math.max(Math.abs(width - expectedWidth), Math.abs(offset - expectedOffset));
+          const expectedLeft = plotLeft + (isCapped ? (pitch - 80) / 2 : gap / 2 + inset);
+          return Math.max(
+            Math.abs(left - Math.round(expectedLeft)),
+            Math.abs(right - Math.round(expectedLeft + expectedWidth)),
+          );
         }, `a ${areaWidth}px area`)
         .toBeLessThanOrEqual(0.02);
     }

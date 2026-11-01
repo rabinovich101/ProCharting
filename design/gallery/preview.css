@@ -6631,13 +6631,14 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 
 /* ---------- legends ---------- */
 .pc-fin-legend { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+/* 16 tall, as TradingView's legend label (the token's 1.33 gives 15.96 and a fractional chart row). */
 .pc-fin-chip {
   align-items: center;
   color: var(--fin-ink-muted);
   display: inline-flex;
   font-size: var(--type-control-light-size);
   font-weight: var(--type-caption-weight);
-  line-height: var(--type-control-light-leading);
+  line-height: 16px;
   padding: 0 8px;
   white-space: nowrap;
 }

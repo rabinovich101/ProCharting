@@ -7,7 +7,12 @@
 import type { ChartColumn, PageWindow } from '../types.ts';
 import { LARGE_FRAME, valueToY, type ChartFrame } from './chart-frame.ts';
 import { describePeriodRange, PERIODS_PER_PAGE, resolvePageWindow } from './page-window.ts';
-import { roundCoordinate, type BarSlotOptions, type ValueScale } from './scale.ts';
+import {
+  roundCoordinate,
+  snapToDevicePixel,
+  type BarSlotOptions,
+  type ValueScale,
+} from './scale.ts';
 
 /**
  * The phone breakpoint (design/DESIGN.md § Breakpoints, Mobile ≤ 767px). globals.css applies the
@@ -181,20 +186,27 @@ export interface StackLayout {
  * bottom-up in series order from the zero value row. Segments are square and touch. A segment
  * that rounds to no height draws nothing: TradingView's stacks have no 1px minimum. AAOI 2025 on
  * 0–480 M: boundaries 71.12 / 18.54 / 14.85 / 14.53 from the base at 137, TradingView's top.
+ * With a pixel ratio every boundary snaps to device pixels, as Chromium paints TradingView's
+ * segment boxes: 71 / 19 / 15 at 1, the 0.32px top segment gone.
  */
 export const layoutStackSegments = (
   values: readonly (number | null | undefined)[],
   scale: ValueScale,
   frame: ChartFrame = LARGE_FRAME,
+  pixelRatio?: number,
 ): StackLayout => {
-  const base = roundCoordinate(valueToY(frame, scale, 0));
+  const toRow = (value: number) =>
+    pixelRatio === undefined
+      ? roundCoordinate(valueToY(frame, scale, value))
+      : snapToDevicePixel(valueToY(frame, scale, value), pixelRatio);
+  const base = toRow(0);
   const segments: StackSegment[] = [];
   let total = 0;
   let bottom = base;
   values.forEach((value, seriesIndex) => {
     if (typeof value !== 'number' || !(value > 0)) return;
     total += value;
-    const top = roundCoordinate(valueToY(frame, scale, total));
+    const top = toRow(total);
     if (top >= bottom) return;
     segments.push({ seriesIndex, top, bottom });
     bottom = top;

@@ -2412,7 +2412,7 @@ components-admin:
     session: "18px glyph in {colors-financials.fin-ink-muted}, 4px after the value (sun before the open, moon after the close)"
   financials-legend-chip:
     dot: "8px circle, 4px gap"
-    typography: "{typography.control-light} at weight 400"
+    typography: "{typography.control-light} at weight 400, leading 16px (TradingView's legend label; the token's 1.33 gives 15.96 and puts every chart under a legend on a fractional row)"
     textColor: "{colors-financials.fin-ink-muted}"
   financials-toggle:
     height: 28px
@@ -2453,10 +2453,12 @@ components-admin:
   financials-chart:
     axisTypography: "{typography.label-dense} at weight 400 (card; its y labels at {typography-financials.fin-axis-tracking}); {typography.control-light} at weight 400 (large)"
     xLabelInset: "2px a side on a card's category labels, 5px on a large chart's period labels; a period label wraps at its space once its width + 10 passes the pitch and the chart grows 17"
-    grid: "1px {colors-financials.fin-chart-grid}, 5 bands: a card's rules on pixel rows 7/40/72/105/137, a large chart's on TradingView's fractional 32.5 bands (centres 7.5/40/72.5/105/137.5)"
+    grid: "1px {colors-financials.fin-chart-grid}, 5 bands on TradingView's fractional 32.5 bands, cards and large charts alike: crisp lines centred on its rule boxes (7.5/40/72.5/105/137.5; Capital structure 0.5/33/65.5/98/130.5, the fund chart 8.5/41/73.5/106/138.5), which paint rows 7/40/72/105/137 at a device pixel ratio of 1 and 39.5–40.5, 104.5–105.5 at 2, as TradingView's"
     valueRows: "values map onto TradingView's 129px pane between the outer rules: rows 8/40.25/72.5/104.75/137, 32.25 apart, on cards and large charts; bars of both signs start on the zero row"
     labelRows: "TradingView's label box starts 8 above its value row, the text 1 under its top: a card's 11px labels centre on 7.5/39.75/72/104.25/136.5, a large chart's 12px on 8.5/40.75/73/105.25/137.5"
     barFloor: "every bar is at least 1px tall (TradingView's max(h, 1px)): a 0 rises 1px from zero (hangs under a top zero rule), a drop under 1px keeps its lower edge on the value; stacks have no minimum"
+    barEdges: "every bar and stack edge on a whole device pixel, round half up, as Chromium paints TradingView's CSS bar boxes: a bar from 70.641 to 104.75 fills rows 71–104 at a ratio of 1 and 70.5–105 at 2; the corner radius follows the snapped box"
+    waterfallBar: "1px taller over its upper end (TradingView's padding-top: 1px), except a hatched subtotal and a bar with another stacked on it (Market cap under Debt); the dashed connector is the 1px row above its level"
     baseline: "1px {colors-financials.fin-ink-muted} (card only)"
     hoverBand: "{colors-financials.fin-hover-band}"
     valueAxis: "Every Financials chart: five rules over every column the chart holds, zero on a rule (a percent line's axis is floored at its lowest value instead); the step rounds up to one digit, half steps, two digits or half the second digit, the first wasting under 15% (Financials view, Value axes)"
@@ -4685,8 +4687,9 @@ and 767 where a rule steps).
   history keep `fin-rule` (`#2b2b2b`), and the fund's Returns, Top 10, What's in the fund,
   Breakdown by region and Holdings rows take `fin-rule-soft` (`#1a1a1a`; re-measured 2026-10-31
   on SPY at 1916). Both are `#f2f2f2` in light. The Holdings head keeps `fin-rule-strong`.
-- Card charts: five grid rules on pixel rows 7/40/72/105/137, an ink baseline and a bold `0.00`
-  wherever zero falls. The Earnings dot plots bold their zero only on the bottom rule, as
+- Card charts: five grid rules centred on TradingView's rule boxes, 7.5/40/72.5/105/137.5 as a
+  large chart's (pixel rows 7/40/72/105/137 at a device pixel ratio of 1, 39.5–40.5 and
+  104.5–105.5 at 2), an ink baseline and a bold `0.00` wherever zero falls. The Earnings dot plots bold their zero only on the bottom rule, as
   TradingView's do (AAOI and KO at 1916, re-measured 2026-11-01): AAOI's EPS, zero in the middle,
   keeps five grid rules and a regular `0.00`; Revenue and KO's EPS, zero at the bottom, take the
   baseline. Card line points are r 2.5 with a 1.5 stroke (tv-04).
@@ -4713,6 +4716,18 @@ and 767 where a rule steps).
   (`min-width: 3px`). A group then wider than its column centres on it, as TradingView's flex row
   does: AAOI's Statements at a 450 area draw five 3px bars 5 apart from +7.32 in a 37.64 pitch.
   Financial position analysis' bars abut with no inset, as TradingView's do, and keep the cap.
+- Bar edges (re-measured 2026-11-01, AAOI and SPY at 1916): TradingView's bars are CSS boxes,
+  which Chromium paints with every edge on a whole device pixel, round half up; an SVG path at
+  the same place would blend its fractional end rows. So every bar, waterfall step and stack
+  segment snaps its edges to the screen's device pixel ratio (`buildBarPath`'s `pixelRatio`, the
+  `useDevicePixelRatio` hook) and takes its corner radius from the snapped box: Performance's
+  2021 revenue bar, 70.641 to 104.75, fills rows 71–104 at a ratio of 1 and 70.5–105 at 2, as
+  TradingView's; a stack segment that snaps to no height draws nothing (AAOI's 0.32px 2025 top).
+  The specimens draw the rows of a ratio of 1. DPR-2 parity is judged only on a real device scale
+  factor (`--force-device-scale-factor=2`, a context with `viewport: null`): there TradingView's
+  bars match device-pixel rounding 80 of 81 times and its rules paint 39.5–40.5, while
+  Playwright's `deviceScaleFactor: 2` emulation paints CSS boxes on whole CSS pixels (65 of 66)
+  and SVG on device pixels, so it reports half-pixel differences no screen shows.
 - Stacked bars (Segments, TradingView's stack measured 2026-10-12): one bar per column,
   clamp(3, pitch − gap, 116) wide and centred, with no slot inset. The gap follows the analysis
   area on a desktop window, as TradingView's in-chart Revenue tab does (Layout): 48 from 958, 32
@@ -4775,8 +4790,10 @@ and 767 where a rule steps).
   - Percent rules print at the decimals the rules need: "0.0%, 0.6% … 2.4%", "0.35% … 0.63%",
     "0.35% … 0.75%". Each rule counts its decimals after rounding to two, so an axis never
     prints more than two and a rule is never shown with fewer decimals than it has.
-- Waterfalls join bars with a dashed 3/2 connector. A negative subtotal is hatched −45°. A
-  category label wraps at its column's width less TradingView's 2px label padding a side, between
+- Waterfalls join bars with a dashed 3/2 connector on the 1px row above the level. A negative
+  subtotal is hatched −45°. A waterfall bar is 1px taller over its upper end, TradingView's
+  `padding-top: 1px` (Revenue 11.906 to 104.75 for a value row of 12.906), except a hatched
+  subtotal and Market cap under Debt. A category label wraps at its column's width less TradingView's 2px label padding a side, between
   words and after a slash; a word wider than that breaks inside it, as TradingView's labels do
   (`word-break: break-word`). At a 451 area (pitch 66.96) "Expenses & adjustments" reads
   "Expenses &" / "adjustment" / "s", as on TradingView.

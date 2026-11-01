@@ -1225,7 +1225,7 @@ test.describe('signed in', () => {
       { windowWidth: 1307, areaWidth: 957, gap: 32, floor: 2 },
       { windowWidth: 1308, areaWidth: 958, gap: 48, floor: 2 },
     ];
-    /** The plot's pitch, the leftmost bar's offset in its column, and every bar's width. */
+    /** The plot's left edge and pitch, and every bar's left and right edge. */
     const readBars = (title: string) =>
       overviewCard(page, title)
         .locator('svg.fin-chart')
@@ -1238,9 +1238,9 @@ test.describe('signed in', () => {
             path.getBBox(),
           );
           return {
+            plotLeft,
             pitch,
-            offset: Math.min(...boxes.map((box) => box.x)) - plotLeft,
-            widths: boxes.map((box) => box.width),
+            edges: boxes.map((box) => ({ left: box.x, right: box.x + box.width })),
           };
         });
     for (const { windowWidth, areaWidth, gap, floor } of areas) {
@@ -1252,37 +1252,52 @@ test.describe('signed in', () => {
         await overviewCard(page, title).scrollIntoViewIfNeeded();
         // How far the drawn bars stand from the rule: slot = (pitch − gap) / n, inset
         // max(floor, slot / 22) a side (none when abutting), at least 3px; past 80, or wider than
-        // the column at 3px (Performance's two cards at 958), the group centres.
+        // the column at 3px (Performance's two cards at 958), the group centres. Each edge then
+        // sits on a whole pixel, as Chromium paints TradingView's bar boxes.
         await expect
           .poll(async () => {
-            const { pitch, offset, widths } = await readBars(title);
+            const { plotLeft, pitch, edges } = await readBars(title);
             const slot = (pitch - gap) / seriesCount;
             const inset = isAbutting ? 0 : Math.max(floor, slot / 22);
             const isCapped = slot - 2 * inset > 80;
             const width = isCapped ? 80 : Math.max(slot - 2 * inset, 3);
-            const expectedOffset = isCapped
-              ? (pitch - 80 * seriesCount) / 2
-              : (pitch - seriesCount * (width + 2 * inset)) / 2 + inset;
+            const step = isCapped ? 80 : width + 2 * inset;
+            const firstLeft = (pitch - seriesCount * step) / 2 + (isCapped ? 0 : inset);
             return Math.max(
-              Math.abs(offset - expectedOffset),
-              ...widths.map((drawn) => Math.abs(drawn - width)),
+              ...edges.map(({ left, right }) => {
+                const centre = (left + right) / 2 - plotLeft;
+                const column = Math.floor(centre / pitch);
+                const series = Math.round(
+                  (centre - column * pitch - firstLeft - width / 2) / step,
+                );
+                const exactLeft = plotLeft + column * pitch + firstLeft + series * step;
+                return Math.max(
+                  Math.abs(left - Math.round(exactLeft)),
+                  Math.abs(right - Math.round(exactLeft + width)),
+                );
+              }),
             );
           }, `${title} at a ${areaWidth}px area`)
           .toBeLessThanOrEqual(0.02);
       }
     }
-    // At 451 the bars are TradingView's size, no longer the desktop rule's 1px (TradingView 14.61).
+    // At 451 the bars are TradingView's size, no longer the desktop rule's 1px: TradingView's
+    // 14.61 paints 14 or 15 pixels wide.
     await page.setViewportSize({ width: 801, height: 1038 });
     await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
     await expect
-      .poll(async () => Math.min(...(await readBars('Performance')).widths))
-      .toBeGreaterThan(14);
+      .poll(async () =>
+        Math.min(...(await readBars('Performance')).edges.map(({ left, right }) => right - left)),
+      )
+      .toBeGreaterThanOrEqual(14);
   });
 
   // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
   // pane between the outer rules (value rows 8 / 40.25 / 72.5 / 104.75 / 137), a card's 13px y
   // labels centre half a pixel over their row, and a dot plot bolds its zero only on the bottom
-  // rule: AAOI's EPS, zero in the middle, keeps five grid rules and a regular 0.00.
+  // rule: AAOI's EPS, zero in the middle, keeps five grid rules and a regular 0.00. Its rules are
+  // centred on its rule boxes (7.5 / 40 / 72.5 / 105 / 137.5), and its bar boxes paint on whole
+  // pixels: Performance's bars start on row 105 (the 104.75 zero row, rounded half up).
   test("cards draw on TradingView's value and label rows; the EPS card's zero stays a grid rule", async ({
     page,
   }) => {
@@ -1317,9 +1332,9 @@ test.describe('signed in', () => {
     // Performance: zero on the value axis' 4th row, bars of both signs start on it.
     expect(await readFrame('Performance')).toEqual({
       labelRows: cardLabelRows,
-      baselines: [105.5],
+      baselines: [105],
       boldLabels: ['0.00'],
-      barStarts: [104.75],
+      barStarts: [105],
     });
     for (const title of ['Revenue', 'Earnings']) {
       await overviewCard(page, title).scrollIntoViewIfNeeded();

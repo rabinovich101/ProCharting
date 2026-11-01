@@ -319,11 +319,25 @@ const BAR_MIN_HEIGHT = 1;
 /** Two decimals: enough for a crisp edge, short enough to keep the SVG small. */
 export const roundCoordinate = (value: number) => Math.round(value * 100) / 100;
 
+/**
+ * A box edge on the nearest device pixel row, half up, as Chromium paints TradingView's bar boxes:
+ * 104.75 → 105 at a pixel ratio of 1 and of 2; 70.641 → 71 at 1, 70.5 at 2.
+ */
+export const snapToDevicePixel = (value: number, pixelRatio: number) =>
+  Math.round(value * pixelRatio) / pixelRatio;
+
 export interface BarPathOptions {
   /** Corner radius of the end away from the base; default 2, 0 draws a square bar (waterfalls). */
   radius?: number;
   /** Zero is the top rule (an all-negative axis): an exact 0 hangs under it instead of rising. */
   isZeroAtTop?: boolean;
+  /** Height added over the bar's upper end after the 1px floor: a waterfall bar's 1px padding. */
+  topPadding?: number;
+  /**
+   * The device pixel ratio every edge snaps to (`snapToDevicePixel`), as Chromium snaps
+   * TradingView's CSS bar boxes; omitted, the edges stay exact (the native charts).
+   */
+  pixelRatio?: number;
 }
 
 /**
@@ -333,7 +347,9 @@ export interface BarPathOptions {
  * - above zero, or an exact 0, it rises from zero; an exact 0 on a top zero rule hangs under it;
  * - below zero it hangs from zero; a drop under 1px keeps its lower edge on the value and rises
  *   1px across the zero row, its rounded end down.
- * A waterfall step passes its running total as the zero row, with no radius.
+ * A waterfall step passes its running total as the zero row, with no radius. With a pixel ratio
+ * the edges then snap to device pixels and the radius follows the snapped box, as a CSS radius
+ * clamps: 70.641 … 104.75 at a ratio of 1 fills rows 71 to 104.
  */
 export const buildBarPath = (
   x: number,
@@ -342,7 +358,12 @@ export const buildBarPath = (
   valueY: number,
   options: BarPathOptions = {},
 ): string => {
-  const { radius: cornerRadius = BAR_RADIUS, isZeroAtTop = false } = options;
+  const {
+    radius: cornerRadius = BAR_RADIUS,
+    isZeroAtTop = false,
+    topPadding = 0,
+    pixelRatio,
+  } = options;
   const isPositive = valueY < zeroY || (valueY === zeroY && !isZeroAtTop);
   // `start` is the square end, `stop` the rounded one.
   let start = zeroY;
@@ -352,15 +373,24 @@ export const buildBarPath = (
     else if (valueY > zeroY) start = valueY - BAR_MIN_HEIGHT;
     else stop = zeroY + BAR_MIN_HEIGHT;
   }
-  const radius = Math.min(cornerRadius, Math.abs(stop - start), width / 2);
-  const left = roundCoordinate(x);
-  const right = roundCoordinate(x + width);
+  // The upper end is the value's above zero and the zero row's below it.
+  if (isPositive) stop -= topPadding;
+  else start -= topPadding;
+  const snap = (value: number) =>
+    pixelRatio === undefined ? value : snapToDevicePixel(value, pixelRatio);
+  const leftEdge = snap(x);
+  const rightEdge = snap(x + width);
+  start = snap(start);
+  stop = snap(stop);
+  const radius = Math.min(cornerRadius, Math.abs(stop - start), (rightEdge - leftEdge) / 2);
+  const left = roundCoordinate(leftEdge);
+  const right = roundCoordinate(rightEdge);
   const end = roundCoordinate(stop);
   const bottom = roundCoordinate(start);
   if (radius <= 0) return `M${left} ${bottom}V${end}H${right}V${bottom}Z`;
   const inner = roundCoordinate(isPositive ? stop + radius : stop - radius);
-  const leftCorner = roundCoordinate(x + radius);
-  const rightCorner = roundCoordinate(x + width - radius);
+  const leftCorner = roundCoordinate(leftEdge + radius);
+  const rightCorner = roundCoordinate(rightEdge - radius);
   return (
     `M${left} ${bottom}V${inner}Q${left} ${end} ${leftCorner} ${end}` +
     `H${rightCorner}Q${right} ${end} ${right} ${inner}V${bottom}Z`

@@ -596,7 +596,11 @@ The support helpers:
 - **Chart frame** (`financials.spec.ts`, `financials-overview.spec.ts`; TradingView's DetailsChart
   pane, re-measured 2026-11-01): values map onto the 129px pane between the outer rules, value
   rows 8 / 40.25 / 72.5 / 104.75 / 137 on cards and large charts. On Statements (AAOI Annual,
-  zero on the 4th rule) every bar of both signs starts on 104.75 and the y labels sit at
+  zero on the 4th rule) every bar of both signs starts on 104.75, painted from row 105: every bar
+  and stack edge snaps to a whole device pixel, as Chromium paints TradingView's CSS bar boxes
+  (the path's `d` starts `M… 105`), and the card rules are centred on 40 and 105 as Statements'.
+  Judge DPR 2 only with `--force-device-scale-factor=2` and `viewport: null`: Playwright's
+  `deviceScaleFactor` emulation paints TradingView's boxes on whole CSS pixels. The y labels sit at
   8.5 / 40.75 / 73 / 105.25 / 137.5 (`text.is-value` `y`); a card's at 7.5 / 39.75 / 72 / 104.25 /
   136.5. Their glyphs land on TradingView's pixel rows (ink rows −4…4, 28…36, 61…69, 93…101,
   125…133 under the pane's top at 1916, on Statements, Segments and Earnings). Grouped bars take
@@ -648,9 +652,10 @@ The support helpers:
     Overview. The wide tests run at 1916×1038 (a 1566px analysis area, as TradingView's).
   - The blocks are regions named "By source" and "By country"; each chart is the `img` named
     "By source revenue, stacked by segment, 2019 to 2025".
-  - A year's stack is the `g[clip-path]` centred on its year label. AAOI 2025 By source: clip
-    rect y 14.53 (TradingView's top), width 116, height 126.47, rx 2; four segments from the
-    zero value row at 137, no "Other".
+  - A year's stack is the `g[clip-path]` centred on its year label (within half a pixel: its
+    edges snap). AAOI 2025 By source: clip rect y 15 (TradingView's 14.53 top, painted from row
+    15), width 116, height 126, rx 2; three segments from the zero value row at 137 (71 / 19 /
+    15), the 0.32px Fiber-to-the-Home segment snapped away as on TradingView, no "Other".
   - "Earlier periods" pages one block (2012–2018, then 2010–2016) while the other stays, and the
     axis labels stay 480.00 M … 0.00.
   - Hover a column for the tooltip. By country's box bottom sits 4px above the top rule (SVG

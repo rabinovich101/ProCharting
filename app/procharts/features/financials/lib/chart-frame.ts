@@ -14,7 +14,11 @@ export interface ChartFrame {
   height: number;
   /** The rules' centres, top first: the hover band and the tooltip notch read them. */
   ruleRows: FrameRows;
-  /** Where the 1px rules are drawn: the rules' centres, or the pixel row under each on a card. */
+  /**
+   * Where the 1px rules are drawn: the centres of TradingView's 1px rule boxes (−1 / 31.5 / 64 /
+   * 96.5 / 129 from its pane's top). `crispEdges` snaps them to device pixels as Chromium snaps
+   * those boxes: rows 7 / 40 / 72 / 105 / 137 at a pixel ratio of 1, 39.5–40.5 and 104.5–105.5 at 2.
+   */
   gridRows: FrameRows;
   /**
    * Value rows, top first: values map onto these, and bars start on the zero one. TradingView's
@@ -63,13 +67,13 @@ export const LARGE_FRAME: ChartFrame = {
 };
 
 /**
- * Overview cards: 161 tall, axis and x labels 11/16, rules on pixel rows 7/40/72/105/137, the y
- * labels on 7.5 … 136.5.
+ * Overview cards: 161 tall, axis and x labels 11/16, the rules on 7.5 … 137.5 as a large chart's,
+ * the y labels on 7.5 … 136.5.
  */
 export const CARD_FRAME: ChartFrame = {
   height: 161,
   ruleRows: [7.5, 40, 72.5, 105, 137.5],
-  gridRows: [7.5, 40.5, 72.5, 105.5, 137.5],
+  gridRows: [7.5, 40, 72.5, 105, 137.5],
   valueRows: PANE_VALUE_ROWS,
   bandHeight: 32.5,
   xLabelRow: 153,
@@ -252,13 +256,13 @@ export const wrapMeasuredPeriodLabel = (
 
 /**
  * The fund Profile's amount per distribution chart (financials-profile.html § Dividends): 162
- * tall, four 32.5 bands on crisp pixel rows (8.5 … 138.5), its pane from 9 to 138, the y labels
- * 12/17 on 9.5 … 138.5 and the x labels on 154, every rule in the grid tone.
+ * tall, four 32.5 bands (the rules on 8.5 … 138.5), its pane from 9 to 138, the y labels 12/17 on
+ * 9.5 … 138.5 and the x labels on 154, every rule in the grid tone.
  */
 export const FUND_DIVIDENDS_FRAME: ChartFrame = {
   height: 162,
   ruleRows: [8.5, 41, 73.5, 106, 138.5],
-  gridRows: [8.5, 41.5, 73.5, 106.5, 138.5],
+  gridRows: [8.5, 41, 73.5, 106, 138.5],
   valueRows: [9, 41.25, 73.5, 105.75, 138],
   bandHeight: 32.5,
   xLabelRow: 154,

@@ -67,10 +67,11 @@ const readStack = (block: Locator, year: string) =>
     const slot = labels.findIndex((text) => text.textContent === label);
     const groups = Array.from(svg.querySelectorAll('g[clip-path]'));
     const center = Number(labels[slot].getAttribute('x'));
+    // The stack's edges sit on whole pixels, so its centre is within half a pixel of the label's.
     const group = groups.find((entry) => {
       const rect = entry.querySelector('rect')!;
       const x = Number(rect.getAttribute('x'));
-      return Math.abs(x + Number(rect.getAttribute('width')) / 2 - center) < 0.02;
+      return Math.abs(x + Number(rect.getAttribute('width')) / 2 - center) <= 0.5;
     });
     if (!group) return null;
     const clipId = group.getAttribute('clip-path')!.replace(/^url\(#(.+)\)$/, '$1');
@@ -162,22 +163,22 @@ test.describe('signed in', () => {
       'Other',
     ]);
 
-    // 2025: four segments bottom-up from the zero value row at 137 (Other has no 2025 value), one
-    // 116px bar centred on its year, clipped to a 2px top radius from the stack top to 4px under
-    // the base. The top is TradingView's 14.53.
+    // 2025: segments bottom-up from the zero value row at 137 (Other has no 2025 value), one 116px
+    // bar centred on its year, clipped to a 2px top radius from the stack top to 4px under the
+    // base. TradingView's boundaries 71.12 / 18.54 / 14.85 / 14.53 paint on whole pixels, as
+    // its segment boxes do: 71 / 19 / 15, the 0.32px Fiber-to-the-Home segment gone.
     const stack = await readStack(source, '2025');
     expect(stack).not.toBeNull();
-    expect(stack?.clip.slice(1)).toEqual([14.53, 116, 126.47, 2]);
+    expect(stack?.clip.slice(1)).toEqual([15, 116, 126, 2]);
     expect(stack?.segments.map(({ top, bottom }) => [top, bottom])).toEqual([
-      [71.12, 137],
-      [18.54, 71.12],
-      [14.85, 18.54],
-      [14.53, 14.85],
+      [71, 137],
+      [19, 71],
+      [15, 19],
     ]);
     const seriesFills = await source
       .locator('.fin-legend .fin-dot')
       .evaluateAll((dots) => dots.map((dot) => getComputedStyle(dot).backgroundColor));
-    expect(stack?.segments.map((segment) => segment.fill)).toEqual(seriesFills.slice(0, 4));
+    expect(stack?.segments.map((segment) => segment.fill)).toEqual(seriesFills.slice(0, 3));
 
     // The table: every fiscal year the document holds, opened at the newest columns.
     const table = source.getByRole('table', { name: 'Revenue by source' });
@@ -561,9 +562,10 @@ test.describe('signed in', () => {
         Number(labels.find((label) => label.textContent === year)!.getAttribute('x'));
       return readX('2025') - readX('2024');
     });
+    // Its edges on whole pixels: within a pixel of pitch − 32.
     const stack = await readStack(source, '2025');
     expect(stack).not.toBeNull();
-    expect(Math.abs((stack?.clip[2] ?? 0) - (pitch - 32))).toBeLessThanOrEqual(0.2);
+    expect(Math.abs((stack?.clip[2] ?? 0) - (pitch - 32))).toBeLessThan(1);
     // The frozen label column keeps its 370.
     const lead = source.locator('.fin-table-head th.lead');
     expect(Math.round((await lead.boundingBox())?.width ?? 0)).toBe(370);
@@ -592,12 +594,13 @@ test.describe('signed in', () => {
           Number(labels.find((label) => label.textContent === year)!.getAttribute('x'));
         return readX('2025') - readX('2024');
       });
+    // Its edges on whole pixels: within a pixel of pitch − 24.
     await expect
       .poll(async () => {
         const stack = await readStack(source, '2025');
         return Math.abs((stack?.clip[2] ?? 0) - ((await readPitch()) - 24));
       })
-      .toBeLessThanOrEqual(0.2);
+      .toBeLessThan(1);
     // The bar is not held at either clamp.
     const width = (await readPitch()) - 24;
     expect(width).toBeGreaterThan(3);

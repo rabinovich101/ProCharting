@@ -16,6 +16,7 @@ import {
 import type { StackedBarChartProps } from '@/features/financials/components/charts/chart-types';
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import { AXIS_GAP, LARGE_FRAME, TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
@@ -23,6 +24,7 @@ import {
   buildBoundedValueScale,
   formatScaleTick,
   roundCoordinate,
+  snapToDevicePixel,
 } from '@/features/financials/lib/scale';
 import {
   describeStackedPeriodRange,
@@ -58,6 +60,7 @@ export function StackedBarChart({
   const axisRef = useRef<SVGGElement>(null);
   const clipIdBase = `fin-stack-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const boxWidth = usePlotBoxWidth(plotBoxRef);
+  const pixelRatio = useDevicePixelRatio();
   const columnGap = useColumnGap(plotBoxRef, 'stock');
 
   const { pageWindow, slotCount, isPaged } = resolveStackedChartWindow(
@@ -123,10 +126,12 @@ export function StackedBarChart({
                 series.map((entry) => entry.values[columnIndex]),
                 scale,
                 FRAME,
+                pixelRatio,
               );
               if (stack.outline === null) return null;
-              const x = roundCoordinate(slot * pitch + bar.x);
-              const width = roundCoordinate(bar.width);
+              // The stack's edges on device pixels, as Chromium paints TradingView's `.stackWrap`.
+              const x = snapToDevicePixel(slot * pitch + bar.x, pixelRatio);
+              const width = snapToDevicePixel(slot * pitch + bar.x + bar.width, pixelRatio) - x;
               const clipId = `${clipIdBase}-c${columnIndex}`;
               return (
                 <g key={column.id}>

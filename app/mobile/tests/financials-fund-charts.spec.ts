@@ -221,7 +221,7 @@ test('the dividends chart draws the newest seven distributions on the gallery ro
   expect(box?.width).toBe(CONTENT_WIDTH);
   expect(box?.height).toBe(179);
 
-  // The five 1px rules on the pixel rows of the gallery's lines at 8.5, 41.5, 73.5, 106.5, 138.5.
+  // The five 1px rules on the pixel rows of the gallery's lines at 8.5, 41, 73.5, 106, 138.5.
   const rules = await readRules(chart);
   expect(rules.map((rule) => rule.y)).toEqual([8, 41, 73, 106, 138]);
 

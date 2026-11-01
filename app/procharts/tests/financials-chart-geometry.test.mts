@@ -38,6 +38,7 @@ import {
   layoutBarSlots,
   resolveAxisValueKind,
   roundCoordinate,
+  snapToDevicePixel,
 } from '../features/financials/lib/scale.ts';
 import { buildWaterfallSteps } from '../features/financials/lib/waterfall.ts';
 import {
@@ -169,10 +170,14 @@ test('value rows on a bounded axis: zero on its row, every column on the same sc
   assert.equal(round(valueToY(LARGE_FRAME, yieldScale, 0)), 137);
 });
 
-test('frames: card rules on pixel rows, the large frame as Statements draws it', () => {
-  assert.deepEqual(CARD_FRAME.gridRows, [7.5, 40.5, 72.5, 105.5, 137.5]);
+test("frames: the rules centred on TradingView's rule boxes, cards and large charts alike", () => {
+  // Its boxes sit at −1 / 31.5 / 64 / 96.5 / 129 under the pane's top: at a device pixel ratio
+  // of 2 they paint 39.5–40.5 and 104.5–105.5 on a card as on Statements.
+  assert.deepEqual(CARD_FRAME.gridRows, [7.5, 40, 72.5, 105, 137.5]);
+  assert.deepEqual(CARD_FRAME.gridRows, CARD_FRAME.ruleRows);
   assert.deepEqual(LARGE_FRAME.gridRows, LARGE_FRAME.ruleRows);
   assert.deepEqual(SPLIT_FRAME.gridRows, [0.5, 33, 65.5, 98, 130.5]);
+  assert.deepEqual(FUND_DIVIDENDS_FRAME.gridRows, [8.5, 41, 73.5, 106, 138.5]);
   assert.equal(CARD_FRAME.height, 161);
   assert.equal(LARGE_FRAME.height, 162);
 });
@@ -386,6 +391,60 @@ test("bar paths: TradingView's 1px floor (`height: max(h, 1px)`) for a 0 or a su
   assert.equal(
     buildBarPath(26, 43.66, 104.75, 105.01),
     'M26 104.01V104.01Q26 105.01 27 105.01H68.66Q69.66 105.01 69.66 104.01V104.01Z',
+  );
+});
+
+test('bar edges snap to device pixels, round half up, as Chromium paints the CSS bar boxes', () => {
+  assert.equal(snapToDevicePixel(104.75, 1), 105);
+  assert.equal(snapToDevicePixel(104.75, 2), 105);
+  assert.equal(snapToDevicePixel(70.641, 1), 71);
+  assert.equal(snapToDevicePixel(70.641, 2), 70.5);
+  // TradingView's Performance 2021 revenue bar, 70.641 to 104.75 (AAOI at 1916): rows 71 to 104
+  // at a ratio of 1, 70.5 to 105 at 2; the radius follows the snapped box.
+  assert.equal(
+    buildBarPath(114.83, 30.61, 104.75, 70.641, { pixelRatio: 1 }),
+    'M115 105V73Q115 71 117 71H143Q145 71 145 73V105Z',
+  );
+  assert.equal(
+    buildBarPath(114.83, 30.61, 104.75, 70.641, { pixelRatio: 2 }),
+    'M115 105V72.5Q115 70.5 117 70.5H143.5Q145.5 70.5 145.5 72.5V105Z',
+  );
+  // Net margin below zero, 104.766 to 113.485: rows 105 to 112.
+  assert.match(
+    buildBarPath(149.4, 30.59, 104.766, 113.485, { pixelRatio: 1 }),
+    /^M149 105V111Q149 113 151 113H178Q180 113 180 111V105Z$/,
+  );
+  // Cash flow's 1px drop (investing, 104.313 to 105.313) fills row 104 alone; a 1.7px drop
+  // (104.766 to 106.469) row 105 alone.
+  assert.equal(
+    buildBarPath(26, 30.59, 104.313, 105.313, { pixelRatio: 1 }),
+    'M26 104V104Q26 105 27 105H56Q57 105 57 104V104Z',
+  );
+  assert.equal(
+    buildBarPath(26, 30.59, 104.766, 106.469, { pixelRatio: 1 }),
+    'M26 105V105Q26 106 27 106H56Q57 106 57 105V105Z',
+  );
+  // SPY's first fund bar tops out at 28.641 on its 138 zero row: from row 29.
+  assert.match(buildBarPath(40, 80, 138, 28.641, { pixelRatio: 1 }), /^M40 138V31Q40 29 42 29H/);
+});
+
+test("waterfall bars: 1px over the upper end (TradingView's padding-top), then snapped", () => {
+  // Revenue on AAOI's card: value row 12.906 to the 104.75 zero row, TradingView's box 11.906 to
+  // 104.75, painted from row 12 to 104.
+  assert.equal(
+    buildBarPath(19.67, 40, 104.75, 12.906, { radius: 0, topPadding: 1, pixelRatio: 1 }),
+    'M20 105V12H60V105Z',
+  );
+  // COGS hangs from the revenue total down to gross profit (77.234): the padding goes over its
+  // upper end, the square zero end, and TradingView paints rows 12 to 76.
+  assert.equal(
+    buildBarPath(99.02, 40, 12.906, 77.234, { radius: 0, topPadding: 1, pixelRatio: 1 }),
+    'M99 12V77H139V12Z',
+  );
+  // Without a pixel ratio the edges stay exact (the native charts).
+  assert.equal(
+    buildBarPath(99.76, 40, 77.27, 77.27, { radius: 0, topPadding: 1 }),
+    'M99.76 77.27V75.27H139.76V77.27Z',
   );
 });
 

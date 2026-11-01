@@ -19,6 +19,7 @@ import {
   useWrappedPeriodLabels,
 } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
@@ -95,6 +96,7 @@ export function GroupedBarChart({
   const axisRef = useRef<SVGGElement>(null);
   const labelSampleRef = useRef<SVGTextElement>(null);
   const boxWidth = usePlotBoxWidth(plotBoxRef);
+  const pixelRatio = useDevicePixelRatio();
   const columnGap = useColumnGap(plotBoxRef, 'stock');
   const tooltipUnit = unit === undefined ? currency : unit;
 
@@ -203,7 +205,7 @@ export function GroupedBarChart({
                               slot.width,
                               zeroY,
                               valueToY(FRAME, scale, value),
-                              { isZeroAtTop: scale.zeroIndex === 0 },
+                              { isZeroAtTop: scale.zeroIndex === 0, pixelRatio },
                             )}
                           />
                         );

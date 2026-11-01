@@ -242,6 +242,32 @@ describe('layoutStackSegments', () => {
     assert.deepEqual(stack.outline, { top: 14.53, bottom: 141 });
     // The clip rect the gallery draws.
     assert.equal(round(stack.outline!.bottom - stack.outline!.top), 126.47);
+    // On device pixels, as TradingView's segment boxes paint: rows 71 / 19 / 15 at a ratio of 1,
+    // the 0.32px top segment gone; 71 / 18.5 / 15 / 14.5 at 2.
+    const snapped = (pixelRatio: number) =>
+      layoutStackSegments(
+        block.series.map((entry) => entry.values[newest]),
+        scale,
+        LARGE_FRAME,
+        pixelRatio,
+      );
+    assert.deepEqual(snapped(1), {
+      segments: [
+        { seriesIndex: 0, top: 71, bottom: 137 },
+        { seriesIndex: 1, top: 19, bottom: 71 },
+        { seriesIndex: 2, top: 15, bottom: 19 },
+      ],
+      outline: { top: 15, bottom: 141 },
+    });
+    assert.deepEqual(
+      snapped(2).segments.map(({ top, bottom }) => [top, bottom]),
+      [
+        [71, 137],
+        [18.5, 71],
+        [15, 18.5],
+        [14.5, 15],
+      ],
+    );
   });
 
   test('AAOI By source 2019: five segments, the thinnest 0.05 tall', () => {

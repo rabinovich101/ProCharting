@@ -9358,7 +9358,11 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [ ] G3i States: failed in TradingView's empty frame; empty-card box; ETN Holdings; non-payer art.
   (Seen in G1e's second verification: at a 451 area TradingView's Overview "No dividends" card
   puts its art above the text, the text at x 12 in the card and the next section 56 lower than
-  ours; at 957 it matches ours.)
+  ours; at 957 it matches ours. Seen in G2b's verification fixes: the unavailable line's
+  `--type-input-leading` (18.06 at 14px) leaves every chart after it on a fractional row, where
+  the bars, snapped in the SVG, blend again; the gallery's JPM, TSMC and phone specimens on the
+  Overview page and its Earnings and Dividends pages sit .05 to .56 off. Measure TradingView's
+  line and give it whole-pixel leading.)
 - [ ] G3j Overview omits what TradingView omits; Segments empty frames. (Seen in G2a: Key facts'
   label chevron is TradingView's 18px filled path `M11.78 8.375a1 1 0 010 1.25l-4 5 …`, hovering
   `#2962ff` with the label; ours is the stroked `chev`, which See all shares, G3p.)
@@ -14379,9 +14383,10 @@ Chromium; AAOI at 801, 901, 1301, 1563, 1564 and 1916):
   90.5 and 123 on cards and Statements, −8, 24.5, 57, 89.5 and 122 on Earnings and Segments). Glyph
   ink rows on Statements, Segments and Earnings at 1916 equal TradingView's pixel for pixel (−4…4,
   28…36, 61…69, 93…101, 125…133 under the pane's top).
-- Bar ends equal TradingView's within 0.01: Statements (both signs from 96.75), Earnings,
-  Performance, Revenue to profit's levels and deltas, Financial position. The 2025 stack tops out
-  at 6.53 (14.53). SEC Debt bars differ by data (Known limits).
+- Bar boxes before the edge snap (verification fixes, below) equal TradingView's DOM boxes within
+  0.01: Statements (both signs from 96.75), Earnings, Performance, Revenue to profit's levels and
+  deltas, Financial position. The 2025 stack tops out at 6.53 (14.53). SEC Debt bars differ by
+  data (Known limits). The painted rows are in the verification fixes.
 - Widths: Performance 56.9 and Debt level 40.9 at 1301 (TradingView 56.92, 40.89); Earnings 66.77
   at 1916 (66.76 at its own pitch); Statistics 74.67 at TradingView's pitch.
 - Statements pill row 255.95 / 271.95 / 271.95 under the tab bar, table head 292.95 / 308.95 /
@@ -14415,13 +14420,14 @@ Dropped:
 
 Found, not built:
 - TradingView's waterfall bars (Revenue to profit, Capital structure) are 1px taller than their
-  value, a top border inside the box (92.84 for 71.2055% of 129, 125.22 for 96.2956%); ours draw the
-  value. G3c's (waterfall rows).
+  value (92.84 for 71.2055% of 129, 125.22 for 96.2956%); ours drew the value. Built in the
+  verification fixes below, not G3c's (G3c is the tooltip rows).
 - TradingView's Overview EPS card opens on Annual (−1.20 … 1.20 at 1916) where ours opens Quarterly:
   G3e's (held).
 - At 1916 TradingView's Statements plot has no pagers with seven columns (1408.9 wide): G2c's.
 - SVG bars anti-alias a fractional end where TradingView's CSS boxes snap to device pixels: at DPR 1
-  a Performance bar ending on 104.75 fills row 104 on TradingView and 75% of it here.
+  a Performance bar ending on 104.75 fills row 104 on TradingView and 75% of it here. Built in the
+  verification fixes below.
 
 Tests:
 - app/procharts: `npx tsc --noEmit` clean; eslint on the changed sources: 0 problems, and no
@@ -14461,3 +14467,107 @@ Not verified:
 - A card with no bars and zero in the middle (a Valuation card with a negative ratio): TradingView's
   bold rule there was not seen; ours keeps the bold baseline wherever zero falls on every card but
   the dot plots.
+
+### Verification fixes (2026-11-01)
+
+The verifier's five items, re-measured live (TradingView logged out, in-chart, AAOI at 1916 and
+SPY's fund Profile at 1916, light, a fresh load per run; probes `tvfix.mjs`, `tvlegend.mjs`,
+`tv_bars.py` in scratchpad `build/G2b-fix/`). Each run was taken three ways: DPR 1, Playwright's
+`deviceScaleFactor: 2` emulation, and a real device scale factor (`--force-device-scale-factor=2`,
+a context with `viewport: null`, `devicePixelRatio` 2).
+
+What the runs showed:
+- TradingView's bar boxes paint on device pixels, round half up: 80 of 81 bars at DPR 1 match
+  whole-pixel rounding, 80 of 81 at a real DPR 2 match half-pixel rounding (the 81st is Market
+  cap under Debt, its top row painted by the Debt bar). Under the emulation 65 of 66 match
+  whole-CSS-pixel rounding and only 25 half-pixel: the emulation lays CSS boxes out on CSS pixels
+  while SVG still rasterizes on device pixels. A local page (`local/corner*.mjs`) drew
+  TradingView's exact boxes (LayoutUnit values) as CSS divs and as our SVG paths: a path with its
+  four edges rounded to the device pixel and its radius from the snapped box differs in 0 pixels
+  at DPR 1 and at a real DPR 2, corners included; `crispEdges` differs in 41 and 89 (aliased
+  corners); the unsnapped path in 949 and 1681.
+- Rules: TradingView's rule boxes sit at −1 / 31.5 / 64 / 96.5 / 129 under every pane's top, cards
+  and large charts alike. At a real DPR 2 they paint frame rows 7–8, 39.5–40.5, 72–73,
+  104.5–105.5, 137–138 on the cards, Statements, Cash flow and Segments; Capital structure 0–1,
+  32.5–33.5, 65–66, 97.5–98.5, 130–131; SPY's fund chart 8–9, 40.5–41.5, 73–74, 105.5–106.5,
+  138–139. Under the emulation they paint 40–41 and 105–106, which is what the verifier saw.
+- Waterfall: every Revenue to profit and Capital structure bar is a content box with
+  `padding-top: 1px`, except the hatched negative subtotals (`shaded`) and Market cap under Debt.
+  Its connector is a 1px border on the row above the level.
+- Legend: TradingView's legend label is 16px tall (line-height 16px), its cards 221 and the
+  Segments chart 239. Ours were 15.96 (the token's 1.33 at 12px), 220.95 and 238.95, so every
+  chart under a legend sat on a fractional row (the verifier's app dumps: 754.86, 812.81), where
+  no snap inside the SVG lands on whole pixels.
+
+Fixed:
+- bar-end-antialias: `buildBarPath` takes `pixelRatio` and snaps its four edges with
+  `snapToDevicePixel` after the 1px floor, the radius from the snapped box;
+  `layoutStackSegments` takes the same ratio (a segment that snaps to no height draws nothing, as
+  TradingView's 0.32px AAOI 2025 top). The web charts (grouped, bar-line, waterfall, stacked, fund
+  dividends) read it from the new `useDevicePixelRatio`. Native passes none and keeps exact edges
+  (G5). `.fin-chip` / `.pc-fin-chip` take TradingView's 16px line, so the SVGs start on whole
+  pixels: every chart origin on every tab (AAOI at 801, 1301 and 1916, KO Dividends, SPY Profile)
+  is whole, except the fund sunburst (no bars) and two 801 Overview cards read at the scroller's
+  last step (.14 off, likely a fractional maximum scroll; not measured).
+- waterfall-plus-1px: `buildBarPath` takes `topPadding`; `WaterfallChart` passes 1 except for a
+  hatched bar or one with another stacked on it, and draws the connector at level − 0.5.
+- large-rules-dpr2 and split-rules-dpr2: not real differences. They come from the emulation; at a
+  real DPR 2 TradingView paints `LARGE_FRAME`'s and `SPLIT_FRAME`'s rows, which stay. The real
+  difference was the inverse: `CARD_FRAME.gridRows` 40.5 / 105.5 and `FUND_DIVIDENDS_FRAME`'s
+  41.5 / 106.5 painted a device row low at a real DPR 2. Both now take TradingView's box centres
+  (40 / 105, 41 / 106), the same rows at DPR 1. Native's `readRuleTop` rounds both to the same
+  point row, so native rules do not move.
+- gallery-earnings-label-rows: the Earnings and Dividends page's y labels (18 groups, the left
+  percent axis included) take the label rows with `dominant-baseline="central"`, as Statements'.
+  Ink rows 4–12, 36–44, 69–77, 101–109, 133–141, Statements' and TradingView's. Its x labels at
+  157.5 alphabetic already ink 149–157 as Statements' 153.5 central, so they stay.
+- Gallery: a scratch regenerator (`regen.py`, a second run changes nothing) snapped every bar
+  path (Q, A and relative-a corners, square), estimate and hatch overlay of seven pages to whole
+  pixels (820 paths), added the waterfall padding and moved the connectors, snapped the stacks
+  and their clip rects (dropping the segments under half a pixel), and moved the card rules to
+  40 / 105 and the fund rules to 41 / 106. The fund flows histogram (not a DetailsChart) is
+  untouched. Prose: the charts page's frame rows, bar ends and Segments note, the overview note.
+- DESIGN.md: `financials-chart.grid`, new `barEdges` and `waterfallBar`, the legend chip's 16px
+  leading, the card charts bullet, a Bar edges bullet with the DPR-2 measuring recipe, the
+  waterfall bullet. `docs/architecture/financials.md` (chart frame, bar edges, waterfall bars) and
+  the feature map (chart frame, the Segments stack) say the same.
+
+The app after the fix (temporary specs under the lock, deleted; committed fixtures, macOS
+Chromium), painted rows against TradingView's:
+- DPR 1, AAOI 1916: Performance (71/105, 105/113, 69/105, 105/115, 70/105, 105/114, 65/105,
+  105/135, 31/105, 105/111), Revenue to profit (12/105, 12/77, 76/105, 76/116, 105/116, 113/116,
+  111/114, 105/112) and its connectors (12, 76, 76, 115, 115, 113, 111), Segments 2024 and 2025
+  (70/71/74/113 and 15/19/71), SPY's seven fund bars (29 … 16 to 138): equal, no tinted end row.
+- Real DPR 2: Performance (70.5/105, 105/113.5, 69/105, 105/115.5, 69.5/105, …), Revenue to profit
+  (… 111.5/114, 105/112.5) and its connectors, SPY (28.5, 24.5, 20, 9.5, 22, 15, 16): equal. Card,
+  Statements and Segments rules 39.5–40.5 and 104.5–105.5, Capital structure 32.5–33.5 and
+  97.5–98.5, as TradingView's.
+- Capital structure differs by data (SEC Debt); its structure matches (Debt and Cash 1px taller,
+  Market cap not).
+
+Tests:
+- app/procharts: `npx tsc --noEmit` clean; eslint on the changed sources clean;
+  `test:financials-view` 491 pass (new: device-pixel snapping, the waterfall padding, the AAOI
+  2025 stack at ratios 1 and 2; changed: the frames, NVDA's Capital structure tops);
+  `test:design-token-parity` passes.
+- e2e under the app-e2e lock, the eight `financials*.spec.ts`: 150 of 155, then the five Segments
+  failures (its stack finder matched centres within 0.02, its widths within 0.2) after the finder
+  took half a pixel and the widths a pixel: Segments 12 of 12. Changed: Performance's baseline 105
+  and bar start 105, Statements' bar start 105 and Cash flow's 104, the Segments 2025 stack, the
+  bar spacing rule compared edge by edge with the rounded rule, SPY's fund bar, the phone Debt
+  level floor (11). No other e2e spec reads `.fin-chart`, `.fin-mark` or `.fin-chip`, and none
+  sets `deviceScaleFactor`.
+- app/mobile: `pnpm typecheck`, `pnpm lint`, `pnpm test` (172) pass; the fund, Overview,
+  Statements and Segments chart specs under the mobile-e2e lock: 29 passed.
+- Gallery (file://, 1916, both themes): seven pages, no console error, no `NaN`, no sideways
+  scroll; every bar path's edges whole, radius min(2, h, w / 2); no tinted bar end row where the
+  specimen starts on a whole pixel. Selenium (headless Chrome) against Playwright at 1916 × 895:
+  the charts page's large grouped section, Statements, Overview and Segments differ in 27, 140,
+  352 and 52 pixels past 40 levels, no full 4 × 4 block.
+
+Not verified:
+- Native (G5): its bars keep exact edges and no waterfall padding until G5 measures the phone pages.
+- A real Retina screen: the DPR-2 runs force the device scale factor in headless Chromium.
+- A fractional zoom (a pixel ratio of 1.1 or 1.25): a whole CSS origin is not a whole device pixel
+  there, so the snap inside the SVG cannot be exact.
+- Linux fonts; dark theme on TradingView (edges are geometry).

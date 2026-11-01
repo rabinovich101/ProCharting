@@ -653,10 +653,11 @@ test("Overview: the cards' grouped bars take the phone rule; Financial position'
     );
   };
 
-  // TradingView at 390: Performance 13.19, Debt level and coverage 11.72; the desktop rule left 1px.
+  // TradingView at 390: Performance 13.19, Debt level and coverage 11.72 (painted 13 or 14 and 11
+  // or 12 pixels wide, on whole pixels); the desktop rule left 1px.
   for (const [namePrefix, narrowest] of [
     ['Performance, annual', 13],
-    ['Debt level and coverage, annual', 11.5],
+    ['Debt level and coverage, annual', 11],
   ] as const) {
     const bars = await readBars(namePrefix);
     expect(bars.length).toBeGreaterThan(0);

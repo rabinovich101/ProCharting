@@ -3067,8 +3067,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `useId()`.
   - **Chart frame** (`lib/chart-frame.ts`, G2b; TradingView's DetailsChart re-measured 2026-11-01).
     A `ChartFrame` keeps three row sets. `ruleRows` are the rules' centres (the hover band and the
-    tooltip notch read them) and `gridRows` where the 1px rules are drawn (a card's on whole
-    pixel rows). `valueRows` are TradingView's 129px pane from under the top rule's pixel row to
+    tooltip notch read them) and `gridRows` where the 1px rules are drawn: the centres of
+    TradingView's rule boxes, the same on cards and large charts (7.5 / 40 / 72.5 / 105 / 137.5),
+    which `crispEdges` snaps to device pixels as Chromium snaps those boxes. `valueRows` are TradingView's 129px pane from under the top rule's pixel row to
     the bottom rule's: 8 / 40.25 / 72.5 / 104.75 / 137 on `CARD_FRAME` and `LARGE_FRAME`, 1 … 130
     on `SPLIT_FRAME`, 9 … 138 on `FUND_DIVIDENDS_FRAME`. `valueToY` and `spanValueToY` map onto
     `valueRows`, and every bar chart starts its bars on `valueToY(frame, scale, 0)`, both signs,
@@ -3080,6 +3081,21 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `height: max(h, 1px)`: an exact 0 or a rise under a pixel stands 1px on the zero row, an
     exact 0 on a top zero row hangs under it (`isZeroAtTop`), and a drop under a pixel keeps its
     lower edge on the value and rises 1px across the row, rounded below. It never returns `null`.
+  - **Bar edges** (G2b's verification fixes). TradingView's bars are CSS boxes, which Chromium
+    paints with each edge on a whole device pixel; an SVG path there would blend its fractional
+    end rows. `buildBarPath`'s `pixelRatio` snaps the four edges with `snapToDevicePixel` (round
+    half up) after the floor and the `topPadding`, and takes the radius from the snapped box;
+    `layoutStackSegments` takes the same ratio for the Segments boundaries. The web's
+    `GroupedBarChart`, `BarLineChart`, `WaterfallChart`, `StackedBarChart` and
+    `FundDividendsChart` read it from `useDevicePixelRatio`
+    (`components/charts/use-device-pixel-ratio.ts`, a `useSyncExternalStore` on a resolution media
+    query, 1 on the server). The native charts pass none and keep exact edges (G5). The snap
+    relies on each chart's SVG starting on a whole pixel, as TradingView's panes do: the legend
+    chip's 16px line (`.fin-chip`) keeps the charts under a legend there.
+  - **Waterfall bars.** TradingView's waterfall boxes carry `padding-top: 1px`, so each bar is
+    1px taller over its upper end (`topPadding: 1`), except a hatched subtotal and a bar with
+    another stacked on it (Market cap under Debt). Its dashed connector is the border row above
+    the level, so `WaterfallChart` draws it at level − 0.5.
   - **Dot plot zero** (`DotPlotChart`). The ink baseline and the bold 0.00 only when zero is the
     bottom rule, as TradingView's dot plots: AAOI's EPS card (zero in the middle) keeps five grid
     rules.

@@ -24,6 +24,7 @@ import type {
 } from '@/features/financials/components/charts/chart-types';
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
@@ -89,6 +90,7 @@ export function BarLineChart({
   const valueAxisRef = useRef<SVGGElement>(null);
   const percentAxisRef = useRef<SVGGElement>(null);
   const boxWidth = usePlotBoxWidth(plotBoxRef);
+  const pixelRatio = useDevicePixelRatio();
   const hasPlot = boxWidth > 0;
 
   // The large chart draws its visible page in the page's seven slots; a card draws every column.
@@ -212,7 +214,7 @@ export function BarLineChart({
                           slot.width,
                           zeroY,
                           valueToY(frame, valueScale, value),
-                          { isZeroAtTop: valueScale.zeroIndex === 0 },
+                          { isZeroAtTop: valueScale.zeroIndex === 0, pixelRatio },
                         )}
                       />
                     );

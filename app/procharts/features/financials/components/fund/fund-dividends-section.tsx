@@ -10,6 +10,7 @@ import {
 } from '@/features/financials/components/charts/chart-tooltip';
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { DividendPayoutHistory } from '@/features/financials/components/dividend-payout-history';
 import { FundSection, FundUnavailableLine } from '@/features/financials/components/fund/fund-section';
@@ -56,6 +57,7 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const axisRef = useRef<SVGGElement>(null);
   const boxWidth = usePlotBoxWidth(boxRef);
+  const pixelRatio = useDevicePixelRatio();
   const hasPlot = boxWidth > 0;
   const scale = buildBoundedValueScale(columns.map((column) => column.amount));
   const labels = scale.ticks.map((tick) => formatScaleTick(tick, 'ratio', scale.step));
@@ -122,6 +124,7 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
                         slot.width,
                         zeroY,
                         valueToY(frame, scale, column.amount),
+                        { pixelRatio },
                       )}
                     />
                   ))

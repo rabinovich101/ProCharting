@@ -22,6 +22,7 @@ import {
   useWrappedAxisLabels,
 } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import {
   CARD_FRAME,
@@ -57,6 +58,7 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
   const labelSampleRef = useRef<SVGTextElement>(null);
   const hatchId = `fin-hatch-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const boxWidth = usePlotBoxWidth(plotBoxRef);
+  const pixelRatio = useDevicePixelRatio();
   const hasPlot = boxWidth > 0;
 
   const layout = buildWaterfallSteps(steps);
@@ -151,7 +153,8 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
               baselineIndex={hasValues ? scale.zeroIndex : null}
             />
             {layout.connectors.map((connector) => {
-              const y = roundCoordinate(toY(connector.level));
+              // TradingView's connector is a 1px border on the row just above the level.
+              const y = roundCoordinate(toY(connector.level) - 0.5);
               return (
                 <line
                   key={connector.column}
@@ -164,12 +167,18 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
               );
             })}
             {slot
-              ? layout.bars.map((bar) => {
+              ? layout.bars.map((bar, index) => {
                   const x = plot.left + bar.column * pitch + slot.x;
+                  // TradingView's bar box is 1px taller over its upper end (`padding-top: 1px`),
+                  // except a hatched subtotal's and a bar's with another stacked on it.
+                  const hasTopPadding =
+                    !bar.isHatched && layout.bars[index + 1]?.column !== bar.column;
                   // A level stands on the zero value row; a delta hangs between running totals.
                   const path = buildBarPath(x, slot.width, toY(bar.from), toY(bar.to), {
                     radius: 0,
                     isZeroAtTop: bar.from === 0 && scale.zeroIndex === 0,
+                    topPadding: hasTopPadding ? 1 : 0,
+                    pixelRatio,
                   });
                   return (
                     <Fragment key={bar.id}>
